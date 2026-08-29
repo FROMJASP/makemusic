@@ -153,7 +153,10 @@ export function NeckPov3D({
     // Snaar 6 (laag) ligt het verst van de camera en komt daardoor bovenin
     // beeld, precies zoals wanneer je zelf naar beneden kijkt.
     const stringZ = (stringNo: number) => (3.5 - stringNo) * (NECK_WIDTH / 6.4);
-    const stringLength = HEEL_X - NUT_X + 3.4;
+    const bodyX = HEEL_X + 1.35;
+    const bridgeX = bodyX + 0.95;
+    const stringStart = NUT_X - 0.1;
+    const stringLength = bridgeX - stringStart;
     for (let stringNo = 1; stringNo <= 6; stringNo++) {
       const radius = 0.009 + (stringNo - 1) * 0.005;
       const str = new THREE.Mesh(
@@ -161,9 +164,34 @@ export function NeckPov3D({
         new THREE.MeshStandardMaterial({ color: 0xd8d2c4, metalness: 0.65, roughness: 0.35 }),
       );
       str.rotation.z = Math.PI / 2;
-      str.position.set(NUT_X + stringLength / 2 - 0.3, 0.19, stringZ(stringNo));
+      str.position.set(stringStart + stringLength / 2, 0.19, stringZ(stringNo));
       root.add(str);
     }
+
+    // De kop, voorbij de kam en iets naar achteren gekanteld.
+    const headstock = new THREE.Group();
+    headstock.position.set(NUT_X - 0.08, 0.02, 0);
+    headstock.rotation.z = 0.16;
+    const headWood = new THREE.MeshStandardMaterial({ color: 0x6b4c30, roughness: 0.8 });
+    const headPlate = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.16, NECK_WIDTH * 0.92), headWood);
+    headPlate.position.set(-0.78, -0.02, 0);
+    headstock.add(headPlate);
+
+    const pegMat = new THREE.MeshStandardMaterial({ color: 0xd6d2c8, metalness: 0.6, roughness: 0.35 });
+    const buttonMat = new THREE.MeshStandardMaterial({ color: 0x2f2a26, roughness: 0.6 });
+    for (let i = 0; i < 3; i++) {
+      for (const side of [-1, 1]) {
+        const px = -0.42 - i * 0.42;
+        const pz = side * (NECK_WIDTH * 0.42);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.22, 8), pegMat);
+        post.position.set(px, 0.1, pz);
+        headstock.add(post);
+        const button = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 0.22), buttonMat);
+        button.position.set(px, -0.14, pz * 1.25);
+        headstock.add(button);
+      }
+    }
+    root.add(headstock);
 
     // De noten van de toonsoort
     const boxes = cagedBoxes(songKey);
@@ -183,7 +211,8 @@ export function NeckPov3D({
       const shown = active ? [active] : inShapes;
       if (shown.length === 0) continue;
 
-      const color = SHAPE_COLOR[shown[0].shape];
+      // Zonder keuze blijft alles neutraal; kies je een vorm, dan kleurt die.
+      const color = active ? SHAPE_COLOR[active.shape] : "#9a866a";
       const sprite = labelSprite(n.name, n.isRoot ? "#241f18" : color, n.isRoot ? color : "#f5efe0");
       sprite.position.set(slotPos(n.fret), 0.34, stringZ(n.string));
       root.add(sprite);
@@ -197,29 +226,38 @@ export function NeckPov3D({
       root.add(label);
     }
 
-    // De body sluit aan op het einde van de hals, rechtsonder in beeld.
-    const bodyX = HEEL_X + 1.5;
+    // De body ligt plat: het blad wijst omhoog, net als bij de hals. Eerder
+    // stond de cilinder op zijn kant, waardoor het een wiel leek.
+    const BODY_TOP = -0.02;
+    const bodyDepth = 0.42;
     const body = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.55, 1.55, 0.42, 28),
+      new THREE.CylinderGeometry(1.85, 1.85, bodyDepth, 34),
       new THREE.MeshStandardMaterial({ color: 0xb5813f, roughness: 0.62 }),
     );
-    body.rotation.x = Math.PI / 2;
-    body.position.set(bodyX + 0.3, -0.42, 0);
+    body.position.set(bodyX + 0.25, BODY_TOP - bodyDepth / 2, 0);
     root.add(body);
 
     const soundhole = new THREE.Mesh(
-      new THREE.CircleGeometry(0.4, 24),
-      new THREE.MeshStandardMaterial({ color: 0x2c1f14, roughness: 0.9 }),
+      new THREE.CircleGeometry(0.42, 26),
+      new THREE.MeshStandardMaterial({ color: 0x241a11, roughness: 0.95 }),
     );
     soundhole.rotation.x = -Math.PI / 2;
-    soundhole.position.set(bodyX - 0.1, -0.18, 0);
+    soundhole.position.set(bodyX - 0.25, BODY_TOP + 0.005, 0);
     root.add(soundhole);
 
+    const rosette = new THREE.Mesh(
+      new THREE.TorusGeometry(0.52, 0.035, 8, 30),
+      new THREE.MeshStandardMaterial({ color: 0x7a5a34, roughness: 0.7 }),
+    );
+    rosette.rotation.x = -Math.PI / 2;
+    rosette.position.set(bodyX - 0.25, BODY_TOP + 0.01, 0);
+    root.add(rosette);
+
     const bridge = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.14, NECK_WIDTH + 0.2),
+      new THREE.BoxGeometry(0.46, 0.22, NECK_WIDTH + 0.25),
       new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.8 }),
     );
-    bridge.position.set(bodyX + 0.85, -0.11, 0);
+    bridge.position.set(bridgeX, BODY_TOP + 0.09, 0);
     root.add(bridge);
 
     // De camera staat waar je hoofd staat: boven de body, aan jouw kant, en
@@ -275,7 +313,7 @@ export function NeckPov3D({
       e.preventDefault();
       // Trackpad-knijpen komt binnen als wheel met ctrlKey; beide voelen gelijk.
       const step = e.ctrlKey ? e.deltaY * 0.012 : e.deltaY * 0.0016;
-      dolly = Math.max(0.45, Math.min(1.35, dolly + step));
+      dolly = Math.max(0.42, Math.min(2.6, dolly + step));
       place();
     }
     renderer.domElement.addEventListener("wheel", onWheel, { passive: false });

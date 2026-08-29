@@ -82,6 +82,18 @@ export function Fretboard({ songKey }: { songKey: Key }) {
           >
             {t.allShapes}
           </button>
+          {boxes.map((b) => (
+            <button
+              key={b.shape}
+              onClick={() => setShape(b.shape === shape ? null : b.shape)}
+              className={`slot ${b.shape === shape ? "slot-active" : ""} w-[32px] py-1 text-[12px] font-extrabold`}
+              style={{ color: SHAPE_COLOR[b.shape] }}
+              title={`${b.shape} · ${b.from}-${b.to}`}
+            >
+              {b.shape}
+            </button>
+          ))}
+          <span className="mx-0.5 h-4 w-px bg-[var(--ink-3)] opacity-30" />
           <button
             onClick={() => setPenta((v) => !v)}
             className={`slot ${penta ? "slot-active" : ""} px-2.5 py-1 text-[11px] font-bold`}
@@ -207,31 +219,25 @@ export function Fretboard({ songKey }: { songKey: Key }) {
             </text>
           ))}
 
-          {/* Noten: witte cirkel met een ring in de kleur van de vorm, zodat de
-              naam leesbaar blijft. Twee vormen betekent een tweekleurige ring. */}
+          {/* Noten. Zonder keuze staan ze allemaal neutraal; kies je een vorm,
+              dan kleurt alleen die vorm en verbleekt de rest. Dat leest rustiger
+              dan ringen die per noot in tweeën zijn gedeeld. */}
           {notes.map((n, i) => {
-            const inShapes = boxes.filter((b) => n.fret >= b.from && n.fret <= b.to);
-            const shown = active ? inShapes.filter((b) => b.shape === active.shape) : inShapes;
-            if (active && shown.length === 0) return null;
+            const inActive = active ? n.fret >= active.from && n.fret <= active.to : false;
+            const color = active && inActive ? SHAPE_COLOR[active.shape] : null;
+            const dim = active ? !inActive : false;
 
             const cx = x(n.fret);
             const cy = y(n.string);
             const r = 12;
-            const colors = shown.map((b) => SHAPE_COLOR[b.shape]);
-            const faded = colors.length === 0;
+            const ring = color ?? "var(--ink-3)";
             const label = display === "degree" ? String(n.degree) : n.name;
 
             return (
-              <g key={i} opacity={faded ? 0.32 : 1}>
+              <g key={i} opacity={dim ? 0.22 : 1}>
                 {n.isRoot ? (
-                  <rect x={cx - r} y={cy - r + 1} width={r * 2} height={r * 2 - 2} rx={4} fill="var(--ink)" />
-                ) : (
-                  <circle cx={cx} cy={cy} r={r} fill="var(--parch-lit)" />
-                )}
-
-                {/* De ring: één kleur, of twee halve bogen bij een gedeelde noot */}
-                {colors.length <= 1 ? (
-                  n.isRoot ? (
+                  <>
+                    <rect x={cx - r} y={cy - r + 1} width={r * 2} height={r * 2 - 2} rx={4} fill="var(--ink)" />
                     <rect
                       x={cx - r}
                       y={cy - r + 1}
@@ -239,32 +245,20 @@ export function Fretboard({ songKey }: { songKey: Key }) {
                       height={r * 2 - 2}
                       rx={4}
                       fill="none"
-                      stroke={colors[0] ?? "var(--ink-3)"}
-                      strokeWidth={2.6}
+                      stroke={ring}
+                      strokeWidth={color ? 2.8 : 1.6}
                     />
-                  ) : (
+                  </>
+                ) : (
+                  <>
+                    <circle cx={cx} cy={cy} r={r} fill="var(--parch-lit)" />
                     <circle
                       cx={cx}
                       cy={cy}
                       r={r}
                       fill="none"
-                      stroke={colors[0] ?? "var(--ink-3)"}
-                      strokeWidth={2.6}
-                    />
-                  )
-                ) : (
-                  <>
-                    <path
-                      d={`M${cx} ${cy - r} A${r} ${r} 0 0 0 ${cx} ${cy + r}`}
-                      fill="none"
-                      stroke={colors[0]}
-                      strokeWidth={2.8}
-                    />
-                    <path
-                      d={`M${cx} ${cy - r} A${r} ${r} 0 0 1 ${cx} ${cy + r}`}
-                      fill="none"
-                      stroke={colors[1]}
-                      strokeWidth={2.8}
+                      stroke={ring}
+                      strokeWidth={color ? 2.8 : 1.4}
                     />
                   </>
                 )}
@@ -280,15 +274,13 @@ export function Fretboard({ songKey }: { songKey: Key }) {
                   {label}
                 </text>
 
-                {/* Het trapnummer als klein schildje, zodat je ziet dat D de
-                    tweede noot is zonder dat je de naam kwijtraakt. */}
-                {display === "both" && !faded && (
+                {display === "both" && !dim && (
                   <>
                     <circle
                       cx={cx + r - 2}
                       cy={cy - r + 2}
                       r={7}
-                      fill={colors[0] ?? "var(--ink-3)"}
+                      fill={color ?? "var(--ink-2)"}
                       stroke="var(--parch-lit)"
                       strokeWidth={1.4}
                     />
