@@ -34,6 +34,10 @@ export interface Dict {
   cagedHint: string;
   shapeWord: string;
   allShapes: string;
+  pentatonic: string;
+  wholeScale: string;
+  pentaHint: string;
+  bothLabel: string;
   rootNote: string;
   degreeLabel: string;
   noteLabel: string;
@@ -170,6 +174,11 @@ const nl: Dict = {
     "CAGED: vijf vormen die elkaar op de hals opvolgen en elkaar overlappen. Elke band is een vorm; klik op een letter om alleen die positie te zien.",
   shapeWord: "vorm",
   allShapes: "alle vormen",
+  pentatonic: "pentatonisch",
+  wholeScale: "hele toonladder",
+  pentaHint:
+    "Pentatonisch laat twee van de zeven noten weg: de vierde en de zevende. Die twee botsen het snelst met de akkoorden, dus wat overblijft klinkt bijna altijd goed. Daarom staan er in de meeste CAGED-diagrammen maar vijf noten per octaaf.",
+  bothLabel: "noot + trap",
   rootNote: "grondtoon",
   degreeLabel: "trap",
   noteLabel: "noot",
@@ -307,6 +316,11 @@ const en: Dict = {
     "CAGED: five shapes that follow one another up the neck and overlap. Each band is a shape; click a letter to see only that position.",
   shapeWord: "shape",
   allShapes: "all shapes",
+  pentatonic: "pentatonic",
+  wholeScale: "whole scale",
+  pentaHint:
+    "Pentatonic leaves out two of the seven notes: the fourth and the seventh. Those two clash with the chords soonest, so what remains sounds right almost anywhere. That is why most CAGED diagrams show only five notes per octave.",
+  bothLabel: "note + degree",
   rootNote: "root",
   degreeLabel: "degree",
   noteLabel: "note",

@@ -121,3 +121,88 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log("Alle theoriecontroles kloppen.");
+
+// --- 8. Alle vierentwintig toonsoorten -----------------------------------
+// Met de hand ingetypt: de zeven noten van elke toonsoort, met de spelling die
+// musici gebruiken. Db majeur heeft Db en niet C#, D mineur heeft Bb en niet A#.
+const SCALES: Record<string, string[]> = {
+  "C major": ["C", "D", "E", "F", "G", "A", "B"],
+  "G major": ["G", "A", "B", "C", "D", "E", "F#"],
+  "D major": ["D", "E", "F#", "G", "A", "B", "C#"],
+  "A major": ["A", "B", "C#", "D", "E", "F#", "G#"],
+  "E major": ["E", "F#", "G#", "A", "B", "C#", "D#"],
+  "B major": ["B", "C#", "D#", "E", "F#", "G#", "A#"],
+  "F# major": ["F#", "G#", "A#", "B", "C#", "D#", "E#"],
+  "Db major": ["Db", "Eb", "F", "Gb", "Ab", "Bb", "C"],
+  "Ab major": ["Ab", "Bb", "C", "Db", "Eb", "F", "G"],
+  "Eb major": ["Eb", "F", "G", "Ab", "Bb", "C", "D"],
+  "Bb major": ["Bb", "C", "D", "Eb", "F", "G", "A"],
+  "F major": ["F", "G", "A", "Bb", "C", "D", "E"],
+  "A minor": ["A", "B", "C", "D", "E", "F", "G"],
+  "E minor": ["E", "F#", "G", "A", "B", "C", "D"],
+  "B minor": ["B", "C#", "D", "E", "F#", "G", "A"],
+  "F# minor": ["F#", "G#", "A", "B", "C#", "D", "E"],
+  "C# minor": ["C#", "D#", "E", "F#", "G#", "A", "B"],
+  "D minor": ["D", "E", "F", "G", "A", "Bb", "C"],
+  "G minor": ["G", "A", "Bb", "C", "D", "Eb", "F"],
+  "C minor": ["C", "D", "Eb", "F", "G", "Ab", "Bb"],
+  "F minor": ["F", "G", "Ab", "Bb", "C", "Db", "Eb"],
+  "Bb minor": ["Bb", "C", "Db", "Eb", "F", "Gb", "Ab"],
+  "Eb minor": ["Eb", "F", "Gb", "Ab", "Bb", "Cb", "Db"],
+  "Ab minor": ["Ab", "Bb", "Cb", "Db", "Eb", "Fb", "Gb"],
+};
+
+const MAJOR_QUALITIES = ["", "m", "m", "", "", "m", "dim"];
+const MINOR_QUALITIES = ["m", "dim", "", "m", "m", "", ""];
+
+for (const [label, expected] of Object.entries(SCALES)) {
+  const [tonic, modeWord] = label.split(" ");
+  const key: Key = { tonic, mode: modeWord === "major" ? "major" : "minor" };
+
+  // De noten van de toonsoort, op volgorde vanaf de grondtoon.
+  const onNeck = fretboardNotes(key).filter((n) => n.degree !== null);
+  const byDegree: string[] = [];
+  for (let d = 1; d <= 7; d++) {
+    const hit = onNeck.find((n) => n.degree === d);
+    byDegree.push(hit ? hit.name : "?");
+  }
+  check(`toonladder ${label}`, byDegree, expected);
+
+  // Elke toonsoort heeft precies zeven verschillende noten, en elke letter
+  // hoort er precies één keer in te zitten.
+  check(`${label} heeft zeven noten`, new Set(byDegree).size, 7);
+  check(`${label} gebruikt elke letter eenmaal`, new Set(byDegree.map((n) => n[0])).size, 7);
+
+  // De akkoordsoorten volgen een vaste rij.
+  const wanted = key.mode === "major" ? MAJOR_QUALITIES : MINOR_QUALITIES;
+  const built = wanted.map((q, i) => byDegree[i] + q);
+  const analysed = built.map((symbol) => analyzeChord(parseChord(symbol)!, key).numeral.replace(/[0-9]/g, ""));
+  const expectedNumerals =
+    key.mode === "major"
+      ? ["I", "ii", "iii", "IV", "V", "vi", "vii°"]
+      : ["i", "ii°", "III", "iv", "v", "VI", "VII"];
+  check(`trappen in ${label}`, analysed, expectedNumerals);
+
+  // Vijf CAGED-vormen, elk vier frets breed, oplopend en in de vaste keten.
+  const boxes = cagedBoxes(key);
+  check(`${label}: vijf vormen`, boxes.length, 5);
+  check(
+    `${label}: elke vorm vier frets`,
+    boxes.map((b) => b.to - b.from),
+    [3, 3, 3, 3, 3],
+  );
+  const order = boxes.map((b) => b.shape).join("");
+  const chain = "CAGEDCAGED";
+  check(`${label}: keten ${order} zit in CAGED`, chain.includes(order), true);
+  check(
+    `${label}: vormen lopen op`,
+    boxes.every((b, i) => i === 0 || b.from >= boxes[i - 1].from),
+    true,
+  );
+
+  // De grondtoon van elke vorm is echt de grondtoon van de toonsoort.
+  for (const b of boxes) {
+    const pc = (TUNING[6 - b.rootString] + b.rootFret) % 12;
+    check(`${label}: wortel van ${b.shape}-vorm`, noteName(pc, key), expected[0]);
+  }
+}

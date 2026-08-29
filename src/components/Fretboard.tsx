@@ -44,16 +44,23 @@ const SHAPE_BAND: Record<CagedShape, string> = {
 export function Fretboard({ songKey }: { songKey: Key }) {
   const { t } = useT();
   const [shape, setShape] = useState<CagedShape | null>(null);
-  const [asDegree, setAsDegree] = useState(false);
+  const [display, setDisplay] = useState<"note" | "degree" | "both">("both");
+  const [penta, setPenta] = useState(true);
+
+  // Pentatonisch laat de vierde en de zevende trap weg. In mineur zijn dat
+  // dezelfde twee noten, maar dan geteld vanaf de mineur-grondtoon.
+  const PENTA_MAJOR = [1, 2, 3, 5, 6];
+  const PENTA_MINOR = [1, 3, 4, 5, 7];
 
   const boxes = cagedBoxes(songKey);
   const active = shape ? boxes.find((b) => b.shape === shape) : null;
-  const notes = fretboardNotes(songKey).filter((n) => n.degree !== null);
+  const allowed = penta ? (songKey.mode === "major" ? PENTA_MAJOR : PENTA_MINOR) : [1, 2, 3, 4, 5, 6, 7];
+  const notes = fretboardNotes(songKey).filter((n) => n.degree !== null && allowed.includes(n.degree));
 
   const padL = 34;
   const bandTop = 80; // ruimte voor de twee rijen balken boven de hals
-  const cellW = 46;
-  const cellH = 30;
+  const cellW = 52;
+  const cellH = 34;
   const w = padL + (FRETS + 1) * cellW + 14;
   const h = bandTop + 6 * cellH + 30;
 
@@ -76,10 +83,18 @@ export function Fretboard({ songKey }: { songKey: Key }) {
             {t.allShapes}
           </button>
           <button
-            onClick={() => setAsDegree((v) => !v)}
+            onClick={() => setPenta((v) => !v)}
+            className={`slot ${penta ? "slot-active" : ""} px-2.5 py-1 text-[11px] font-bold`}
+          >
+            {penta ? t.pentatonic : t.wholeScale}
+          </button>
+          <button
+            onClick={() =>
+              setDisplay((v) => (v === "both" ? "note" : v === "note" ? "degree" : "both"))
+            }
             className="slot px-2.5 py-1 text-[11px] font-bold"
           >
-            {t.showAs}: {asDegree ? t.degreeLabel : t.noteLabel}
+            {t.showAs}: {display === "both" ? t.bothLabel : display === "note" ? t.noteLabel : t.degreeLabel}
           </button>
         </div>
       </div>
@@ -192,8 +207,8 @@ export function Fretboard({ songKey }: { songKey: Key }) {
             </text>
           ))}
 
-          {/* Noten: de kleur zegt bij welke vorm ze horen. Zit een noot in twee
-              vormen, dan is de cirkel in twee helften gekleurd. */}
+          {/* Noten: witte cirkel met een ring in de kleur van de vorm, zodat de
+              naam leesbaar blijft. Twee vormen betekent een tweekleurige ring. */}
           {notes.map((n, i) => {
             const inShapes = boxes.filter((b) => n.fret >= b.from && n.fret <= b.to);
             const shown = active ? inShapes.filter((b) => b.shape === active.shape) : inShapes;
@@ -201,53 +216,91 @@ export function Fretboard({ songKey }: { songKey: Key }) {
 
             const cx = x(n.fret);
             const cy = y(n.string);
-            const label = asDegree ? String(n.degree) : n.name;
-            const fills = shown.map((b) => SHAPE_BAND[b.shape]);
-            const edge = shown.length ? SHAPE_COLOR[shown[0].shape] : "var(--ink-3)";
+            const r = 12;
+            const colors = shown.map((b) => SHAPE_COLOR[b.shape]);
+            const faded = colors.length === 0;
+            const label = display === "degree" ? String(n.degree) : n.name;
 
             return (
-              <g key={i}>
+              <g key={i} opacity={faded ? 0.32 : 1}>
                 {n.isRoot ? (
-                  <>
+                  <rect x={cx - r} y={cy - r + 1} width={r * 2} height={r * 2 - 2} rx={4} fill="var(--ink)" />
+                ) : (
+                  <circle cx={cx} cy={cy} r={r} fill="var(--parch-lit)" />
+                )}
+
+                {/* De ring: één kleur, of twee halve bogen bij een gedeelde noot */}
+                {colors.length <= 1 ? (
+                  n.isRoot ? (
                     <rect
-                      x={cx - 10}
-                      y={cy - 9}
-                      width={20}
-                      height={18}
-                      rx={3.5}
-                      fill="var(--ink)"
-                      stroke={edge}
-                      strokeWidth={shown.length ? 2 : 0}
+                      x={cx - r}
+                      y={cy - r + 1}
+                      width={r * 2}
+                      height={r * 2 - 2}
+                      rx={4}
+                      fill="none"
+                      stroke={colors[0] ?? "var(--ink-3)"}
+                      strokeWidth={2.6}
                     />
-                    <text x={cx} y={cy + 4} fontSize={10.5} textAnchor="middle" fontWeight="800" fill="var(--parch-lit)">
-                      {label}
-                    </text>
-                  </>
+                  ) : (
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={r}
+                      fill="none"
+                      stroke={colors[0] ?? "var(--ink-3)"}
+                      strokeWidth={2.6}
+                    />
+                  )
                 ) : (
                   <>
-                    {fills.length === 0 && (
-                      <circle cx={cx} cy={cy} r={9.5} fill="var(--parch-lit)" stroke="var(--ink-3)" strokeWidth={1} opacity={0.55} />
-                    )}
-                    {fills.length === 1 && (
-                      <circle cx={cx} cy={cy} r={9.5} fill={fills[0]} stroke="var(--ink)" strokeWidth={1.2} />
-                    )}
-                    {fills.length > 1 && (
-                      <>
-                        <path d={`M${cx} ${cy - 9.5} a9.5 9.5 0 0 0 0 19z`} fill={fills[0]} />
-                        <path d={`M${cx} ${cy - 9.5} a9.5 9.5 0 0 1 0 19z`} fill={fills[1]} />
-                        <circle cx={cx} cy={cy} r={9.5} fill="none" stroke="var(--ink)" strokeWidth={1.2} />
-                      </>
-                    )}
+                    <path
+                      d={`M${cx} ${cy - r} A${r} ${r} 0 0 0 ${cx} ${cy + r}`}
+                      fill="none"
+                      stroke={colors[0]}
+                      strokeWidth={2.8}
+                    />
+                    <path
+                      d={`M${cx} ${cy - r} A${r} ${r} 0 0 1 ${cx} ${cy + r}`}
+                      fill="none"
+                      stroke={colors[1]}
+                      strokeWidth={2.8}
+                    />
+                  </>
+                )}
+
+                <text
+                  x={cx}
+                  y={cy + 4}
+                  fontSize={11}
+                  textAnchor="middle"
+                  fontWeight="800"
+                  fill={n.isRoot ? "var(--parch-lit)" : "var(--ink)"}
+                >
+                  {label}
+                </text>
+
+                {/* Het trapnummer als klein schildje, zodat je ziet dat D de
+                    tweede noot is zonder dat je de naam kwijtraakt. */}
+                {display === "both" && !faded && (
+                  <>
+                    <circle
+                      cx={cx + r - 2}
+                      cy={cy - r + 2}
+                      r={7}
+                      fill={colors[0] ?? "var(--ink-3)"}
+                      stroke="var(--parch-lit)"
+                      strokeWidth={1.4}
+                    />
                     <text
-                      x={cx}
-                      y={cy + 3.6}
-                      fontSize={9.5}
+                      x={cx + r - 2}
+                      y={cy - r + 5.4}
+                      fontSize={8.5}
                       textAnchor="middle"
-                      fontWeight="700"
-                      fill="var(--ink)"
-                      opacity={fills.length ? 1 : 0.5}
+                      fontWeight="800"
+                      fill="var(--parch-lit)"
                     >
-                      {label}
+                      {n.degree}
                     </text>
                   </>
                 )}
@@ -257,7 +310,10 @@ export function Fretboard({ songKey }: { songKey: Key }) {
         </svg>
       </div>
 
-      <p className="max-w-3xl text-[11.5px] leading-snug text-[var(--ink-2)]">{t.cagedHint}</p>
+      <p className="max-w-3xl text-[11.5px] leading-snug text-[var(--ink-2)]">
+        {t.cagedHint}
+        {penta ? " " + t.pentaHint : ""}
+      </p>
     </div>
   );
 }

@@ -3,7 +3,7 @@
 // volgorde op. Wie dat doorheeft, ziet de hals als een keten in plaats van
 // losse blokken.
 
-import { Key, parseNote, noteName, diatonicChords } from "./theory";
+import { Key, parseNote, noteName, scaleNoteName, diatonicChords } from "./theory";
 
 export const TUNING = [40, 45, 50, 55, 59, 64]; // laag naar hoog
 export const FRETS = 15;
@@ -84,7 +84,8 @@ export function fretboardNotes(key: Key): FretNote[] {
         string: 6 - s,
         fret: f,
         pc,
-        name: noteName(pc, key),
+        // Noten uit de toonsoort krijgen de spelling van die toonsoort.
+        name: scaleNoteName(pc, key) ?? noteName(pc, key),
         degree: idx >= 0 ? idx + 1 : null,
         isRoot: interval === 0,
         inTonic: triad.includes(interval),

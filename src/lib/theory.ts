@@ -175,3 +175,34 @@ export const KEY_CHOICES: string[] = ["C", "G", "D", "A", "E", "B", "F#", "Db", 
 export function keyLabel(key: Key, words: { major: string; minor: string }): string {
   return `${key.tonic} ${key.mode === "major" ? words.major : words.minor}`;
 }
+
+const LETTERS = ["C", "D", "E", "F", "G", "A", "B"];
+const LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
+
+/**
+ * De juiste spelling van een toonladder: elke lettername komt precies één keer
+ * voor. Daardoor krijgt F# majeur een E# en Eb mineur een Cb, in plaats van
+ * twee noten met dezelfde letter. Zonder dit staat er in F# majeur zowel F# als
+ * F, en dat leest als een fout.
+ */
+export function scaleSpelling(key: Key): string[] {
+  const tonicPc = parseNote(key.tonic) ?? 0;
+  const letterIdx = LETTERS.indexOf(key.tonic[0].toUpperCase());
+  const steps = key.mode === "major" ? MAJOR_STEPS : MINOR_STEPS;
+
+  return steps.map((step, i) => {
+    const letter = LETTERS[(letterIdx + i) % 7];
+    const target = (tonicPc + step) % 12;
+    let diff = (target - LETTER_PC[LETTERS.indexOf(letter)] + 12) % 12;
+    if (diff > 6) diff -= 12;
+    const accidental = diff > 0 ? "#".repeat(diff) : "b".repeat(-diff);
+    return letter + accidental;
+  });
+}
+
+/** Pitch class naar naam volgens de spelling van de toonsoort. */
+export function scaleNoteName(pc: number, key: Key): string | null {
+  const spelled = scaleSpelling(key);
+  const hit = spelled.find((name) => parseNote(name) === ((pc % 12) + 12) % 12);
+  return hit ?? null;
+}
