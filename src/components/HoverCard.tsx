@@ -11,21 +11,32 @@ import { createPortal } from "react-dom";
 export function HoverCard({
   anchor,
   children,
+  place = "right",
+  width = 340,
+  interactive = false,
 }: {
   anchor: DOMRect | null;
   children: React.ReactNode;
+  place?: "right" | "below";
+  width?: number;
+  interactive?: boolean;
 }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   if (!mounted || !anchor) return null;
 
-  const width = 340;
-  const left = Math.min(anchor.right + 12, window.innerWidth - width - 16);
-  const top = Math.min(Math.max(12, anchor.top - 10), window.innerHeight - 320);
+  const left =
+    place === "below"
+      ? Math.min(Math.max(12, anchor.left + anchor.width / 2 - width / 2), window.innerWidth - width - 12)
+      : Math.min(anchor.right + 12, window.innerWidth - width - 16);
+  const top =
+    place === "below"
+      ? Math.min(anchor.bottom + 8, window.innerHeight - 260)
+      : Math.min(Math.max(12, anchor.top - 10), window.innerHeight - 320);
 
   return createPortal(
     <div
-      className="pointer-events-none fixed z-[80]"
+      className={`fixed z-[80] ${interactive ? "" : "pointer-events-none"}`}
       style={{ left, top, width }}
     >
       {children}

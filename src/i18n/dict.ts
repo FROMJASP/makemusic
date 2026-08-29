@@ -94,6 +94,8 @@ export interface Dict {
 
   supply: (key: string) => string;
   dragHint: string;
+  pickChord: string;
+  clearBar: string;
   untitled: string;
   writtenIn: string;
   verse: string;
@@ -102,6 +104,7 @@ export interface Dict {
   addBars: string;
   removePart: string;
   ownKey: string;
+  partInKey: string;
   addPart: string;
   reflection: string;
   reflectionHint: string;
@@ -265,7 +268,9 @@ const nl: Dict = {
   moreOnKey: (key) => `Meer over ${key}`,
 
   supply: (key) => `Voorraad in ${key}`,
-  dragHint: "sleep een kaartje in een maat",
+  dragHint: "sleep een kaartje in een maat, of klik een maat aan",
+  pickChord: "Kies een akkoord",
+  clearBar: "leeg",
   untitled: "Naamloos",
   writtenIn: "geschreven in",
   verse: "Couplet",
@@ -274,6 +279,7 @@ const nl: Dict = {
   addBars: "vier maten erbij",
   removePart: "deel weg",
   ownKey: "eigen toonsoort",
+  partInKey: "dit deel in",
   addPart: "nog een deel",
   reflection: "Wat viel je op?",
   reflectionHint: "Eén zin is genoeg. Dit is wat je over een maand terugleest.",
@@ -437,7 +443,9 @@ const en: Dict = {
   moreOnKey: (key) => `More on ${key}`,
 
   supply: (key) => `Supply in ${key}`,
-  dragHint: "drag a card into a bar",
+  dragHint: "drag a card into a bar, or click one",
+  pickChord: "Pick a chord",
+  clearBar: "clear",
   untitled: "Untitled",
   writtenIn: "written in",
   verse: "Verse",
@@ -446,6 +454,7 @@ const en: Dict = {
   addBars: "add four bars",
   removePart: "remove part",
   ownKey: "own key",
+  partInKey: "this part in",
   addPart: "another part",
   reflection: "What did you notice?",
   reflectionHint: "One sentence is enough. This is what you read back in a month.",

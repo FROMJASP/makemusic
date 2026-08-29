@@ -4,8 +4,10 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Song } from "@/db/schema";
 import { Key as MusicKey } from "@/lib/theory";
+import { sameKey } from "@/lib/quest";
 import { SongData, Section, bars as makeBars, sectionKey, emptySong } from "@/lib/song";
-import { checkAll, Constraint } from "@/lib/constraints";
+import { checkAll, Constraint, keyPalette } from "@/lib/constraints";
+import { HoverCard } from "./HoverCard";
 import { useT } from "@/i18n/client";
 import {
   parseChord,
@@ -285,6 +287,7 @@ export function SongEditor({
               section={section}
               song={data}
               sectionIndex={si}
+              questKeys={keys}
               onMoveBar={moveBar}
               onChange={(fn) => update((d) => fn(d.sections[si]))}
               onRemove={
@@ -371,6 +374,7 @@ function SectionEditor({
   section,
   song,
   sectionIndex,
+  questKeys,
   onMoveBar,
   onChange,
   onRemove,
@@ -378,6 +382,7 @@ function SectionEditor({
   section: Section;
   song: SongData;
   sectionIndex: number;
+  questKeys: MusicKey[];
   onMoveBar: (from: { s: number; b: number }, to: { s: number; b: number }) => void;
   onChange: (fn: (s: Section) => void) => void;
   onRemove?: () => void;
@@ -400,19 +405,26 @@ function SectionEditor({
           className="display bg-transparent text-[16px] outline-none"
           size={Math.max(section.name.length, 6)}
         />
-        <label className="flex items-center gap-1.5 text-[12px] text-[var(--ink-3)]">
-          <input
-            type="checkbox"
-            checked={!!section.key}
-            onChange={(e) =>
-              onChange((s) => void (s.key = e.target.checked ? { ...song.key } : null))
-            }
-            className="h-3 w-3 accent-[var(--sage-deep)]"
-          />
-          {t.ownKey}
-        </label>
-        {section.key && (
-          <KeyPicker value={section.key} onChange={(k) => onChange((s) => void (s.key = k))} />
+        {/* Alleen quests met twee metgezellen laten een deel van toonsoort
+            wisselen, en dan alleen naar een van die twee. Anders kun je met dit
+            vinkje je eigen opdracht kapotmaken. */}
+        {questKeys.length > 1 && (
+          <span className="flex items-center gap-1.5 text-[12px] text-[var(--ink-3)]">
+            {t.partInKey}
+            {questKeys.map((k, i) => {
+              const active = i === 0 ? !section.key : !!section.key && sameKey(section.key, k);
+              return (
+                <button
+                  key={i}
+                  onClick={() => onChange((s) => void (s.key = i === 0 ? null : { ...k }))}
+                  className={`slot ${active ? "slot-active" : ""} px-2 py-0.5 text-[11px] font-bold`}
+                >
+                  {k.tonic}
+                  {k.mode === "minor" ? "m" : ""}
+                </button>
+              );
+            })}
+          </span>
         )}
         <span className="ml-auto flex gap-3 text-[12px] font-bold text-[var(--ink-3)]">
           <button
@@ -476,7 +488,10 @@ function BarCell({
   const { t } = useT();
   const [over, setOver] = useState(false);
   const [peek, setPeek] = useState(false);
+  // Klikken op een maat opent een kiezer; slepen blijft ook gewoon werken.
+  const [picking, setPicking] = useState<DOMRect | null>(null);
   const chord = parseChord(bar.chord);
+  const palette = keyPalette(songKey);
   const degree = chord ? analyzeChord(chord, songKey) : null;
   const shape =
     chord && bar.triad ? triadShape(chord, bar.triad.inversion, bar.triad.stringSet, songKey) : null;
@@ -503,7 +518,14 @@ function BarCell({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
       }}
       onDrop={handleDrop}
-      className={`group relative min-h-[74px] border-l border-[var(--ink-soft)] px-2 py-2 transition-colors ${
+      onClick={(e) => {
+        // Knopjes en keuzelijsten in de maat doen hun eigen ding; klik je ergens
+        // anders in de maat, dan opent de akkoordkiezer.
+        const tag = (e.target as HTMLElement).tagName;
+        if (tag === "BUTTON" || tag === "SELECT" || tag === "OPTION") return;
+        setPicking(e.currentTarget.getBoundingClientRect());
+      }}
+      className={`group barline relative min-h-[74px] cursor-pointer px-2 py-2 transition-colors ${
         over ? "bg-[color-mix(in_srgb,var(--sage)_45%,transparent)]" : ""
       }`}
     >
@@ -531,6 +553,7 @@ function BarCell({
         onChange={(e) => onChange((b) => void (b.chord = e.target.value))}
         onDragOver={(e) => e.preventDefault()}
         onDrop={handleDrop}
+        onFocus={(e) => setPicking(e.currentTarget.parentElement!.getBoundingClientRect())}
         placeholder="·"
         className="display w-full bg-transparent text-center text-[18px] outline-none placeholder:text-[var(--ink-3)]"
       />
@@ -561,6 +584,52 @@ function BarCell({
           </div>
         )}
       </div>
+
+      <HoverCard anchor={picking} place="below" width={236} interactive>
+        {/* Een portal bubbelt door de React-boom, dus zonder dit opent de klik
+            op een akkoord de kiezer meteen weer via de maat eronder. */}
+        <div
+          className="panel-soft p-2.5"
+          onClick={(e) => e.stopPropagation()}
+          onMouseLeave={() => setPicking(null)}
+        >
+          <div className="mb-1.5 flex items-baseline justify-between">
+            <span className="label">{t.pickChord}</span>
+            <button
+              onClick={() => {
+                onChange((b) => void (b.chord = ""));
+                setPicking(null);
+              }}
+              className="text-[11px] font-bold text-[var(--ink-3)] hover:text-[var(--rust)]"
+            >
+              {t.clearBar}
+            </button>
+          </div>
+          <ol className="grid grid-cols-4 gap-1.5">
+            {palette.map((p, i) => (
+              <li key={p.numeral}>
+                <button
+                  onClick={() => {
+                    onChange((b) => void (b.chord = p.symbol));
+                    setPicking(null);
+                  }}
+                  className={`slot ${
+                    bar.chord === p.symbol ? "slot-active" : ""
+                  } flex w-full flex-col items-center py-1`}
+                >
+                  <span className="text-[9px] font-bold leading-none text-[var(--ink-3)]">
+                    {i + 1}
+                  </span>
+                  <span className="display text-[13px] leading-none">{p.symbol}</span>
+                  <span className="text-[9px] font-bold leading-none text-[var(--ink-2)]">
+                    {p.numeral}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </HoverCard>
 
       {chord && (
         <div className="mt-1.5">
