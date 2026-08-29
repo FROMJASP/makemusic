@@ -57,6 +57,18 @@ export interface FretNote {
   inTonic: boolean;
 }
 
+/**
+ * Rijnummer van een snaar in een halsdiagram: 0 is bovenaan. Gitaardiagrammen
+ * tekenen de hoge E bovenaan, dus snaar 1 hoort op rij 0 en de lage E onderaan.
+ * Dit stond een keer omgekeerd, waardoor elke rij de noten van een andere snaar
+ * liet zien; vandaar dat het nu een eigen functie is met een test erop.
+ */
+export function stringRow(string: number): number {
+  return string - 1;
+}
+
+export const STRING_NAMES_TOP_DOWN = ["E", "B", "G", "D", "A", "E"];
+
 export function fretboardNotes(key: Key): FretNote[] {
   const tonic = parseNote(key.tonic) ?? 0;
   const steps = key.mode === "major" ? [0, 2, 4, 5, 7, 9, 11] : [0, 2, 3, 5, 7, 8, 10];

@@ -2,7 +2,14 @@
 
 import { useState } from "react";
 import { Key, keyLabel } from "@/lib/theory";
-import { cagedBoxes, fretboardNotes, CagedShape, FRETS } from "@/lib/caged";
+import {
+  cagedBoxes,
+  fretboardNotes,
+  stringRow,
+  STRING_NAMES_TOP_DOWN,
+  CagedShape,
+  FRETS,
+} from "@/lib/caged";
 import { useT } from "@/i18n/client";
 
 const MARKERS = [3, 5, 7, 9, 15];
@@ -51,7 +58,7 @@ export function Fretboard({ songKey }: { songKey: Key }) {
   const h = bandTop + 6 * cellH + 30;
 
   const x = (fret: number) => padL + fret * cellW + cellW / 2;
-  const y = (string: number) => bandTop + (6 - string) * cellH + cellH / 2;
+  const y = (string: number) => bandTop + stringRow(string) * cellH + cellH / 2;
   const bandX = (fret: number) => padL + fret * cellW;
 
   return (
@@ -171,7 +178,7 @@ export function Fretboard({ songKey }: { songKey: Key }) {
               {f === 0 ? "0" : f}
             </text>
           ))}
-          {["E", "B", "G", "D", "A", "E"].map((n, i) => (
+          {STRING_NAMES_TOP_DOWN.map((n, i) => (
             <text
               key={i}
               x={padL - 12}
