@@ -9,6 +9,7 @@ import { SongEditor } from "@/components/SongEditor";
 import { KeyShapes } from "@/components/KeyShapes";
 import { Character } from "@/components/Character";
 import { getDict } from "@/i18n/server";
+import { PanelPage } from "@/components/PanelPage";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,7 @@ export default async function ChallengePage({ params }: { params: Promise<{ id: 
     .orderBy(desc(songs.updatedAt));
 
   return (
+    <PanelPage>
     <div>
       <Link href="/" className="label hover:text-[var(--ink)]">
         ← {t.back}
@@ -106,5 +108,6 @@ export default async function ChallengePage({ params }: { params: Promise<{ id: 
         </section>
       )}
     </div>
+    </PanelPage>
   );
 }

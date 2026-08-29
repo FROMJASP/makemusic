@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { Fraunces, Nunito } from "next/font/google";
 import "./globals.css";
-import { Tabs } from "@/components/Tabs";
+import { TopBar } from "@/components/TopBar";
 import { getDict } from "@/i18n/server";
 import { LangProvider } from "@/i18n/client";
-import { CornerVine } from "@/components/Character";
+import { db } from "@/db";
+import { songs } from "@/db/schema";
 
 const fraunces = Fraunces({
   subsets: ["latin"],
@@ -21,21 +22,23 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const { lang, t } = await getDict();
+  const written = await db.select({ id: songs.id }).from(songs);
 
   return (
     <html lang={lang} className={`${fraunces.variable} ${nunito.variable}`}>
-      <body className="min-h-screen py-5 sm:py-8">
+      <body className="h-dvh overflow-hidden">
         <LangProvider lang={lang}>
-          <div className="mx-auto w-full max-w-5xl px-5 sm:px-8">
-            <Tabs
-              labels={{ quests: t.tabQuests, pieces: t.tabPieces, settings: t.tabSettings }}
-              brand={t.brand}
+          <div className="flex h-full flex-col">
+            <TopBar
+              labels={{
+                quests: t.tabQuests,
+                keys: t.tabKeys,
+                pieces: t.tabPieces,
+                settings: t.tabSettings,
+              }}
+              count={t.pieces(written.length)}
             />
-            <div className="panel rise relative -mt-[2px] overflow-hidden p-5 sm:p-7">
-              <CornerVine corner="tl" />
-              <CornerVine corner="br" />
-              <div className="relative">{children}</div>
-            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto py-4">{children}</div>
           </div>
         </LangProvider>
       </body>

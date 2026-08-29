@@ -7,11 +7,27 @@ export const LANGS: { code: Lang; label: string }[] = [
 
 export interface Dict {
   tabQuests: string;
+  tabKeys: string;
   tabPieces: string;
   tabSettings: string;
   brand: string;
 
   questsTitle: string;
+  keysTitle: string;
+  keysIntro: string;
+  statLight: string;
+  statTension: string;
+  statWarmth: string;
+  statWeight: string;
+  cosmetics: string;
+  locked: string;
+  cosmeticsHint: string;
+  chordsInKey: string;
+  slotHat: string;
+  slotEyewear: string;
+  slotItem: string;
+  dragToTurn: string;
+  pieces: (n: number) => string;
   questsIntro: string;
   back: string;
 
@@ -101,11 +117,28 @@ export interface Dict {
 
 const nl: Dict = {
   tabQuests: "Quests",
+  tabKeys: "Toonsoorten",
   tabPieces: "Mijn stukken",
   tabSettings: "Instellingen",
   brand: "gitaar",
 
   questsTitle: "Quests",
+  keysTitle: "Toonsoorten",
+  keysIntro:
+    "Elke toonsoort heeft een eigen karakter. Deze beschrijvingen komen uit de klassieke lijst van Schubart uit 1806, die musici nog altijd gebruiken.",
+  statLight: "Licht",
+  statTension: "Spanning",
+  statWarmth: "Warmte",
+  statWeight: "Gewicht",
+  cosmetics: "Uitrusting",
+  locked: "op slot",
+  cosmeticsHint: "Rond quests af om hoeden, brillen en voorwerpen vrij te spelen.",
+  chordsInKey: "Akkoorden",
+  slotHat: "Hoofd",
+  slotEyewear: "Bril",
+  slotItem: "In de hand",
+  dragToTurn: "sleep om te draaien",
+  pieces: (n) => `${n} ${n === 1 ? "stuk" : "stukken"}`,
   questsIntro:
     "Elke quest geeft je een paar beperkingen en verder niets. Schrijf er zoveel stukken onder als je wil, niemand kijkt ze na.",
   back: "quests",
@@ -196,11 +229,28 @@ const nl: Dict = {
 
 const en: Dict = {
   tabQuests: "Quests",
+  tabKeys: "Keys",
   tabPieces: "My pieces",
   tabSettings: "Settings",
   brand: "guitar",
 
   questsTitle: "Quests",
+  keysTitle: "Toonsoorten",
+  keysIntro:
+    "Elke toonsoort heeft een eigen karakter. Deze beschrijvingen komen uit de klassieke lijst van Schubart uit 1806, die musici nog altijd gebruiken.",
+  statLight: "Licht",
+  statTension: "Spanning",
+  statWarmth: "Warmte",
+  statWeight: "Gewicht",
+  cosmetics: "Uitrusting",
+  locked: "op slot",
+  cosmeticsHint: "Rond quests af om hoeden, brillen en voorwerpen vrij te spelen.",
+  chordsInKey: "Akkoorden",
+  slotHat: "Hoofd",
+  slotEyewear: "Bril",
+  slotItem: "In de hand",
+  dragToTurn: "sleep om te draaien",
+  pieces: (n) => `${n} ${n === 1 ? "stuk" : "stukken"}`,
   questsIntro:
     "Every quest gives you a handful of constraints and nothing else. Write as many pieces under it as you like, nobody marks them.",
   back: "quests",

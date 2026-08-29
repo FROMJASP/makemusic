@@ -6,6 +6,7 @@ import { keyLabel } from "@/lib/theory";
 import { checkAll } from "@/lib/constraints";
 import { Character, Flourish } from "@/components/Character";
 import { getDict } from "@/i18n/server";
+import { PanelPage } from "@/components/PanelPage";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ export default async function Home() {
   }
 
   return (
+    <PanelPage>
     <div>
       <div className="mb-4 flex items-center justify-center gap-3">
         <Flourish />
@@ -30,11 +32,11 @@ export default async function Home() {
         <Flourish flip />
       </div>
 
-      <p className="mx-auto mb-6 max-w-lg text-center text-[13.5px] text-[var(--ink-2)]">
+      <p className="mx-auto mb-6 max-w-xl text-center text-[13.5px] text-[var(--ink-2)]">
         {t.questsIntro}
       </p>
 
-      <ul className="space-y-2">
+      <ul className="grid gap-2 lg:grid-cols-2">
         {CHALLENGES.map((c) => {
           const text = c.text[lang];
           const stat = counts.get(c.id);
@@ -78,6 +80,7 @@ export default async function Home() {
         })}
       </ul>
     </div>
+    </PanelPage>
   );
 }
 

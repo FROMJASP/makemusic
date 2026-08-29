@@ -7,6 +7,7 @@ import { getChallenge } from "@/content/challenges";
 import { SongEditor } from "@/components/SongEditor";
 import { getDict } from "@/i18n/server";
 import { Character } from "@/components/Character";
+import { PanelPage } from "@/components/PanelPage";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ export default async function SongPage({ params }: { params: Promise<{ id: strin
   if (!challenge) notFound();
 
   return (
+    <PanelPage>
     <div>
       <Link
         href={`/challenge/${challenge.id}`}
@@ -31,5 +33,6 @@ export default async function SongPage({ params }: { params: Promise<{ id: strin
         <SongEditor song={song} challenge={challenge} />
       </div>
     </div>
+    </PanelPage>
   );
 }

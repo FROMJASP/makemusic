@@ -7,6 +7,7 @@ import { checkAll } from "@/lib/constraints";
 import { keyLabel } from "@/lib/theory";
 import { Character, Flourish } from "@/components/Character";
 import { getDict } from "@/i18n/server";
+import { PanelPage } from "@/components/PanelPage";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,7 @@ export default async function StukkenPage() {
   const all = await db.select().from(songs).orderBy(desc(songs.updatedAt));
 
   return (
+    <PanelPage>
     <div>
       <div className="mb-5 flex items-center justify-center gap-3">
         <Flourish />
@@ -27,7 +29,7 @@ export default async function StukkenPage() {
           {t.piecesEmpty}
         </p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="grid gap-2 lg:grid-cols-2">
           {all.map((s) => {
             const challenge = getChallenge(s.challengeId);
             const results = challenge ? checkAll(challenge.constraints, s.data, t) : [];
@@ -65,5 +67,6 @@ export default async function StukkenPage() {
         </ul>
       )}
     </div>
+    </PanelPage>
   );
 }

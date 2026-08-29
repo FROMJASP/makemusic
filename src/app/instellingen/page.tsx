@@ -2,6 +2,7 @@ import { getDict } from "@/i18n/server";
 import { LANGS } from "@/i18n/dict";
 import { setLanguage } from "@/app/settings-actions";
 import { Flourish } from "@/components/Character";
+import { PanelPage } from "@/components/PanelPage";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,7 @@ export default async function SettingsPage() {
   const { lang, t } = await getDict();
 
   return (
+    <PanelPage>
     <div>
       <div className="mb-6 flex items-center justify-center gap-3">
         <Flourish />
@@ -49,5 +51,6 @@ export default async function SettingsPage() {
         </form>
       </section>
     </div>
+    </PanelPage>
   );
 }
