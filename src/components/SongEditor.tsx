@@ -18,7 +18,10 @@ import {
 import { triadShape, Inversion, StringSet, STRING_SETS_ORDER } from "@/lib/fretboard";
 import { TriadDiagram } from "./TriadDiagram";
 import { ChordPalette } from "./ChordPalette";
-import { SpiritBadge } from "./SpiritBadge";
+import { KeyShapes } from "./KeyShapes";
+import { SpiritLive } from "./SpiritStage";
+import { SpiritSpec } from "@/content/keys";
+import Link from "next/link";
 import { VoicingCard } from "./VoicingCard";
 import { upsertSong, deleteSong } from "@/app/actions";
 
@@ -30,16 +33,49 @@ function isBlank(title: string, data: SongData): boolean {
 
 // Alleen kale data naar de client: de quest zelf bevat een functie en die kan
 // een servercomponent niet doorgeven.
+export interface QuestInfo {
+  title: string;
+  brief: string;
+  backHref: string;
+  changeHref: string;
+}
+
+export interface Companion {
+  id: string;
+  name: string;
+  epithet: string;
+  keyLabel: string;
+  spec: SpiritSpec;
+}
+
+export interface EarlierPiece {
+  id: string;
+  title: string;
+  done: number;
+  total: number;
+}
+
+/**
+ * De werkplek. Drie zones zoals het toonsoortenscherm: links wat er gevraagd
+ * wordt en met wie, in het midden je stuk, rechts de akkoorden om te pakken.
+ * Alles wat je nodig hebt staat naast elkaar in plaats van onder elkaar.
+ */
 export function SongEditor({
   song,
   challengeId,
   constraints,
   keys,
+  quest,
+  companions,
+  earlier,
 }: {
   song: Song | null;
   challengeId: string;
   constraints: Constraint[];
   keys: MusicKey[];
+  quest: QuestInfo;
+  companions: Companion[];
+  earlier: EarlierPiece[];
 }) {
   const router = useRouter();
   const { t } = useT();
@@ -102,41 +138,147 @@ export function SongEditor({
   }
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[1fr_15rem]">
-      <div>
-        <div className="mb-7">
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="display w-full border-b-2 border-dotted border-[var(--ink-3)] bg-transparent pb-1 text-[22px] outline-none focus:border-[var(--sage-deep)]"
-            placeholder={t.untitled}
-          />
-          <div className="mt-2 flex items-baseline gap-2 text-[13px] text-[var(--ink-2)]">
-            <span className="italic">{t.writtenIn}</span>
-            <KeyPicker
-              value={data.key}
-              onChange={(key) =>
-                update((d) => {
-                  const from = d.key;
-                  d.key = key;
-                  // Transponeer mee: je wil je idee behouden als je van toonsoort wisselt.
-                  for (const s of d.sections) {
-                    if (s.key) continue;
-                    for (const b of s.bars) if (b.chord) b.chord = transposeChord(b.chord, from, key);
-                  }
-                })
-              }
-            />
+    <div className="flex h-full min-h-0 gap-3 px-4 pb-4 sm:px-7">
+      {/* Links: wat er gevraagd wordt, met wie, en hoe ver je bent. */}
+      <aside className="panel flex w-[19rem] shrink-0 flex-col gap-4 overflow-y-auto p-5">
+        <div>
+          <Link href={quest.backHref} className="label hover:text-[var(--ink)]">
+            ← {t.back}
+          </Link>
+          <h1 className="display mt-2 text-[21px] leading-tight">{quest.title}</h1>
+          <p className="mt-1 text-[13px] leading-snug text-[var(--ink-2)]">{quest.brief}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {companions.map((c) => (
+            <span key={c.id} className="slot flex items-center gap-2 px-2 py-1.5">
+              <SpiritLive spec={c.spec} size={44} />
+              <span className="text-left">
+                <span className="display block text-[13px] leading-none">{c.name}</span>
+                <span className="block text-[10px] font-bold leading-none text-[var(--ink-3)]">
+                  {c.keyLabel}
+                </span>
+              </span>
+            </span>
+          ))}
+          <Link href={quest.changeHref} className="slot px-2.5 py-1 text-[11px] font-bold">
+            {t.change}
+          </Link>
+        </div>
+
+        <hr className="dotted" />
+
+        <div>
+          <div className="flex items-baseline justify-between">
+            <h2 className="label">{t.asked}</h2>
+            <span className="text-[12px] font-extrabold text-[var(--ink-2)]">
+              {doneCount} / {results.length}
+            </span>
           </div>
+          <ul className="mt-3 space-y-3">
+            {results.map((r, i) => (
+              <li key={i} className="flex gap-2 text-[13px] leading-snug">
+                <span className="mt-0.5 w-3.5 shrink-0">
+                  {r.satisfied ? (
+                    <Tick />
+                  ) : (
+                    <span
+                      className="mt-0.5 block h-3 w-3 border-[1.5px] border-[var(--ink-3)]"
+                      style={{ borderRadius: "3px 2px 4px 2px" }}
+                    />
+                  )}
+                </span>
+                <span>
+                  <span
+                    className={
+                      r.satisfied
+                        ? "text-[var(--ink-3)] line-through decoration-[var(--sage-deep)]"
+                        : "text-[var(--ink)]"
+                    }
+                  >
+                    {r.label}
+                  </span>
+                  {!r.satisfied && r.detail && (
+                    <span className="mt-0.5 block text-[12px] text-[var(--rust)]">{r.detail}</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-4 text-[11.5px] text-[var(--ink-3)]">
+            {!songId ? t.nothingYet : saved ? t.saved : t.saving}
+          </p>
         </div>
 
-        <div className="mb-5">
-          <SpiritBadge songKey={data.key} size="sm" withBlurb={false} />
+        {earlier.length > 0 && (
+          <>
+            <hr className="dotted" />
+            <div>
+              <h2 className="label mb-2">{t.earlier}</h2>
+              <ul className="space-y-1.5">
+                {earlier.map((e) => (
+                  <li key={e.id}>
+                    <Link
+                      href={`/song/${e.id}`}
+                      className="slot flex items-center gap-2 px-2.5 py-1.5"
+                    >
+                      <span className="display flex-1 truncate text-[13px]">{e.title}</span>
+                      <span
+                        className={`text-[11px] font-extrabold ${
+                          e.done === e.total ? "text-[var(--sage-deep)]" : "text-[var(--ink-3)]"
+                        }`}
+                      >
+                        {e.done}/{e.total}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </>
+        )}
+
+        {songId && (
+          <div className="mt-auto flex gap-2 pt-2">
+            <button onClick={startFresh} className="slot px-3 py-1.5 text-[12px] font-bold">
+              {t.newSheet}
+            </button>
+            <form action={deleteSong.bind(null, songId, challengeId)}>
+              <button className="slot px-3 py-1.5 text-[12px] font-bold text-[var(--ink-3)] hover:text-[var(--rust)]">
+                {t.discard}
+              </button>
+            </form>
+          </div>
+        )}
+      </aside>
+
+      {/* Midden: het stuk zelf. Dit is waar je werkt, dus dit krijgt de ruimte. */}
+      <section className="panel min-w-0 flex-1 overflow-y-auto p-6">
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          className="display w-full border-b-2 border-dotted border-[var(--ink-3)] bg-transparent pb-1 text-[24px] outline-none focus:border-[var(--sage-deep)]"
+          placeholder={t.untitled}
+        />
+        <div className="mt-2 flex items-baseline gap-2 text-[13px] text-[var(--ink-2)]">
+          <span className="italic">{t.writtenIn}</span>
+          <KeyPicker
+            value={data.key}
+            onChange={(key) =>
+              update((d) => {
+                const from = d.key;
+                d.key = key;
+                // Transponeer mee: je wil je idee behouden als je van toonsoort wisselt.
+                for (const s of d.sections) {
+                  if (s.key) continue;
+                  for (const b of s.bars) if (b.chord) b.chord = transposeChord(b.chord, from, key);
+                }
+              })
+            }
+          />
         </div>
 
-        <ChordPalette songKey={data.key} />
-
-        <div className="space-y-9">
+        <div className="mt-7 space-y-9">
           {data.sections.map((section, si) => (
             <SectionEditor
               key={section.id}
@@ -164,12 +306,12 @@ export function SongEditor({
               }),
             )
           }
-          className="slot mt-4 px-3.5 py-2 text-[13px] font-bold text-[var(--ink-2)]"
+          className="slot mt-5 px-3.5 py-2 text-[13px] font-bold text-[var(--ink-2)]"
         >
           + {t.addPart}
         </button>
 
-        <div className="mt-12">
+        <div className="mt-10">
           <h3 className="label mb-2">{t.reflection}</h3>
           <textarea
             value={data.reflection ?? ""}
@@ -179,67 +321,12 @@ export function SongEditor({
             className="panel-soft w-full resize-none p-3 text-[14px] leading-relaxed outline-none"
           />
         </div>
+      </section>
 
-        <div className="mt-10 flex items-center gap-5">
-          {songId && (
-            <>
-              <button
-                onClick={startFresh}
-                className="slot px-3 py-1.5 text-[12px] font-bold text-[var(--ink-2)]"
-              >
-                {t.newSheet}
-              </button>
-              <form action={deleteSong.bind(null, songId, challengeId)}>
-                <button className="slot px-3 py-1.5 text-[12px] font-bold text-[var(--ink-3)] hover:text-[var(--rust)]">
-                  {t.discard}
-                </button>
-              </form>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* De kantlijn: nagekeken door de docent. */}
-      <aside className="lg:sticky lg:top-6 lg:self-start">
-        <div className="panel-soft p-4">
-          <div className="flex items-baseline justify-between">
-            <h3 className="label">{t.asked}</h3>
-            <span className="text-[12px] font-extrabold text-[var(--ink-2)]">{doneCount} / {results.length}</span>
-          </div>
-          <ul className="mt-3 space-y-3">
-            {results.map((r, i) => (
-              <li key={i} className="flex gap-2 text-[13.5px] leading-snug">
-                <span className="mt-0.5 w-3.5 shrink-0">
-                  {r.satisfied ? (
-                    <Tick />
-                  ) : (
-                    <span
-                      className="mt-0.5 block h-3 w-3 border-[1.5px] border-[var(--ink-3)]"
-                      style={{ borderRadius: "3px 2px 4px 2px" }}
-                    />
-                  )}
-                </span>
-                <span>
-                  <span className={r.satisfied ? "text-[var(--ink-3)] line-through decoration-[var(--sage-deep)]" : "text-[var(--ink)]"}>
-                    {r.label}
-                  </span>
-                  {!r.satisfied && r.detail && (
-                    <span className="mt-0.5 block text-[12px] text-[var(--rust)]">
-                      {r.detail}
-                    </span>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-4 text-[11.5px] text-[var(--ink-3)]">
-            {!songId
-              ? t.nothingYet
-              : saved
-                ? t.saved
-                : t.saving}
-          </p>
-        </div>
+      {/* Rechts: de akkoorden om te pakken, dicht bij het raster. */}
+      <aside className="panel hidden w-[21rem] shrink-0 space-y-3 overflow-y-auto p-4 xl:block">
+        <ChordPalette songKey={data.key} />
+        <KeyShapes songKey={data.key} />
       </aside>
     </div>
   );

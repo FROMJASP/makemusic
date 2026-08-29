@@ -1,21 +1,18 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { getChallenge } from "@/content/challenges";
 import { checkAll } from "@/lib/constraints";
-import { SongEditor } from "@/components/SongEditor";
-import { KeyShapes } from "@/components/KeyShapes";
-import { SpiritBadge } from "@/components/SpiritBadge";
+import { SongEditor, Companion } from "@/components/SongEditor";
 import { SpiritPicker } from "@/components/SpiritPicker";
 import { SpiritThumb } from "@/components/SpiritThumb";
-import { Character } from "@/components/Character";
 import { getDict } from "@/i18n/server";
 import { PanelPage } from "@/components/PanelPage";
 import { spiritById } from "@/content/keys";
 import { keyLabel } from "@/lib/theory";
 import { sameKey } from "@/lib/quest";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -36,25 +33,20 @@ export default async function ChallengePage({
   const first = a ? spiritById(a) : undefined;
   const second = b ? spiritById(b) : undefined;
 
-  const header = (
-    <>
-      <Link href="/" className="label hover:text-[var(--ink)]">
-        ← {t.back}
-      </Link>
-      <header className="mt-3">
-        <h1 className="display text-[24px] leading-tight">{text.title}</h1>
-        <p className="mt-0.5 text-[14px] text-[var(--ink-2)]">{text.brief}</p>
-      </header>
-    </>
-  );
-
   // Zonder metgezel is er nog niets te schrijven: eerst kiezen.
   if (!first || (challenge.keySlots === 2 && !second)) {
     return (
       <PanelPage>
         <div>
-          {header}
+          <Link href="/" className="label hover:text-[var(--ink)]">
+            ← {t.back}
+          </Link>
+          <header className="mt-3">
+            <h1 className="display text-[24px] leading-tight">{text.title}</h1>
+            <p className="mt-0.5 text-[14px] text-[var(--ink-2)]">{text.brief}</p>
+          </header>
           <hr className="dotted my-5" />
+
           {!first ? (
             <SpiritPicker slot={0} title={t.chooseCompanion} hint={t.chooseCompanionHint} />
           ) : (
@@ -67,7 +59,10 @@ export default async function ChallengePage({
                     {first.name[lang]} · {keyLabel(first.key, t)}
                   </p>
                 </div>
-                <Link href={`/challenge/${id}`} className="slot ml-auto px-3 py-1.5 text-[12px] font-bold">
+                <Link
+                  href={`/challenge/${id}`}
+                  className="slot ml-auto px-3 py-1.5 text-[12px] font-bold"
+                >
                   {t.change}
                 </Link>
               </div>
@@ -86,67 +81,38 @@ export default async function ChallengePage({
     await db.select().from(songs).where(eq(songs.challengeId, id)).orderBy(desc(songs.updatedAt))
   ).filter((s) => sameKey(s.data.key, keys[0]));
 
+  const companions: Companion[] = [first, ...(second ? [second] : [])].map((sp) => ({
+    id: sp.id,
+    name: sp.name[lang],
+    epithet: sp.epithet[lang],
+    keyLabel: keyLabel(sp.key, t),
+    spec: sp.spec,
+  }));
+
+  const earlier = mine.map((s) => {
+    const r = checkAll(constraints, s.data, t);
+    return {
+      id: s.id,
+      title: s.title,
+      done: r.filter((x) => x.satisfied).length,
+      total: r.length,
+    };
+  });
+
   return (
-    <PanelPage>
-      <div>
-        {header}
-
-        <div className={`mt-4 grid gap-3 ${second ? "lg:grid-cols-2" : "max-w-md"}`}>
-          <SpiritBadge songKey={first.key} motion={challenge.motion} />
-          {second && <SpiritBadge songKey={second.key} motion={challenge.motion} />}
-        </div>
-        <div className="mt-2 flex items-center gap-3 text-[12px] text-[var(--ink-3)]">
-          <span>
-            {t.withCompanion(first.name[lang])}
-            {second ? ` ${t.andThen(second.name[lang])}` : ""}
-          </span>
-          <Link href={`/challenge/${id}`} className="slot px-2.5 py-1 font-bold">
-            {t.pickAnother}
-          </Link>
-        </div>
-
-        <div className="mt-4">
-          <KeyShapes songKey={keys[0]} />
-        </div>
-
-        <hr className="dotted my-6" />
-
-        <SongEditor song={null} challengeId={challenge.id} constraints={constraints} keys={keys} />
-
-        {mine.length > 0 && (
-          <section className="mt-8">
-            <hr className="dotted mb-5" />
-            <h2 className="label mb-2.5">{t.earlier}</h2>
-            <ul className="space-y-2">
-              {mine.map((s) => {
-                const results = checkAll(constraints, s.data, t);
-                const done = results.filter((r) => r.satisfied).length;
-                const af = done === results.length;
-                return (
-                  <li key={s.id}>
-                    <Link
-                      href={`/song/${s.id}`}
-                      className={`slot ${af ? "slot-active" : ""} flex items-center gap-3 px-3.5 py-2.5`}
-                    >
-                      <span className="tile" style={{ width: 34, height: 34 }}>
-                        <Character name="quill" size={20} />
-                      </span>
-                      <span className="display flex-1 text-[15px]">{s.title}</span>
-                      <span
-                        className={`text-[12px] font-extrabold ${
-                          af ? "text-[var(--sage-deep)]" : "text-[var(--ink-3)]"
-                        }`}
-                      >
-                        {done} / {results.length}
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
-      </div>
-    </PanelPage>
+    <SongEditor
+      song={null}
+      challengeId={challenge.id}
+      constraints={constraints}
+      keys={keys}
+      quest={{
+        title: text.title,
+        brief: text.brief,
+        backHref: "/",
+        changeHref: `/challenge/${challenge.id}`,
+      }}
+      companions={companions}
+      earlier={earlier}
+    />
   );
 }

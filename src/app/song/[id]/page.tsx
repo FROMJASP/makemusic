@@ -1,43 +1,51 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getChallenge } from "@/content/challenges";
-import { SongEditor } from "@/components/SongEditor";
+import { SongEditor, Companion } from "@/components/SongEditor";
 import { getDict } from "@/i18n/server";
-import { SpiritPortrait } from "@/components/SpiritPortrait";
-import { PanelPage } from "@/components/PanelPage";
+import { spiritFor } from "@/content/keys";
+import { keyLabel } from "@/lib/theory";
+import { idFromKey } from "@/lib/quest";
 
 export const dynamic = "force-dynamic";
 
 export default async function SongPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { lang } = await getDict();
+  const { lang, t } = await getDict();
   const [song] = await db.select().from(songs).where(eq(songs.id, id));
   if (!song) notFound();
   const challenge = getChallenge(song.challengeId);
   if (!challenge) notFound();
+
   const keys = song.data.questKeys ?? [song.data.key];
+  const text = challenge.text[lang];
+  const companions: Companion[] = keys.map((k) => {
+    const sp = spiritFor(k);
+    return {
+      id: sp.id,
+      name: sp.name[lang],
+      epithet: sp.epithet[lang],
+      keyLabel: keyLabel(sp.key, t),
+      spec: sp.spec,
+    };
+  });
 
   return (
-    <PanelPage>
-    <div>
-      <Link
-        href={`/challenge/${challenge.id}`}
-        className="label flex items-center gap-2 hover:text-[var(--ink)]"
-      >
-        {challenge.text[lang].title}
-      </Link>
-      <div className="mt-4">
-        <SongEditor
-          song={song}
-          challengeId={challenge.id}
-          constraints={challenge.constraints(keys[0], keys[1])}
-          keys={keys}
-        />
-      </div>
-    </div>
-    </PanelPage>
+    <SongEditor
+      song={song}
+      challengeId={challenge.id}
+      constraints={challenge.constraints(keys[0], keys[1])}
+      keys={keys}
+      quest={{
+        title: text.title,
+        brief: text.brief,
+        backHref: `/challenge/${challenge.id}?a=${idFromKey(keys[0])}`,
+        changeHref: `/challenge/${challenge.id}`,
+      }}
+      companions={companions}
+      earlier={[]}
+    />
   );
 }

@@ -85,6 +85,9 @@ export interface Dict {
   why: string;
   remember: string;
   asked: string;
+  theQuest: string;
+  reference: string;
+  workArea: string;
   earlier: string;
   shapes: string;
   moreOnKey: (key: string) => string;
@@ -254,6 +257,9 @@ const nl: Dict = {
   why: "Waarom",
   remember: "Onthoud dit",
   asked: "Gevraagd",
+  theQuest: "De opdracht",
+  reference: "Naslag",
+  workArea: "Je stuk",
   earlier: "Eerder geschreven",
   shapes: "Grepen",
   moreOnKey: (key) => `Meer over ${key}`,
@@ -423,6 +429,9 @@ const en: Dict = {
   why: "Why",
   remember: "Remember this",
   asked: "Required",
+  theQuest: "The quest",
+  reference: "Reference",
+  workArea: "Your piece",
   earlier: "Written earlier",
   shapes: "Shapes",
   moreOnKey: (key) => `More on ${key}`,
