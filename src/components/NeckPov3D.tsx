@@ -70,6 +70,9 @@ export function NeckPov3D({
   style?: React.CSSProperties;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  // De camerastand leeft buiten het effect, zodat hij blijft staan als je een
+  // andere vorm kiest. Anders sprong het beeld terug bij elke klik.
+  const view = useRef<{ az: number; el: number; r: number } | null>(null);
 
   useEffect(() => {
     const el = host.current;
@@ -262,15 +265,23 @@ export function NeckPov3D({
 
     // De camera staat waar je hoofd staat: boven de body, aan jouw kant, en
     // kijkt langs de hals naar de kam.
-    // Basisstand van de camera. Zoomen schuift 'm langs deze kijklijn heen en
-    // weer, zodat de hoek hetzelfde blijft en alleen de afstand verandert.
+    // De camera draait om een punt halverwege de hals: azimut om de verticale
+    // as, hoogte eroverheen, en de afstand als zoom.
     const target = new THREE.Vector3(NUT_X + 2.4, -0.15, 0);
-    const home = new THREE.Vector3(bodyX + 1.1, 3.3, 2.35);
-    const offset = home.clone().sub(target);
-    let dolly = 1;
+
+    if (!view.current) {
+      const home = new THREE.Vector3(bodyX + 1.1, 3.3, 2.35).sub(target);
+      const r = home.length();
+      view.current = { az: Math.atan2(home.x, home.z), el: Math.asin(home.y / r), r };
+    }
 
     function place() {
-      camera.position.copy(target).add(offset.clone().multiplyScalar(dolly));
+      const v = view.current!;
+      camera.position.set(
+        target.x + v.r * Math.cos(v.el) * Math.sin(v.az),
+        target.y + v.r * Math.sin(v.el),
+        target.z + v.r * Math.cos(v.el) * Math.cos(v.az),
+      );
       camera.lookAt(target);
     }
     place();
@@ -290,8 +301,6 @@ export function NeckPov3D({
     let dragging = false;
     let lastX = 0;
     let lastY = 0;
-    let yaw = 0;
-    let pitch = 0;
 
     function onDown(e: PointerEvent) {
       dragging = true;
@@ -301,10 +310,13 @@ export function NeckPov3D({
     }
     function onMove(e: PointerEvent) {
       if (!dragging) return;
-      yaw += (e.clientX - lastX) * 0.004;
-      pitch = Math.max(-0.35, Math.min(0.5, pitch + (e.clientY - lastY) * 0.003));
+      const v = view.current!;
+      v.az -= (e.clientX - lastX) * 0.006;
+      // Niet onder de gitaar door en niet recht van boven.
+      v.el = Math.max(-0.15, Math.min(1.25, v.el + (e.clientY - lastY) * 0.005));
       lastX = e.clientX;
       lastY = e.clientY;
+      place();
     }
     function onUp() {
       dragging = false;
@@ -312,8 +324,9 @@ export function NeckPov3D({
     function onWheel(e: WheelEvent) {
       e.preventDefault();
       // Trackpad-knijpen komt binnen als wheel met ctrlKey; beide voelen gelijk.
+      const v = view.current!;
       const step = e.ctrlKey ? e.deltaY * 0.012 : e.deltaY * 0.0016;
-      dolly = Math.max(0.42, Math.min(2.6, dolly + step));
+      v.r = Math.max(2.6, Math.min(17, v.r * (1 + step)));
       place();
     }
     renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
@@ -326,8 +339,6 @@ export function NeckPov3D({
     let raf = 0;
     function frame() {
       raf = requestAnimationFrame(frame);
-      root.rotation.y = yaw;
-      root.rotation.z = pitch * 0.4;
       renderer.render(scene, camera);
     }
     frame();

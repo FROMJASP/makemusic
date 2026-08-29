@@ -5,7 +5,9 @@ import { desc } from "drizzle-orm";
 import { getChallenge } from "@/content/challenges";
 import { checkAll } from "@/lib/constraints";
 import { keyLabel } from "@/lib/theory";
-import { Character, Flourish } from "@/components/Character";
+import { spiritFor } from "@/content/keys";
+import { Flourish } from "@/components/Character";
+import { SpiritThumb } from "@/components/SpiritThumb";
 import { getDict } from "@/i18n/server";
 import { PanelPage } from "@/components/PanelPage";
 
@@ -45,7 +47,7 @@ export default async function StukkenPage() {
                   className={`slot ${af ? "slot-active" : ""} flex items-center gap-3.5 px-3.5 py-3`}
                 >
                   <span className="tile" style={{ width: 40, height: 40 }}>
-                    <Character name="quill" size={25} />
+                    <SpiritThumb spirit={spiritFor(s.data.key)} size={34} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="display block text-[16px] leading-tight">{s.title}</span>

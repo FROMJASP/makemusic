@@ -2,26 +2,17 @@ import Link from "next/link";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
 import { CHALLENGES } from "@/content/challenges";
-import { keyLabel } from "@/lib/theory";
 import { checkAll } from "@/lib/constraints";
-import { KEY_SPIRITS, spiritById } from "@/content/keys";
+import { KEY_SPIRITS, spiritById, spiritFor } from "@/content/keys";
 import { Flourish } from "@/components/Character";
-import { SpiritPortrait } from "@/components/SpiritPortrait";
+import { SpiritThumb } from "@/components/SpiritThumb";
 import { getDict } from "@/i18n/server";
 import { PanelPage } from "@/components/PanelPage";
-import { sameKey } from "@/lib/quest";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home({
-  searchParams,
-}: {
-  searchParams: Promise<{ with?: string }>;
-}) {
-  const { with: withId } = await searchParams;
+export default async function Home() {
   const { lang, t } = await getDict();
-
-  const spirit = (withId ? spiritById(withId) : undefined) ?? KEY_SPIRITS[0];
   const all = await db.select().from(songs);
 
   return (
@@ -37,70 +28,25 @@ export default async function Home({
           {t.questsIntro}
         </p>
 
-        {/* Kies eerst met wie je speelt; de quests werken in elke toonsoort. */}
-        <section className="panel-soft mb-6 p-3">
-          <h2 className="label mb-2">{t.yourCompanion}</h2>
-          <ul className="flex gap-2 overflow-x-auto pb-1">
-            {KEY_SPIRITS.map((s) => (
-              <li key={s.id}>
-                <Link
-                  href={`/?with=${s.id}`}
-                  scroll={false}
-                  className={`slot ${
-                    s.id === spirit.id ? "slot-active" : ""
-                  } flex w-[76px] flex-col items-center gap-0.5 px-1 py-1.5`}
-                >
-                  <SpiritPortrait spec={s.spec} size={44} />
-                  <span className="display text-[12px] leading-none">{s.name[lang]}</span>
-                  <span className="text-[9.5px] font-bold leading-none text-[var(--ink-3)]">
-                    {s.key.tonic}
-                    {s.key.mode === "minor" ? "m" : ""}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <div className="mb-2.5 flex items-center gap-3">
-          <SpiritPortrait spec={spirit.spec} size={40} />
-          <div>
-            <h2 className="display text-[17px] leading-none">
-              {t.questsWith(spirit.name[lang])}
-            </h2>
-            <p className="mt-0.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-[var(--ink-3)]">
-              {keyLabel(spirit.key, t)} · {spirit.epithet[lang]}
-            </p>
-          </div>
-          <span
-            className="ml-auto h-[3px] flex-1 rounded-full"
-            style={{ background: spirit.spec.colors[1], opacity: 0.45 }}
-          />
-        </div>
-
         <ul className="stagger grid gap-2 lg:grid-cols-2">
           {CHALLENGES.map((c) => {
-            const constraints = c.constraints(spirit.key, spirit.key);
-            const mine = all.filter(
-              (s) => s.challengeId === c.id && sameKey(s.data.key, spirit.key),
-            );
+            const mine = all.filter((s) => s.challengeId === c.id);
+            const total = c.constraints(KEY_SPIRITS[0].key, KEY_SPIRITS[0].key).length;
             const best = mine.reduce((acc, s) => {
-              const r = checkAll(
-                c.constraints(spirit.key, (s.data.questKeys ?? [])[1] ?? spirit.key),
-                s.data,
-                t,
-              );
+              const keys = s.data.questKeys ?? [s.data.key];
+              const r = checkAll(c.constraints(keys[0], keys[1]), s.data, t);
               return Math.max(acc, r.filter((x) => x.satisfied).length);
             }, 0);
-            const total = constraints.length;
+            // Met welke karakters is deze quest al gedaan?
+            const withWho = [...new Set(mine.map((s) => spiritFor(s.data.key).id))];
             const done = mine.length > 0 && best === total;
 
             return (
               <li key={c.id}>
                 <Link
-                  href={`/challenge/${c.id}?a=${spirit.id}`}
+                  href={`/challenge/${c.id}`}
                   className={`slot ${done ? "slot-active" : ""} flex h-full items-center gap-3.5 px-3.5 py-3`}
-                  style={done ? undefined : { borderLeft: `4px solid ${spirit.spec.colors[1]}` }}
+                  
                 >
                   <span className="min-w-0 flex-1">
                     <span className="display block text-[16px] leading-tight">
@@ -110,6 +56,15 @@ export default async function Home({
                       {c.text[lang].brief}
                     </span>
                   </span>
+                  {/* Met wie je hem al gedaan hebt */}
+                  {withWho.length > 0 && (
+                    <span className="flex shrink-0 -space-x-2">
+                      {withWho.slice(0, 4).map((id) => {
+                        const sp = spiritById(id);
+                        return sp ? <SpiritThumb key={id} spirit={sp} size={30} /> : null;
+                      })}
+                    </span>
+                  )}
                   <span className="flex shrink-0 flex-col items-end gap-1">
                     {c.keySlots === 2 && (
                       <span className="rounded-full bg-[var(--parch-deep)] px-2 py-0.5 text-[9.5px] font-extrabold text-[var(--ink-2)]">

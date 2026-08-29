@@ -9,7 +9,7 @@ import { Fretboard } from "./Fretboard";
 import { NeckPovPanel } from "./NeckPovPanel";
 import { ChordInfoCard } from "./ChordInfoCard";
 import { keyLabel } from "@/lib/theory";
-import { SpiritPortrait } from "./SpiritPortrait";
+import { SpiritThumb } from "./SpiritThumb";
 import { HoverCard } from "./HoverCard";
 import { spiritFor } from "@/content/keys";
 import { useT } from "@/i18n/client";
@@ -82,7 +82,7 @@ export function KeyLobby() {
                 } flex w-[80px] flex-col items-center gap-0.5 px-1 py-1.5`}
                 title={s.name[lang]}
               >
-                <SpiritPortrait spec={s.spec} size={46} />
+                <SpiritThumb spirit={s} size={46} />
                 <span className="display text-[12px] leading-none">
                   {s.key.tonic}
                   {s.key.mode === "minor" ? "m" : ""}

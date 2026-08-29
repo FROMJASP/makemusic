@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { KEY_SPIRITS } from "@/content/keys";
 import { keyLabel } from "@/lib/theory";
-import { SpiritPortrait } from "./SpiritPortrait";
+import { SpiritThumb } from "./SpiritThumb";
 import { useT } from "@/i18n/client";
 
 /** Kies je metgezel voor deze quest. Slot 0 is de eerste, slot 1 de tweede. */
@@ -41,7 +41,7 @@ export function SpiritPicker({
               onClick={() => choose(s.id)}
               className="slot flex w-full flex-col items-center gap-1 px-2 py-2.5"
             >
-              <SpiritPortrait spec={s.spec} size={54} />
+              <SpiritThumb spirit={s} size={58} />
               <span className="display text-[13px] leading-none">{s.name[lang]}</span>
               <span className="text-[10px] font-bold leading-none text-[var(--ink-3)]">
                 {keyLabel(s.key, t)}

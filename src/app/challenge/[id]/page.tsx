@@ -9,7 +9,7 @@ import { SongEditor } from "@/components/SongEditor";
 import { KeyShapes } from "@/components/KeyShapes";
 import { SpiritBadge } from "@/components/SpiritBadge";
 import { SpiritPicker } from "@/components/SpiritPicker";
-import { SpiritPortrait } from "@/components/SpiritPortrait";
+import { SpiritThumb } from "@/components/SpiritThumb";
 import { Character } from "@/components/Character";
 import { getDict } from "@/i18n/server";
 import { PanelPage } from "@/components/PanelPage";
@@ -60,7 +60,7 @@ export default async function ChallengePage({
           ) : (
             <>
               <div className="mb-5 flex items-center gap-3">
-                <SpiritPortrait spec={first.spec} size={46} />
+                <SpiritThumb spirit={first} size={46} />
                 <div>
                   <p className="label">{t.companion}</p>
                   <p className="display text-[16px] leading-none">
