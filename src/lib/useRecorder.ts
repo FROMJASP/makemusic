@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAudioSettings } from "./audioSettings";
 
 export interface InputDevice {
   id: string;
@@ -17,13 +18,22 @@ export interface Recording {
  * onderdrukking en ruisfilters zijn voor spraak en slopen een gitaarsignaal.
  */
 export function useRecorder() {
+  const [settings, setSettings] = useAudioSettings();
   const [devices, setDevices] = useState<InputDevice[]>([]);
-  const [deviceId, setDeviceId] = useState<string>("");
+  const [outputs, setOutputs] = useState<InputDevice[]>([]);
   const [armed, setArmed] = useState(false);
   const [level, setLevel] = useState(0);
+  const [channels, setChannels] = useState(1);
   const [error, setError] = useState<string | null>(null);
 
+  const deviceId = settings.inputDeviceId;
+  const setDeviceId = (id: string) => setSettings({ inputDeviceId: id, inputChannel: 0 });
+  const channel = settings.inputChannel;
+  const setChannel = (n: number) => setSettings({ inputChannel: n });
+
   const stream = useRef<MediaStream | null>(null);
+  /** Het losgetrokken kanaal; dit is wat de recorder te horen krijgt. */
+  const picked = useRef<MediaStream | null>(null);
   const ctx = useRef<AudioContext | null>(null);
   const analyser = useRef<AnalyserNode | null>(null);
   const raf = useRef(0);
@@ -33,11 +43,16 @@ export function useRecorder() {
 
   const refreshDevices = useCallback(async () => {
     const all = await navigator.mediaDevices.enumerateDevices();
-    const ins = all
-      .filter((d) => d.kind === "audioinput")
-      .map((d, i) => ({ id: d.deviceId, label: d.label || `Ingang ${i + 1}` }));
-    setDevices(ins);
-    setDeviceId((cur) => cur || ins[0]?.id || "");
+    setDevices(
+      all
+        .filter((d) => d.kind === "audioinput")
+        .map((d, i) => ({ id: d.deviceId, label: d.label || `Ingang ${i + 1}` })),
+    );
+    setOutputs(
+      all
+        .filter((d) => d.kind === "audiooutput")
+        .map((d, i) => ({ id: d.deviceId, label: d.label || `Uitgang ${i + 1}` })),
+    );
   }, []);
 
   useEffect(() => {
@@ -50,6 +65,7 @@ export function useRecorder() {
     cancelAnimationFrame(raf.current);
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
+    picked.current = null;
     analyser.current = null;
     setArmed(false);
     setLevel(0);
@@ -58,16 +74,24 @@ export function useRecorder() {
   const arm = useCallback(async () => {
     setError(null);
     try {
+      // Zoveel kanalen vragen als de kaart wil geven; hieronder pikken we er
+      // eentje uit. Vraag je er maar één, dan krijg je altijd de eerste ingang.
       const media = await navigator.mediaDevices.getUserMedia({
         audio: {
           deviceId: deviceId ? { exact: deviceId } : undefined,
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
-          channelCount: 1,
+          channelCount: { ideal: 16 },
         },
       });
       stream.current = media;
+
+      const track = media.getAudioTracks()[0];
+      const got = track.getSettings().channelCount ?? 1;
+      const max = track.getCapabilities?.().channelCount?.max ?? got;
+      const count = Math.max(1, Math.max(got, max === Infinity ? got : max));
+      setChannels(count);
 
       if (!ctx.current) {
         const Ctor =
@@ -77,10 +101,35 @@ export function useRecorder() {
       }
       if (ctx.current.state === "suspended") await ctx.current.resume();
 
+      if (settings.outputDeviceId && "setSinkId" in ctx.current) {
+        try {
+          await (ctx.current as AudioContext & { setSinkId(id: string): Promise<void> }).setSinkId(
+            settings.outputDeviceId,
+          );
+        } catch {
+          // uitgang niet beschikbaar; dan blijft de standaard staan
+        }
+      }
+
       const source = ctx.current.createMediaStreamSource(media);
+
+      // Eén kanaal eruit pikken, en dat kanaal is wat we meten en opnemen.
+      let tap: AudioNode = source;
+      if (count > 1) {
+        const splitter = ctx.current.createChannelSplitter(count);
+        const pick = ctx.current.createGain();
+        source.connect(splitter);
+        splitter.connect(pick, Math.min(channel, count - 1));
+        tap = pick;
+      }
+
+      const dest = ctx.current.createMediaStreamDestination();
+      tap.connect(dest);
+      picked.current = dest.stream;
+
       const node = ctx.current.createAnalyser();
       node.fftSize = 1024;
-      source.connect(node);
+      tap.connect(node);
       analyser.current = node;
 
       // Labels zijn pas zichtbaar nadat toestemming is gegeven.
@@ -100,15 +149,16 @@ export function useRecorder() {
       setError(e instanceof Error ? e.message : "geen toegang tot de ingang");
       setArmed(false);
     }
-  }, [deviceId, refreshDevices]);
+  }, [deviceId, channel, settings.outputDeviceId, refreshDevices]);
 
   useEffect(() => () => disarm(), [disarm]);
 
   const start = useCallback(() => {
-    if (!stream.current) return false;
+    const source = picked.current ?? stream.current;
+    if (!source) return false;
     const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
     const mime = types.find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
-    const rec = new MediaRecorder(stream.current, mime ? { mimeType: mime } : undefined);
+    const rec = new MediaRecorder(source, mime ? { mimeType: mime } : undefined);
     chunks.current = [];
     rec.ondataavailable = (e) => {
       if (e.data.size) chunks.current.push(e.data);
@@ -134,5 +184,22 @@ export function useRecorder() {
     return { blob, ms };
   }, []);
 
-  return { devices, deviceId, setDeviceId, armed, arm, disarm, level, error, start, stop };
+  return {
+    devices,
+    outputs,
+    deviceId,
+    setDeviceId,
+    channel,
+    setChannel,
+    channels,
+    outputDeviceId: settings.outputDeviceId,
+    setOutputDeviceId: (id: string) => setSettings({ outputDeviceId: id }),
+    armed,
+    arm,
+    disarm,
+    level,
+    error,
+    start,
+    stop,
+  };
 }

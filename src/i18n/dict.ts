@@ -113,6 +113,15 @@ export interface Dict {
   record: string;
   recording: string;
   input: string;
+  audioSettings: string;
+  audioHint: string;
+  inputChannel: string;
+  channelN: (n: number) => string;
+  output: string;
+  systemDefault: string;
+  testLevel: string;
+  goToSettings: string;
+  monoNote: string;
   connect: string;
   disconnect: string;
   levelLabel: string;
@@ -308,6 +317,16 @@ const nl: Dict = {
   record: "Opnemen",
   recording: "Bezig met opnemen",
   input: "Ingang",
+  audioSettings: "Geluid",
+  audioHint:
+    "Kies je geluidskaart en het kanaal waarop je speelt. Veel interfaces hebben meerdere ingangen; zonder keuze neem je altijd de eerste op.",
+  inputChannel: "Kanaal",
+  channelN: (n) => `Kanaal ${n}`,
+  output: "Uitgang",
+  systemDefault: "Systeemstandaard",
+  testLevel: "Verbind en speel om het niveau te zien.",
+  goToSettings: "instellingen",
+  monoNote: "Er wordt één kanaal opgenomen, in mono.",
   connect: "Verbinden",
   disconnect: "Loskoppelen",
   levelLabel: "Niveau",
@@ -503,6 +522,16 @@ const en: Dict = {
   record: "Record",
   recording: "Recording",
   input: "Input",
+  audioSettings: "Audio",
+  audioHint:
+    "Pick your interface and the channel you play on. Many interfaces have several inputs; without a choice you always record the first one.",
+  inputChannel: "Channel",
+  channelN: (n) => `Channel ${n}`,
+  output: "Output",
+  systemDefault: "System default",
+  testLevel: "Connect and play to see the level.",
+  goToSettings: "settings",
+  monoNote: "One channel is recorded, in mono.",
   connect: "Connect",
   disconnect: "Disconnect",
   levelLabel: "Level",

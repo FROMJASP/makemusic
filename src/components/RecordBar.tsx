@@ -2,13 +2,15 @@
 
 import { useT } from "@/i18n/client";
 import { InputDevice } from "@/lib/useRecorder";
+import { AudioStatus } from "./AudioSettings";
 import { Take } from "@/db/schema";
 
 /** De opnamebalk: welke ingang, hoe hard, en wat er al opgenomen is. */
 export function RecordBar({
   devices,
   deviceId,
-  setDeviceId,
+  channel,
+  channels,
   armed,
   onArm,
   onDisarm,
@@ -23,7 +25,8 @@ export function RecordBar({
 }: {
   devices: InputDevice[];
   deviceId: string;
-  setDeviceId: (id: string) => void;
+  channel: number;
+  channels: number;
   armed: boolean;
   onArm: () => void;
   onDisarm: () => void;
@@ -46,19 +49,11 @@ export function RecordBar({
     <section className="panel-soft mt-4 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="label">{t.input}</span>
-
-        <select
-          value={deviceId}
-          onChange={(e) => setDeviceId(e.target.value)}
-          className="max-w-[15rem] text-[12px]"
-        >
-          {devices.length === 0 && <option value="">—</option>}
-          {devices.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.label}
-            </option>
-          ))}
-        </select>
+        <span className="max-w-[15rem] truncate text-[12px] font-bold text-[var(--ink-2)]">
+          {devices.find((d) => d.id === deviceId)?.label ?? t.systemDefault}
+          {channels > 1 ? ` · ${t.channelN(channel + 1)}` : ""}
+        </span>
+        <AudioStatus />
 
         <button
           onClick={armed ? onDisarm : onArm}

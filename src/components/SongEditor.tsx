@@ -389,7 +389,8 @@ export function SongEditor({
         <RecordBar
           devices={rec.devices}
           deviceId={rec.deviceId}
-          setDeviceId={rec.setDeviceId}
+          channel={rec.channel}
+          channels={rec.channels}
           armed={rec.armed}
           onArm={() => void rec.arm()}
           onDisarm={rec.disarm}
