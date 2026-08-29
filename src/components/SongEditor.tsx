@@ -136,6 +136,8 @@ export function SongEditor({
   const comp = data.comp ?? {};
   const [metronome, setMetronome] = useState(true);
   const [chordsAlong, setChordsAlong] = useState(true);
+  /** Vier tellen vooraf. Soms wil je gewoon meteen beginnen. */
+  const [countIn, setCountIn] = useState(true);
   const bpm = data.bpm ?? 92;
   const total = totalBars(data);
 
@@ -380,7 +382,7 @@ export function SongEditor({
       {
         bpm,
         metronome,
-        countIn: true,
+        countIn,
         loop: looping ? { times: null } : null,
         chords: chordsAlong,
       },
@@ -446,6 +448,8 @@ export function SongEditor({
         onMetronome={() => setMetronome((v) => !v)}
         chordsAlong={chordsAlong}
         onChordsAlong={() => setChordsAlong((v) => !v)}
+        countIn={countIn}
+        onCountIn={() => setCountIn((v) => !v)}
         loop={loop}
         totalBars={total}
         onToggleLoop={() => setLoop(loop ? null : { from: 0, to: Math.max(0, total - 1) })}

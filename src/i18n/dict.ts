@@ -169,6 +169,7 @@ export interface Dict {
   tempo: string;
   metronome: string;
   countIn: string;
+  countInHint: string;
   playPart: string;
   newSheet: string;
   discard: string;
@@ -407,6 +408,7 @@ const nl: Dict = {
   tempo: "Tempo",
   metronome: "Klik",
   countIn: "Aftellen",
+  countInHint: "Vier tellen voordat het begint. Uit betekent: meteen los.",
   playPart: "speel dit deel",
   newSheet: "Nieuw blad",
   discard: "Weggooien",
@@ -645,6 +647,7 @@ const en: Dict = {
   tempo: "Tempo",
   metronome: "Click",
   countIn: "Count in",
+  countInHint: "Four beats before it starts. Off means: straight in.",
   playPart: "play this part",
   newSheet: "New sheet",
   discard: "Discard",

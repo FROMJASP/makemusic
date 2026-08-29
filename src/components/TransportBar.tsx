@@ -19,6 +19,8 @@ export function TransportBar({
   onMetronome,
   chordsAlong,
   onChordsAlong,
+  countIn,
+  onCountIn,
   loop,
   totalBars,
   onToggleLoop,
@@ -39,6 +41,8 @@ export function TransportBar({
   onMetronome: () => void;
   chordsAlong: boolean;
   onChordsAlong: () => void;
+  countIn: boolean;
+  onCountIn: () => void;
   loop: { from: number; to: number } | null;
   totalBars: number;
   onToggleLoop: () => void;
@@ -139,6 +143,14 @@ export function TransportBar({
           className={`slot ${chordsAlong ? "slot-active" : ""} px-3 py-1.5 text-[12px] font-bold`}
         >
           {t.chordsAlong}
+        </button>
+
+        <button
+          onClick={onCountIn}
+          title={t.countInHint}
+          className={`slot ${countIn ? "slot-active" : ""} px-3 py-1.5 text-[12px] font-bold`}
+        >
+          {t.countIn}
         </button>
       </div>
 
