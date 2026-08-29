@@ -24,9 +24,10 @@ import {
 } from "@/lib/fretboard";
 import { TriadDiagram } from "./TriadDiagram";
 import { ChordPalette } from "./ChordPalette";
+import { VoicingCard } from "./VoicingCard";
 import { upsertSong, deleteSong } from "@/app/actions";
 
-/** Een lege schets slaan we niet op — anders vervuilt elk bezoek de lijst. */
+/** Een lege schets slaan we niet op, anders vervuilt elk bezoek de lijst. */
 function isBlank(title: string, data: SongData): boolean {
   const hasChord = data.sections.some((s) => s.bars.some((b) => b.chord.trim()));
   return !hasChord && !data.reflection?.trim() && !title.trim();
@@ -215,7 +216,7 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
         </div>
 
         <p className="text-xs text-stone-600">
-          {!songId ? "Nog niet opgeslagen — begint zodra je iets neerzet" : saved ? "Opgeslagen" : "Opslaan…"}
+          {!songId ? "Nog niet opgeslagen, begint zodra je iets neerzet" : saved ? "Opgeslagen" : "Opslaan…"}
         </p>
       </aside>
     </div>
@@ -335,6 +336,7 @@ function BarCell({
   onRemove: () => void;
 }) {
   const [over, setOver] = useState(false);
+  const [peek, setPeek] = useState(false);
   const chord = parseChord(bar.chord);
   const degree = chord ? analyzeChord(chord, songKey) : null;
   const shape =
@@ -358,7 +360,9 @@ function BarCell({
         e.preventDefault();
         setOver(true);
       }}
-      onDragLeave={() => setOver(false)}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+      }}
       onDrop={handleDrop}
       className={`group relative rounded-md border bg-stone-900/40 p-2 transition ${
         over ? "border-emerald-600 bg-emerald-950/20" : "border-stone-800"
@@ -385,16 +389,33 @@ function BarCell({
       <input
         value={bar.chord}
         onChange={(e) => onChange((b) => void (b.chord = e.target.value))}
-        placeholder="—"
-        className="w-full border-none bg-transparent text-center text-sm text-stone-100 outline-none placeholder:text-stone-700"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={handleDrop}
+        placeholder="sleep hier"
+        className="w-full border-none bg-transparent text-center text-sm text-stone-100 outline-none placeholder:text-[10px] placeholder:text-stone-700"
       />
-      <div className="mt-1 text-center text-[10px]">
+      <div
+        className="relative mt-1 text-center text-[10px]"
+        onMouseEnter={() => setPeek(true)}
+        onMouseLeave={() => setPeek(false)}
+      >
         {degree ? (
-          <span className={degree.diatonic ? "text-stone-500" : "text-amber-600"}>
+          <span
+            className={`cursor-help ${degree.diatonic ? "text-stone-500" : "text-amber-600"}`}
+          >
             {degree.numeral}
           </span>
         ) : (
           <span className="text-stone-800">·</span>
+        )}
+        {peek && chord && (
+          <div className="absolute left-1/2 top-full z-30 -translate-x-1/2 pt-1">
+            <VoicingCard
+              symbol={bar.chord}
+              songKey={songKey}
+              stringSet={bar.triad?.stringSet ?? "1-3"}
+            />
+          </div>
         )}
       </div>
 

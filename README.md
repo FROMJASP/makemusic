@@ -2,7 +2,7 @@
 
 Leer muziek begrijpen door het te maken. Elke challenge is een set beperkingen
 (toonsoort, verplichte trappen, triads met omkeringen, een modulatie); je maakt
-er zoveel liedjes onder als je wil. Niets wordt beoordeeld — de app checkt alleen
+er zoveel liedjes onder als je wil. Niets wordt beoordeeld, de app checkt alleen
 of je aan de beperkingen voldoet, en laat live zien wat je akkoorden functioneel
 doen.
 
@@ -23,7 +23,7 @@ pnpm dev                     # http://localhost:4027
 | Dev (Coolify, iam-main) | https://dev.makemusic.iam-studios.com | branch `dev` |
 | Prod (Coolify, iam-main) | https://makemusic.iam-studios.com | branch `main` |
 
-Coolify deployt **niet** automatisch bij een push — trigger 'm expliciet.
+Coolify deployt **niet** automatisch bij een push, trigger 'm expliciet.
 
 ## Opbouw
 

@@ -17,8 +17,8 @@ export default async function Home() {
         <h1 className="text-2xl font-semibold tracking-tight text-stone-100">Challenges</h1>
         <p className="text-sm leading-relaxed text-stone-400">
           Elke challenge is een set beperkingen. Je kunt er zoveel liedjes onder maken als je
-          wil — niets wordt beoordeeld. De beperkingen duwen je in materiaal dat je anders
-          overslaat; dat is waar je van leert.
+          wil, niets wordt beoordeeld. De beperkingen duwen je in materiaal dat je anders
+          overslaat, en dat is waar je van leert.
         </p>
       </div>
 

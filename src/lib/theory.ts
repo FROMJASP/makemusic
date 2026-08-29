@@ -24,7 +24,7 @@ const PITCH: Record<string, number> = {
 const SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
 
-/** Toonsoorten met mollen in de voortekening — daar spellen we verhogingen als mollen. */
+/** Toonsoorten met mollen in de voortekening, daar spellen we verhogingen als mollen. */
 const FLAT_KEYS = new Set(["F", "Bb", "Eb", "Ab", "Db", "Gb", "d", "g", "c", "f", "bb", "eb"]);
 
 export function noteName(pc: number, key?: Key): string {
