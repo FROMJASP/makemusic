@@ -7,12 +7,23 @@ import { Key, Mode } from "@/lib/theory";
 import { Lang } from "@/i18n/dict";
 
 export type BodyShape = "round" | "tall" | "blocky" | "spiky" | "wisp";
-export type Headgear = "none" | "crown" | "hood" | "leaf" | "horns" | "halo" | "tophat" | "flame";
+/** Het silhouet bepaalt de verhoudingen; dat is wat je van veraf herkent. */
+export type Silhouette = "sprite" | "sage" | "knight" | "wisp" | "beast" | "tower";
+export type Face = "round" | "long" | "wide" | "beak";
+export type Shoulders = "none" | "pauldrons" | "ruff" | "wings" | "cloak";
+export type Lower = "float" | "robe" | "legs" | "tail";
+export type Headgear =
+  | "none" | "crown" | "hood" | "leaf" | "horns" | "halo" | "tophat" | "flame"
+  | "antlers" | "veil" | "mask";
 export type EyeStyle = "calm" | "wide" | "closed" | "sharp" | "sleepy";
-export type Aura = "none" | "sparkle" | "smoke" | "rain" | "glow";
-export type HeldItem = "none" | "sword" | "lantern" | "flower" | "book" | "bell";
+export type Aura = "none" | "sparkle" | "smoke" | "rain" | "glow" | "petals" | "embers" | "rings";
+export type HeldItem = "none" | "sword" | "lantern" | "flower" | "book" | "bell" | "staff" | "chain";
 
 export interface SpiritSpec {
+  silhouette: Silhouette;
+  face: Face;
+  shoulders: Shoulders;
+  lower: Lower;
   body: BodyShape;
   head: Headgear;
   eyes: EyeStyle;
@@ -48,6 +59,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Completely pure. Innocence, simplicity, children's talk. The key with no accidentals and no ulterior motives.",
     },
     spec: {
+      silhouette: "sprite", face: "round", shoulders: "none", lower: "float",
       body: "round", head: "leaf", eyes: "wide", aura: "sparkle", item: "flower",
       colors: ["#cfe0a8", "#8fae5f", "#f4f0d8"],
       stats: { light: 5, tension: 1, warmth: 4, weight: 1 },
@@ -63,6 +75,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "A declaration of love and at the same time the lament of unhappy love. All the longing lives here.",
     },
     spec: {
+      silhouette: "sage", face: "long", shoulders: "cloak", lower: "robe",
       body: "tall", head: "hood", eyes: "sleepy", aura: "smoke", item: "flower",
       colors: ["#9aa3bd", "#5b6383", "#d8c8e4"],
       stats: { light: 2, tension: 3, warmth: 3, weight: 3 },
@@ -78,7 +91,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "A leering key that slides into grief and rapture. It cannot laugh, but it can smile.",
     },
     spec: {
-      body: "wisp", head: "tophat", eyes: "sharp", aura: "glow", item: "none",
+      silhouette: "wisp", face: "wide", shoulders: "ruff", lower: "tail",
+      body: "wisp", head: "tophat", eyes: "sharp", aura: "rings", item: "none",
       colors: ["#c4a6c9", "#7d5f8f", "#f0d9b5"],
       stats: { light: 3, tension: 3, warmth: 2, weight: 2 },
     },
@@ -93,7 +107,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Penitential lament, an intimate conversation with God, and the sighs of friendship that fell short.",
     },
     spec: {
-      body: "tall", head: "hood", eyes: "closed", aura: "glow", item: "book",
+      silhouette: "sage", face: "long", shoulders: "cloak", lower: "robe",
+      body: "tall", head: "veil", eyes: "closed", aura: "glow", item: "book",
       colors: ["#8e93b0", "#4a4e6b", "#cbd3e8"],
       stats: { light: 2, tension: 3, warmth: 2, weight: 4 },
     },
@@ -108,6 +123,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "The key of hallelujahs, war cries and victory rejoicing. Marches and holiday songs live here.",
     },
     spec: {
+      silhouette: "knight", face: "wide", shoulders: "pauldrons", lower: "legs",
       body: "blocky", head: "crown", eyes: "sharp", aura: "sparkle", item: "sword",
       colors: ["#e8c86a", "#b98a2e", "#fff2c8"],
       stats: { light: 5, tension: 3, warmth: 4, weight: 3 },
@@ -123,6 +139,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Melancholy and turned inward. The key where brooding keeps circling without arriving anywhere.",
     },
     spec: {
+      silhouette: "sprite", face: "round", shoulders: "cloak", lower: "robe",
       body: "round", head: "hood", eyes: "sleepy", aura: "rain", item: "none",
       colors: ["#8fa2a8", "#4f6268", "#c9dde2"],
       stats: { light: 2, tension: 3, warmth: 2, weight: 4 },
@@ -138,6 +155,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "The key of love and devotion, of intimate conversation. Three flats, three gentle steps.",
     },
     spec: {
+      silhouette: "sage", face: "round", shoulders: "wings", lower: "robe",
       body: "round", head: "halo", eyes: "calm", aura: "glow", item: "lantern",
       colors: ["#e3c9a8", "#b3865c", "#ffeccd"],
       stats: { light: 4, tension: 1, warmth: 5, weight: 2 },
@@ -153,7 +171,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "The deepest distress and blackest gloom. If ghosts could speak, they would speak in this key.",
     },
     spec: {
-      body: "wisp", head: "none", eyes: "wide", aura: "smoke", item: "none",
+      silhouette: "wisp", face: "long", shoulders: "none", lower: "tail",
+      body: "wisp", head: "mask", eyes: "wide", aura: "smoke", item: "none",
       colors: ["#6e6a80", "#2f2c3d", "#a99fc4"],
       stats: { light: 1, tension: 5, warmth: 1, weight: 5 },
     },
@@ -168,7 +187,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Loud shouts of joy and laughing pleasure, though the delight is not yet complete.",
     },
     spec: {
-      body: "spiky", head: "flame", eyes: "wide", aura: "sparkle", item: "bell",
+      silhouette: "beast", face: "wide", shoulders: "none", lower: "legs",
+      body: "spiky", head: "flame", eyes: "wide", aura: "embers", item: "bell",
       colors: ["#f2b45c", "#d07a2a", "#ffe6b0"],
       stats: { light: 5, tension: 3, warmth: 4, weight: 2 },
     },
@@ -183,7 +203,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "A naive declaration of love, lament without grumbling. This key looks ahead to the happiness of C major.",
     },
     spec: {
-      body: "tall", head: "leaf", eyes: "calm", aura: "sparkle", item: "flower",
+      silhouette: "sprite", face: "long", shoulders: "none", lower: "float",
+      body: "tall", head: "leaf", eyes: "calm", aura: "petals", item: "flower",
       colors: ["#a7bfa5", "#5f7d63", "#dcebd6"],
       stats: { light: 3, tension: 2, warmth: 4, weight: 2 },
     },
@@ -198,6 +219,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Complaisance and calm. Nothing is forced; everything gets the time it needs.",
     },
     spec: {
+      silhouette: "sprite", face: "wide", shoulders: "ruff", lower: "legs",
       body: "round", head: "none", eyes: "calm", aura: "none", item: "book",
       colors: ["#cdd9bd", "#7f9270", "#f2f3e0"],
       stats: { light: 4, tension: 1, warmth: 4, weight: 2 },
@@ -213,7 +235,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Deep depression and funeral lament. The heaviest there is, with no way back up.",
     },
     spec: {
-      body: "blocky", head: "hood", eyes: "closed", aura: "rain", item: "none",
+      silhouette: "tower", face: "long", shoulders: "cloak", lower: "robe",
+      body: "blocky", head: "veil", eyes: "closed", aura: "rain", item: "chain",
       colors: ["#7b7784", "#3b3844", "#b0aabb"],
       stats: { light: 1, tension: 4, warmth: 1, weight: 5 },
     },
@@ -228,6 +251,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Triumph over difficulty. The free sigh of relief from a soul that fought hard and finally won.",
     },
     spec: {
+      silhouette: "knight", face: "long", shoulders: "pauldrons", lower: "legs",
       body: "spiky", head: "crown", eyes: "sharp", aura: "glow", item: "sword",
       colors: ["#9fc6d8", "#4d7f9c", "#e2f2fb"],
       stats: { light: 4, tension: 4, warmth: 3, weight: 3 },
@@ -243,7 +267,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "A gloomy key that tugs at passion the way a dog tugs at a coat.",
     },
     spec: {
-      body: "spiky", head: "horns", eyes: "sharp", aura: "smoke", item: "none",
+      silhouette: "beast", face: "beak", shoulders: "none", lower: "legs",
+      body: "spiky", head: "antlers", eyes: "sharp", aura: "smoke", item: "none",
       colors: ["#7f8ba0", "#3f4859", "#b6c3d8"],
       stats: { light: 2, tension: 5, warmth: 2, weight: 4 },
     },
@@ -258,7 +283,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Rustic and content. Calm passion, gratitude for true friendship and faithful love.",
     },
     spec: {
-      body: "round", head: "leaf", eyes: "calm", aura: "sparkle", item: "flower",
+      silhouette: "sprite", face: "round", shoulders: "none", lower: "legs",
+      body: "round", head: "leaf", eyes: "calm", aura: "petals", item: "flower",
       colors: ["#bcd08a", "#7a9445", "#eef3d4"],
       stats: { light: 4, tension: 1, warmth: 5, weight: 2 },
     },
@@ -273,7 +299,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Discontent and unease, ill-tempered gnashing. Something is wrong and it does not go away.",
     },
     spec: {
-      body: "blocky", head: "horns", eyes: "sharp", aura: "smoke", item: "none",
+      silhouette: "beast", face: "wide", shoulders: "pauldrons", lower: "legs",
+      body: "blocky", head: "antlers", eyes: "sharp", aura: "smoke", item: "none",
       colors: ["#9b8f7d", "#5c5245", "#cdbfa9"],
       stats: { light: 2, tension: 4, warmth: 2, weight: 4 },
     },
@@ -288,7 +315,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "The key of the grave and of eternity. Solemn, distant, and unafraid.",
     },
     spec: {
-      body: "tall", head: "halo", eyes: "closed", aura: "glow", item: "lantern",
+      silhouette: "tower", face: "long", shoulders: "wings", lower: "robe",
+      body: "tall", head: "halo", eyes: "closed", aura: "glow", item: "staff",
       colors: ["#b9b1c9", "#6a6183", "#e6e0f2"],
       stats: { light: 3, tension: 2, warmth: 2, weight: 5 },
     },
@@ -303,7 +331,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "A grumbler. The heart squeezed almost to suffocation; a lament that cannot catch its breath.",
     },
     spec: {
-      body: "blocky", head: "hood", eyes: "closed", aura: "smoke", item: "none",
+      silhouette: "tower", face: "wide", shoulders: "cloak", lower: "robe",
+      body: "blocky", head: "mask", eyes: "closed", aura: "smoke", item: "chain",
       colors: ["#75707f", "#37333f", "#a49cb2"],
       stats: { light: 1, tension: 5, warmth: 1, weight: 5 },
     },
@@ -318,7 +347,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Innocent declarations of love, contentment, and the hope of seeing your beloved again. Youthful cheer.",
     },
     spec: {
-      body: "round", head: "flame", eyes: "wide", aura: "sparkle", item: "bell",
+      silhouette: "sprite", face: "round", shoulders: "wings", lower: "float",
+      body: "round", head: "flame", eyes: "wide", aura: "petals", item: "bell",
       colors: ["#f0c0c4", "#c9737e", "#ffe4e6"],
       stats: { light: 5, tension: 2, warmth: 5, weight: 1 },
     },
@@ -333,6 +363,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Pious and gentle in character. The same notes as C major, but the centre of gravity has moved.",
     },
     spec: {
+      silhouette: "sage", face: "round", shoulders: "ruff", lower: "robe",
       body: "round", head: "hood", eyes: "calm", aura: "glow", item: "flower",
       colors: ["#c3b7cf", "#7b6c92", "#eee6f5"],
       stats: { light: 3, tension: 2, warmth: 4, weight: 2 },
@@ -348,7 +379,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Cheerful love, a clear conscience, hope and the longing for a better world.",
     },
     spec: {
-      body: "tall", head: "halo", eyes: "calm", aura: "sparkle", item: "lantern",
+      silhouette: "sage", face: "long", shoulders: "wings", lower: "float",
+      body: "tall", head: "halo", eyes: "calm", aura: "sparkle", item: "staff",
       colors: ["#bcd6e0", "#68929f", "#e9f6fa"],
       stats: { light: 4, tension: 1, warmth: 4, weight: 2 },
     },
@@ -363,6 +395,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "The night, and a mockery that is not kind. Everything that goes unsaid in daylight.",
     },
     spec: {
+      silhouette: "wisp", face: "wide", shoulders: "ruff", lower: "tail",
       body: "wisp", head: "tophat", eyes: "sharp", aura: "smoke", item: "none",
       colors: ["#5f6478", "#292d3c", "#9aa1bb"],
       stats: { light: 1, tension: 5, warmth: 1, weight: 4 },
@@ -378,7 +411,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Strongly coloured, with wild passions: anger, jealousy, rage. Five sharps and no brakes.",
     },
     spec: {
-      body: "spiky", head: "horns", eyes: "sharp", aura: "glow", item: "sword",
+      silhouette: "knight", face: "beak", shoulders: "pauldrons", lower: "legs",
+      body: "spiky", head: "horns", eyes: "sharp", aura: "embers", item: "sword",
       colors: ["#d97a5f", "#9c3d2c", "#ffd0b8"],
       stats: { light: 4, tension: 5, warmth: 3, weight: 3 },
     },
@@ -393,7 +427,8 @@ export const KEY_SPIRITS: KeySpirit[] = [
       en: "Patience, and calmly awaiting your fate. Accepting what comes without complaining about it.",
     },
     spec: {
-      body: "tall", head: "none", eyes: "closed", aura: "rain", item: "book",
+      silhouette: "tower", face: "long", shoulders: "none", lower: "robe",
+      body: "tall", head: "veil", eyes: "closed", aura: "rain", item: "book",
       colors: ["#93a4ae", "#53666f", "#d3e2e8"],
       stats: { light: 2, tension: 2, warmth: 3, weight: 4 },
     },

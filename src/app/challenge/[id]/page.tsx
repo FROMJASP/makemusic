@@ -8,6 +8,7 @@ import { checkAll } from "@/lib/constraints";
 import { SongEditor } from "@/components/SongEditor";
 import { KeyShapes } from "@/components/KeyShapes";
 import { Character } from "@/components/Character";
+import { SpiritBadge } from "@/components/SpiritBadge";
 import { getDict } from "@/i18n/server";
 import { PanelPage } from "@/components/PanelPage";
 
@@ -43,7 +44,11 @@ export default async function ChallengePage({ params }: { params: Promise<{ id: 
         </div>
       </header>
 
-      <div className="mt-5 grid gap-3 md:grid-cols-2">
+      <div className="mt-4">
+        <SpiritBadge songKey={challenge.defaultKey} />
+      </div>
+
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
         <section className="panel-soft p-4">
           <h2 className="label mb-1.5">{t.why}</h2>
           <p className="text-[13.5px] leading-relaxed text-[var(--ink-2)]">{text.why}</p>

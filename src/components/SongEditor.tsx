@@ -18,6 +18,7 @@ import {
 import { triadShape, Inversion, StringSet, STRING_SETS_ORDER } from "@/lib/fretboard";
 import { TriadDiagram } from "./TriadDiagram";
 import { ChordPalette } from "./ChordPalette";
+import { SpiritBadge } from "./SpiritBadge";
 import { VoicingCard } from "./VoicingCard";
 import { upsertSong, deleteSong } from "@/app/actions";
 
@@ -113,6 +114,10 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
               }
             />
           </div>
+        </div>
+
+        <div className="mb-5">
+          <SpiritBadge songKey={data.key} size="sm" withBlurb={false} />
         </div>
 
         <ChordPalette songKey={data.key} />
