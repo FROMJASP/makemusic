@@ -15,7 +15,15 @@ pnpm db:push
 pnpm dev                     # http://localhost:4027
 ```
 
-Live op de Mac Mini: https://mini.makemusic.iam-studios.com
+## Omgevingen
+
+| Waar | URL | Bron |
+|---|---|---|
+| Mac Mini (lokaal, HMR) | https://mini.makemusic.iam-studios.com | werkkopie, `:4027`, launchd `com.iamstudios.makemusic-dev` |
+| Dev (Coolify, iam-main) | https://dev.makemusic.iam-studios.com | branch `dev` |
+| Prod (Coolify, iam-main) | https://makemusic.iam-studios.com | branch `main` |
+
+Coolify deployt **niet** automatisch bij een push — trigger 'm expliciet.
 
 ## Opbouw
 
