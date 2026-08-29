@@ -10,6 +10,8 @@ import { NeckPovPanel } from "./NeckPovPanel";
 import { ChordInfoCard } from "./ChordInfoCard";
 import { keyLabel } from "@/lib/theory";
 import { SpiritPortrait } from "./SpiritPortrait";
+import { HoverCard } from "./HoverCard";
+import { spiritFor } from "@/content/keys";
 import { useT } from "@/i18n/client";
 
 export function KeyLobby() {
@@ -21,7 +23,7 @@ export function KeyLobby() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 px-4 pb-4 sm:px-7">
       <div className="flex min-h-0 flex-1 gap-3">
-        <SpiritSheet spirit={picked} lang={lang} t={t} />
+        <SpiritSheet spirit={picked} lang={lang} t={t} onPick={setPickedId} />
 
         {/* Het toneel: het figuur, of de hele hals met CAGED. */}
         <section className="panel relative min-w-0 flex-1 overflow-hidden">
@@ -101,13 +103,15 @@ function SpiritSheet({
   spirit,
   lang,
   t,
+  onPick,
 }: {
   spirit: KeySpirit;
   lang: "nl" | "en";
   t: ReturnType<typeof useT>["t"];
+  onPick: (id: string) => void;
 }) {
   const palette = keyPalette(spirit.key);
-  const [hover, setHover] = useState<number | null>(null);
+  const [hover, setHover] = useState<{ index: number; rect: DOMRect } | null>(null);
   const facts = keyFacts(spirit.key);
 
   const signature =
@@ -124,8 +128,6 @@ function SpiritSheet({
     [t.signatureLabel, signature],
     [t.openChordsLabel, `${t.openChordsOf(facts.openChords)}${facts.openChordNames.length ? " · " + facts.openChordNames.join(" ") : ""}`],
     [t.onGuitarLabel, guitar],
-    [t.relativeLabel, keyLabel(facts.relative, t)],
-    [t.parallelLabel, keyLabel(facts.parallel, t)],
   ];
   if (facts.capo.length) {
     rows.push([t.capoLabel, facts.capo.map((c) => t.capoTip(c.fret, keyLabel(c.playAs, t))).join(" · ")]);
@@ -157,11 +159,23 @@ function SpiritSheet({
 
       <hr className="dotted" />
 
+      {/* De verwante toonsoorten als karakter, niet als losse afkorting. */}
+      <div className="grid grid-cols-2 gap-2">
+        <RelatedSpirit label={t.relativeLabel} songKey={facts.relative} lang={lang} t={t} onPick={onPick} />
+        <RelatedSpirit label={t.parallelLabel} songKey={facts.parallel} lang={lang} t={t} onPick={onPick} />
+      </div>
+
+      <hr className="dotted" />
+
       <div>
         <p className="label mb-1.5">{t.chordsInKey}</p>
         <ol className="flex flex-wrap gap-1.5">
           {palette.map((p, i) => (
-            <li key={p.numeral} onMouseEnter={() => setHover(i)}>
+            <li
+              key={p.numeral}
+              onMouseEnter={(e) => setHover({ index: i, rect: e.currentTarget.getBoundingClientRect() })}
+              onMouseLeave={() => setHover(null)}
+            >
               <span className="slot flex min-w-[44px] cursor-help flex-col items-center px-1.5 py-1">
                 <span className="display text-[13px] leading-none">{p.symbol}</span>
                 <span className="mt-0.5 text-[9.5px] font-bold leading-none text-[var(--ink-3)]">
@@ -172,15 +186,48 @@ function SpiritSheet({
           ))}
         </ol>
 
-        <div className="mt-2">
-          <ChordInfoCard
-            symbol={palette[hover ?? 0].symbol}
-            numeral={palette[hover ?? 0].numeral}
-            songKey={spirit.key}
-          />
-        </div>
+        <HoverCard anchor={hover?.rect ?? null}>
+          {hover && (
+            <ChordInfoCard
+              symbol={palette[hover.index].symbol}
+              numeral={palette[hover.index].numeral}
+              songKey={spirit.key}
+            />
+          )}
+        </HoverCard>
       </div>
     </aside>
+  );
+}
+
+/** Klein kaartje met het figuur van een verwante toonsoort. */
+function RelatedSpirit({
+  label,
+  songKey,
+  lang,
+  t,
+  onPick,
+}: {
+  label: string;
+  songKey: KeySpirit["key"];
+  lang: "nl" | "en";
+  t: ReturnType<typeof useT>["t"];
+  onPick: (id: string) => void;
+}) {
+  const spirit = spiritFor(songKey);
+  return (
+    <button
+      onClick={() => onPick(spirit.id)}
+      className="slot flex flex-col items-center gap-0.5 px-2 pb-2 pt-1.5 text-center"
+      title={keyLabel(spirit.key, t)}
+    >
+      <span className="label leading-none">{label}</span>
+      <KeySpirit3D spec={spirit.spec} motion="sway" style={{ width: 74, height: 74 }} />
+      <span className="display text-[13px] leading-none">{spirit.name[lang]}</span>
+      <span className="text-[10px] font-bold leading-none text-[var(--ink-3)]">
+        {keyLabel(spirit.key, t)}
+      </span>
+    </button>
   );
 }
 
