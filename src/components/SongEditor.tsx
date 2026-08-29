@@ -38,6 +38,7 @@ import { upsertSong, deleteSong } from "@/app/actions";
 import { playBars, Transport } from "@/lib/audio";
 import { useRecorder, Recording } from "@/lib/useRecorder";
 import { RecordBar } from "./RecordBar";
+import { TransportBar } from "./TransportBar";
 import { CompLanes } from "./CompLanes";
 import { CompTransport, forgetTake, playComp, slicesFrom, takeRange } from "@/lib/comp";
 import { Take } from "@/db/schema";
@@ -372,8 +373,36 @@ export function SongEditor({
     });
   }
 
+  const recordDisabled = data.sections.some((sec) => sec.bars.some((b) => b.chord.trim()))
+    ? null
+    : t.saveFirst;
+
   return (
-    <div className="flex h-full min-h-0 gap-3 px-4 pb-4 sm:px-7">
+    <div className="flex h-full min-h-0 flex-col gap-3 px-4 pb-4 sm:px-7">
+      <TransportBar
+        playing={playingAt !== null}
+        countingIn={playingAt === -1}
+        positionBar={playingAt !== null && playingAt >= 0 ? playingAt : null}
+        onPlay={() => void play()}
+        onStop={stop}
+        bpm={bpm}
+        onBpm={(n) => update((d) => void (d.bpm = n))}
+        metronome={metronome}
+        onMetronome={() => setMetronome((v) => !v)}
+        chordsAlong={chordsAlong}
+        onChordsAlong={() => setChordsAlong((v) => !v)}
+        loop={loop}
+        totalBars={total}
+        onToggleLoop={() => setLoop(loop ? null : { from: 0, to: Math.max(0, total - 1) })}
+        onClearLoop={() => setLoop(null)}
+        armed={rec.armed}
+        recording={recording}
+        onRecord={() => void startRecording()}
+        onStopRecord={() => void stopRecording()}
+        recordDisabledReason={recordDisabled}
+      />
+
+      <div className="flex min-h-0 flex-1 gap-3">
       {/* Links: wat er gevraagd wordt, met wie, en hoe ver je bent. */}
       <aside className="panel flex w-[19rem] shrink-0 flex-col gap-4 overflow-y-auto p-5">
         <div>
@@ -513,70 +542,6 @@ export function SongEditor({
           />
         </div>
 
-        {/* Transport: horen wat je hebt opgeschreven. */}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => (playingAt === null ? void play() : stop())}
-            className={`slot ${playingAt !== null ? "slot-active" : ""} flex items-center gap-2 px-3.5 py-1.5 text-[13px] font-bold`}
-          >
-            {playingAt === null ? "▶" : "■"} {playingAt === null ? t.play : t.stop}
-          </button>
-
-          <span className="slot flex items-center gap-2 px-3 py-1.5 text-[12px] font-bold">
-            {t.tempo}
-            <input
-              type="range"
-              min={50}
-              max={180}
-              value={bpm}
-              onChange={(e) => update((d) => void (d.bpm = Number(e.target.value)))}
-              className="w-24 accent-[var(--sage-deep)]"
-            />
-            <span className="w-8 tabular-nums text-[var(--ink-2)]">{bpm}</span>
-          </span>
-
-          <button
-            onClick={() => setMetronome((v) => !v)}
-            className={`slot ${metronome ? "slot-active" : ""} px-3 py-1.5 text-[12px] font-bold`}
-          >
-            {t.metronome}
-          </button>
-
-          <button
-            onClick={() => setChordsAlong((v) => !v)}
-            className={`slot ${chordsAlong ? "slot-active" : ""} px-3 py-1.5 text-[12px] font-bold`}
-          >
-            {t.chordsAlong}
-          </button>
-
-          {/* De lus. Aanzetten pakt het hele stuk; daarna knijp je hem bij de
-              maten of bij een deel in tot wat je echt wil oefenen. */}
-          <span className={`slot ${loop ? "slot-active" : ""} flex items-center gap-2 px-3 py-1.5 text-[12px] font-bold`}>
-            <button
-              onClick={() => setLoop(loop ? null : { from: 0, to: Math.max(0, total - 1) })}
-              className="flex items-center gap-1.5"
-            >
-              ⟲ {loop ? t.loop : t.loopOff}
-            </button>
-            {loop && (
-              <>
-                <span className="text-[var(--ink-2)]">
-                  {loop.from === 0 && loop.to === total - 1
-                    ? t.loopWhole
-                    : t.loopBars(loop.from + 1, loop.to + 1)}
-                </span>
-                <button
-                  onClick={() => setLoop(null)}
-                  title={t.loopOff}
-                  className="text-[var(--ink-3)] hover:text-[var(--rust)]"
-                >
-                  ×
-                </button>
-              </>
-            )}
-          </span>
-        </div>
-
         <RecordBar
           devices={rec.devices}
           deviceId={rec.deviceId}
@@ -589,8 +554,6 @@ export function SongEditor({
           analyser={rec.analyser}
           error={rec.error}
           recording={recording}
-          onRecord={() => void startRecording()}
-          onStopRecord={() => void stopRecording()}
           takes={takes}
           onDeleteTake={(id) => void removeTake(id)}
           loopLabel={
@@ -602,9 +565,7 @@ export function SongEditor({
                 } · ${t.loopHint}`
               : null
           }
-          disabledReason={
-            data.sections.some((sec) => sec.bars.some((b) => b.chord.trim())) ? null : t.saveFirst
-          }
+          disabledReason={recordDisabled}
         />
 
         {takes.length > 0 && (
@@ -669,6 +630,7 @@ export function SongEditor({
         <ChordPalette songKey={data.key} />
         <KeyShapes songKey={data.key} />
       </aside>
+      </div>
     </div>
   );
 }
@@ -738,11 +700,35 @@ function SectionEditor({
   const { t } = useT();
   const key = sectionKey(song, section);
 
-  // Vier maten per systeem, zoals op een notenbalk.
-  const systems: number[][] = [];
-  for (let i = 0; i < section.bars.length; i += 4) {
-    systems.push(section.bars.map((_, k) => k).slice(i, i + 4));
-  }
+  // De maten liggen op één baan naast elkaar, zoals in een studio-app. De baan
+  // schuift opzij in plaats van dat het stuk naar beneden doorloopt.
+  const lane = useRef<HTMLDivElement>(null);
+
+  // Een muiswiel geeft verticaal, en dat wil je hier zijwaarts hebben. Een
+  // trackpad dat al zijwaarts veegt laten we met rust.
+  useEffect(() => {
+    const el = lane.current;
+    if (!el) return;
+    function onWheel(e: WheelEvent) {
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (el!.scrollWidth <= el!.clientWidth) return;
+      e.preventDefault();
+      el!.scrollLeft += e.deltaY;
+    }
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // De maat die klinkt in beeld houden, anders speel je buiten het zicht door.
+  const playingHere =
+    playingAt !== null && playingAt >= barOffset && playingAt < barOffset + section.bars.length
+      ? playingAt - barOffset
+      : null;
+  useEffect(() => {
+    if (playingHere === null) return;
+    const el = lane.current?.children[0]?.children[playingHere] as HTMLElement | undefined;
+    el?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  }, [playingHere]);
 
   return (
     <section>
@@ -804,30 +790,25 @@ function SectionEditor({
         </span>
       </div>
 
-      <div className="space-y-3">
-        {systems.map((indices, si) => (
-          <div
-            key={si}
-            className="system grid grid-cols-4"
-          >
-            {indices.map((bi) => (
-              <BarCell
-                key={bi}
-                bar={section.bars[bi]}
-                songKey={key}
-                playing={playingAt === barOffset + bi}
-                index={bi}
-                flatIndex={barOffset + bi}
-                loop={loop}
-                onSetLoop={onSetLoop}
-                sectionIndex={sectionIndex}
-                onMoveBar={onMoveBar}
-                onChange={(fn) => onChange((s) => fn(s.bars[bi]))}
-                onRemove={() => onChange((s) => void s.bars.splice(bi, 1))}
-              />
-            ))}
-          </div>
-        ))}
+      <div ref={lane} className="system lane overflow-x-auto overflow-y-hidden">
+        <div className="flex min-w-full">
+          {section.bars.map((bar, bi) => (
+            <BarCell
+              key={bi}
+              bar={bar}
+              songKey={key}
+              playing={playingAt === barOffset + bi}
+              index={bi}
+              flatIndex={barOffset + bi}
+              loop={loop}
+              onSetLoop={onSetLoop}
+              sectionIndex={sectionIndex}
+              onMoveBar={onMoveBar}
+              onChange={(fn) => onChange((s) => fn(s.bars[bi]))}
+              onRemove={() => onChange((s) => void s.bars.splice(bi, 1))}
+            />
+          ))}
+        </div>
       </div>
 
       <div className="mt-2.5">
@@ -928,7 +909,7 @@ function BarCell({
         if (tag === "BUTTON" || tag === "SELECT" || tag === "OPTION") return;
         openPicker(e.currentTarget.getBoundingClientRect());
       }}
-      className={`group barline relative min-h-[74px] cursor-pointer px-2 py-2 transition-colors ${
+      className={`group barline relative min-h-[86px] w-[152px] shrink-0 grow cursor-pointer px-2 py-2 transition-colors ${
         over
           ? "bg-[color-mix(in_srgb,var(--sage)_45%,transparent)]"
           : playing
@@ -952,6 +933,11 @@ function BarCell({
           }}
         />
       )}
+      {/* Het maatnummer, en op dezelfde plek de greep om te slepen zodra je
+          erover gaat. Op een baan die opzij schuift wil je weten waar je bent. */}
+      <span className="absolute left-1.5 top-0.5 text-[10px] font-bold leading-none tabular-nums text-[var(--ink-3)] opacity-60 transition group-hover:opacity-0">
+        {flatIndex + 1}
+      </span>
       <span
         draggable
         onDragStart={(e) => {

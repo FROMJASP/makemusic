@@ -169,6 +169,9 @@ body::after {
 
 .barline { border-left: 1.5px solid var(--ink-2); }
 
+/* De maten liggen op één baan die opzij schuift in plaats van door te lopen. */
+.lane { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+
 input, textarea, select, button { font-family: inherit; color: inherit; background: transparent; }
 input::placeholder, textarea::placeholder { color: var(--ink-3); }
 

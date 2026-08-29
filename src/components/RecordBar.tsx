@@ -20,8 +20,6 @@ export function RecordBar({
   analyser,
   error,
   recording,
-  onRecord,
-  onStopRecord,
   takes,
   onDeleteTake,
   loopLabel,
@@ -37,9 +35,8 @@ export function RecordBar({
   level: number;
   analyser: RefObject<AnalyserNode | null>;
   error: string | null;
+  /** Alleen om de golfvorm te kleuren; de knop zit in het transport. */
   recording: boolean;
-  onRecord: () => void;
-  onStopRecord: () => void;
   takes: Take[];
   onDeleteTake: (id: string) => void;
   /** Wat de lus doet, als hij aanstaat. Anders niets. */
@@ -81,20 +78,6 @@ export function RecordBar({
           <span className="absolute inset-y-0 right-[8%] w-px bg-[var(--ink-2)] opacity-50" />
         </span>
 
-        <button
-          onClick={recording ? onStopRecord : onRecord}
-          disabled={!armed || !!disabledReason}
-          title={disabledReason ?? undefined}
-          className={`slot ml-auto px-3.5 py-1.5 text-[13px] font-bold ${
-            recording ? "slot-active" : ""
-          } ${!armed || disabledReason ? "opacity-45" : ""}`}
-        >
-          <span
-            className="mr-2 inline-block h-2.5 w-2.5 rounded-full align-middle"
-            style={{ background: recording ? "var(--rust)" : "var(--ink-3)" }}
-          />
-          {recording ? t.recording : t.record}
-        </button>
       </div>
 
       {/* De golfvorm loopt mee zodra je verbonden bent, ook voor je opneemt:

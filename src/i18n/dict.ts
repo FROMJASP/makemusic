@@ -129,6 +129,9 @@ export interface Dict {
   takeName: (n: number) => string;
   deleteTake: string;
   loop: string;
+  positionLabel: string;
+  countingIn: string;
+  connectFirst: string;
   loopOff: string;
   loopWhole: string;
   loopBars: (a: number, b: number) => string;
@@ -353,6 +356,9 @@ const nl: Dict = {
   takeName: (n) => `Take ${n}`,
   deleteTake: "verwijder",
   loop: "Lus",
+  positionLabel: "Maat",
+  countingIn: "aftellen",
+  connectFirst: "Verbind eerst je ingang.",
   loopOff: "Lus uit",
   loopWhole: "hele stuk",
   loopBars: (a, b) => (a === b ? `maat ${a}` : `maat ${a}–${b}`),
@@ -577,6 +583,9 @@ const en: Dict = {
   takeName: (n) => `Take ${n}`,
   deleteTake: "delete",
   loop: "Loop",
+  positionLabel: "Bar",
+  countingIn: "counting in",
+  connectFirst: "Connect your input first.",
   loopOff: "Loop off",
   loopWhole: "whole piece",
   loopBars: (a, b) => (a === b ? `bar ${a}` : `bars ${a}–${b}`),
