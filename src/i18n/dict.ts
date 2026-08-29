@@ -28,6 +28,13 @@ export interface Dict {
   flatsWord: string;
   noneWord: string;
   relativeLabel: string;
+  relativeWhat: string;
+  relativeWhy: string;
+  parallelWhat: string;
+  parallelWhy: string;
+  sameNotes: string;
+  changedNotes: (list: string) => string;
+  sharedChords: (list: string) => string;
   parallelLabel: string;
   openChordsLabel: string;
   openChordsOf: (n: number) => string;
@@ -184,6 +191,15 @@ const nl: Dict = {
   flatsWord: "mollen",
   noneWord: "geen",
   relativeLabel: "Parallel",
+  relativeWhat: "Dezelfde zeven noten, ander zwaartepunt.",
+  relativeWhy:
+    "Je speelt exact dezelfde akkoorden, maar je laat een ander akkoord het thuisgevoel geven. Daarom klinkt het somberder zonder dat je iets nieuws hoeft te leren. De snelste manier om een stuk van kleur te laten veranderen.",
+  parallelWhat: "Zelfde grondtoon, andere modus.",
+  parallelWhy:
+    "Het thuisakkoord blijft op dezelfde plek staan, maar een paar noten schuiven een halve toon. Daardoor klinkt het echt anders terwijl je greep nauwelijks verandert. Veel nummers wisselen hiertussen binnen één couplet.",
+  sameNotes: "Alle zeven noten zijn hetzelfde",
+  changedNotes: (list) => `Verandert: ${list}`,
+  sharedChords: (list) => `Gedeelde akkoorden: ${list}`,
   parallelLabel: "Gelijknamig",
   openChordsLabel: "Open akkoorden",
   openChordsOf: (n) => `${n} van de 7`,
@@ -344,6 +360,15 @@ const en: Dict = {
   flatsWord: "flats",
   noneWord: "none",
   relativeLabel: "Relative",
+  relativeWhat: "The same seven notes, a different centre of gravity.",
+  relativeWhy:
+    "You play exactly the same chords, but you let a different chord feel like home. That is why it sounds darker without you learning anything new. The quickest way to change the colour of a piece.",
+  parallelWhat: "Same tonic, different mode.",
+  parallelWhy:
+    "The home chord stays in the same place, but a few notes shift by a semitone. It sounds genuinely different while your hand barely moves. Plenty of songs switch between the two inside one verse.",
+  sameNotes: "All seven notes are the same",
+  changedNotes: (list) => `Changes: ${list}`,
+  sharedChords: (list) => `Shared chords: ${list}`,
   parallelLabel: "Parallel",
   openChordsLabel: "Open chords",
   openChordsOf: (n) => `${n} of 7`,

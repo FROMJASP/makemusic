@@ -5,6 +5,7 @@ import { KEY_SPIRITS, KeySpirit } from "@/content/keys";
 import { KeySpirit3D } from "@/components/KeySpirit3D";
 import { keyPalette } from "@/lib/constraints";
 import { keyFacts } from "@/lib/keyfacts";
+import { scaleSpelling } from "@/lib/theory";
 import { Fretboard } from "./Fretboard";
 import { NeckPovPanel } from "./NeckPovPanel";
 import { ChordInfoCard } from "./ChordInfoCard";
@@ -161,8 +162,26 @@ function SpiritSheet({
 
       {/* De verwante toonsoorten als karakter, niet als losse afkorting. */}
       <div className="grid grid-cols-2 gap-2">
-        <RelatedSpirit label={t.relativeLabel} songKey={facts.relative} lang={lang} t={t} onPick={onPick} />
-        <RelatedSpirit label={t.parallelLabel} songKey={facts.parallel} lang={lang} t={t} onPick={onPick} />
+        <RelatedSpirit
+          label={t.relativeLabel}
+          from={spirit.key}
+          songKey={facts.relative}
+          what={t.relativeWhat}
+          why={t.relativeWhy}
+          lang={lang}
+          t={t}
+          onPick={onPick}
+        />
+        <RelatedSpirit
+          label={t.parallelLabel}
+          from={spirit.key}
+          songKey={facts.parallel}
+          what={t.parallelWhat}
+          why={t.parallelWhy}
+          lang={lang}
+          t={t}
+          onPick={onPick}
+        />
       </div>
 
       <hr className="dotted" />
@@ -200,34 +219,76 @@ function SpiritSheet({
   );
 }
 
-/** Klein kaartje met het figuur van een verwante toonsoort. */
+/** Klein kaartje met het figuur van een verwante toonsoort, plus uitleg bij hover. */
 function RelatedSpirit({
   label,
+  from,
   songKey,
+  what,
+  why,
   lang,
   t,
   onPick,
 }: {
   label: string;
+  from: KeySpirit["key"];
   songKey: KeySpirit["key"];
+  what: string;
+  why: string;
   lang: "nl" | "en";
   t: ReturnType<typeof useT>["t"];
   onPick: (id: string) => void;
 }) {
   const spirit = spiritFor(songKey);
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+
+  // Welke noten verschillen er echt? Bij de parallelle toonsoort geen enkele.
+  const here = scaleSpelling(from);
+  const there = scaleSpelling(songKey);
+  const changed = there.filter((n) => !here.includes(n));
+
+  const chordsHere = keyPalette(from).map((c) => c.symbol);
+  const chordsThere = keyPalette(songKey).map((c) => c.symbol);
+  const shared = chordsThere.filter((c) => chordsHere.includes(c));
+
   return (
-    <button
-      onClick={() => onPick(spirit.id)}
-      className="slot flex flex-col items-center gap-0.5 px-2 pb-2 pt-1.5 text-center"
-      title={keyLabel(spirit.key, t)}
-    >
-      <span className="label leading-none">{label}</span>
-      <SpiritThumb spirit={spirit} size={92} />
-      <span className="display text-[13px] leading-none">{spirit.name[lang]}</span>
-      <span className="text-[10px] font-bold leading-none text-[var(--ink-3)]">
-        {keyLabel(spirit.key, t)}
-      </span>
-    </button>
+    <>
+      <button
+        onClick={() => onPick(spirit.id)}
+        onMouseEnter={(e) => setAnchor(e.currentTarget.getBoundingClientRect())}
+        onMouseLeave={() => setAnchor(null)}
+        className="slot flex flex-col items-center gap-0.5 px-2 pb-2 pt-1.5 text-center"
+        title={keyLabel(spirit.key, t)}
+      >
+        <span className="label leading-none">{label}</span>
+        <SpiritThumb spirit={spirit} size={92} />
+        <span className="display text-[13px] leading-none">{spirit.name[lang]}</span>
+        <span className="text-[10px] font-bold leading-none text-[var(--ink-3)]">
+          {keyLabel(spirit.key, t)}
+        </span>
+      </button>
+
+      <HoverCard anchor={anchor}>
+        <div className="panel-soft p-3.5">
+          <p className="label">{label}</p>
+          <p className="display mt-0.5 text-[16px] leading-tight">
+            {keyLabel(from, t)} → {keyLabel(spirit.key, t)}
+          </p>
+          <p className="mt-1 text-[12.5px] font-bold text-[var(--ink)]">{what}</p>
+          <hr className="dotted my-2" />
+          <p className="text-[12px] leading-snug text-[var(--ink-2)]">{why}</p>
+          <hr className="dotted my-2" />
+          <p className="text-[11.5px] text-[var(--ink-2)]">
+            {changed.length === 0 ? t.sameNotes : t.changedNotes(changed.join(" "))}
+          </p>
+          {shared.length > 0 && (
+            <p className="mt-0.5 text-[11.5px] text-[var(--ink-3)]">
+              {t.sharedChords(shared.join(" "))}
+            </p>
+          )}
+        </div>
+      </HoverCard>
+    </>
   );
 }
 

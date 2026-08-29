@@ -91,7 +91,7 @@ export default async function ChallengePage({
       <div>
         {header}
 
-        <div className="mt-4 grid gap-3 lg:grid-cols-2">
+        <div className={`mt-4 grid gap-3 ${second ? "lg:grid-cols-2" : "max-w-md"}`}>
           <SpiritBadge songKey={first.key} motion={challenge.motion} />
           {second && <SpiritBadge songKey={second.key} motion={challenge.motion} />}
         </div>
@@ -105,28 +105,7 @@ export default async function ChallengePage({
           </Link>
         </div>
 
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          <section className="panel-soft p-4">
-            <h2 className="label mb-1.5">{t.why}</h2>
-            <p className="text-[13.5px] leading-relaxed text-[var(--ink-2)]">{text.why}</p>
-          </section>
-          {text.trick && (
-            <section
-              className="panel-soft p-4"
-              style={{
-                background: "color-mix(in srgb, var(--sage) 30%, var(--parch-lit))",
-                borderColor: "var(--sage-deep)",
-              }}
-            >
-              <h2 className="label mb-1.5" style={{ color: "var(--sage-deep)" }}>
-                {t.remember}
-              </h2>
-              <p className="text-[13.5px] leading-relaxed text-[var(--ink)]">{text.trick}</p>
-            </section>
-          )}
-        </div>
-
-        <div className="mt-3">
+        <div className="mt-4">
           <KeyShapes songKey={keys[0]} />
         </div>
 
