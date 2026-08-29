@@ -27,6 +27,27 @@ export interface Dict {
   slotEyewear: string;
   slotItem: string;
   dragToTurn: string;
+  viewSpirit: string;
+  viewNeck: string;
+  fretboard: string;
+  wholeKey: string;
+  cagedHint: string;
+  rootNote: string;
+  degreeLabel: string;
+  noteLabel: string;
+  showAs: string;
+  questsWith: (name: string) => string;
+  chooseCompanion: string;
+  chooseCompanionHint: string;
+  chooseSecond: string;
+  chooseSecondHint: string;
+  companion: string;
+  change: string;
+  withCompanion: (a: string) => string;
+  andThen: (b: string) => string;
+  yourCompanion: string;
+  pickAnother: string;
+  inThisChord: string;
   pieces: (n: number) => string;
   questsIntro: string;
   back: string;
@@ -139,6 +160,28 @@ const nl: Dict = {
   slotEyewear: "Bril",
   slotItem: "In de hand",
   dragToTurn: "sleep om te draaien",
+  viewSpirit: "Figuur",
+  viewNeck: "Hals",
+  fretboard: "Hals",
+  wholeKey: "hele toonsoort",
+  cagedHint:
+    "CAGED: vijf vormen die elkaar op de hals opvolgen. Kies er een en de rest van de hals valt weg, zodat je ziet waar die vorm ligt.",
+  rootNote: "grondtoon",
+  degreeLabel: "trap",
+  noteLabel: "noot",
+  showAs: "toon",
+  questsWith: (name) => `Quests met ${name}`,
+  chooseCompanion: "Kies je metgezel",
+  chooseCompanionHint: "In welke toonsoort ga je deze quest doen? Het karakter dat je kiest hoort bij die toonsoort.",
+  chooseSecond: "En naar wie ga je toe?",
+  chooseSecondHint: "Deze quest gaat van de ene toonsoort naar de andere. Kies de tweede.",
+  companion: "Metgezel",
+  change: "wissel",
+  withCompanion: (a) => `met ${a}`,
+  andThen: (b) => `naar ${b}`,
+  yourCompanion: "Jouw metgezel",
+  pickAnother: "kies een ander karakter",
+  inThisChord: "in dit akkoord",
   pieces: (n) => `${n} ${n === 1 ? "stuk" : "stukken"}`,
   questsIntro:
     "Elke quest geeft je een paar beperkingen en verder niets. Schrijf er zoveel stukken onder als je wil, niemand kijkt ze na.",
@@ -252,6 +295,28 @@ const en: Dict = {
   slotEyewear: "Glasses",
   slotItem: "In hand",
   dragToTurn: "drag to turn",
+  viewSpirit: "Spirit",
+  viewNeck: "Neck",
+  fretboard: "Neck",
+  wholeKey: "whole key",
+  cagedHint:
+    "CAGED: five shapes that follow one another up the neck. Pick one and the rest of the neck fades, so you can see where that shape sits.",
+  rootNote: "root",
+  degreeLabel: "degree",
+  noteLabel: "note",
+  showAs: "show",
+  questsWith: (name) => `Quests with ${name}`,
+  chooseCompanion: "Choose your companion",
+  chooseCompanionHint: "Which key will you do this quest in? The character you pick belongs to that key.",
+  chooseSecond: "And where are you heading?",
+  chooseSecondHint: "This quest travels from one key to another. Pick the second.",
+  companion: "Companion",
+  change: "change",
+  withCompanion: (a) => `with ${a}`,
+  andThen: (b) => `to ${b}`,
+  yourCompanion: "Your companion",
+  pickAnother: "pick another character",
+  inThisChord: "in this chord",
   pieces: (n) => `${n} ${n === 1 ? "piece" : "pieces"}`,
   questsIntro:
     "Every quest gives you a handful of constraints and nothing else. Write as many pieces under it as you like, nobody marks them.",

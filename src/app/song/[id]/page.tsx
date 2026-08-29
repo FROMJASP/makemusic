@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { getChallenge } from "@/content/challenges";
 import { SongEditor } from "@/components/SongEditor";
 import { getDict } from "@/i18n/server";
-import { Character } from "@/components/Character";
+import { SpiritPortrait } from "@/components/SpiritPortrait";
 import { PanelPage } from "@/components/PanelPage";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +18,7 @@ export default async function SongPage({ params }: { params: Promise<{ id: strin
   if (!song) notFound();
   const challenge = getChallenge(song.challengeId);
   if (!challenge) notFound();
+  const keys = song.data.questKeys ?? [song.data.key];
 
   return (
     <PanelPage>
@@ -26,11 +27,15 @@ export default async function SongPage({ params }: { params: Promise<{ id: strin
         href={`/challenge/${challenge.id}`}
         className="label flex items-center gap-2 hover:text-[var(--ink)]"
       >
-        <Character name={challenge.character} size={18} />
         {challenge.text[lang].title}
       </Link>
       <div className="mt-4">
-        <SongEditor song={song} challenge={challenge} />
+        <SongEditor
+          song={song}
+          challengeId={challenge.id}
+          constraints={challenge.constraints(keys[0], keys[1])}
+          keys={keys}
+        />
       </div>
     </div>
     </PanelPage>

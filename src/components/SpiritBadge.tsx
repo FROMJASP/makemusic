@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Key, keyLabel } from "@/lib/theory";
 import { spiritFor } from "@/content/keys";
 import { KeySpirit3D } from "./KeySpirit3D";
+import { Motion } from "@/content/challenges";
 import { useT } from "@/i18n/client";
 
 /**
@@ -12,10 +13,12 @@ import { useT } from "@/i18n/client";
  */
 export function SpiritBadge({
   songKey,
+  motion,
   size = "md",
   withBlurb = true,
 }: {
   songKey: Key;
+  motion?: Motion;
   size?: "sm" | "md";
   withBlurb?: boolean;
 }) {
@@ -25,7 +28,7 @@ export function SpiritBadge({
 
   return (
     <div className="panel-soft flex items-center gap-3 p-3">
-      <KeySpirit3D spec={spirit.spec} className="shrink-0" style={{ width: h, height: h }} />
+      <KeySpirit3D spec={spirit.spec} motion={motion} className="shrink-0" style={{ width: h, height: h }} />
       <div className="min-w-0">
         <p className="label">{keyLabel(spirit.key, t)}</p>
         <Link

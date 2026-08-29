@@ -4,12 +4,16 @@ import { useState } from "react";
 import { KEY_SPIRITS, KeySpirit } from "@/content/keys";
 import { KeySpirit3D } from "@/components/KeySpirit3D";
 import { keyPalette } from "@/lib/constraints";
+import { Fretboard } from "./Fretboard";
+import { ChordInfoCard } from "./ChordInfoCard";
 import { keyLabel } from "@/lib/theory";
+import { SpiritPortrait } from "./SpiritPortrait";
 import { useT } from "@/i18n/client";
 
 export function KeyLobby() {
   const { lang, t } = useT();
   const [pickedId, setPickedId] = useState(KEY_SPIRITS[0].id);
+  const [view, setView] = useState<"spirit" | "neck">("spirit");
   const picked = KEY_SPIRITS.find((s) => s.id === pickedId) ?? KEY_SPIRITS[0];
 
   return (
@@ -17,26 +21,44 @@ export function KeyLobby() {
       <div className="flex min-h-0 flex-1 gap-3">
         <SpiritSheet spirit={picked} lang={lang} t={t} />
 
-        {/* Het toneel: alleen het gekozen figuur staat in 3D. */}
+        {/* Het toneel: het figuur, of de hele hals met CAGED. */}
         <section className="panel relative min-w-0 flex-1 overflow-hidden">
-          <span
-            className="display pointer-events-none absolute left-1/2 top-6 -translate-x-1/2 select-none text-[28vh] leading-none opacity-[0.07]"
-            aria-hidden
-          >
-            {picked.key.tonic}
-          </span>
-
-          <KeySpirit3D spec={picked.spec} className="absolute inset-0" />
-
-          <div className="pointer-events-none absolute bottom-4 left-5">
-            <p className="display text-[30px] leading-none">{picked.name[lang]}</p>
-            <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-[var(--ink-2)]">
-              {picked.epithet[lang]}
-            </p>
+          <div className="absolute left-3 top-3 z-20 flex gap-1.5">
+            {(["spirit", "neck"] as const).map((v) => (
+              <button
+                key={v}
+                onClick={() => setView(v)}
+                className={`slot ${view === v ? "slot-active" : ""} px-2.5 py-1 text-[11px] font-bold`}
+              >
+                {v === "spirit" ? t.viewSpirit : t.viewNeck}
+              </button>
+            ))}
           </div>
-          <span className="pointer-events-none absolute bottom-4 right-5 text-[11px] text-[var(--ink-3)]">
-            {t.dragToTurn}
-          </span>
+
+          {view === "spirit" ? (
+            <>
+              <span
+                className="display pointer-events-none absolute left-1/2 top-6 -translate-x-1/2 select-none text-[28vh] leading-none opacity-[0.07]"
+                aria-hidden
+              >
+                {picked.key.tonic}
+              </span>
+
+              <KeySpirit3D spec={picked.spec} className="absolute inset-0" />
+
+              <div className="pointer-events-none absolute bottom-4 left-5">
+                <p className="display text-[30px] leading-none">{picked.name[lang]}</p>
+                <p className="text-[13px] font-bold uppercase tracking-[0.14em] text-[var(--ink-2)]">
+                  {picked.epithet[lang]}
+                </p>
+              </div>
+              <span className="pointer-events-none absolute bottom-4 right-5 text-[11px] text-[var(--ink-3)]">
+                {t.dragToTurn}
+              </span>
+            </>
+          ) : (
+            <Fretboard songKey={picked.key} />
+          )}
         </section>
 
         <GearRail spirit={picked} t={t} />
@@ -51,10 +73,10 @@ export function KeyLobby() {
                 onClick={() => setPickedId(s.id)}
                 className={`slot ${
                   s.id === pickedId ? "slot-active" : ""
-                } flex w-[74px] flex-col items-center gap-1 px-1 py-1.5`}
+                } flex w-[80px] flex-col items-center gap-0.5 px-1 py-1.5`}
                 title={s.name[lang]}
               >
-                <Emblem spirit={s} />
+                <SpiritPortrait spec={s.spec} size={46} />
                 <span className="display text-[12px] leading-none">
                   {s.key.tonic}
                   {s.key.mode === "minor" ? "m" : ""}
@@ -68,18 +90,6 @@ export function KeyLobby() {
         </ol>
       </div>
     </div>
-  );
-}
-
-function Emblem({ spirit }: { spirit: KeySpirit }) {
-  const [base, accent, glow] = spirit.spec.colors;
-  return (
-    <span
-      className="grid h-9 w-9 place-items-center rounded-[9px_7px_10px_8px/8px_10px_7px_9px] border-[1.5px] border-[var(--ink-2)]"
-      style={{ background: `radial-gradient(circle at 35% 30%, ${glow}, ${base} 55%, ${accent})` }}
-    >
-      <span className="h-2.5 w-2.5 rounded-full" style={{ background: accent, opacity: 0.85 }} />
-    </span>
   );
 }
 
@@ -100,6 +110,7 @@ function SpiritSheet({
     { label: t.statWeight, value: stats.weight },
   ];
   const palette = keyPalette(spirit.key);
+  const [hover, setHover] = useState<number | null>(null);
 
   return (
     <aside className="panel flex w-[19rem] shrink-0 flex-col gap-4 overflow-y-auto p-5">
@@ -140,18 +151,27 @@ function SpiritSheet({
       <div>
         <p className="label mb-1.5">{t.chordsInKey}</p>
         <ol className="flex flex-wrap gap-1.5">
-          {palette.map((p) => (
-            <li
-              key={p.numeral}
-              className="slot flex min-w-[44px] flex-col items-center px-1.5 py-1"
-            >
-              <span className="display text-[13px] leading-none">{p.symbol}</span>
-              <span className="mt-0.5 text-[9.5px] font-bold leading-none text-[var(--ink-3)]">
-                {p.numeral}
+          {palette.map((p, i) => (
+            <li key={p.numeral} onMouseEnter={() => setHover(i)}>
+              <span className="slot flex min-w-[44px] cursor-help flex-col items-center px-1.5 py-1">
+                <span className="display text-[13px] leading-none">{p.symbol}</span>
+                <span className="mt-0.5 text-[9.5px] font-bold leading-none text-[var(--ink-3)]">
+                  {p.numeral}
+                </span>
               </span>
             </li>
           ))}
         </ol>
+
+        {/* Vast blok in plaats van een zwevende kaart: die werd afgeknipt door
+            het paneel, en zo staat de uitleg altijd op dezelfde plek. */}
+        <div className="mt-2">
+          <ChordInfoCard
+            symbol={palette[hover ?? 0].symbol}
+            numeral={palette[hover ?? 0].numeral}
+            songKey={spirit.key}
+          />
+        </div>
       </div>
     </aside>
   );

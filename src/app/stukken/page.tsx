@@ -32,7 +32,10 @@ export default async function StukkenPage() {
         <ul className="stagger grid gap-2 lg:grid-cols-2">
           {all.map((s) => {
             const challenge = getChallenge(s.challengeId);
-            const results = challenge ? checkAll(challenge.constraints, s.data, t) : [];
+            const keys = s.data.questKeys ?? [s.data.key];
+            const results = challenge
+              ? checkAll(challenge.constraints(keys[0], keys[1]), s.data, t)
+              : [];
             const done = results.filter((r) => r.satisfied).length;
             const af = results.length > 0 && done === results.length;
             return (
@@ -42,7 +45,7 @@ export default async function StukkenPage() {
                   className={`slot ${af ? "slot-active" : ""} flex items-center gap-3.5 px-3.5 py-3`}
                 >
                   <span className="tile" style={{ width: 40, height: 40 }}>
-                    <Character name={challenge?.character ?? "quill"} size={25} />
+                    <Character name="quill" size={25} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="display block text-[16px] leading-tight">{s.title}</span>

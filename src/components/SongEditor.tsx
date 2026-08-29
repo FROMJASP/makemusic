@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Song } from "@/db/schema";
-import { Challenge } from "@/content/challenges";
+import { Key as MusicKey } from "@/lib/theory";
 import { SongData, Section, bars as makeBars, sectionKey, emptySong } from "@/lib/song";
-import { checkAll } from "@/lib/constraints";
+import { checkAll, Constraint } from "@/lib/constraints";
 import { useT } from "@/i18n/client";
 import {
   parseChord,
@@ -28,12 +28,26 @@ function isBlank(title: string, data: SongData): boolean {
   return !hasChord && !data.reflection?.trim() && !title.trim();
 }
 
-export function SongEditor({ song, challenge }: { song: Song | null; challenge: Challenge }) {
+// Alleen kale data naar de client: de quest zelf bevat een functie en die kan
+// een servercomponent niet doorgeven.
+export function SongEditor({
+  song,
+  challengeId,
+  constraints,
+  keys,
+}: {
+  song: Song | null;
+  challengeId: string;
+  constraints: Constraint[];
+  keys: MusicKey[];
+}) {
   const router = useRouter();
   const { t } = useT();
   const [songId, setSongId] = useState<string | null>(song?.id ?? null);
   const [title, setTitle] = useState(song?.title ?? "");
-  const [data, setData] = useState<SongData>(song?.data ?? emptySong(challenge.defaultKey, { verse: t.verse, chorus: t.chorus }));
+  const [data, setData] = useState<SongData>(
+    song?.data ?? { ...emptySong(keys[0], { verse: t.verse, chorus: t.chorus }), questKeys: keys },
+  );
   const [saved, setSaved] = useState(true);
   const [, startTransition] = useTransition();
   const first = useRef(true);
@@ -49,7 +63,7 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
     setSaved(false);
     const timer = setTimeout(() => {
       startTransition(async () => {
-        const id = await upsertSong(songId, challenge.id, title.trim() || t.untitled, data);
+        const id = await upsertSong(songId, challengeId, title.trim() || t.untitled, data);
         if (!songId) {
           setSongId(id);
           router.refresh();
@@ -58,17 +72,17 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
       });
     }, 700);
     return () => clearTimeout(timer);
-  }, [title, data, songId, challenge.id, router]);
+  }, [title, data, songId, challengeId, router]);
 
   function startFresh() {
     setSongId(null);
     setTitle("");
-    setData(emptySong(challenge.defaultKey, { verse: t.verse, chorus: t.chorus }));
+    setData({ ...emptySong(keys[0], { verse: t.verse, chorus: t.chorus }), questKeys: keys });
     setSaved(true);
     first.current = true;
   }
 
-  const results = useMemo(() => checkAll(challenge.constraints, data, t), [challenge, data, t]);
+  const results = useMemo(() => checkAll(constraints, data, t), [constraints, data, t]);
   const doneCount = results.filter((r) => r.satisfied).length;
 
   function update(fn: (draft: SongData) => void) {
@@ -175,7 +189,7 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
               >
                 {t.newSheet}
               </button>
-              <form action={deleteSong.bind(null, songId, challenge.id)}>
+              <form action={deleteSong.bind(null, songId, challengeId)}>
                 <button className="slot px-3 py-1.5 text-[12px] font-bold text-[var(--ink-3)] hover:text-[var(--rust)]">
                   {t.discard}
                 </button>

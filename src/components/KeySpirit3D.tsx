@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { SpiritSpec, Headgear } from "@/content/keys";
+import { Motion } from "@/content/challenges";
 
 export type Eyewear = "none" | "round" | "shades" | "monocle";
 
@@ -514,11 +515,13 @@ function buildSpirit(spec: SpiritSpec, cosmetics?: Cosmetics) {
 export function KeySpirit3D({
   spec,
   cosmetics,
+  motion = "idle",
   className,
   style,
 }: {
   spec: SpiritSpec;
   cosmetics?: Cosmetics;
+  motion?: Motion;
   className?: string;
   style?: React.CSSProperties;
 }) {
@@ -636,8 +639,47 @@ export function KeySpirit3D({
       }
       root.rotation.y = spin;
 
-      bob.position.y = Math.sin(t * 0.9) * 0.055;
-      bob.rotation.z = Math.sin(t * 0.6) * 0.022;
+      // Elke quest geeft het figuur een eigen houding.
+      switch (motion) {
+        case "bounce": {
+          const hop = Math.abs(Math.sin(t * 2.1));
+          bob.position.y = hop * 0.22;
+          bob.scale.set(1 + (1 - hop) * 0.06, 1 - (1 - hop) * 0.07, 1 + (1 - hop) * 0.06);
+          bob.rotation.z = Math.sin(t * 2.1) * 0.05;
+          break;
+        }
+        case "spin":
+          bob.position.y = Math.sin(t * 1.1) * 0.05;
+          bob.rotation.y = t * 1.1;
+          break;
+        case "sway":
+          bob.position.y = Math.sin(t * 0.7) * 0.03;
+          bob.rotation.z = Math.sin(t * 0.85) * 0.13;
+          bob.rotation.y = Math.sin(t * 0.42) * 0.22;
+          break;
+        case "rise": {
+          const phase = (t % 3) / 3;
+          const lift = Math.sin(phase * Math.PI);
+          bob.position.y = lift * 0.42;
+          bob.rotation.z = Math.sin(t * 1.4) * 0.03;
+          break;
+        }
+        case "march": {
+          const step = Math.sin(t * 3.1);
+          bob.position.y = Math.abs(step) * 0.08;
+          bob.rotation.x = step * 0.06;
+          bob.rotation.y = Math.sin(t * 1.55) * 0.12;
+          break;
+        }
+        case "brood":
+          bob.position.y = -0.05 + Math.sin(t * 0.5) * 0.02;
+          bob.rotation.x = 0.14;
+          bob.rotation.z = Math.sin(t * 0.35) * 0.04;
+          break;
+        default:
+          bob.position.y = Math.sin(t * 0.9) * 0.055;
+          bob.rotation.z = Math.sin(t * 0.6) * 0.022;
+      }
 
       aura.rotation.y = t * 0.16;
       aura.children.forEach((c, i) => {
@@ -666,7 +708,7 @@ export function KeySpirit3D({
       renderer.dispose();
       el.removeChild(renderer.domElement);
     };
-  }, [spec, cosmetics]);
+  }, [spec, cosmetics, motion]);
 
   return <div ref={host} className={className} style={style} />;
 }

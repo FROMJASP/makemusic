@@ -17,6 +17,8 @@ export interface Section {
 
 export interface SongData {
   key: Key;
+  /** De gekozen metgezel(len) van de quest, als toonsoort. */
+  questKeys?: Key[];
   sections: Section[];
   /** Wat viel je op tijdens het maken? Dit is waar het leren blijft hangen. */
   reflection?: string;
