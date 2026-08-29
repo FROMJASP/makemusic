@@ -26,6 +26,7 @@ import { SpiritSpec } from "@/content/keys";
 import Link from "next/link";
 import { VoicingCard } from "./VoicingCard";
 import { upsertSong, deleteSong } from "@/app/actions";
+import { playBars, Transport } from "@/lib/audio";
 
 /** Een lege schets slaan we niet op, anders vervuilt elk bezoek de lijst. */
 function isBlank(title: string, data: SongData): boolean {
@@ -122,6 +123,39 @@ export function SongEditor({
 
   const results = useMemo(() => checkAll(constraints, data, t), [constraints, data, t]);
   const doneCount = results.filter((r) => r.satisfied).length;
+
+  // Afspelen: welke maat klinkt er, geteld over alle delen heen.
+  const [playingAt, setPlayingAt] = useState<number | null>(null);
+  const transport = useRef<Transport | null>(null);
+  const [metronome, setMetronome] = useState(true);
+  const bpm = data.bpm ?? 92;
+
+  useEffect(() => () => transport.current?.stop(), []);
+
+  async function play(fromSection?: number) {
+    transport.current?.stop();
+    const flat: { chord: string; key: MusicKey }[] = [];
+    let offset = 0;
+    data.sections.forEach((sec, si) => {
+      const secKey = sectionKey(data, sec);
+      if (fromSection !== undefined && si !== fromSection) {
+        if (si < (fromSection ?? 0)) offset += sec.bars.length;
+        return;
+      }
+      sec.bars.forEach((b) => flat.push({ chord: b.chord, key: secKey }));
+    });
+    if (!flat.some((b) => b.chord.trim())) return;
+    const base = fromSection === undefined ? 0 : offset;
+    transport.current = await playBars(flat, { bpm, metronome, countIn: true }, (i) =>
+      setPlayingAt(i === null ? null : i < 0 ? -1 : base + i),
+    );
+  }
+
+  function stop() {
+    transport.current?.stop();
+    transport.current = null;
+    setPlayingAt(null);
+  }
 
   function update(fn: (draft: SongData) => void) {
     setData((prev) => {
@@ -280,7 +314,37 @@ export function SongEditor({
           />
         </div>
 
-        <div className="mt-7 space-y-9">
+        {/* Transport: horen wat je hebt opgeschreven. */}
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => (playingAt === null ? void play() : stop())}
+            className={`slot ${playingAt !== null ? "slot-active" : ""} flex items-center gap-2 px-3.5 py-1.5 text-[13px] font-bold`}
+          >
+            {playingAt === null ? "▶" : "■"} {playingAt === null ? t.play : t.stop}
+          </button>
+
+          <span className="slot flex items-center gap-2 px-3 py-1.5 text-[12px] font-bold">
+            {t.tempo}
+            <input
+              type="range"
+              min={50}
+              max={180}
+              value={bpm}
+              onChange={(e) => update((d) => void (d.bpm = Number(e.target.value)))}
+              className="w-24 accent-[var(--sage-deep)]"
+            />
+            <span className="w-8 tabular-nums text-[var(--ink-2)]">{bpm}</span>
+          </span>
+
+          <button
+            onClick={() => setMetronome((v) => !v)}
+            className={`slot ${metronome ? "slot-active" : ""} px-3 py-1.5 text-[12px] font-bold`}
+          >
+            {t.metronome}
+          </button>
+        </div>
+
+        <div className="mt-6 space-y-9">
           {data.sections.map((section, si) => (
             <SectionEditor
               key={section.id}
@@ -288,6 +352,9 @@ export function SongEditor({
               song={data}
               sectionIndex={si}
               questKeys={keys}
+              barOffset={data.sections.slice(0, si).reduce((n, x) => n + x.bars.length, 0)}
+              playingAt={playingAt}
+              onPlay={() => void play(si)}
               onMoveBar={moveBar}
               onChange={(fn) => update((d) => fn(d.sections[si]))}
               onRemove={
@@ -375,6 +442,9 @@ function SectionEditor({
   song,
   sectionIndex,
   questKeys,
+  barOffset,
+  playingAt,
+  onPlay,
   onMoveBar,
   onChange,
   onRemove,
@@ -383,6 +453,9 @@ function SectionEditor({
   song: SongData;
   sectionIndex: number;
   questKeys: MusicKey[];
+  barOffset: number;
+  playingAt: number | null;
+  onPlay: () => void;
   onMoveBar: (from: { s: number; b: number }, to: { s: number; b: number }) => void;
   onChange: (fn: (s: Section) => void) => void;
   onRemove?: () => void;
@@ -427,6 +500,9 @@ function SectionEditor({
           </span>
         )}
         <span className="ml-auto flex gap-3 text-[12px] font-bold text-[var(--ink-3)]">
+          <button onClick={onPlay} className="hover:text-[var(--ink)]">
+            ▶ {t.playPart}
+          </button>
           <button
             onClick={() => onChange((s) => void s.bars.push(...makeBars(4)))}
             className="hover:text-[var(--ink)]"
@@ -452,6 +528,7 @@ function SectionEditor({
                 key={bi}
                 bar={section.bars[bi]}
                 songKey={key}
+                playing={playingAt === barOffset + bi}
                 index={bi}
                 sectionIndex={sectionIndex}
                 onMoveBar={onMoveBar}
@@ -462,6 +539,17 @@ function SectionEditor({
           </div>
         ))}
       </div>
+
+      <div className="mt-2.5">
+        <label className="label mb-1 block">{t.lyrics}</label>
+        <textarea
+          value={section.lyrics ?? ""}
+          onChange={(e) => onChange((s) => void (s.lyrics = e.target.value))}
+          rows={3}
+          placeholder={t.lyricsHint}
+          className="panel-soft w-full resize-y p-3 text-[14px] leading-[1.7] outline-none"
+        />
+      </div>
     </section>
   );
 }
@@ -471,6 +559,7 @@ type BarValue = { chord: string; triad?: { inversion: Inversion; stringSet: Stri
 function BarCell({
   bar,
   songKey,
+  playing,
   index,
   sectionIndex,
   onMoveBar,
@@ -479,6 +568,7 @@ function BarCell({
 }: {
   bar: BarValue;
   songKey: Key;
+  playing: boolean;
   index: number;
   sectionIndex: number;
   onMoveBar: (from: { s: number; b: number }, to: { s: number; b: number }) => void;
@@ -541,7 +631,11 @@ function BarCell({
         openPicker(e.currentTarget.getBoundingClientRect());
       }}
       className={`group barline relative min-h-[74px] cursor-pointer px-2 py-2 transition-colors ${
-        over ? "bg-[color-mix(in_srgb,var(--sage)_45%,transparent)]" : ""
+        over
+          ? "bg-[color-mix(in_srgb,var(--sage)_45%,transparent)]"
+          : playing
+            ? "bg-[color-mix(in_srgb,var(--gold)_38%,transparent)]"
+            : ""
       }`}
     >
       <span

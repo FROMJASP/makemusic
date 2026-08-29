@@ -10,6 +10,8 @@ export interface Bar {
 export interface Section {
   id: string;
   name: string;
+  /** De tekst bij dit deel. */
+  lyrics?: string;
   /** Alleen gezet als deze sectie in een andere toonsoort staat dan de song. */
   key?: Key | null;
   bars: Bar[];
@@ -17,6 +19,8 @@ export interface Section {
 
 export interface SongData {
   key: Key;
+  /** Tempo voor het afspelen. */
+  bpm?: number;
   /** De gekozen metgezel(len) van de quest, als toonsoort. */
   questKeys?: Key[];
   sections: Section[];
