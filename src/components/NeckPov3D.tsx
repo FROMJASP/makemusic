@@ -84,7 +84,7 @@ export function NeckPov3D({
     renderer.domElement.style.touchAction = "none";
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(44, 1, 0.1, 100);
+    const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 100);
 
     scene.add(new THREE.HemisphereLight(0xfff4dc, 0x6b5a3e, 1.1));
     const key = new THREE.DirectionalLight(0xfff1d6, 1.5);
@@ -97,68 +97,71 @@ export function NeckPov3D({
     const root = new THREE.Group();
     scene.add(root);
 
-    // De hals loopt van de kam (x = 0) weg naar de kop (x negatief).
-    const neckEnd = -fretX(POV_FRETS + 1) - 0.5;
-    const boardLength = Math.abs(neckEnd);
+    // De kam ligt ver weg (negatieve x), de body dichtbij (positieve x). De
+    // frets liggen daartussen en komen steeds dichter bij elkaar richting de
+    // body, zoals op een echte hals. Dit stond eerst omgekeerd, waardoor de
+    // hals aan de verkeerde kant van de kam zat.
+    const NUT_X = -7.2;
+    const HEEL_X = NUT_X + fretX(POV_FRETS + 2);
+    const fretPos = (f: number) => NUT_X + fretX(f);
+    const slotPos = (f: number) => (f === 0 ? NUT_X - 0.34 : (fretPos(f) + fretPos(f - 1)) / 2);
 
+    const boardLength = HEEL_X - NUT_X + 0.5;
     const board = new THREE.Mesh(
       new THREE.BoxGeometry(boardLength, 0.22, NECK_WIDTH),
       new THREE.MeshStandardMaterial({ color: 0x4a3526, roughness: 0.75 }),
     );
-    board.position.set(neckEnd / 2, 0, 0);
+    board.position.set(NUT_X + boardLength / 2 - 0.1, 0, 0);
     root.add(board);
 
     const back = new THREE.Mesh(
       new THREE.BoxGeometry(boardLength, 0.5, NECK_WIDTH + 0.18),
       new THREE.MeshStandardMaterial({ color: 0x8a6a44, roughness: 0.85 }),
     );
-    back.position.set(neckEnd / 2, -0.34, 0);
+    back.position.set(NUT_X + boardLength / 2 - 0.1, -0.34, 0);
     root.add(back);
 
-    // Kam en frets
     const nut = new THREE.Mesh(
       new THREE.BoxGeometry(0.14, 0.3, NECK_WIDTH),
       new THREE.MeshStandardMaterial({ color: 0xe8e0cc, roughness: 0.5 }),
     );
-    nut.position.set(0.02, 0.06, 0);
+    nut.position.set(NUT_X - 0.04, 0.06, 0);
     root.add(nut);
 
     const fretMat = new THREE.MeshStandardMaterial({ color: 0xc9cdd2, metalness: 0.7, roughness: 0.3 });
     for (let f = 1; f <= POV_FRETS + 1; f++) {
       const fret = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, NECK_WIDTH), fretMat);
-      fret.position.set(-fretX(f), 0.13, 0);
+      fret.position.set(fretPos(f), 0.13, 0);
       root.add(fret);
     }
 
-    // Posities in het hout
     const dotMat = new THREE.MeshStandardMaterial({ color: 0xe4dcc4, roughness: 0.6 });
     for (const f of DOTS) {
       if (f > POV_FRETS) continue;
-      const mid = -(fretX(f) + fretX(f - 1)) / 2;
-      const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 12), dotMat);
-      dot.position.set(mid, 0.12, 0);
+      const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.02, 12), dotMat);
+      dot.position.set(slotPos(f), 0.12, 0);
       root.add(dot);
     }
     if (POV_FRETS >= 12) {
-      const mid = -(fretX(12) + fretX(11)) / 2;
-      for (const z of [-0.45, 0.45]) {
-        const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 12), dotMat);
-        dot.position.set(mid, 0.12, z);
+      for (const z of [-0.42, 0.42]) {
+        const dot = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.02, 12), dotMat);
+        dot.position.set(slotPos(12), 0.12, z);
         root.add(dot);
       }
     }
 
     // Snaar 6 (laag) ligt het verst van de camera en komt daardoor bovenin
-    // beeld, precies zoals in een opname vanaf het hoofd van de speler.
+    // beeld, precies zoals wanneer je zelf naar beneden kijkt.
     const stringZ = (stringNo: number) => (3.5 - stringNo) * (NECK_WIDTH / 6.4);
+    const stringLength = HEEL_X - NUT_X + 3.4;
     for (let stringNo = 1; stringNo <= 6; stringNo++) {
       const radius = 0.009 + (stringNo - 1) * 0.005;
       const str = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius, radius, boardLength + 2.4, 6),
+        new THREE.CylinderGeometry(radius, radius, stringLength, 6),
         new THREE.MeshStandardMaterial({ color: 0xd8d2c4, metalness: 0.65, roughness: 0.35 }),
       );
       str.rotation.z = Math.PI / 2;
-      str.position.set(neckEnd / 2 + 1.1, 0.19, stringZ(stringNo));
+      str.position.set(NUT_X + stringLength / 2 - 0.3, 0.19, stringZ(stringNo));
       root.add(str);
     }
 
@@ -181,45 +184,48 @@ export function NeckPov3D({
       if (shown.length === 0) continue;
 
       const color = SHAPE_COLOR[shown[0].shape];
-      const x = n.fret === 0 ? 0.28 : -(fretX(n.fret) + fretX(n.fret - 1)) / 2;
       const sprite = labelSprite(n.name, n.isRoot ? "#241f18" : color, n.isRoot ? color : "#f5efe0");
-      sprite.position.set(x, 0.34, stringZ(n.string));
+      sprite.position.set(slotPos(n.fret), 0.34, stringZ(n.string));
       root.add(sprite);
     }
 
-    // Alleen de fretnummers die op een echte hals gemarkeerd staan.
     for (const f of [3, 5, 7, 9, 12]) {
       if (f > POV_FRETS) continue;
-      const mid = -(fretX(f) + fretX(f - 1)) / 2;
       const label = labelSprite(String(f), "#c4b89c", "#efe6d0");
       label.scale.set(0.26, 0.26, 0.26);
-      label.position.set(mid, 0.02, NECK_WIDTH / 2 + 0.3);
+      label.position.set(slotPos(f), 0.02, NECK_WIDTH / 2 + 0.3);
       root.add(label);
     }
 
-    // Een stukje van de body rechtsonder, zodat het voelt als je eigen gitaar.
+    // De body sluit aan op het einde van de hals, rechtsonder in beeld.
+    const bodyX = HEEL_X + 1.5;
     const body = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.55, 1.55, 0.45, 28),
+      new THREE.CylinderGeometry(1.55, 1.55, 0.42, 28),
       new THREE.MeshStandardMaterial({ color: 0xb5813f, roughness: 0.62 }),
     );
     body.rotation.x = Math.PI / 2;
-    body.position.set(2.3, -0.34, 0.5);
+    body.position.set(bodyX + 0.3, -0.42, 0);
     root.add(body);
 
     const soundhole = new THREE.Mesh(
-      new THREE.CircleGeometry(0.42, 24),
+      new THREE.CircleGeometry(0.4, 24),
       new THREE.MeshStandardMaterial({ color: 0x2c1f14, roughness: 0.9 }),
     );
     soundhole.rotation.x = -Math.PI / 2;
-    soundhole.position.set(2.0, -0.1, 0.42);
+    soundhole.position.set(bodyX - 0.1, -0.18, 0);
     root.add(soundhole);
 
-    // Camera op ooghoogte van de speler, kijkend langs de hals naar de kop.
-    // De camera staat waar je hoofd staat: boven de body, aan jouw kant van de
-    // gitaar, kijkend schuin naar links langs de hals. Daardoor ligt de lage E
-    // bovenin beeld, precies zoals wanneer je zelf naar beneden kijkt.
-    camera.position.set(3.9, 4.1, 2.6);
-    camera.lookAt(-3.4, -0.3, 0.05);
+    const bridge = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.14, NECK_WIDTH + 0.2),
+      new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.8 }),
+    );
+    bridge.position.set(bodyX + 0.85, -0.11, 0);
+    root.add(bridge);
+
+    // De camera staat waar je hoofd staat: boven de body, aan jouw kant, en
+    // kijkt langs de hals naar de kam.
+    camera.position.set(bodyX + 1.1, 3.3, 2.35);
+    camera.lookAt(NUT_X + 2.4, -0.15, 0);
 
     function resize() {
       const w = el!.clientWidth;
