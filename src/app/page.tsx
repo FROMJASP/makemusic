@@ -36,7 +36,7 @@ export default async function Home() {
         {t.questsIntro}
       </p>
 
-      <ul className="grid gap-2 lg:grid-cols-2">
+      <ul className="stagger grid gap-2 lg:grid-cols-2">
         {CHALLENGES.map((c) => {
           const text = c.text[lang];
           const stat = counts.get(c.id);

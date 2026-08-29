@@ -44,7 +44,7 @@ export function KeyLobby() {
 
       {/* De rij met alle vierentwintig toonsoorten, zoals een skin-balk. */}
       <div className="panel shrink-0 overflow-x-auto px-3 py-2.5">
-        <ol className="flex gap-2">
+        <ol className="stagger flex gap-2">
           {KEY_SPIRITS.map((s) => (
             <li key={s.id}>
               <button

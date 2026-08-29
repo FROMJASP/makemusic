@@ -4,6 +4,7 @@ import "./globals.css";
 import { TopBar } from "@/components/TopBar";
 import { getDict } from "@/i18n/server";
 import { LangProvider } from "@/i18n/client";
+import { PageTransition } from "@/components/PageTransition";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
 
@@ -38,7 +39,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               }}
               count={t.pieces(written.length)}
             />
-            <div className="min-h-0 flex-1 overflow-y-auto py-4">{children}</div>
+            <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-4">
+              <PageTransition>{children}</PageTransition>
+            </div>
           </div>
         </LangProvider>
       </body>

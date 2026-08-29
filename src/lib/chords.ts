@@ -3,9 +3,11 @@
 
 import { Chord, Key, noteName, parseNote } from "./theory";
 
+export type ShapeKey = "open" | "eShape" | "aShape" | "dim";
+
 export interface Voicing {
-  /** Korte naam van de greep, bv. "open" of "E-vorm". */
-  shape: string;
+  /** Sleutel van de greepvorm; de tekst komt uit het woordenboek. */
+  shape: ShapeKey;
   /** Zes snaren, laag naar hoog. null = niet aanslaan, 0 = los. */
   frets: (number | null)[];
   /** Vingers 1 tot 4, of null voor los/gedempt. */
@@ -20,19 +22,19 @@ type OpenShape = Omit<Voicing, "voices">;
 /** De open grepen die iedere gitarist als eerste leert. */
 const OPEN: Record<string, OpenShape> = {
   C:   { shape: "open", frets: [null, 3, 2, 0, 1, 0], fingers: [null, 3, 2, null, 1, null] },
-  Cm:  { shape: "A-vorm", frets: [null, 3, 5, 5, 4, 3], fingers: [null, 1, 3, 4, 2, 1], barre: { fret: 3, from: 1, to: 5 } },
+  Cm:  { shape: "aShape", frets: [null, 3, 5, 5, 4, 3], fingers: [null, 1, 3, 4, 2, 1], barre: { fret: 3, from: 1, to: 5 } },
   D:   { shape: "open", frets: [null, null, 0, 2, 3, 2], fingers: [null, null, null, 1, 3, 2] },
   Dm:  { shape: "open", frets: [null, null, 0, 2, 3, 1], fingers: [null, null, null, 2, 3, 1] },
   E:   { shape: "open", frets: [0, 2, 2, 1, 0, 0], fingers: [null, 2, 3, 1, null, null] },
   Em:  { shape: "open", frets: [0, 2, 2, 0, 0, 0], fingers: [null, 2, 3, null, null, null] },
-  F:   { shape: "E-vorm", frets: [1, 3, 3, 2, 1, 1], fingers: [1, 3, 4, 2, 1, 1], barre: { fret: 1, from: 0, to: 5 } },
-  Fm:  { shape: "E-vorm", frets: [1, 3, 3, 1, 1, 1], fingers: [1, 3, 4, 1, 1, 1], barre: { fret: 1, from: 0, to: 5 } },
+  F:   { shape: "eShape", frets: [1, 3, 3, 2, 1, 1], fingers: [1, 3, 4, 2, 1, 1], barre: { fret: 1, from: 0, to: 5 } },
+  Fm:  { shape: "eShape", frets: [1, 3, 3, 1, 1, 1], fingers: [1, 3, 4, 1, 1, 1], barre: { fret: 1, from: 0, to: 5 } },
   G:   { shape: "open", frets: [3, 2, 0, 0, 0, 3], fingers: [2, 1, null, null, null, 3] },
-  Gm:  { shape: "E-vorm", frets: [3, 5, 5, 3, 3, 3], fingers: [1, 3, 4, 1, 1, 1], barre: { fret: 3, from: 0, to: 5 } },
+  Gm:  { shape: "eShape", frets: [3, 5, 5, 3, 3, 3], fingers: [1, 3, 4, 1, 1, 1], barre: { fret: 3, from: 0, to: 5 } },
   A:   { shape: "open", frets: [null, 0, 2, 2, 2, 0], fingers: [null, null, 1, 2, 3, null] },
   Am:  { shape: "open", frets: [null, 0, 2, 2, 1, 0], fingers: [null, null, 2, 3, 1, null] },
-  B:   { shape: "A-vorm", frets: [null, 2, 4, 4, 4, 2], fingers: [null, 1, 2, 3, 4, 1], barre: { fret: 2, from: 1, to: 5 } },
-  Bm:  { shape: "A-vorm", frets: [null, 2, 4, 4, 3, 2], fingers: [null, 1, 3, 4, 2, 1], barre: { fret: 2, from: 1, to: 5 } },
+  B:   { shape: "aShape", frets: [null, 2, 4, 4, 4, 2], fingers: [null, 1, 2, 3, 4, 1], barre: { fret: 2, from: 1, to: 5 } },
+  Bm:  { shape: "aShape", frets: [null, 2, 4, 4, 3, 2], fingers: [null, 1, 3, 4, 2, 1], barre: { fret: 2, from: 1, to: 5 } },
 };
 
 /** Verminderd akkoord: compacte greep op vier snaren. */
@@ -42,7 +44,7 @@ function diminished(root: number): Voicing | null {
   // B=n+1 de kleine terts. Voor B levert dat de bekende greep x-2-3-4-3-x op.
   const fret = ((root - 9) % 12 + 12) % 12; // A-snaar is pitch class 9
   return {
-    shape: "verminderd",
+    shape: "dim",
     frets: [null, fret, fret + 1, fret + 2, fret + 1, null],
     fingers: [null, 1, 2, 4, 3, null],
     voices: 4,
@@ -53,7 +55,7 @@ function diminished(root: number): Voicing | null {
 function eShape(root: number, minor: boolean): Voicing {
   const f = ((root - 4) % 12 + 12) % 12 || 12; // lage E is pitch class 4
   return {
-    shape: "E-vorm",
+    shape: "eShape",
     frets: minor ? [f, f + 2, f + 2, f, f, f] : [f, f + 2, f + 2, f + 1, f, f],
     fingers: minor ? [1, 3, 4, 1, 1, 1] : [1, 3, 4, 2, 1, 1],
     barre: { fret: f, from: 0, to: 5 },
@@ -65,7 +67,7 @@ function eShape(root: number, minor: boolean): Voicing {
 function aShape(root: number, minor: boolean): Voicing {
   const f = ((root - 9) % 12 + 12) % 12 || 12;
   return {
-    shape: "A-vorm",
+    shape: "aShape",
     frets: minor ? [null, f, f + 2, f + 2, f + 1, f] : [null, f, f + 2, f + 2, f + 2, f],
     fingers: minor ? [null, 1, 3, 4, 2, 1] : [null, 1, 2, 3, 4, 1],
     barre: { fret: f, from: 1, to: 5 },

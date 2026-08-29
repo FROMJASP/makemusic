@@ -62,6 +62,7 @@ export interface Dict {
   removeBar: string;
   triadsOnStrings: (set: string) => string;
   fullShapes: string;
+  shapeNames: Record<string, string>;
   notPlayable: string;
   voices: (n: number) => string;
 
@@ -174,6 +175,7 @@ const nl: Dict = {
   removeBar: "Maat weghalen",
   triadsOnStrings: (set) => `Triads op snaren ${set}`,
   fullShapes: "Hele akkoord",
+  shapeNames: { open: "open greep", eShape: "E-vorm barre", aShape: "A-vorm barre", dim: "verminderd" },
   notPlayable: "niet speelbaar",
   voices: (n) => `${n} noten`,
 
@@ -235,22 +237,22 @@ const en: Dict = {
   brand: "guitar",
 
   questsTitle: "Quests",
-  keysTitle: "Toonsoorten",
+  keysTitle: "Keys",
   keysIntro:
-    "Elke toonsoort heeft een eigen karakter. Deze beschrijvingen komen uit de klassieke lijst van Schubart uit 1806, die musici nog altijd gebruiken.",
-  statLight: "Licht",
-  statTension: "Spanning",
-  statWarmth: "Warmte",
-  statWeight: "Gewicht",
-  cosmetics: "Uitrusting",
-  locked: "op slot",
-  cosmeticsHint: "Rond quests af om hoeden, brillen en voorwerpen vrij te spelen.",
-  chordsInKey: "Akkoorden",
-  slotHat: "Hoofd",
-  slotEyewear: "Bril",
-  slotItem: "In de hand",
-  dragToTurn: "sleep om te draaien",
-  pieces: (n) => `${n} ${n === 1 ? "stuk" : "stukken"}`,
+    "Every key has a character of its own. These descriptions come from Schubart's classic 1806 list, which musicians still reach for.",
+  statLight: "Light",
+  statTension: "Tension",
+  statWarmth: "Warmth",
+  statWeight: "Weight",
+  cosmetics: "Gear",
+  locked: "locked",
+  cosmeticsHint: "Finish quests to unlock hats, glasses and held items.",
+  chordsInKey: "Chords",
+  slotHat: "Head",
+  slotEyewear: "Glasses",
+  slotItem: "In hand",
+  dragToTurn: "drag to turn",
+  pieces: (n) => `${n} ${n === 1 ? "piece" : "pieces"}`,
   questsIntro:
     "Every quest gives you a handful of constraints and nothing else. Write as many pieces under it as you like, nobody marks them.",
   back: "quests",
@@ -286,6 +288,7 @@ const en: Dict = {
   removeBar: "Remove bar",
   triadsOnStrings: (set) => `Triads on strings ${set}`,
   fullShapes: "Full chord",
+  shapeNames: { open: "open shape", eShape: "E-shape barre", aShape: "A-shape barre", dim: "diminished" },
   notPlayable: "not playable",
   voices: (n) => `${n} notes`,
 

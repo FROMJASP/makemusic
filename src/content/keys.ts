@@ -52,7 +52,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "C-major",
     key: k("C", "major"),
-    name: { nl: "Kiem", en: "Sprout" },
+    name: { nl: "Sproet", en: "Pip" },
     epithet: { nl: "de onschuldige", en: "the innocent" },
     blurb: {
       nl: "Volkomen zuiver. Onschuld, eenvoud, kindertaal. De toonsoort zonder voortekens en zonder bijbedoelingen.",
@@ -68,7 +68,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "C-minor",
     key: k("C", "minor"),
-    name: { nl: "Zucht", en: "Sigh" },
+    name: { nl: "Snik", en: "Pine" },
     epithet: { nl: "de liefdesklacht", en: "the lovelorn" },
     blurb: {
       nl: "Een liefdesverklaring en tegelijk de klacht om liefde die niet beantwoord wordt. Al het smachten zit hier.",
@@ -84,7 +84,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "Db-major",
     key: k("Db", "major"),
-    name: { nl: "Grijns", en: "Smirk" },
+    name: { nl: "Loeris", en: "Wink" },
     epithet: { nl: "de scheve", en: "the sidelong" },
     blurb: {
       nl: "Een schuine toonsoort die overloopt in verdriet en verrukking. Hij kan niet lachen, maar wel glimlachen.",
@@ -100,7 +100,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "C#-minor",
     key: k("C#", "minor"),
-    name: { nl: "Boetvaardig", en: "Penitent" },
+    name: { nl: "Boetje", en: "Penn" },
     epithet: { nl: "de biechteling", en: "the confessor" },
     blurb: {
       nl: "Berouwvolle klaagzang, een vertrouwelijk gesprek met God, en de zuchten van vriendschap die tekortschoot.",
@@ -116,7 +116,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "D-major",
     key: k("D", "major"),
-    name: { nl: "Triomf", en: "Triumph" },
+    name: { nl: "Hoera", en: "Huzzah" },
     epithet: { nl: "de zegevierende", en: "the victorious" },
     blurb: {
       nl: "De toonsoort van halleluja's, strijdkreten en overwinningsvreugde. Marsen en feestliederen staan hier.",
@@ -132,7 +132,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "D-minor",
     key: k("D", "minor"),
-    name: { nl: "Peins", en: "Brood" },
+    name: { nl: "Peinsje", en: "Mull" },
     epithet: { nl: "de zwaarmoedige", en: "the melancholy" },
     blurb: {
       nl: "Zwaarmoedig en in zichzelf gekeerd. De toonsoort waarin gepieker blijft rondgaan zonder ergens uit te komen.",
@@ -148,7 +148,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "Eb-major",
     key: k("Eb", "major"),
-    name: { nl: "Toewijding", en: "Devotion" },
+    name: { nl: "Trouwke", en: "Vow" },
     epithet: { nl: "de trouwe", en: "the devoted" },
     blurb: {
       nl: "De toonsoort van liefde en toewijding, van het vertrouwelijke gesprek. Drie mollen, drie zachte stappen.",
@@ -164,7 +164,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "Eb-minor",
     key: k("Eb", "minor"),
-    name: { nl: "Schim", en: "Wraith" },
+    name: { nl: "Grauw", en: "Grim" },
     epithet: { nl: "de spookachtige", en: "the ghostly" },
     blurb: {
       nl: "De diepste benauwdheid en zwartste zwaarmoedigheid. Als geesten konden spreken, spraken ze in deze toonsoort.",
@@ -180,7 +180,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "E-major",
     key: k("E", "major"),
-    name: { nl: "Jubel", en: "Cheer" },
+    name: { nl: "Joechei", en: "Whoop" },
     epithet: { nl: "de uitgelaten", en: "the exuberant" },
     blurb: {
       nl: "Luide vreugdekreten en lachend plezier, al is het genot nog niet helemaal compleet.",
@@ -196,7 +196,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "E-minor",
     key: k("E", "minor"),
-    name: { nl: "Fluister", en: "Whisper" },
+    name: { nl: "Suisje", en: "Hush" },
     epithet: { nl: "de hoopvolle", en: "the hopeful" },
     blurb: {
       nl: "Een naïeve liefdesverklaring, klagen zonder mopperen. Deze toonsoort kijkt uit naar het geluk van C majeur.",
@@ -212,7 +212,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "F-major",
     key: k("F", "major"),
-    name: { nl: "Rust", en: "Calm" },
+    name: { nl: "Sloom", en: "Amble" },
     epithet: { nl: "de inschikkelijke", en: "the obliging" },
     blurb: {
       nl: "Inschikkelijkheid en kalmte. Niets wordt geforceerd; alles krijgt de tijd die het nodig heeft.",
@@ -228,7 +228,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "F-minor",
     key: k("F", "minor"),
-    name: { nl: "Rouw", en: "Mourning" },
+    name: { nl: "Treur", en: "Knell" },
     epithet: { nl: "de bedroefde", en: "the grieving" },
     blurb: {
       nl: "Diepe neerslachtigheid en grafklacht. Het zwaarste dat er is, zonder uitweg naar boven.",
@@ -244,7 +244,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "F#-major",
     key: k("F#", "major"),
-    name: { nl: "Overwinning", en: "Breakthrough" },
+    name: { nl: "Doorzet", en: "Vault" },
     epithet: { nl: "de doorbijter", en: "the persistent" },
     blurb: {
       nl: "Triomf over de moeilijkheid. De vrije zucht van opluchting van een ziel die gevochten heeft en gewonnen.",
@@ -260,7 +260,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "F#-minor",
     key: k("F#", "minor"),
-    name: { nl: "Trek", en: "Tug" },
+    name: { nl: "Knaag", en: "Gnash" },
     epithet: { nl: "de knagende", en: "the gnawing" },
     blurb: {
       nl: "Een sombere toonsoort die aan de hartstocht trekt zoals een hond aan een jaskraag.",
@@ -276,7 +276,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "G-major",
     key: k("G", "major"),
-    name: { nl: "Weide", en: "Meadow" },
+    name: { nl: "Klaver", en: "Clover" },
     epithet: { nl: "de landelijke", en: "the rustic" },
     blurb: {
       nl: "Landelijk en tevreden. Kalme hartstocht, dankbaarheid voor vriendschap en trouwe liefde.",
@@ -292,7 +292,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "G-minor",
     key: k("G", "minor"),
-    name: { nl: "Wrevel", en: "Grumble" },
+    name: { nl: "Mopper", en: "Grouse" },
     epithet: { nl: "de ontevredene", en: "the discontent" },
     blurb: {
       nl: "Onbehagen en wrevel, tandenknarsend ongemak. Iets zit dwars en het gaat niet weg.",
@@ -308,7 +308,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "Ab-major",
     key: k("Ab", "major"),
-    name: { nl: "Eeuwig", en: "Eternal" },
+    name: { nl: "Eeuw", en: "Aeon" },
     epithet: { nl: "de tijdloze", en: "the timeless" },
     blurb: {
       nl: "De toonsoort van het graf en de eeuwigheid. Plechtig, ver weg, en niet bang.",
@@ -324,7 +324,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "Ab-minor",
     key: k("Ab", "minor"),
-    name: { nl: "Beklemming", en: "Clench" },
+    name: { nl: "Benard", en: "Wheeze" },
     epithet: { nl: "de benauwde", en: "the stifled" },
     blurb: {
       nl: "Een mopperaar. Het hart wordt samengeknepen tot het bijna stikt; klaagzang die geen lucht krijgt.",
@@ -340,7 +340,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "A-major",
     key: k("A", "major"),
-    name: { nl: "Weerzien", en: "Reunion" },
+    name: { nl: "Blos", en: "Blush" },
     epithet: { nl: "de verliefde", en: "the smitten" },
     blurb: {
       nl: "Onschuldige liefdesverklaringen, tevredenheid, en de hoop je liefste terug te zien. Jeugdige opgewektheid.",
@@ -356,7 +356,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "A-minor",
     key: k("A", "minor"),
-    name: { nl: "Zacht", en: "Tender" },
+    name: { nl: "Wieg", en: "Lull" },
     epithet: { nl: "de zachtmoedige", en: "the gentle" },
     blurb: {
       nl: "Vroom en zacht van karakter. Dezelfde noten als C majeur, maar het zwaartepunt ligt anders.",
@@ -372,7 +372,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "Bb-major",
     key: k("Bb", "major"),
-    name: { nl: "Uitzicht", en: "Prospect" },
+    name: { nl: "Vergezicht", en: "Yonder" },
     epithet: { nl: "de hoopvolle", en: "the aspiring" },
     blurb: {
       nl: "Vrolijke liefde, een zuiver geweten, hoop en het verlangen naar een betere wereld.",
@@ -388,7 +388,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "Bb-minor",
     key: k("Bb", "minor"),
-    name: { nl: "Nacht", en: "Night" },
+    name: { nl: "Spot", en: "Jeer" },
     epithet: { nl: "de spottende", en: "the mocking" },
     blurb: {
       nl: "De nacht, en een spot die niet vriendelijk is. Alles wat overdag niet gezegd wordt.",
@@ -404,7 +404,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "B-major",
     key: k("B", "major"),
-    name: { nl: "Woede", en: "Fury" },
+    name: { nl: "Raas", en: "Rage" },
     epithet: { nl: "de felle", en: "the fierce" },
     blurb: {
       nl: "Sterk gekleurd, met wilde hartstochten: woede, jaloezie, razernij. Vijf kruisen en geen rem.",
@@ -420,7 +420,7 @@ export const KEY_SPIRITS: KeySpirit[] = [
   {
     id: "B-minor",
     key: k("B", "minor"),
-    name: { nl: "Geduld", en: "Patience" },
+    name: { nl: "Gedwee", en: "Bide" },
     epithet: { nl: "de berustende", en: "the resigned" },
     blurb: {
       nl: "Geduld, en het rustig afwachten van je lot. Schikken in wat komt zonder erover te klagen.",

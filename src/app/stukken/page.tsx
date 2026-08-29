@@ -29,7 +29,7 @@ export default async function StukkenPage() {
           {t.piecesEmpty}
         </p>
       ) : (
-        <ul className="grid gap-2 lg:grid-cols-2">
+        <ul className="stagger grid gap-2 lg:grid-cols-2">
           {all.map((s) => {
             const challenge = getChallenge(s.challengeId);
             const results = challenge ? checkAll(challenge.constraints, s.data, t) : [];

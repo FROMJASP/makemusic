@@ -195,3 +195,138 @@ select:focus { outline: none; border-color: var(--sage-deep); }
 .rise { animation: rise 420ms cubic-bezier(0.22, 0.85, 0.3, 1) both; }
 
 @media (prefers-reduced-motion: reduce) { .rise, .tick path { animation: none; } }
+
+/* --- Scrollbalken in dezelfde stijl ------------------------------------- */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ink-2) var(--parch-deep);
+}
+
+::-webkit-scrollbar {
+  width: 13px;
+  height: 13px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--parch-deep);
+  border: 1.5px solid var(--ink-2);
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--sage) 60%, var(--parch-lit)), var(--parch));
+  border: 1.5px solid var(--ink);
+  border-radius: 8px 6px 9px 7px / 7px 9px 6px 8px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--sage) 75%, var(--parch-lit));
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--sage-deep);
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--parch-deep);
+}
+
+/* --- Overgangen tussen schermen ----------------------------------------- */
+
+/*
+  Twee lagen: de inhoud komt naar voren terwijl een lichtstreep over het scherm
+  veegt. Dat laatste is wat het spel-achtig maakt; zonder die veeg voelt het als
+  een website die opnieuw laadt.
+*/
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.986);
+    filter: blur(4px);
+  }
+  60% {
+    filter: blur(0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+.page-in {
+  animation: page-in 460ms cubic-bezier(0.16, 0.9, 0.25, 1) both;
+}
+
+@keyframes sweep {
+  from { transform: translateX(0) skewX(-14deg); opacity: 0; }
+  20%  { opacity: 1; }
+  to   { transform: translateX(320%) skewX(-14deg); opacity: 0; }
+}
+
+/* Vast en volledig afgeknipt, anders duwt de veeg de pagina breder. */
+.page-sweep {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.page-sweep::before {
+  content: "";
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: -60%;
+  width: 60%;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgba(255, 249, 232, 0.08) 30%,
+    rgba(255, 250, 235, 0.6) 50%,
+    rgba(255, 249, 232, 0.08) 70%,
+    transparent 100%
+  );
+  animation: sweep 640ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+/* De tabbladen voelen als knoppen die je indrukt. */
+.tab {
+  will-change: transform;
+}
+.tab:active {
+  transform: translateY(1px) scale(0.985);
+}
+.tab-on:active {
+  transform: translateY(-1px) scale(0.985);
+}
+
+.slot:active {
+  transform: translateY(0) scale(0.985);
+}
+
+/* Rijen komen na elkaar binnen in plaats van allemaal tegelijk. */
+@keyframes row-in {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: none; }
+}
+
+.stagger > * {
+  animation: row-in 420ms cubic-bezier(0.16, 0.9, 0.25, 1) both;
+}
+.stagger > *:nth-child(1) { animation-delay: 40ms; }
+.stagger > *:nth-child(2) { animation-delay: 85ms; }
+.stagger > *:nth-child(3) { animation-delay: 130ms; }
+.stagger > *:nth-child(4) { animation-delay: 175ms; }
+.stagger > *:nth-child(5) { animation-delay: 220ms; }
+.stagger > *:nth-child(6) { animation-delay: 265ms; }
+.stagger > *:nth-child(7) { animation-delay: 310ms; }
+.stagger > *:nth-child(n + 8) { animation-delay: 350ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-in, .page-sweep::before, .stagger > * { animation: none; }
+}

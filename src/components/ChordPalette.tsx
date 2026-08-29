@@ -97,7 +97,7 @@ export function ChordPalette({ songKey }: { songKey: Key }) {
                 <div key={i} className="flex flex-col items-center">
                   <ChordDiagram voicing={v} />
                   <span className="text-[11px] font-bold leading-tight text-[var(--ink-2)]">
-                    {v.shape}
+                    {t.shapeNames[v.shape] ?? v.shape}
                   </span>
                   <span className="text-[10.5px] leading-tight text-[var(--ink-3)]">
                     {t.voices(v.voices)} · {voicingNotes(v, songKey).join(" ")}
