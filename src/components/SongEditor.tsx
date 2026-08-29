@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Song } from "@/db/schema";
 import { Challenge } from "@/content/challenges";
 import { SongData, Section, bars as makeBars, sectionKey } from "@/lib/song";
-import { checkAll, keyPalette } from "@/lib/constraints";
+import { checkAll } from "@/lib/constraints";
 import {
   parseChord,
   analyzeChord,
@@ -22,6 +22,7 @@ import {
   INVERSION_LABELS,
 } from "@/lib/fretboard";
 import { TriadDiagram } from "./TriadDiagram";
+import { ChordPalette } from "./ChordPalette";
 import { saveSong, deleteSong } from "@/app/actions";
 
 export function SongEditor({ song, challenge }: { song: Song; challenge: Challenge }) {
@@ -58,6 +59,14 @@ export function SongEditor({ song, challenge }: { song: Song; challenge: Challen
     });
   }
 
+  function moveBar(from: { s: number; b: number }, to: { s: number; b: number }) {
+    if (from.s === to.s && from.b === to.b) return;
+    update((d) => {
+      const [moved] = d.sections[from.s].bars.splice(from.b, 1);
+      d.sections[to.s].bars.splice(to.b, 0, moved);
+    });
+  }
+
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_280px]">
       <div className="space-y-8">
@@ -84,11 +93,15 @@ export function SongEditor({ song, challenge }: { song: Song; challenge: Challen
           />
         </div>
 
+        <ChordPalette songKey={data.key} />
+
         {data.sections.map((section, si) => (
           <SectionEditor
             key={section.id}
             section={section}
             song={data}
+            sectionIndex={si}
+            onMoveBar={moveBar}
             onChange={(fn) => update((d) => fn(d.sections[si]))}
             onRemove={
               data.sections.length > 1
@@ -166,8 +179,6 @@ export function SongEditor({ song, challenge }: { song: Song; challenge: Challen
           </ul>
         </div>
 
-        <Palette songKey={data.key} />
-
         <p className="text-xs text-stone-600">{saved ? "Opgeslagen" : "Opslaan…"}</p>
       </aside>
     </div>
@@ -198,33 +209,18 @@ function KeyPicker({ value, onChange }: { value: Key; onChange: (k: Key) => void
   );
 }
 
-function Palette({ songKey }: { songKey: Key }) {
-  const palette = keyPalette(songKey);
-  return (
-    <div className="rounded-lg border border-stone-800 bg-stone-900/40 p-4">
-      <h2 className="text-xs font-medium uppercase tracking-wide text-stone-500">
-        Akkoorden in {keyLabel(songKey)}
-      </h2>
-      <ul className="mt-3 grid grid-cols-4 gap-2">
-        {palette.map((p) => (
-          <li key={p.numeral} className="text-center">
-            <span className="block text-sm text-stone-200">{p.symbol}</span>
-            <span className="block text-[10px] text-stone-600">{p.numeral}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 function SectionEditor({
   section,
   song,
+  sectionIndex,
+  onMoveBar,
   onChange,
   onRemove,
 }: {
   section: Section;
   song: SongData;
+  sectionIndex: number;
+  onMoveBar: (from: { s: number; b: number }, to: { s: number; b: number }) => void;
   onChange: (fn: (s: Section) => void) => void;
   onRemove?: () => void;
 }) {
@@ -270,7 +266,11 @@ function SectionEditor({
             key={bi}
             bar={bar}
             songKey={key}
+            index={bi}
+            sectionIndex={sectionIndex}
+            onMoveBar={onMoveBar}
             onChange={(fn) => onChange((s) => fn(s.bars[bi]))}
+            onRemove={() => onChange((s) => void s.bars.splice(bi, 1))}
           />
         ))}
       </div>
@@ -278,22 +278,73 @@ function SectionEditor({
   );
 }
 
+type BarValue = { chord: string; triad?: { inversion: Inversion; stringSet: StringSet } | null };
+
 function BarCell({
   bar,
   songKey,
+  index,
+  sectionIndex,
+  onMoveBar,
   onChange,
+  onRemove,
 }: {
-  bar: { chord: string; triad?: { inversion: Inversion; stringSet: StringSet } | null };
+  bar: BarValue;
   songKey: Key;
-  onChange: (fn: (b: { chord: string; triad?: { inversion: Inversion; stringSet: StringSet } | null }) => void) => void;
+  index: number;
+  sectionIndex: number;
+  onMoveBar: (from: { s: number; b: number }, to: { s: number; b: number }) => void;
+  onChange: (fn: (b: BarValue) => void) => void;
+  onRemove: () => void;
 }) {
+  const [over, setOver] = useState(false);
   const chord = parseChord(bar.chord);
   const degree = chord ? analyzeChord(chord, songKey) : null;
   const shape =
     chord && bar.triad ? triadShape(chord, bar.triad.inversion, bar.triad.stringSet, songKey) : null;
 
+  function handleDrop(e: React.DragEvent) {
+    e.preventDefault();
+    setOver(false);
+    const symbol = e.dataTransfer.getData("text/chord");
+    if (symbol) {
+      onChange((b) => void (b.chord = symbol));
+      return;
+    }
+    const moved = e.dataTransfer.getData("text/bar");
+    if (moved) onMoveBar(JSON.parse(moved), { s: sectionIndex, b: index });
+  }
+
   return (
-    <div className="rounded-md border border-stone-800 bg-stone-900/40 p-2">
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={handleDrop}
+      className={`group relative rounded-md border bg-stone-900/40 p-2 transition ${
+        over ? "border-emerald-600 bg-emerald-950/20" : "border-stone-800"
+      }`}
+    >
+      <span
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData("text/bar", JSON.stringify({ s: sectionIndex, b: index }));
+          e.dataTransfer.effectAllowed = "move";
+        }}
+        title="Sleep om de volgorde te veranderen"
+        className="absolute left-1 top-1 cursor-grab text-[11px] leading-none text-stone-700 opacity-0 transition group-hover:opacity-100 active:cursor-grabbing"
+      >
+        ⠿
+      </span>
+      <button
+        onClick={onRemove}
+        title="Maat verwijderen"
+        className="absolute right-1 top-1 text-[11px] leading-none text-stone-700 opacity-0 transition hover:text-red-400 group-hover:opacity-100"
+      >
+        ×
+      </button>
       <input
         value={bar.chord}
         onChange={(e) => onChange((b) => void (b.chord = e.target.value))}
