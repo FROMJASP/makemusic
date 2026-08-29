@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Song } from "@/db/schema";
 import { Challenge } from "@/content/challenges";
-import { SongData, Section, bars as makeBars, sectionKey } from "@/lib/song";
+import { SongData, Section, bars as makeBars, sectionKey, emptySong } from "@/lib/song";
 import { checkAll } from "@/lib/constraints";
 import {
   parseChord,
@@ -23,11 +24,19 @@ import {
 } from "@/lib/fretboard";
 import { TriadDiagram } from "./TriadDiagram";
 import { ChordPalette } from "./ChordPalette";
-import { saveSong, deleteSong } from "@/app/actions";
+import { upsertSong, deleteSong } from "@/app/actions";
 
-export function SongEditor({ song, challenge }: { song: Song; challenge: Challenge }) {
-  const [title, setTitle] = useState(song.title);
-  const [data, setData] = useState<SongData>(song.data);
+/** Een lege schets slaan we niet op — anders vervuilt elk bezoek de lijst. */
+function isBlank(title: string, data: SongData): boolean {
+  const hasChord = data.sections.some((s) => s.bars.some((b) => b.chord.trim()));
+  return !hasChord && !data.reflection?.trim() && !title.trim();
+}
+
+export function SongEditor({ song, challenge }: { song: Song | null; challenge: Challenge }) {
+  const router = useRouter();
+  const [songId, setSongId] = useState<string | null>(song?.id ?? null);
+  const [title, setTitle] = useState(song?.title ?? "");
+  const [data, setData] = useState<SongData>(song?.data ?? emptySong(challenge.defaultKey));
   const [saved, setSaved] = useState(true);
   const [, startTransition] = useTransition();
   const first = useRef(true);
@@ -38,15 +47,29 @@ export function SongEditor({ song, challenge }: { song: Song; challenge: Challen
       first.current = false;
       return;
     }
+    if (!songId && isBlank(title, data)) return;
+
     setSaved(false);
     const t = setTimeout(() => {
       startTransition(async () => {
-        await saveSong(song.id, title, data);
+        const id = await upsertSong(songId, challenge.id, title.trim() || "Naamloos", data);
+        if (!songId) {
+          setSongId(id);
+          router.refresh();
+        }
         setSaved(true);
       });
     }, 700);
     return () => clearTimeout(t);
-  }, [title, data, song.id]);
+  }, [title, data, songId, challenge.id, router]);
+
+  function startFresh() {
+    setSongId(null);
+    setTitle("");
+    setData(emptySong(challenge.defaultKey));
+    setSaved(true);
+    first.current = true;
+  }
 
   const results = useMemo(() => checkAll(challenge.constraints, data), [challenge, data]);
   const doneCount = results.filter((r) => r.satisfied).length;
@@ -75,7 +98,7 @@ export function SongEditor({ song, challenge }: { song: Song; challenge: Challen
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             className="w-full border-none bg-transparent text-2xl font-semibold tracking-tight text-stone-100 outline-none placeholder:text-stone-700"
-            placeholder="Titel"
+            placeholder="Naamloos"
           />
           <KeyPicker
             value={data.key}
@@ -139,11 +162,23 @@ export function SongEditor({ song, challenge }: { song: Song; challenge: Challen
           />
         </div>
 
-        <form action={deleteSong.bind(null, song.id, challenge.id)}>
-          <button className="text-xs text-stone-600 transition hover:text-red-400">
-            Song verwijderen
-          </button>
-        </form>
+        <div className="flex items-center gap-4">
+          {songId && (
+            <>
+              <button
+                onClick={startFresh}
+                className="text-xs text-stone-500 transition hover:text-stone-300"
+              >
+                Nieuwe song beginnen
+              </button>
+              <form action={deleteSong.bind(null, songId, challenge.id)}>
+                <button className="text-xs text-stone-600 transition hover:text-red-400">
+                  Verwijderen
+                </button>
+              </form>
+            </>
+          )}
+        </div>
       </div>
 
       <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
@@ -179,7 +214,9 @@ export function SongEditor({ song, challenge }: { song: Song; challenge: Challen
           </ul>
         </div>
 
-        <p className="text-xs text-stone-600">{saved ? "Opgeslagen" : "Opslaan…"}</p>
+        <p className="text-xs text-stone-600">
+          {!songId ? "Nog niet opgeslagen — begint zodra je iets neerzet" : saved ? "Opgeslagen" : "Opslaan…"}
+        </p>
       </aside>
     </div>
   );
