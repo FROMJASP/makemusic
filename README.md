@@ -25,6 +25,13 @@ pnpm dev                     # http://localhost:4027
 
 Coolify deployt **niet** automatisch bij een push, trigger 'm expliciet.
 
+## Opnames
+
+Opnames staan als bestand op schijf, standaard in `.data/takes` naast het
+project. Zet `MAKEMUSIC_DATA` naar een pad op een volume voordat je dit op een
+server gebruikt, anders is elke opname weg bij de volgende uitrol. In de
+database staan alleen de gegevens van een take, niet het geluid zelf.
+
 ## Opbouw
 
 | Pad | Wat |

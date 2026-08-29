@@ -27,6 +27,9 @@ import Link from "next/link";
 import { VoicingCard } from "./VoicingCard";
 import { upsertSong, deleteSong } from "@/app/actions";
 import { playBars, Transport } from "@/lib/audio";
+import { useRecorder } from "@/lib/useRecorder";
+import { RecordBar } from "./RecordBar";
+import { Take } from "@/db/schema";
 
 /** Een lege schets slaan we niet op, anders vervuilt elk bezoek de lijst. */
 function isBlank(title: string, data: SongData): boolean {
@@ -71,6 +74,7 @@ export function SongEditor({
   quest,
   companions,
   earlier,
+  takes,
 }: {
   song: Song | null;
   challengeId: string;
@@ -79,6 +83,7 @@ export function SongEditor({
   quest: QuestInfo;
   companions: Companion[];
   earlier: EarlierPiece[];
+  takes: Take[];
 }) {
   const router = useRouter();
   const { t } = useT();
@@ -131,6 +136,43 @@ export function SongEditor({
   const bpm = data.bpm ?? 92;
 
   useEffect(() => () => transport.current?.stop(), []);
+
+  // Opnemen loopt mee met het afspelen: je hoort je akkoorden en de klik terwijl
+  // je speelt, en de opname begint op hetzelfde moment.
+  const rec = useRecorder();
+  const [recording, setRecording] = useState(false);
+
+  async function startRecording() {
+    const id = songId ?? (await upsertSong(null, challengeId, title.trim() || t.untitled, data));
+    if (!songId) {
+      setSongId(id);
+      router.refresh();
+    }
+    if (!rec.start()) return;
+    setRecording(true);
+    await play();
+  }
+
+  async function stopRecording() {
+    setRecording(false);
+    stop();
+    const result = await rec.stop();
+    if (!result || !songId) return;
+
+    const form = new FormData();
+    form.set("songId", songId);
+    form.set("name", t.takeName(takes.length + 1));
+    form.set("durationMs", String(Math.round(result.ms)));
+    form.set("startBar", "0");
+    form.set("audio", result.blob, "take.webm");
+    await fetch("/api/takes", { method: "POST", body: form });
+    router.refresh();
+  }
+
+  async function removeTake(id: string) {
+    await fetch(`/api/takes/${id}`, { method: "DELETE" });
+    router.refresh();
+  }
 
   async function play(fromSection?: number) {
     transport.current?.stop();
@@ -343,6 +385,25 @@ export function SongEditor({
             {t.metronome}
           </button>
         </div>
+
+        <RecordBar
+          devices={rec.devices}
+          deviceId={rec.deviceId}
+          setDeviceId={rec.setDeviceId}
+          armed={rec.armed}
+          onArm={() => void rec.arm()}
+          onDisarm={rec.disarm}
+          level={rec.level}
+          error={rec.error}
+          recording={recording}
+          onRecord={() => void startRecording()}
+          onStopRecord={() => void stopRecording()}
+          takes={takes}
+          onDeleteTake={(id) => void removeTake(id)}
+          disabledReason={
+            data.sections.some((sec) => sec.bars.some((b) => b.chord.trim())) ? null : t.saveFirst
+          }
+        />
 
         <div className="mt-6 space-y-9">
           {data.sections.map((section, si) => (

@@ -1,4 +1,4 @@
-import { pgTable, text, uuid, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, uuid, timestamp, jsonb, integer } from "drizzle-orm/pg-core";
 import type { SongData } from "@/lib/song";
 
 export const songs = pgTable("songs", {
@@ -12,3 +12,22 @@ export const songs = pgTable("songs", {
 
 export type Song = typeof songs.$inferSelect;
 export type NewSong = typeof songs.$inferInsert;
+
+/** Een opname bij een stuk. Het geluid staat op schijf, hier alleen de gegevens. */
+export const takes = pgTable("takes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  songId: uuid("song_id")
+    .notNull()
+    .references(() => songs.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  file: text("file").notNull(),
+  mime: text("mime").notNull(),
+  durationMs: integer("duration_ms").notNull().default(0),
+  /** Handmatige verschuiving in milliseconden, om de opname gelijk te leggen. */
+  offsetMs: integer("offset_ms").notNull().default(0),
+  /** Bij welke maat de opname begon. */
+  startBar: integer("start_bar").notNull().default(0),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export type Take = typeof takes.$inferSelect;

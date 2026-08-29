@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { db } from "@/db";
-import { songs } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { songs, takes as takesTable } from "@/db/schema";
+import { eq, asc } from "drizzle-orm";
 import { getChallenge } from "@/content/challenges";
 import { SongEditor, Companion } from "@/components/SongEditor";
 import { getDict } from "@/i18n/server";
@@ -20,6 +20,11 @@ export default async function SongPage({ params }: { params: Promise<{ id: strin
   if (!challenge) notFound();
 
   const keys = song.data.questKeys ?? [song.data.key];
+  const takes = await db
+    .select()
+    .from(takesTable)
+    .where(eq(takesTable.songId, song.id))
+    .orderBy(asc(takesTable.createdAt));
   const text = challenge.text[lang];
   const companions: Companion[] = keys.map((k) => {
     const sp = spiritFor(k);
@@ -46,6 +51,7 @@ export default async function SongPage({ params }: { params: Promise<{ id: strin
       }}
       companions={companions}
       earlier={[]}
+      takes={takes}
     />
   );
 }

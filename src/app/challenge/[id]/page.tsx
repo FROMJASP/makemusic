@@ -113,6 +113,7 @@ export default async function ChallengePage({
       }}
       companions={companions}
       earlier={earlier}
+      takes={[]}
     />
   );
 }

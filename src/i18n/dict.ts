@@ -110,6 +110,18 @@ export interface Dict {
   lyrics: string;
   lyricsHint: string;
   play: string;
+  record: string;
+  recording: string;
+  input: string;
+  connect: string;
+  disconnect: string;
+  levelLabel: string;
+  takesLabel: string;
+  noTakes: string;
+  takeName: (n: number) => string;
+  deleteTake: string;
+  micDenied: string;
+  saveFirst: string;
   stop: string;
   tempo: string;
   metronome: string;
@@ -293,6 +305,18 @@ const nl: Dict = {
   lyrics: "Tekst",
   lyricsHint: "Schrijf hier je regels. Eén regel per maat leest het prettigst.",
   play: "Afspelen",
+  record: "Opnemen",
+  recording: "Bezig met opnemen",
+  input: "Ingang",
+  connect: "Verbinden",
+  disconnect: "Loskoppelen",
+  levelLabel: "Niveau",
+  takesLabel: "Opnames",
+  noTakes: "Nog geen opnames.",
+  takeName: (n) => `Take ${n}`,
+  deleteTake: "verwijder",
+  micDenied: "Geen toegang tot de ingang. Sta het gebruik van de microfoon toe in je browser.",
+  saveFirst: "Zet eerst een akkoord neer, dan hoort de opname ergens bij.",
   stop: "Stoppen",
   tempo: "Tempo",
   metronome: "Klik",
@@ -476,6 +500,18 @@ const en: Dict = {
   lyrics: "Lyrics",
   lyricsHint: "Write your lines here. One line per bar reads best.",
   play: "Play",
+  record: "Record",
+  recording: "Recording",
+  input: "Input",
+  connect: "Connect",
+  disconnect: "Disconnect",
+  levelLabel: "Level",
+  takesLabel: "Takes",
+  noTakes: "No takes yet.",
+  takeName: (n) => `Take ${n}`,
+  deleteTake: "delete",
+  micDenied: "No access to the input. Allow microphone use in your browser.",
+  saveFirst: "Put down a chord first, so the take belongs to something.",
   stop: "Stop",
   tempo: "Tempo",
   metronome: "Click",
