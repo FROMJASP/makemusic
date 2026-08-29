@@ -79,10 +79,10 @@ export function KeyLobby() {
                 onClick={() => setPickedId(s.id)}
                 className={`slot ${
                   s.id === pickedId ? "slot-active" : ""
-                } flex w-[80px] flex-col items-center gap-0.5 px-1 py-1.5`}
+                } flex w-[86px] flex-col items-center gap-0.5 px-1 py-1.5`}
                 title={s.name[lang]}
               >
-                <SpiritThumb spirit={s} size={46} />
+                <SpiritThumb spirit={s} size={62} />
                 <span className="display text-[12px] leading-none">
                   {s.key.tonic}
                   {s.key.mode === "minor" ? "m" : ""}
@@ -222,7 +222,7 @@ function RelatedSpirit({
       title={keyLabel(spirit.key, t)}
     >
       <span className="label leading-none">{label}</span>
-      <SpiritThumb spirit={spirit} size={74} />
+      <SpiritThumb spirit={spirit} size={92} />
       <span className="display text-[13px] leading-none">{spirit.name[lang]}</span>
       <span className="text-[10px] font-bold leading-none text-[var(--ink-3)]">
         {keyLabel(spirit.key, t)}

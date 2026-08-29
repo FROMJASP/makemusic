@@ -60,7 +60,7 @@ export default async function ChallengePage({
           ) : (
             <>
               <div className="mb-5 flex items-center gap-3">
-                <SpiritThumb spirit={first} size={46} />
+                <SpiritThumb spirit={first} size={58} />
                 <div>
                   <p className="label">{t.companion}</p>
                   <p className="display text-[16px] leading-none">

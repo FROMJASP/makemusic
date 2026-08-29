@@ -61,7 +61,7 @@ export default async function Home() {
                     <span className="flex shrink-0 -space-x-2">
                       {withWho.slice(0, 4).map((id) => {
                         const sp = spiritById(id);
-                        return sp ? <SpiritThumb key={id} spirit={sp} size={30} /> : null;
+                        return sp ? <SpiritThumb key={id} spirit={sp} size={36} /> : null;
                       })}
                     </span>
                   )}

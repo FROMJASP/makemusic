@@ -47,7 +47,7 @@ export default async function StukkenPage() {
                   className={`slot ${af ? "slot-active" : ""} flex items-center gap-3.5 px-3.5 py-3`}
                 >
                   <span className="tile" style={{ width: 40, height: 40 }}>
-                    <SpiritThumb spirit={spiritFor(s.data.key)} size={34} />
+                    <SpiritThumb spirit={spiritFor(s.data.key)} size={36} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="display block text-[16px] leading-tight">{s.title}</span>

@@ -41,7 +41,7 @@ export function SpiritPicker({
               onClick={() => choose(s.id)}
               className="slot flex w-full flex-col items-center gap-1 px-2 py-2.5"
             >
-              <SpiritThumb spirit={s} size={58} />
+              <SpiritThumb spirit={s} size={84} />
               <span className="display text-[13px] leading-none">{s.name[lang]}</span>
               <span className="text-[10px] font-bold leading-none text-[var(--ink-3)]">
                 {keyLabel(s.key, t)}

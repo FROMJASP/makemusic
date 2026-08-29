@@ -32,11 +32,7 @@ const StageContext = createContext<Stage | null>(null);
 
 function makeScene(spec: SpiritSpec) {
   const scene = new THREE.Scene();
-  const tall = spec.silhouette === "tower" ? 1.3 : spec.silhouette === "beast" ? 0.85 : 1;
-
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 50);
-  camera.position.set(0.25, 1.0 * tall, 4.6 + tall * 0.6);
-  camera.lookAt(0, 0.6 * tall, 0);
+  const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 50);
 
   scene.add(new THREE.HemisphereLight(0xfff4dc, 0x6b5a3e, 0.95));
   const key = new THREE.DirectionalLight(0xfff1d6, 2);
@@ -52,6 +48,17 @@ function makeScene(spec: SpiritSpec) {
   const { root, bob, aura } = buildSpirit(spec);
   root.position.y = -0.55;
   scene.add(root);
+
+  // Camera om het figuur heen zetten in plaats van een vaste afstand: een
+  // toren en een kleine bol vullen anders heel verschillende stukken beeld.
+  // De aura telt niet mee, die zou het figuur wegduwen.
+  const box = new THREE.Box3().setFromObject(bob);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const reach = Math.max(size.x, size.y * 1.06);
+  const dist = (reach / 2 / Math.tan((34 / 2) * (Math.PI / 180))) * 1.16;
+  camera.position.set(center.x + dist * 0.1, center.y + dist * 0.11, center.z + dist);
+  camera.lookAt(center);
 
   return { scene, camera, bob, aura };
 }
