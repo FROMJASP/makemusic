@@ -284,6 +284,26 @@ function buildHeadgear(spec: SpiritSpec, gear: Headgear, r: number): THREE.Group
       g.add(mesh(new THREE.TorusGeometry(r * 0.6, 0.03, 6, 16), mat(spec.colors[2]), [0, top + 0.12, 0]).rotateX(Math.PI / 2));
       break;
     }
+    case "straw": {
+      const straw = mat(0xd9c187, { roughness: 0.9 });
+      g.add(mesh(new THREE.CylinderGeometry(r * 1.35, r * 1.35, 0.05, 14), straw, [0, top + 0.02, 0]));
+      g.add(mesh(new THREE.SphereGeometry(r * 0.85, 10, 7, 0, Math.PI * 2, 0, Math.PI / 2), straw, [0, top + 0.03, 0]));
+      g.add(mesh(new THREE.TorusGeometry(r * 0.86, 0.03, 6, 16), mat(spec.colors[1]), [0, top + 0.16, 0]).rotateX(Math.PI / 2));
+      break;
+    }
+    case "crest": {
+      const crest = mat(spec.colors[2], { roughness: 0.55 });
+      for (let i = 0; i < 5; i++) {
+        const fin = mesh(new THREE.ConeGeometry(0.07, 0.26 + Math.sin((i / 4) * Math.PI) * 0.18, 4), crest, [
+          0,
+          top + 0.1,
+          -r * 0.5 + (i / 4) * r,
+        ]);
+        fin.rotation.x = -0.2;
+        g.add(fin);
+      }
+      break;
+    }
     case "flame":
       g.add(
         mesh(
@@ -410,6 +430,22 @@ function buildItem(spec: SpiritSpec, at: [number, number, number]): THREE.Group 
       g.rotation.set(0.2, -0.4, 0.1);
       g.add(mesh(new THREE.BoxGeometry(0.44, 0.54, 0.11), mat(accent), [0, 0, 0]));
       g.add(mesh(new THREE.BoxGeometry(0.38, 0.48, 0.02), mat(0xf2ead6), [0, 0, 0.06]));
+      break;
+    case "kite":
+      g.add(mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.1, 4), mat(0xbfae8c), [0, -0.1, 0]));
+      g.add(
+        mesh(new THREE.OctahedronGeometry(0.22), mat(spec.colors[2], { transparent: true, opacity: 0.85 }), [0.1, 0.85, 0])
+          .rotateZ(0.4),
+      );
+      break;
+    case "hourglass":
+      g.add(mesh(new THREE.ConeGeometry(0.16, 0.24, 8), mat(spec.colors[1], { transparent: true, opacity: 0.6 }), [0, 0.12, 0]));
+      g.add(
+        mesh(new THREE.ConeGeometry(0.16, 0.24, 8), mat(spec.colors[1], { transparent: true, opacity: 0.6 }), [0, -0.12, 0])
+          .rotateX(Math.PI),
+      );
+      g.add(mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.03, 8), mat(0x8a6a34), [0, 0.24, 0]));
+      g.add(mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.03, 8), mat(0x8a6a34), [0, -0.24, 0]));
       break;
     case "bell":
       g.add(mesh(new THREE.ConeGeometry(0.21, 0.32, 9), mat(0xdcb64c, { metalness: 0.55, roughness: 0.3 }), [0, 0, 0]));

@@ -32,6 +32,8 @@ export interface Dict {
   fretboard: string;
   wholeKey: string;
   cagedHint: string;
+  shapeWord: string;
+  allShapes: string;
   rootNote: string;
   degreeLabel: string;
   noteLabel: string;
@@ -165,7 +167,9 @@ const nl: Dict = {
   fretboard: "Hals",
   wholeKey: "hele toonsoort",
   cagedHint:
-    "CAGED: vijf vormen die elkaar op de hals opvolgen. Kies er een en de rest van de hals valt weg, zodat je ziet waar die vorm ligt.",
+    "CAGED: vijf vormen die elkaar op de hals opvolgen en elkaar overlappen. Elke band is een vorm; klik op een letter om alleen die positie te zien.",
+  shapeWord: "vorm",
+  allShapes: "alle vormen",
   rootNote: "grondtoon",
   degreeLabel: "trap",
   noteLabel: "noot",
@@ -300,7 +304,9 @@ const en: Dict = {
   fretboard: "Neck",
   wholeKey: "whole key",
   cagedHint:
-    "CAGED: five shapes that follow one another up the neck. Pick one and the rest of the neck fades, so you can see where that shape sits.",
+    "CAGED: five shapes that follow one another up the neck and overlap. Each band is a shape; click a letter to see only that position.",
+  shapeWord: "shape",
+  allShapes: "all shapes",
   rootNote: "root",
   degreeLabel: "degree",
   noteLabel: "note",
