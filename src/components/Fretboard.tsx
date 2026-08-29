@@ -44,7 +44,7 @@ export function Fretboard({ songKey }: { songKey: Key }) {
   const notes = fretboardNotes(songKey).filter((n) => n.degree !== null);
 
   const padL = 34;
-  const bandTop = 54; // ruimte voor de letters boven de hals
+  const bandTop = 80; // ruimte voor de twee rijen balken boven de hals
   const cellW = 46;
   const cellH = 30;
   const w = padL + (FRETS + 1) * cellW + 14;
@@ -79,58 +79,39 @@ export function Fretboard({ songKey }: { songKey: Key }) {
 
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
         <svg width={w} height={h} className="block">
-          {/* De banden, met de letter van de vorm erboven */}
+          {/* Balken boven de hals. Twee rijen, zodat overlappende vormen elkaar
+              niet overschilderen en elke vorm zijn volle breedte houdt. */}
           {boxes.map((b, bi) => {
             const dim = active && active.shape !== b.shape;
             const left = bandX(Math.max(0, b.from));
             const right = bandX(Math.min(FRETS + 1, b.to + 1));
-            // De volgende band wordt eroverheen getekend, dus de letter hoort
-            // boven het stuk dat zichtbaar blijft.
-            const next = boxes[bi + 1];
-            const visibleRight = next && !active ? bandX(Math.min(next.from, b.to + 1)) : right;
-            const mid = (left + visibleRight) / 2;
+            const mid = (left + right) / 2;
+            const row = bi % 2;
+            const barY = 34 + row * 26;
             return (
-              <g key={b.shape} opacity={dim ? 0.14 : 1}>
+              <g key={b.shape} opacity={dim ? 0.2 : 1}>
                 <rect
-                  x={left}
-                  y={bandTop - 4}
-                  width={right - left}
-                  height={6 * cellH + 8}
-                  fill={SHAPE_BAND[b.shape]}
-                  rx={7}
-                />
-                <rect
-                  x={left}
-                  y={bandTop - 4}
-                  width={right - left}
-                  height={4}
+                  x={left + 2}
+                  y={barY}
+                  width={right - left - 4}
+                  height={7}
+                  rx={3.5}
                   fill={SHAPE_COLOR[b.shape]}
-                  rx={2}
+                  className="cursor-pointer"
+                  onClick={() => setShape(b.shape === shape ? null : b.shape)}
                 />
                 <text
                   x={mid}
-                  y={26}
-                  fontSize={24}
+                  y={barY - 5}
+                  fontSize={15}
                   textAnchor="middle"
                   fontFamily="var(--font-display)"
                   fontWeight="600"
-                  fill="var(--ink)"
+                  fill={SHAPE_COLOR[b.shape]}
                   className="cursor-pointer"
                   onClick={() => setShape(b.shape === shape ? null : b.shape)}
                 >
                   {b.shape}
-                </text>
-                <line
-                  x1={mid - 15}
-                  y1={33}
-                  x2={mid + 15}
-                  y2={33}
-                  stroke={SHAPE_COLOR[b.shape]}
-                  strokeWidth={2.6}
-                  strokeLinecap="round"
-                />
-                <text x={mid} y={45} fontSize={9.5} textAnchor="middle" fontWeight="700" fill="var(--ink-3)">
-                  {t.shapeWord}
                 </text>
               </g>
             );
@@ -204,36 +185,65 @@ export function Fretboard({ songKey }: { songKey: Key }) {
             </text>
           ))}
 
-          {/* Noten: grondtonen als donker blokje, de rest als witte cirkel */}
+          {/* Noten: de kleur zegt bij welke vorm ze horen. Zit een noot in twee
+              vormen, dan is de cirkel in twee helften gekleurd. */}
           {notes.map((n, i) => {
-            if (active && (n.fret < active.from || n.fret > active.to)) return null;
+            const inShapes = boxes.filter((b) => n.fret >= b.from && n.fret <= b.to);
+            const shown = active ? inShapes.filter((b) => b.shape === active.shape) : inShapes;
+            if (active && shown.length === 0) return null;
+
             const cx = x(n.fret);
             const cy = y(n.string);
             const label = asDegree ? String(n.degree) : n.name;
+            const fills = shown.map((b) => SHAPE_BAND[b.shape]);
+            const edge = shown.length ? SHAPE_COLOR[shown[0].shape] : "var(--ink-3)";
 
-            if (n.isRoot) {
-              return (
-                <g key={i}>
-                  <rect x={cx - 10} y={cy - 9} width={20} height={18} rx={3.5} fill="var(--ink)" />
-                  <text
-                    x={cx}
-                    y={cy + 4}
-                    fontSize={10.5}
-                    textAnchor="middle"
-                    fontWeight="800"
-                    fill="var(--parch-lit)"
-                  >
-                    {label}
-                  </text>
-                </g>
-              );
-            }
             return (
               <g key={i}>
-                <circle cx={cx} cy={cy} r={9.5} fill="var(--parch-lit)" stroke="var(--ink)" strokeWidth={1.2} />
-                <text x={cx} y={cy + 3.6} fontSize={9.5} textAnchor="middle" fontWeight="700" fill="var(--ink)">
-                  {label}
-                </text>
+                {n.isRoot ? (
+                  <>
+                    <rect
+                      x={cx - 10}
+                      y={cy - 9}
+                      width={20}
+                      height={18}
+                      rx={3.5}
+                      fill="var(--ink)"
+                      stroke={edge}
+                      strokeWidth={shown.length ? 2 : 0}
+                    />
+                    <text x={cx} y={cy + 4} fontSize={10.5} textAnchor="middle" fontWeight="800" fill="var(--parch-lit)">
+                      {label}
+                    </text>
+                  </>
+                ) : (
+                  <>
+                    {fills.length === 0 && (
+                      <circle cx={cx} cy={cy} r={9.5} fill="var(--parch-lit)" stroke="var(--ink-3)" strokeWidth={1} opacity={0.55} />
+                    )}
+                    {fills.length === 1 && (
+                      <circle cx={cx} cy={cy} r={9.5} fill={fills[0]} stroke="var(--ink)" strokeWidth={1.2} />
+                    )}
+                    {fills.length > 1 && (
+                      <>
+                        <path d={`M${cx} ${cy - 9.5} a9.5 9.5 0 0 0 0 19z`} fill={fills[0]} />
+                        <path d={`M${cx} ${cy - 9.5} a9.5 9.5 0 0 1 0 19z`} fill={fills[1]} />
+                        <circle cx={cx} cy={cy} r={9.5} fill="none" stroke="var(--ink)" strokeWidth={1.2} />
+                      </>
+                    )}
+                    <text
+                      x={cx}
+                      y={cy + 3.6}
+                      fontSize={9.5}
+                      textAnchor="middle"
+                      fontWeight="700"
+                      fill="var(--ink)"
+                      opacity={fills.length ? 1 : 0.5}
+                    >
+                      {label}
+                    </text>
+                  </>
+                )}
               </g>
             );
           })}
