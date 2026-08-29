@@ -225,6 +225,8 @@ export function useRecorder() {
     disarm,
     level,
     error,
+    /** De meter waar de golfvorm uit leest; die tekent zelf, buiten React om. */
+    analyser,
     start,
     stop,
     cut,

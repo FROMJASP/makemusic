@@ -31,8 +31,6 @@ export interface SongData {
    * maatnummer over alle delen heen, de waarde de take.
    */
   comp?: Record<string, string>;
-  /** Wat viel je op tijdens het maken? Dit is waar het leren blijft hangen. */
-  reflection?: string;
 }
 
 export function emptySong(key: Key, names: { verse: string; chorus: string }): SongData {

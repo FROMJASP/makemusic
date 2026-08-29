@@ -45,7 +45,7 @@ import { Take } from "@/db/schema";
 /** Een lege schets slaan we niet op, anders vervuilt elk bezoek de lijst. */
 function isBlank(title: string, data: SongData): boolean {
   const hasChord = data.sections.some((s) => s.bars.some((b) => b.chord.trim()));
-  return !hasChord && !data.reflection?.trim() && !title.trim();
+  return !hasChord && !title.trim();
 }
 
 // Alleen kale data naar de client: de quest zelf bevat een functie en die kan
@@ -586,6 +586,7 @@ export function SongEditor({
           onArm={() => void rec.arm()}
           onDisarm={rec.disarm}
           level={rec.level}
+          analyser={rec.analyser}
           error={rec.error}
           recording={recording}
           onRecord={() => void startRecording()}
@@ -661,17 +662,6 @@ export function SongEditor({
         >
           + {t.addPart}
         </button>
-
-        <div className="mt-10">
-          <h3 className="label mb-2">{t.reflection}</h3>
-          <textarea
-            value={data.reflection ?? ""}
-            onChange={(e) => update((d) => void (d.reflection = e.target.value))}
-            rows={3}
-            placeholder={t.reflectionHint}
-            className="panel-soft w-full resize-none p-3 text-[14px] leading-relaxed outline-none"
-          />
-        </div>
       </section>
 
       {/* Rechts: de akkoorden om te pakken, dicht bij het raster. */}

@@ -22,6 +22,8 @@ interface Item {
   seed: number;
   /** Alleen het figuur waar je overheen gaat beweegt; de rest staat stil. */
   hover: boolean;
+  /** Waar het blokje stond toen we het figuur er voor het laatst in tekenden. */
+  rect: DOMRectReadOnly;
 }
 
 interface Stage {
@@ -71,7 +73,14 @@ export function SpiritStage({ children }: { children: React.ReactNode }) {
   const api = useRef<Stage>({
     add: (el, spec) => {
       const built = makeScene(spec);
-      const item: Item = { el, spec, seed: items.current.length * 1.7, hover: false, ...built };
+      const item: Item = {
+        el,
+        spec,
+        seed: items.current.length * 1.7,
+        hover: false,
+        rect: new DOMRect(),
+        ...built,
+      };
       const enter = () => {
         item.hover = true;
       };
@@ -143,13 +152,32 @@ export function SpiritStage({ children }: { children: React.ReactNode }) {
       raf = requestAnimationFrame(frame);
       const t = clock.getElapsedTime();
       if (t - last < 1 / 30) return;
+      last = t;
+
+      // Kaartjes komen binnen met een animatie: ze schuiven omhoog terwijl ze
+      // scherper worden. Dit canvas ligt er los overheen, dus als we niet elke
+      // keer opmeten waar een blokje nu staat, blijft het figuur op de plek van
+      // de eerste tekening hangen en springt het later ineens goed. Meten is
+      // goedkoop zolang er niets verandert; de browser heeft het antwoord al.
+      let shifted = false;
+      for (const item of items.current) {
+        const r = item.el.getBoundingClientRect();
+        if (
+          r.left !== item.rect.left ||
+          r.top !== item.rect.top ||
+          r.width !== item.rect.width ||
+          r.height !== item.rect.height
+        ) {
+          shifted = true;
+        }
+        item.rect = r;
+      }
 
       // Stilstaande figuurtjes hoeven niet opnieuw getekend te worden. Alleen
       // als er iets verschoven is of als er eentje beweegt onder de muis.
       const moving = items.current.some((i) => i.hover);
-      if (!dirty.current && !moving) return;
+      if (!dirty.current && !moving && !shifted) return;
       dirty.current = false;
-      last = t;
 
       const h = window.innerHeight;
       renderer.setScissorTest(false);
@@ -157,7 +185,7 @@ export function SpiritStage({ children }: { children: React.ReactNode }) {
       renderer.setScissorTest(true);
 
       for (const item of items.current) {
-        const r = item.el.getBoundingClientRect();
+        const r = item.rect;
         if (r.width < 4 || r.bottom < 0 || r.top > h || r.right < 0 || r.left > window.innerWidth) {
           continue;
         }

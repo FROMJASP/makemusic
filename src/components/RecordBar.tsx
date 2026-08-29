@@ -1,7 +1,9 @@
 "use client";
 
 import { useT } from "@/i18n/client";
+import { RefObject } from "react";
 import { InputDevice } from "@/lib/useRecorder";
+import { Waveform } from "./Waveform";
 import { AudioStatus } from "./AudioSettings";
 import { Take } from "@/db/schema";
 
@@ -15,6 +17,7 @@ export function RecordBar({
   onArm,
   onDisarm,
   level,
+  analyser,
   error,
   recording,
   onRecord,
@@ -32,6 +35,7 @@ export function RecordBar({
   onArm: () => void;
   onDisarm: () => void;
   level: number;
+  analyser: RefObject<AnalyserNode | null>;
   error: string | null;
   recording: boolean;
   onRecord: () => void;
@@ -92,6 +96,14 @@ export function RecordBar({
           {recording ? t.recording : t.record}
         </button>
       </div>
+
+      {/* De golfvorm loopt mee zodra je verbonden bent, ook voor je opneemt:
+          zo zie je eerst of er iets binnenkomt en hoe hard. */}
+      {armed && (
+        <div className="mt-2.5">
+          <Waveform analyser={analyser} recording={recording} />
+        </div>
+      )}
 
       {loopLabel && <p className="mt-2 text-[12px] text-[var(--ink-3)]">⟲ {loopLabel}</p>}
       {error && <p className="mt-2 text-[12px] text-[var(--rust)]">{t.micDenied}</p>}

@@ -106,7 +106,6 @@ export interface Dict {
   ownKey: string;
   partInKey: string;
   addPart: string;
-  reflection: string;
   lyrics: string;
   lyricsHint: string;
   play: string;
@@ -157,7 +156,6 @@ export interface Dict {
   metronome: string;
   countIn: string;
   playPart: string;
-  reflectionHint: string;
   newSheet: string;
   discard: string;
   saved: string;
@@ -331,7 +329,6 @@ const nl: Dict = {
   ownKey: "eigen toonsoort",
   partInKey: "dit deel in",
   addPart: "nog een deel",
-  reflection: "Wat viel je op?",
   lyrics: "Tekst",
   lyricsHint: "Schrijf hier je regels. Eén regel per maat leest het prettigst.",
   play: "Afspelen",
@@ -383,7 +380,6 @@ const nl: Dict = {
   metronome: "Klik",
   countIn: "Aftellen",
   playPart: "speel dit deel",
-  reflectionHint: "Eén zin is genoeg. Dit is wat je over een maand terugleest.",
   newSheet: "Nieuw blad",
   discard: "Weggooien",
   saved: "bewaard",
@@ -557,7 +553,6 @@ const en: Dict = {
   ownKey: "own key",
   partInKey: "this part in",
   addPart: "another part",
-  reflection: "What did you notice?",
   lyrics: "Lyrics",
   lyricsHint: "Write your lines here. One line per bar reads best.",
   play: "Play",
@@ -609,7 +604,6 @@ const en: Dict = {
   metronome: "Click",
   countIn: "Count in",
   playPart: "play this part",
-  reflectionHint: "One sentence is enough. This is what you read back in a month.",
   newSheet: "New sheet",
   discard: "Discard",
   saved: "saved",
