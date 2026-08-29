@@ -3,14 +3,17 @@
 
 import { Key, parseChord, analyzeChord, baseNumeral, keyLabel, diatonicChords, noteName } from "./theory";
 import { SongData, sectionKey } from "./song";
+import { Dict } from "@/i18n/dict";
+
+export type SectionKey = "verse" | "chorus";
 
 export type Constraint =
   | { kind: "key"; key: Key }
-  | { kind: "sections"; required: string[] }
+  | { kind: "sections"; required: SectionKey[] }
   | { kind: "minBars"; count: number }
   | { kind: "degrees"; required: string[] }
   | { kind: "progression"; sequence: string[] }
-  | { kind: "endsOn"; numeral: string; section?: string }
+  | { kind: "endsOn"; numeral: string; section?: SectionKey }
   | { kind: "diatonicOnly" }
   | { kind: "triadLine"; minBars: number }
   | { kind: "inversions"; min: number }
@@ -60,55 +63,57 @@ function containsSequence(bars: AnalyzedBar[], sequence: string[]): boolean {
   return false;
 }
 
-export function checkConstraint(c: Constraint, song: SongData): CheckResult {
+export function checkConstraint(c: Constraint, song: SongData, t: Dict): CheckResult {
   const bars = analyze(song);
 
   switch (c.kind) {
     case "key": {
       const match = song.key.tonic === c.key.tonic && song.key.mode === c.key.mode;
       return {
-        label: `Staat in ${keyLabel(c.key)}`,
+        label: t.cIn(keyLabel(c.key, t)),
         satisfied: match,
-        detail: match ? "" : `Je song staat nu in ${keyLabel(song.key)}.`,
+        detail: match ? "" : t.cInDetail(keyLabel(song.key, t)),
       };
     }
     case "sections": {
       const have = song.sections.filter((s) => s.bars.some((b) => b.chord.trim()));
-      const missing = c.required.filter(
-        (r) => !have.some((s) => s.name.toLowerCase().includes(r.toLowerCase())),
+      const names = c.required.map((r) => (r === "verse" ? t.verse : t.chorus));
+      const missing = names.filter(
+        (n) => !have.some((s) => s.name.toLowerCase().includes(n.toLowerCase())),
       );
       return {
-        label: `Bevat ${c.required.join(" + ")}`,
+        label: t.cContains(names.join(" + ")),
         satisfied: missing.length === 0,
-        detail: missing.length ? `Nog leeg: ${missing.join(", ")}.` : "",
+        detail: missing.length ? t.cContainsDetail(missing.join(", ")) : "",
       };
     }
     case "minBars":
       return {
-        label: `Minstens ${c.count} maten met akkoorden`,
+        label: t.cMinBars(c.count),
         satisfied: bars.length >= c.count,
-        detail: `${bars.length} van ${c.count} ingevuld.`,
+        detail: t.cMinBarsDetail(bars.length, c.count),
       };
     case "degrees": {
       const present = new Set(bars.map((b) => b.base));
       const missing = c.required.filter((r) => !present.has(baseNumeral(r)));
       return {
-        label: `Gebruikt ${c.required.join(", ")}`,
+        label: t.cDegrees(c.required.join(", ")),
         satisfied: missing.length === 0,
-        detail: missing.length ? `Nog niet gebruikt: ${missing.join(", ")}.` : "",
+        detail: missing.length ? t.cDegreesDetail(missing.join(", ")) : "",
       };
     }
     case "progression": {
       const ok = containsSequence(bars, c.sequence);
       return {
-        label: `Bevat ${c.sequence.join("–")} achter elkaar`,
+        label: t.cProgression(c.sequence.join("-")),
         satisfied: ok,
-        detail: ok ? "" : "Deze volgorde staat er nog niet in.",
+        detail: ok ? "" : t.cProgressionDetail,
       };
     }
     case "endsOn": {
-      const section = c.section
-        ? song.sections.find((s) => s.name.toLowerCase().includes(c.section!.toLowerCase()))
+      const wanted = c.section ? (c.section === "verse" ? t.verse : t.chorus) : null;
+      const section = wanted
+        ? song.sections.find((s) => s.name.toLowerCase().includes(wanted.toLowerCase()))
         : song.sections[song.sections.length - 1];
       const filled = section?.bars.filter((b) => b.chord.trim()) ?? [];
       const last = filled[filled.length - 1];
@@ -116,27 +121,27 @@ export function checkConstraint(c: Constraint, song: SongData): CheckResult {
       const deg = chord && section ? analyzeChord(chord, sectionKey(song, section)) : null;
       const ok = deg ? baseNumeral(deg.numeral) === baseNumeral(c.numeral) : false;
       return {
-        label: `${c.section ?? "Laatste sectie"} eindigt op ${c.numeral}`,
+        label: t.cEndsOn(wanted ?? t.cLastSection, c.numeral),
         satisfied: ok,
-        detail: deg ? `Eindigt nu op ${deg.numeral}.` : "Nog geen akkoorden.",
+        detail: deg ? t.cEndsOnDetail(deg.numeral) : t.cEndsOnEmpty,
       };
     }
     case "diatonicOnly": {
       const strays = bars.filter((b) => !b.diatonic);
       return {
-        label: "Alleen akkoorden uit de toonsoort",
+        label: t.cDiatonic,
         satisfied: bars.length > 0 && strays.length === 0,
         detail: strays.length
-          ? `Buiten de toonsoort: ${[...new Set(strays.map((s) => s.symbol))].join(", ")}.`
+          ? t.cDiatonicDetail([...new Set(strays.map((s) => s.symbol))].join(", "))
           : "",
       };
     }
     case "triadLine": {
       const count = song.sections.flatMap((s) => s.bars).filter((b) => b.triad && b.chord.trim()).length;
       return {
-        label: `Tweede partij in triads over minstens ${c.minBars} maten`,
+        label: t.cTriadLine(c.minBars),
         satisfied: count >= c.minBars,
-        detail: `${count} van ${c.minBars} maten hebben een triad-greep.`,
+        detail: t.cTriadLineDetail(count, c.minBars),
       };
     }
     case "inversions": {
@@ -144,9 +149,9 @@ export function checkConstraint(c: Constraint, song: SongData): CheckResult {
         song.sections.flatMap((s) => s.bars).filter((b) => b.triad).map((b) => b.triad!.inversion),
       );
       return {
-        label: `Minstens ${c.min} verschillende omkeringen`,
+        label: t.cInversions(c.min),
         satisfied: used.size >= c.min,
-        detail: `${used.size} gebruikt.`,
+        detail: t.cInversionsDetail(used.size),
       };
     }
     case "stringSets": {
@@ -154,9 +159,9 @@ export function checkConstraint(c: Constraint, song: SongData): CheckResult {
         song.sections.flatMap((s) => s.bars).filter((b) => b.triad).map((b) => b.triad!.stringSet),
       );
       return {
-        label: `Minstens ${c.min} verschillende snarensets`,
+        label: t.cStringSets(c.min),
         satisfied: used.size >= c.min,
-        detail: `${used.size} gebruikt.`,
+        detail: t.cStringSetsDetail(used.size),
       };
     }
     case "modulation": {
@@ -167,16 +172,16 @@ export function checkConstraint(c: Constraint, song: SongData): CheckResult {
         (s) => s.key!.tonic === c.to.tonic && s.key!.mode === c.to.mode,
       );
       return {
-        label: `Moduleert naar ${keyLabel(c.to)}`,
+        label: t.cModulation(keyLabel(c.to, t)),
         satisfied: hit,
-        detail: hit ? "" : "Geef een sectie een eigen toonsoort om te moduleren.",
+        detail: hit ? "" : t.cModulationDetail,
       };
     }
   }
 }
 
-export function checkAll(constraints: Constraint[], song: SongData): CheckResult[] {
-  return constraints.map((c) => checkConstraint(c, song));
+export function checkAll(constraints: Constraint[], song: SongData, t: Dict): CheckResult[] {
+  return constraints.map((c) => checkConstraint(c, song, t));
 }
 
 /** Hint-tekst: welke akkoorden hóren bij deze toonsoort. */

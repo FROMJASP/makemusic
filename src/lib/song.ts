@@ -22,12 +22,12 @@ export interface SongData {
   reflection?: string;
 }
 
-export function emptySong(key: Key): SongData {
+export function emptySong(key: Key, names: { verse: string; chorus: string }): SongData {
   return {
     key,
     sections: [
-      { id: "verse", name: "Couplet", bars: bars(4) },
-      { id: "chorus", name: "Refrein", bars: bars(4) },
+      { id: "verse", name: names.verse, bars: bars(4) },
+      { id: "chorus", name: names.chorus, bars: bars(4) },
     ],
   };
 }

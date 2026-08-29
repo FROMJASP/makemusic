@@ -172,6 +172,6 @@ export function transposeChord(symbol: string, from: Key, to: Key): string {
 
 export const KEY_CHOICES: string[] = ["C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F"];
 
-export function keyLabel(key: Key): string {
-  return `${key.tonic} ${key.mode === "major" ? "majeur" : "mineur"}`;
+export function keyLabel(key: Key, words: { major: string; minor: string }): string {
+  return `${key.tonic} ${key.mode === "major" ? words.major : words.minor}`;
 }

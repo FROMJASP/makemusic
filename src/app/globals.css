@@ -40,12 +40,8 @@ body {
   font-family: var(--font-ui);
   font-size: 15px;
   line-height: 1.55;
-  background-color: #d8c8a2;
-  /* Het perkament ligt op een donkerder ondergrond, met licht in het midden. */
-  background-image:
-    radial-gradient(ellipse 90% 70% at 50% 12%, rgba(255, 248, 228, 0.75), transparent 70%),
-    radial-gradient(ellipse 120% 90% at 50% 110%, rgba(90, 68, 40, 0.28), transparent 70%);
-  background-attachment: fixed;
+  /* Eén vlakke kleur. De diepte komt volledig uit de korrel eroverheen. */
+  background-color: #d5c49e;
 }
 
 /* Vezelkorrel over alles heen. */
@@ -55,9 +51,9 @@ body::after {
   inset: 0;
   z-index: 50;
   pointer-events: none;
-  opacity: 0.08;
+  opacity: 0.16;
   mix-blend-mode: multiply;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.62' numOctaves='5' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 .display {

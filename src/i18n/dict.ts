@@ -1,0 +1,296 @@
+export type Lang = "nl" | "en";
+
+export const LANGS: { code: Lang; label: string }[] = [
+  { code: "nl", label: "Nederlands" },
+  { code: "en", label: "English" },
+];
+
+export interface Dict {
+  tabQuests: string;
+  tabPieces: string;
+  tabSettings: string;
+  brand: string;
+
+  questsTitle: string;
+  questsIntro: string;
+  back: string;
+
+  why: string;
+  remember: string;
+  asked: string;
+  earlier: string;
+  shapes: string;
+  moreOnKey: (key: string) => string;
+
+  supply: (key: string) => string;
+  dragHint: string;
+  untitled: string;
+  writtenIn: string;
+  verse: string;
+  chorus: string;
+  newPart: string;
+  addBars: string;
+  removePart: string;
+  ownKey: string;
+  addPart: string;
+  reflection: string;
+  reflectionHint: string;
+  newSheet: string;
+  discard: string;
+  saved: string;
+  saving: string;
+  nothingYet: string;
+  secondVoice: string;
+  remove: string;
+  dragToReorder: string;
+  removeBar: string;
+  triadsOnStrings: (set: string) => string;
+  fullShapes: string;
+  notPlayable: string;
+  voices: (n: number) => string;
+
+  roleRest: string;
+  roleMoving: string;
+  roleTension: string;
+  roleHint: string;
+
+  rootPosition: string;
+  firstInversion: string;
+  secondInversion: string;
+
+  major: string;
+  minor: string;
+
+  piecesTitle: string;
+  piecesEmpty: string;
+  loosePiece: string;
+
+  settingsTitle: string;
+  language: string;
+  languageHint: string;
+
+  cKey: (key: string) => string;
+  cMode: (mode: string) => string;
+
+  // Constraint-teksten
+  cIn: (key: string) => string;
+  cInDetail: (key: string) => string;
+  cContains: (parts: string) => string;
+  cContainsDetail: (missing: string) => string;
+  cMinBars: (n: number) => string;
+  cMinBarsDetail: (a: number, b: number) => string;
+  cDegrees: (list: string) => string;
+  cDegreesDetail: (missing: string) => string;
+  cProgression: (seq: string) => string;
+  cProgressionDetail: string;
+  cEndsOn: (where: string, numeral: string) => string;
+  cEndsOnDetail: (numeral: string) => string;
+  cEndsOnEmpty: string;
+  cLastSection: string;
+  cDiatonic: string;
+  cDiatonicDetail: (stray: string) => string;
+  cTriadLine: (n: number) => string;
+  cTriadLineDetail: (a: number, b: number) => string;
+  cInversions: (n: number) => string;
+  cInversionsDetail: (n: number) => string;
+  cStringSets: (n: number) => string;
+  cStringSetsDetail: (n: number) => string;
+  cModulation: (key: string) => string;
+  cModulationDetail: string;
+}
+
+const nl: Dict = {
+  tabQuests: "Quests",
+  tabPieces: "Mijn stukken",
+  tabSettings: "Instellingen",
+  brand: "gitaar",
+
+  questsTitle: "Quests",
+  questsIntro:
+    "Elke quest geeft je een paar beperkingen en verder niets. Schrijf er zoveel stukken onder als je wil, niemand kijkt ze na.",
+  back: "quests",
+
+  why: "Waarom",
+  remember: "Onthoud dit",
+  asked: "Gevraagd",
+  earlier: "Eerder geschreven",
+  shapes: "Grepen",
+  moreOnKey: (key) => `Meer over ${key}`,
+
+  supply: (key) => `Voorraad in ${key}`,
+  dragHint: "sleep een kaartje in een maat",
+  untitled: "Naamloos",
+  writtenIn: "geschreven in",
+  verse: "Couplet",
+  chorus: "Refrein",
+  newPart: "Nieuw deel",
+  addBars: "vier maten erbij",
+  removePart: "deel weg",
+  ownKey: "eigen toonsoort",
+  addPart: "nog een deel",
+  reflection: "Wat viel je op?",
+  reflectionHint: "Eén zin is genoeg. Dit is wat je over een maand terugleest.",
+  newSheet: "Nieuw blad",
+  discard: "Weggooien",
+  saved: "bewaard",
+  saving: "bewaren…",
+  nothingYet: "nog niets neergelegd",
+  secondVoice: "tweede partij",
+  remove: "weghalen",
+  dragToReorder: "Verslepen om de volgorde te veranderen",
+  removeBar: "Maat weghalen",
+  triadsOnStrings: (set) => `Triads op snaren ${set}`,
+  fullShapes: "Hele akkoord",
+  notPlayable: "niet speelbaar",
+  voices: (n) => `${n} noten`,
+
+  roleRest: "rust",
+  roleMoving: "onderweg",
+  roleTension: "spanning",
+  roleHint:
+    "Drie keer dezelfde drie noten, alleen in een andere volgorde. De onderste noot bepaalt hoe zwaar het akkoord staat.",
+
+  rootPosition: "grondligging",
+  firstInversion: "1e omkering",
+  secondInversion: "2e omkering",
+
+  major: "majeur",
+  minor: "mineur",
+
+  piecesTitle: "Mijn stukken",
+  piecesEmpty: "Nog niets geschreven. Kies een quest en leg je eerste akkoord neer.",
+  loosePiece: "losse schets",
+
+  settingsTitle: "Instellingen",
+  language: "Taal",
+  languageHint: "Geldt voor de hele app, inclusief de teksten van de quests.",
+
+  cKey: (key) => key,
+  cMode: (mode) => mode,
+
+  cIn: (key) => `Staat in ${key}`,
+  cInDetail: (key) => `Je stuk staat nu in ${key}.`,
+  cContains: (parts) => `Bevat ${parts}`,
+  cContainsDetail: (missing) => `Nog leeg: ${missing}.`,
+  cMinBars: (n) => `Minstens ${n} maten met akkoorden`,
+  cMinBarsDetail: (a, b) => `${a} van ${b} ingevuld.`,
+  cDegrees: (list) => `Gebruikt ${list}`,
+  cDegreesDetail: (missing) => `Nog niet gebruikt: ${missing}.`,
+  cProgression: (seq) => `Bevat ${seq} achter elkaar`,
+  cProgressionDetail: "Deze volgorde staat er nog niet in.",
+  cEndsOn: (where, numeral) => `${where} eindigt op ${numeral}`,
+  cEndsOnDetail: (numeral) => `Eindigt nu op ${numeral}.`,
+  cEndsOnEmpty: "Nog geen akkoorden.",
+  cLastSection: "Laatste deel",
+  cDiatonic: "Alleen akkoorden uit de toonsoort",
+  cDiatonicDetail: (stray) => `Buiten de toonsoort: ${stray}.`,
+  cTriadLine: (n) => `Tweede partij in triads over minstens ${n} maten`,
+  cTriadLineDetail: (a, b) => `${a} van ${b} maten hebben een triad-greep.`,
+  cInversions: (n) => `Minstens ${n} verschillende omkeringen`,
+  cInversionsDetail: (n) => `${n} gebruikt.`,
+  cStringSets: (n) => `Minstens ${n} verschillende snarensets`,
+  cStringSetsDetail: (n) => `${n} gebruikt.`,
+  cModulation: (key) => `Moduleert naar ${key}`,
+  cModulationDetail: "Geef een deel een eigen toonsoort om te moduleren.",
+};
+
+const en: Dict = {
+  tabQuests: "Quests",
+  tabPieces: "My pieces",
+  tabSettings: "Settings",
+  brand: "guitar",
+
+  questsTitle: "Quests",
+  questsIntro:
+    "Every quest gives you a handful of constraints and nothing else. Write as many pieces under it as you like, nobody marks them.",
+  back: "quests",
+
+  why: "Why",
+  remember: "Remember this",
+  asked: "Required",
+  earlier: "Written earlier",
+  shapes: "Shapes",
+  moreOnKey: (key) => `More on ${key}`,
+
+  supply: (key) => `Supply in ${key}`,
+  dragHint: "drag a card into a bar",
+  untitled: "Untitled",
+  writtenIn: "written in",
+  verse: "Verse",
+  chorus: "Chorus",
+  newPart: "New part",
+  addBars: "add four bars",
+  removePart: "remove part",
+  ownKey: "own key",
+  addPart: "another part",
+  reflection: "What did you notice?",
+  reflectionHint: "One sentence is enough. This is what you read back in a month.",
+  newSheet: "New sheet",
+  discard: "Discard",
+  saved: "saved",
+  saving: "saving…",
+  nothingYet: "nothing down yet",
+  secondVoice: "second voice",
+  remove: "remove",
+  dragToReorder: "Drag to reorder",
+  removeBar: "Remove bar",
+  triadsOnStrings: (set) => `Triads on strings ${set}`,
+  fullShapes: "Full chord",
+  notPlayable: "not playable",
+  voices: (n) => `${n} notes`,
+
+  roleRest: "home",
+  roleMoving: "moving",
+  roleTension: "tension",
+  roleHint:
+    "The same three notes each time, only in a different order. The lowest note decides how settled the chord sounds.",
+
+  rootPosition: "root position",
+  firstInversion: "1st inversion",
+  secondInversion: "2nd inversion",
+
+  major: "major",
+  minor: "minor",
+
+  piecesTitle: "My pieces",
+  piecesEmpty: "Nothing written yet. Pick a quest and put down your first chord.",
+  loosePiece: "loose sketch",
+
+  settingsTitle: "Settings",
+  language: "Language",
+  languageHint: "Applies to the whole app, including the quest texts.",
+
+  cKey: (key) => key,
+  cMode: (mode) => mode,
+
+  cIn: (key) => `In ${key}`,
+  cInDetail: (key) => `Your piece is currently in ${key}.`,
+  cContains: (parts) => `Contains ${parts}`,
+  cContainsDetail: (missing) => `Still empty: ${missing}.`,
+  cMinBars: (n) => `At least ${n} bars with chords`,
+  cMinBarsDetail: (a, b) => `${a} of ${b} filled in.`,
+  cDegrees: (list) => `Uses ${list}`,
+  cDegreesDetail: (missing) => `Not used yet: ${missing}.`,
+  cProgression: (seq) => `Contains ${seq} in a row`,
+  cProgressionDetail: "That order is not in there yet.",
+  cEndsOn: (where, numeral) => `${where} ends on ${numeral}`,
+  cEndsOnDetail: (numeral) => `Currently ends on ${numeral}.`,
+  cEndsOnEmpty: "No chords yet.",
+  cLastSection: "Last part",
+  cDiatonic: "Only chords from the key",
+  cDiatonicDetail: (stray) => `Outside the key: ${stray}.`,
+  cTriadLine: (n) => `Second voice in triads over at least ${n} bars`,
+  cTriadLineDetail: (a, b) => `${a} of ${b} bars have a triad shape.`,
+  cInversions: (n) => `At least ${n} different inversions`,
+  cInversionsDetail: (n) => `${n} used.`,
+  cStringSets: (n) => `At least ${n} different string sets`,
+  cStringSetsDetail: (n) => `${n} used.`,
+  cModulation: (key) => `Modulates to ${key}`,
+  cModulationDetail: "Give a part its own key to modulate.",
+};
+
+export const DICTS: Record<Lang, Dict> = { nl, en };
+
+export function isLang(v: string | undefined): v is Lang {
+  return v === "nl" || v === "en";
+}

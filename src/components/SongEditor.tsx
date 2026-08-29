@@ -6,6 +6,7 @@ import { Song } from "@/db/schema";
 import { Challenge } from "@/content/challenges";
 import { SongData, Section, bars as makeBars, sectionKey, emptySong } from "@/lib/song";
 import { checkAll } from "@/lib/constraints";
+import { useT } from "@/i18n/client";
 import {
   parseChord,
   analyzeChord,
@@ -14,13 +15,7 @@ import {
   Mode,
   transposeChord,
 } from "@/lib/theory";
-import {
-  triadShape,
-  Inversion,
-  StringSet,
-  STRING_SETS_ORDER,
-  INVERSION_LABELS,
-} from "@/lib/fretboard";
+import { triadShape, Inversion, StringSet, STRING_SETS_ORDER } from "@/lib/fretboard";
 import { TriadDiagram } from "./TriadDiagram";
 import { ChordPalette } from "./ChordPalette";
 import { VoicingCard } from "./VoicingCard";
@@ -34,9 +29,10 @@ function isBlank(title: string, data: SongData): boolean {
 
 export function SongEditor({ song, challenge }: { song: Song | null; challenge: Challenge }) {
   const router = useRouter();
+  const { t } = useT();
   const [songId, setSongId] = useState<string | null>(song?.id ?? null);
   const [title, setTitle] = useState(song?.title ?? "");
-  const [data, setData] = useState<SongData>(song?.data ?? emptySong(challenge.defaultKey));
+  const [data, setData] = useState<SongData>(song?.data ?? emptySong(challenge.defaultKey, { verse: t.verse, chorus: t.chorus }));
   const [saved, setSaved] = useState(true);
   const [, startTransition] = useTransition();
   const first = useRef(true);
@@ -50,9 +46,9 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
     if (!songId && isBlank(title, data)) return;
 
     setSaved(false);
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       startTransition(async () => {
-        const id = await upsertSong(songId, challenge.id, title.trim() || "Naamloos", data);
+        const id = await upsertSong(songId, challenge.id, title.trim() || t.untitled, data);
         if (!songId) {
           setSongId(id);
           router.refresh();
@@ -60,18 +56,18 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
         setSaved(true);
       });
     }, 700);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [title, data, songId, challenge.id, router]);
 
   function startFresh() {
     setSongId(null);
     setTitle("");
-    setData(emptySong(challenge.defaultKey));
+    setData(emptySong(challenge.defaultKey, { verse: t.verse, chorus: t.chorus }));
     setSaved(true);
     first.current = true;
   }
 
-  const results = useMemo(() => checkAll(challenge.constraints, data), [challenge, data]);
+  const results = useMemo(() => checkAll(challenge.constraints, data, t), [challenge, data, t]);
   const doneCount = results.filter((r) => r.satisfied).length;
 
   function update(fn: (draft: SongData) => void) {
@@ -98,10 +94,10 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             className="display w-full border-b-2 border-dotted border-[var(--ink-3)] bg-transparent pb-1 text-[22px] outline-none focus:border-[var(--sage-deep)]"
-            placeholder="Naamloos"
+            placeholder={t.untitled}
           />
           <div className="mt-2 flex items-baseline gap-2 text-[13px] text-[var(--ink-2)]">
-            <span className="italic">geschreven in</span>
+            <span className="italic">{t.writtenIn}</span>
             <KeyPicker
               value={data.key}
               onChange={(key) =>
@@ -144,23 +140,23 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
             update((d) =>
               void d.sections.push({
                 id: crypto.randomUUID(),
-                name: "Nieuw deel",
+                name: t.newPart,
                 bars: makeBars(4),
               }),
             )
           }
           className="slot mt-4 px-3.5 py-2 text-[13px] font-bold text-[var(--ink-2)]"
         >
-          + nog een deel
+          + {t.addPart}
         </button>
 
         <div className="mt-12">
-          <h3 className="label mb-2">Wat viel je op?</h3>
+          <h3 className="label mb-2">{t.reflection}</h3>
           <textarea
             value={data.reflection ?? ""}
             onChange={(e) => update((d) => void (d.reflection = e.target.value))}
             rows={3}
-            placeholder="Eén zin is genoeg. Dit is wat je over een maand terugleest."
+            placeholder={t.reflectionHint}
             className="panel-soft w-full resize-none p-3 text-[14px] leading-relaxed outline-none"
           />
         </div>
@@ -172,11 +168,11 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
                 onClick={startFresh}
                 className="slot px-3 py-1.5 text-[12px] font-bold text-[var(--ink-2)]"
               >
-                Nieuw blad
+                {t.newSheet}
               </button>
               <form action={deleteSong.bind(null, songId, challenge.id)}>
                 <button className="slot px-3 py-1.5 text-[12px] font-bold text-[var(--ink-3)] hover:text-[var(--rust)]">
-                  Weggooien
+                  {t.discard}
                 </button>
               </form>
             </>
@@ -188,7 +184,7 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
       <aside className="lg:sticky lg:top-6 lg:self-start">
         <div className="panel-soft p-4">
           <div className="flex items-baseline justify-between">
-            <h3 className="label">Gevraagd</h3>
+            <h3 className="label">{t.asked}</h3>
             <span className="text-[12px] font-extrabold text-[var(--ink-2)]">{doneCount} / {results.length}</span>
           </div>
           <ul className="mt-3 space-y-3">
@@ -219,10 +215,10 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
           </ul>
           <p className="mt-4 text-[11.5px] text-[var(--ink-3)]">
             {!songId
-              ? "nog niets neergelegd"
+              ? t.nothingYet
               : saved
-                ? "bewaard"
-                : "bewaren…"}
+                ? t.saved
+                : t.saving}
           </p>
         </div>
       </aside>
@@ -246,6 +242,7 @@ function Tick() {
 }
 
 function KeyPicker({ value, onChange }: { value: Key; onChange: (k: Key) => void }) {
+  const { t: words } = useT();
   return (
     <span className="inline-flex items-baseline gap-1.5">
       <select value={value.tonic} onChange={(e) => onChange({ ...value, tonic: e.target.value })}>
@@ -257,8 +254,8 @@ function KeyPicker({ value, onChange }: { value: Key; onChange: (k: Key) => void
         value={value.mode}
         onChange={(e) => onChange({ ...value, mode: e.target.value as Mode })}
       >
-        <option value="major">majeur</option>
-        <option value="minor">mineur</option>
+        <option value="major">{words.major}</option>
+        <option value="minor">{words.minor}</option>
       </select>
     </span>
   );
@@ -279,6 +276,7 @@ function SectionEditor({
   onChange: (fn: (s: Section) => void) => void;
   onRemove?: () => void;
 }) {
+  const { t } = useT();
   const key = sectionKey(song, section);
 
   // Vier maten per systeem, zoals op een notenbalk.
@@ -305,7 +303,7 @@ function SectionEditor({
             }
             className="h-3 w-3 accent-[var(--sage-deep)]"
           />
-          eigen toonsoort
+          {t.ownKey}
         </label>
         {section.key && (
           <KeyPicker value={section.key} onChange={(k) => onChange((s) => void (s.key = k))} />
@@ -315,11 +313,11 @@ function SectionEditor({
             onClick={() => onChange((s) => void s.bars.push(...makeBars(4)))}
             className="hover:text-[var(--ink)]"
           >
-            vier maten erbij
+            {t.addBars}
           </button>
           {onRemove && (
             <button onClick={onRemove} className="hover:text-[var(--rust)]">
-              deel weg
+              {t.removePart}
             </button>
           )}
         </span>
@@ -369,6 +367,7 @@ function BarCell({
   onChange: (fn: (b: BarValue) => void) => void;
   onRemove: () => void;
 }) {
+  const { t } = useT();
   const [over, setOver] = useState(false);
   const [peek, setPeek] = useState(false);
   const chord = parseChord(bar.chord);
@@ -408,14 +407,14 @@ function BarCell({
           e.dataTransfer.setData("text/bar", JSON.stringify({ s: sectionIndex, b: index }));
           e.dataTransfer.effectAllowed = "move";
         }}
-        title="Verslepen om de volgorde te veranderen"
+        title={t.dragToReorder}
         className="absolute left-1 top-0.5 cursor-grab text-[11px] leading-none text-[var(--ink-3)] opacity-0 transition group-hover:opacity-100 active:cursor-grabbing"
       >
         ⠿
       </span>
       <button
         onClick={onRemove}
-        title="Maat weghalen"
+        title={t.removeBar}
         className="absolute right-1 top-0.5 text-[12px] leading-none text-[var(--ink-3)] opacity-0 transition hover:text-[var(--rust)] group-hover:opacity-100"
       >
         ×
@@ -471,7 +470,7 @@ function BarCell({
                   className="text-[10.5px]"
                 >
                   {([0, 1, 2] as Inversion[]).map((i) => (
-                    <option key={i} value={i}>{INVERSION_LABELS[i]}</option>
+                    <option key={i} value={i}>{[t.rootPosition, t.firstInversion, t.secondInversion][i]}</option>
                   ))}
                 </select>
                 <select
@@ -482,14 +481,14 @@ function BarCell({
                   className="text-[10.5px]"
                 >
                   {STRING_SETS_ORDER.map((s) => (
-                    <option key={s} value={s}>snaren {s}</option>
+                    <option key={s} value={s}>{s}</option>
                   ))}
                 </select>
                 <button
                   onClick={() => onChange((b) => void (b.triad = null))}
                   className="text-left text-[10.5px] text-[var(--ink-3)] hover:text-[var(--rust)]"
                 >
-                  weghalen
+                  {t.remove}
                 </button>
               </div>
             </div>
@@ -498,7 +497,7 @@ function BarCell({
               onClick={() => onChange((b) => void (b.triad = { inversion: 0, stringSet: "1-3" }))}
               className="w-full text-[11px] font-bold text-[var(--ink-3)] opacity-0 transition hover:text-[var(--ink)] group-hover:opacity-100"
             >
-              tweede partij
+              {t.secondVoice}
             </button>
           )}
         </div>

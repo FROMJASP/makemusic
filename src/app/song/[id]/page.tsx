@@ -5,25 +5,31 @@ import { songs } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getChallenge } from "@/content/challenges";
 import { SongEditor } from "@/components/SongEditor";
+import { getDict } from "@/i18n/server";
+import { Character } from "@/components/Character";
 
 export const dynamic = "force-dynamic";
 
 export default async function SongPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const { lang } = await getDict();
   const [song] = await db.select().from(songs).where(eq(songs.id, id));
   if (!song) notFound();
   const challenge = getChallenge(song.challengeId);
   if (!challenge) notFound();
 
   return (
-    <div className="space-y-6">
+    <div>
       <Link
         href={`/challenge/${challenge.id}`}
-        className="block text-xs text-stone-500 hover:text-stone-300"
+        className="label flex items-center gap-2 hover:text-[var(--ink)]"
       >
-        ← {challenge.title}
+        <Character name={challenge.character} size={18} />
+        {challenge.text[lang].title}
       </Link>
-      <SongEditor song={song} challenge={challenge} />
+      <div className="mt-4">
+        <SongEditor song={song} challenge={challenge} />
+      </div>
     </div>
   );
 }

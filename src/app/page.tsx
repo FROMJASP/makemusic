@@ -4,41 +4,42 @@ import { songs } from "@/db/schema";
 import { CHALLENGES } from "@/content/challenges";
 import { keyLabel } from "@/lib/theory";
 import { checkAll } from "@/lib/constraints";
-import { Glyph, Flourish } from "@/components/Glyph";
+import { Character, Flourish } from "@/components/Character";
+import { getDict } from "@/i18n/server";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
+  const { lang, t } = await getDict();
   const all = await db.select().from(songs);
-  const byChallenge = new Map<string, typeof all>();
+
+  const counts = new Map<string, { best: number; n: number }>();
   for (const s of all) {
-    const list = byChallenge.get(s.challengeId) ?? [];
-    list.push(s);
-    byChallenge.set(s.challengeId, list);
+    const c = CHALLENGES.find((x) => x.id === s.challengeId);
+    if (!c) continue;
+    const done = checkAll(c.constraints, s.data, t).filter((r) => r.satisfied).length;
+    const prev = counts.get(c.id) ?? { best: 0, n: 0 };
+    counts.set(c.id, { best: Math.max(prev.best, done), n: prev.n + 1 });
   }
 
   return (
     <div>
-      <div className="mb-5 flex items-center justify-center gap-3">
+      <div className="mb-4 flex items-center justify-center gap-3">
         <Flourish />
-        <h1 className="display text-[26px] leading-none">Oefeningen</h1>
+        <h1 className="display text-[27px] leading-none">{t.questsTitle}</h1>
         <Flourish flip />
       </div>
 
-      <p className="mx-auto mb-6 max-w-lg text-center text-[14px] text-[var(--ink-2)]">
-        Elke oefening geeft je een paar beperkingen en verder niets. Schrijf er zoveel
-        stukken onder als je wil, niemand kijkt ze na.
+      <p className="mx-auto mb-6 max-w-lg text-center text-[13.5px] text-[var(--ink-2)]">
+        {t.questsIntro}
       </p>
 
       <ul className="space-y-2">
         {CHALLENGES.map((c) => {
-          const mine = byChallenge.get(c.id) ?? [];
-          const best = mine.reduce((acc, s) => {
-            const r = checkAll(c.constraints, s.data);
-            return Math.max(acc, r.filter((x) => x.satisfied).length);
-          }, 0);
+          const text = c.text[lang];
+          const stat = counts.get(c.id);
           const total = c.constraints.length;
-          const done = mine.length > 0 && best === total;
+          const done = !!stat && stat.best === total;
 
           return (
             <li key={c.id}>
@@ -46,26 +47,26 @@ export default async function Home() {
                 href={`/challenge/${c.id}`}
                 className={`slot ${done ? "slot-active" : ""} flex items-center gap-3.5 px-3.5 py-3`}
               >
-                <span className="tile text-[var(--ink-2)]">
-                  <Glyph name={c.icon} />
+                <span className="tile" style={{ width: 44, height: 44 }}>
+                  <Character name={c.character} size={28} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="display block text-[17px] leading-tight">{c.title}</span>
+                  <span className="display block text-[17px] leading-tight">{text.title}</span>
                   <span className="mt-0.5 block text-[13.5px] leading-snug text-[var(--ink-2)]">
-                    {c.brief}
+                    {text.brief}
                   </span>
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-1">
                   <span className="text-[12px] font-bold text-[var(--ink-3)]">
-                    {keyLabel(c.defaultKey)}
+                    {keyLabel(c.defaultKey, t)}
                   </span>
-                  {mine.length > 0 ? (
+                  {stat ? (
                     <span
                       className={`text-[12px] font-extrabold ${
                         done ? "text-[var(--sage-deep)]" : "text-[var(--ink-2)]"
                       }`}
                     >
-                      {best} / {total}
+                      {stat.best} / {total}
                     </span>
                   ) : (
                     <Star />
@@ -82,12 +83,12 @@ export default async function Home() {
 
 function Star() {
   return (
-    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden className="text-[var(--gold)]">
+    <svg width="15" height="15" viewBox="0 0 14 14" aria-hidden>
       <path
         d="M7 1.5 8.4 5.3 12.3 5.6 9.4 8.2l1 3.8L7 9.9 3.6 12l1-3.8L1.7 5.6l3.9-.3Z"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
+        fill="var(--gold)"
+        stroke="var(--ink)"
+        strokeWidth="1"
         strokeLinejoin="round"
       />
     </svg>

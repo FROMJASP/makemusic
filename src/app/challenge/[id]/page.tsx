@@ -6,15 +6,19 @@ import { eq, desc } from "drizzle-orm";
 import { getChallenge } from "@/content/challenges";
 import { checkAll } from "@/lib/constraints";
 import { SongEditor } from "@/components/SongEditor";
-import { Glyph } from "@/components/Glyph";
+import { KeyShapes } from "@/components/KeyShapes";
+import { Character } from "@/components/Character";
+import { getDict } from "@/i18n/server";
 
 export const dynamic = "force-dynamic";
 
 export default async function ChallengePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const { lang, t } = await getDict();
   const challenge = getChallenge(id);
   if (!challenge) notFound();
 
+  const text = challenge.text[lang];
   const mine = await db
     .select()
     .from(songs)
@@ -24,25 +28,25 @@ export default async function ChallengePage({ params }: { params: Promise<{ id: 
   return (
     <div>
       <Link href="/" className="label hover:text-[var(--ink)]">
-        ← oefeningen
+        ← {t.back}
       </Link>
 
       <header className="mt-3 flex items-start gap-3.5">
-        <span className="tile text-[var(--ink-2)]" style={{ width: 52, height: 52 }}>
-          <Glyph name={challenge.icon} size={28} />
+        <span className="tile" style={{ width: 56, height: 56 }}>
+          <Character name={challenge.character} size={36} />
         </span>
         <div className="min-w-0">
-          <h1 className="display text-[24px] leading-tight">{challenge.title}</h1>
-          <p className="mt-0.5 text-[14px] text-[var(--ink-2)]">{challenge.brief}</p>
+          <h1 className="display text-[24px] leading-tight">{text.title}</h1>
+          <p className="mt-0.5 text-[14px] text-[var(--ink-2)]">{text.brief}</p>
         </div>
       </header>
 
       <div className="mt-5 grid gap-3 md:grid-cols-2">
         <section className="panel-soft p-4">
-          <h2 className="label mb-1.5">Waarom</h2>
-          <p className="text-[13.5px] leading-relaxed text-[var(--ink-2)]">{challenge.why}</p>
+          <h2 className="label mb-1.5">{t.why}</h2>
+          <p className="text-[13.5px] leading-relaxed text-[var(--ink-2)]">{text.why}</p>
         </section>
-        {challenge.trick && (
+        {text.trick && (
           <section
             className="panel-soft p-4"
             style={{
@@ -51,11 +55,16 @@ export default async function ChallengePage({ params }: { params: Promise<{ id: 
             }}
           >
             <h2 className="label mb-1.5" style={{ color: "var(--sage-deep)" }}>
-              Onthoud dit
+              {t.remember}
             </h2>
-            <p className="text-[13.5px] leading-relaxed text-[var(--ink)]">{challenge.trick}</p>
+            <p className="text-[13.5px] leading-relaxed text-[var(--ink)]">{text.trick}</p>
           </section>
         )}
+      </div>
+
+      {/* Naslagwerk bij de toonsoort van deze quest. */}
+      <div className="mt-3">
+        <KeyShapes songKey={challenge.defaultKey} />
       </div>
 
       <hr className="dotted my-6" />
@@ -66,10 +75,10 @@ export default async function ChallengePage({ params }: { params: Promise<{ id: 
       {mine.length > 0 && (
         <section className="mt-8">
           <hr className="dotted mb-5" />
-          <h2 className="label mb-2.5">Eerder geschreven</h2>
+          <h2 className="label mb-2.5">{t.earlier}</h2>
           <ul className="space-y-2">
             {mine.map((s) => {
-              const results = checkAll(challenge.constraints, s.data);
+              const results = checkAll(challenge.constraints, s.data, t);
               const done = results.filter((r) => r.satisfied).length;
               const af = done === results.length;
               return (
@@ -78,8 +87,8 @@ export default async function ChallengePage({ params }: { params: Promise<{ id: 
                     href={`/song/${s.id}`}
                     className={`slot ${af ? "slot-active" : ""} flex items-center gap-3 px-3.5 py-2.5`}
                   >
-                    <span className="tile" style={{ width: 32, height: 32 }}>
-                      <Glyph name="quill" size={17} />
+                    <span className="tile" style={{ width: 34, height: 34 }}>
+                      <Character name="quill" size={20} />
                     </span>
                     <span className="display flex-1 text-[15px]">{s.title}</span>
                     <span
