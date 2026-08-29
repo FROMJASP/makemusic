@@ -1,6 +1,6 @@
 "use client";
 
-import { RefObject, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 /**
  * De golfvorm terwijl je speelt. Elke tekenbeurt komt er rechts een streepje bij
@@ -13,7 +13,7 @@ export function Waveform({
   recording,
   height = 46,
 }: {
-  analyser: RefObject<AnalyserNode | null>;
+  analyser: () => AnalyserNode | null;
   recording: boolean;
   height?: number;
 }) {
@@ -60,7 +60,7 @@ export function Waveform({
 
     function draw() {
       raf = requestAnimationFrame(draw);
-      const node = analyser.current;
+      const node = analyser();
 
       if (node) {
         if (!buf || buf.length !== node.fftSize) buf = new Float32Array(node.fftSize);

@@ -17,6 +17,18 @@ export interface Section {
   bars: Bar[];
 }
 
+/** Een geluidsspoor: één kanaal van je geluidskaart, met zijn eigen opnames. */
+export interface TrackSpec {
+  id: string;
+  name: string;
+  /** Welk kanaal van je geluidskaart, geteld vanaf nul. */
+  channel: number;
+  /** Scherpgesteld: dit spoor neemt mee als je op opnemen drukt. */
+  armed: boolean;
+  /** Meeluisteren via de app. Standaard uit, want dat kan gaan rondzingen. */
+  monitor: boolean;
+}
+
 export interface SongData {
   key: Key;
   /** Tempo voor het afspelen. */
@@ -24,6 +36,8 @@ export interface SongData {
   /** De gekozen metgezel(len) van de quest, als toonsoort. */
   questKeys?: Key[];
   sections: Section[];
+  /** De geluidssporen. Zonder deze lijst is er stilzwijgend één spoor. */
+  tracks?: TrackSpec[];
   /** De lus: een maatbereik dat je blijft herhalen, geteld over alle delen heen. */
   loop?: { from: number; to: number } | null;
   /**
@@ -65,6 +79,15 @@ export function flatBars(song: SongData): { chord: string; key: Key }[] {
     for (const bar of section.bars) out.push({ chord: bar.chord, key });
   }
   return out;
+}
+
+/**
+ * De sporen van een stuk. Een stuk zonder sporen krijgt er stilzwijgend een,
+ * zodat oudere stukken het gewoon blijven doen.
+ */
+export function tracksOf(song: SongData): TrackSpec[] {
+  if (song.tracks?.length) return song.tracks;
+  return [{ id: "track-1", name: "Gitaar", channel: 0, armed: false, monitor: false }];
 }
 
 export function sectionKey(song: SongData, section: Section): Key {

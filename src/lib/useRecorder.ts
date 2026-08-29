@@ -13,6 +13,14 @@ export interface Recording {
   ms: number;
 }
 
+/** Wat er per kanaal uit je geluidskaart komt, klaargelegd om te gebruiken. */
+interface Tap {
+  analyser: AnalyserNode;
+  dest: MediaStreamAudioDestinationNode;
+  /** Meeluisteren staat standaard dicht; open zetten kan gaan rondzingen. */
+  monitor: GainNode;
+}
+
 interface Live {
   rec: MediaRecorder;
   chunks: Blob[];
@@ -20,32 +28,29 @@ interface Live {
 }
 
 /**
- * Verbinding met je geluidskaart. Alle browserbewerking staat uit: echo-
- * onderdrukking en ruisfilters zijn voor spraak en slopen een gitaarsignaal.
+ * Je geluidskaart, met alle kanalen tegelijk. Elk spoor pikt er zijn eigen
+ * kanaal uit, dus je kunt een gitaar en een zanglijn in één keer opnemen. Alle
+ * browserbewerking staat uit: echo-onderdrukking en ruisfilters zijn voor
+ * spraak en slopen een gitaarsignaal.
  */
 export function useRecorder() {
   const [settings, setSettings] = useAudioSettings();
   const [devices, setDevices] = useState<InputDevice[]>([]);
   const [outputs, setOutputs] = useState<InputDevice[]>([]);
-  const [armed, setArmed] = useState(false);
-  const [level, setLevel] = useState(0);
+  const [open, setOpen] = useState(false);
   const [channels, setChannels] = useState(1);
   const [error, setError] = useState<string | null>(null);
 
   const deviceId = settings.inputDeviceId;
-  const setDeviceId = (id: string) => setSettings({ inputDeviceId: id, inputChannel: 0 });
-  const channel = settings.inputChannel;
-  const setChannel = (n: number) => setSettings({ inputChannel: n });
 
   const stream = useRef<MediaStream | null>(null);
-  /** Het losgetrokken kanaal; dit is wat de recorder te horen krijgt. */
-  const picked = useRef<MediaStream | null>(null);
   const ctx = useRef<AudioContext | null>(null);
-  const analyser = useRef<AnalyserNode | null>(null);
-  const raf = useRef(0);
-  /** De lopende opname. Elke opname houdt zijn eigen stukjes vast, want bij
-      het knippen lopen er heel even twee naast elkaar. */
-  const live = useRef<Live | null>(null);
+  const splitter = useRef<ChannelSplitterNode | null>(null);
+  const taps = useRef(new Map<number, Tap>());
+  /** De lopende opnames, op spoor-id. Bij het knippen lopen er even twee. */
+  const live = useRef(new Map<string, Live>());
+  /** Met welke ingang de huidige verbinding is opgezet. */
+  const openedWith = useRef<string | null>(null);
 
   const refreshDevices = useCallback(async () => {
     const all = await navigator.mediaDevices.enumerateDevices();
@@ -67,21 +72,27 @@ export function useRecorder() {
     return () => navigator.mediaDevices.removeEventListener("devicechange", refreshDevices);
   }, [refreshDevices]);
 
-  const disarm = useCallback(() => {
-    cancelAnimationFrame(raf.current);
+  const close = useCallback(() => {
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
-    picked.current = null;
-    analyser.current = null;
-    setArmed(false);
-    setLevel(0);
+    openedWith.current = null;
+    splitter.current = null;
+    taps.current.clear();
+    setOpen(false);
   }, []);
 
-  const arm = useCallback(async () => {
+  /**
+   * De ingang openzetten. Dat gebeurt vanzelf zodra je een spoor scherpstelt;
+   * een aparte verbind-knop hoort niet in je arrangement.
+   */
+  const connect = useCallback(async (): Promise<boolean> => {
+    // Koos je een andere ingang, dan moet alles opnieuw opgebouwd worden.
+    if (stream.current && openedWith.current === deviceId) return true;
+    if (stream.current) close();
     setError(null);
     try {
-      // Zoveel kanalen vragen als de kaart wil geven; hieronder pikken we er
-      // eentje uit. Vraag je er maar één, dan krijg je altijd de eerste ingang.
+      // Zoveel kanalen vragen als de kaart wil geven. Vraag je er maar één,
+      // dan krijg je altijd de eerste ingang en valt er niets te kiezen.
       const media = await navigator.mediaDevices.getUserMedia({
         audio: {
           deviceId: deviceId ? { exact: deviceId } : undefined,
@@ -92,6 +103,7 @@ export function useRecorder() {
         },
       });
       stream.current = media;
+      openedWith.current = deviceId;
 
       const track = media.getAudioTracks()[0];
       const got = track.getSettings().channelCount ?? 1;
@@ -118,61 +130,86 @@ export function useRecorder() {
       }
 
       const source = ctx.current.createMediaStreamSource(media);
-
-      // Eén kanaal eruit pikken, en dat kanaal is wat we meten en opnemen.
-      let tap: AudioNode = source;
-      if (count > 1) {
-        const splitter = ctx.current.createChannelSplitter(count);
-        const pick = ctx.current.createGain();
-        source.connect(splitter);
-        splitter.connect(pick, Math.min(channel, count - 1));
-        tap = pick;
-      }
-
-      const dest = ctx.current.createMediaStreamDestination();
-      tap.connect(dest);
-      picked.current = dest.stream;
-
-      const node = ctx.current.createAnalyser();
-      node.fftSize = 1024;
-      tap.connect(node);
-      analyser.current = node;
+      const split = ctx.current.createChannelSplitter(count);
+      source.connect(split);
+      splitter.current = split;
 
       // Labels zijn pas zichtbaar nadat toestemming is gegeven.
       void refreshDevices();
-      setArmed(true);
-
-      const buf = new Float32Array(node.fftSize);
-      const tick = () => {
-        node.getFloatTimeDomainData(buf);
-        let peak = 0;
-        for (const v of buf) peak = Math.max(peak, Math.abs(v));
-        setLevel((prev) => Math.max(peak, prev * 0.86));
-        raf.current = requestAnimationFrame(tick);
-      };
-      tick();
+      setOpen(true);
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "geen toegang tot de ingang");
-      setArmed(false);
+      return false;
     }
-  }, [deviceId, channel, settings.outputDeviceId, refreshDevices]);
+  }, [deviceId, settings.outputDeviceId, refreshDevices, close]);
 
-  useEffect(() => () => disarm(), [disarm]);
+  useEffect(() => () => close(), [close]);
 
-  /** Een nieuwe opname beginnen op het losgetrokken kanaal. */
-  const begin = useCallback((): Live | null => {
-    const source = picked.current ?? stream.current;
-    if (!source) return null;
-    const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
-    const mime = types.find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
-    const rec = new MediaRecorder(source, mime ? { mimeType: mime } : undefined);
-    const take: Live = { rec, chunks: [], startedAt: performance.now() };
-    rec.ondataavailable = (e) => {
-      if (e.data.size) take.chunks.push(e.data);
-    };
-    rec.start(250);
-    return take;
+  /** Het kanaal klaarleggen: meten, opnemen en eventueel meeluisteren. */
+  const tapFor = useCallback((channel: number): Tap | null => {
+    const c = ctx.current;
+    const split = splitter.current;
+    if (!c || !split) return null;
+
+    const at = Math.min(channel, split.numberOfOutputs - 1);
+    const existing = taps.current.get(at);
+    if (existing) return existing;
+
+    const pick = c.createGain();
+    split.connect(pick, at);
+
+    const analyser = c.createAnalyser();
+    analyser.fftSize = 1024;
+    pick.connect(analyser);
+
+    const dest = c.createMediaStreamDestination();
+    pick.connect(dest);
+
+    const monitor = c.createGain();
+    monitor.gain.value = 0;
+    pick.connect(monitor);
+    monitor.connect(c.destination);
+
+    const tap: Tap = { analyser, dest, monitor };
+    taps.current.set(at, tap);
+    return tap;
   }, []);
+
+  const analyserFor = useCallback(
+    (channel: number): AnalyserNode | null => tapFor(channel)?.analyser ?? null,
+    [tapFor],
+  );
+
+  /**
+   * Meeluisteren aan of uit. Dicht is de stand waarin hij begint, en dat is met
+   * opzet: door je speakers meeluisteren terwijl je opneemt gaat rondzingen.
+   */
+  const setMonitor = useCallback(
+    (channel: number, on: boolean) => {
+      const tap = tapFor(channel);
+      if (!tap || !ctx.current) return;
+      tap.monitor.gain.setTargetAtTime(on ? 1 : 0, ctx.current.currentTime, 0.02);
+    },
+    [tapFor],
+  );
+
+  const begin = useCallback(
+    (channel: number): Live | null => {
+      const tap = tapFor(channel);
+      if (!tap) return null;
+      const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+      const mime = types.find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+      const rec = new MediaRecorder(tap.dest.stream, mime ? { mimeType: mime } : undefined);
+      const take: Live = { rec, chunks: [], startedAt: performance.now() };
+      rec.ondataavailable = (e) => {
+        if (e.data.size) take.chunks.push(e.data);
+      };
+      rec.start(250);
+      return take;
+    },
+    [tapFor],
+  );
 
   async function finish(take: Live): Promise<Recording> {
     const ms = performance.now() - take.startedAt;
@@ -184,52 +221,56 @@ export function useRecorder() {
     return { blob: new Blob(take.chunks, { type: take.rec.mimeType || "audio/webm" }), ms };
   }
 
-  const start = useCallback(() => {
-    const take = begin();
-    if (!take) return false;
-    live.current = take;
-    return true;
-  }, [begin]);
+  /** Alle scherpgestelde sporen tegelijk laten lopen. */
+  const start = useCallback(
+    (tracks: { id: string; channel: number }[]) => {
+      let any = false;
+      for (const track of tracks) {
+        const take = begin(track.channel);
+        if (!take) continue;
+        live.current.set(track.id, take);
+        any = true;
+      }
+      return any;
+    },
+    [begin],
+  );
 
-  const stop = useCallback(async (): Promise<Recording | null> => {
-    const take = live.current;
-    live.current = null;
-    if (!take) return null;
-    return finish(take);
-  }, []);
-
-  /**
-   * De opname afknippen en meteen een nieuwe beginnen. De nieuwe wordt eerst
-   * gestart en pas daarna de oude gestopt: dan overlappen ze een paar
-   * milliseconden in plaats van dat er een gaatje in je spel valt.
-   */
-  const cut = useCallback(async (): Promise<Recording | null> => {
-    const previous = live.current;
-    live.current = begin();
-    if (!previous) return null;
-    return finish(previous);
-  }, [begin]);
+  const collect = useCallback(
+    async (replace: { id: string; channel: number }[] | null) => {
+      const running = [...live.current.entries()];
+      live.current = new Map();
+      if (replace) {
+        // Eerst de nieuwe starten en dan pas de oude stoppen: dan overlappen ze
+        // een paar milliseconden in plaats van dat er een gat in je spel valt.
+        for (const track of replace) {
+          const take = begin(track.channel);
+          if (take) live.current.set(track.id, take);
+        }
+      }
+      const out = new Map<string, Recording>();
+      for (const [id, take] of running) out.set(id, await finish(take));
+      return out;
+    },
+    [begin],
+  );
 
   return {
     devices,
     outputs,
     deviceId,
-    setDeviceId,
-    channel,
-    setChannel,
-    channels,
+    setDeviceId: (id: string) => setSettings({ inputDeviceId: id }),
     outputDeviceId: settings.outputDeviceId,
     setOutputDeviceId: (id: string) => setSettings({ outputDeviceId: id }),
-    armed,
-    arm,
-    disarm,
-    level,
+    channels,
+    open,
+    connect,
+    close,
+    analyserFor,
+    setMonitor,
     error,
-    /** De meter waar de golfvorm uit leest; die tekent zelf, buiten React om. */
-    analyser,
     start,
-    stop,
-    cut,
-    recording: () => live.current !== null,
+    stop: () => collect(null),
+    cut: (tracks: { id: string; channel: number }[]) => collect(tracks),
   };
 }

@@ -81,8 +81,27 @@ export interface CompTransport {
  * staart te liggen. Aan de naden een fluistering van vervaging, anders hoor je
  * een tik waar het ene stuk in het andere overgaat.
  */
+export interface CompOptions {
+  /** Wanneer maat `originBar` klinkt, in de tijd van de geluidscontext. */
+  startAt: number;
+  /** Vanaf welke maat er gespeeld wordt. */
+  originBar: number;
+  /** Hoe lang één maat duurt in het stuk zoals het nu staat. */
+  barDur: number;
+}
+
+/**
+ * De gekozen stukken op hun plek in het arrangement laten klinken. Elk stuk
+ * ligt op de maat waar het hoort, dus het loopt gelijk met de akkoorden en de
+ * klik. Aan de naden een fluistering van vervaging, anders hoor je een tik waar
+ * het ene stuk in het andere overgaat.
+ *
+ * Nam je een stuk op een ander tempo op, dan wordt het niet opgerekt: het klinkt
+ * zoals je het speelde en kan binnen zijn maten uit de pas gaan lopen.
+ */
 export async function playComp(
   slices: Slice[],
+  opts: CompOptions,
   onBar: (bar: number | null) => void,
   onTick?: (bar: number) => void,
 ): Promise<CompTransport | null> {
@@ -96,62 +115,48 @@ export async function playComp(
   master.connect(ctx.destination);
 
   const fade = 0.008;
-  const start = ctx.currentTime + 0.15;
-  const marks: { at: number; bar: number }[] = [];
-  /** Per stuk waar het begint en hoe lang een maat er duurt, voor de playhead. */
-  const spans: { at: number; until: number; from: number; perBar: number }[] = [];
-  let cursor = start;
+  const start = Math.max(opts.startAt, ctx.currentTime + 0.05);
   const sources: AudioBufferSourceNode[] = [];
+  let last = start;
 
   slices.forEach((slice, i) => {
     const buffer = decoded[i];
-    const perBar = barSeconds(slice.take);
-    // Waar in het bestand deze maat begint. De verschuiving is er om een
-    // opname met de hand recht te trekken als hij net te vroeg of laat viel.
-    const into = (slice.from - slice.take.startBar) * perBar + slice.take.offsetMs / 1000;
-    const length = (slice.to - slice.from + 1) * perBar;
-    const offset = Math.max(0, into);
-    const available = Math.max(0, buffer.duration - offset);
-    const playFor = Math.min(length, available);
+    // Waar in het bestand deze maat begint. Dat rekent met het tempo waarop de
+    // opname gemaakt is; de plek in het arrangement rekent met het tempo van nu.
+    const inFile = (slice.from - slice.take.startBar) * barSeconds(slice.take);
+    const offset = Math.max(0, inFile + slice.take.offsetMs / 1000);
+    const at = start + (slice.from - opts.originBar) * opts.barDur;
+    const length = (slice.to - slice.from + 1) * opts.barDur;
+    const playFor = Math.min(length, Math.max(0, buffer.duration - offset));
+    last = Math.max(last, at + length);
+    if (playFor <= 0.01) return;
 
-    for (let bar = slice.from; bar <= slice.to; bar++) {
-      marks.push({ at: cursor + (bar - slice.from) * perBar, bar });
-    }
-    spans.push({ at: cursor, until: cursor + length, from: slice.from, perBar });
-
-    if (playFor > 0.01) {
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0, cursor);
-      gain.gain.linearRampToValueAtTime(1, cursor + fade);
-      gain.gain.setValueAtTime(1, cursor + playFor - fade);
-      gain.gain.linearRampToValueAtTime(0, cursor + playFor);
-      source.connect(gain);
-      gain.connect(master);
-      source.start(cursor, offset, playFor);
-      sources.push(source);
-    }
-
-    // Ook als een stuk korter opgenomen bleek: de tijd loopt door, anders
-    // schuift alles wat erachter komt naar voren.
-    cursor += length;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(1, at + fade);
+    gain.gain.setValueAtTime(1, at + playFor - fade);
+    gain.gain.linearRampToValueAtTime(0, at + playFor);
+    source.connect(gain);
+    gain.connect(master);
+    source.start(at, offset, playFor);
+    sources.push(source);
   });
 
-  const total = cursor - start;
   let raf = 0;
 
   function follow() {
     const now = ctx.currentTime;
-    if (now - start >= total) {
+    if (now >= last) {
       onBar(null);
       return;
     }
-    let current: number | null = null;
-    for (const mark of marks) if (mark.at <= now) current = mark.bar;
-    onBar(current);
-    const span = spans.find((s) => now >= s.at && now < s.until);
-    if (span) onTick?.(span.from + (now - span.at) / span.perBar);
+    const bars = (now - start) / opts.barDur;
+    if (bars >= 0) {
+      onBar(opts.originBar + Math.floor(bars));
+      onTick?.(bars);
+    }
     raf = requestAnimationFrame(follow);
   }
   follow();

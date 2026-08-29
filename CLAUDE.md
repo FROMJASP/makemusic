@@ -36,13 +36,14 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `src/lib/keyfacts.ts` | voortekens, verwante toonsoorten, open akkoorden, capo-tip |
 | `src/lib/constraints.ts` | de eisen van een quest en de controle daarop |
 | `src/lib/audio.ts` | afspelen: Karplus-Strong snaren plus klik |
-| `src/lib/useRecorder.ts` | opnemen via de geluidskaart, en knippen per ronde |
+| `src/lib/useRecorder.ts` | alle kanalen van de geluidskaart tegelijk, knippen per ronde |
 | `src/lib/comp.ts` | samenstellen: per maat een take kiezen en dat afspelen |
 | `src/lib/spiritMesh.ts` | de 3D-opbouw van een karakter |
 | `src/content/keys.ts` | de 24 toonsoort-karakters |
 | `src/content/challenges.ts` | de quests, los van toonsoort |
 | `src/components/SongEditor.tsx` | de werkplek: drie kolommen |
-| `src/components/CompLanes.tsx` | de banen waarin je per maat een opname aantikt |
+| `src/components/Arranger.tsx` | de tijdbalk: liniaal, delen, akkoorden, sporen, playhead |
+| `src/components/TrackHeader.tsx` | de kop van een geluidsspoor: kanaal, scherpstellen, meeluisteren |
 | `src/components/SpiritStage.tsx` | één gedeeld WebGL-venster voor alle figuurtjes |
 
 ## Beslissingen die al genomen zijn
@@ -65,15 +66,24 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
   knip gooit het aftellen weg. Een take weet zijn eigen tempo en maatbereik,
   anders kun je hem later niet op zijn plek leggen.
 - **De comp is niet meer dan een lijstje maatnummers** in de songgegevens; de
-  opnames zelf blijven onaangeraakt.
+  opnames zelf blijven onaangeraakt. Afspelen speelt ze mee op hun plek, dus er
+  is geen aparte knop om je comp te horen.
+- **Sporen staan in de songgegevens**, elk met zijn eigen kanaal. Scherpstellen
+  zet de ingang open; er is geen verbind-knop in het arrangement. Meeluisteren
+  staat uit tenzij je het aanzet, want via speakers gaat dat rondzingen.
+- **Alles in de tijdbalk hangt aan `BAR_W`** uit `Arranger.tsx`. Verander je die,
+  dan schuift ook de playhead mee.
+- **De playhead en de meters gaan buiten React om.** Zestig keer per seconde de
+  staat verzetten laat de hele werkplek hertekenen.
 
 ## Waar we gebleven waren
 
 Werkend: quests, de werkplek met drie kolommen, akkoorden slepen of kiezen bij
 hover, toonsoortenscherm met 3D-figuur, CAGED-hals en de hals vanuit de speler,
 tweetaligheid, afspelen met tempo en klik, tekst per deel, opnemen met keuze
-van ingang, een lus over een deel of maatbereik, elke ronde een eigen take, en
-per maat kiezen welke take je houdt.
+van ingang, een lus over een deel of maatbereik, elke ronde een eigen take, per
+maat kiezen welke take je houdt, en een arranger met een lopende playhead en
+meerdere sporen tegelijk.
 
 Nog te doen:
 1. **Uitrusting vrijspelen**: quests afronden geeft hoeden, brillen en

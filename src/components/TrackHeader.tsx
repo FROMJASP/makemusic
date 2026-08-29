@@ -1,0 +1,101 @@
+"use client";
+
+import { useT } from "@/i18n/client";
+import { TrackSpec } from "@/lib/song";
+import { LevelMeter } from "./LevelMeter";
+import { Waveform } from "./Waveform";
+
+/**
+ * De kop van één geluidsspoor: hoe het heet, welk kanaal van je geluidskaart
+ * het pakt, of het meeneemt als je opneemt en of je meeluistert. De opnames van
+ * dit spoor liggen als blokken op de baan ernaast.
+ */
+export function TrackHeader({
+  track,
+  channels,
+  recording,
+  analyser,
+  onChange,
+  onRemove,
+}: {
+  track: TrackSpec;
+  channels: number;
+  recording: boolean;
+  analyser: () => AnalyserNode | null;
+  onChange: (fn: (t: TrackSpec) => void) => void;
+  onRemove?: () => void;
+}) {
+  const { t } = useT();
+
+  return (
+    <div className="space-y-1.5 pr-1">
+      <div className="flex items-center gap-1.5">
+        {/* Scherpstellen. Dit spoor gaat mee zodra je op opnemen drukt, en de
+            ingang gaat vanzelf open; een verbind-knop hoort hier niet. */}
+        <button
+          onClick={() => onChange((x) => void (x.armed = !x.armed))}
+          title={track.armed ? t.disarmTrack : t.armTrack}
+          className={`slot flex h-6 w-6 shrink-0 items-center justify-center ${
+            track.armed ? "slot-active" : ""
+          }`}
+        >
+          <span
+            className="block h-2.5 w-2.5 rounded-full"
+            style={{
+              background: track.armed
+                ? recording
+                  ? "var(--rust)"
+                  : "color-mix(in srgb, var(--rust) 65%, transparent)"
+                : "var(--ink-3)",
+            }}
+          />
+        </button>
+
+        <input
+          value={track.name}
+          onChange={(e) => onChange((x) => void (x.name = e.target.value))}
+          className="display min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+        />
+
+        {onRemove && (
+          <button
+            onClick={onRemove}
+            title={t.removeTrack}
+            className="shrink-0 text-[12px] leading-none text-[var(--ink-3)] hover:text-[var(--rust)]"
+          >
+            ×
+          </button>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <select
+          value={track.channel}
+          onChange={(e) => onChange((x) => void (x.channel = Number(e.target.value)))}
+          title={t.inputChannel}
+          className="text-[10.5px]"
+        >
+          {Array.from({ length: Math.max(1, channels) }, (_, i) => (
+            <option key={i} value={i}>
+              {t.channelN(i + 1)}
+            </option>
+          ))}
+        </select>
+
+        {/* Meeluisteren. Uit tenzij je het aanzet, want via je speakers gaat
+            dit rondzingen; met een koptelefoon is het juist wat je wil. */}
+        <button
+          onClick={() => onChange((x) => void (x.monitor = !x.monitor))}
+          title={t.monitorHint}
+          className={`slot ${track.monitor ? "slot-active" : ""} px-2 py-0.5 text-[10.5px] font-bold`}
+        >
+          {t.monitor}
+        </button>
+      </div>
+
+      <LevelMeter analyser={analyser} />
+
+      {track.armed && <Waveform analyser={analyser} recording={recording} height={26} />}
+    </div>
+  );
+}

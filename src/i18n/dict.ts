@@ -131,12 +131,19 @@ export interface Dict {
   loop: string;
   positionLabel: string;
   partsTrack: string;
+  armTrack: string;
+  disarmTrack: string;
+  removeTrack: string;
+  addTrack: string;
+  trackN: (n: number) => string;
+  monitor: string;
+  monitorHint: string;
   chordsTrack: string;
   audioTrack: string;
   rulerHint: string;
   lyricsOf: (name: string) => string;
   countingIn: string;
-  connectFirst: string;
+  armFirst: string;
   loopOff: string;
   loopWhole: string;
   loopBars: (a: number, b: number) => string;
@@ -363,12 +370,19 @@ const nl: Dict = {
   loop: "Lus",
   positionLabel: "Maat",
   partsTrack: "Delen",
+  armTrack: "Neem dit spoor mee",
+  disarmTrack: "Sla dit spoor over",
+  removeTrack: "spoor weg",
+  addTrack: "spoor erbij",
+  trackN: (n) => `Spoor ${n}`,
+  monitor: "Meeluisteren",
+  monitorHint: "Meeluisteren via je speakers gaat rondzingen. Doe dit met een koptelefoon op.",
   chordsTrack: "Akkoorden",
   audioTrack: "Geluid",
   rulerHint: "Sleep over de maatnummers om een lus te maken.",
   lyricsOf: (name) => `Tekst bij ${name}`,
   countingIn: "aftellen",
-  connectFirst: "Verbind eerst je ingang.",
+  armFirst: "Stel eerst een spoor scherp.",
   loopOff: "Lus uit",
   loopWhole: "hele stuk",
   loopBars: (a, b) => (a === b ? `maat ${a}` : `maat ${a}–${b}`),
@@ -595,12 +609,19 @@ const en: Dict = {
   loop: "Loop",
   positionLabel: "Bar",
   partsTrack: "Parts",
+  armTrack: "Record this track",
+  disarmTrack: "Skip this track",
+  removeTrack: "remove track",
+  addTrack: "add track",
+  trackN: (n) => `Track ${n}`,
+  monitor: "Monitor",
+  monitorHint: "Monitoring through speakers will feed back. Use headphones.",
   chordsTrack: "Chords",
   audioTrack: "Audio",
   rulerHint: "Drag across the bar numbers to make a loop.",
   lyricsOf: (name) => `Lyrics for ${name}`,
   countingIn: "counting in",
-  connectFirst: "Connect your input first.",
+  armFirst: "Arm a track first.",
   loopOff: "Loop off",
   loopWhole: "whole piece",
   loopBars: (a, b) => (a === b ? `bar ${a}` : `bars ${a}–${b}`),

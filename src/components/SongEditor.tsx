@@ -11,6 +11,8 @@ import {
   totalBars,
   sectionOffset,
   flatBars,
+  tracksOf,
+  TrackSpec,
 } from "@/lib/song";
 import { checkAll, Constraint } from "@/lib/constraints";
 import { useT } from "@/i18n/client";
@@ -23,10 +25,10 @@ import Link from "next/link";
 import { upsertSong, deleteSong } from "@/app/actions";
 import { playBars, Transport } from "@/lib/audio";
 import { useRecorder, Recording } from "@/lib/useRecorder";
-import { RecordBar } from "./RecordBar";
+import { TrackHeader } from "./TrackHeader";
 import { TransportBar } from "./TransportBar";
 import { Arranger, BAR_W } from "./Arranger";
-import { CompTransport, forgetTake, playComp, slicesFrom, takeRange } from "@/lib/comp";
+import { CompTransport, forgetTake, playComp, slicesFrom } from "@/lib/comp";
 import { Take } from "@/db/schema";
 
 /** Een lege schets slaan we niet op, anders vervuilt elk bezoek de lijst. */
@@ -130,6 +132,8 @@ export function SongEditor({
   // Afspelen: welke maat klinkt er, geteld over alle delen heen.
   const [playingAt, setPlayingAt] = useState<number | null>(null);
   const transport = useRef<Transport | null>(null);
+  const compTransport = useRef<CompTransport | null>(null);
+  const comp = data.comp ?? {};
   const [metronome, setMetronome] = useState(true);
   const [chordsAlong, setChordsAlong] = useState(true);
   const bpm = data.bpm ?? 92;
@@ -144,14 +148,21 @@ export function SongEditor({
     return { from, to };
   }, [data.loop, total]);
 
-  useEffect(() => () => transport.current?.stop(), []);
+  useEffect(
+    () => () => {
+      transport.current?.stop();
+      compTransport.current?.stop();
+    },
+    [],
+  );
 
   /** Welk deel je hebt aangeklikt; daar hoort de tekst onder de baan bij. */
   const [selected, setSelected] = useState(0);
   const section = data.sections[Math.min(selected, data.sections.length - 1)];
 
   const playhead = useRef<HTMLDivElement>(null);
-  const recordRegion = useRef<HTMLDivElement>(null);
+  /** Per spoor het blok dat meegroeit terwijl je opneemt. */
+  const recordRegion = useRef(new Map<string, HTMLDivElement | null>());
   const scroller = useRef<HTMLDivElement>(null);
   /** Waar de lopende weergave begon, in maten. */
   const fromBar = useRef(0);
@@ -165,8 +176,9 @@ export function SongEditor({
     if (!el) return;
     if (bars === null) {
       el.style.display = "none";
-      const region = recordRegion.current;
-      if (region) region.style.width = "0px";
+      for (const region of recordRegion.current.values()) {
+        if (region) region.style.width = "0px";
+      }
       return;
     }
     const at = fromBar.current + Math.max(0, bars);
@@ -174,8 +186,8 @@ export function SongEditor({
     el.style.transform = `translateX(${at * BAR_W}px)`;
     el.style.opacity = bars < 0 ? "0.4" : "1";
 
-    const region = recordRegion.current;
-    if (region) {
+    for (const region of recordRegion.current.values()) {
+      if (!region) continue;
       region.style.left = `${fromBar.current * BAR_W}px`;
       region.style.width = `${Math.max(0, bars) * BAR_W}px`;
     }
@@ -198,6 +210,18 @@ export function SongEditor({
   // je speelt, en de opname begint op hetzelfde moment.
   const rec = useRecorder();
   const [recording, setRecording] = useState(false);
+  const tracks = tracksOf(data);
+
+  function updateTrack(id: string, fn: (track: TrackSpec) => void) {
+    update((d) => {
+      d.tracks = tracksOf(d).map((track) => {
+        if (track.id !== id) return track;
+        const copy = { ...track };
+        fn(copy);
+        return copy;
+      });
+    });
+  }
   const songIdRef = useRef(songId);
   useEffect(() => {
     songIdRef.current = songId;
@@ -207,49 +231,86 @@ export function SongEditor({
   const rangeRef = useRef({ from: 0, count: 0 });
   const takeNoRef = useRef(0);
   const loopingRef = useRef(false);
+  /** Welke sporen er nu lopen; het knippen per ronde heeft dat lijstje nodig. */
+  const armedRef = useRef<{ id: string; channel: number }[]>([]);
 
-  async function uploadTake(result: Recording, round: number) {
+  /** Alle sporen die meegaan als je op opnemen drukt. */
+  const armed = tracks.filter((track) => track.armed);
+
+  // Zodra een spoor scherpstaat gaat de ingang open, zodat je meteen ziet of er
+  // iets binnenkomt. Geen aparte verbind-knop dus. Eén poging per samenstelling
+  // van scherpe sporen: lukt het niet, dan blijven we het niet proberen.
+  const armedKey = armed.map((track) => `${track.id}:${track.channel}`).join(",");
+  const tried = useRef("");
+  const connect = rec.connect;
+  useEffect(() => {
+    if (!armedKey || tried.current === armedKey) return;
+    tried.current = armedKey;
+    void connect();
+  }, [armedKey, connect]);
+
+  // Meeluisteren volgt wat er per spoor aanstaat.
+  const monitorKey = tracks.map((track) => `${track.channel}:${track.monitor ? 1 : 0}`).join(",");
+  const setMonitor = rec.setMonitor;
+  const inputOpen = rec.open;
+  useEffect(() => {
+    if (!inputOpen) return;
+    for (const pair of monitorKey.split(",")) {
+      const [channel, on] = pair.split(":");
+      setMonitor(Number(channel), on === "1");
+    }
+  }, [monitorKey, inputOpen, setMonitor]);
+
+  async function uploadTakes(results: Map<string, Recording>, round: number) {
     const id = songIdRef.current;
     if (!id) return;
-    takeNoRef.current += 1;
     const inLoop = loopingRef.current;
+    takeNoRef.current += 1;
+    const number = takeNoRef.current;
 
-    const form = new FormData();
-    form.set("songId", id);
-    form.set(
-      "name",
-      inLoop ? t.takeLapName(takeNoRef.current, round) : t.takeName(takeNoRef.current),
+    await Promise.all(
+      [...results.entries()].map(async ([trackId, result]) => {
+        const form = new FormData();
+        form.set("songId", id);
+        form.set("trackId", trackId);
+        form.set("name", inLoop ? t.takeLapName(number, round) : t.takeName(number));
+        form.set("durationMs", String(Math.round(result.ms)));
+        form.set("startBar", String(rangeRef.current.from));
+        form.set("barCount", String(rangeRef.current.count));
+        form.set("bpm", String(bpm));
+        form.set("lap", String(inLoop ? round : 0));
+        form.set("audio", result.blob, "take.webm");
+        await fetch("/api/takes", { method: "POST", body: form });
+      }),
     );
-    form.set("durationMs", String(Math.round(result.ms)));
-    form.set("startBar", String(rangeRef.current.from));
-    form.set("barCount", String(rangeRef.current.count));
-    form.set("bpm", String(bpm));
-    form.set("lap", String(inLoop ? round : 0));
-    form.set("audio", result.blob, "take.webm");
-    await fetch("/api/takes", { method: "POST", body: form });
     router.refresh();
   }
 
   /**
-   * Bij elke ronde knippen we de opname door. De eerste knip gooit het aftellen
-   * weg; daarna levert elke knip de ronde op die net klaar is.
+   * Bij elke ronde knippen we alle lopende opnames door. De eerste knip gooit
+   * het aftellen weg; daarna levert elke knip de ronde op die net klaar is.
    */
   async function onLap(lap: number) {
-    const previous = await rec.cut();
+    const previous = await rec.cut(armedRef.current);
     const finishing = lapRef.current;
     lapRef.current = lap;
-    if (finishing < 0 || !previous) return;
-    await uploadTake(previous, finishing + 1);
+    if (finishing < 0 || !previous.size) return;
+    await uploadTakes(previous, finishing + 1);
   }
 
   async function startRecording() {
-    const id = songIdRef.current ?? (await upsertSong(null, challengeId, title.trim() || t.untitled, data));
+    if (!armed.length) return;
+    if (!(await rec.connect())) return;
+
+    const id =
+      songIdRef.current ?? (await upsertSong(null, challengeId, title.trim() || t.untitled, data));
     if (!songIdRef.current) {
       songIdRef.current = id;
       setSongId(id);
       router.refresh();
     }
-    if (!rec.start()) return;
+    armedRef.current = armed.map((track) => ({ id: track.id, channel: track.channel }));
+    if (!rec.start(armedRef.current)) return;
     lapRef.current = -1;
     takeNoRef.current = takes.length;
     setRecording(true);
@@ -259,12 +320,12 @@ export function SongEditor({
   async function stopRecording() {
     setRecording(false);
     stop();
-    const result = await rec.stop();
+    const results = await rec.stop();
     const finishing = lapRef.current;
     lapRef.current = -1;
     // Alleen afgeteld en toen gestopt: daar zit geen spel in.
-    if (!result || finishing < 0) return;
-    await uploadTake(result, finishing + 1);
+    if (!results.size || finishing < 0) return;
+    await uploadTakes(results, finishing + 1);
   }
 
   async function removeTake(id: string) {
@@ -316,67 +377,41 @@ export function SongEditor({
       {
         onBar: (i) => {
           setPlayingAt(i === null ? null : i < 0 ? -1 : from + i);
-          if (i === null) moveHead(null);
+          if (i === null) {
+            moveHead(null);
+            stopComp();
+          }
         },
         onTick: moveHead,
         onLap: forRecording ? (lap) => void onLap(lap) : undefined,
       },
     );
+
+    // En je gekozen opnames erbij, op hun plek in het arrangement. Tijdens het
+    // opnemen niet: dan speel je over jezelf heen.
+    if (!forRecording) {
+      const slices = slicesFrom(comp, takes, from, to);
+      if (slices.length) {
+        compTransport.current = await playComp(
+          slices,
+          { startAt: transport.current.startsAt, originBar: from, barDur: transport.current.barDur },
+          () => {},
+        );
+      }
+    }
   }
 
   function stop() {
     transport.current?.stop();
     transport.current = null;
+    stopComp();
     setPlayingAt(null);
     moveHead(null);
-  }
-
-  // Samenstellen: welk maatbereik laten we zien, en wat klinkt er nu.
-  const compRange = useMemo(() => {
-    if (loop) return loop;
-    if (!takes.length) return { from: 0, to: Math.max(0, total - 1) };
-    let from = total;
-    let to = 0;
-    for (const take of takes) {
-      const range = takeRange(take);
-      from = Math.min(from, range.from);
-      to = Math.max(to, range.to);
-    }
-    return { from: Math.max(0, Math.min(from, total - 1)), to: Math.min(total - 1, Math.max(to, 0)) };
-  }, [loop, takes, total]);
-
-  const comp = data.comp ?? {};
-  const [, setCompAt] = useState<number | null>(null);
-  const [compPlaying, setCompPlaying] = useState(false);
-  const compTransport = useRef<CompTransport | null>(null);
-
-  useEffect(() => () => compTransport.current?.stop(), []);
-
-  async function playTheComp() {
-    stopComp();
-    stop();
-    const slices = slicesFrom(comp, takes, compRange.from, compRange.to);
-    fromBar.current = 0;
-    compTransport.current = await playComp(
-      slices,
-      (bar) => {
-        setCompAt(bar);
-        if (bar === null) {
-          setCompPlaying(false);
-          moveHead(null);
-        }
-      },
-      moveHead,
-    );
-    setCompPlaying(compTransport.current !== null);
   }
 
   function stopComp() {
     compTransport.current?.stop();
     compTransport.current = null;
-    setCompAt(null);
-    setCompPlaying(false);
-    moveHead(null);
   }
 
   function update(fn: (draft: SongData) => void) {
@@ -387,9 +422,9 @@ export function SongEditor({
     });
   }
 
-  const recordDisabled = data.sections.some((sec) => sec.bars.some((b) => b.chord.trim()))
-    ? null
-    : t.saveFirst;
+  const recordDisabled = !data.sections.some((sec) => sec.bars.some((b) => b.chord.trim()))
+    ? t.saveFirst
+    : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 px-4 pb-4 sm:px-7">
@@ -409,7 +444,7 @@ export function SongEditor({
         totalBars={total}
         onToggleLoop={() => setLoop(loop ? null : { from: 0, to: Math.max(0, total - 1) })}
         onClearLoop={() => setLoop(null)}
-        armed={rec.armed}
+        armed={armed.length > 0}
         recording={recording}
         onRecord={() => void startRecording()}
         onStopRecord={() => void stopRecording()}
@@ -588,26 +623,37 @@ export function SongEditor({
           scrollerRef={scroller}
           recording={recording}
           onDeleteTake={(id) => void removeTake(id)}
-          audioHeader={
-            <RecordBar
-              devices={rec.devices}
-              deviceId={rec.deviceId}
-              channel={rec.channel}
+          renderTrackHeader={(track) => (
+            <TrackHeader
+              track={track}
               channels={rec.channels}
-              armed={rec.armed}
-              onArm={() => void rec.arm()}
-              onDisarm={rec.disarm}
-              level={rec.level}
-              analyser={rec.analyser}
-              error={rec.error}
-              recording={recording}
-              hasComp={Object.keys(comp).length > 0}
-              compPlaying={compPlaying}
-              onPlayComp={() => void playTheComp()}
-              onStopComp={stopComp}
-              onClearComp={() => update((d) => void (d.comp = {}))}
-              disabledReason={recordDisabled}
+              recording={recording && track.armed}
+              analyser={() => rec.analyserFor(track.channel)}
+              onChange={(fn) => updateTrack(track.id, fn)}
+              onRemove={
+                tracks.length > 1
+                  ? () =>
+                      update((d) => {
+                        d.tracks = tracksOf(d).filter((x) => x.id !== track.id);
+                      })
+                  : undefined
+              }
             />
+          )}
+          onAddTrack={() =>
+            update((d) => {
+              const list = tracksOf(d);
+              d.tracks = [
+                ...list,
+                {
+                  id: crypto.randomUUID(),
+                  name: t.trackN(list.length + 1),
+                  channel: Math.min(list.length, Math.max(0, rec.channels - 1)),
+                  armed: false,
+                  monitor: false,
+                },
+              ];
+            })
           }
         />
 

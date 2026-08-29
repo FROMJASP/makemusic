@@ -1,9 +1,9 @@
 "use client";
 
-import { ReactNode, RefObject, useRef } from "react";
+import { RefObject, useEffect, useRef } from "react";
 import { useT } from "@/i18n/client";
 import { Take } from "@/db/schema";
-import { SongData, sectionKey, sectionOffset, totalBars } from "@/lib/song";
+import { SongData, TrackSpec, sectionKey, sectionOffset, totalBars, tracksOf } from "@/lib/song";
 import { takeRange } from "@/lib/comp";
 import { BarCell } from "./BarCell";
 
@@ -14,6 +14,8 @@ const RULER_H = 22;
 const PARTS_H = 30;
 const CHORDS_H = 104;
 const TAKE_H = 30;
+/** Een spoorkop heeft dit minstens nodig: naam, kanaal, meter, golfvorm. */
+const TRACK_MIN_H = 118;
 
 /**
  * Het arrangement als één doorlopende tijdbalk. De delen liggen naast elkaar in
@@ -31,7 +33,8 @@ export function Arranger({
   onSelect,
   update,
   onPlaySection,
-  audioHeader,
+  renderTrackHeader,
+  onAddTrack,
   playheadRef,
   recordRegionRef,
   scrollerRef,
@@ -47,9 +50,11 @@ export function Arranger({
   onSelect: (index: number) => void;
   update: (fn: (draft: SongData) => void) => void;
   onPlaySection: (index: number) => void;
-  audioHeader: ReactNode;
+  renderTrackHeader: (track: TrackSpec, height: number) => React.ReactNode;
+  onAddTrack: () => void;
   playheadRef: RefObject<HTMLDivElement | null>;
-  recordRegionRef: RefObject<HTMLDivElement | null>;
+  /** Per spoor het blok dat meegroeit terwijl je opneemt. */
+  recordRegionRef: RefObject<Map<string, HTMLDivElement | null>>;
   scrollerRef: RefObject<HTMLDivElement | null>;
   recording: boolean;
   onDeleteTake: (id: string) => void;
@@ -69,7 +74,32 @@ export function Arranger({
     onSetLoop({ from: Math.min(from, bar), to: Math.max(from, bar) });
   }
 
-  const lanes = takes.filter((take) => takeRange(take).from < total);
+  // Een muiswiel geeft verticaal, en hier wil je zijwaarts. Zonder dit moet je
+  // shift indrukken om door je stuk te lopen, en dat is geen manier van werken.
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    function onWheel(e: WheelEvent) {
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (el!.scrollWidth <= el!.clientWidth) return;
+      e.preventDefault();
+      el!.scrollLeft += e.deltaY;
+    }
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [scrollerRef]);
+
+  // Per spoor zijn opnames, en hoe hoog dat spoor daardoor moet zijn. Twee
+  // rondes over dezelfde maten liggen onder elkaar; dat is precies het stapeltje
+  // waaruit je kiest.
+  const tracks = tracksOf(song);
+  const perTrack = tracks.map((track) => {
+    const mine = takes.filter(
+      (take) => (take.trackId || tracks[0].id) === track.id && takeRange(take).from < total,
+    );
+    const height = Math.max(TRACK_MIN_H, (mine.length + 1) * TAKE_H + 8);
+    return { track, takes: mine, height };
+  });
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -87,7 +117,21 @@ export function Arranger({
             <span className="label">{t.chordsTrack}</span>
             <span className="text-[11px] leading-snug text-[var(--ink-3)]">{t.rulerHint}</span>
           </div>
-          <div className="border-t border-dotted border-[var(--ink-3)] pt-2">{audioHeader}</div>
+          {perTrack.map(({ track, height }) => (
+            <div
+              key={track.id}
+              className="overflow-hidden border-t border-dotted border-[var(--ink-3)] pt-1.5"
+              style={{ height }}
+            >
+              {renderTrackHeader(track, height)}
+            </div>
+          ))}
+          <button
+            onClick={onAddTrack}
+            className="slot mt-1.5 w-full px-2 py-1 text-[11px] font-bold text-[var(--ink-2)]"
+          >
+            + {t.addTrack}
+          </button>
         </div>
 
         {/* De banen. Alles hangt aan dezelfde maatbreedte, dus alles ligt recht
@@ -215,72 +259,78 @@ export function Arranger({
               })}
             </div>
 
-            {/* Je opnames, elk op de maat waar ze begonnen. Klik een maat aan om
-                te kiezen welke opname je daar houdt. */}
-            <div className="relative" style={{ height: Math.max(lanes.length, 1) * TAKE_H + 8 }}>
-              {lanes.map((take, row) => {
-                const range = takeRange(take);
-                const bars = range.to - range.from + 1;
-                return (
-                  <div
-                    key={take.id}
-                    className="group absolute flex overflow-hidden rounded-[5px] border border-[var(--ink-3)] bg-[var(--parch-lit)]"
-                    style={{
-                      left: range.from * BAR_W,
-                      width: Math.max(bars * BAR_W - 3, 40),
-                      top: row * TAKE_H + 4,
-                      height: TAKE_H - 4,
-                    }}
-                  >
-                    {Array.from({ length: bars }, (_, i) => {
-                      const bar = range.from + i;
-                      const chosen = comp[String(bar)] === take.id;
-                      return (
-                        <button
-                          key={bar}
-                          onClick={() =>
-                            update((d) => {
-                              const next = { ...(d.comp ?? {}) };
-                              if (chosen) delete next[String(bar)];
-                              else next[String(bar)] = take.id;
-                              d.comp = next;
-                            })
-                          }
-                          className={`shrink-0 border-r border-[var(--ink-3)] text-left text-[10px] font-bold ${
-                            chosen
-                              ? "bg-[var(--sage-deep)] text-[var(--parch-lit)]"
-                              : "text-[var(--ink-3)] hover:bg-[var(--sage)]"
-                          }`}
-                          style={{ width: BAR_W }}
-                        >
-                          {i === 0 && <span className="pl-1.5">{take.name}</span>}
-                        </button>
-                      );
-                    })}
-                    <button
-                      onClick={() => onDeleteTake(take.id)}
-                      title={t.deleteTake}
-                      className="absolute right-1 top-0 text-[12px] leading-tight text-[var(--ink-3)] opacity-0 transition hover:text-[var(--rust)] group-hover:opacity-100"
-                    >
-                      ×
-                    </button>
-                  </div>
-                );
-              })}
-
-              {/* Wat er nu opgenomen wordt, groeiend met de playhead. */}
+            {/* Je opnames, per spoor, elk op de maat waar ze begonnen. Klik een
+                maat aan om te kiezen welke opname je daar houdt. */}
+            {perTrack.map(({ track, takes: mine, height }) => (
               <div
-                ref={recordRegionRef}
-                className="pointer-events-none absolute rounded-[5px] border border-[var(--rust)] bg-[color-mix(in_srgb,var(--rust)_22%,transparent)]"
-                style={{
-                  top: lanes.length * TAKE_H + 4,
-                  height: TAKE_H - 4,
-                  left: 0,
-                  width: 0,
-                  display: recording ? "block" : "none",
-                }}
-              />
-            </div>
+                key={track.id}
+                className="relative border-t border-dotted border-[var(--ink-3)]"
+                style={{ height }}
+              >
+                {mine.map((take, row) => {
+                  const range = takeRange(take);
+                  const bars = range.to - range.from + 1;
+                  return (
+                    <div
+                      key={take.id}
+                      className="group absolute flex overflow-hidden rounded-[5px] border border-[var(--ink-3)] bg-[var(--parch-lit)]"
+                      style={{
+                        left: range.from * BAR_W,
+                        width: Math.max(bars * BAR_W - 3, 40),
+                        top: row * TAKE_H + 4,
+                        height: TAKE_H - 4,
+                      }}
+                    >
+                      {Array.from({ length: bars }, (_, i) => {
+                        const bar = range.from + i;
+                        const chosen = comp[String(bar)] === take.id;
+                        return (
+                          <button
+                            key={bar}
+                            onClick={() =>
+                              update((d) => {
+                                const next = { ...(d.comp ?? {}) };
+                                if (chosen) delete next[String(bar)];
+                                else next[String(bar)] = take.id;
+                                d.comp = next;
+                              })
+                            }
+                            className={`shrink-0 border-r border-[var(--ink-3)] text-left text-[10px] font-bold ${
+                              chosen
+                                ? "bg-[var(--sage-deep)] text-[var(--parch-lit)]"
+                                : "text-[var(--ink-3)] hover:bg-[var(--sage)]"
+                            }`}
+                            style={{ width: BAR_W }}
+                          >
+                            {i === 0 && <span className="pl-1.5">{take.name}</span>}
+                          </button>
+                        );
+                      })}
+                      <button
+                        onClick={() => onDeleteTake(take.id)}
+                        title={t.deleteTake}
+                        className="absolute right-1 top-0 text-[12px] leading-tight text-[var(--ink-3)] opacity-0 transition hover:text-[var(--rust)] group-hover:opacity-100"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
+
+                {/* Wat er nu op dit spoor opgenomen wordt, groeiend met de playhead. */}
+                <div
+                  ref={(el) => void recordRegionRef.current?.set(track.id, el)}
+                  className="pointer-events-none absolute rounded-[5px] border border-[var(--rust)] bg-[color-mix(in_srgb,var(--rust)_22%,transparent)]"
+                  style={{
+                    top: mine.length * TAKE_H + 4,
+                    height: TAKE_H - 4,
+                    left: 0,
+                    width: 0,
+                    display: recording && track.armed ? "block" : "none",
+                  }}
+                />
+              </div>
+            ))}
 
             {/* De playhead. Die verzetten we rechtstreeks, niet via de staat:
                 zestig keer per seconde hertekenen kan de werkplek niet hebben. */}

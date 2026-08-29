@@ -33,6 +33,8 @@ export const takes = pgTable("takes", {
   bpm: integer("bpm").notNull().default(92),
   /** De hoeveelste ronde van de lus. Nul als er niet in een lus is opgenomen. */
   lap: integer("lap").notNull().default(0),
+  /** Op welk spoor deze opname staat. Leeg betekent: het eerste spoor. */
+  trackId: text("track_id").notNull().default(""),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

@@ -125,6 +125,10 @@ export function chordMidi(symbol: string, key: Key): number[] {
 
 export interface Transport {
   stop(): void;
+  /** Wanneer maat nul klinkt, in de tijd van de geluidscontext. */
+  startsAt: number;
+  /** Hoe lang één maat duurt. */
+  barDur: number;
 }
 
 export interface PlayOptions {
@@ -257,6 +261,7 @@ export async function playBars(
 
   function follow() {
     const into = c.currentTime - start - lead;
+    events.onTick?.(into / barDur);
     if (into >= 0) {
       const abs = Math.floor(into / barDur);
       if (abs >= totalBars) {
@@ -273,6 +278,8 @@ export async function playBars(
   follow();
 
   return {
+    startsAt: start + lead,
+    barDur,
     stop() {
       cleanup();
       const now = c.currentTime;

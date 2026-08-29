@@ -18,6 +18,7 @@ export async function POST(req: NextRequest) {
   const barCount = Number(form.get("barCount") ?? 0);
   const bpm = Number(form.get("bpm") ?? 92);
   const lap = Number(form.get("lap") ?? 0);
+  const trackId = String(form.get("trackId") ?? "");
   const blob = form.get("audio");
 
   if (!songId || !(blob instanceof Blob)) {
@@ -41,6 +42,7 @@ export async function POST(req: NextRequest) {
       barCount: Math.round(barCount),
       bpm: Math.round(bpm),
       lap: Math.round(lap),
+      trackId,
     })
     .returning();
 

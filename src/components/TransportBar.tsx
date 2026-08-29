@@ -79,7 +79,7 @@ export function TransportBar({
         <button
           onClick={recording ? onStopRecord : onRecord}
           disabled={!armed || !!recordDisabledReason}
-          title={recordDisabledReason ?? (armed ? undefined : t.connectFirst)}
+          title={recordDisabledReason ?? (armed ? undefined : t.armFirst)}
           className={`slot flex items-center gap-2 px-3.5 py-1.5 text-[13px] font-bold ${
             recording ? "slot-active" : ""
           } ${!armed || recordDisabledReason ? "opacity-45" : ""}`}
