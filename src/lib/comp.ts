@@ -84,6 +84,7 @@ export interface CompTransport {
 export async function playComp(
   slices: Slice[],
   onBar: (bar: number | null) => void,
+  onTick?: (bar: number) => void,
 ): Promise<CompTransport | null> {
   if (!slices.length) return null;
   const ctx = await audioContext();
@@ -97,6 +98,8 @@ export async function playComp(
   const fade = 0.008;
   const start = ctx.currentTime + 0.15;
   const marks: { at: number; bar: number }[] = [];
+  /** Per stuk waar het begint en hoe lang een maat er duurt, voor de playhead. */
+  const spans: { at: number; until: number; from: number; perBar: number }[] = [];
   let cursor = start;
   const sources: AudioBufferSourceNode[] = [];
 
@@ -114,6 +117,7 @@ export async function playComp(
     for (let bar = slice.from; bar <= slice.to; bar++) {
       marks.push({ at: cursor + (bar - slice.from) * perBar, bar });
     }
+    spans.push({ at: cursor, until: cursor + length, from: slice.from, perBar });
 
     if (playFor > 0.01) {
       const source = ctx.createBufferSource();
@@ -146,6 +150,8 @@ export async function playComp(
     let current: number | null = null;
     for (const mark of marks) if (mark.at <= now) current = mark.bar;
     onBar(current);
+    const span = spans.find((s) => now >= s.at && now < s.until);
+    if (span) onTick?.(span.from + (now - span.at) / span.perBar);
     raf = requestAnimationFrame(follow);
   }
   follow();

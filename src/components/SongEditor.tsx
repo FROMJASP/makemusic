@@ -4,42 +4,28 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Song } from "@/db/schema";
 import { Key as MusicKey } from "@/lib/theory";
-import { sameKey } from "@/lib/quest";
 import {
   SongData,
-  Section,
   bars as makeBars,
-  sectionKey,
   emptySong,
   totalBars,
   sectionOffset,
   flatBars,
 } from "@/lib/song";
-import { checkAll, Constraint, keyPalette } from "@/lib/constraints";
-import { HoverCard } from "./HoverCard";
+import { checkAll, Constraint } from "@/lib/constraints";
 import { useT } from "@/i18n/client";
-import {
-  parseChord,
-  analyzeChord,
-  KEY_CHOICES,
-  Key,
-  Mode,
-  transposeChord,
-} from "@/lib/theory";
-import { triadShape, Inversion, StringSet, STRING_SETS_ORDER } from "@/lib/fretboard";
-import { TriadDiagram } from "./TriadDiagram";
+import { KEY_CHOICES, Key, Mode, transposeChord } from "@/lib/theory";
 import { ChordPalette } from "./ChordPalette";
 import { KeyShapes } from "./KeyShapes";
 import { SpiritLive } from "./SpiritStage";
 import { SpiritSpec } from "@/content/keys";
 import Link from "next/link";
-import { VoicingCard } from "./VoicingCard";
 import { upsertSong, deleteSong } from "@/app/actions";
 import { playBars, Transport } from "@/lib/audio";
 import { useRecorder, Recording } from "@/lib/useRecorder";
 import { RecordBar } from "./RecordBar";
 import { TransportBar } from "./TransportBar";
-import { CompLanes } from "./CompLanes";
+import { Arranger, BAR_W } from "./Arranger";
 import { CompTransport, forgetTake, playComp, slicesFrom, takeRange } from "@/lib/comp";
 import { Take } from "@/db/schema";
 
@@ -160,6 +146,50 @@ export function SongEditor({
 
   useEffect(() => () => transport.current?.stop(), []);
 
+  /** Welk deel je hebt aangeklikt; daar hoort de tekst onder de baan bij. */
+  const [selected, setSelected] = useState(0);
+  const section = data.sections[Math.min(selected, data.sections.length - 1)];
+
+  const playhead = useRef<HTMLDivElement>(null);
+  const recordRegion = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  /** Waar de lopende weergave begon, in maten. */
+  const fromBar = useRef(0);
+
+  /**
+   * De playhead verzetten. Dit loopt op elk beeld, dus het gaat rechtstreeks
+   * naar de opmaak en niet via de staat; anders hertekent de hele werkplek.
+   */
+  function moveHead(bars: number | null) {
+    const el = playhead.current;
+    if (!el) return;
+    if (bars === null) {
+      el.style.display = "none";
+      const region = recordRegion.current;
+      if (region) region.style.width = "0px";
+      return;
+    }
+    const at = fromBar.current + Math.max(0, bars);
+    el.style.display = "block";
+    el.style.transform = `translateX(${at * BAR_W}px)`;
+    el.style.opacity = bars < 0 ? "0.4" : "1";
+
+    const region = recordRegion.current;
+    if (region) {
+      region.style.left = `${fromBar.current * BAR_W}px`;
+      region.style.width = `${Math.max(0, bars) * BAR_W}px`;
+    }
+
+    // De playhead in beeld houden, zoals elke studio-app doet.
+    const box = scroller.current;
+    if (box) {
+      const x = at * BAR_W;
+      if (x < box.scrollLeft + BAR_W || x > box.scrollLeft + box.clientWidth - BAR_W) {
+        box.scrollLeft = Math.max(0, x - box.clientWidth / 3);
+      }
+    }
+  }
+
   function setLoop(range: { from: number; to: number } | null) {
     update((d) => void (d.loop = range));
   }
@@ -272,6 +302,7 @@ export function SongEditor({
     const looping = fromSection === undefined && !!loop;
     loopingRef.current = looping;
     rangeRef.current = { from, count: slice.length };
+    fromBar.current = from;
 
     transport.current = await playBars(
       slice,
@@ -283,10 +314,21 @@ export function SongEditor({
         chords: chordsAlong,
       },
       {
-        onBar: (i) => setPlayingAt(i === null ? null : i < 0 ? -1 : from + i),
+        onBar: (i) => {
+          setPlayingAt(i === null ? null : i < 0 ? -1 : from + i);
+          if (i === null) moveHead(null);
+        },
+        onTick: moveHead,
         onLap: forRecording ? (lap) => void onLap(lap) : undefined,
       },
     );
+  }
+
+  function stop() {
+    transport.current?.stop();
+    transport.current = null;
+    setPlayingAt(null);
+    moveHead(null);
   }
 
   // Samenstellen: welk maatbereik laten we zien, en wat klinkt er nu.
@@ -304,7 +346,7 @@ export function SongEditor({
   }, [loop, takes, total]);
 
   const comp = data.comp ?? {};
-  const [compAt, setCompAt] = useState<number | null>(null);
+  const [, setCompAt] = useState<number | null>(null);
   const [compPlaying, setCompPlaying] = useState(false);
   const compTransport = useRef<CompTransport | null>(null);
 
@@ -314,10 +356,18 @@ export function SongEditor({
     stopComp();
     stop();
     const slices = slicesFrom(comp, takes, compRange.from, compRange.to);
-    compTransport.current = await playComp(slices, (bar) => {
-      setCompAt(bar);
-      if (bar === null) setCompPlaying(false);
-    });
+    fromBar.current = 0;
+    compTransport.current = await playComp(
+      slices,
+      (bar) => {
+        setCompAt(bar);
+        if (bar === null) {
+          setCompPlaying(false);
+          moveHead(null);
+        }
+      },
+      moveHead,
+    );
     setCompPlaying(compTransport.current !== null);
   }
 
@@ -326,35 +376,7 @@ export function SongEditor({
     compTransport.current = null;
     setCompAt(null);
     setCompPlaying(false);
-  }
-
-  function pickForBar(bar: number, takeId: string | null) {
-    update((d) => {
-      const next = { ...(d.comp ?? {}) };
-      if (takeId) next[String(bar)] = takeId;
-      else delete next[String(bar)];
-      d.comp = next;
-    });
-  }
-
-  /** Alle maten die deze opname beslaat in één keer aan haar toewijzen. */
-  function fillWithTake(takeId: string) {
-    const take = takes.find((x) => x.id === takeId);
-    if (!take) return;
-    const range = takeRange(take);
-    update((d) => {
-      const next = { ...(d.comp ?? {}) };
-      for (let bar = Math.max(range.from, compRange.from); bar <= Math.min(range.to, compRange.to); bar++) {
-        next[String(bar)] = takeId;
-      }
-      d.comp = next;
-    });
-  }
-
-  function stop() {
-    transport.current?.stop();
-    transport.current = null;
-    setPlayingAt(null);
+    moveHead(null);
   }
 
   function update(fn: (draft: SongData) => void) {
@@ -362,14 +384,6 @@ export function SongEditor({
       const next = structuredClone(prev) as SongData;
       fn(next);
       return next;
-    });
-  }
-
-  function moveBar(from: { s: number; b: number }, to: { s: number; b: number }) {
-    if (from.s === to.s && from.b === to.b) return;
-    update((d) => {
-      const [moved] = d.sections[from.s].bars.splice(from.b, 1);
-      d.sections[to.s].bars.splice(to.b, 0, moved);
     });
   }
 
@@ -516,113 +530,102 @@ export function SongEditor({
         )}
       </aside>
 
-      {/* Midden: het stuk zelf. Dit is waar je werkt, dus dit krijgt de ruimte. */}
-      <section className="panel min-w-0 flex-1 overflow-y-auto p-6">
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          className="display w-full border-b-2 border-dotted border-[var(--ink-3)] bg-transparent pb-1 text-[24px] outline-none focus:border-[var(--sage-deep)]"
-          placeholder={t.untitled}
-        />
-        <div className="mt-2 flex items-baseline gap-2 text-[13px] text-[var(--ink-2)]">
-          <span className="italic">{t.writtenIn}</span>
-          <KeyPicker
-            value={data.key}
-            onChange={(key) =>
-              update((d) => {
-                const from = d.key;
-                d.key = key;
-                // Transponeer mee: je wil je idee behouden als je van toonsoort wisselt.
-                for (const s of d.sections) {
-                  if (s.key) continue;
-                  for (const b of s.bars) if (b.chord) b.chord = transposeChord(b.chord, from, key);
-                }
-              })
-            }
+      {/* Midden: het arrangement. Eén tijdbalk, delen naast elkaar. */}
+      <section className="panel flex min-w-0 flex-1 flex-col gap-3 p-4">
+        <div className="flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="display min-w-0 flex-1 border-b-2 border-dotted border-[var(--ink-3)] bg-transparent pb-0.5 text-[21px] outline-none focus:border-[var(--sage-deep)]"
+            placeholder={t.untitled}
           />
-        </div>
-
-        <RecordBar
-          devices={rec.devices}
-          deviceId={rec.deviceId}
-          channel={rec.channel}
-          channels={rec.channels}
-          armed={rec.armed}
-          onArm={() => void rec.arm()}
-          onDisarm={rec.disarm}
-          level={rec.level}
-          analyser={rec.analyser}
-          error={rec.error}
-          recording={recording}
-          takes={takes}
-          onDeleteTake={(id) => void removeTake(id)}
-          loopLabel={
-            loop
-              ? `${t.loop} · ${
-                  loop.from === 0 && loop.to === total - 1
-                    ? t.loopWhole
-                    : t.loopBars(loop.from + 1, loop.to + 1)
-                } · ${t.loopHint}`
-              : null
-          }
-          disabledReason={recordDisabled}
-        />
-
-        {takes.length > 0 && (
-          <CompLanes
-            takes={takes}
-            comp={comp}
-            from={compRange.from}
-            to={compRange.to}
-            playingBar={compAt}
-            playing={compPlaying}
-            onPlay={() => void playTheComp()}
-            onStop={stopComp}
-            onPick={pickForBar}
-            onFill={fillWithTake}
-            onClear={() => update((d) => void (d.comp = {}))}
-            onDeleteTake={(id) => void removeTake(id)}
-          />
-        )}
-
-        <div className="mt-6 space-y-9">
-          {data.sections.map((section, si) => (
-            <SectionEditor
-              key={section.id}
-              section={section}
-              song={data}
-              sectionIndex={si}
-              questKeys={keys}
-              barOffset={data.sections.slice(0, si).reduce((n, x) => n + x.bars.length, 0)}
-              playingAt={playingAt}
-              loop={loop}
-              onSetLoop={setLoop}
-              onPlay={() => void play(si)}
-              onMoveBar={moveBar}
-              onChange={(fn) => update((d) => fn(d.sections[si]))}
-              onRemove={
-                data.sections.length > 1
-                  ? () => update((d) => void d.sections.splice(si, 1))
-                  : undefined
+          <span className="flex items-baseline gap-2 text-[13px] text-[var(--ink-2)]">
+            <span className="italic">{t.writtenIn}</span>
+            <KeyPicker
+              value={data.key}
+              onChange={(key) =>
+                update((d) => {
+                  const from = d.key;
+                  d.key = key;
+                  // Transponeer mee: je wil je idee behouden als je van toonsoort wisselt.
+                  for (const s of d.sections) {
+                    if (s.key) continue;
+                    for (const b of s.bars)
+                      if (b.chord) b.chord = transposeChord(b.chord, from, key);
+                  }
+                })
               }
             />
-          ))}
+          </span>
+          <button
+            onClick={() =>
+              update((d) =>
+                void d.sections.push({
+                  id: crypto.randomUUID(),
+                  name: t.newPart,
+                  bars: makeBars(4),
+                }),
+              )
+            }
+            className="slot px-3 py-1 text-[12px] font-bold text-[var(--ink-2)]"
+          >
+            + {t.addPart}
+          </button>
         </div>
 
-        <button
-          onClick={() =>
-            update((d) =>
-              void d.sections.push({
-                id: crypto.randomUUID(),
-                name: t.newPart,
-                bars: makeBars(4),
-              }),
-            )
+        <Arranger
+          song={data}
+          takes={takes}
+          loop={loop}
+          onSetLoop={setLoop}
+          playingAt={playingAt}
+          selected={selected}
+          onSelect={setSelected}
+          update={update}
+          onPlaySection={(i) => void play(i)}
+          playheadRef={playhead}
+          recordRegionRef={recordRegion}
+          scrollerRef={scroller}
+          recording={recording}
+          onDeleteTake={(id) => void removeTake(id)}
+          audioHeader={
+            <RecordBar
+              devices={rec.devices}
+              deviceId={rec.deviceId}
+              channel={rec.channel}
+              channels={rec.channels}
+              armed={rec.armed}
+              onArm={() => void rec.arm()}
+              onDisarm={rec.disarm}
+              level={rec.level}
+              analyser={rec.analyser}
+              error={rec.error}
+              recording={recording}
+              hasComp={Object.keys(comp).length > 0}
+              compPlaying={compPlaying}
+              onPlayComp={() => void playTheComp()}
+              onStopComp={stopComp}
+              onClearComp={() => update((d) => void (d.comp = {}))}
+              disabledReason={recordDisabled}
+            />
           }
-          className="slot mt-5 px-3.5 py-2 text-[13px] font-bold text-[var(--ink-2)]"
-        >
-          + {t.addPart}
-        </button>
+        />
+
+        {/* De tekst bij het deel dat je hebt aangeklikt. */}
+        {section && (
+          <div className="shrink-0">
+            <label className="label mb-1 block">{t.lyricsOf(section.name)}</label>
+            <textarea
+              value={section.lyrics ?? ""}
+              onChange={(e) =>
+                update((d) => void (d.sections[selected].lyrics = e.target.value))
+              }
+              rows={3}
+              placeholder={t.lyricsHint}
+              className="panel-soft w-full resize-none p-3 text-[14px] leading-[1.7] outline-none"
+            />
+          </div>
+        )}
       </section>
 
       {/* Rechts: de akkoorden om te pakken, dicht bij het raster. */}
@@ -667,445 +670,5 @@ function KeyPicker({ value, onChange }: { value: Key; onChange: (k: Key) => void
         <option value="minor">{words.minor}</option>
       </select>
     </span>
-  );
-}
-
-function SectionEditor({
-  section,
-  song,
-  sectionIndex,
-  questKeys,
-  barOffset,
-  playingAt,
-  loop,
-  onSetLoop,
-  onPlay,
-  onMoveBar,
-  onChange,
-  onRemove,
-}: {
-  section: Section;
-  song: SongData;
-  sectionIndex: number;
-  questKeys: MusicKey[];
-  barOffset: number;
-  playingAt: number | null;
-  loop: { from: number; to: number } | null;
-  onSetLoop: (range: { from: number; to: number } | null) => void;
-  onPlay: () => void;
-  onMoveBar: (from: { s: number; b: number }, to: { s: number; b: number }) => void;
-  onChange: (fn: (s: Section) => void) => void;
-  onRemove?: () => void;
-}) {
-  const { t } = useT();
-  const key = sectionKey(song, section);
-
-  // De maten liggen op één baan naast elkaar, zoals in een studio-app. De baan
-  // schuift opzij in plaats van dat het stuk naar beneden doorloopt.
-  const lane = useRef<HTMLDivElement>(null);
-
-  // Een muiswiel geeft verticaal, en dat wil je hier zijwaarts hebben. Een
-  // trackpad dat al zijwaarts veegt laten we met rust.
-  useEffect(() => {
-    const el = lane.current;
-    if (!el) return;
-    function onWheel(e: WheelEvent) {
-      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-      if (el!.scrollWidth <= el!.clientWidth) return;
-      e.preventDefault();
-      el!.scrollLeft += e.deltaY;
-    }
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, []);
-
-  // De maat die klinkt in beeld houden, anders speel je buiten het zicht door.
-  const playingHere =
-    playingAt !== null && playingAt >= barOffset && playingAt < barOffset + section.bars.length
-      ? playingAt - barOffset
-      : null;
-  useEffect(() => {
-    if (playingHere === null) return;
-    const el = lane.current?.children[0]?.children[playingHere] as HTMLElement | undefined;
-    el?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
-  }, [playingHere]);
-
-  return (
-    <section>
-      <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <input
-          value={section.name}
-          onChange={(e) => onChange((s) => void (s.name = e.target.value))}
-          className="display bg-transparent text-[16px] outline-none"
-          size={Math.max(section.name.length, 6)}
-        />
-        {/* Alleen quests met twee metgezellen laten een deel van toonsoort
-            wisselen, en dan alleen naar een van die twee. Anders kun je met dit
-            vinkje je eigen opdracht kapotmaken. */}
-        {questKeys.length > 1 && (
-          <span className="flex items-center gap-1.5 text-[12px] text-[var(--ink-3)]">
-            {t.partInKey}
-            {questKeys.map((k, i) => {
-              const active = i === 0 ? !section.key : !!section.key && sameKey(section.key, k);
-              return (
-                <button
-                  key={i}
-                  onClick={() => onChange((s) => void (s.key = i === 0 ? null : { ...k }))}
-                  className={`slot ${active ? "slot-active" : ""} px-2 py-0.5 text-[11px] font-bold`}
-                >
-                  {k.tonic}
-                  {k.mode === "minor" ? "m" : ""}
-                </button>
-              );
-            })}
-          </span>
-        )}
-        <span className="ml-auto flex gap-3 text-[12px] font-bold text-[var(--ink-3)]">
-          <button onClick={onPlay} className="hover:text-[var(--ink)]">
-            ▶ {t.playPart}
-          </button>
-          <button
-            onClick={() =>
-              onSetLoop({ from: barOffset, to: barOffset + section.bars.length - 1 })
-            }
-            className={`hover:text-[var(--ink)] ${
-              loop && loop.from === barOffset && loop.to === barOffset + section.bars.length - 1
-                ? "text-[var(--sage-deep)]"
-                : ""
-            }`}
-          >
-            ⟲ {t.loopThisPart}
-          </button>
-          <button
-            onClick={() => onChange((s) => void s.bars.push(...makeBars(4)))}
-            className="hover:text-[var(--ink)]"
-          >
-            {t.addBars}
-          </button>
-          {onRemove && (
-            <button onClick={onRemove} className="hover:text-[var(--rust)]">
-              {t.removePart}
-            </button>
-          )}
-        </span>
-      </div>
-
-      <div ref={lane} className="system lane overflow-x-auto overflow-y-hidden">
-        <div className="flex min-w-full">
-          {section.bars.map((bar, bi) => (
-            <BarCell
-              key={bi}
-              bar={bar}
-              songKey={key}
-              playing={playingAt === barOffset + bi}
-              index={bi}
-              flatIndex={barOffset + bi}
-              loop={loop}
-              onSetLoop={onSetLoop}
-              sectionIndex={sectionIndex}
-              onMoveBar={onMoveBar}
-              onChange={(fn) => onChange((s) => fn(s.bars[bi]))}
-              onRemove={() => onChange((s) => void s.bars.splice(bi, 1))}
-            />
-          ))}
-        </div>
-      </div>
-
-      <div className="mt-2.5">
-        <label className="label mb-1 block">{t.lyrics}</label>
-        <textarea
-          value={section.lyrics ?? ""}
-          onChange={(e) => onChange((s) => void (s.lyrics = e.target.value))}
-          rows={3}
-          placeholder={t.lyricsHint}
-          className="panel-soft w-full resize-y p-3 text-[14px] leading-[1.7] outline-none"
-        />
-      </div>
-    </section>
-  );
-}
-
-type BarValue = { chord: string; triad?: { inversion: Inversion; stringSet: StringSet } | null };
-
-function BarCell({
-  bar,
-  songKey,
-  playing,
-  index,
-  flatIndex,
-  loop,
-  onSetLoop,
-  sectionIndex,
-  onMoveBar,
-  onChange,
-  onRemove,
-}: {
-  bar: BarValue;
-  songKey: Key;
-  playing: boolean;
-  index: number;
-  /** De plek van deze maat in het hele stuk; daar rekent de lus mee. */
-  flatIndex: number;
-  loop: { from: number; to: number } | null;
-  onSetLoop: (range: { from: number; to: number } | null) => void;
-  sectionIndex: number;
-  onMoveBar: (from: { s: number; b: number }, to: { s: number; b: number }) => void;
-  onChange: (fn: (b: BarValue) => void) => void;
-  onRemove: () => void;
-}) {
-  const { t } = useT();
-  const [over, setOver] = useState(false);
-  const [peek, setPeek] = useState(false);
-  // Erover gaan opent de kiezer; slepen en typen blijven ook gewoon werken.
-  const [picking, setPicking] = useState<DOMRect | null>(null);
-  // Kleine vertraging bij het sluiten, anders valt de kiezer weg zodra je met
-  // de muis het gaatje tussen maat en kaartje oversteekt.
-  const closeTimer = useRef<number | null>(null);
-
-  function openPicker(rect: DOMRect) {
-    if (closeTimer.current) window.clearTimeout(closeTimer.current);
-    setPicking(rect);
-  }
-  function closeSoon() {
-    if (closeTimer.current) window.clearTimeout(closeTimer.current);
-    closeTimer.current = window.setTimeout(() => setPicking(null), 160);
-  }
-  useEffect(() => () => {
-    if (closeTimer.current) window.clearTimeout(closeTimer.current);
-  }, []);
-  const chord = parseChord(bar.chord);
-  const inLoop = !!loop && flatIndex >= loop.from && flatIndex <= loop.to;
-  const palette = keyPalette(songKey);
-  const degree = chord ? analyzeChord(chord, songKey) : null;
-  const shape =
-    chord && bar.triad ? triadShape(chord, bar.triad.inversion, bar.triad.stringSet, songKey) : null;
-
-  function handleDrop(e: React.DragEvent) {
-    e.preventDefault();
-    setOver(false);
-    const symbol = e.dataTransfer.getData("text/chord");
-    if (symbol) {
-      onChange((b) => void (b.chord = symbol));
-      return;
-    }
-    const moved = e.dataTransfer.getData("text/bar");
-    if (moved) onMoveBar(JSON.parse(moved), { s: sectionIndex, b: index });
-  }
-
-  return (
-    <div
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
-      }}
-      onDrop={handleDrop}
-      onMouseEnter={(e) => openPicker(e.currentTarget.getBoundingClientRect())}
-      onMouseLeave={closeSoon}
-      onClick={(e) => {
-        const tag = (e.target as HTMLElement).tagName;
-        if (tag === "BUTTON" || tag === "SELECT" || tag === "OPTION") return;
-        openPicker(e.currentTarget.getBoundingClientRect());
-      }}
-      className={`group barline relative min-h-[86px] w-[152px] shrink-0 grow cursor-pointer px-2 py-2 transition-colors ${
-        over
-          ? "bg-[color-mix(in_srgb,var(--sage)_45%,transparent)]"
-          : playing
-            ? "bg-[color-mix(in_srgb,var(--gold)_38%,transparent)]"
-            : inLoop
-              ? "bg-[color-mix(in_srgb,var(--sage)_16%,transparent)]"
-              : ""
-      }`}
-    >
-      {/* De lus als een streep boven de maten die meedoen, met een haakje aan
-          het begin en aan het eind. */}
-      {inLoop && (
-        <span
-          aria-hidden
-          className={`absolute -top-px left-0 right-0 h-[3px] bg-[var(--sage-deep)] ${
-            loop!.from === flatIndex ? "rounded-l-full" : ""
-          } ${loop!.to === flatIndex ? "rounded-r-full" : ""}`}
-          style={{
-            left: loop!.from === flatIndex ? "3px" : 0,
-            right: loop!.to === flatIndex ? "3px" : 0,
-          }}
-        />
-      )}
-      {/* Het maatnummer, en op dezelfde plek de greep om te slepen zodra je
-          erover gaat. Op een baan die opzij schuift wil je weten waar je bent. */}
-      <span className="absolute left-1.5 top-0.5 text-[10px] font-bold leading-none tabular-nums text-[var(--ink-3)] opacity-60 transition group-hover:opacity-0">
-        {flatIndex + 1}
-      </span>
-      <span
-        draggable
-        onDragStart={(e) => {
-          e.dataTransfer.setData("text/bar", JSON.stringify({ s: sectionIndex, b: index }));
-          e.dataTransfer.effectAllowed = "move";
-        }}
-        title={t.dragToReorder}
-        className="absolute left-1 top-0.5 cursor-grab text-[11px] leading-none text-[var(--ink-3)] opacity-0 transition group-hover:opacity-100 active:cursor-grabbing"
-      >
-        ⠿
-      </span>
-      <button
-        onClick={onRemove}
-        title={t.removeBar}
-        className="absolute right-1 top-0.5 text-[12px] leading-none text-[var(--ink-3)] opacity-0 transition hover:text-[var(--rust)] group-hover:opacity-100"
-      >
-        ×
-      </button>
-
-      <input
-        value={bar.chord}
-        onChange={(e) => onChange((b) => void (b.chord = e.target.value))}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={handleDrop}
-        onFocus={(e) => openPicker(e.currentTarget.parentElement!.getBoundingClientRect())}
-        placeholder="·"
-        className="display w-full bg-transparent text-center text-[18px] outline-none placeholder:text-[var(--ink-3)]"
-      />
-
-      <div
-        className="relative mt-0.5 text-center"
-        onMouseEnter={() => setPeek(true)}
-        onMouseLeave={() => setPeek(false)}
-      >
-        {degree ? (
-          <span
-            className={`cursor-help text-[12px] ${
-              degree.diatonic ? "text-[var(--ink-2)]" : "text-[var(--rust)]"
-            }`}
-          >
-            {degree.numeral}
-          </span>
-        ) : (
-          <span className="text-[12px] text-transparent">·</span>
-        )}
-        {peek && chord && (
-          <div className="absolute left-1/2 top-full z-30 -translate-x-1/2 pt-1">
-            <VoicingCard
-              symbol={bar.chord}
-              songKey={songKey}
-              stringSet={bar.triad?.stringSet ?? "1-3"}
-            />
-          </div>
-        )}
-      </div>
-
-      <HoverCard anchor={picking} place="below" width={236} interactive>
-        {/* Een portal bubbelt door de React-boom, dus zonder dit opent de klik
-            op een akkoord de kiezer meteen weer via de maat eronder. */}
-        <div
-          className="panel-soft p-2.5"
-          onClick={(e) => e.stopPropagation()}
-          onMouseEnter={() => picking && openPicker(picking)}
-          onMouseLeave={closeSoon}
-        >
-          <div className="mb-1.5 flex items-baseline justify-between">
-            <span className="label">{t.pickChord}</span>
-            <button
-              onClick={() => {
-                onChange((b) => void (b.chord = ""));
-                setPicking(null);
-              }}
-              className="text-[11px] font-bold text-[var(--ink-3)] hover:text-[var(--rust)]"
-            >
-              {t.clearBar}
-            </button>
-          </div>
-          <div className="mb-2 flex items-baseline gap-2 text-[11px] font-bold text-[var(--ink-3)]">
-            <span>⟲</span>
-            <button
-              onClick={() =>
-                onSetLoop({ from: flatIndex, to: Math.max(flatIndex, loop?.to ?? flatIndex) })
-              }
-              className="hover:text-[var(--ink)]"
-            >
-              {t.loopFromHere}
-            </button>
-            <button
-              onClick={() =>
-                onSetLoop({ from: Math.min(flatIndex, loop?.from ?? flatIndex), to: flatIndex })
-              }
-              className="hover:text-[var(--ink)]"
-            >
-              {t.loopToHere}
-            </button>
-          </div>
-          <ol className="grid grid-cols-4 gap-1.5">
-            {palette.map((p, i) => (
-              <li key={p.numeral}>
-                <button
-                  onClick={() => {
-                    onChange((b) => void (b.chord = p.symbol));
-                    closeSoon();
-                  }}
-                  className={`slot ${
-                    bar.chord === p.symbol ? "slot-active" : ""
-                  } flex w-full flex-col items-center py-1`}
-                >
-                  <span className="text-[9px] font-bold leading-none text-[var(--ink-3)]">
-                    {i + 1}
-                  </span>
-                  <span className="display text-[13px] leading-none">{p.symbol}</span>
-                  <span className="text-[9px] font-bold leading-none text-[var(--ink-2)]">
-                    {p.numeral}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </HoverCard>
-
-      {chord && (
-        <div className="mt-1.5">
-          {bar.triad ? (
-            <div className="flex items-start justify-center gap-1.5">
-              <TriadDiagram shape={shape} />
-              <div className="flex min-w-0 flex-col gap-1 pt-1">
-                <select
-                  value={bar.triad.inversion}
-                  onChange={(e) =>
-                    onChange((b) => void (b.triad!.inversion = Number(e.target.value) as Inversion))
-                  }
-                  className="text-[10.5px]"
-                >
-                  {([0, 1, 2] as Inversion[]).map((i) => (
-                    <option key={i} value={i}>{[t.rootPosition, t.firstInversion, t.secondInversion][i]}</option>
-                  ))}
-                </select>
-                <select
-                  value={bar.triad.stringSet}
-                  onChange={(e) =>
-                    onChange((b) => void (b.triad!.stringSet = e.target.value as StringSet))
-                  }
-                  className="text-[10.5px]"
-                >
-                  {STRING_SETS_ORDER.map((s) => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
-                <button
-                  onClick={() => onChange((b) => void (b.triad = null))}
-                  className="text-left text-[10.5px] text-[var(--ink-3)] hover:text-[var(--rust)]"
-                >
-                  {t.remove}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              onClick={() => onChange((b) => void (b.triad = { inversion: 0, stringSet: "1-3" }))}
-              className="w-full text-[11px] font-bold text-[var(--ink-3)] opacity-0 transition hover:text-[var(--ink)] group-hover:opacity-100"
-            >
-              {t.secondVoice}
-            </button>
-          )}
-        </div>
-      )}
-    </div>
   );
 }

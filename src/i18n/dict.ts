@@ -130,6 +130,11 @@ export interface Dict {
   deleteTake: string;
   loop: string;
   positionLabel: string;
+  partsTrack: string;
+  chordsTrack: string;
+  audioTrack: string;
+  rulerHint: string;
+  lyricsOf: (name: string) => string;
   countingIn: string;
   connectFirst: string;
   loopOff: string;
@@ -357,6 +362,11 @@ const nl: Dict = {
   deleteTake: "verwijder",
   loop: "Lus",
   positionLabel: "Maat",
+  partsTrack: "Delen",
+  chordsTrack: "Akkoorden",
+  audioTrack: "Geluid",
+  rulerHint: "Sleep over de maatnummers om een lus te maken.",
+  lyricsOf: (name) => `Tekst bij ${name}`,
   countingIn: "aftellen",
   connectFirst: "Verbind eerst je ingang.",
   loopOff: "Lus uit",
@@ -584,6 +594,11 @@ const en: Dict = {
   deleteTake: "delete",
   loop: "Loop",
   positionLabel: "Bar",
+  partsTrack: "Parts",
+  chordsTrack: "Chords",
+  audioTrack: "Audio",
+  rulerHint: "Drag across the bar numbers to make a loop.",
+  lyricsOf: (name) => `Lyrics for ${name}`,
   countingIn: "counting in",
   connectFirst: "Connect your input first.",
   loopOff: "Loop off",

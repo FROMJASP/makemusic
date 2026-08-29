@@ -147,6 +147,11 @@ export interface PlayEvents {
   onBar(index: number | null): void;
   /** Het begin van een ronde. Nul is de eerste keer, en die telt ook mee. */
   onLap?(lap: number): void;
+  /**
+   * De doorlopende plek in maten, elk beeld opnieuw. Negatief tijdens het
+   * aftellen. Hier hangt de playhead aan, dus dit gaat buiten React om.
+   */
+  onTick?(bars: number): void;
 }
 
 interface Scheduled {
