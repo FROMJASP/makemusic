@@ -129,6 +129,27 @@ export interface Dict {
   noTakes: string;
   takeName: (n: number) => string;
   deleteTake: string;
+  loop: string;
+  loopOff: string;
+  loopWhole: string;
+  loopBars: (a: number, b: number) => string;
+  loopThisPart: string;
+  loopFromHere: string;
+  loopToHere: string;
+  loopHint: string;
+  chordsAlong: string;
+  lapCount: (n: number) => string;
+  takeLapName: (n: number, lap: number) => string;
+  takeBars: (a: number, b: number) => string;
+  compTitle: string;
+  compHint: string;
+  compNoTakes: string;
+  compPlay: string;
+  compStop: string;
+  compClear: string;
+  compAll: string;
+  compEmpty: string;
+  barNumber: (n: number) => string;
   micDenied: string;
   saveFirst: string;
   stop: string;
@@ -334,6 +355,27 @@ const nl: Dict = {
   noTakes: "Nog geen opnames.",
   takeName: (n) => `Take ${n}`,
   deleteTake: "verwijder",
+  loop: "Lus",
+  loopOff: "Lus uit",
+  loopWhole: "hele stuk",
+  loopBars: (a, b) => (a === b ? `maat ${a}` : `maat ${a}–${b}`),
+  loopThisPart: "lus om dit deel",
+  loopFromHere: "lus begint hier",
+  loopToHere: "lus eindigt hier",
+  loopHint: "In een lus krijgt elke ronde zijn eigen opname.",
+  chordsAlong: "Akkoorden mee",
+  lapCount: (n) => (n === 1 ? "1 ronde" : `${n} rondes`),
+  takeLapName: (n, lap) => `Take ${n} · ronde ${lap}`,
+  takeBars: (a, b) => (a === b ? `maat ${a}` : `maat ${a}–${b}`),
+  compTitle: "Samenstellen",
+  compHint: "Kies per maat welke opname je houdt. De rest blijft gewoon staan.",
+  compNoTakes: "Neem eerst iets op, dan kun je hier kiezen.",
+  compPlay: "Speel wat je koos",
+  compStop: "Stoppen",
+  compClear: "keuzes weg",
+  compAll: "alles van deze",
+  compEmpty: "Nog niets gekozen.",
+  barNumber: (n) => `${n}`,
   micDenied: "Geen toegang tot de ingang. Sta het gebruik van de microfoon toe in je browser.",
   saveFirst: "Zet eerst een akkoord neer, dan hoort de opname ergens bij.",
   stop: "Stoppen",
@@ -539,6 +581,27 @@ const en: Dict = {
   noTakes: "No takes yet.",
   takeName: (n) => `Take ${n}`,
   deleteTake: "delete",
+  loop: "Loop",
+  loopOff: "Loop off",
+  loopWhole: "whole piece",
+  loopBars: (a, b) => (a === b ? `bar ${a}` : `bars ${a}–${b}`),
+  loopThisPart: "loop this part",
+  loopFromHere: "loop starts here",
+  loopToHere: "loop ends here",
+  loopHint: "In a loop every round gets its own take.",
+  chordsAlong: "Chords along",
+  lapCount: (n) => (n === 1 ? "1 round" : `${n} rounds`),
+  takeLapName: (n, lap) => `Take ${n} · round ${lap}`,
+  takeBars: (a, b) => (a === b ? `bar ${a}` : `bars ${a}–${b}`),
+  compTitle: "Comping",
+  compHint: "Pick per bar which take you keep. The others stay where they are.",
+  compNoTakes: "Record something first, then you have something to pick from.",
+  compPlay: "Play what you picked",
+  compStop: "Stop",
+  compClear: "clear picks",
+  compAll: "all of this one",
+  compEmpty: "Nothing picked yet.",
+  barNumber: (n) => `${n}`,
   micDenied: "No access to the input. Allow microphone use in your browser.",
   saveFirst: "Put down a chord first, so the take belongs to something.",
   stop: "Stop",

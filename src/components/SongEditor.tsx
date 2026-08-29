@@ -5,7 +5,16 @@ import { useRouter } from "next/navigation";
 import { Song } from "@/db/schema";
 import { Key as MusicKey } from "@/lib/theory";
 import { sameKey } from "@/lib/quest";
-import { SongData, Section, bars as makeBars, sectionKey, emptySong } from "@/lib/song";
+import {
+  SongData,
+  Section,
+  bars as makeBars,
+  sectionKey,
+  emptySong,
+  totalBars,
+  sectionOffset,
+  flatBars,
+} from "@/lib/song";
 import { checkAll, Constraint, keyPalette } from "@/lib/constraints";
 import { HoverCard } from "./HoverCard";
 import { useT } from "@/i18n/client";
@@ -27,8 +36,10 @@ import Link from "next/link";
 import { VoicingCard } from "./VoicingCard";
 import { upsertSong, deleteSong } from "@/app/actions";
 import { playBars, Transport } from "@/lib/audio";
-import { useRecorder } from "@/lib/useRecorder";
+import { useRecorder, Recording } from "@/lib/useRecorder";
 import { RecordBar } from "./RecordBar";
+import { CompLanes } from "./CompLanes";
+import { CompTransport, forgetTake, playComp, slicesFrom, takeRange } from "@/lib/comp";
 import { Take } from "@/db/schema";
 
 /** Een lege schets slaan we niet op, anders vervuilt elk bezoek de lijst. */
@@ -133,64 +144,210 @@ export function SongEditor({
   const [playingAt, setPlayingAt] = useState<number | null>(null);
   const transport = useRef<Transport | null>(null);
   const [metronome, setMetronome] = useState(true);
+  const [chordsAlong, setChordsAlong] = useState(true);
   const bpm = data.bpm ?? 92;
+  const total = totalBars(data);
+
+  // De lus. Maten verdwijnen soms onder je handen weg, dus knijp het bereik
+  // altijd terug in wat er nu echt staat.
+  const loop = useMemo(() => {
+    if (!data.loop || total === 0) return null;
+    const from = Math.max(0, Math.min(data.loop.from, total - 1));
+    const to = Math.max(from, Math.min(data.loop.to, total - 1));
+    return { from, to };
+  }, [data.loop, total]);
 
   useEffect(() => () => transport.current?.stop(), []);
+
+  function setLoop(range: { from: number; to: number } | null) {
+    update((d) => void (d.loop = range));
+  }
 
   // Opnemen loopt mee met het afspelen: je hoort je akkoorden en de klik terwijl
   // je speelt, en de opname begint op hetzelfde moment.
   const rec = useRecorder();
   const [recording, setRecording] = useState(false);
+  const songIdRef = useRef(songId);
+  useEffect(() => {
+    songIdRef.current = songId;
+  }, [songId]);
+  /** De ronde die nu loopt. Min één betekent: we tellen nog af. */
+  const lapRef = useRef(-1);
+  const rangeRef = useRef({ from: 0, count: 0 });
+  const takeNoRef = useRef(0);
+  const loopingRef = useRef(false);
+
+  async function uploadTake(result: Recording, round: number) {
+    const id = songIdRef.current;
+    if (!id) return;
+    takeNoRef.current += 1;
+    const inLoop = loopingRef.current;
+
+    const form = new FormData();
+    form.set("songId", id);
+    form.set(
+      "name",
+      inLoop ? t.takeLapName(takeNoRef.current, round) : t.takeName(takeNoRef.current),
+    );
+    form.set("durationMs", String(Math.round(result.ms)));
+    form.set("startBar", String(rangeRef.current.from));
+    form.set("barCount", String(rangeRef.current.count));
+    form.set("bpm", String(bpm));
+    form.set("lap", String(inLoop ? round : 0));
+    form.set("audio", result.blob, "take.webm");
+    await fetch("/api/takes", { method: "POST", body: form });
+    router.refresh();
+  }
+
+  /**
+   * Bij elke ronde knippen we de opname door. De eerste knip gooit het aftellen
+   * weg; daarna levert elke knip de ronde op die net klaar is.
+   */
+  async function onLap(lap: number) {
+    const previous = await rec.cut();
+    const finishing = lapRef.current;
+    lapRef.current = lap;
+    if (finishing < 0 || !previous) return;
+    await uploadTake(previous, finishing + 1);
+  }
 
   async function startRecording() {
-    const id = songId ?? (await upsertSong(null, challengeId, title.trim() || t.untitled, data));
-    if (!songId) {
+    const id = songIdRef.current ?? (await upsertSong(null, challengeId, title.trim() || t.untitled, data));
+    if (!songIdRef.current) {
+      songIdRef.current = id;
       setSongId(id);
       router.refresh();
     }
     if (!rec.start()) return;
+    lapRef.current = -1;
+    takeNoRef.current = takes.length;
     setRecording(true);
-    await play();
+    await play(undefined, true);
   }
 
   async function stopRecording() {
     setRecording(false);
     stop();
     const result = await rec.stop();
-    if (!result || !songId) return;
-
-    const form = new FormData();
-    form.set("songId", songId);
-    form.set("name", t.takeName(takes.length + 1));
-    form.set("durationMs", String(Math.round(result.ms)));
-    form.set("startBar", "0");
-    form.set("audio", result.blob, "take.webm");
-    await fetch("/api/takes", { method: "POST", body: form });
-    router.refresh();
+    const finishing = lapRef.current;
+    lapRef.current = -1;
+    // Alleen afgeteld en toen gestopt: daar zit geen spel in.
+    if (!result || finishing < 0) return;
+    await uploadTake(result, finishing + 1);
   }
 
   async function removeTake(id: string) {
+    forgetTake(id);
+    update((d) => {
+      if (!d.comp) return;
+      for (const [bar, takeId] of Object.entries(d.comp)) if (takeId === id) delete d.comp[bar];
+    });
     await fetch(`/api/takes/${id}`, { method: "DELETE" });
     router.refresh();
   }
 
-  async function play(fromSection?: number) {
+  /**
+   * Afspelen. Zonder deel speelt het hele stuk, of de lus als die aan staat;
+   * met een deel speelt alleen dat deel, één keer.
+   */
+  async function play(fromSection?: number, forRecording = false) {
     transport.current?.stop();
-    const flat: { chord: string; key: MusicKey }[] = [];
-    let offset = 0;
-    data.sections.forEach((sec, si) => {
-      const secKey = sectionKey(data, sec);
-      if (fromSection !== undefined && si !== fromSection) {
-        if (si < (fromSection ?? 0)) offset += sec.bars.length;
-        return;
-      }
-      sec.bars.forEach((b) => flat.push({ chord: b.chord, key: secKey }));
-    });
-    if (!flat.some((b) => b.chord.trim())) return;
-    const base = fromSection === undefined ? 0 : offset;
-    transport.current = await playBars(flat, { bpm, metronome, countIn: true }, (i) =>
-      setPlayingAt(i === null ? null : i < 0 ? -1 : base + i),
+    const flat = flatBars(data);
+    if (!flat.length) return;
+
+    let from = 0;
+    let to = flat.length - 1;
+    if (fromSection !== undefined) {
+      from = sectionOffset(data, fromSection);
+      to = from + data.sections[fromSection].bars.length - 1;
+    } else if (loop) {
+      from = loop.from;
+      to = loop.to;
+    }
+
+    const slice = flat.slice(from, to + 1);
+    if (!slice.some((b) => b.chord.trim())) return;
+
+    const looping = fromSection === undefined && !!loop;
+    loopingRef.current = looping;
+    rangeRef.current = { from, count: slice.length };
+
+    transport.current = await playBars(
+      slice,
+      {
+        bpm,
+        metronome,
+        countIn: true,
+        loop: looping ? { times: null } : null,
+        chords: chordsAlong,
+      },
+      {
+        onBar: (i) => setPlayingAt(i === null ? null : i < 0 ? -1 : from + i),
+        onLap: forRecording ? (lap) => void onLap(lap) : undefined,
+      },
     );
+  }
+
+  // Samenstellen: welk maatbereik laten we zien, en wat klinkt er nu.
+  const compRange = useMemo(() => {
+    if (loop) return loop;
+    if (!takes.length) return { from: 0, to: Math.max(0, total - 1) };
+    let from = total;
+    let to = 0;
+    for (const take of takes) {
+      const range = takeRange(take);
+      from = Math.min(from, range.from);
+      to = Math.max(to, range.to);
+    }
+    return { from: Math.max(0, Math.min(from, total - 1)), to: Math.min(total - 1, Math.max(to, 0)) };
+  }, [loop, takes, total]);
+
+  const comp = data.comp ?? {};
+  const [compAt, setCompAt] = useState<number | null>(null);
+  const [compPlaying, setCompPlaying] = useState(false);
+  const compTransport = useRef<CompTransport | null>(null);
+
+  useEffect(() => () => compTransport.current?.stop(), []);
+
+  async function playTheComp() {
+    stopComp();
+    stop();
+    const slices = slicesFrom(comp, takes, compRange.from, compRange.to);
+    compTransport.current = await playComp(slices, (bar) => {
+      setCompAt(bar);
+      if (bar === null) setCompPlaying(false);
+    });
+    setCompPlaying(compTransport.current !== null);
+  }
+
+  function stopComp() {
+    compTransport.current?.stop();
+    compTransport.current = null;
+    setCompAt(null);
+    setCompPlaying(false);
+  }
+
+  function pickForBar(bar: number, takeId: string | null) {
+    update((d) => {
+      const next = { ...(d.comp ?? {}) };
+      if (takeId) next[String(bar)] = takeId;
+      else delete next[String(bar)];
+      d.comp = next;
+    });
+  }
+
+  /** Alle maten die deze opname beslaat in één keer aan haar toewijzen. */
+  function fillWithTake(takeId: string) {
+    const take = takes.find((x) => x.id === takeId);
+    if (!take) return;
+    const range = takeRange(take);
+    update((d) => {
+      const next = { ...(d.comp ?? {}) };
+      for (let bar = Math.max(range.from, compRange.from); bar <= Math.min(range.to, compRange.to); bar++) {
+        next[String(bar)] = takeId;
+      }
+      d.comp = next;
+    });
   }
 
   function stop() {
@@ -384,6 +541,40 @@ export function SongEditor({
           >
             {t.metronome}
           </button>
+
+          <button
+            onClick={() => setChordsAlong((v) => !v)}
+            className={`slot ${chordsAlong ? "slot-active" : ""} px-3 py-1.5 text-[12px] font-bold`}
+          >
+            {t.chordsAlong}
+          </button>
+
+          {/* De lus. Aanzetten pakt het hele stuk; daarna knijp je hem bij de
+              maten of bij een deel in tot wat je echt wil oefenen. */}
+          <span className={`slot ${loop ? "slot-active" : ""} flex items-center gap-2 px-3 py-1.5 text-[12px] font-bold`}>
+            <button
+              onClick={() => setLoop(loop ? null : { from: 0, to: Math.max(0, total - 1) })}
+              className="flex items-center gap-1.5"
+            >
+              ⟲ {loop ? t.loop : t.loopOff}
+            </button>
+            {loop && (
+              <>
+                <span className="text-[var(--ink-2)]">
+                  {loop.from === 0 && loop.to === total - 1
+                    ? t.loopWhole
+                    : t.loopBars(loop.from + 1, loop.to + 1)}
+                </span>
+                <button
+                  onClick={() => setLoop(null)}
+                  title={t.loopOff}
+                  className="text-[var(--ink-3)] hover:text-[var(--rust)]"
+                >
+                  ×
+                </button>
+              </>
+            )}
+          </span>
         </div>
 
         <RecordBar
@@ -401,10 +592,36 @@ export function SongEditor({
           onStopRecord={() => void stopRecording()}
           takes={takes}
           onDeleteTake={(id) => void removeTake(id)}
+          loopLabel={
+            loop
+              ? `${t.loop} · ${
+                  loop.from === 0 && loop.to === total - 1
+                    ? t.loopWhole
+                    : t.loopBars(loop.from + 1, loop.to + 1)
+                } · ${t.loopHint}`
+              : null
+          }
           disabledReason={
             data.sections.some((sec) => sec.bars.some((b) => b.chord.trim())) ? null : t.saveFirst
           }
         />
+
+        {takes.length > 0 && (
+          <CompLanes
+            takes={takes}
+            comp={comp}
+            from={compRange.from}
+            to={compRange.to}
+            playingBar={compAt}
+            playing={compPlaying}
+            onPlay={() => void playTheComp()}
+            onStop={stopComp}
+            onPick={pickForBar}
+            onFill={fillWithTake}
+            onClear={() => update((d) => void (d.comp = {}))}
+            onDeleteTake={(id) => void removeTake(id)}
+          />
+        )}
 
         <div className="mt-6 space-y-9">
           {data.sections.map((section, si) => (
@@ -416,6 +633,8 @@ export function SongEditor({
               questKeys={keys}
               barOffset={data.sections.slice(0, si).reduce((n, x) => n + x.bars.length, 0)}
               playingAt={playingAt}
+              loop={loop}
+              onSetLoop={setLoop}
               onPlay={() => void play(si)}
               onMoveBar={moveBar}
               onChange={(fn) => update((d) => fn(d.sections[si]))}
@@ -506,6 +725,8 @@ function SectionEditor({
   questKeys,
   barOffset,
   playingAt,
+  loop,
+  onSetLoop,
   onPlay,
   onMoveBar,
   onChange,
@@ -517,6 +738,8 @@ function SectionEditor({
   questKeys: MusicKey[];
   barOffset: number;
   playingAt: number | null;
+  loop: { from: number; to: number } | null;
+  onSetLoop: (range: { from: number; to: number } | null) => void;
   onPlay: () => void;
   onMoveBar: (from: { s: number; b: number }, to: { s: number; b: number }) => void;
   onChange: (fn: (s: Section) => void) => void;
@@ -566,6 +789,18 @@ function SectionEditor({
             ▶ {t.playPart}
           </button>
           <button
+            onClick={() =>
+              onSetLoop({ from: barOffset, to: barOffset + section.bars.length - 1 })
+            }
+            className={`hover:text-[var(--ink)] ${
+              loop && loop.from === barOffset && loop.to === barOffset + section.bars.length - 1
+                ? "text-[var(--sage-deep)]"
+                : ""
+            }`}
+          >
+            ⟲ {t.loopThisPart}
+          </button>
+          <button
             onClick={() => onChange((s) => void s.bars.push(...makeBars(4)))}
             className="hover:text-[var(--ink)]"
           >
@@ -592,6 +827,9 @@ function SectionEditor({
                 songKey={key}
                 playing={playingAt === barOffset + bi}
                 index={bi}
+                flatIndex={barOffset + bi}
+                loop={loop}
+                onSetLoop={onSetLoop}
                 sectionIndex={sectionIndex}
                 onMoveBar={onMoveBar}
                 onChange={(fn) => onChange((s) => fn(s.bars[bi]))}
@@ -623,6 +861,9 @@ function BarCell({
   songKey,
   playing,
   index,
+  flatIndex,
+  loop,
+  onSetLoop,
   sectionIndex,
   onMoveBar,
   onChange,
@@ -632,6 +873,10 @@ function BarCell({
   songKey: Key;
   playing: boolean;
   index: number;
+  /** De plek van deze maat in het hele stuk; daar rekent de lus mee. */
+  flatIndex: number;
+  loop: { from: number; to: number } | null;
+  onSetLoop: (range: { from: number; to: number } | null) => void;
   sectionIndex: number;
   onMoveBar: (from: { s: number; b: number }, to: { s: number; b: number }) => void;
   onChange: (fn: (b: BarValue) => void) => void;
@@ -658,6 +903,7 @@ function BarCell({
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
   }, []);
   const chord = parseChord(bar.chord);
+  const inLoop = !!loop && flatIndex >= loop.from && flatIndex <= loop.to;
   const palette = keyPalette(songKey);
   const degree = chord ? analyzeChord(chord, songKey) : null;
   const shape =
@@ -697,9 +943,25 @@ function BarCell({
           ? "bg-[color-mix(in_srgb,var(--sage)_45%,transparent)]"
           : playing
             ? "bg-[color-mix(in_srgb,var(--gold)_38%,transparent)]"
-            : ""
+            : inLoop
+              ? "bg-[color-mix(in_srgb,var(--sage)_16%,transparent)]"
+              : ""
       }`}
     >
+      {/* De lus als een streep boven de maten die meedoen, met een haakje aan
+          het begin en aan het eind. */}
+      {inLoop && (
+        <span
+          aria-hidden
+          className={`absolute -top-px left-0 right-0 h-[3px] bg-[var(--sage-deep)] ${
+            loop!.from === flatIndex ? "rounded-l-full" : ""
+          } ${loop!.to === flatIndex ? "rounded-r-full" : ""}`}
+          style={{
+            left: loop!.from === flatIndex ? "3px" : 0,
+            right: loop!.to === flatIndex ? "3px" : 0,
+          }}
+        />
+      )}
       <span
         draggable
         onDragStart={(e) => {
@@ -775,6 +1037,25 @@ function BarCell({
               className="text-[11px] font-bold text-[var(--ink-3)] hover:text-[var(--rust)]"
             >
               {t.clearBar}
+            </button>
+          </div>
+          <div className="mb-2 flex items-baseline gap-2 text-[11px] font-bold text-[var(--ink-3)]">
+            <span>⟲</span>
+            <button
+              onClick={() =>
+                onSetLoop({ from: flatIndex, to: Math.max(flatIndex, loop?.to ?? flatIndex) })
+              }
+              className="hover:text-[var(--ink)]"
+            >
+              {t.loopFromHere}
+            </button>
+            <button
+              onClick={() =>
+                onSetLoop({ from: Math.min(flatIndex, loop?.from ?? flatIndex), to: flatIndex })
+              }
+              className="hover:text-[var(--ink)]"
+            >
+              {t.loopToHere}
             </button>
           </div>
           <ol className="grid grid-cols-4 gap-1.5">

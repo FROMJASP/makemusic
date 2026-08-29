@@ -29,6 +29,11 @@ async function audio(): Promise<AudioContext> {
   return ctx;
 }
 
+/** Dezelfde context voor alles wat klinkt; een browser geeft er maar een paar. */
+export function audioContext(): Promise<AudioContext> {
+  return audio();
+}
+
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
@@ -128,71 +133,148 @@ export interface PlayOptions {
   countIn: boolean;
   /** Vier tellen per maat; genoeg voor waar deze app over gaat. */
   beatsPerBar?: number;
+  /**
+   * Blijven herhalen. `times: null` is eindeloos, tot je stopt. Weglaten
+   * betekent: één keer van voor naar achter en dan klaar.
+   */
+  loop?: { times: number | null } | null;
+  /** De akkoorden zelf uit laten; dan hoor je alleen de klik en jezelf. */
+  chords?: boolean;
+}
+
+export interface PlayEvents {
+  /** Welke maat klinkt er, geteld binnen de rij die je meegaf. */
+  onBar(index: number | null): void;
+  /** Het begin van een ronde. Nul is de eerste keer, en die telt ook mee. */
+  onLap?(lap: number): void;
+}
+
+interface Scheduled {
+  voice: Voice;
+  /** Wanneer deze noot uitgeklonken is, zodat we hem kunnen vergeten. */
+  until: number;
 }
 
 /**
  * Speelt een rij maten af. Elke maat wordt op de eerste tel aangeslagen en op
  * tel drie nog eens zachtjes, zodat je de harmonie hoort doorlopen.
+ *
+ * Het inplannen gebeurt in stukjes vooruit in plaats van in één keer: anders
+ * kan een lus niet eindeloos doorlopen en groeit het geheugen mee met de tijd.
  */
 export async function playBars(
   bars: { chord: string; key: Key }[],
   opts: PlayOptions,
-  onBar: (index: number | null) => void,
+  events: PlayEvents,
 ): Promise<Transport> {
   const c = await audio();
   const beats = opts.beatsPerBar ?? 4;
   const beat = 60 / opts.bpm;
+  const barDur = beats * beat;
   const master = c.createGain();
   master.gain.value = 0.9;
   master.connect(c.destination);
 
   const start = c.currentTime + 0.12;
   const lead = opts.countIn ? beats * beat : 0;
-  const voices: Voice[] = [];
+  const laps = opts.loop ? opts.loop.times : 1;
+  const totalBars = laps === null ? Infinity : bars.length * laps;
+  const withChords = opts.chords ?? true;
+
+  let live: Scheduled[] = [];
+  const timers: number[] = [];
+  let stopped = false;
 
   if (opts.countIn) {
     for (let b = 0; b < beats; b++) click(c, master, start + b * beat, b === 0);
   }
 
-  bars.forEach((bar, i) => {
-    const at = start + lead + i * beats * beat;
+  function scheduleBar(bar: { chord: string; key: Key }, at: number) {
     if (opts.metronome) {
       for (let b = 0; b < beats; b++) click(c, master, at + b * beat, b === 0);
     }
+    if (!withChords) return;
     const notes = bar.chord.trim() ? chordMidi(bar.chord, bar.key) : [];
     notes.forEach((m, s) => {
-      voices.push(pluck(c, master, midiToFreq(m), at + s * 0.018, 0.5));
+      live.push({
+        voice: pluck(c, master, midiToFreq(m), at + s * 0.018, 0.5),
+        until: at + barDur + 1,
+      });
     });
     // Halverwege nog een zachte aanslag, anders is de maat halverwege stil.
     if (notes.length && beats >= 4) {
       notes.forEach((m, s) => {
-        voices.push(pluck(c, master, midiToFreq(m), at + 2 * beat + s * 0.015, 0.28));
+        live.push({
+          voice: pluck(c, master, midiToFreq(m), at + 2 * beat + s * 0.015, 0.28),
+          until: at + barDur + 1,
+        });
       });
     }
-  });
+  }
+
+  // Elke ronde meldt zich op het moment dat hij hoorbaar begint, niet op het
+  // moment dat hij ingepland wordt. Daar hangt het opnemen per ronde aan.
+  function announceLap(lap: number, at: number) {
+    if (!events.onLap) return;
+    const delay = Math.max(0, (at - c.currentTime) * 1000);
+    timers.push(
+      window.setTimeout(() => {
+        if (!stopped) events.onLap!(lap);
+      }, delay),
+    );
+  }
+
+  let next = 0;
+  function scheduleAhead() {
+    if (stopped) return;
+    const horizon = c.currentTime + 1.2;
+    while (next < totalBars) {
+      const at = start + lead + next * barDur;
+      if (at > horizon) break;
+      if (next % bars.length === 0) announceLap(next / bars.length, at);
+      scheduleBar(bars[next % bars.length], at);
+      next++;
+    }
+    live = live.filter((v) => v.until > c.currentTime);
+  }
+
+  const pump = window.setInterval(scheduleAhead, 200);
+  scheduleAhead();
 
   let raf = 0;
-  const total = lead + bars.length * beats * beat;
+
+  function cleanup() {
+    stopped = true;
+    cancelAnimationFrame(raf);
+    window.clearInterval(pump);
+    timers.forEach((id) => window.clearTimeout(id));
+  }
 
   function follow() {
-    const t = c.currentTime - start;
-    if (t >= total) {
-      onBar(null);
-      return;
+    const into = c.currentTime - start - lead;
+    if (into >= 0) {
+      const abs = Math.floor(into / barDur);
+      if (abs >= totalBars) {
+        cleanup();
+        events.onBar(null);
+        return;
+      }
+      events.onBar(abs % bars.length);
+    } else {
+      events.onBar(-1);
     }
-    const into = t - lead;
-    onBar(into < 0 ? -1 : Math.floor(into / (beats * beat)));
     raf = requestAnimationFrame(follow);
   }
   follow();
 
   return {
     stop() {
-      cancelAnimationFrame(raf);
+      cleanup();
       const now = c.currentTime;
-      voices.forEach((v) => v.stop(now));
+      live.forEach((v) => v.voice.stop(now));
+      live = [];
       master.gain.setTargetAtTime(0, now, 0.03);
-      onBar(null);
+      events.onBar(null);
     },
   };
 }

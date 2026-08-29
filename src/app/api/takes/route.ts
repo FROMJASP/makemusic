@@ -15,6 +15,9 @@ export async function POST(req: NextRequest) {
   const name = String(form.get("name") ?? "Take");
   const startBar = Number(form.get("startBar") ?? 0);
   const durationMs = Number(form.get("durationMs") ?? 0);
+  const barCount = Number(form.get("barCount") ?? 0);
+  const bpm = Number(form.get("bpm") ?? 92);
+  const lap = Number(form.get("lap") ?? 0);
   const blob = form.get("audio");
 
   if (!songId || !(blob instanceof Blob)) {
@@ -35,6 +38,9 @@ export async function POST(req: NextRequest) {
       mime: blob.type || "audio/webm",
       durationMs: Math.round(durationMs),
       startBar: Math.round(startBar),
+      barCount: Math.round(barCount),
+      bpm: Math.round(bpm),
+      lap: Math.round(lap),
     })
     .returning();
 

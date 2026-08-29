@@ -36,11 +36,13 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `src/lib/keyfacts.ts` | voortekens, verwante toonsoorten, open akkoorden, capo-tip |
 | `src/lib/constraints.ts` | de eisen van een quest en de controle daarop |
 | `src/lib/audio.ts` | afspelen: Karplus-Strong snaren plus klik |
-| `src/lib/useRecorder.ts` | opnemen via de geluidskaart |
+| `src/lib/useRecorder.ts` | opnemen via de geluidskaart, en knippen per ronde |
+| `src/lib/comp.ts` | samenstellen: per maat een take kiezen en dat afspelen |
 | `src/lib/spiritMesh.ts` | de 3D-opbouw van een karakter |
 | `src/content/keys.ts` | de 24 toonsoort-karakters |
 | `src/content/challenges.ts` | de quests, los van toonsoort |
 | `src/components/SongEditor.tsx` | de werkplek: drie kolommen |
+| `src/components/CompLanes.tsx` | de banen waarin je per maat een opname aantikt |
 | `src/components/SpiritStage.tsx` | één gedeeld WebGL-venster voor alle figuurtjes |
 
 ## Beslissingen die al genomen zijn
@@ -56,18 +58,24 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 - **Opnames** staan als bestand op schijf onder `MAKEMUSIC_DATA` (standaard
   `.data/takes`), alleen de gegevens in de database. Op een server moet dat pad
   op een volume staan.
+- **De speler plant vooruit in stukjes** in plaats van alles in één keer, want
+  anders kan een lus niet eindeloos doorlopen.
+- **Bij loop-opnemen wordt de opname per ronde doorgeknipt.** De nieuwe opname
+  begint vóór de oude stopt, zodat er geen gaatje in je spel valt. De eerste
+  knip gooit het aftellen weg. Een take weet zijn eigen tempo en maatbereik,
+  anders kun je hem later niet op zijn plek leggen.
+- **De comp is niet meer dan een lijstje maatnummers** in de songgegevens; de
+  opnames zelf blijven onaangeraakt.
 
 ## Waar we gebleven waren
 
 Werkend: quests, de werkplek met drie kolommen, akkoorden slepen of kiezen bij
 hover, toonsoortenscherm met 3D-figuur, CAGED-hals en de hals vanuit de speler,
-tweetaligheid, afspelen met tempo en klik, tekst per deel, en opnemen met keuze
-van ingang.
+tweetaligheid, afspelen met tempo en klik, tekst per deel, opnemen met keuze
+van ingang, een lus over een deel of maatbereik, elke ronde een eigen take, en
+per maat kiezen welke take je houdt.
 
 Nog te doen:
-1. **Loopen en loop-opnemen**: een lus over een deel of maatbereik, elke ronde
-   een nieuwe take.
-2. **Compen**: takes als lagen naast elkaar, per stuk kiezen wat je houdt.
-3. **Uitrusting vrijspelen**: quests afronden geeft hoeden, brillen en
+1. **Uitrusting vrijspelen**: quests afronden geeft hoeden, brillen en
    voorwerpen voor het karakter waarmee je werkte. De slots staan er al, leeg.
-4. **Gehoor-quests**: fragmenten herkennen (toonsoort, progressie).
+2. **Gehoor-quests**: fragmenten herkennen (toonsoort, progressie).

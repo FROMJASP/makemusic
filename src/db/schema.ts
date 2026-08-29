@@ -25,8 +25,14 @@ export const takes = pgTable("takes", {
   durationMs: integer("duration_ms").notNull().default(0),
   /** Handmatige verschuiving in milliseconden, om de opname gelijk te leggen. */
   offsetMs: integer("offset_ms").notNull().default(0),
-  /** Bij welke maat de opname begon. */
+  /** Bij welke maat de opname begon, geteld over alle delen heen. */
   startBar: integer("start_bar").notNull().default(0),
+  /** Hoeveel maten de opname beslaat. Bij een lus is dat de lengte van de lus. */
+  barCount: integer("bar_count").notNull().default(0),
+  /** Het tempo waarop gespeeld werd; zonder dat weet je niet waar een maat ligt. */
+  bpm: integer("bpm").notNull().default(92),
+  /** De hoeveelste ronde van de lus. Nul als er niet in een lus is opgenomen. */
+  lap: integer("lap").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

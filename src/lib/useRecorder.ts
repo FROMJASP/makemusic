@@ -13,6 +13,12 @@ export interface Recording {
   ms: number;
 }
 
+interface Live {
+  rec: MediaRecorder;
+  chunks: Blob[];
+  startedAt: number;
+}
+
 /**
  * Verbinding met je geluidskaart. Alle browserbewerking staat uit: echo-
  * onderdrukking en ruisfilters zijn voor spraak en slopen een gitaarsignaal.
@@ -37,9 +43,9 @@ export function useRecorder() {
   const ctx = useRef<AudioContext | null>(null);
   const analyser = useRef<AnalyserNode | null>(null);
   const raf = useRef(0);
-  const recorder = useRef<MediaRecorder | null>(null);
-  const chunks = useRef<Blob[]>([]);
-  const startedAt = useRef(0);
+  /** De lopende opname. Elke opname houdt zijn eigen stukjes vast, want bij
+      het knippen lopen er heel even twee naast elkaar. */
+  const live = useRef<Live | null>(null);
 
   const refreshDevices = useCallback(async () => {
     const all = await navigator.mediaDevices.enumerateDevices();
@@ -153,36 +159,56 @@ export function useRecorder() {
 
   useEffect(() => () => disarm(), [disarm]);
 
-  const start = useCallback(() => {
+  /** Een nieuwe opname beginnen op het losgetrokken kanaal. */
+  const begin = useCallback((): Live | null => {
     const source = picked.current ?? stream.current;
-    if (!source) return false;
+    if (!source) return null;
     const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
     const mime = types.find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
     const rec = new MediaRecorder(source, mime ? { mimeType: mime } : undefined);
-    chunks.current = [];
+    const take: Live = { rec, chunks: [], startedAt: performance.now() };
     rec.ondataavailable = (e) => {
-      if (e.data.size) chunks.current.push(e.data);
+      if (e.data.size) take.chunks.push(e.data);
     };
     rec.start(250);
-    recorder.current = rec;
-    startedAt.current = performance.now();
-    return true;
+    return take;
   }, []);
 
-  const stop = useCallback(async (): Promise<Recording | null> => {
-    const rec = recorder.current;
-    if (!rec || rec.state === "inactive") return null;
-    const ms = performance.now() - startedAt.current;
+  async function finish(take: Live): Promise<Recording> {
+    const ms = performance.now() - take.startedAt;
     const done = new Promise<void>((resolve) => {
-      rec.onstop = () => resolve();
+      take.rec.onstop = () => resolve();
     });
-    rec.stop();
+    if (take.rec.state !== "inactive") take.rec.stop();
     await done;
-    recorder.current = null;
-    const blob = new Blob(chunks.current, { type: rec.mimeType || "audio/webm" });
-    chunks.current = [];
-    return { blob, ms };
+    return { blob: new Blob(take.chunks, { type: take.rec.mimeType || "audio/webm" }), ms };
+  }
+
+  const start = useCallback(() => {
+    const take = begin();
+    if (!take) return false;
+    live.current = take;
+    return true;
+  }, [begin]);
+
+  const stop = useCallback(async (): Promise<Recording | null> => {
+    const take = live.current;
+    live.current = null;
+    if (!take) return null;
+    return finish(take);
   }, []);
+
+  /**
+   * De opname afknippen en meteen een nieuwe beginnen. De nieuwe wordt eerst
+   * gestart en pas daarna de oude gestopt: dan overlappen ze een paar
+   * milliseconden in plaats van dat er een gaatje in je spel valt.
+   */
+  const cut = useCallback(async (): Promise<Recording | null> => {
+    const previous = live.current;
+    live.current = begin();
+    if (!previous) return null;
+    return finish(previous);
+  }, [begin]);
 
   return {
     devices,
@@ -201,5 +227,7 @@ export function useRecorder() {
     error,
     start,
     stop,
+    cut,
+    recording: () => live.current !== null,
   };
 }

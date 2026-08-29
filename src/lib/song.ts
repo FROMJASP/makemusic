@@ -24,6 +24,13 @@ export interface SongData {
   /** De gekozen metgezel(len) van de quest, als toonsoort. */
   questKeys?: Key[];
   sections: Section[];
+  /** De lus: een maatbereik dat je blijft herhalen, geteld over alle delen heen. */
+  loop?: { from: number; to: number } | null;
+  /**
+   * Het samenstellen: per maat welke opname je houdt. De sleutel is het
+   * maatnummer over alle delen heen, de waarde de take.
+   */
+  comp?: Record<string, string>;
   /** Wat viel je op tijdens het maken? Dit is waar het leren blijft hangen. */
   reflection?: string;
 }
@@ -40,6 +47,26 @@ export function emptySong(key: Key, names: { verse: string; chorus: string }): S
 
 export function bars(n: number): Bar[] {
   return Array.from({ length: n }, () => ({ chord: "", triad: null }));
+}
+
+/** Hoeveel maten het stuk in totaal heeft, over alle delen heen. */
+export function totalBars(song: SongData): number {
+  return song.sections.reduce((n, s) => n + s.bars.length, 0);
+}
+
+/** Het maatnummer over alle delen heen waar een deel begint. */
+export function sectionOffset(song: SongData, index: number): number {
+  return song.sections.slice(0, index).reduce((n, s) => n + s.bars.length, 0);
+}
+
+/** De maat op een plek in het hele stuk, met de toonsoort van zijn deel erbij. */
+export function flatBars(song: SongData): { chord: string; key: Key }[] {
+  const out: { chord: string; key: Key }[] = [];
+  for (const section of song.sections) {
+    const key = sectionKey(song, section);
+    for (const bar of section.bars) out.push({ chord: bar.chord, key });
+  }
+  return out;
 }
 
 export function sectionKey(song: SongData, section: Section): Key {

@@ -21,6 +21,7 @@ export function RecordBar({
   onStopRecord,
   takes,
   onDeleteTake,
+  loopLabel,
   disabledReason,
 }: {
   devices: InputDevice[];
@@ -37,6 +38,8 @@ export function RecordBar({
   onStopRecord: () => void;
   takes: Take[];
   onDeleteTake: (id: string) => void;
+  /** Wat de lus doet, als hij aanstaat. Anders niets. */
+  loopLabel: string | null;
   disabledReason: string | null;
 }) {
   const { t } = useT();
@@ -90,6 +93,7 @@ export function RecordBar({
         </button>
       </div>
 
+      {loopLabel && <p className="mt-2 text-[12px] text-[var(--ink-3)]">⟲ {loopLabel}</p>}
       {error && <p className="mt-2 text-[12px] text-[var(--rust)]">{t.micDenied}</p>}
       {!error && disabledReason && (
         <p className="mt-2 text-[12px] text-[var(--ink-3)]">{disabledReason}</p>
@@ -103,8 +107,15 @@ export function RecordBar({
           <ul className="space-y-1.5">
             {takes.map((take) => (
               <li key={take.id} className="slot flex items-center gap-3 px-3 py-1.5">
-                <span className="display w-[5.5rem] shrink-0 truncate text-[13px]">
-                  {take.name}
+                <span className="w-[9rem] shrink-0">
+                  <span className="display block truncate text-[13px] leading-tight">
+                    {take.name}
+                  </span>
+                  {take.barCount > 0 && (
+                    <span className="block text-[10px] font-bold leading-tight text-[var(--ink-3)]">
+                      {t.takeBars(take.startBar + 1, take.startBar + take.barCount)}
+                    </span>
+                  )}
                 </span>
                 <audio
                   controls
