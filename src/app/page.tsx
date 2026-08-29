@@ -3,54 +3,93 @@ import { db } from "@/db";
 import { songs } from "@/db/schema";
 import { CHALLENGES } from "@/content/challenges";
 import { keyLabel } from "@/lib/theory";
+import { checkAll } from "@/lib/constraints";
+import { Glyph, Flourish } from "@/components/Glyph";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const all = await db.select().from(songs);
-  const counts = new Map<string, number>();
-  for (const s of all) counts.set(s.challengeId, (counts.get(s.challengeId) ?? 0) + 1);
+  const byChallenge = new Map<string, typeof all>();
+  for (const s of all) {
+    const list = byChallenge.get(s.challengeId) ?? [];
+    list.push(s);
+    byChallenge.set(s.challengeId, list);
+  }
 
   return (
-    <div className="space-y-10">
-      <div className="max-w-2xl space-y-3">
-        <h1 className="text-2xl font-semibold tracking-tight text-stone-100">Challenges</h1>
-        <p className="text-sm leading-relaxed text-stone-400">
-          Elke challenge is een set beperkingen. Je kunt er zoveel liedjes onder maken als je
-          wil, niets wordt beoordeeld. De beperkingen duwen je in materiaal dat je anders
-          overslaat, en dat is waar je van leert.
-        </p>
+    <div>
+      <div className="mb-5 flex items-center justify-center gap-3">
+        <Flourish />
+        <h1 className="display text-[26px] leading-none">Oefeningen</h1>
+        <Flourish flip />
       </div>
 
-      <ol className="space-y-3">
+      <p className="mx-auto mb-6 max-w-lg text-center text-[14px] text-[var(--ink-2)]">
+        Elke oefening geeft je een paar beperkingen en verder niets. Schrijf er zoveel
+        stukken onder als je wil, niemand kijkt ze na.
+      </p>
+
+      <ul className="space-y-2">
         {CHALLENGES.map((c) => {
-          const n = counts.get(c.id) ?? 0;
+          const mine = byChallenge.get(c.id) ?? [];
+          const best = mine.reduce((acc, s) => {
+            const r = checkAll(c.constraints, s.data);
+            return Math.max(acc, r.filter((x) => x.satisfied).length);
+          }, 0);
+          const total = c.constraints.length;
+          const done = mine.length > 0 && best === total;
+
           return (
             <li key={c.id}>
               <Link
                 href={`/challenge/${c.id}`}
-                className="group flex items-start gap-4 rounded-lg border border-stone-800 bg-stone-900/40 p-4 transition hover:border-stone-700 hover:bg-stone-900"
+                className={`slot ${done ? "slot-active" : ""} flex items-center gap-3.5 px-3.5 py-3`}
               >
-                <span className="mt-0.5 w-6 shrink-0 text-sm tabular-nums text-stone-600">
-                  {c.order}
+                <span className="tile text-[var(--ink-2)]">
+                  <Glyph name={c.icon} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium text-stone-100">{c.title}</span>
-                  <span className="mt-1 block text-sm text-stone-400">{c.brief}</span>
+                  <span className="display block text-[17px] leading-tight">{c.title}</span>
+                  <span className="mt-0.5 block text-[13.5px] leading-snug text-[var(--ink-2)]">
+                    {c.brief}
+                  </span>
                 </span>
-                <span className="shrink-0 text-right">
-                  <span className="block text-xs text-stone-500">{keyLabel(c.defaultKey)}</span>
-                  {n > 0 && (
-                    <span className="mt-1 block text-xs text-emerald-500">
-                      {n} {n === 1 ? "song" : "songs"}
+                <span className="flex shrink-0 flex-col items-end gap-1">
+                  <span className="text-[12px] font-bold text-[var(--ink-3)]">
+                    {keyLabel(c.defaultKey)}
+                  </span>
+                  {mine.length > 0 ? (
+                    <span
+                      className={`text-[12px] font-extrabold ${
+                        done ? "text-[var(--sage-deep)]" : "text-[var(--ink-2)]"
+                      }`}
+                    >
+                      {best} / {total}
                     </span>
+                  ) : (
+                    <Star />
                   )}
                 </span>
               </Link>
             </li>
           );
         })}
-      </ol>
+      </ul>
     </div>
+  );
+}
+
+function Star() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden className="text-[var(--gold)]">
+      <path
+        d="M7 1.5 8.4 5.3 12.3 5.6 9.4 8.2l1 3.8L7 9.9 3.6 12l1-3.8L1.7 5.6l3.9-.3Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }

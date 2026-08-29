@@ -9,7 +9,6 @@ import { checkAll } from "@/lib/constraints";
 import {
   parseChord,
   analyzeChord,
-  keyLabel,
   KEY_CHOICES,
   Key,
   Mode,
@@ -42,7 +41,7 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
   const [, startTransition] = useTransition();
   const first = useRef(true);
 
-  // Autosave: dit is een schetsboek, niet een formulier. Niemand wil hier op opslaan drukken.
+  // Autosave: dit is een schetsboek, geen formulier. Niemand wil hier op opslaan drukken.
   useEffect(() => {
     if (first.current) {
       first.current = false;
@@ -92,48 +91,53 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
   }
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_280px]">
-      <div className="space-y-8">
-        <div className="space-y-3">
+    <div className="grid gap-10 lg:grid-cols-[1fr_15rem]">
+      <div>
+        <div className="mb-7">
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="w-full border-none bg-transparent text-2xl font-semibold tracking-tight text-stone-100 outline-none placeholder:text-stone-700"
+            className="display w-full border-b-2 border-dotted border-[var(--ink-3)] bg-transparent pb-1 text-[22px] outline-none focus:border-[var(--sage-deep)]"
             placeholder="Naamloos"
           />
-          <KeyPicker
-            value={data.key}
-            onChange={(key) =>
-              update((d) => {
-                const from = d.key;
-                d.key = key;
-                // Transponeer mee: je wil je idee behouden als je van toonsoort wisselt.
-                for (const s of d.sections) {
-                  if (s.key) continue;
-                  for (const b of s.bars) if (b.chord) b.chord = transposeChord(b.chord, from, key);
-                }
-              })
-            }
-          />
+          <div className="mt-2 flex items-baseline gap-2 text-[13px] text-[var(--ink-2)]">
+            <span className="italic">geschreven in</span>
+            <KeyPicker
+              value={data.key}
+              onChange={(key) =>
+                update((d) => {
+                  const from = d.key;
+                  d.key = key;
+                  // Transponeer mee: je wil je idee behouden als je van toonsoort wisselt.
+                  for (const s of d.sections) {
+                    if (s.key) continue;
+                    for (const b of s.bars) if (b.chord) b.chord = transposeChord(b.chord, from, key);
+                  }
+                })
+              }
+            />
+          </div>
         </div>
 
         <ChordPalette songKey={data.key} />
 
-        {data.sections.map((section, si) => (
-          <SectionEditor
-            key={section.id}
-            section={section}
-            song={data}
-            sectionIndex={si}
-            onMoveBar={moveBar}
-            onChange={(fn) => update((d) => fn(d.sections[si]))}
-            onRemove={
-              data.sections.length > 1
-                ? () => update((d) => void d.sections.splice(si, 1))
-                : undefined
-            }
-          />
-        ))}
+        <div className="space-y-9">
+          {data.sections.map((section, si) => (
+            <SectionEditor
+              key={section.id}
+              section={section}
+              song={data}
+              sectionIndex={si}
+              onMoveBar={moveBar}
+              onChange={(fn) => update((d) => fn(d.sections[si]))}
+              onRemove={
+                data.sections.length > 1
+                  ? () => update((d) => void d.sections.splice(si, 1))
+                  : undefined
+              }
+            />
+          ))}
+        </div>
 
         <button
           onClick={() =>
@@ -145,36 +149,34 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
               }),
             )
           }
-          className="rounded-md border border-dashed border-stone-800 px-4 py-2 text-xs text-stone-500 transition hover:border-stone-700 hover:text-stone-300"
+          className="slot mt-4 px-3.5 py-2 text-[13px] font-bold text-[var(--ink-2)]"
         >
-          + sectie
+          + nog een deel
         </button>
 
-        <div className="space-y-2">
-          <label className="text-xs font-medium uppercase tracking-wide text-stone-500">
-            Wat viel je op?
-          </label>
+        <div className="mt-12">
+          <h3 className="label mb-2">Wat viel je op?</h3>
           <textarea
             value={data.reflection ?? ""}
             onChange={(e) => update((d) => void (d.reflection = e.target.value))}
             rows={3}
             placeholder="Eén zin is genoeg. Dit is wat je over een maand terugleest."
-            className="w-full rounded-md border border-stone-800 bg-stone-900/40 p-3 text-sm text-stone-200 outline-none placeholder:text-stone-600 focus:border-stone-700"
+            className="panel-soft w-full resize-none p-3 text-[14px] leading-relaxed outline-none"
           />
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="mt-10 flex items-center gap-5">
           {songId && (
             <>
               <button
                 onClick={startFresh}
-                className="text-xs text-stone-500 transition hover:text-stone-300"
+                className="slot px-3 py-1.5 text-[12px] font-bold text-[var(--ink-2)]"
               >
-                Nieuwe song beginnen
+                Nieuw blad
               </button>
               <form action={deleteSong.bind(null, songId, challenge.id)}>
-                <button className="text-xs text-stone-600 transition hover:text-red-400">
-                  Verwijderen
+                <button className="slot px-3 py-1.5 text-[12px] font-bold text-[var(--ink-3)] hover:text-[var(--rust)]">
+                  Weggooien
                 </button>
               </form>
             </>
@@ -182,55 +184,71 @@ export function SongEditor({ song, challenge }: { song: Song | null; challenge: 
         </div>
       </div>
 
-      <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
-        <div className="rounded-lg border border-stone-800 bg-stone-900/40 p-4">
+      {/* De kantlijn: nagekeken door de docent. */}
+      <aside className="lg:sticky lg:top-6 lg:self-start">
+        <div className="panel-soft p-4">
           <div className="flex items-baseline justify-between">
-            <h2 className="text-xs font-medium uppercase tracking-wide text-stone-500">
-              Opdracht
-            </h2>
-            <span
-              className={`text-xs tabular-nums ${
-                doneCount === results.length ? "text-emerald-500" : "text-stone-500"
-              }`}
-            >
-              {doneCount}/{results.length}
-            </span>
+            <h3 className="label">Gevraagd</h3>
+            <span className="text-[12px] font-extrabold text-[var(--ink-2)]">{doneCount} / {results.length}</span>
           </div>
-          <ul className="mt-3 space-y-2.5">
+          <ul className="mt-3 space-y-3">
             {results.map((r, i) => (
-              <li key={i} className="flex gap-2 text-xs leading-relaxed">
-                <span className={r.satisfied ? "text-emerald-500" : "text-stone-700"}>
-                  {r.satisfied ? "✓" : "○"}
+              <li key={i} className="flex gap-2 text-[13.5px] leading-snug">
+                <span className="mt-0.5 w-3.5 shrink-0">
+                  {r.satisfied ? (
+                    <Tick />
+                  ) : (
+                    <span
+                      className="mt-0.5 block h-3 w-3 border-[1.5px] border-[var(--ink-3)]"
+                      style={{ borderRadius: "3px 2px 4px 2px" }}
+                    />
+                  )}
                 </span>
                 <span>
-                  <span className={r.satisfied ? "text-stone-400" : "text-stone-300"}>
+                  <span className={r.satisfied ? "text-[var(--ink-3)] line-through decoration-[var(--sage-deep)]" : "text-[var(--ink)]"}>
                     {r.label}
                   </span>
                   {!r.satisfied && r.detail && (
-                    <span className="mt-0.5 block text-stone-600">{r.detail}</span>
+                    <span className="mt-0.5 block text-[12px] text-[var(--rust)]">
+                      {r.detail}
+                    </span>
                   )}
                 </span>
               </li>
             ))}
           </ul>
+          <p className="mt-4 text-[11.5px] text-[var(--ink-3)]">
+            {!songId
+              ? "nog niets neergelegd"
+              : saved
+                ? "bewaard"
+                : "bewaren…"}
+          </p>
         </div>
-
-        <p className="text-xs text-stone-600">
-          {!songId ? "Nog niet opgeslagen, begint zodra je iets neerzet" : saved ? "Opgeslagen" : "Opslaan…"}
-        </p>
       </aside>
     </div>
   );
 }
 
+function Tick() {
+  return (
+    <svg className="tick" width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+      <path
+        d="M1.5 7.5 L5 11 L12.5 2"
+        fill="none"
+        stroke="var(--sage-deep)"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function KeyPicker({ value, onChange }: { value: Key; onChange: (k: Key) => void }) {
   return (
-    <div className="flex items-center gap-2">
-      <select
-        value={value.tonic}
-        onChange={(e) => onChange({ ...value, tonic: e.target.value })}
-        className="rounded border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300"
-      >
+    <span className="inline-flex items-baseline gap-1.5">
+      <select value={value.tonic} onChange={(e) => onChange({ ...value, tonic: e.target.value })}>
         {KEY_CHOICES.map((k) => (
           <option key={k} value={k}>{k}</option>
         ))}
@@ -238,12 +256,11 @@ function KeyPicker({ value, onChange }: { value: Key; onChange: (k: Key) => void
       <select
         value={value.mode}
         onChange={(e) => onChange({ ...value, mode: e.target.value as Mode })}
-        className="rounded border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300"
       >
         <option value="major">majeur</option>
         <option value="minor">mineur</option>
       </select>
-    </div>
+    </span>
   );
 }
 
@@ -264,52 +281,69 @@ function SectionEditor({
 }) {
   const key = sectionKey(song, section);
 
+  // Vier maten per systeem, zoals op een notenbalk.
+  const systems: number[][] = [];
+  for (let i = 0; i < section.bars.length; i += 4) {
+    systems.push(section.bars.map((_, k) => k).slice(i, i + 4));
+  }
+
   return (
-    <section className="space-y-3">
-      <div className="flex items-center gap-3">
+    <section>
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <input
           value={section.name}
           onChange={(e) => onChange((s) => void (s.name = e.target.value))}
-          className="border-none bg-transparent text-sm font-medium text-stone-200 outline-none"
+          className="display bg-transparent text-[16px] outline-none"
+          size={Math.max(section.name.length, 6)}
         />
-        <label className="flex items-center gap-1.5 text-[11px] text-stone-600">
+        <label className="flex items-center gap-1.5 text-[12px] text-[var(--ink-3)]">
           <input
             type="checkbox"
             checked={!!section.key}
             onChange={(e) =>
               onChange((s) => void (s.key = e.target.checked ? { ...song.key } : null))
             }
-            className="accent-stone-500"
+            className="h-3 w-3 accent-[var(--sage-deep)]"
           />
           eigen toonsoort
         </label>
         {section.key && (
           <KeyPicker value={section.key} onChange={(k) => onChange((s) => void (s.key = k))} />
         )}
-        <span className="ml-auto flex gap-3 text-[11px] text-stone-600">
-          <button onClick={() => onChange((s) => void s.bars.push(...makeBars(4)))} className="hover:text-stone-400">
-            + 4 maten
+        <span className="ml-auto flex gap-3 text-[12px] font-bold text-[var(--ink-3)]">
+          <button
+            onClick={() => onChange((s) => void s.bars.push(...makeBars(4)))}
+            className="hover:text-[var(--ink)]"
+          >
+            vier maten erbij
           </button>
           {onRemove && (
-            <button onClick={onRemove} className="hover:text-red-400">
-              verwijder
+            <button onClick={onRemove} className="hover:text-[var(--rust)]">
+              deel weg
             </button>
           )}
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {section.bars.map((bar, bi) => (
-          <BarCell
-            key={bi}
-            bar={bar}
-            songKey={key}
-            index={bi}
-            sectionIndex={sectionIndex}
-            onMoveBar={onMoveBar}
-            onChange={(fn) => onChange((s) => fn(s.bars[bi]))}
-            onRemove={() => onChange((s) => void s.bars.splice(bi, 1))}
-          />
+      <div className="space-y-3">
+        {systems.map((indices, si) => (
+          <div
+            key={si}
+            className="system grid grid-cols-4"
+          >
+            {indices.map((bi) => (
+              <BarCell
+                key={bi}
+                bar={section.bars[bi]}
+                songKey={key}
+                index={bi}
+                sectionIndex={sectionIndex}
+                onMoveBar={onMoveBar}
+                onChange={(fn) => onChange((s) => fn(s.bars[bi]))}
+                onRemove={() => onChange((s) => void s.bars.splice(bi, 1))}
+              />
+            ))}
+          </div>
         ))}
       </div>
     </section>
@@ -364,8 +398,8 @@ function BarCell({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
       }}
       onDrop={handleDrop}
-      className={`group relative rounded-md border bg-stone-900/40 p-2 transition ${
-        over ? "border-emerald-600 bg-emerald-950/20" : "border-stone-800"
+      className={`group relative min-h-[74px] border-l border-[var(--ink-soft)] px-2 py-2 transition-colors ${
+        over ? "bg-[color-mix(in_srgb,var(--sage)_45%,transparent)]" : ""
       }`}
     >
       <span
@@ -374,39 +408,43 @@ function BarCell({
           e.dataTransfer.setData("text/bar", JSON.stringify({ s: sectionIndex, b: index }));
           e.dataTransfer.effectAllowed = "move";
         }}
-        title="Sleep om de volgorde te veranderen"
-        className="absolute left-1 top-1 cursor-grab text-[11px] leading-none text-stone-700 opacity-0 transition group-hover:opacity-100 active:cursor-grabbing"
+        title="Verslepen om de volgorde te veranderen"
+        className="absolute left-1 top-0.5 cursor-grab text-[11px] leading-none text-[var(--ink-3)] opacity-0 transition group-hover:opacity-100 active:cursor-grabbing"
       >
         ⠿
       </span>
       <button
         onClick={onRemove}
-        title="Maat verwijderen"
-        className="absolute right-1 top-1 text-[11px] leading-none text-stone-700 opacity-0 transition hover:text-red-400 group-hover:opacity-100"
+        title="Maat weghalen"
+        className="absolute right-1 top-0.5 text-[12px] leading-none text-[var(--ink-3)] opacity-0 transition hover:text-[var(--rust)] group-hover:opacity-100"
       >
         ×
       </button>
+
       <input
         value={bar.chord}
         onChange={(e) => onChange((b) => void (b.chord = e.target.value))}
         onDragOver={(e) => e.preventDefault()}
         onDrop={handleDrop}
-        placeholder="sleep hier"
-        className="w-full border-none bg-transparent text-center text-sm text-stone-100 outline-none placeholder:text-[10px] placeholder:text-stone-700"
+        placeholder="·"
+        className="display w-full bg-transparent text-center text-[18px] outline-none placeholder:text-[var(--ink-3)]"
       />
+
       <div
-        className="relative mt-1 text-center text-[10px]"
+        className="relative mt-0.5 text-center"
         onMouseEnter={() => setPeek(true)}
         onMouseLeave={() => setPeek(false)}
       >
         {degree ? (
           <span
-            className={`cursor-help ${degree.diatonic ? "text-stone-500" : "text-amber-600"}`}
+            className={`cursor-help text-[12px] ${
+              degree.diatonic ? "text-[var(--ink-2)]" : "text-[var(--rust)]"
+            }`}
           >
             {degree.numeral}
           </span>
         ) : (
-          <span className="text-stone-800">·</span>
+          <span className="text-[12px] text-transparent">·</span>
         )}
         {peek && chord && (
           <div className="absolute left-1/2 top-full z-30 -translate-x-1/2 pt-1">
@@ -420,17 +458,17 @@ function BarCell({
       </div>
 
       {chord && (
-        <div className="mt-2 border-t border-stone-800 pt-2">
+        <div className="mt-1.5">
           {bar.triad ? (
-            <div className="flex items-start gap-2">
+            <div className="flex items-start justify-center gap-1.5">
               <TriadDiagram shape={shape} />
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex min-w-0 flex-col gap-1 pt-1">
                 <select
                   value={bar.triad.inversion}
                   onChange={(e) =>
                     onChange((b) => void (b.triad!.inversion = Number(e.target.value) as Inversion))
                   }
-                  className="rounded border border-stone-800 bg-stone-900 px-1 py-0.5 text-[10px] text-stone-400"
+                  className="text-[10.5px]"
                 >
                   {([0, 1, 2] as Inversion[]).map((i) => (
                     <option key={i} value={i}>{INVERSION_LABELS[i]}</option>
@@ -441,7 +479,7 @@ function BarCell({
                   onChange={(e) =>
                     onChange((b) => void (b.triad!.stringSet = e.target.value as StringSet))
                   }
-                  className="rounded border border-stone-800 bg-stone-900 px-1 py-0.5 text-[10px] text-stone-400"
+                  className="text-[10.5px]"
                 >
                   {STRING_SETS_ORDER.map((s) => (
                     <option key={s} value={s}>snaren {s}</option>
@@ -449,20 +487,18 @@ function BarCell({
                 </select>
                 <button
                   onClick={() => onChange((b) => void (b.triad = null))}
-                  className="text-left text-[10px] text-stone-700 hover:text-stone-500"
+                  className="text-left text-[10.5px] text-[var(--ink-3)] hover:text-[var(--rust)]"
                 >
-                  weg
+                  weghalen
                 </button>
               </div>
             </div>
           ) : (
             <button
-              onClick={() =>
-                onChange((b) => void (b.triad = { inversion: 0, stringSet: "1-3" }))
-              }
-              className="w-full text-[10px] text-stone-600 transition hover:text-stone-400"
+              onClick={() => onChange((b) => void (b.triad = { inversion: 0, stringSet: "1-3" }))}
+              className="w-full text-[11px] font-bold text-[var(--ink-3)] opacity-0 transition hover:text-[var(--ink)] group-hover:opacity-100"
             >
-              + triad
+              tweede partij
             </button>
           )}
         </div>

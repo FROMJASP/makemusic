@@ -2,24 +2,28 @@
 
 import { TriadShape } from "@/lib/fretboard";
 
-/** Compact halsdiagram: zes snaren, vijf frets, drie stippen. */
+/**
+ * Halsdiagram zoals het in een lesboek getekend staat: zes snaren, vier vakjes,
+ * inkt op papier. De topbalk is dik als de greep bij de kop begint.
+ */
 export function TriadDiagram({ shape }: { shape: TriadShape | null }) {
-  if (!shape) {
-    return <div className="h-[74px] w-[64px] rounded border border-dashed border-stone-800" />;
-  }
-
-  const start = Math.max(0, shape.lowestFret - (shape.lowestFret > 0 ? 1 : 0));
+  const w = 58;
+  const h = 68;
+  const padX = 9;
+  const padY = 13;
   const rows = 4;
-  const w = 64;
-  const h = 74;
-  const padX = 8;
-  const padY = 12;
   const stringGap = (w - padX * 2) / 5;
   const fretGap = (h - padY * 2) / rows;
 
+  if (!shape) {
+    return <svg width={w} height={h} aria-hidden />;
+  }
+
+  const start = Math.max(0, shape.lowestFret - (shape.lowestFret > 0 ? 1 : 0));
+  const openFret = start === 0;
+
   return (
-    <svg width={w} height={h} className="shrink-0">
-      {/* snaren: index 0 links = laagste E */}
+    <svg width={w} height={h} aria-hidden>
       {Array.from({ length: 6 }, (_, i) => (
         <line
           key={i}
@@ -27,35 +31,52 @@ export function TriadDiagram({ shape }: { shape: TriadShape | null }) {
           y1={padY}
           x2={padX + i * stringGap}
           y2={h - padY}
-          stroke="#44403c"
-          strokeWidth={0.8}
+          stroke="var(--ink-2)"
+          strokeWidth={0.9}
+          strokeLinecap="round"
         />
       ))}
       {Array.from({ length: rows + 1 }, (_, i) => (
         <line
           key={i}
-          x1={padX}
+          x1={padX - (openFret && i === 0 ? 1 : 0)}
           y1={padY + i * fretGap}
-          x2={w - padX}
+          x2={w - padX + (openFret && i === 0 ? 1 : 0)}
           y2={padY + i * fretGap}
-          stroke={start === 0 && i === 0 ? "#a8a29e" : "#44403c"}
-          strokeWidth={start === 0 && i === 0 ? 2 : 0.8}
+          stroke="var(--ink-2)"
+          strokeWidth={openFret && i === 0 ? 3 : 0.9}
+          strokeLinecap="round"
         />
       ))}
       {start > 0 && (
-        <text x={2} y={padY + fretGap * 0.7} fontSize={7} fill="#78716c">
+        <text
+          x={2}
+          y={padY + fretGap * 0.72}
+          fontSize={8.5}
+          fill="var(--ink-3)"
+          fontFamily="var(--font-ui)"
+        >
           {start + 1}
         </text>
       )}
       {shape.frets.map((fret, i) => {
-        const stringIndex = 6 - shape.strings[i]; // terug naar 0 = lage E
+        const stringIndex = 6 - shape.strings[i];
         const cx = padX + stringIndex * stringGap;
-        const rel = fret - start;
         if (fret === 0) {
-          return <circle key={i} cx={cx} cy={padY - 5} r={2.5} fill="none" stroke="#d6d3d1" strokeWidth={1} />;
+          return (
+            <circle
+              key={i}
+              cx={cx}
+              cy={padY - 6}
+              r={2.6}
+              fill="none"
+              stroke="var(--ink-2)"
+              strokeWidth={1.1}
+            />
+          );
         }
-        const cy = padY + (rel - 0.5) * fretGap;
-        return <circle key={i} cx={cx} cy={cy} r={4} fill="#d6d3d1" />;
+        const cy = padY + (fret - start - 0.5) * fretGap;
+        return <circle key={i} cx={cx} cy={cy} r={4.1} fill="var(--ink)" />;
       })}
     </svg>
   );

@@ -1,12 +1,12 @@
 "use client";
 
-import { parseChord, Key, noteName } from "@/lib/theory";
+import { parseChord, Key } from "@/lib/theory";
 import { triadShape, Inversion, StringSet, INVERSION_LABELS } from "@/lib/fretboard";
 import { TriadDiagram } from "./TriadDiagram";
 
 const INVERSIONS: Inversion[] = [0, 1, 2];
 
-/** De drie omkeringen van een akkoord op één snarenset, om even te kunnen kijken. */
+/** De drie omkeringen van hetzelfde akkoord op één snarenset. */
 export function VoicingCard({
   symbol,
   songKey,
@@ -20,37 +20,27 @@ export function VoicingCard({
   if (!chord) return null;
 
   return (
-    <div className="w-max rounded-lg border border-stone-700 bg-stone-900 p-3 shadow-xl shadow-black/60">
-      <div className="mb-2 flex items-baseline gap-2">
-        <span className="text-sm font-medium text-stone-100">{symbol}</span>
-        <span className="text-[10px] text-stone-500">snaren {stringSet}</span>
-      </div>
-      <div className="flex gap-3">
+    <figure className="panel-soft w-max px-3.5 pb-2.5 pt-2 shadow-[0_8px_20px_-10px_rgba(61,48,37,0.6)]">
+      <figcaption className="mb-1.5 flex items-baseline gap-2">
+        <span className="display text-[15px] leading-none">{symbol}</span>
+        <span className="label">snaren {stringSet}</span>
+      </figcaption>
+      <div className="flex gap-3.5">
         {INVERSIONS.map((inv) => {
           const shape = triadShape(chord, inv, stringSet, songKey);
           return (
-            <div key={inv} className="flex flex-col items-center gap-1">
+            <div key={inv} className="flex flex-col items-center">
               <TriadDiagram shape={shape} />
-              <span className="text-[9px] leading-none text-stone-500">
+              <span className="mt-1 text-[10.5px] leading-tight text-[var(--ink-2)]">
                 {INVERSION_LABELS[inv]}
               </span>
-              <span className="text-[9px] leading-none text-stone-600">
-                {shape ? shape.notes.join(" ") : " "}
+              <span className="text-[10.5px] leading-tight text-[var(--ink-3)]">
+                {shape ? shape.notes.join(" ") : "niet speelbaar"}
               </span>
             </div>
           );
         })}
       </div>
-      <p className="mt-2 text-[10px] text-stone-600">
-        bas: {INVERSIONS.map((i) => {
-          const s = triadShape(chord, i, stringSet, songKey);
-          return s ? s.bassNote : "?";
-        }).join(" / ")}
-      </p>
-    </div>
+    </figure>
   );
-}
-
-export function noteLabel(pc: number, key: Key) {
-  return noteName(pc, key);
 }

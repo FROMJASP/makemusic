@@ -3,10 +3,12 @@
 
 import { Constraint } from "@/lib/constraints";
 import { Key } from "@/lib/theory";
+import { GlyphName } from "@/components/Glyph";
 
 export interface Challenge {
   id: string;
   order: number;
+  icon: GlyphName;
   title: string;
   /** Wat je gaat doen, in één zin. */
   brief: string;
@@ -28,6 +30,7 @@ const Eb: Key = { tonic: "Eb", mode: "major" };
 export const CHALLENGES: Challenge[] = [
   {
     id: "c-major-first",
+    icon: "note",
     order: 1,
     title: "Couplet + refrein in C",
     brief: "Schrijf een couplet en een refrein, alleen met akkoorden uit C majeur.",
@@ -43,6 +46,7 @@ export const CHALLENGES: Challenge[] = [
   },
   {
     id: "c-major-triads",
+    icon: "triad",
     order: 2,
     title: "Tweede partij in triads",
     brief: "Neem je song in C en zet er een tweede partij onder die dezelfde akkoorden als triads speelt.",
@@ -58,6 +62,7 @@ export const CHALLENGES: Challenge[] = [
   },
   {
     id: "d-major-same",
+    icon: "keys",
     order: 3,
     title: "Hetzelfde, maar in D",
     brief: "Schrijf opnieuw een couplet + refrein, nu in D majeur. Mag een nieuw liedje zijn.",
@@ -73,6 +78,7 @@ export const CHALLENGES: Challenge[] = [
   },
   {
     id: "cadence-half",
+    icon: "cadence",
     order: 4,
     title: "Laat het couplet hangen",
     brief: "Schrijf een couplet dat op de V eindigt en een refrein dat op de I eindigt.",
@@ -88,6 +94,7 @@ export const CHALLENGES: Challenge[] = [
   },
   {
     id: "triads-across-neck",
+    icon: "neck",
     order: 5,
     title: "Eén akkoord, vier plekken",
     brief: "Schrijf iets in A waarbij de triad-partij minstens drie verschillende snarensets gebruikt.",
@@ -104,6 +111,7 @@ export const CHALLENGES: Challenge[] = [
   },
   {
     id: "relative-minor",
+    icon: "moon",
     order: 6,
     title: "Draai naar de parallelle mineur",
     brief: "Schrijf een song in C met een sectie die in A mineur staat.",
@@ -118,6 +126,7 @@ export const CHALLENGES: Challenge[] = [
   },
   {
     id: "modulate-up",
+    icon: "stairs",
     order: 7,
     title: "Truckerskey",
     brief: "Schrijf een refrein in D en herhaal het een hele toon hoger, in Eb.",
