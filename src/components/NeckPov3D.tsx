@@ -224,8 +224,18 @@ export function NeckPov3D({
 
     // De camera staat waar je hoofd staat: boven de body, aan jouw kant, en
     // kijkt langs de hals naar de kam.
-    camera.position.set(bodyX + 1.1, 3.3, 2.35);
-    camera.lookAt(NUT_X + 2.4, -0.15, 0);
+    // Basisstand van de camera. Zoomen schuift 'm langs deze kijklijn heen en
+    // weer, zodat de hoek hetzelfde blijft en alleen de afstand verandert.
+    const target = new THREE.Vector3(NUT_X + 2.4, -0.15, 0);
+    const home = new THREE.Vector3(bodyX + 1.1, 3.3, 2.35);
+    const offset = home.clone().sub(target);
+    let dolly = 1;
+
+    function place() {
+      camera.position.copy(target).add(offset.clone().multiplyScalar(dolly));
+      camera.lookAt(target);
+    }
+    place();
 
     function resize() {
       const w = el!.clientWidth;
@@ -261,6 +271,15 @@ export function NeckPov3D({
     function onUp() {
       dragging = false;
     }
+    function onWheel(e: WheelEvent) {
+      e.preventDefault();
+      // Trackpad-knijpen komt binnen als wheel met ctrlKey; beide voelen gelijk.
+      const step = e.ctrlKey ? e.deltaY * 0.012 : e.deltaY * 0.0016;
+      dolly = Math.max(0.45, Math.min(1.35, dolly + step));
+      place();
+    }
+    renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
+
     renderer.domElement.addEventListener("pointerdown", onDown);
     renderer.domElement.addEventListener("pointermove", onMove);
     renderer.domElement.addEventListener("pointerup", onUp);
@@ -278,6 +297,7 @@ export function NeckPov3D({
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      renderer.domElement.removeEventListener("wheel", onWheel);
       renderer.domElement.removeEventListener("pointerdown", onDown);
       renderer.domElement.removeEventListener("pointermove", onMove);
       renderer.domElement.removeEventListener("pointerup", onUp);

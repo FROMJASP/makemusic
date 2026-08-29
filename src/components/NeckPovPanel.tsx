@@ -54,7 +54,7 @@ export function NeckPovPanel({ songKey }: { songKey: Key }) {
       <div className="pointer-events-none absolute bottom-4 left-5 right-5 flex items-end justify-between gap-4">
         <p className="max-w-md text-[11.5px] leading-snug text-[var(--ink-2)]">{t.povHint}</p>
         <span className="shrink-0 text-[11px] text-[var(--ink-3)]">
-          {keyLabel(songKey, t)} · {t.dragToTurn}
+          {keyLabel(songKey, t)} · {t.dragToTurn} · {t.scrollToZoom}
         </span>
       </div>
     </div>

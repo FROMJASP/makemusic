@@ -41,6 +41,7 @@ export interface Dict {
   slotEyewear: string;
   slotItem: string;
   dragToTurn: string;
+  scrollToZoom: string;
   viewSpirit: string;
   viewNeck: string;
   viewPov: string;
@@ -196,6 +197,7 @@ const nl: Dict = {
   slotEyewear: "Bril",
   slotItem: "In de hand",
   dragToTurn: "sleep om te draaien",
+  scrollToZoom: "scroll om in te zoomen",
   viewSpirit: "Figuur",
   viewNeck: "Hals",
   viewPov: "Vanaf je schoot",
@@ -355,6 +357,7 @@ const en: Dict = {
   slotEyewear: "Glasses",
   slotItem: "In hand",
   dragToTurn: "drag to turn",
+  scrollToZoom: "scroll to zoom",
   viewSpirit: "Spirit",
   viewNeck: "Neck",
   viewPov: "From your lap",
