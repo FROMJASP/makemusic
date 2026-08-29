@@ -8,13 +8,26 @@ import { useT } from "@/i18n/client";
 const MARKERS = [3, 5, 7, 9, 15];
 const DOUBLE = [12];
 
-/** Elke vorm zijn eigen kleur, zoals in de bekende CAGED-diagrammen. */
+/**
+ * Elke vorm zijn eigen kleur. Twee tinten per vorm: een verzadigde voor de
+ * letter en het streepje, en een lichte voor de band zelf. De banden worden
+ * dekkend getekend, niet half doorzichtig: anders mengt elke overlap tot een
+ * nieuwe kleur en zie je er negen in plaats van vijf.
+ */
 const SHAPE_COLOR: Record<CagedShape, string> = {
-  C: "#d98a92",
-  A: "#a9c07d",
-  G: "#b6abd2",
-  E: "#e0a45c",
-  D: "#93b8d4",
+  C: "#c2555f",
+  A: "#6f9438",
+  G: "#7a68ac",
+  E: "#cf8329",
+  D: "#3d7ba6",
+};
+
+const SHAPE_BAND: Record<CagedShape, string> = {
+  C: "#f0cfcd",
+  A: "#d3e2ae",
+  G: "#d6cdeb",
+  E: "#f6dcb2",
+  D: "#c6dcec",
 };
 
 /**
@@ -67,21 +80,32 @@ export function Fretboard({ songKey }: { songKey: Key }) {
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
         <svg width={w} height={h} className="block">
           {/* De banden, met de letter van de vorm erboven */}
-          {boxes.map((b) => {
+          {boxes.map((b, bi) => {
             const dim = active && active.shape !== b.shape;
             const left = bandX(Math.max(0, b.from));
             const right = bandX(Math.min(FRETS + 1, b.to + 1));
-            const mid = (left + right) / 2;
+            // De volgende band wordt eroverheen getekend, dus de letter hoort
+            // boven het stuk dat zichtbaar blijft.
+            const next = boxes[bi + 1];
+            const visibleRight = next && !active ? bandX(Math.min(next.from, b.to + 1)) : right;
+            const mid = (left + visibleRight) / 2;
             return (
-              <g key={b.shape} opacity={dim ? 0.12 : 1}>
+              <g key={b.shape} opacity={dim ? 0.14 : 1}>
                 <rect
                   x={left}
                   y={bandTop - 4}
                   width={right - left}
                   height={6 * cellH + 8}
-                  fill={SHAPE_COLOR[b.shape]}
-                  opacity={active?.shape === b.shape ? 0.42 : 0.26}
+                  fill={SHAPE_BAND[b.shape]}
                   rx={7}
+                />
+                <rect
+                  x={left}
+                  y={bandTop - 4}
+                  width={right - left}
+                  height={4}
+                  fill={SHAPE_COLOR[b.shape]}
+                  rx={2}
                 />
                 <text
                   x={mid}
