@@ -488,8 +488,23 @@ function BarCell({
   const { t } = useT();
   const [over, setOver] = useState(false);
   const [peek, setPeek] = useState(false);
-  // Klikken op een maat opent een kiezer; slepen blijft ook gewoon werken.
+  // Erover gaan opent de kiezer; slepen en typen blijven ook gewoon werken.
   const [picking, setPicking] = useState<DOMRect | null>(null);
+  // Kleine vertraging bij het sluiten, anders valt de kiezer weg zodra je met
+  // de muis het gaatje tussen maat en kaartje oversteekt.
+  const closeTimer = useRef<number | null>(null);
+
+  function openPicker(rect: DOMRect) {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    setPicking(rect);
+  }
+  function closeSoon() {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    closeTimer.current = window.setTimeout(() => setPicking(null), 160);
+  }
+  useEffect(() => () => {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+  }, []);
   const chord = parseChord(bar.chord);
   const palette = keyPalette(songKey);
   const degree = chord ? analyzeChord(chord, songKey) : null;
@@ -518,12 +533,12 @@ function BarCell({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
       }}
       onDrop={handleDrop}
+      onMouseEnter={(e) => openPicker(e.currentTarget.getBoundingClientRect())}
+      onMouseLeave={closeSoon}
       onClick={(e) => {
-        // Knopjes en keuzelijsten in de maat doen hun eigen ding; klik je ergens
-        // anders in de maat, dan opent de akkoordkiezer.
         const tag = (e.target as HTMLElement).tagName;
         if (tag === "BUTTON" || tag === "SELECT" || tag === "OPTION") return;
-        setPicking(e.currentTarget.getBoundingClientRect());
+        openPicker(e.currentTarget.getBoundingClientRect());
       }}
       className={`group barline relative min-h-[74px] cursor-pointer px-2 py-2 transition-colors ${
         over ? "bg-[color-mix(in_srgb,var(--sage)_45%,transparent)]" : ""
@@ -553,7 +568,7 @@ function BarCell({
         onChange={(e) => onChange((b) => void (b.chord = e.target.value))}
         onDragOver={(e) => e.preventDefault()}
         onDrop={handleDrop}
-        onFocus={(e) => setPicking(e.currentTarget.parentElement!.getBoundingClientRect())}
+        onFocus={(e) => openPicker(e.currentTarget.parentElement!.getBoundingClientRect())}
         placeholder="·"
         className="display w-full bg-transparent text-center text-[18px] outline-none placeholder:text-[var(--ink-3)]"
       />
@@ -591,7 +606,8 @@ function BarCell({
         <div
           className="panel-soft p-2.5"
           onClick={(e) => e.stopPropagation()}
-          onMouseLeave={() => setPicking(null)}
+          onMouseEnter={() => picking && openPicker(picking)}
+          onMouseLeave={closeSoon}
         >
           <div className="mb-1.5 flex items-baseline justify-between">
             <span className="label">{t.pickChord}</span>
@@ -611,7 +627,7 @@ function BarCell({
                 <button
                   onClick={() => {
                     onChange((b) => void (b.chord = p.symbol));
-                    setPicking(null);
+                    closeSoon();
                   }}
                   className={`slot ${
                     bar.chord === p.symbol ? "slot-active" : ""

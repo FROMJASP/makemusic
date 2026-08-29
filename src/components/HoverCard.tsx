@@ -31,7 +31,7 @@ export function HoverCard({
       : Math.min(anchor.right + 12, window.innerWidth - width - 16);
   const top =
     place === "below"
-      ? Math.min(anchor.bottom + 8, window.innerHeight - 260)
+      ? Math.min(anchor.bottom + 2, window.innerHeight - 260)
       : Math.min(Math.max(12, anchor.top - 10), window.innerHeight - 320);
 
   return createPortal(
