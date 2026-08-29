@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAudioSettings } from "./audioSettings";
+import { audioContext, setOutput } from "./audio";
 
 export interface InputDevice {
   id: string;
@@ -111,23 +112,9 @@ export function useRecorder() {
       const count = Math.max(1, Math.max(got, max === Infinity ? got : max));
       setChannels(count);
 
-      if (!ctx.current) {
-        const Ctor =
-          window.AudioContext ??
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        ctx.current = new Ctor();
-      }
-      if (ctx.current.state === "suspended") await ctx.current.resume();
-
-      if (settings.outputDeviceId && "setSinkId" in ctx.current) {
-        try {
-          await (ctx.current as AudioContext & { setSinkId(id: string): Promise<void> }).setSinkId(
-            settings.outputDeviceId,
-          );
-        } catch {
-          // uitgang niet beschikbaar; dan blijft de standaard staan
-        }
-      }
+      // Dezelfde context als waarop je stuk klinkt: zo gaat alles naar dezelfde
+      // uitgang en houdt de browser er maar eentje open.
+      ctx.current = await audioContext();
 
       const source = ctx.current.createMediaStreamSource(media);
       const split = ctx.current.createChannelSplitter(count);
@@ -142,9 +129,13 @@ export function useRecorder() {
       setError(e instanceof Error ? e.message : "geen toegang tot de ingang");
       return false;
     }
-  }, [deviceId, settings.outputDeviceId, refreshDevices, close]);
+  }, [deviceId, refreshDevices, close]);
 
   useEffect(() => () => close(), [close]);
+
+  useEffect(() => {
+    void setOutput(settings.outputDeviceId);
+  }, [settings.outputDeviceId]);
 
   /** Het kanaal klaarleggen: meten, opnemen en eventueel meeluisteren. */
   const tapFor = useCallback((channel: number): Tap | null => {

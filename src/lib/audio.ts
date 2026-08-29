@@ -8,6 +8,22 @@ import { voicingsFor } from "./chords";
 const TUNING = [40, 45, 50, 55, 59, 64];
 
 let ctx: AudioContext | null = null;
+/** De uitgang die je bij Instellingen koos; leeg is de systeemstandaard. */
+let sink = "";
+
+/**
+ * Waar het geluid naartoe gaat. Eén plek voor alles wat klinkt, anders komt je
+ * klik uit je laptop terwijl je jezelf in je koptelefoon hoort.
+ */
+export async function setOutput(deviceId: string) {
+  sink = deviceId;
+  if (!ctx || !("setSinkId" in ctx)) return;
+  try {
+    await (ctx as AudioContext & { setSinkId(id: string): Promise<void> }).setSinkId(deviceId);
+  } catch {
+    // uitgang niet beschikbaar; dan blijft de standaard staan
+  }
+}
 
 async function audio(): Promise<AudioContext> {
   if (!ctx) {
@@ -26,6 +42,7 @@ async function audio(): Promise<AudioContext> {
       // niets te doen; hieronder plannen we alsnog in
     }
   }
+  if (sink) await setOutput(sink);
   return ctx;
 }
 

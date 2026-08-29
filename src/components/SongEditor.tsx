@@ -365,10 +365,10 @@ export function SongEditor({
       to = loop.to;
     }
 
+    // De tijdbalk loopt altijd, ook door lege maten. Een afspeelknop die niets
+    // doet omdat er nog geen akkoord staat legt niets uit; je wil de klik en de
+    // playhead juist horen en zien terwijl je nog aan het invullen bent.
     const slice = flat.slice(from, to + 1);
-    // Zonder akkoorden valt er niets te horen, maar tijdens het opnemen loopt de
-    // tijdbalk wel: je wil de klik en de playhead ook als je nog niets opschreef.
-    if (!forRecording && !slice.some((b) => b.chord.trim())) return;
 
     const looping = fromSection === undefined && !!loop;
     loopingRef.current = looping;
