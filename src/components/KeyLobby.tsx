@@ -4,7 +4,9 @@ import { useState } from "react";
 import { KEY_SPIRITS, KeySpirit } from "@/content/keys";
 import { KeySpirit3D } from "@/components/KeySpirit3D";
 import { keyPalette } from "@/lib/constraints";
+import { keyFacts } from "@/lib/keyfacts";
 import { Fretboard } from "./Fretboard";
+import { NeckPovPanel } from "./NeckPovPanel";
 import { ChordInfoCard } from "./ChordInfoCard";
 import { keyLabel } from "@/lib/theory";
 import { SpiritPortrait } from "./SpiritPortrait";
@@ -13,7 +15,7 @@ import { useT } from "@/i18n/client";
 export function KeyLobby() {
   const { lang, t } = useT();
   const [pickedId, setPickedId] = useState(KEY_SPIRITS[0].id);
-  const [view, setView] = useState<"spirit" | "neck">("spirit");
+  const [view, setView] = useState<"spirit" | "neck" | "pov">("spirit");
   const picked = KEY_SPIRITS.find((s) => s.id === pickedId) ?? KEY_SPIRITS[0];
 
   return (
@@ -24,13 +26,13 @@ export function KeyLobby() {
         {/* Het toneel: het figuur, of de hele hals met CAGED. */}
         <section className="panel relative min-w-0 flex-1 overflow-hidden">
           <div className="absolute left-3 top-3 z-20 flex gap-1.5">
-            {(["spirit", "neck"] as const).map((v) => (
+            {(["spirit", "neck", "pov"] as const).map((v) => (
               <button
                 key={v}
                 onClick={() => setView(v)}
                 className={`slot ${view === v ? "slot-active" : ""} px-2.5 py-1 text-[11px] font-bold`}
               >
-                {v === "spirit" ? t.viewSpirit : t.viewNeck}
+                {v === "spirit" ? t.viewSpirit : v === "neck" ? t.viewNeck : t.viewPov}
               </button>
             ))}
           </div>
@@ -56,8 +58,10 @@ export function KeyLobby() {
                 {t.dragToTurn}
               </span>
             </>
-          ) : (
+          ) : view === "neck" ? (
             <Fretboard songKey={picked.key} />
+          ) : (
+            <NeckPovPanel songKey={picked.key} />
           )}
         </section>
 
@@ -102,15 +106,30 @@ function SpiritSheet({
   lang: "nl" | "en";
   t: ReturnType<typeof useT>["t"];
 }) {
-  const stats = spirit.spec.stats;
-  const rows = [
-    { label: t.statLight, value: stats.light },
-    { label: t.statTension, value: stats.tension },
-    { label: t.statWarmth, value: stats.warmth },
-    { label: t.statWeight, value: stats.weight },
-  ];
   const palette = keyPalette(spirit.key);
   const [hover, setHover] = useState<number | null>(null);
+  const facts = keyFacts(spirit.key);
+
+  const signature =
+    facts.signature.type === "none"
+      ? t.noneWord
+      : `${facts.signature.count} ${
+          facts.signature.type === "sharps" ? t.sharpsWord : t.flatsWord
+        } · ${facts.signature.notes.join(" ")}`;
+
+  const guitar =
+    facts.openChords >= 4 ? t.guitarEasy : facts.openChords >= 2 ? t.guitarMedium : t.guitarHard;
+
+  const rows: [string, string][] = [
+    [t.signatureLabel, signature],
+    [t.openChordsLabel, `${t.openChordsOf(facts.openChords)}${facts.openChordNames.length ? " · " + facts.openChordNames.join(" ") : ""}`],
+    [t.onGuitarLabel, guitar],
+    [t.relativeLabel, keyLabel(facts.relative, t)],
+    [t.parallelLabel, keyLabel(facts.parallel, t)],
+  ];
+  if (facts.capo.length) {
+    rows.push([t.capoLabel, facts.capo.map((c) => t.capoTip(c.fret, keyLabel(c.playAs, t))).join(" · ")]);
+  }
 
   return (
     <aside className="panel flex w-[19rem] shrink-0 flex-col gap-4 overflow-y-auto p-5">
@@ -122,29 +141,19 @@ function SpiritSheet({
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
-        {rows.map((r) => (
-          <div key={r.label}>
-            <p className="text-[11px] font-bold text-[var(--ink-2)]">{r.label}</p>
-            <div className="mt-1 flex gap-[3px]">
-              {[1, 2, 3, 4, 5].map((i) => (
-                <span
-                  key={i}
-                  className="h-[7px] flex-1 rounded-[2px] border border-[var(--ink-2)]"
-                  style={{
-                    background: i <= r.value ? spirit.spec.colors[1] : "transparent",
-                    opacity: i <= r.value ? 1 : 0.35,
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
       <hr className="dotted" />
 
-      <p className="text-[13px] leading-relaxed text-[var(--ink-2)]">{spirit.blurb[lang]}</p>
+      {/* Feiten die je kunt natellen, geen sfeerbeschrijving. */}
+      <dl className="space-y-2">
+        {rows.map(([label, value]) => (
+          <div key={label} className="grid grid-cols-[6.2rem_1fr] gap-2">
+            <dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--ink-3)]">
+              {label}
+            </dt>
+            <dd className="text-[12.5px] leading-snug text-[var(--ink)]">{value}</dd>
+          </div>
+        ))}
+      </dl>
 
       <hr className="dotted" />
 
@@ -163,8 +172,6 @@ function SpiritSheet({
           ))}
         </ol>
 
-        {/* Vast blok in plaats van een zwevende kaart: die werd afgeknipt door
-            het paneel, en zo staat de uitleg altijd op dezelfde plek. */}
         <div className="mt-2">
           <ChordInfoCard
             symbol={palette[hover ?? 0].symbol}

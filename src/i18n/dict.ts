@@ -23,12 +23,28 @@ export interface Dict {
   locked: string;
   cosmeticsHint: string;
   chordsInKey: string;
+  signatureLabel: string;
+  sharpsWord: string;
+  flatsWord: string;
+  noneWord: string;
+  relativeLabel: string;
+  parallelLabel: string;
+  openChordsLabel: string;
+  openChordsOf: (n: number) => string;
+  onGuitarLabel: string;
+  guitarEasy: string;
+  guitarMedium: string;
+  guitarHard: string;
+  capoLabel: string;
+  capoTip: (fret: number, key: string) => string;
   slotHat: string;
   slotEyewear: string;
   slotItem: string;
   dragToTurn: string;
   viewSpirit: string;
   viewNeck: string;
+  viewPov: string;
+  povHint: string;
   fretboard: string;
   wholeKey: string;
   cagedHint: string;
@@ -162,12 +178,29 @@ const nl: Dict = {
   locked: "op slot",
   cosmeticsHint: "Rond quests af om hoeden, brillen en voorwerpen vrij te spelen.",
   chordsInKey: "Akkoorden",
+  signatureLabel: "Voortekens",
+  sharpsWord: "kruisen",
+  flatsWord: "mollen",
+  noneWord: "geen",
+  relativeLabel: "Parallel",
+  parallelLabel: "Gelijknamig",
+  openChordsLabel: "Open akkoorden",
+  openChordsOf: (n) => `${n} van de 7`,
+  onGuitarLabel: "Op gitaar",
+  guitarEasy: "ligt makkelijk, veel open snaren",
+  guitarMedium: "gaat prima, een paar barrés",
+  guitarHard: "vrijwel alles barré",
+  capoLabel: "Capo",
+  capoTip: (fret, key) => `capo ${fret}, speel in ${key}`,
   slotHat: "Hoofd",
   slotEyewear: "Bril",
   slotItem: "In de hand",
   dragToTurn: "sleep om te draaien",
   viewSpirit: "Figuur",
   viewNeck: "Hals",
+  viewPov: "Vanaf je schoot",
+  povHint:
+    "Zoals je je eigen gitaar ziet als je naar beneden kijkt. Let op: de lage E ligt hier bovenaan, precies andersom dan in een akkoorddiagram. Daar gaat het bij de meesten mis.",
   fretboard: "Hals",
   wholeKey: "hele toonsoort",
   cagedHint:
@@ -304,12 +337,29 @@ const en: Dict = {
   locked: "locked",
   cosmeticsHint: "Finish quests to unlock hats, glasses and held items.",
   chordsInKey: "Chords",
+  signatureLabel: "Key signature",
+  sharpsWord: "sharps",
+  flatsWord: "flats",
+  noneWord: "none",
+  relativeLabel: "Relative",
+  parallelLabel: "Parallel",
+  openChordsLabel: "Open chords",
+  openChordsOf: (n) => `${n} of 7`,
+  onGuitarLabel: "On guitar",
+  guitarEasy: "sits easy, lots of open strings",
+  guitarMedium: "fine, a few barre chords",
+  guitarHard: "almost all barre chords",
+  capoLabel: "Capo",
+  capoTip: (fret, key) => `capo ${fret}, play in ${key}`,
   slotHat: "Head",
   slotEyewear: "Glasses",
   slotItem: "In hand",
   dragToTurn: "drag to turn",
   viewSpirit: "Spirit",
   viewNeck: "Neck",
+  viewPov: "From your lap",
+  povHint:
+    "The way you see your own guitar when you look down. Note that the low E sits at the top here, the other way round from a chord diagram. That is where most people trip up.",
   fretboard: "Neck",
   wholeKey: "whole key",
   cagedHint:

@@ -8,6 +8,7 @@
 import { parseChord, analyzeChord, noteName, Key } from "../src/lib/theory";
 import { fretboardNotes, cagedBoxes, stringRow, STRING_NAMES_TOP_DOWN, TUNING } from "../src/lib/caged";
 import { voicingsFor, voicingNotes } from "../src/lib/chords";
+import { keySignature } from "../src/lib/keyfacts";
 import { triadShape } from "../src/lib/fretboard";
 
 let failures = 0;
@@ -205,4 +206,22 @@ for (const [label, expected] of Object.entries(SCALES)) {
     const pc = (TUNING[6 - b.rootString] + b.rootFret) % 12;
     check(`${label}: wortel van ${b.shape}-vorm`, noteName(pc, key), expected[0]);
   }
+}
+
+// --- 9. Voortekens ------------------------------------------------------
+// Aantal kruisen of mollen per toonsoort, uit de kwintencirkel.
+const SIGNATURES: Record<string, string> = {
+  "C major": "0", "G major": "1#", "D major": "2#", "A major": "3#", "E major": "4#",
+  "B major": "5#", "F# major": "6#", "F major": "1b", "Bb major": "2b", "Eb major": "3b",
+  "Ab major": "4b", "Db major": "5b",
+  "A minor": "0", "E minor": "1#", "B minor": "2#", "F# minor": "3#", "C# minor": "4#",
+  "D minor": "1b", "G minor": "2b", "C minor": "3b", "F minor": "4b", "Bb minor": "5b",
+  "Eb minor": "6b", "Ab minor": "7b",
+};
+
+for (const [label, expected] of Object.entries(SIGNATURES)) {
+  const [tonic, modeWord] = label.split(" ");
+  const sig = keySignature({ tonic, mode: modeWord === "major" ? "major" : "minor" });
+  const actual = sig.type === "none" ? "0" : `${sig.count}${sig.type === "sharps" ? "#" : "b"}`;
+  check(`voortekens ${label}`, actual, expected);
 }

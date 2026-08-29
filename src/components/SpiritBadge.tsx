@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Key, keyLabel } from "@/lib/theory";
 import { spiritFor } from "@/content/keys";
+import { keyFacts } from "@/lib/keyfacts";
 import { KeySpirit3D } from "./KeySpirit3D";
 import { Motion } from "@/content/challenges";
 import { useT } from "@/i18n/client";
@@ -24,6 +25,7 @@ export function SpiritBadge({
 }) {
   const { lang, t } = useT();
   const spirit = spiritFor(songKey);
+  const facts = keyFacts(songKey);
   const h = size === "sm" ? 118 : 176;
 
   return (
@@ -42,7 +44,12 @@ export function SpiritBadge({
         </p>
         {withBlurb && (
           <p className="mt-1.5 text-[12px] leading-snug text-[var(--ink-2)]">
-            {spirit.blurb[lang]}
+            {facts.signature.type === "none"
+              ? t.noneWord
+              : `${facts.signature.count} ${
+                  facts.signature.type === "sharps" ? t.sharpsWord : t.flatsWord
+                }`}{" "}
+            · {t.openChordsOf(facts.openChords)} {t.openChordsLabel.toLowerCase()}
           </p>
         )}
       </div>

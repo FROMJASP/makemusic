@@ -37,6 +37,12 @@ const OPEN: Record<string, OpenShape> = {
   Bm:  { shape: "aShape", frets: [null, 2, 4, 4, 3, 2], fingers: [null, 1, 3, 4, 2, 1], barre: { fret: 2, from: 1, to: 5 } },
 };
 
+/** Bestaat er een open greep voor dit akkoord? Bepaalt hoe fijn een toonsoort
+ * op gitaar ligt: open snaren klinken voller en zijn makkelijker te spelen. */
+export function hasOpenShape(name: string): boolean {
+  return OPEN[name]?.shape === "open";
+}
+
 /** Verminderd akkoord: compacte greep op vier snaren. */
 function diminished(root: number): Voicing | null {
   // Wortel op de A-snaar. Boven de wortel volgen de kwint, het octaaf en de terts:
