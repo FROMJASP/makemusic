@@ -1,36 +1,34 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# makemusic
 
-## Getting Started
+Leer muziek begrijpen door het te maken. Elke challenge is een set beperkingen
+(toonsoort, verplichte trappen, triads met omkeringen, een modulatie); je maakt
+er zoveel liedjes onder als je wil. Niets wordt beoordeeld — de app checkt alleen
+of je aan de beperkingen voldoet, en laat live zien wat je akkoorden functioneel
+doen.
 
-First, run the development server:
+## Lokaal
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
+cp .env.example .env.local   # DATABASE_URL naar je eigen Postgres
+pnpm db:push
+pnpm dev                     # http://localhost:4027
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Live op de Mac Mini: https://mini.makemusic.iam-studios.com
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Opbouw
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Pad | Wat |
+|---|---|
+| `src/lib/theory.ts` | Pitch classes, akkoord-parser, toonsoorten, trapanalyse, transponeren |
+| `src/lib/fretboard.ts` | Triad-grepen op de hals per omkering en snarenset |
+| `src/lib/constraints.ts` | Constraint-types + checker (de opdracht *is* de lesstof) |
+| `src/content/challenges.ts` | De ladder met challenges |
+| `src/components/SongEditor.tsx` | De studio: akkoordraster, triad-partij, live checks |
 
-## Learn More
+## Nog te doen
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Arena: ear-challenges met YouTube-fragmenten (progressie/toonsoort herkennen)
+- Audio-opname per song
+- Afspelen van het akkoordraster

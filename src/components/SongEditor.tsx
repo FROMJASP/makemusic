@@ -1,0 +1,363 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Song } from "@/db/schema";
+import { Challenge } from "@/content/challenges";
+import { SongData, Section, bars as makeBars, sectionKey } from "@/lib/song";
+import { checkAll, keyPalette } from "@/lib/constraints";
+import {
+  parseChord,
+  analyzeChord,
+  keyLabel,
+  KEY_CHOICES,
+  Key,
+  Mode,
+  transposeChord,
+} from "@/lib/theory";
+import {
+  triadShape,
+  Inversion,
+  StringSet,
+  STRING_SETS_ORDER,
+  INVERSION_LABELS,
+} from "@/lib/fretboard";
+import { TriadDiagram } from "./TriadDiagram";
+import { saveSong, deleteSong } from "@/app/actions";
+
+export function SongEditor({ song, challenge }: { song: Song; challenge: Challenge }) {
+  const [title, setTitle] = useState(song.title);
+  const [data, setData] = useState<SongData>(song.data);
+  const [saved, setSaved] = useState(true);
+  const [, startTransition] = useTransition();
+  const first = useRef(true);
+
+  // Autosave: dit is een schetsboek, niet een formulier. Niemand wil hier op opslaan drukken.
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    setSaved(false);
+    const t = setTimeout(() => {
+      startTransition(async () => {
+        await saveSong(song.id, title, data);
+        setSaved(true);
+      });
+    }, 700);
+    return () => clearTimeout(t);
+  }, [title, data, song.id]);
+
+  const results = useMemo(() => checkAll(challenge.constraints, data), [challenge, data]);
+  const doneCount = results.filter((r) => r.satisfied).length;
+
+  function update(fn: (draft: SongData) => void) {
+    setData((prev) => {
+      const next = structuredClone(prev) as SongData;
+      fn(next);
+      return next;
+    });
+  }
+
+  return (
+    <div className="grid gap-8 lg:grid-cols-[1fr_280px]">
+      <div className="space-y-8">
+        <div className="space-y-3">
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="w-full border-none bg-transparent text-2xl font-semibold tracking-tight text-stone-100 outline-none placeholder:text-stone-700"
+            placeholder="Titel"
+          />
+          <KeyPicker
+            value={data.key}
+            onChange={(key) =>
+              update((d) => {
+                const from = d.key;
+                d.key = key;
+                // Transponeer mee: je wil je idee behouden als je van toonsoort wisselt.
+                for (const s of d.sections) {
+                  if (s.key) continue;
+                  for (const b of s.bars) if (b.chord) b.chord = transposeChord(b.chord, from, key);
+                }
+              })
+            }
+          />
+        </div>
+
+        {data.sections.map((section, si) => (
+          <SectionEditor
+            key={section.id}
+            section={section}
+            song={data}
+            onChange={(fn) => update((d) => fn(d.sections[si]))}
+            onRemove={
+              data.sections.length > 1
+                ? () => update((d) => void d.sections.splice(si, 1))
+                : undefined
+            }
+          />
+        ))}
+
+        <button
+          onClick={() =>
+            update((d) =>
+              void d.sections.push({
+                id: crypto.randomUUID(),
+                name: "Nieuw deel",
+                bars: makeBars(4),
+              }),
+            )
+          }
+          className="rounded-md border border-dashed border-stone-800 px-4 py-2 text-xs text-stone-500 transition hover:border-stone-700 hover:text-stone-300"
+        >
+          + sectie
+        </button>
+
+        <div className="space-y-2">
+          <label className="text-xs font-medium uppercase tracking-wide text-stone-500">
+            Wat viel je op?
+          </label>
+          <textarea
+            value={data.reflection ?? ""}
+            onChange={(e) => update((d) => void (d.reflection = e.target.value))}
+            rows={3}
+            placeholder="Eén zin is genoeg. Dit is wat je over een maand terugleest."
+            className="w-full rounded-md border border-stone-800 bg-stone-900/40 p-3 text-sm text-stone-200 outline-none placeholder:text-stone-600 focus:border-stone-700"
+          />
+        </div>
+
+        <form action={deleteSong.bind(null, song.id, challenge.id)}>
+          <button className="text-xs text-stone-600 transition hover:text-red-400">
+            Song verwijderen
+          </button>
+        </form>
+      </div>
+
+      <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
+        <div className="rounded-lg border border-stone-800 bg-stone-900/40 p-4">
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-xs font-medium uppercase tracking-wide text-stone-500">
+              Opdracht
+            </h2>
+            <span
+              className={`text-xs tabular-nums ${
+                doneCount === results.length ? "text-emerald-500" : "text-stone-500"
+              }`}
+            >
+              {doneCount}/{results.length}
+            </span>
+          </div>
+          <ul className="mt-3 space-y-2.5">
+            {results.map((r, i) => (
+              <li key={i} className="flex gap-2 text-xs leading-relaxed">
+                <span className={r.satisfied ? "text-emerald-500" : "text-stone-700"}>
+                  {r.satisfied ? "✓" : "○"}
+                </span>
+                <span>
+                  <span className={r.satisfied ? "text-stone-400" : "text-stone-300"}>
+                    {r.label}
+                  </span>
+                  {!r.satisfied && r.detail && (
+                    <span className="mt-0.5 block text-stone-600">{r.detail}</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <Palette songKey={data.key} />
+
+        <p className="text-xs text-stone-600">{saved ? "Opgeslagen" : "Opslaan…"}</p>
+      </aside>
+    </div>
+  );
+}
+
+function KeyPicker({ value, onChange }: { value: Key; onChange: (k: Key) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <select
+        value={value.tonic}
+        onChange={(e) => onChange({ ...value, tonic: e.target.value })}
+        className="rounded border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300"
+      >
+        {KEY_CHOICES.map((k) => (
+          <option key={k} value={k}>{k}</option>
+        ))}
+      </select>
+      <select
+        value={value.mode}
+        onChange={(e) => onChange({ ...value, mode: e.target.value as Mode })}
+        className="rounded border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300"
+      >
+        <option value="major">majeur</option>
+        <option value="minor">mineur</option>
+      </select>
+    </div>
+  );
+}
+
+function Palette({ songKey }: { songKey: Key }) {
+  const palette = keyPalette(songKey);
+  return (
+    <div className="rounded-lg border border-stone-800 bg-stone-900/40 p-4">
+      <h2 className="text-xs font-medium uppercase tracking-wide text-stone-500">
+        Akkoorden in {keyLabel(songKey)}
+      </h2>
+      <ul className="mt-3 grid grid-cols-4 gap-2">
+        {palette.map((p) => (
+          <li key={p.numeral} className="text-center">
+            <span className="block text-sm text-stone-200">{p.symbol}</span>
+            <span className="block text-[10px] text-stone-600">{p.numeral}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function SectionEditor({
+  section,
+  song,
+  onChange,
+  onRemove,
+}: {
+  section: Section;
+  song: SongData;
+  onChange: (fn: (s: Section) => void) => void;
+  onRemove?: () => void;
+}) {
+  const key = sectionKey(song, section);
+
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center gap-3">
+        <input
+          value={section.name}
+          onChange={(e) => onChange((s) => void (s.name = e.target.value))}
+          className="border-none bg-transparent text-sm font-medium text-stone-200 outline-none"
+        />
+        <label className="flex items-center gap-1.5 text-[11px] text-stone-600">
+          <input
+            type="checkbox"
+            checked={!!section.key}
+            onChange={(e) =>
+              onChange((s) => void (s.key = e.target.checked ? { ...song.key } : null))
+            }
+            className="accent-stone-500"
+          />
+          eigen toonsoort
+        </label>
+        {section.key && (
+          <KeyPicker value={section.key} onChange={(k) => onChange((s) => void (s.key = k))} />
+        )}
+        <span className="ml-auto flex gap-3 text-[11px] text-stone-600">
+          <button onClick={() => onChange((s) => void s.bars.push(...makeBars(4)))} className="hover:text-stone-400">
+            + 4 maten
+          </button>
+          {onRemove && (
+            <button onClick={onRemove} className="hover:text-red-400">
+              verwijder
+            </button>
+          )}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {section.bars.map((bar, bi) => (
+          <BarCell
+            key={bi}
+            bar={bar}
+            songKey={key}
+            onChange={(fn) => onChange((s) => fn(s.bars[bi]))}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function BarCell({
+  bar,
+  songKey,
+  onChange,
+}: {
+  bar: { chord: string; triad?: { inversion: Inversion; stringSet: StringSet } | null };
+  songKey: Key;
+  onChange: (fn: (b: { chord: string; triad?: { inversion: Inversion; stringSet: StringSet } | null }) => void) => void;
+}) {
+  const chord = parseChord(bar.chord);
+  const degree = chord ? analyzeChord(chord, songKey) : null;
+  const shape =
+    chord && bar.triad ? triadShape(chord, bar.triad.inversion, bar.triad.stringSet, songKey) : null;
+
+  return (
+    <div className="rounded-md border border-stone-800 bg-stone-900/40 p-2">
+      <input
+        value={bar.chord}
+        onChange={(e) => onChange((b) => void (b.chord = e.target.value))}
+        placeholder="—"
+        className="w-full border-none bg-transparent text-center text-sm text-stone-100 outline-none placeholder:text-stone-700"
+      />
+      <div className="mt-1 text-center text-[10px]">
+        {degree ? (
+          <span className={degree.diatonic ? "text-stone-500" : "text-amber-600"}>
+            {degree.numeral}
+          </span>
+        ) : (
+          <span className="text-stone-800">·</span>
+        )}
+      </div>
+
+      {chord && (
+        <div className="mt-2 border-t border-stone-800 pt-2">
+          {bar.triad ? (
+            <div className="flex items-start gap-2">
+              <TriadDiagram shape={shape} />
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <select
+                  value={bar.triad.inversion}
+                  onChange={(e) =>
+                    onChange((b) => void (b.triad!.inversion = Number(e.target.value) as Inversion))
+                  }
+                  className="rounded border border-stone-800 bg-stone-900 px-1 py-0.5 text-[10px] text-stone-400"
+                >
+                  {([0, 1, 2] as Inversion[]).map((i) => (
+                    <option key={i} value={i}>{INVERSION_LABELS[i]}</option>
+                  ))}
+                </select>
+                <select
+                  value={bar.triad.stringSet}
+                  onChange={(e) =>
+                    onChange((b) => void (b.triad!.stringSet = e.target.value as StringSet))
+                  }
+                  className="rounded border border-stone-800 bg-stone-900 px-1 py-0.5 text-[10px] text-stone-400"
+                >
+                  {STRING_SETS_ORDER.map((s) => (
+                    <option key={s} value={s}>snaren {s}</option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => onChange((b) => void (b.triad = null))}
+                  className="text-left text-[10px] text-stone-700 hover:text-stone-500"
+                >
+                  weg
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              onClick={() =>
+                onChange((b) => void (b.triad = { inversion: 0, stringSet: "1-3" }))
+              }
+              className="w-full text-[10px] text-stone-600 transition hover:text-stone-400"
+            >
+              + triad
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
