@@ -222,7 +222,7 @@ function RelatedSpirit({
       title={keyLabel(spirit.key, t)}
     >
       <span className="label leading-none">{label}</span>
-      <KeySpirit3D spec={spirit.spec} motion="sway" style={{ width: 74, height: 74 }} />
+      <SpiritThumb spirit={spirit} size={74} />
       <span className="display text-[13px] leading-none">{spirit.name[lang]}</span>
       <span className="text-[10px] font-bold leading-none text-[var(--ink-3)]">
         {keyLabel(spirit.key, t)}

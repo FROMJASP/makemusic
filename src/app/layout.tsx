@@ -5,6 +5,7 @@ import { TopBar } from "@/components/TopBar";
 import { getDict } from "@/i18n/server";
 import { LangProvider } from "@/i18n/client";
 import { PageTransition } from "@/components/PageTransition";
+import { SpiritStage } from "@/components/SpiritStage";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
 
@@ -29,6 +30,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang={lang} className={`${fraunces.variable} ${nunito.variable}`}>
       <body className="h-dvh overflow-hidden">
         <LangProvider lang={lang}>
+          <SpiritStage>
           <div className="flex h-full flex-col">
             <TopBar
               labels={{
@@ -43,6 +45,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <PageTransition>{children}</PageTransition>
             </div>
           </div>
+          </SpiritStage>
         </LangProvider>
       </body>
     </html>
