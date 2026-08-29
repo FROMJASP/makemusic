@@ -23,11 +23,10 @@ export function TransportBar({
   totalBars,
   onToggleLoop,
   onClearLoop,
-  armed,
   recording,
   onRecord,
   onStopRecord,
-  recordDisabledReason,
+  inputError,
 }: {
   playing: boolean;
   countingIn: boolean;
@@ -44,11 +43,11 @@ export function TransportBar({
   totalBars: number;
   onToggleLoop: () => void;
   onClearLoop: () => void;
-  armed: boolean;
   recording: boolean;
   onRecord: () => void;
   onStopRecord: () => void;
-  recordDisabledReason: string | null;
+  /** Ging de ingang niet open, dan hoor je dat te lezen waar je drukte. */
+  inputError: string | null;
 }) {
   const { t } = useT();
   const whole = loop && loop.from === 0 && loop.to === totalBars - 1;
@@ -76,13 +75,14 @@ export function TransportBar({
           {playing ? "■" : "▶"} {playing ? t.stop : t.play}
         </button>
 
+        {/* Nooit uitgeschakeld. Staat er niets scherp, dan regelt de knop dat
+            zelf; een knop waar je niet op kunt klikken legt niets uit. */}
         <button
           onClick={recording ? onStopRecord : onRecord}
-          disabled={!armed || !!recordDisabledReason}
-          title={recordDisabledReason ?? (armed ? undefined : t.armFirst)}
+          title={t.recordHint}
           className={`slot flex items-center gap-2 px-3.5 py-1.5 text-[13px] font-bold ${
             recording ? "slot-active" : ""
-          } ${!armed || recordDisabledReason ? "opacity-45" : ""}`}
+          }`}
         >
           <span
             className="inline-block h-2.5 w-2.5 rounded-full"
@@ -141,6 +141,10 @@ export function TransportBar({
           {t.chordsAlong}
         </button>
       </div>
+
+      {inputError && (
+        <p className="col-span-3 text-center text-[11.5px] text-[var(--rust)]">{t.micDenied}</p>
+      )}
     </section>
   );
 }

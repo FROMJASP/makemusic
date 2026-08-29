@@ -299,7 +299,15 @@ export function SongEditor({
   }
 
   async function startRecording() {
-    if (!armed.length) return;
+    // Staat er niets scherp, dan stellen we het eerste spoor voor je scherp.
+    // Een opnameknop die niets doet is geen manier om dit uit te leggen.
+    const going = armed.length ? armed : tracks.slice(0, 1);
+    if (!going.length) return;
+    if (!armed.length) {
+      update((d) => {
+        d.tracks = tracksOf(d).map((track, i) => (i === 0 ? { ...track, armed: true } : track));
+      });
+    }
     if (!(await rec.connect())) return;
 
     const id =
@@ -309,7 +317,7 @@ export function SongEditor({
       setSongId(id);
       router.refresh();
     }
-    armedRef.current = armed.map((track) => ({ id: track.id, channel: track.channel }));
+    armedRef.current = going.map((track) => ({ id: track.id, channel: track.channel }));
     if (!rec.start(armedRef.current)) return;
     lapRef.current = -1;
     takeNoRef.current = takes.length;
@@ -358,7 +366,9 @@ export function SongEditor({
     }
 
     const slice = flat.slice(from, to + 1);
-    if (!slice.some((b) => b.chord.trim())) return;
+    // Zonder akkoorden valt er niets te horen, maar tijdens het opnemen loopt de
+    // tijdbalk wel: je wil de klik en de playhead ook als je nog niets opschreef.
+    if (!forRecording && !slice.some((b) => b.chord.trim())) return;
 
     const looping = fromSection === undefined && !!loop;
     loopingRef.current = looping;
@@ -422,10 +432,6 @@ export function SongEditor({
     });
   }
 
-  const recordDisabled = !data.sections.some((sec) => sec.bars.some((b) => b.chord.trim()))
-    ? t.saveFirst
-    : null;
-
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 px-4 pb-4 sm:px-7">
       <TransportBar
@@ -444,11 +450,10 @@ export function SongEditor({
         totalBars={total}
         onToggleLoop={() => setLoop(loop ? null : { from: 0, to: Math.max(0, total - 1) })}
         onClearLoop={() => setLoop(null)}
-        armed={armed.length > 0}
         recording={recording}
         onRecord={() => void startRecording()}
         onStopRecord={() => void stopRecording()}
-        recordDisabledReason={recordDisabled}
+        inputError={rec.error}
       />
 
       <div className="flex min-h-0 flex-1 gap-3">

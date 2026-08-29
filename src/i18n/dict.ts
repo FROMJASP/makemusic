@@ -143,7 +143,7 @@ export interface Dict {
   rulerHint: string;
   lyricsOf: (name: string) => string;
   countingIn: string;
-  armFirst: string;
+  recordHint: string;
   loopOff: string;
   loopWhole: string;
   loopBars: (a: number, b: number) => string;
@@ -165,7 +165,6 @@ export interface Dict {
   compEmpty: string;
   barNumber: (n: number) => string;
   micDenied: string;
-  saveFirst: string;
   stop: string;
   tempo: string;
   metronome: string;
@@ -382,7 +381,7 @@ const nl: Dict = {
   rulerHint: "Sleep over de maatnummers om een lus te maken.",
   lyricsOf: (name) => `Tekst bij ${name}`,
   countingIn: "aftellen",
-  armFirst: "Stel eerst een spoor scherp.",
+  recordHint: "Opnemen. Staat er geen spoor scherp, dan wordt het eerste spoor gepakt.",
   loopOff: "Lus uit",
   loopWhole: "hele stuk",
   loopBars: (a, b) => (a === b ? `maat ${a}` : `maat ${a}–${b}`),
@@ -404,7 +403,6 @@ const nl: Dict = {
   compEmpty: "Nog niets gekozen.",
   barNumber: (n) => `${n}`,
   micDenied: "Geen toegang tot de ingang. Sta het gebruik van de microfoon toe in je browser.",
-  saveFirst: "Zet eerst een akkoord neer, dan hoort de opname ergens bij.",
   stop: "Stoppen",
   tempo: "Tempo",
   metronome: "Klik",
@@ -621,7 +619,7 @@ const en: Dict = {
   rulerHint: "Drag across the bar numbers to make a loop.",
   lyricsOf: (name) => `Lyrics for ${name}`,
   countingIn: "counting in",
-  armFirst: "Arm a track first.",
+  recordHint: "Record. With no track armed, the first track is used.",
   loopOff: "Loop off",
   loopWhole: "whole piece",
   loopBars: (a, b) => (a === b ? `bar ${a}` : `bars ${a}–${b}`),
@@ -643,7 +641,6 @@ const en: Dict = {
   compEmpty: "Nothing picked yet.",
   barNumber: (n) => `${n}`,
   micDenied: "No access to the input. Allow microphone use in your browser.",
-  saveFirst: "Put down a chord first, so the take belongs to something.",
   stop: "Stop",
   tempo: "Tempo",
   metronome: "Click",
