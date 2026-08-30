@@ -30,6 +30,12 @@ export interface TrackSpec {
    * een gitaar komt op één kanaal binnen en hoort niet als stereo op schijf.
    */
   stereo?: boolean;
+  /**
+   * Versterking in decibel, voordat er iets anders mee gebeurt. Komt je gitaar
+   * zacht binnen, dan draai je hem hier op; het geldt meteen voor je meter, je
+   * golfvorm, het meeluisteren en wat er opgenomen wordt.
+   */
+  gainDb?: number;
 }
 
 /**

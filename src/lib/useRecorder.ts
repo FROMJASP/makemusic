@@ -30,6 +30,11 @@ interface Live {
   startedAt: number;
 }
 
+/** Decibel naar de factor waarmee je vermenigvuldigt. */
+function toGain(db: number): number {
+  return Math.pow(10, db / 20);
+}
+
 function with_(set: ReadonlySet<number>, n: number): ReadonlySet<number> {
   if (set.has(n)) return set;
   const next = new Set(set);
@@ -81,6 +86,8 @@ export function useRecorder() {
   const taps = useRef(new Map<string, Tap>());
   /** Wat je per kanaal wil meeluisteren, ook als het kanaal er nog niet is. */
   const wanted = useRef(new Map<number, boolean>());
+  /** De versterking per kanaal in decibel, ook als het kanaal er nog niet is. */
+  const gains = useRef(new Map<number, number>());
   /** De lopende opnames, op spoor-id. Bij het knippen lopen er even twee. */
   const live = useRef(new Map<string, Live>());
   /** Met welke ingang de huidige verbinding is opgezet. */
@@ -187,7 +194,9 @@ export function useRecorder() {
     if (existing) return existing;
 
     // Bij mono komt er één kanaal binnen; bij stereo dit kanaal en de volgende.
+    // Deze knop bepaalt hoe hard: alles hierna hangt eraan.
     const pick = c.createGain();
+    pick.gain.value = toGain(gains.current.get(at) ?? 0);
     split.connect(pick, at);
 
     const analyser = c.createAnalyser();
@@ -223,6 +232,25 @@ export function useRecorder() {
     if (wanted.current.get(at)) attach(c, tap);
     return tap;
   }, []);
+
+  /**
+   * Hoe hard dit kanaal binnenkomt, in decibel. Nul is zoals je kaart hem
+   * aanlevert; hoger is harder, en dat tilt de ruis mee omhoog.
+   */
+  const setGain = useCallback(
+    (channel: number, db: number) => {
+      const c = ctx.current;
+      const split = splitter.current;
+      const at = split ? Math.min(channel, split.numberOfOutputs - 1) : channel;
+      gains.current.set(at, db);
+      if (!c) return;
+      for (const [key, tap] of taps.current) {
+        if (Number(key.split(":")[0]) !== at) continue;
+        tap.pick.gain.setTargetAtTime(toGain(db), c.currentTime, 0.02);
+      }
+    },
+    [],
+  );
 
   const analyserFor = useCallback(
     (channel: number): AnalyserNode | null => tapFor(channel)?.analyser ?? null,
@@ -330,6 +358,7 @@ export function useRecorder() {
     connect,
     close,
     analyserFor,
+    setGain,
     setMonitor,
     monitoring: live_monitors,
     error,

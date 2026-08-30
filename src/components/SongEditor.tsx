@@ -312,6 +312,16 @@ export function SongEditor({
     void connect();
   }, [armedKey, connect]);
 
+  // De versterking per spoor doorgeven, ook als het kanaal er nog niet is.
+  const gainKey = tracks.map((track) => `${track.channel}:${track.gainDb ?? 0}`).join(",");
+  const setGain = rec.setGain;
+  useEffect(() => {
+    for (const pair of gainKey.split(",")) {
+      const [channel, db] = pair.split(":");
+      setGain(Number(channel), Number(db));
+    }
+  }, [gainKey, setGain]);
+
   // Meeluisteren volgt wat er per spoor aanstaat. Dit begint elke sessie uit.
   const monitorKey = tracks
     .map((track) => `${track.channel}:${monitoring.has(track.id) ? 1 : 0}`)
@@ -775,6 +785,7 @@ export function SongEditor({
               monitor={rec.monitoring.has(track.channel)}
               onMonitor={() => toggleMonitor(track.id)}
               onStereo={() => updateTrack(track.id, (x) => void (x.stereo = !x.stereo))}
+              onGain={(db) => updateTrack(track.id, (x) => void (x.gainDb = db))}
               onChange={(fn) => updateTrack(track.id, fn)}
               onRemove={
                 tracks.length > 1

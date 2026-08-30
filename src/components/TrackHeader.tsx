@@ -19,6 +19,7 @@ export function TrackHeader({
   monitor,
   onMonitor,
   onStereo,
+  onGain,
   onChange,
   onRemove,
 }: {
@@ -35,6 +36,7 @@ export function TrackHeader({
   monitor: boolean;
   onMonitor: () => void;
   onStereo: () => void;
+  onGain: (db: number) => void;
   onChange: (fn: (t: TrackSpec) => void) => void;
   onRemove?: () => void;
 }) {
@@ -116,6 +118,29 @@ export function TrackHeader({
           {monitor ? `🎧 ${t.monitor}` : t.monitor}
         </button>
       </div>
+
+      {/* Komt je gitaar zacht binnen, dan draai je hem hier op. Dit zit voor de
+          meter, dus je ziet meteen wat het doet. */}
+      <label className="flex items-center gap-1.5">
+        <span className="w-[1.4rem] shrink-0 text-[10px] font-bold text-[var(--ink-3)]">
+          {t.gain}
+        </span>
+        <input
+          type="range"
+          min={-12}
+          max={30}
+          step={1}
+          value={track.gainDb ?? 0}
+          onChange={(e) => onGain(Number(e.target.value))}
+          onDoubleClick={() => onGain(0)}
+          title={t.gainHint}
+          className="min-w-0 flex-1 accent-[var(--sage-deep)]"
+        />
+        <span className="w-[2.4rem] shrink-0 text-right text-[10px] font-bold tabular-nums text-[var(--ink-2)]">
+          {(track.gainDb ?? 0) > 0 ? "+" : ""}
+          {track.gainDb ?? 0} dB
+        </span>
+      </label>
 
       <LevelMeter analyser={analyser} />
       <p className="text-[10px] font-bold leading-none text-[var(--ink-3)]">

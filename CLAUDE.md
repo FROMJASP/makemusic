@@ -66,6 +66,9 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 - **Wat je opneemt speelt meteen mee.** De maten van een verse opname worden
   in de comp gezet; kiezen is er voor als er meerdere rondes over dezelfde
   maten liggen, niet om je opname überhaupt hoorbaar te maken.
+- **Elk spoor heeft een gain in decibel** die voor de meter zit, dus hij geldt
+  meteen voor je meter, je golfvorm, het meeluisteren en wat er opgenomen wordt.
+  De meter zegt in cijfers hoe hard het hoogste stukje was, rood boven nul.
 - **Een opname weet hoe lang hij echt is**, niet hoe lang het bereik was waarin
   je opnam. Anders ligt er een blok van acht maten waar je er twee speelde.
 - **De speler plant vooruit in stukjes** in plaats van alles in één keer, want

@@ -15,11 +15,16 @@ export function LevelMeter({
   height?: number;
 }) {
   const fill = useRef<HTMLSpanElement>(null);
+  const readout = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     let raf = 0;
     let buf: Float32Array<ArrayBuffer> | null = null;
     let held = 0;
+    /** De hoogste uitslag, die blijft even hangen zodat je hem kunt aflezen. */
+    let top = 0;
+    let topAt = 0;
+    let shown = "";
 
     function tick() {
       raf = requestAnimationFrame(tick);
@@ -43,19 +48,44 @@ export function LevelMeter({
       el.style.width = `${filled * 100}%`;
       el.style.background =
         db > -3 ? "var(--rust)" : db > -12 ? "var(--gold)" : "var(--sage-deep)";
+
+      // De piek blijft twee seconden staan; anders is hij weg voor je hem leest.
+      const now = performance.now();
+      if (peak > top || now - topAt > 2000) {
+        top = peak;
+        topAt = now;
+      }
+      const topDb = top > 0 ? Math.round(20 * Math.log10(top)) : null;
+      const label = topDb === null ? "–" : `${topDb} dB`;
+      if (readout.current && label !== shown) {
+        shown = label;
+        readout.current.textContent = label;
+        // Boven nul gaat het vervormen; dan hoort het cijfer op te vallen.
+        readout.current.style.color =
+          topDb !== null && topDb >= 0 ? "var(--rust)" : "var(--ink-3)";
+      }
     }
     tick();
     return () => cancelAnimationFrame(raf);
   }, [analyser]);
 
   return (
-    <span
-      className="relative block overflow-hidden rounded-full border border-[var(--ink-2)] bg-[var(--parch-deep)]"
-      style={{ height }}
-    >
-      <span ref={fill} className="absolute inset-y-0 left-0" style={{ width: 0 }} />
-      {/* Waar het te hard wordt. */}
-      <span className="absolute inset-y-0 right-[8%] w-px bg-[var(--ink-2)] opacity-50" />
+    <span className="flex items-center gap-1.5">
+      <span
+        className="relative block flex-1 overflow-hidden rounded-full border border-[var(--ink-2)] bg-[var(--parch-deep)]"
+        style={{ height }}
+      >
+        <span ref={fill} className="absolute inset-y-0 left-0" style={{ width: 0 }} />
+        {/* Waar het te hard wordt. */}
+        <span className="absolute inset-y-0 right-[8%] w-px bg-[var(--ink-2)] opacity-50" />
+      </span>
+      {/* De hoogste uitslag in cijfers, zodat je weet hoeveel erbij moet. */}
+      <span
+        ref={readout}
+        className="w-[3.1rem] shrink-0 text-right text-[10px] font-bold tabular-nums text-[var(--ink-3)]"
+      >
+        –
+      </span>
     </span>
   );
 }
