@@ -57,9 +57,17 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
   geeft je maar een handvol WebGL-contexten.
 - **react-three-fiber werkte niet** onder deze React-versie: geen enkele mesh
   kwam in beeld, ook geen kale kubus. Alles gaat rechtstreeks via three.js.
-- **Opnames** staan als bestand op schijf onder `MAKEMUSIC_DATA` (standaard
-  `.data/takes`), alleen de gegevens in de database. Op een server moet dat pad
-  op een volume staan.
+- **Opnames staan lokaal, in de browser van de computer waarop gespeeld is**
+  (IndexedDB, zie `src/lib/takeStore.ts`). Naar de server gaan alleen de
+  gegevens, geen byte geluid: dat scheelt opslag en het is ook eerlijker. De
+  prijs is dat opnames niet meeverhuizen; een opname van elders staat er wel
+  maar klinkt niet, en zegt dat ook. Oudere opnames met `storage: "server"`
+  staan nog op schijf onder `MAKEMUSIC_DATA` en blijven werken.
+- **Wat je opneemt speelt meteen mee.** De maten van een verse opname worden
+  in de comp gezet; kiezen is er voor als er meerdere rondes over dezelfde
+  maten liggen, niet om je opname überhaupt hoorbaar te maken.
+- **Een opname weet hoe lang hij echt is**, niet hoe lang het bereik was waarin
+  je opnam. Anders ligt er een blok van acht maten waar je er twee speelde.
 - **De speler plant vooruit in stukjes** in plaats van alles in één keer, want
   anders kan een lus niet eindeloos doorlopen.
 - **Bij loop-opnemen wordt de opname per ronde doorgeknipt.** De nieuwe opname

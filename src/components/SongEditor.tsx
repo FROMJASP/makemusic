@@ -29,6 +29,7 @@ import { TrackHeader } from "./TrackHeader";
 import { TransportBar } from "./TransportBar";
 import { Arranger, BAR_W } from "./Arranger";
 import { CompTransport, forgetTake, playComp, slicesFrom } from "@/lib/comp";
+import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { Take } from "@/db/schema";
 
 /** Een lege schets slaan we niet op, anders vervuilt elk bezoek de lijst. */
@@ -331,21 +332,52 @@ export function SongEditor({
     takeNoRef.current += 1;
     const number = takeNoRef.current;
 
+    // Hoeveel maten je echt gespeeld hebt. Zonder dit krijgt elke opname de
+    // lengte van het hele stuk en ligt er een blok van acht maten waar je er
+    // twee speelde.
+    const perBar = (4 * 60) / bpm;
+    const played = Math.max(
+      1,
+      Math.min(
+        rangeRef.current.count,
+        Math.round([...results.values()][0].ms / 1000 / perBar) || 1,
+      ),
+    );
+
+    const fresh: Take[] = [];
     await Promise.all(
       [...results.entries()].map(async ([trackId, result]) => {
+        // Alleen de gegevens gaan naar de server; het geluid blijft hier staan.
         const form = new FormData();
         form.set("songId", id);
         form.set("trackId", trackId);
         form.set("name", inLoop ? t.takeLapName(number, round) : t.takeName(number));
         form.set("durationMs", String(Math.round(result.ms)));
         form.set("startBar", String(rangeRef.current.from));
-        form.set("barCount", String(rangeRef.current.count));
+        form.set("barCount", String(played));
         form.set("bpm", String(bpm));
         form.set("lap", String(inLoop ? round : 0));
-        form.set("audio", result.blob, "take.webm");
-        await fetch("/api/takes", { method: "POST", body: form });
+        form.set("mime", result.blob.type || "audio/webm");
+        const res = await fetch("/api/takes", { method: "POST", body: form });
+        if (!res.ok) return;
+        const row: Take = await res.json();
+        await putTake(row.id, result.blob);
+        fresh.push(row);
       }),
     );
+
+    // Wat je net opnam is wat je wil horen. Een opname die je eerst per maat
+    // moet aanklikken voordat afspelen iets doet is een valstrik; kiezen is er
+    // voor als er meerdere rondes over dezelfde maten liggen.
+    update((d) => {
+      const next = { ...(d.comp ?? {}) };
+      for (const row of fresh) {
+        for (let bar = row.startBar; bar < row.startBar + row.barCount; bar++) {
+          next[String(bar)] = row.id;
+        }
+      }
+      d.comp = next;
+    });
     await refreshTakes(id);
   }
 
@@ -372,6 +404,8 @@ export function SongEditor({
         d.tracks = tracksOf(d).map((track, i) => (i === 0 ? { ...track, armed: true } : track));
       });
     }
+    // De browser vragen deze opnames niet weg te gooien bij een volle schijf.
+    void keepStorage();
     if (!(await rec.connect())) {
       setNotice(t.noInput);
       return;
@@ -420,6 +454,7 @@ export function SongEditor({
 
   async function removeTake(id: string) {
     forgetTake(id);
+    await removeLocalTake(id);
     update((d) => {
       if (!d.comp) return;
       for (const [bar, takeId] of Object.entries(d.comp)) if (takeId === id) delete d.comp[bar];

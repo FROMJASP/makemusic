@@ -33,23 +33,30 @@ export async function POST(req: NextRequest) {
   const lap = Number(form.get("lap") ?? 0);
   const trackId = String(form.get("trackId") ?? "");
   const blob = form.get("audio");
+  const mime = String(form.get("mime") ?? "");
 
-  if (!songId || !(blob instanceof Blob)) {
-    return NextResponse.json({ error: "songId en audio zijn verplicht" }, { status: 400 });
+  if (!songId) {
+    return NextResponse.json({ error: "songId is verplicht" }, { status: 400 });
   }
 
-  const dir = await ensureTakesDir();
-  const ext = blob.type.includes("ogg") ? "ogg" : blob.type.includes("mp4") ? "mp4" : "webm";
-  const file = `${randomUUID()}.${ext}`;
-  await writeFile(path.join(dir, file), Buffer.from(await blob.arrayBuffer()));
+  // Zonder geluid erbij staat de opname op de computer van de speler zelf. Dan
+  // bewaren we hier alleen waar hij hoort te liggen, en geen enkele byte audio.
+  let file = "";
+  if (blob instanceof Blob) {
+    const dir = await ensureTakesDir();
+    const ext = blob.type.includes("ogg") ? "ogg" : blob.type.includes("mp4") ? "mp4" : "webm";
+    file = `${randomUUID()}.${ext}`;
+    await writeFile(path.join(dir, file), Buffer.from(await blob.arrayBuffer()));
+  }
 
   const [row] = await db
     .insert(takes)
     .values({
       songId,
       name,
+      storage: file ? "server" : "local",
       file,
-      mime: blob.type || "audio/webm",
+      mime: (blob instanceof Blob ? blob.type : mime) || "audio/webm",
       durationMs: Math.round(durationMs),
       startBar: Math.round(startBar),
       barCount: Math.round(barCount),

@@ -129,6 +129,12 @@ export interface Dict {
   takeName: (n: number) => string;
   deleteTake: string;
   playTake: string;
+  takeElsewhere: string;
+  takeElsewhereHint: string;
+  localAudio: string;
+  localAudioHint: string;
+  localAudioUsed: (mb: string) => string;
+  clearLocalAudio: string;
   loop: string;
   positionLabel: string;
   partsTrack: string;
@@ -378,6 +384,12 @@ const nl: Dict = {
   takeName: (n) => `Take ${n}`,
   deleteTake: "verwijder",
   playTake: "hoor deze opname",
+  takeElsewhere: "elders",
+  takeElsewhereHint: "Deze opname is op een andere computer gemaakt en staat daar.",
+  localAudio: "Opnames op deze computer",
+  localAudioHint: "Je opnames blijven op de computer waarop je speelde. Alleen waar ze horen te liggen staat op de server, het geluid zelf niet. Op een andere computer zie je ze wel staan maar hoor je ze niet.",
+  localAudioUsed: (mb) => `${mb} MB in gebruik`,
+  clearLocalAudio: "alles wissen",
   loop: "Lus",
   positionLabel: "Maat",
   partsTrack: "Delen",
@@ -627,6 +639,12 @@ const en: Dict = {
   takeName: (n) => `Take ${n}`,
   deleteTake: "delete",
   playTake: "hear this take",
+  takeElsewhere: "elsewhere",
+  takeElsewhereHint: "This take was recorded on another computer and lives there.",
+  localAudio: "Takes on this computer",
+  localAudioHint: "Your takes stay on the computer you played them on. Only where they belong is stored on the server, never the sound itself. On another computer you will see them but not hear them.",
+  localAudioUsed: (mb) => `${mb} MB in use`,
+  clearLocalAudio: "clear all",
   loop: "Loop",
   positionLabel: "Bar",
   partsTrack: "Parts",

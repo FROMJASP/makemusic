@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRecorder } from "@/lib/useRecorder";
 import { LevelMeter } from "./LevelMeter";
+import { LocalAudio } from "./LocalAudio";
 import { useT } from "@/i18n/client";
 
 /** De geluidsinstellingen: welke kaart, welk kanaal, welke uitgang. */
@@ -59,6 +60,9 @@ export function AudioSettings() {
             <LevelMeter analyser={() => rec.analyserFor(0)} height={12} />
           </span>
         </div>
+
+        <hr className="dotted" />
+        <LocalAudio />
 
         {rec.error ? (
           <p className="text-[12px] text-[var(--rust)]">{t.micDenied}</p>

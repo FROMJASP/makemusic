@@ -20,7 +20,12 @@ export const takes = pgTable("takes", {
     .notNull()
     .references(() => songs.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
-  file: text("file").notNull(),
+  /**
+   * Waar het geluid staat. "local" betekent: in de browser van de computer
+   * waarop is gespeeld, en dan is `file` leeg. "server" is de oude manier.
+   */
+  storage: text("storage").notNull().default("local"),
+  file: text("file").notNull().default(""),
   mime: text("mime").notNull(),
   durationMs: integer("duration_ms").notNull().default(0),
   /** Handmatige verschuiving in milliseconden, om de opname gelijk te leggen. */

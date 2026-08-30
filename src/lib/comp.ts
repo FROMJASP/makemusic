@@ -3,6 +3,7 @@
 // kiest is niet meer dan een lijstje maatnummers.
 
 import { audioContext } from "./audio";
+import { getTake } from "./takeStore";
 import type { Take } from "@/db/schema";
 
 /** Een aaneengesloten stuk uit één opname, in maten van het hele stuk. */
@@ -59,12 +60,25 @@ const buffers = new Map<string, Promise<AudioBuffer>>();
 function bufferFor(ctx: AudioContext, id: string): Promise<AudioBuffer> {
   let pending = buffers.get(id);
   if (!pending) {
-    pending = fetch(`/api/takes/${id}`)
-      .then((r) => r.arrayBuffer())
+    // Eerst op deze computer kijken; dat is waar nieuwe opnames staan. Oudere
+    // opnames van voor die tijd staan nog op de server.
+    pending = getTake(id)
+      .then(async (local) => {
+        if (local) return local.arrayBuffer();
+        const res = await fetch(`/api/takes/${id}`);
+        if (!res.ok) throw new Error("opname staat niet op deze computer");
+        return res.arrayBuffer();
+      })
       .then((data) => ctx.decodeAudioData(data));
     buffers.set(id, pending);
   }
   return pending;
+}
+
+/** Staat het geluid van deze opname op deze computer of op de server? */
+export async function takeIsHere(take: Take): Promise<boolean> {
+  if (take.file) return true;
+  return (await getTake(take.id)) !== null;
 }
 
 export function forgetTake(id: string) {

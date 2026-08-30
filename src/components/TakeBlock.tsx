@@ -31,6 +31,8 @@ export function TakeBlock({
   const { t } = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [playing, setPlaying] = useState(false);
+  /** Staat het geluid op deze computer? Zo niet, dan valt er niets te horen. */
+  const [here, setHere] = useState(true);
   const transport = useRef<CompTransport | null>(null);
 
   const width = bars.count * barWidth;
@@ -43,7 +45,8 @@ export function TakeBlock({
     if (!el) return;
 
     const buckets = Math.max(20, Math.round(width / 2));
-    void peaksFor(take.id, buckets).then((peaks) => {
+    void peaksFor(take.id, buckets).then(
+      (peaks) => {
       if (!alive || !canvas.current) return;
       const c = canvas.current;
       const dpr = Math.min(window.devicePixelRatio, 2);
@@ -62,7 +65,12 @@ export function TakeBlock({
         const half = (peak * height) / 2;
         ctx.fillRect(i * step, mid - half, Math.max(1, step - 0.4), Math.max(1, half * 2));
       });
-    });
+      },
+      () => {
+        // Opgenomen op een andere computer: de gegevens staan er, het geluid niet.
+        if (alive) setHere(false);
+      },
+    );
 
     return () => {
       alive = false;
@@ -72,6 +80,7 @@ export function TakeBlock({
   useEffect(() => () => transport.current?.stop(), []);
 
   async function toggle() {
+    if (!here) return;
     if (transport.current) {
       transport.current.stop();
       transport.current = null;
@@ -120,13 +129,16 @@ export function TakeBlock({
 
       <span className="pointer-events-none absolute left-1.5 top-0 text-[10px] font-bold leading-tight text-[var(--ink-2)]">
         {take.name}
+        {!here && <span className="ml-1.5 text-[var(--rust)]">{t.takeElsewhere}</span>}
       </span>
 
       <span className="absolute right-1 top-0 flex items-center gap-1.5 opacity-0 transition group-hover:opacity-100">
         <button
           onClick={toggle}
-          title={t.playTake}
-          className="text-[11px] font-bold leading-tight text-[var(--ink-2)] hover:text-[var(--ink)]"
+          title={here ? t.playTake : t.takeElsewhereHint}
+          className={`text-[11px] font-bold leading-tight text-[var(--ink-2)] hover:text-[var(--ink)] ${
+            here ? "" : "opacity-40"
+          }`}
         >
           {playing ? "■" : "▶"}
         </button>
