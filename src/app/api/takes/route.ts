@@ -32,6 +32,7 @@ export async function POST(req: NextRequest) {
   const bpm = Number(form.get("bpm") ?? 92);
   const lap = Number(form.get("lap") ?? 0);
   const trackId = String(form.get("trackId") ?? "");
+  const offsetMs = Number(form.get("offsetMs") ?? 0);
   const blob = form.get("audio");
   const mime = String(form.get("mime") ?? "");
 
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest) {
       bpm: Math.round(bpm),
       lap: Math.round(lap),
       trackId,
+      offsetMs: Math.round(offsetMs),
     })
     .returning();
 

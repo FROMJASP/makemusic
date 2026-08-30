@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAudioSettings } from "./audioSettings";
-import { audioContext, setOutput } from "./audio";
+import { audioContext, outputDelayMs, setOutput } from "./audio";
 
 export interface InputDevice {
   id: string;
@@ -81,6 +81,8 @@ export function useRecorder() {
   const deviceId = settings.inputDeviceId;
 
   const stream = useRef<MediaStream | null>(null);
+  /** Wat de kaart zegt dat de ingang kost, in seconden. */
+  const inputDelay = useRef(0);
   const ctx = useRef<AudioContext | null>(null);
   const splitter = useRef<ChannelSplitterNode | null>(null);
   const taps = useRef(new Map<string, Tap>());
@@ -156,7 +158,9 @@ export function useRecorder() {
       openedWith.current = deviceId;
 
       const track = media.getAudioTracks()[0];
-      const got = track.getSettings().channelCount ?? 1;
+      const settings = track.getSettings() as MediaTrackSettings & { latency?: number };
+      inputDelay.current = settings.latency ?? 0;
+      const got = settings.channelCount ?? 1;
       const max = track.getCapabilities?.().channelCount?.max ?? got;
       const count = Math.max(1, Math.max(got, max === Infinity ? got : max));
       setChannels(count);
@@ -255,6 +259,16 @@ export function useRecorder() {
     },
     [],
   );
+
+  /**
+   * De hele rondgang in milliseconden: wat je speelt komt vertraagd binnen, en
+   * de klik waar je op speelt kwam ook al vertraagd uit je uitgang. Samen is dat
+   * hoeveel je opname achterloopt op de maat waar je hem neerlegt.
+   */
+  const roundTripMs = useCallback((): number => {
+    const out = outputDelayMs() ?? 0;
+    return Math.round(out + inputDelay.current * 1000);
+  }, []);
 
   const analyserFor = useCallback(
     (channel: number): AnalyserNode | null => tapFor(channel)?.analyser ?? null,
@@ -362,6 +376,7 @@ export function useRecorder() {
     connect,
     close,
     analyserFor,
+    roundTripMs,
     setGain,
     setMonitor,
     monitoring: live_monitors,

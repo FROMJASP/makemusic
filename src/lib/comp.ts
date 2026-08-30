@@ -197,12 +197,17 @@ export async function playComp(
     const buffer = decoded[i];
     // Waar in het bestand deze maat begint. Dat rekent met het tempo waarop de
     // opname gemaakt is; de plek in het arrangement rekent met het tempo van nu.
-    const inFile = (slice.from - slice.take.startBar) * barSeconds(slice.take);
-    const offset = Math.max(0, inFile + slice.take.offsetMs / 1000);
-    const at = start + (slice.from - opts.originBar) * opts.barDur;
-    const length = (slice.to - slice.from + 1) * opts.barDur;
+    // De verschuiving haalt de vertraging van het opnemen eruit. Positief is:
+    // sla het begin van het bestand over. Negatief kan ook, en dan begint het
+    // stuk later te klinken in plaats van dat het bestand eerder ingaat.
+    const want = (slice.from - slice.take.startBar) * barSeconds(slice.take) +
+      slice.take.offsetMs / 1000;
+    const offset = Math.max(0, want);
+    const wait = Math.max(0, -want);
+    const at = start + (slice.from - opts.originBar) * opts.barDur + wait;
+    const length = (slice.to - slice.from + 1) * opts.barDur - wait;
     const playFor = Math.min(length, Math.max(0, buffer.duration - offset));
-    last = Math.max(last, at + length);
+    last = Math.max(last, at + Math.max(0, length));
     if (playFor <= 0.01) return;
 
     const source = ctx.createBufferSource();

@@ -17,6 +17,7 @@ export function TakeBlock({
   height,
   chosenBars,
   onPick,
+  onNudge,
   onDelete,
 }: {
   take: Take;
@@ -26,6 +27,8 @@ export function TakeBlock({
   height: number;
   chosenBars: (bar: number) => boolean;
   onPick: (bar: number) => void;
+  /** De opname wat vroeger of later leggen, in milliseconden. */
+  onNudge: (offsetMs: number) => void;
   onDelete: () => void;
 }) {
   const { t } = useT();
@@ -141,6 +144,20 @@ export function TakeBlock({
       <span className="pointer-events-none absolute left-1.5 top-0 text-[10px] font-bold leading-tight text-[var(--ink-2)]">
         {take.name}
         {!here && <span className="ml-1.5 text-[var(--rust)]">{t.takeElsewhere}</span>}
+      </span>
+
+      {/* Ligt de opname er net naast, dan schuif je hem hier bij. De schatting
+          van de vertraging is een schatting; je oren zijn preciezer. */}
+      <span className="absolute bottom-0 right-1 flex items-center gap-1 text-[9px] font-bold text-[var(--ink-3)] opacity-0 transition group-hover:opacity-100">
+        <button onClick={() => onNudge(take.offsetMs - 10)} title={t.nudgeLater}>
+          ◀
+        </button>
+        <span className="tabular-nums" title={t.nudgeHint}>
+          {take.offsetMs} ms
+        </span>
+        <button onClick={() => onNudge(take.offsetMs + 10)} title={t.nudgeEarlier}>
+          ▶
+        </button>
       </span>
 
       <span className="absolute right-1 top-0 flex items-center gap-1.5 opacity-0 transition group-hover:opacity-100">

@@ -69,6 +69,12 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 - **Elk spoor heeft een gain in decibel** die voor de meter zit, dus hij geldt
   meteen voor je meter, je golfvorm, het meeluisteren en wat er opgenomen wordt.
   De meter zegt in cijfers hoe hard het hoogste stukje was, rood boven nul.
+- **Een opname wordt teruggeschoven met de rondgang.** Wat je speelt komt
+  vertraagd binnen en de klik waar je op speelt kwam ook al vertraagd uit je
+  uitgang; samen staat je spel dus te laat in het bestand. Bij het opnemen
+  wordt die tijd gemeten en als `offsetMs` bewaard, en het afspelen slaat dat
+  stukje over. Op het blok kun je het met de hand bijstellen, want de meting is
+  een schatting en verschilt per opstelling.
 - **Een opname weet hoe lang hij echt is**, niet hoe lang het bereik was waarin
   je opnam. Anders ligt er een blok van acht maten waar je er twee speelde.
 - **De speler plant vooruit in stukjes** in plaats van alles in één keer, want

@@ -41,6 +41,7 @@ export function Arranger({
   scrollerRef,
   recording,
   onDeleteTake,
+  onNudgeTake,
 }: {
   song: SongData;
   takes: Take[];
@@ -60,6 +61,7 @@ export function Arranger({
   scrollerRef: RefObject<HTMLDivElement | null>;
   recording: boolean;
   onDeleteTake: (id: string) => void;
+  onNudgeTake: (id: string, offsetMs: number) => void;
 }) {
   const { t } = useT();
   const total = totalBars(song);
@@ -285,6 +287,7 @@ export function Arranger({
                             d.comp = next;
                           })
                         }
+                        onNudge={(offsetMs) => onNudgeTake(take.id, offsetMs)}
                         onDelete={() => onDeleteTake(take.id)}
                       />
                     </div>

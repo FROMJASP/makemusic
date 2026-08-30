@@ -129,6 +129,9 @@ export interface Dict {
   takeName: (n: number) => string;
   deleteTake: string;
   playTake: string;
+  nudgeEarlier: string;
+  nudgeLater: string;
+  nudgeHint: string;
   takeElsewhere: string;
   takeElsewhereHint: string;
   localAudio: string;
@@ -391,6 +394,9 @@ const nl: Dict = {
   takeName: (n) => `Take ${n}`,
   deleteTake: "verwijder",
   playTake: "hoor deze opname",
+  nudgeEarlier: "tien milliseconden eerder",
+  nudgeLater: "tien milliseconden later",
+  nudgeHint: "Hoeveel er van het begin af gaat om de vertraging van het opnemen recht te trekken.",
   takeElsewhere: "elders",
   takeElsewhereHint: "Deze opname is op een andere computer gemaakt en staat daar.",
   localAudio: "Opnames op deze computer",
@@ -653,6 +659,9 @@ const en: Dict = {
   takeName: (n) => `Take ${n}`,
   deleteTake: "delete",
   playTake: "hear this take",
+  nudgeEarlier: "ten milliseconds earlier",
+  nudgeLater: "ten milliseconds later",
+  nudgeHint: "How much comes off the start to make up for the recording delay.",
   takeElsewhere: "elsewhere",
   takeElsewhereHint: "This take was recorded on another computer and lives there.",
   localAudio: "Takes on this computer",

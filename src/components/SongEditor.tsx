@@ -354,6 +354,7 @@ export function SongEditor({
       ),
     );
 
+    const latency = rec.roundTripMs();
     const fresh: Take[] = [];
     await Promise.all(
       [...results.entries()].map(async ([trackId, result]) => {
@@ -368,6 +369,10 @@ export function SongEditor({
         form.set("bpm", String(bpm));
         form.set("lap", String(inLoop ? round : 0));
         form.set("mime", result.blob.type || "audio/webm");
+        // Wat je speelde staat de hele rondgang later in het bestand dan de maat
+        // waar we hem neerleggen. Dat schuiven we er meteen af, anders lijkt het
+        // of je te laat speelde terwijl je strak op de klik zat.
+        form.set("offsetMs", String(latency));
         const res = await fetch("/api/takes", { method: "POST", body: form });
         if (!res.ok) return;
         const row: Take = await res.json();
@@ -460,6 +465,17 @@ export function SongEditor({
     // Alleen afgeteld en toen gestopt: daar zit geen spel in.
     if (!results.size || finishing < 0) return;
     await uploadTakes(results, finishing + 1);
+  }
+
+  /** Een opname wat vroeger of later leggen. */
+  async function nudgeTake(id: string, offsetMs: number) {
+    forgetTake(id);
+    setTakes((prev) => prev.map((take) => (take.id === id ? { ...take, offsetMs } : take)));
+    await fetch(`/api/takes/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ offsetMs }),
+    });
   }
 
   async function removeTake(id: string) {
@@ -794,6 +810,7 @@ export function SongEditor({
           scrollerRef={scroller}
           recording={recording}
           onDeleteTake={(id) => void removeTake(id)}
+          onNudgeTake={(id, offsetMs) => void nudgeTake(id, offsetMs)}
           renderTrackHeader={(track) => (
             <TrackHeader
               track={track}

@@ -30,6 +30,22 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   });
 }
 
+/** De verschuiving bijstellen als de automatische schatting er net naast zit. */
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const body = (await req.json()) as { offsetMs?: number };
+  if (typeof body.offsetMs !== "number") {
+    return NextResponse.json({ error: "offsetMs is verplicht" }, { status: 400 });
+  }
+  const [row] = await db
+    .update(takes)
+    .set({ offsetMs: Math.round(body.offsetMs) })
+    .where(eq(takes.id, id))
+    .returning();
+  if (!row) return new NextResponse("niet gevonden", { status: 404 });
+  return NextResponse.json(row);
+}
+
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const row = await findTake(id);
