@@ -44,6 +44,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `src/components/SongEditor.tsx` | de werkplek: drie kolommen |
 | `src/components/Arranger.tsx` | de tijdbalk: liniaal, delen, akkoorden, sporen, playhead |
 | `src/components/TrackHeader.tsx` | de kop van een geluidsspoor: kanaal, scherpstellen, meeluisteren |
+| `src/components/TakeBlock.tsx` | een opname op de baan: golfvorm, los afspelen, per maat kiezen |
 | `src/components/SpiritStage.tsx` | één gedeeld WebGL-venster voor alle figuurtjes |
 
 ## Beslissingen die al genomen zijn
@@ -65,6 +66,8 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
   begint vóór de oude stopt, zodat er geen gaatje in je spel valt. De eerste
   knip gooit het aftellen weg. Een take weet zijn eigen tempo en maatbereik,
   anders kun je hem later niet op zijn plek leggen.
+- **De stopknop van het transport maakt ook je opname af.** Deed hij dat niet,
+  dan bleef de recorder lopen en verdween je spel zonder ooit bewaard te worden.
 - **De comp is niet meer dan een lijstje maatnummers** in de songgegevens; de
   opnames zelf blijven onaangeraakt. Afspelen speelt ze mee op hun plek, dus er
   is geen aparte knop om je comp te horen.

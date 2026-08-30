@@ -128,6 +128,7 @@ export interface Dict {
   noTakes: string;
   takeName: (n: number) => string;
   deleteTake: string;
+  playTake: string;
   loop: string;
   positionLabel: string;
   partsTrack: string;
@@ -373,6 +374,7 @@ const nl: Dict = {
   noTakes: "Nog geen opnames.",
   takeName: (n) => `Take ${n}`,
   deleteTake: "verwijder",
+  playTake: "hoor deze opname",
   loop: "Lus",
   positionLabel: "Maat",
   partsTrack: "Delen",
@@ -618,6 +620,7 @@ const en: Dict = {
   noTakes: "No takes yet.",
   takeName: (n) => `Take ${n}`,
   deleteTake: "delete",
+  playTake: "hear this take",
   loop: "Loop",
   positionLabel: "Bar",
   partsTrack: "Parts",

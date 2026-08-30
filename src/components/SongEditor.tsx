@@ -165,9 +165,12 @@ export function SongEditor({
   const playhead = useRef<HTMLDivElement>(null);
   /** Per spoor het blok dat meegroeit terwijl je opneemt. */
   const recordRegion = useRef(new Map<string, HTMLDivElement | null>());
+  /** Per spoor het doek waarop de golfvorm meeloopt tijdens het opnemen. */
+  const recordCanvas = useRef(new Map<string, HTMLCanvasElement | null>());
   const scroller = useRef<HTMLDivElement>(null);
   /** Waar de lopende weergave begon, in maten. */
   const fromBar = useRef(0);
+  const liveBuf = useRef<Float32Array<ArrayBuffer> | null>(null);
 
   /**
    * De playhead verzetten. Dit loopt op elk beeld, dus het gaat rechtstreeks
@@ -193,6 +196,7 @@ export function SongEditor({
       region.style.left = `${fromBar.current * BAR_W}px`;
       region.style.width = `${Math.max(0, bars) * BAR_W}px`;
     }
+    if (bars >= 0) drawLive(at);
 
     // De playhead in beeld houden, zoals elke studio-app doet.
     const box = scroller.current;
@@ -201,6 +205,35 @@ export function SongEditor({
       if (x < box.scrollLeft + BAR_W || x > box.scrollLeft + box.clientWidth - BAR_W) {
         box.scrollLeft = Math.max(0, x - box.clientWidth / 3);
       }
+    }
+  }
+
+  /**
+   * De golfvorm meeschrijven terwijl je opneemt, op de plek waar de playhead
+   * staat. Het doek beslaat de hele tijdbalk, dus wat je tekent ligt meteen op
+   * de maat waar je speelde.
+   */
+  function drawLive(atBar: number) {
+    for (const track of armedRef.current) {
+      const canvas = recordCanvas.current.get(track.id);
+      const node = rec.analyserFor(track.channel);
+      if (!canvas || !node) continue;
+      const ctx2d = canvas.getContext("2d");
+      if (!ctx2d) continue;
+
+      if (!liveBuf.current || liveBuf.current.length !== node.fftSize) {
+        liveBuf.current = new Float32Array(node.fftSize);
+      }
+      node.getFloatTimeDomainData(liveBuf.current);
+      let peak = 0;
+      for (const v of liveBuf.current) peak = Math.max(peak, Math.abs(v));
+
+      const h = canvas.height;
+      const x = Math.round(atBar * BAR_W);
+      const half = (peak * h) / 2;
+      ctx2d.fillStyle = "#b9603f";
+      // Altijd een haartje, anders is een stil stuk helemaal onzichtbaar.
+      ctx2d.fillRect(x, h / 2 - half, 2, Math.max(1, half * 2));
     }
   }
 
@@ -345,6 +378,14 @@ export function SongEditor({
     lapRef.current = -1;
     takeNoRef.current = takes.length;
     setRecording(true);
+    // Schoon doek, op de maat van de tijdbalk zodat wat je tekent op zijn plek ligt.
+    requestAnimationFrame(() => {
+      for (const canvas of recordCanvas.current.values()) {
+        if (!canvas) continue;
+        canvas.width = Math.max(1, Math.round(canvas.getBoundingClientRect().width));
+        canvas.height = Math.max(1, Math.round(canvas.getBoundingClientRect().height));
+      }
+    });
     await play(undefined, true);
   }
 
@@ -434,12 +475,23 @@ export function SongEditor({
     }
   }
 
+  /** Alleen de speler stilzetten. Loopt er een opname, gebruik dan stopAll. */
   function stop() {
     transport.current?.stop();
     transport.current = null;
     stopComp();
     setPlayingAt(null);
     moveHead(null);
+  }
+
+  /**
+   * De stopknop van het transport. Neem je op, dan is dit ook het einde van je
+   * opname; anders verdween je spel in het niets omdat de opname bleef lopen
+   * zonder ooit afgemaakt te worden.
+   */
+  async function stopAll() {
+    if (recording) await stopRecording();
+    else stop();
   }
 
   function stopComp() {
@@ -462,7 +514,7 @@ export function SongEditor({
         countingIn={playingAt === -1}
         positionBar={playingAt !== null && playingAt >= 0 ? playingAt : null}
         onPlay={() => void play()}
-        onStop={stop}
+        onStop={() => void stopAll()}
         bpm={bpm}
         onBpm={(n) => update((d) => void (d.bpm = n))}
         metronome={metronome}
@@ -656,6 +708,7 @@ export function SongEditor({
           onPlaySection={(i) => void play(i)}
           playheadRef={playhead}
           recordRegionRef={recordRegion}
+          recordCanvasRef={recordCanvas}
           scrollerRef={scroller}
           recording={recording}
           onDeleteTake={(id) => void removeTake(id)}

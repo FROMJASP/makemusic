@@ -6,6 +6,7 @@ import { Take } from "@/db/schema";
 import { SongData, TrackSpec, sectionKey, sectionOffset, totalBars, tracksOf } from "@/lib/song";
 import { takeRange } from "@/lib/comp";
 import { BarCell } from "./BarCell";
+import { TakeBlock } from "./TakeBlock";
 
 /** Eén maat is overal even breed; daar hangt de hele uitlijning aan. */
 export const BAR_W = 140;
@@ -13,7 +14,7 @@ export const BAR_W = 140;
 const RULER_H = 22;
 const PARTS_H = 30;
 const CHORDS_H = 104;
-const TAKE_H = 30;
+const TAKE_H = 44;
 /** Een spoorkop heeft dit minstens nodig: naam, kanaal, meter, golfvorm. */
 const TRACK_MIN_H = 118;
 
@@ -37,6 +38,7 @@ export function Arranger({
   onAddTrack,
   playheadRef,
   recordRegionRef,
+  recordCanvasRef,
   scrollerRef,
   recording,
   onDeleteTake,
@@ -55,6 +57,8 @@ export function Arranger({
   playheadRef: RefObject<HTMLDivElement | null>;
   /** Per spoor het blok dat meegroeit terwijl je opneemt. */
   recordRegionRef: RefObject<Map<string, HTMLDivElement | null>>;
+  /** Per spoor het doek waarop de golfvorm meeloopt tijdens het opnemen. */
+  recordCanvasRef: RefObject<Map<string, HTMLCanvasElement | null>>;
   scrollerRef: RefObject<HTMLDivElement | null>;
   recording: boolean;
   onDeleteTake: (id: string) => void;
@@ -269,58 +273,38 @@ export function Arranger({
               >
                 {mine.map((take, row) => {
                   const range = takeRange(take);
-                  const bars = range.to - range.from + 1;
                   return (
                     <div
                       key={take.id}
-                      className="group absolute flex overflow-hidden rounded-[5px] border border-[var(--ink-3)] bg-[var(--parch-lit)]"
-                      style={{
-                        left: range.from * BAR_W,
-                        width: Math.max(bars * BAR_W - 3, 40),
-                        top: row * TAKE_H + 4,
-                        height: TAKE_H - 4,
-                      }}
+                      className="absolute"
+                      style={{ left: range.from * BAR_W, top: row * TAKE_H + 4 }}
                     >
-                      {Array.from({ length: bars }, (_, i) => {
-                        const bar = range.from + i;
-                        const chosen = comp[String(bar)] === take.id;
-                        return (
-                          <button
-                            key={bar}
-                            onClick={() =>
-                              update((d) => {
-                                const next = { ...(d.comp ?? {}) };
-                                if (chosen) delete next[String(bar)];
-                                else next[String(bar)] = take.id;
-                                d.comp = next;
-                              })
-                            }
-                            className={`shrink-0 border-r border-[var(--ink-3)] text-left text-[10px] font-bold ${
-                              chosen
-                                ? "bg-[var(--sage-deep)] text-[var(--parch-lit)]"
-                                : "text-[var(--ink-3)] hover:bg-[var(--sage)]"
-                            }`}
-                            style={{ width: BAR_W }}
-                          >
-                            {i === 0 && <span className="pl-1.5">{take.name}</span>}
-                          </button>
-                        );
-                      })}
-                      <button
-                        onClick={() => onDeleteTake(take.id)}
-                        title={t.deleteTake}
-                        className="absolute right-1 top-0 text-[12px] leading-tight text-[var(--ink-3)] opacity-0 transition hover:text-[var(--rust)] group-hover:opacity-100"
-                      >
-                        ×
-                      </button>
+                      <TakeBlock
+                        take={take}
+                        bars={{ from: range.from, count: range.to - range.from + 1 }}
+                        barWidth={BAR_W}
+                        height={TAKE_H - 4}
+                        chosenBars={(bar) => comp[String(bar)] === take.id}
+                        onPick={(bar) =>
+                          update((d) => {
+                            const next = { ...(d.comp ?? {}) };
+                            if (next[String(bar)] === take.id) delete next[String(bar)];
+                            else next[String(bar)] = take.id;
+                            d.comp = next;
+                          })
+                        }
+                        onDelete={() => onDeleteTake(take.id)}
+                      />
                     </div>
                   );
                 })}
 
-                {/* Wat er nu op dit spoor opgenomen wordt, groeiend met de playhead. */}
+                {/* Wat er nu op dit spoor opgenomen wordt: een blok dat meegroeit
+                    met de playhead, met daarin de golfvorm van je spel. Het doek
+                    beslaat de hele tijdbalk, het blok knipt het af. */}
                 <div
                   ref={(el) => void recordRegionRef.current?.set(track.id, el)}
-                  className="pointer-events-none absolute rounded-[5px] border border-[var(--rust)] bg-[color-mix(in_srgb,var(--rust)_22%,transparent)]"
+                  className="pointer-events-none absolute overflow-hidden rounded-[5px] border border-[var(--rust)] bg-[color-mix(in_srgb,var(--rust)_18%,transparent)]"
                   style={{
                     top: mine.length * TAKE_H + 4,
                     height: TAKE_H - 4,
@@ -328,7 +312,13 @@ export function Arranger({
                     width: 0,
                     display: recording && track.armed ? "block" : "none",
                   }}
-                />
+                >
+                  <canvas
+                    ref={(el) => void recordCanvasRef.current?.set(track.id, el)}
+                    className="absolute left-0 top-0"
+                    style={{ width, height: TAKE_H - 4 }}
+                  />
+                </div>
               </div>
             ))}
 

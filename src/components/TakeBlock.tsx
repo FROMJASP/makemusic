@@ -1,0 +1,143 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useT } from "@/i18n/client";
+import { Take } from "@/db/schema";
+import { peaksFor, playTake, CompTransport } from "@/lib/comp";
+
+/**
+ * Eén opname op de tijdbalk: zijn golfvorm, een knop om hem los te horen, en
+ * per maat een vakje om aan te tikken wat je houdt. Wat je aantikt is wat je
+ * hoort als je het stuk afspeelt.
+ */
+export function TakeBlock({
+  take,
+  bars,
+  barWidth,
+  height,
+  chosenBars,
+  onPick,
+  onDelete,
+}: {
+  take: Take;
+  /** Eerste maat en aantal maten dat deze opname beslaat. */
+  bars: { from: number; count: number };
+  barWidth: number;
+  height: number;
+  chosenBars: (bar: number) => boolean;
+  onPick: (bar: number) => void;
+  onDelete: () => void;
+}) {
+  const { t } = useT();
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const transport = useRef<CompTransport | null>(null);
+
+  const width = bars.count * barWidth;
+
+  // De golfvorm uit het bestand halen en tekenen. Eén keer per opname; daarna
+  // ligt de omtrek klaar en kost hertekenen niets.
+  useEffect(() => {
+    let alive = true;
+    const el = canvas.current;
+    if (!el) return;
+
+    const buckets = Math.max(20, Math.round(width / 2));
+    void peaksFor(take.id, buckets).then((peaks) => {
+      if (!alive || !canvas.current) return;
+      const c = canvas.current;
+      const dpr = Math.min(window.devicePixelRatio, 2);
+      c.width = Math.max(1, Math.round(width * dpr));
+      c.height = Math.max(1, Math.round(height * dpr));
+      const ctx = c.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const mid = height / 2;
+      const step = width / peaks.length;
+      ctx.fillStyle = "color-mix(in srgb, var(--ink-2) 55%, transparent)";
+      ctx.fillStyle = "#7a6a52";
+      peaks.forEach((peak, i) => {
+        const half = (peak * height) / 2;
+        ctx.fillRect(i * step, mid - half, Math.max(1, step - 0.4), Math.max(1, half * 2));
+      });
+    });
+
+    return () => {
+      alive = false;
+    };
+  }, [take.id, width, height]);
+
+  useEffect(() => () => transport.current?.stop(), []);
+
+  async function toggle() {
+    if (transport.current) {
+      transport.current.stop();
+      transport.current = null;
+      setPlaying(false);
+      return;
+    }
+    setPlaying(true);
+    transport.current = await playTake(take.id, () => {
+      transport.current = null;
+      setPlaying(false);
+    });
+  }
+
+  return (
+    <div
+      className="group absolute overflow-hidden rounded-[5px] border border-[var(--ink-3)] bg-[var(--parch-lit)]"
+      style={{ width: Math.max(width - 3, 40), height }}
+    >
+      <canvas
+        ref={canvas}
+        aria-hidden
+        className="absolute left-0 top-0 opacity-70"
+        style={{ width, height }}
+      />
+
+      {/* De maatvakjes liggen bovenop de golfvorm; aantikken is kiezen. */}
+      <div className="absolute inset-0 flex">
+        {Array.from({ length: bars.count }, (_, i) => {
+          const bar = bars.from + i;
+          const chosen = chosenBars(bar);
+          return (
+            <button
+              key={bar}
+              onClick={() => onPick(bar)}
+              title={t.takeBars(bar + 1, bar + 1)}
+              className={`shrink-0 border-r border-[var(--ink-3)] ${
+                chosen
+                  ? "bg-[color-mix(in_srgb,var(--sage-deep)_55%,transparent)]"
+                  : "hover:bg-[color-mix(in_srgb,var(--sage)_45%,transparent)]"
+              }`}
+              style={{ width: barWidth }}
+            />
+          );
+        })}
+      </div>
+
+      <span className="pointer-events-none absolute left-1.5 top-0 text-[10px] font-bold leading-tight text-[var(--ink-2)]">
+        {take.name}
+      </span>
+
+      <span className="absolute right-1 top-0 flex items-center gap-1.5 opacity-0 transition group-hover:opacity-100">
+        <button
+          onClick={toggle}
+          title={t.playTake}
+          className="text-[11px] font-bold leading-tight text-[var(--ink-2)] hover:text-[var(--ink)]"
+        >
+          {playing ? "■" : "▶"}
+        </button>
+        <button
+          onClick={onDelete}
+          title={t.deleteTake}
+          className="text-[12px] leading-tight text-[var(--ink-3)] hover:text-[var(--rust)]"
+        >
+          ×
+        </button>
+      </span>
+    </div>
+  );
+}

@@ -69,6 +69,62 @@ function bufferFor(ctx: AudioContext, id: string): Promise<AudioBuffer> {
 
 export function forgetTake(id: string) {
   buffers.delete(id);
+  peaks.delete(id);
+}
+
+const peaks = new Map<string, Promise<number[]>>();
+
+/**
+ * De omtrek van een opname, samengeperst tot een vast aantal stapeltjes. Dat is
+ * genoeg om te zien waar je speelde en waar het stil was, en het scheelt de
+ * hele golf in het geheugen houden.
+ */
+export async function peaksFor(id: string, buckets: number): Promise<number[]> {
+  const key = `${id}:${buckets}`;
+  let pending = peaks.get(key);
+  if (!pending) {
+    pending = audioContext()
+      .then((ctx) => bufferFor(ctx, id))
+      .then((buffer) => {
+        const data = buffer.getChannelData(0);
+        const per = Math.max(1, Math.floor(data.length / buckets));
+        const out: number[] = [];
+        for (let b = 0; b < buckets; b++) {
+          let peak = 0;
+          const start = b * per;
+          for (let i = start; i < start + per && i < data.length; i++) {
+            const v = Math.abs(data[i]);
+            if (v > peak) peak = v;
+          }
+          out.push(peak);
+        }
+        return out;
+      });
+    peaks.set(key, pending);
+  }
+  return pending;
+}
+
+/** Eén opname op zichzelf horen, van begin tot eind. */
+export async function playTake(id: string, onDone: () => void): Promise<CompTransport | null> {
+  const ctx = await audioContext();
+  const buffer = await bufferFor(ctx, id);
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(ctx.destination);
+  source.onended = onDone;
+  source.start();
+  return {
+    stop() {
+      source.onended = null;
+      try {
+        source.stop();
+      } catch {
+        // al klaar
+      }
+      onDone();
+    },
+  };
 }
 
 export interface CompTransport {
