@@ -18,8 +18,10 @@ export interface Recording {
 interface Tap {
   analyser: AnalyserNode;
   dest: MediaStreamAudioDestinationNode;
-  /** Meeluisteren staat standaard dicht; open zetten kan gaan rondzingen. */
-  monitor: GainNode;
+  /** Het kanaal zelf, waar het meeluisteren aan gehangen wordt. */
+  pick: GainNode;
+  /** Alleen gezet zolang je echt meeluistert; anders is er geen pad. */
+  monitor: GainNode | null;
 }
 
 interface Live {
@@ -74,6 +76,7 @@ export function useRecorder() {
   }, [refreshDevices]);
 
   const close = useCallback(() => {
+    for (const tap of taps.current.values()) tap.monitor?.disconnect();
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
     openedWith.current = null;
@@ -157,12 +160,10 @@ export function useRecorder() {
     const dest = c.createMediaStreamDestination();
     pick.connect(dest);
 
-    const monitor = c.createGain();
-    monitor.gain.value = 0;
-    pick.connect(monitor);
-    monitor.connect(c.destination);
-
-    const tap: Tap = { analyser, dest, monitor };
+    // Het meeluisterpad wordt pas gemaakt als je het aanzet. Een node met het
+    // volume op nul die wel aan je uitgang hangt is één verkeerde waarde van
+    // een gil verwijderd, en dat is precies wat er gebeurd is.
+    const tap: Tap = { analyser, dest, pick, monitor: null };
     taps.current.set(at, tap);
     return tap;
   }, []);
@@ -178,9 +179,25 @@ export function useRecorder() {
    */
   const setMonitor = useCallback(
     (channel: number, on: boolean) => {
+      const c = ctx.current;
       const tap = tapFor(channel);
-      if (!tap || !ctx.current) return;
-      tap.monitor.gain.setTargetAtTime(on ? 1 : 0, ctx.current.currentTime, 0.02);
+      if (!tap || !c) return;
+
+      if (!on) {
+        // Loskoppelen, niet zachtzetten: dan is er geen weg meer naar je uitgang.
+        tap.monitor?.disconnect();
+        tap.monitor = null;
+        return;
+      }
+      if (tap.monitor) return;
+      const gain = c.createGain();
+      // Rustig openen in plaats van er vol in: sta je toch te dicht bij je
+      // speakers, dan hoor je het aankomen in plaats van dat het je overvalt.
+      gain.gain.setValueAtTime(0, c.currentTime);
+      gain.gain.linearRampToValueAtTime(1, c.currentTime + 0.12);
+      tap.pick.connect(gain);
+      gain.connect(c.destination);
+      tap.monitor = gain;
     },
     [tapFor],
   );

@@ -25,9 +25,14 @@ export interface TrackSpec {
   channel: number;
   /** Scherpgesteld: dit spoor neemt mee als je op opnemen drukt. */
   armed: boolean;
-  /** Meeluisteren via de app. Standaard uit, want dat kan gaan rondzingen. */
-  monitor: boolean;
 }
+
+/**
+ * Meeluisteren wordt met opzet niet bewaard. Het is een keuze voor nu, met een
+ * koptelefoon op; zou het in je stuk blijven staan, dan zet je het bij het
+ * openen zonder het te weten weer open naar je speakers. Dat is precies één
+ * keer misgegaan en dat is één keer te veel.
+ */
 
 export interface SongData {
   key: Key;
@@ -87,7 +92,7 @@ export function flatBars(song: SongData): { chord: string; key: Key }[] {
  */
 export function tracksOf(song: SongData): TrackSpec[] {
   if (song.tracks?.length) return song.tracks;
-  return [{ id: "track-1", name: "Gitaar", channel: 0, armed: false, monitor: false }];
+  return [{ id: "track-1", name: "Gitaar", channel: 0, armed: false }];
 }
 
 export function sectionKey(song: SongData, section: Section): Key {

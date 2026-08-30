@@ -213,6 +213,17 @@ export function SongEditor({
   const rec = useRecorder();
   const [recording, setRecording] = useState(false);
   const tracks = tracksOf(data);
+  /** Welke sporen je nu meeluistert. Bewust niet in het stuk: zie song.ts. */
+  const [monitoring, setMonitoring] = useState<ReadonlySet<string>>(new Set());
+
+  function toggleMonitor(id: string) {
+    setMonitoring((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   function updateTrack(id: string, fn: (track: TrackSpec) => void) {
     update((d) => {
@@ -251,8 +262,10 @@ export function SongEditor({
     void connect();
   }, [armedKey, connect]);
 
-  // Meeluisteren volgt wat er per spoor aanstaat.
-  const monitorKey = tracks.map((track) => `${track.channel}:${track.monitor ? 1 : 0}`).join(",");
+  // Meeluisteren volgt wat er per spoor aanstaat. Dit begint elke sessie uit.
+  const monitorKey = tracks
+    .map((track) => `${track.channel}:${monitoring.has(track.id) ? 1 : 0}`)
+    .join(",");
   const setMonitor = rec.setMonitor;
   const inputOpen = rec.open;
   useEffect(() => {
@@ -638,6 +651,8 @@ export function SongEditor({
               channels={rec.channels}
               recording={recording && track.armed}
               analyser={() => rec.analyserFor(track.channel)}
+              monitor={monitoring.has(track.id)}
+              onMonitor={() => toggleMonitor(track.id)}
               onChange={(fn) => updateTrack(track.id, fn)}
               onRemove={
                 tracks.length > 1
@@ -659,7 +674,6 @@ export function SongEditor({
                   name: t.trackN(list.length + 1),
                   channel: Math.min(list.length, Math.max(0, rec.channels - 1)),
                   armed: false,
-                  monitor: false,
                 },
               ];
             })

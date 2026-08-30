@@ -15,6 +15,8 @@ export function TrackHeader({
   channels,
   recording,
   analyser,
+  monitor,
+  onMonitor,
   onChange,
   onRemove,
 }: {
@@ -22,6 +24,9 @@ export function TrackHeader({
   channels: number;
   recording: boolean;
   analyser: () => AnalyserNode | null;
+  /** Meeluisteren staat elke sessie opnieuw uit; het wordt niet bewaard. */
+  monitor: boolean;
+  onMonitor: () => void;
   onChange: (fn: (t: TrackSpec) => void) => void;
   onRemove?: () => void;
 }) {
@@ -85,11 +90,12 @@ export function TrackHeader({
         {/* Meeluisteren. Uit tenzij je het aanzet, want via je speakers gaat
             dit rondzingen; met een koptelefoon is het juist wat je wil. */}
         <button
-          onClick={() => onChange((x) => void (x.monitor = !x.monitor))}
+          onClick={onMonitor}
           title={t.monitorHint}
-          className={`slot ${track.monitor ? "slot-active" : ""} px-2 py-0.5 text-[10.5px] font-bold`}
+          className={`slot ${monitor ? "slot-active" : ""} px-2 py-0.5 text-[10.5px] font-bold`}
+          style={monitor ? { borderColor: "var(--rust)", color: "var(--rust)" } : undefined}
         >
-          {t.monitor}
+          {monitor ? `🎧 ${t.monitor}` : t.monitor}
         </button>
       </div>
 

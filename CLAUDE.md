@@ -69,8 +69,11 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
   opnames zelf blijven onaangeraakt. Afspelen speelt ze mee op hun plek, dus er
   is geen aparte knop om je comp te horen.
 - **Sporen staan in de songgegevens**, elk met zijn eigen kanaal. Scherpstellen
-  zet de ingang open; er is geen verbind-knop in het arrangement. Meeluisteren
-  staat uit tenzij je het aanzet, want via speakers gaat dat rondzingen.
+  zet de ingang open; er is geen verbind-knop in het arrangement.
+- **Meeluisteren wordt niet bewaard en heeft geen pad zolang het uit staat.**
+  Het is geen instelling in je stuk maar een keuze voor nu, en de verbinding
+  naar de uitgang wordt pas gelegd als je hem aanzet. Een node met het volume
+  op nul die wel aan de uitgang hing heeft twee keer voor rondzingen gezorgd.
 - **Alles in de tijdbalk hangt aan `BAR_W`** uit `Arranger.tsx`. Verander je die,
   dan schuift ook de playhead mee.
 - **De playhead en de meters gaan buiten React om.** Zestig keer per seconde de
