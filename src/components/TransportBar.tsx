@@ -21,6 +21,8 @@ export function TransportBar({
   onChordsAlong,
   countIn,
   onCountIn,
+  output,
+  onResetOutput,
   loop,
   totalBars,
   onToggleLoop,
@@ -43,6 +45,9 @@ export function TransportBar({
   onChordsAlong: () => void;
   countIn: boolean;
   onCountIn: () => void;
+  /** De uitgang waar alles heen gaat, of null als die niet meer bestaat. */
+  output: string | null;
+  onResetOutput: () => void;
   loop: { from: number; to: number } | null;
   totalBars: number;
   onToggleLoop: () => void;
@@ -154,8 +159,21 @@ export function TransportBar({
         </button>
       </div>
 
+      {/* Waar het geluid heen gaat. Hoor je niets terwijl de meter uitslaat, dan
+          staat het antwoord hier: het gaat naar een uitgang waar je niet
+          luistert, of naar een die er niet meer is. */}
+      <div className="col-span-3 flex items-center justify-center gap-2 text-[11px] text-[var(--ink-3)]">
+        <span>{t.outputLabel}</span>
+        <span className={output ? "font-bold" : "font-bold text-[var(--rust)]"}>
+          {output ?? t.outputGone}
+        </span>
+        <button onClick={onResetOutput} className="font-bold underline hover:text-[var(--ink)]">
+          {t.useSystemOutput}
+        </button>
+      </div>
+
       {inputError && (
-        <p className="col-span-3 text-center text-[11.5px] text-[var(--rust)]">{t.micDenied}</p>
+        <p className="col-span-3 text-center text-[11.5px] text-[var(--rust)]">{inputError}</p>
       )}
     </section>
   );

@@ -239,6 +239,8 @@ export function SongEditor({
   useEffect(() => {
     songIdRef.current = songId;
   }, [songId]);
+  /** Wat er misging bij het starten; anders staat er niets. */
+  const [notice, setNotice] = useState<string | null>(null);
   /** De ronde die nu loopt. Min één betekent: we tellen nog af. */
   const lapRef = useRef(-1);
   const rangeRef = useRef({ from: 0, count: 0 });
@@ -269,7 +271,6 @@ export function SongEditor({
   const setMonitor = rec.setMonitor;
   const inputOpen = rec.open;
   useEffect(() => {
-    if (!inputOpen) return;
     for (const pair of monitorKey.split(",")) {
       const [channel, on] = pair.split(":");
       setMonitor(Number(channel), on === "1");
@@ -314,6 +315,7 @@ export function SongEditor({
   }
 
   async function startRecording() {
+    setNotice(null);
     // Staat er niets scherp, dan stellen we het eerste spoor voor je scherp.
     // Een opnameknop die niets doet is geen manier om dit uit te leggen.
     const going = armed.length ? armed : tracks.slice(0, 1);
@@ -323,7 +325,10 @@ export function SongEditor({
         d.tracks = tracksOf(d).map((track, i) => (i === 0 ? { ...track, armed: true } : track));
       });
     }
-    if (!(await rec.connect())) return;
+    if (!(await rec.connect())) {
+      setNotice(t.noInput);
+      return;
+    }
 
     const id =
       songIdRef.current ?? (await upsertSong(null, challengeId, title.trim() || t.untitled, data));
@@ -333,7 +338,10 @@ export function SongEditor({
       router.refresh();
     }
     armedRef.current = going.map((track) => ({ id: track.id, channel: track.channel }));
-    if (!rec.start(armedRef.current)) return;
+    if (!rec.start(armedRef.current)) {
+      setNotice(t.noInput);
+      return;
+    }
     lapRef.current = -1;
     takeNoRef.current = takes.length;
     setRecording(true);
@@ -463,6 +471,12 @@ export function SongEditor({
         onChordsAlong={() => setChordsAlong((v) => !v)}
         countIn={countIn}
         onCountIn={() => setCountIn((v) => !v)}
+        output={
+          rec.outputDeviceId
+            ? (rec.outputs.find((d) => d.id === rec.outputDeviceId)?.label ?? null)
+            : t.systemDefault
+        }
+        onResetOutput={() => rec.setOutputDeviceId("")}
         loop={loop}
         totalBars={total}
         onToggleLoop={() => setLoop(loop ? null : { from: 0, to: Math.max(0, total - 1) })}
@@ -470,7 +484,7 @@ export function SongEditor({
         recording={recording}
         onRecord={() => void startRecording()}
         onStopRecord={() => void stopRecording()}
-        inputError={rec.error}
+        inputError={rec.error ? t.micDenied : notice}
       />
 
       <div className="flex min-h-0 flex-1 gap-3">
@@ -649,6 +663,7 @@ export function SongEditor({
             <TrackHeader
               track={track}
               channels={rec.channels}
+              inputOpen={inputOpen}
               recording={recording && track.armed}
               analyser={() => rec.analyserFor(track.channel)}
               monitor={monitoring.has(track.id)}

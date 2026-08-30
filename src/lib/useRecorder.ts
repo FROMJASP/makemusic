@@ -30,6 +30,19 @@ interface Live {
   startedAt: number;
 }
 
+/** Het meeluisterpad leggen. Alleen hier ontstaat een weg naar je uitgang. */
+function attach(c: AudioContext, tap: Tap) {
+  if (tap.monitor) return;
+  const gain = c.createGain();
+  // Rustig openen in plaats van er vol in: sta je toch te dicht bij je speakers,
+  // dan hoor je het aankomen in plaats van dat het je overvalt.
+  gain.gain.setValueAtTime(0, c.currentTime);
+  gain.gain.linearRampToValueAtTime(1, c.currentTime + 0.12);
+  tap.pick.connect(gain);
+  gain.connect(c.destination);
+  tap.monitor = gain;
+}
+
 /**
  * Je geluidskaart, met alle kanalen tegelijk. Elk spoor pikt er zijn eigen
  * kanaal uit, dus je kunt een gitaar en een zanglijn in één keer opnemen. Alle
@@ -50,6 +63,8 @@ export function useRecorder() {
   const ctx = useRef<AudioContext | null>(null);
   const splitter = useRef<ChannelSplitterNode | null>(null);
   const taps = useRef(new Map<number, Tap>());
+  /** Wat je per kanaal wil meeluisteren, ook als het kanaal er nog niet is. */
+  const wanted = useRef(new Map<number, boolean>());
   /** De lopende opnames, op spoor-id. Bij het knippen lopen er even twee. */
   const live = useRef(new Map<string, Live>());
   /** Met welke ingang de huidige verbinding is opgezet. */
@@ -76,7 +91,10 @@ export function useRecorder() {
   }, [refreshDevices]);
 
   const close = useCallback(() => {
-    for (const tap of taps.current.values()) tap.monitor?.disconnect();
+    for (const tap of taps.current.values()) {
+      tap.monitor?.disconnect();
+      tap.monitor = null;
+    }
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
     openedWith.current = null;
@@ -165,6 +183,9 @@ export function useRecorder() {
     // een gil verwijderd, en dat is precies wat er gebeurd is.
     const tap: Tap = { analyser, dest, pick, monitor: null };
     taps.current.set(at, tap);
+    // Wilde je dit kanaal al meeluisteren voordat het bestond, dan gebeurt dat
+    // nu alsnog. Zo kan de volgorde waarin dingen opstarten het niet breken.
+    if (wanted.current.get(at)) attach(c, tap);
     return tap;
   }, []);
 
@@ -180,24 +201,18 @@ export function useRecorder() {
   const setMonitor = useCallback(
     (channel: number, on: boolean) => {
       const c = ctx.current;
+      const split = splitter.current;
+      const at = split ? Math.min(channel, split.numberOfOutputs - 1) : channel;
+      wanted.current.set(at, on);
+
       const tap = tapFor(channel);
       if (!tap || !c) return;
-
-      if (!on) {
+      if (on) attach(c, tap);
+      else {
         // Loskoppelen, niet zachtzetten: dan is er geen weg meer naar je uitgang.
         tap.monitor?.disconnect();
         tap.monitor = null;
-        return;
       }
-      if (tap.monitor) return;
-      const gain = c.createGain();
-      // Rustig openen in plaats van er vol in: sta je toch te dicht bij je
-      // speakers, dan hoor je het aankomen in plaats van dat het je overvalt.
-      gain.gain.setValueAtTime(0, c.currentTime);
-      gain.gain.linearRampToValueAtTime(1, c.currentTime + 0.12);
-      tap.pick.connect(gain);
-      gain.connect(c.destination);
-      tap.monitor = gain;
     },
     [tapFor],
   );

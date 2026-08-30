@@ -13,6 +13,7 @@ import { Waveform } from "./Waveform";
 export function TrackHeader({
   track,
   channels,
+  inputOpen,
   recording,
   analyser,
   monitor,
@@ -22,6 +23,8 @@ export function TrackHeader({
 }: {
   track: TrackSpec;
   channels: number;
+  /** Staat de ingang echt open? Anders slaat er ook niets uit.  */
+  inputOpen: boolean;
   recording: boolean;
   analyser: () => AnalyserNode | null;
   /** Meeluisteren staat elke sessie opnieuw uit; het wordt niet bewaard. */
@@ -100,6 +103,9 @@ export function TrackHeader({
       </div>
 
       <LevelMeter analyser={analyser} />
+      <p className="text-[10px] font-bold leading-none text-[var(--ink-3)]">
+        {inputOpen ? t.inputOpenLabel(channels) : t.inputClosed}
+      </p>
 
       {track.armed && <Waveform analyser={analyser} recording={recording} height={26} />}
     </div>

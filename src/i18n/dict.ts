@@ -144,6 +144,12 @@ export interface Dict {
   lyricsOf: (name: string) => string;
   countingIn: string;
   recordHint: string;
+  noInput: string;
+  inputOpenLabel: (n: number) => string;
+  inputClosed: string;
+  outputLabel: string;
+  outputGone: string;
+  useSystemOutput: string;
   loopOff: string;
   loopWhole: string;
   loopBars: (a: number, b: number) => string;
@@ -383,6 +389,12 @@ const nl: Dict = {
   lyricsOf: (name) => `Tekst bij ${name}`,
   countingIn: "aftellen",
   recordHint: "Opnemen. Staat er geen spoor scherp, dan wordt het eerste spoor gepakt.",
+  noInput: "De ingang gaat niet open. Kijk bij Instellingen welke ingang er gekozen staat.",
+  inputOpenLabel: (n) => (n === 1 ? "ingang open · 1 kanaal" : `ingang open · ${n} kanalen`),
+  inputClosed: "ingang dicht",
+  outputLabel: "Alles klinkt uit:",
+  outputGone: "een uitgang die er niet meer is",
+  useSystemOutput: "systeemstandaard",
   loopOff: "Lus uit",
   loopWhole: "hele stuk",
   loopBars: (a, b) => (a === b ? `maat ${a}` : `maat ${a}–${b}`),
@@ -622,6 +634,12 @@ const en: Dict = {
   lyricsOf: (name) => `Lyrics for ${name}`,
   countingIn: "counting in",
   recordHint: "Record. With no track armed, the first track is used.",
+  noInput: "The input will not open. Check which input is selected in Settings.",
+  inputOpenLabel: (n) => (n === 1 ? "input open · 1 channel" : `input open · ${n} channels`),
+  inputClosed: "input closed",
+  outputLabel: "Everything comes out of:",
+  outputGone: "an output that is gone",
+  useSystemOutput: "system default",
   loopOff: "Loop off",
   loopWhole: "whole piece",
   loopBars: (a, b) => (a === b ? `bar ${a}` : `bars ${a}–${b}`),
