@@ -18,6 +18,7 @@ export function TrackHeader({
   analyser,
   monitor,
   onMonitor,
+  onStereo,
   onChange,
   onRemove,
 }: {
@@ -27,9 +28,13 @@ export function TrackHeader({
   inputOpen: boolean;
   recording: boolean;
   analyser: () => AnalyserNode | null;
-  /** Meeluisteren staat elke sessie opnieuw uit; het wordt niet bewaard. */
+  /**
+   * Of dit kanaal er nu echt doorheen komt. Dit is wat er hangt, niet wat je
+   * aanklikte; klik je en gaat hij niet aan, dan ligt het niet aan de knop.
+   */
   monitor: boolean;
   onMonitor: () => void;
+  onStereo: () => void;
   onChange: (fn: (t: TrackSpec) => void) => void;
   onRemove?: () => void;
 }) {
@@ -89,6 +94,16 @@ export function TrackHeader({
             </option>
           ))}
         </select>
+
+        {/* Eén kanaal of twee. Een gitaar komt op één binnen en hoort niet als
+            stereo op schijf te komen. */}
+        <button
+          onClick={onStereo}
+          title={t.stereoHint}
+          className={`slot ${track.stereo ? "slot-active" : ""} px-1.5 py-0.5 text-[10.5px] font-bold`}
+        >
+          {track.stereo ? t.stereo : t.mono}
+        </button>
 
         {/* Meeluisteren. Uit tenzij je het aanzet, want via je speakers gaat
             dit rondzingen; met een koptelefoon is het juist wat je wil. */}

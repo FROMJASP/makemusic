@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Song } from "@/db/schema";
 import { Key as MusicKey } from "@/lib/theory";
@@ -74,7 +74,7 @@ export function SongEditor({
   quest,
   companions,
   earlier,
-  takes,
+  takes: initialTakes,
 }: {
   song: Song | null;
   challengeId: string;
@@ -88,6 +88,20 @@ export function SongEditor({
   const router = useRouter();
   const { t } = useT();
   const [songId, setSongId] = useState<string | null>(song?.id ?? null);
+  /**
+   * De opnames van dit stuk. Het questscherm kent nog geen stuk en geeft dus
+   * een lege lijst mee; zonder deze eigen lijst zag je je opname nooit terug.
+   */
+  const [takes, setTakes] = useState<Take[]>(initialTakes);
+
+  const refreshTakes = useCallback(async (id: string | null) => {
+    if (!id) {
+      setTakes([]);
+      return;
+    }
+    const res = await fetch(`/api/takes?songId=${id}`);
+    if (res.ok) setTakes(await res.json());
+  }, []);
   const [title, setTitle] = useState(song?.title ?? "");
   const [data, setData] = useState<SongData>(
     song?.data ?? { ...emptySong(keys[0], { verse: t.verse, chorus: t.chorus }), questKeys: keys },
@@ -280,7 +294,7 @@ export function SongEditor({
   const takeNoRef = useRef(0);
   const loopingRef = useRef(false);
   /** Welke sporen er nu lopen; het knippen per ronde heeft dat lijstje nodig. */
-  const armedRef = useRef<{ id: string; channel: number }[]>([]);
+  const armedRef = useRef<{ id: string; channel: number; stereo: boolean }[]>([]);
 
   /** Alle sporen die meegaan als je op opnemen drukt. */
   const armed = tracks.filter((track) => track.armed);
@@ -332,7 +346,7 @@ export function SongEditor({
         await fetch("/api/takes", { method: "POST", body: form });
       }),
     );
-    router.refresh();
+    await refreshTakes(id);
   }
 
   /**
@@ -370,7 +384,11 @@ export function SongEditor({
       setSongId(id);
       router.refresh();
     }
-    armedRef.current = going.map((track) => ({ id: track.id, channel: track.channel }));
+    armedRef.current = going.map((track) => ({
+      id: track.id,
+      channel: track.channel,
+      stereo: !!track.stereo,
+    }));
     if (!rec.start(armedRef.current)) {
       setNotice(t.noInput);
       return;
@@ -407,7 +425,7 @@ export function SongEditor({
       for (const [bar, takeId] of Object.entries(d.comp)) if (takeId === id) delete d.comp[bar];
     });
     await fetch(`/api/takes/${id}`, { method: "DELETE" });
-    router.refresh();
+    await refreshTakes(songIdRef.current);
   }
 
   /**
@@ -719,8 +737,9 @@ export function SongEditor({
               inputOpen={inputOpen}
               recording={recording && track.armed}
               analyser={() => rec.analyserFor(track.channel)}
-              monitor={monitoring.has(track.id)}
+              monitor={rec.monitoring.has(track.channel)}
               onMonitor={() => toggleMonitor(track.id)}
+              onStereo={() => updateTrack(track.id, (x) => void (x.stereo = !x.stereo))}
               onChange={(fn) => updateTrack(track.id, fn)}
               onRemove={
                 tracks.length > 1

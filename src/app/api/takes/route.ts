@@ -4,9 +4,22 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { db } from "@/db";
 import { takes } from "@/db/schema";
+import { eq, asc } from "drizzle-orm";
 import { ensureTakesDir } from "@/lib/storage";
 
 export const runtime = "nodejs";
+
+/** De opnames bij een stuk. Nodig omdat het questscherm nog geen stuk kent. */
+export async function GET(req: NextRequest) {
+  const songId = req.nextUrl.searchParams.get("songId");
+  if (!songId) return NextResponse.json([]);
+  const rows = await db
+    .select()
+    .from(takes)
+    .where(eq(takes.songId, songId))
+    .orderBy(asc(takes.createdAt));
+  return NextResponse.json(rows);
+}
 
 /** Een opname binnenhalen: bestand op schijf, gegevens in de database. */
 export async function POST(req: NextRequest) {

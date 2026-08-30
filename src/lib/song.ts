@@ -25,6 +25,11 @@ export interface TrackSpec {
   channel: number;
   /** Scherpgesteld: dit spoor neemt mee als je op opnemen drukt. */
   armed: boolean;
+  /**
+   * Twee kanalen tegelijk opnemen in plaats van één. Uit is de gewone stand:
+   * een gitaar komt op één kanaal binnen en hoort niet als stereo op schijf.
+   */
+  stereo?: boolean;
 }
 
 /**

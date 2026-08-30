@@ -30,6 +30,20 @@ interface Live {
   startedAt: number;
 }
 
+function with_(set: ReadonlySet<number>, n: number): ReadonlySet<number> {
+  if (set.has(n)) return set;
+  const next = new Set(set);
+  next.add(n);
+  return next;
+}
+
+function without(set: ReadonlySet<number>, n: number): ReadonlySet<number> {
+  if (!set.has(n)) return set;
+  const next = new Set(set);
+  next.delete(n);
+  return next;
+}
+
 /** Het meeluisterpad leggen. Alleen hier ontstaat een weg naar je uitgang. */
 function attach(c: AudioContext, tap: Tap) {
   if (tap.monitor) return;
@@ -56,13 +70,15 @@ export function useRecorder() {
   const [open, setOpen] = useState(false);
   const [channels, setChannels] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  /** De kanalen die nu echt aan je uitgang hangen. Niet wat je aanklikte. */
+  const [live_monitors, setLiveMonitors] = useState<ReadonlySet<number>>(new Set());
 
   const deviceId = settings.inputDeviceId;
 
   const stream = useRef<MediaStream | null>(null);
   const ctx = useRef<AudioContext | null>(null);
   const splitter = useRef<ChannelSplitterNode | null>(null);
-  const taps = useRef(new Map<number, Tap>());
+  const taps = useRef(new Map<string, Tap>());
   /** Wat je per kanaal wil meeluisteren, ook als het kanaal er nog niet is. */
   const wanted = useRef(new Map<number, boolean>());
   /** De lopende opnames, op spoor-id. Bij het knippen lopen er even twee. */
@@ -95,6 +111,7 @@ export function useRecorder() {
       tap.monitor?.disconnect();
       tap.monitor = null;
     }
+    setLiveMonitors(new Set());
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
     openedWith.current = null;
@@ -159,15 +176,17 @@ export function useRecorder() {
   }, [settings.outputDeviceId]);
 
   /** Het kanaal klaarleggen: meten, opnemen en eventueel meeluisteren. */
-  const tapFor = useCallback((channel: number): Tap | null => {
+  const tapFor = useCallback((channel: number, stereo = false): Tap | null => {
     const c = ctx.current;
     const split = splitter.current;
     if (!c || !split) return null;
 
     const at = Math.min(channel, split.numberOfOutputs - 1);
-    const existing = taps.current.get(at);
+    const key = `${at}:${stereo ? "s" : "m"}`;
+    const existing = taps.current.get(key);
     if (existing) return existing;
 
+    // Bij mono komt er één kanaal binnen; bij stereo dit kanaal en de volgende.
     const pick = c.createGain();
     split.connect(pick, at);
 
@@ -175,14 +194,30 @@ export function useRecorder() {
     analyser.fftSize = 1024;
     pick.connect(analyser);
 
-    const dest = c.createMediaStreamDestination();
-    pick.connect(dest);
+    // Het aantal kanalen moet bij het aanmaken vaststaan; achteraf zetten laat
+    // de stroom gewoon tweekanaals en dan komt je gitaar dubbel op schijf.
+    const dest = new MediaStreamAudioDestinationNode(c, {
+      channelCount: stereo ? 2 : 1,
+      channelCountMode: "explicit",
+    });
+    if (stereo && split.numberOfOutputs > at + 1) {
+      const right = c.createGain();
+      split.connect(right, at + 1);
+      const merge = c.createChannelMerger(2);
+      pick.connect(merge, 0, 0);
+      right.connect(merge, 0, 1);
+      merge.connect(dest);
+    } else {
+      // Eén kanaal hoort ook als één kanaal op schijf te komen, niet als twee
+      // dezelfde. Dat scheelt de helft aan opslag en klopt met wat je speelt.
+      pick.connect(dest);
+    }
 
     // Het meeluisterpad wordt pas gemaakt als je het aanzet. Een node met het
     // volume op nul die wel aan je uitgang hangt is één verkeerde waarde van
     // een gil verwijderd, en dat is precies wat er gebeurd is.
     const tap: Tap = { analyser, dest, pick, monitor: null };
-    taps.current.set(at, tap);
+    taps.current.set(key, tap);
     // Wilde je dit kanaal al meeluisteren voordat het bestond, dan gebeurt dat
     // nu alsnog. Zo kan de volgorde waarin dingen opstarten het niet breken.
     if (wanted.current.get(at)) attach(c, tap);
@@ -206,20 +241,25 @@ export function useRecorder() {
       wanted.current.set(at, on);
 
       const tap = tapFor(channel);
-      if (!tap || !c) return;
+      if (!tap || !c) {
+        setLiveMonitors((prev) => (prev.has(at) ? without(prev, at) : prev));
+        return;
+      }
       if (on) attach(c, tap);
       else {
         // Loskoppelen, niet zachtzetten: dan is er geen weg meer naar je uitgang.
         tap.monitor?.disconnect();
         tap.monitor = null;
       }
+      // Terugmelden wat er nu echt hangt, zodat de knop de waarheid toont.
+      setLiveMonitors((prev) => (tap.monitor ? with_(prev, at) : without(prev, at)));
     },
     [tapFor],
   );
 
   const begin = useCallback(
-    (channel: number): Live | null => {
-      const tap = tapFor(channel);
+    (channel: number, stereo: boolean): Live | null => {
+      const tap = tapFor(channel, stereo);
       if (!tap) return null;
       const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
       const mime = types.find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
@@ -246,10 +286,10 @@ export function useRecorder() {
 
   /** Alle scherpgestelde sporen tegelijk laten lopen. */
   const start = useCallback(
-    (tracks: { id: string; channel: number }[]) => {
+    (tracks: { id: string; channel: number; stereo: boolean }[]) => {
       let any = false;
       for (const track of tracks) {
-        const take = begin(track.channel);
+        const take = begin(track.channel, track.stereo);
         if (!take) continue;
         live.current.set(track.id, take);
         any = true;
@@ -260,14 +300,14 @@ export function useRecorder() {
   );
 
   const collect = useCallback(
-    async (replace: { id: string; channel: number }[] | null) => {
+    async (replace: { id: string; channel: number; stereo: boolean }[] | null) => {
       const running = [...live.current.entries()];
       live.current = new Map();
       if (replace) {
         // Eerst de nieuwe starten en dan pas de oude stoppen: dan overlappen ze
         // een paar milliseconden in plaats van dat er een gat in je spel valt.
         for (const track of replace) {
-          const take = begin(track.channel);
+          const take = begin(track.channel, track.stereo);
           if (take) live.current.set(track.id, take);
         }
       }
@@ -291,9 +331,10 @@ export function useRecorder() {
     close,
     analyserFor,
     setMonitor,
+    monitoring: live_monitors,
     error,
     start,
     stop: () => collect(null),
-    cut: (tracks: { id: string; channel: number }[]) => collect(tracks),
+    cut: (tracks: { id: string; channel: number; stereo: boolean }[]) => collect(tracks),
   };
 }

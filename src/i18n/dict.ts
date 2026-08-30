@@ -139,6 +139,9 @@ export interface Dict {
   trackN: (n: number) => string;
   monitor: string;
   monitorHint: string;
+  mono: string;
+  stereo: string;
+  stereoHint: string;
   chordsTrack: string;
   audioTrack: string;
   rulerHint: string;
@@ -385,6 +388,9 @@ const nl: Dict = {
   trackN: (n) => `Spoor ${n}`,
   monitor: "Meeluisteren",
   monitorHint: "Meeluisteren via je speakers gaat rondzingen. Doe dit met een koptelefoon op.",
+  mono: "1 kanaal",
+  stereo: "2 kanalen",
+  stereoHint: "Neem één kanaal op, of dit kanaal en de volgende samen.",
   chordsTrack: "Akkoorden",
   audioTrack: "Geluid",
   rulerHint: "Sleep over de maatnummers om een lus te maken.",
@@ -631,6 +637,9 @@ const en: Dict = {
   trackN: (n) => `Track ${n}`,
   monitor: "Monitor",
   monitorHint: "Monitoring through speakers will feed back. Use headphones.",
+  mono: "1 channel",
+  stereo: "2 channels",
+  stereoHint: "Record one channel, or this one and the next together.",
   chordsTrack: "Chords",
   audioTrack: "Audio",
   rulerHint: "Drag across the bar numbers to make a loop.",
