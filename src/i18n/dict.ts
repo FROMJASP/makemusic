@@ -145,6 +145,8 @@ export interface Dict {
   trackN: (n: number) => string;
   monitor: string;
   monitorHint: string;
+  delayLabel: (ms: number) => string;
+  delayHint: string;
   inputShort: string;
   inputPickHint: string;
   channelPair: (a: number, b: number) => string;
@@ -405,6 +407,8 @@ const nl: Dict = {
   trackN: (n) => `Spoor ${n}`,
   monitor: "Meeluisteren",
   monitorHint: "Meeluisteren via je speakers gaat rondzingen. Doe dit met een koptelefoon op.",
+  delayLabel: (ms) => `± ${ms} ms achter, en de ingang komt daar nog bij`,
+  delayHint: "Meeluisteren via de browser loopt altijd achter. Heb je een geluidskaart met eigen meeluisteren, zet dat dan daar aan: die stuurt je gitaar rechtstreeks naar je koptelefoon, zonder omweg langs de computer.",
   inputShort: "In",
   inputPickHint: "Eén kanaal, of een paar als je in stereo wil opnemen.",
   channelPair: (a, b) => `Kanaal ${a}-${b}`,
@@ -665,6 +669,8 @@ const en: Dict = {
   trackN: (n) => `Track ${n}`,
   monitor: "Monitor",
   monitorHint: "Monitoring through speakers will feed back. Use headphones.",
+  delayLabel: (ms) => `± ${ms} ms behind, plus the input on top`,
+  delayHint: "Monitoring through the browser always lags. If your interface has direct monitoring, use that: it sends your guitar straight to your headphones with no detour through the computer.",
   inputShort: "In",
   inputPickHint: "One channel, or a pair if you want to record in stereo.",
   channelPair: (a, b) => `Channel ${a}-${b}`,

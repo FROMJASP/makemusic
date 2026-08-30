@@ -30,7 +30,9 @@ async function audio(): Promise<AudioContext> {
     const Ctor =
       window.AudioContext ??
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    ctx = new Ctor();
+    // Om de kleinste buffer vragen die de browser wil geven. Dat scheelt bij
+    // meeluisteren: elke buffer die hij vooruit werkt hoor je als vertraging.
+    ctx = new Ctor({ latencyHint: "interactive" });
   }
   // Browsers houden het geluid tegen tot de gebruiker iets doet. Wachten tot de
   // context echt loopt, anders staat de klok stil en wordt alles op tijdstip nul
@@ -49,6 +51,18 @@ async function audio(): Promise<AudioContext> {
 /** Dezelfde context voor alles wat klinkt; een browser geeft er maar een paar. */
 export function audioContext(): Promise<AudioContext> {
   return audio();
+}
+
+/**
+ * Hoeveel tijd er zit tussen wat je speelt en wat je hoort, in milliseconden.
+ * Dit is wat de browser zelf zegt: de buffer waarmee hij rekent plus de weg
+ * naar je uitgang. Het zegt niets over wat je kaart er nog bovenop doet.
+ */
+export function outputDelayMs(): number | null {
+  if (!ctx) return null;
+  const base = ctx.baseLatency ?? 0;
+  const out = (ctx as AudioContext & { outputLatency?: number }).outputLatency ?? 0;
+  return Math.round((base + out) * 1000);
 }
 
 function midiToFreq(midi: number): number {

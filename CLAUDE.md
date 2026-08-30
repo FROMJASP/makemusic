@@ -93,6 +93,9 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
   is geen aparte knop om je comp te horen.
 - **Sporen staan in de songgegevens**, elk met zijn eigen kanaal. Scherpstellen
   zet de ingang open; er is geen verbind-knop in het arrangement.
+- **Meeluisteren via de browser loopt altijd achter** en dat is niet op te
+  lossen; de app vraagt om de kleinste buffer en zegt erbij hoeveel het is.
+  Wie een kaart met eigen meeluisteren heeft moet dat daar aanzetten.
 - **Meeluisteren wordt niet bewaard en heeft geen pad zolang het uit staat.**
   Het is geen instelling in je stuk maar een keuze voor nu, en de verbinding
   naar de uitgang wordt pas gelegd als je hem aanzet. Een node met het volume

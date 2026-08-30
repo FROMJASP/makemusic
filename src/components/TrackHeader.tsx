@@ -3,6 +3,7 @@
 import { useT } from "@/i18n/client";
 import { TrackSpec } from "@/lib/song";
 import { LevelMeter } from "./LevelMeter";
+import { MonitorDelay } from "./MonitorDelay";
 import { Waveform } from "./Waveform";
 
 /**
@@ -152,6 +153,7 @@ export function TrackHeader({
       </label>
 
       <LevelMeter analyser={analyser} />
+      {monitor && <MonitorDelay />}
       {!inputOpen && (
         <p className="text-[10px] font-bold leading-none text-[var(--ink-3)]">{t.inputClosed}</p>
       )}

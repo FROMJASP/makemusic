@@ -140,13 +140,17 @@ export function useRecorder() {
       // Zoveel kanalen vragen als de kaart wil geven. Vraag je er maar één,
       // dan krijg je altijd de eerste ingang en valt er niets te kiezen.
       const media = await navigator.mediaDevices.getUserMedia({
+        // `latency` staat niet in de typen maar Chrome luistert er wel naar.
         audio: {
           deviceId: deviceId ? { exact: deviceId } : undefined,
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
+          // Zo kort mogelijk vasthouden. Alle bewerking staat al uit; dat is
+          // waar de meeste vertraging vandaan komt bij meeluisteren.
+          latency: 0,
           channelCount: { ideal: 16 },
-        },
+        } as MediaTrackConstraints & { latency: number },
       });
       stream.current = media;
       openedWith.current = deviceId;
