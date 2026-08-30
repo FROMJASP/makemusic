@@ -16,7 +16,7 @@ const PARTS_H = 30;
 const CHORDS_H = 104;
 const TAKE_H = 44;
 /** Een spoorkop heeft dit minstens nodig: naam, kanaal, meter, golfvorm. */
-const TRACK_MIN_H = 118;
+const TRACK_MIN_H = 106;
 
 /**
  * Het arrangement als één doorlopende tijdbalk. De delen liggen naast elkaar in
@@ -35,7 +35,6 @@ export function Arranger({
   update,
   onPlaySection,
   renderTrackHeader,
-  onAddTrack,
   playheadRef,
   recordRegionRef,
   recordCanvasRef,
@@ -53,7 +52,6 @@ export function Arranger({
   update: (fn: (draft: SongData) => void) => void;
   onPlaySection: (index: number) => void;
   renderTrackHeader: (track: TrackSpec, height: number) => React.ReactNode;
-  onAddTrack: () => void;
   playheadRef: RefObject<HTMLDivElement | null>;
   /** Per spoor het blok dat meegroeit terwijl je opneemt. */
   recordRegionRef: RefObject<Map<string, HTMLDivElement | null>>;
@@ -130,12 +128,6 @@ export function Arranger({
               {renderTrackHeader(track, height)}
             </div>
           ))}
-          <button
-            onClick={onAddTrack}
-            className="slot mt-1.5 w-full px-2 py-1 text-[11px] font-bold text-[var(--ink-2)]"
-          >
-            + {t.addTrack}
-          </button>
         </div>
 
         {/* De banen. Alles hangt aan dezelfde maatbreedte, dus alles ligt recht

@@ -80,9 +80,12 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 - **Het scherm houdt zijn eigen lijst opnames bij** en haalt die op via
   `/api/takes?songId=`. Het questscherm kent nog geen stuk, dus wat de server
   meegeeft is daar altijd leeg.
-- **Een spoor neemt op in mono, of in stereo met het volgende kanaal erbij.**
-  Het aantal kanalen moet bij het aanmaken van de bestemming vaststaan;
-  achteraf zetten laat de stroom gewoon tweekanaals.
+- **De ingang van een spoor is één keuze**: kanaal 1, of het paar 1-2 als je in
+  stereo wil. Geen los knopje voor mono of stereo ernaast. Het aantal kanalen
+  moet bij het aanmaken van de bestemming vaststaan; achteraf zetten laat de
+  stroom gewoon tweekanaals.
+- **Een opname tekent een baan per kanaal**, dus je ziet aan het blokje of het
+  mono of stereo is.
 - **De stopknop van het transport maakt ook je opname af.** Deed hij dat niet,
   dan bleef de recorder lopen en verdween je spel zonder ooit bewaard te worden.
 - **De comp is niet meer dan een lijstje maatnummers** in de songgegevens; de

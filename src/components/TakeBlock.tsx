@@ -57,14 +57,25 @@ export function TakeBlock({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
 
-      const mid = height / 2;
-      const step = width / peaks.length;
-      ctx.fillStyle = "color-mix(in srgb, var(--ink-2) 55%, transparent)";
+      // Eén baan voor mono, twee voor stereo. Zo zie je aan het blokje zelf wat
+      // je hebt opgenomen, in plaats van dat mono en stereo er hetzelfde uitzien.
       ctx.fillStyle = "#7a6a52";
-      peaks.forEach((peak, i) => {
-        const half = (peak * height) / 2;
-        ctx.fillRect(i * step, mid - half, Math.max(1, step - 0.4), Math.max(1, half * 2));
+      const lanes = peaks.length || 1;
+      const laneH = height / lanes;
+      peaks.forEach((row, lane) => {
+        const mid = lane * laneH + laneH / 2;
+        const step = width / row.length;
+        row.forEach((peak, i) => {
+          const half = (peak * laneH) / 2;
+          ctx.fillRect(i * step, mid - half, Math.max(1, step - 0.4), Math.max(1, half * 2));
+        });
       });
+      // Een streepje tussen de twee kanalen, anders lijkt het één brede golf.
+      if (lanes > 1) {
+        ctx.globalAlpha = 0.25;
+        for (let lane = 1; lane < lanes; lane++) ctx.fillRect(0, lane * laneH, width, 1);
+        ctx.globalAlpha = 1;
+      }
       },
       () => {
         // Opgenomen op een andere computer: de gegevens staan er, het geluid niet.

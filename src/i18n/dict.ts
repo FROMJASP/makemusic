@@ -145,6 +145,9 @@ export interface Dict {
   trackN: (n: number) => string;
   monitor: string;
   monitorHint: string;
+  inputShort: string;
+  inputPickHint: string;
+  channelPair: (a: number, b: number) => string;
   gain: string;
   gainHint: string;
   mono: string;
@@ -402,6 +405,9 @@ const nl: Dict = {
   trackN: (n) => `Spoor ${n}`,
   monitor: "Meeluisteren",
   monitorHint: "Meeluisteren via je speakers gaat rondzingen. Doe dit met een koptelefoon op.",
+  inputShort: "In",
+  inputPickHint: "Eén kanaal, of een paar als je in stereo wil opnemen.",
+  channelPair: (a, b) => `Kanaal ${a}-${b}`,
   gain: "Gain",
   gainHint: "Hoeveel er bij moet. Dubbelklik zet hem terug op nul. Harder tilt de ruis mee omhoog.",
   mono: "1 kanaal",
@@ -659,6 +665,9 @@ const en: Dict = {
   trackN: (n) => `Track ${n}`,
   monitor: "Monitor",
   monitorHint: "Monitoring through speakers will feed back. Use headphones.",
+  inputShort: "In",
+  inputPickHint: "One channel, or a pair if you want to record in stereo.",
+  channelPair: (a, b) => `Channel ${a}-${b}`,
   gain: "Gain",
   gainHint: "How much to add. Double-click resets to zero. Louder lifts the noise with it.",
   mono: "1 channel",

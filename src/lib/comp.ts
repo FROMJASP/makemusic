@@ -86,33 +86,37 @@ export function forgetTake(id: string) {
   peaks.delete(id);
 }
 
-const peaks = new Map<string, Promise<number[]>>();
+const peaks = new Map<string, Promise<number[][]>>();
 
 /**
- * De omtrek van een opname, samengeperst tot een vast aantal stapeltjes. Dat is
- * genoeg om te zien waar je speelde en waar het stil was, en het scheelt de
- * hele golf in het geheugen houden.
+ * De omtrek van een opname per kanaal, samengeperst tot een vast aantal
+ * stapeltjes. Eén rij voor mono, twee voor stereo, zodat je in het blokje ziet
+ * wat je hebt opgenomen. Het scheelt ook de hele golf in het geheugen houden.
  */
-export async function peaksFor(id: string, buckets: number): Promise<number[]> {
+export async function peaksFor(id: string, buckets: number): Promise<number[][]> {
   const key = `${id}:${buckets}`;
   let pending = peaks.get(key);
   if (!pending) {
     pending = audioContext()
       .then((ctx) => bufferFor(ctx, id))
       .then((buffer) => {
-        const data = buffer.getChannelData(0);
-        const per = Math.max(1, Math.floor(data.length / buckets));
-        const out: number[] = [];
-        for (let b = 0; b < buckets; b++) {
-          let peak = 0;
-          const start = b * per;
-          for (let i = start; i < start + per && i < data.length; i++) {
-            const v = Math.abs(data[i]);
-            if (v > peak) peak = v;
+        const lanes: number[][] = [];
+        for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+          const data = buffer.getChannelData(ch);
+          const per = Math.max(1, Math.floor(data.length / buckets));
+          const out: number[] = [];
+          for (let b = 0; b < buckets; b++) {
+            let peak = 0;
+            const start = b * per;
+            for (let i = start; i < start + per && i < data.length; i++) {
+              const v = Math.abs(data[i]);
+              if (v > peak) peak = v;
+            }
+            out.push(peak);
           }
-          out.push(peak);
+          lanes.push(out);
         }
-        return out;
+        return lanes;
       });
     peaks.set(key, pending);
   }

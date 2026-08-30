@@ -552,6 +552,22 @@ export function SongEditor({
    * opname; anders verdween je spel in het niets omdat de opname bleef lopen
    * zonder ooit afgemaakt te worden.
    */
+  /** Een spoor erbij, met het volgende kanaal van je kaart. */
+  function addTrack() {
+    update((d) => {
+      const list = tracksOf(d);
+      d.tracks = [
+        ...list,
+        {
+          id: crypto.randomUUID(),
+          name: t.trackN(list.length + 1),
+          channel: Math.min(list.length, Math.max(0, rec.channels - 1)),
+          armed: false,
+        },
+      ];
+    });
+  }
+
   async function stopAll() {
     if (recording) await stopRecording();
     else stop();
@@ -757,6 +773,9 @@ export function SongEditor({
           >
             + {t.addPart}
           </button>
+          <button onClick={addTrack} className="slot px-3 py-1 text-[12px] font-bold text-[var(--ink-2)]">
+            + {t.addTrack}
+          </button>
         </div>
 
         <Arranger
@@ -784,7 +803,12 @@ export function SongEditor({
               analyser={() => rec.analyserFor(track.channel)}
               monitor={rec.monitoring.has(track.channel)}
               onMonitor={() => toggleMonitor(track.id)}
-              onStereo={() => updateTrack(track.id, (x) => void (x.stereo = !x.stereo))}
+              onInput={(channel, stereo) =>
+                updateTrack(track.id, (x) => {
+                  x.channel = channel;
+                  x.stereo = stereo;
+                })
+              }
               onGain={(db) => updateTrack(track.id, (x) => void (x.gainDb = db))}
               onChange={(fn) => updateTrack(track.id, fn)}
               onRemove={
@@ -797,20 +821,6 @@ export function SongEditor({
               }
             />
           )}
-          onAddTrack={() =>
-            update((d) => {
-              const list = tracksOf(d);
-              d.tracks = [
-                ...list,
-                {
-                  id: crypto.randomUUID(),
-                  name: t.trackN(list.length + 1),
-                  channel: Math.min(list.length, Math.max(0, rec.channels - 1)),
-                  armed: false,
-                },
-              ];
-            })
-          }
         />
 
         {/* De tekst bij het deel dat je hebt aangeklikt. */}
