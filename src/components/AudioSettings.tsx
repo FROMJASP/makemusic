@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRecorder } from "@/lib/useRecorder";
 import { LevelMeter } from "./LevelMeter";
+import { LatencyCalibration } from "./LatencyCalibration";
 import { LocalAudio } from "./LocalAudio";
 import { useT } from "@/i18n/client";
 
@@ -60,6 +61,16 @@ export function AudioSettings() {
             <LevelMeter analyser={() => rec.analyserFor(0)} height={12} />
           </span>
         </div>
+
+        <hr className="dotted" />
+        <LatencyCalibration
+          ready={rec.open}
+          onOpen={rec.connect}
+          context={rec.context}
+          input={() => rec.inputNode(0)}
+          value={rec.latencyMs}
+          onChange={rec.setLatencyMs}
+        />
 
         <hr className="dotted" />
         <LocalAudio />

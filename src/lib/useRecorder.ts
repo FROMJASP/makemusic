@@ -266,14 +266,23 @@ export function useRecorder() {
    * hoeveel je opname achterloopt op de maat waar je hem neerlegt.
    */
   const roundTripMs = useCallback((): number => {
+    if (settings.latencyMs !== null) return settings.latencyMs;
     const out = outputDelayMs() ?? 0;
     return Math.round(out + inputDelay.current * 1000);
-  }, []);
+  }, [settings.latencyMs]);
 
   const analyserFor = useCallback(
     (channel: number): AnalyserNode | null => tapFor(channel)?.analyser ?? null,
     [tapFor],
   );
+
+  /** Het kale kanaal, om aan te meten. */
+  const inputNode = useCallback(
+    (channel: number): AudioNode | null => tapFor(channel)?.pick ?? null,
+    [tapFor],
+  );
+
+  const context = useCallback((): AudioContext | null => ctx.current, []);
 
   /**
    * Meeluisteren aan of uit. Dicht is de stand waarin hij begint, en dat is met
@@ -376,7 +385,11 @@ export function useRecorder() {
     connect,
     close,
     analyserFor,
+    inputNode,
+    context,
     roundTripMs,
+    latencyMs: settings.latencyMs,
+    setLatencyMs: (ms: number | null) => setSettings({ latencyMs: ms }),
     setGain,
     setMonitor,
     monitoring: live_monitors,

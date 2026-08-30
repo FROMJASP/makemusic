@@ -134,6 +134,15 @@ export interface Dict {
   nudgeHint: string;
   takeElsewhere: string;
   takeElsewhereHint: string;
+  latencyTitle: string;
+  latencyHint: string;
+  latencyMeasure: string;
+  latencyBusy: string;
+  latencyMeasured: (ms: number) => string;
+  latencyGuessed: string;
+  latencyByHand: string;
+  latencyForget: string;
+  latencyFailed: string;
   localAudio: string;
   localAudioHint: string;
   localAudioUsed: (mb: string) => string;
@@ -399,6 +408,15 @@ const nl: Dict = {
   nudgeHint: "Hoeveel er van het begin af gaat om de vertraging van het opnemen recht te trekken.",
   takeElsewhere: "elders",
   takeElsewhereHint: "Deze opname is op een andere computer gemaakt en staat daar.",
+  latencyTitle: "Vertraging meten",
+  latencyHint: "Wat je speelt komt later binnen dan de klik waarop je speelt. Dat verschil wordt van je opnames af gehaald zodat ze op hun plek staan. Meten kan als je uitgang je ingang bereikt: met een kabeltje van uit naar in, of gewoon met je speakers aan en een microfoon open. Je hoort een paar korte tikken.",
+  latencyMeasure: "Meet de vertraging",
+  latencyBusy: "aan het meten…",
+  latencyMeasured: (ms) => `${ms} ms gemeten`,
+  latencyGuessed: "nog niet gemeten",
+  latencyByHand: "of zelf:",
+  latencyForget: "vergeet de meting",
+  latencyFailed: "De tikken kwamen niet terug. Je uitgang bereikt je ingang niet, of het stond te zacht. Zet je speakers aan met de microfoon open, of leg een kabeltje van uit naar in. Anders kun je het getal met de hand invullen.",
   localAudio: "Opnames op deze computer",
   localAudioHint: "Je opnames blijven op de computer waarop je speelde. Alleen waar ze horen te liggen staat op de server, het geluid zelf niet. Op een andere computer zie je ze wel staan maar hoor je ze niet.",
   localAudioUsed: (mb) => `${mb} MB in gebruik`,
@@ -664,6 +682,15 @@ const en: Dict = {
   nudgeHint: "How much comes off the start to make up for the recording delay.",
   takeElsewhere: "elsewhere",
   takeElsewhereHint: "This take was recorded on another computer and lives there.",
+  latencyTitle: "Measure the delay",
+  latencyHint: "What you play arrives later than the click you play to. That difference is taken off your takes so they sit where you played them. Measuring works if your output reaches your input: a cable from out to in, or simply speakers on with a mic open. You will hear a few short ticks.",
+  latencyMeasure: "Measure the delay",
+  latencyBusy: "measuring…",
+  latencyMeasured: (ms) => `${ms} ms measured`,
+  latencyGuessed: "not measured yet",
+  latencyByHand: "or set it:",
+  latencyForget: "forget the measurement",
+  latencyFailed: "The ticks did not come back. Your output does not reach your input, or it was too quiet. Turn on your speakers with the mic open, or run a cable from out to in. Otherwise you can type the number yourself.",
   localAudio: "Takes on this computer",
   localAudioHint: "Your takes stay on the computer you played them on. Only where they belong is stored on the server, never the sound itself. On another computer you will see them but not hear them.",
   localAudioUsed: (mb) => `${mb} MB in use`,

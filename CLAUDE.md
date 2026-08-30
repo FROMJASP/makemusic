@@ -69,6 +69,11 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 - **Elk spoor heeft een gain in decibel** die voor de meter zit, dus hij geldt
   meteen voor je meter, je golfvorm, het meeluisteren en wat er opgenomen wordt.
   De meter zegt in cijfers hoe hard het hoogste stukje was, rood boven nul.
+- **De rondgang wordt gemeten, niet geschat.** Bij Instellingen speelt de app
+  tikjes uit je uitgang en zoekt ze terug op de klok van de geluidscontext
+  (`public/latency-probe.js` plus `src/lib/latency.ts`). Dat getal blijft in de
+  geluidsinstellingen staan en geldt voor al je opnames. Zonder meting valt hij
+  terug op wat de browser en je kaart zeggen, en die kaart meldt vaak nul.
 - **Een opname wordt teruggeschoven met de rondgang.** Wat je speelt komt
   vertraagd binnen en de klik waar je op speelt kwam ook al vertraagd uit je
   uitgang; samen staat je spel dus te laat in het bestand. Bij het opnemen

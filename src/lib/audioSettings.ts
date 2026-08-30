@@ -11,10 +11,20 @@ export interface AudioSettings {
   inputDeviceId: string;
   inputChannel: number;
   outputDeviceId: string;
+  /**
+   * De gemeten rondgang in milliseconden: hoeveel later je spel binnenkomt dan
+   * de klik waarop je speelde. Null betekent: nog niet gemeten, dan schatten we.
+   */
+  latencyMs: number | null;
 }
 
 const KEY = "makemusic.audio";
-const DEFAULTS: AudioSettings = { inputDeviceId: "", inputChannel: 0, outputDeviceId: "" };
+const DEFAULTS: AudioSettings = {
+  inputDeviceId: "",
+  inputChannel: 0,
+  outputDeviceId: "",
+  latencyMs: null,
+};
 
 function read(): AudioSettings {
   if (typeof window === "undefined") return DEFAULTS;
