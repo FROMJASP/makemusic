@@ -1,0 +1,56 @@
+# Bouwt de desktop-app voor Windows, Linux en de Mac. Alleen met de hand te
+# starten (Actions > desktop > Run workflow), zodat niet elke push gaat bouwen.
+name: desktop
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            deployment: "11.0"
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            deployment: "10.15"
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux-bibliotheken
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Motor testen
+        run: cargo test -p makemusic-engine
+
+      - name: App bouwen
+        run: pnpm tauri build --target ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: makemusic-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/bundle/

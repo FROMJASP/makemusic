@@ -129,6 +129,15 @@ afstemmen. Het geluid zelf krijgen we niet (DRM), dus geen analyse en niet
 opnemen. Voor anderen geldt de grens van vijf testgebruikers tot er extended
 access is.
 
+## Stand (2026-11-28)
+
+Staat er: de Tauri-app om de bestaande schermen, een Rust-motor die apparaten
+opsomt, een klik speelt met tempo- en maatsoortwisselingen, rechtstreeks laat
+meeluisteren en opneemt naar wav, met de opname uitgelijnd op de tijdbalk via
+de tijdstempels van de driver. Op de Mini: 3,6 ms uitgangsvertraging bij een
+buffer van 64. Nog niet getest met een echte ingang (de Mini heeft er geen),
+niet op Windows of Linux, en niet op een oude Mac.
+
 ## Volgorde van ombouwen
 
 1. **Fundament**: Tauri-schil om de bestaande app, Rust-motor die apparaten

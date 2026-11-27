@@ -1,0 +1,93 @@
+// De brug naar de geluidsmotor van de desktop-app (src-tauri en engine/).
+// In de browser bestaat die motor niet; `hasEngine()` zegt of we in de app zitten.
+
+import type { InvokeArgs } from "@tauri-apps/api/core";
+
+export interface DeviceInfo {
+  id: string;
+  host: string;
+  name: string;
+  inputChannels: number;
+  outputChannels: number;
+  sampleRates: number[];
+  bufferMin: number | null;
+  bufferMax: number | null;
+  defaultInput: boolean;
+  defaultOutput: boolean;
+}
+
+export interface EngineConfig {
+  inputDevice?: string | null;
+  outputDevice?: string | null;
+  sampleRate?: number | null;
+  bufferFrames?: number | null;
+  useInput: boolean;
+}
+
+export interface RunningInfo {
+  sampleRate: number;
+  bufferFrames: number | null;
+  inputChannels: number;
+  outputChannels: number;
+  inputName: string | null;
+  outputName: string;
+}
+
+export interface EngineStatus {
+  playing: boolean;
+  frame: number;
+  position: { bar: number; beat: number; fraction: number };
+  recording: boolean;
+  peaks: number[];
+  outputLatencyMs: number | null;
+  inputLatencyMs: number | null;
+  dropouts: number;
+}
+
+export interface Recording {
+  path: string;
+  frames: number;
+  sampleRate: number;
+  channels: number[];
+  /** Monster op de tijdbalk waar de opname begint, al gecorrigeerd voor vertraging. */
+  startFrame: number;
+}
+
+/** Tempo in kwartnoten per minuut, maten vanaf nul. */
+export interface TempoSection {
+  startBar: number;
+  bpm: number;
+  num: number;
+  den: number;
+}
+
+export function hasEngine(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+async function call<T>(cmd: string, args?: InvokeArgs): Promise<T> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<T>(cmd, args);
+}
+
+// Rust gebruikt snake_case in de tempokaart; hier vertaald.
+const toRustMap = (sections: TempoSection[]) => ({
+  sections: sections.map((s) => ({ start_bar: s.startBar, bpm: s.bpm, num: s.num, den: s.den })),
+});
+
+export const engine = {
+  devices: () => call<DeviceInfo[]>("engine_devices"),
+  start: (config: EngineConfig) => call<RunningInfo>("engine_start", { config }),
+  shutdown: () => call<void>("engine_shutdown"),
+  status: () => call<EngineStatus>("engine_status"),
+  play: () => call<void>("engine_play"),
+  stop: () => call<Recording | null>("engine_stop"),
+  seek: (frame: number) => call<void>("engine_seek", { frame }),
+  setTempo: (sections: TempoSection[]) => call<void>("engine_set_tempo", { map: toRustMap(sections) }),
+  setClick: (on: boolean) => call<void>("engine_set_click", { on }),
+  setMonitor: (channel: number | null, gain: number) => call<void>("engine_set_monitor", { channel, gain }),
+  setExtraLatency: (frames: number) => call<void>("engine_set_extra_latency", { frames }),
+  recordStart: (channels: number[]) => call<string>("engine_record_start", { channels }),
+  position: (frame: number) => call<EngineStatus["position"]>("engine_position", { frame }),
+  recordStop: () => call<Recording | null>("engine_record_stop"),
+};

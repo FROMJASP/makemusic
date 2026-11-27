@@ -1,0 +1,19 @@
+[package]
+name = "makemusic-engine"
+version = "0.1.0"
+edition = "2021"
+description = "De geluidsmotor van makemusic: tempo, klik, opnemen en meeluisteren"
+
+[dependencies]
+cpal = "0.18"
+rtrb = "0.3"
+hound = "3.5"
+arc-swap = "1.7"
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(windows)'.dependencies]
+# ASIO vraagt de ASIO SDK bij het bouwen; staat achter een feature zodat een
+# gewone Windows-build ook zonder werkt.
+
+[features]
+asio = ["cpal/asio"]

@@ -1,0 +1,599 @@
+//! De draaiende motor: een uitgang (klik, meeluisteren, later sporen) en een
+//! ingang (meters, meeluisteren, opnemen).
+//!
+//! Regels voor de audiothreads (de twee callbacks):
+//! - geen slot, geen allocatie, geen bestand; alleen atomics en ringbuffers;
+//! - alles wat traag mag zijn (wav schrijven) gebeurt in een eigen thread.
+//!
+//! Meeluisteren gaat hier rechtstreeks van ingang naar uitgang binnen de
+//! motor: de vertraging is dan alleen nog de buffer van je kaart, niet de
+//! omweg via een browser.
+
+use std::fs::File;
+use std::io::BufWriter;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use arc_swap::ArcSwap;
+use cpal::traits::{DeviceTrait, StreamTrait};
+use cpal::{FromSample, SampleFormat, SizedSample};
+use serde::{Deserialize, Serialize};
+
+use crate::align::{transport_frame_at, OutputClock};
+use crate::click::ClickRenderer;
+use crate::devices;
+use crate::tempo::{Position, TempoMap};
+
+const NONE: u64 = u64::MAX;
+const MAX_CHANNELS: usize = 64;
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineConfig {
+    pub input_device: Option<String>,
+    pub output_device: Option<String>,
+    pub sample_rate: Option<u32>,
+    /// Gewenste buffer in monsters; kleiner is minder vertraging, meer kans op tikken.
+    pub buffer_frames: Option<u32>,
+    /// Zonder ingang: alleen afspelen.
+    pub use_input: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningInfo {
+    pub sample_rate: u32,
+    pub buffer_frames: Option<u32>,
+    pub input_channels: u16,
+    pub output_channels: u16,
+    pub input_name: Option<String>,
+    pub output_name: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub playing: bool,
+    pub frame: u64,
+    pub position: Position,
+    pub recording: bool,
+    /// Hoogste uitslag per ingangskanaal sinds de vorige keer, 0 tot 1.
+    pub peaks: Vec<f32>,
+    /// Wat de driver opgeeft, in milliseconden.
+    pub output_latency_ms: Option<f64>,
+    pub input_latency_ms: Option<f64>,
+    /// Keren dat er iets niet op tijd was (buffer te klein of computer te druk).
+    pub dropouts: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recording {
+    pub path: String,
+    pub frames: u64,
+    pub sample_rate: u32,
+    pub channels: Vec<u16>,
+    /// Monster op de tijdbalk waar de eerste opgenomen sample hoort. Kan een
+    /// fractie zijn; het scherm rondt af bij het tekenen.
+    pub start_frame: f64,
+}
+
+struct Shared {
+    sample_rate: u32,
+    playing: AtomicBool,
+    click_on: AtomicBool,
+    monitor_channel: AtomicU32, // u32::MAX = uit
+    monitor_gain: AtomicU32,    // f32 als bits
+    frame: AtomicU64,
+    seek_to: AtomicU64,
+    tempo: ArcSwap<TempoMap>,
+    clock: OutputClock,
+    peaks: Vec<AtomicU32>,
+    recording: AtomicBool,
+    record_start: AtomicU64, // f64 als bits, NONE = nog niet bepaald
+    extra_latency_frames: AtomicI64,
+    out_latency_ns: AtomicU64,
+    in_latency_ns: AtomicU64,
+    dropouts: AtomicU64,
+}
+
+struct WavJob {
+    writer: hound::WavWriter<BufWriter<File>>,
+    path: PathBuf,
+    channels: Vec<u16>,
+    frames: u64,
+}
+
+struct Writer {
+    job: Mutex<Option<WavJob>>,
+    carry: Mutex<Vec<f32>>,
+}
+
+pub struct Engine {
+    shared: Arc<Shared>,
+    writer: Arc<Writer>,
+    info: RunningInfo,
+    stop_tx: Option<mpsc::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+    writer_thread: Option<JoinHandle<()>>,
+    writer_stop: Arc<AtomicBool>,
+}
+
+fn f32_bits(v: f32) -> u32 {
+    v.to_bits()
+}
+
+impl Engine {
+    pub fn start(cfg: EngineConfig) -> Result<Engine, String> {
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(RunningInfo, Arc<Shared>, rtrb::Consumer<f32>), String>>();
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
+
+        // cpal-streams zijn niet op elk platform tussen threads te verplaatsen.
+        // Daarom leven ze in een eigen thread die wacht tot hij moet stoppen.
+        let thread = std::thread::Builder::new()
+            .name("makemusic-audio".into())
+            .spawn(move || {
+                match open_streams(&cfg) {
+                    Ok((streams, info, shared, consumer)) => {
+                        for s in &streams {
+                            if let Err(e) = s.play() {
+                                let _ = ready_tx.send(Err(format!("kan niet starten: {e}")));
+                                return;
+                            }
+                        }
+                        let _ = ready_tx.send(Ok((info, shared, consumer)));
+                        let _ = stop_rx.recv();
+                        drop(streams);
+                    }
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(e));
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+
+        let (info, shared, mut consumer) = ready_rx
+            .recv_timeout(Duration::from_secs(10))
+            .map_err(|_| "de geluidskaart reageert niet".to_string())??;
+
+        let writer = Arc::new(Writer { job: Mutex::new(None), carry: Mutex::new(vec![]) });
+        let writer_stop = Arc::new(AtomicBool::new(false));
+        let in_ch = info.input_channels as usize;
+        let writer_thread = {
+            let writer = writer.clone();
+            let stop = writer_stop.clone();
+            std::thread::Builder::new()
+                .name("makemusic-writer".into())
+                .spawn(move || {
+                    let mut chunk = vec![0f32; 1 << 14];
+                    while !stop.load(Ordering::Acquire) {
+                        let n = drain(&mut consumer, &mut chunk);
+                        if n > 0 {
+                            writer.write(&chunk[..n], in_ch);
+                        } else {
+                            std::thread::sleep(Duration::from_millis(4));
+                        }
+                    }
+                })
+                .map_err(|e| e.to_string())?
+        };
+
+        Ok(Engine {
+            shared,
+            writer,
+            info,
+            stop_tx: Some(stop_tx),
+            thread: Some(thread),
+            writer_thread: Some(writer_thread),
+            writer_stop,
+        })
+    }
+
+    pub fn info(&self) -> &RunningInfo {
+        &self.info
+    }
+
+    pub fn play(&self) {
+        self.shared.playing.store(true, Ordering::Release);
+    }
+
+    /// Stopt het afspelen. Loopt er een opname, dan wordt die ook afgemaakt;
+    /// anders blijft de recorder draaien en verdwijnt je spel.
+    pub fn stop(&self) -> Option<Recording> {
+        self.shared.playing.store(false, Ordering::Release);
+        self.record_stop().ok().flatten()
+    }
+
+    pub fn seek(&self, frame: u64) {
+        self.shared.seek_to.store(frame, Ordering::Release);
+    }
+
+    pub fn set_tempo(&self, map: TempoMap) -> Result<(), String> {
+        map.validate()?;
+        self.shared.tempo.store(Arc::new(map));
+        Ok(())
+    }
+
+    pub fn set_click(&self, on: bool) {
+        self.shared.click_on.store(on, Ordering::Release);
+    }
+
+    /// Meeluisteren naar één ingangskanaal (vanaf nul), of uit met None.
+    pub fn set_monitor(&self, channel: Option<u16>, gain: f32) {
+        self.shared.monitor_gain.store(f32_bits(gain), Ordering::Release);
+        self.shared
+            .monitor_channel
+            .store(channel.map(u32::from).unwrap_or(u32::MAX), Ordering::Release);
+    }
+
+    /// Wat er bovenop de opgegeven vertraging gemeten is, in monsters.
+    pub fn set_extra_latency(&self, frames: i64) {
+        self.shared.extra_latency_frames.store(frames, Ordering::Release);
+    }
+
+    pub fn record_start(&self, path: PathBuf, channels: Vec<u16>) -> Result<(), String> {
+        if self.info.input_channels == 0 {
+            return Err("er is geen ingang open".into());
+        }
+        if channels.is_empty() || channels.iter().any(|&c| c >= self.info.input_channels) {
+            return Err("die ingangskanalen bestaan niet".into());
+        }
+        let spec = hound::WavSpec {
+            channels: channels.len() as u16,
+            sample_rate: self.info.sample_rate,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let writer = hound::WavWriter::create(&path, spec).map_err(|e| e.to_string())?;
+        *self.writer.job.lock().unwrap() = Some(WavJob { writer, path, channels, frames: 0 });
+        self.writer.carry.lock().unwrap().clear();
+        self.shared.record_start.store(NONE, Ordering::Release);
+        self.shared.recording.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    pub fn record_stop(&self) -> Result<Option<Recording>, String> {
+        if !self.shared.recording.swap(false, Ordering::AcqRel) {
+            return Ok(None);
+        }
+        // Even wachten tot de schrijver de ring leeg heeft.
+        std::thread::sleep(Duration::from_millis(60));
+        let Some(job) = self.writer.job.lock().unwrap().take() else { return Ok(None) };
+        let start = self.shared.record_start.load(Ordering::Acquire);
+        let rec = Recording {
+            path: job.path.to_string_lossy().into_owned(),
+            frames: job.frames,
+            sample_rate: self.info.sample_rate,
+            channels: job.channels.clone(),
+            start_frame: if start == NONE { 0.0 } else { f64::from_bits(start) },
+        };
+        job.writer.finalize().map_err(|e| e.to_string())?;
+        Ok(Some(rec))
+    }
+
+    /// Waar een monster op de tijdbalk valt, volgens de huidige tempokaart.
+    pub fn position_of(&self, frame: f64) -> Position {
+        self.shared.tempo.load().position_at(frame / self.shared.sample_rate as f64)
+    }
+
+    pub fn status(&self) -> Status {
+        let s = &self.shared;
+        let frame = s.frame.load(Ordering::Acquire);
+        let peaks = s
+            .peaks
+            .iter()
+            .take(self.info.input_channels as usize)
+            .map(|p| f32::from_bits(p.swap(0, Ordering::AcqRel)))
+            .collect();
+        let ns = |a: &AtomicU64| match a.load(Ordering::Acquire) {
+            0 => None,
+            v => Some(v as f64 / 1e6),
+        };
+        Status {
+            playing: s.playing.load(Ordering::Acquire),
+            frame,
+            position: s.tempo.load().position_at(frame as f64 / s.sample_rate as f64),
+            recording: s.recording.load(Ordering::Acquire),
+            peaks,
+            output_latency_ms: ns(&s.out_latency_ns),
+            input_latency_ms: ns(&s.in_latency_ns),
+            dropouts: s.dropouts.load(Ordering::Acquire),
+        }
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let _ = self.record_stop();
+        if let Some(tx) = self.stop_tx.take() {
+            let _ = tx.send(());
+        }
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+        self.writer_stop.store(true, Ordering::Release);
+        if let Some(t) = self.writer_thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Writer {
+    /// Schrijft interleaved monsters van alle ingangskanalen; houdt alleen de
+    /// gekozen kanalen. Een halve frame aan het eind wacht op de volgende keer.
+    fn write(&self, data: &[f32], in_ch: usize) {
+        let mut guard = self.job.lock().unwrap();
+        let Some(job) = guard.as_mut() else { return };
+        let mut carry = self.carry.lock().unwrap();
+        carry.extend_from_slice(data);
+        let whole = carry.len() / in_ch * in_ch;
+        for frame in carry[..whole].chunks_exact(in_ch) {
+            for &c in &job.channels {
+                let _ = job.writer.write_sample(frame[c as usize]);
+            }
+            job.frames += 1;
+        }
+        carry.drain(..whole);
+    }
+}
+
+fn drain(c: &mut rtrb::Consumer<f32>, into: &mut [f32]) -> usize {
+    let n = c.slots().min(into.len());
+    if n == 0 {
+        return 0;
+    }
+    if let Ok(chunk) = c.read_chunk(n) {
+        let (a, b) = chunk.as_slices();
+        into[..a.len()].copy_from_slice(a);
+        into[a.len()..a.len() + b.len()].copy_from_slice(b);
+        chunk.commit_all();
+        return n;
+    }
+    0
+}
+
+type Opened = (Vec<cpal::Stream>, RunningInfo, Arc<Shared>, rtrb::Consumer<f32>);
+
+fn open_streams(cfg: &EngineConfig) -> Result<Opened, String> {
+    let out_dev = devices::find(cfg.output_device.as_deref(), false).ok_or("uitgang niet gevonden")?;
+    let out_default = out_dev.default_output_config().map_err(|e| e.to_string())?;
+    let sample_rate = cfg.sample_rate.unwrap_or(out_default.sample_rate());
+    let out_channels = out_default.channels();
+    let buffer = match cfg.buffer_frames {
+        Some(n) => cpal::BufferSize::Fixed(n),
+        None => cpal::BufferSize::Default,
+    };
+
+    let in_dev = if cfg.use_input {
+        Some(devices::find(cfg.input_device.as_deref(), true).ok_or("ingang niet gevonden")?)
+    } else {
+        None
+    };
+    // De ingang met zoveel kanalen als hij bij deze samplerate kan.
+    let in_cfg = match &in_dev {
+        Some(d) => {
+            let best = d
+                .supported_input_configs()
+                .map_err(|e| e.to_string())?
+                .filter(|c| c.min_sample_rate() <= sample_rate && sample_rate <= c.max_sample_rate())
+                .max_by_key(|c| c.channels())
+                .ok_or(format!("de ingang kan niet op {sample_rate} Hz"))?;
+            Some(best.with_sample_rate(sample_rate))
+        }
+        None => None,
+    };
+    let in_channels = in_cfg.as_ref().map(|c| c.channels()).unwrap_or(0);
+
+    let shared = Arc::new(Shared {
+        sample_rate,
+        playing: AtomicBool::new(false),
+        click_on: AtomicBool::new(true),
+        monitor_channel: AtomicU32::new(u32::MAX),
+        monitor_gain: AtomicU32::new(f32_bits(1.0)),
+        frame: AtomicU64::new(0),
+        seek_to: AtomicU64::new(NONE),
+        tempo: ArcSwap::from_pointee(TempoMap::new(120.0, 4, 4)),
+        clock: OutputClock::default(),
+        peaks: (0..MAX_CHANNELS).map(|_| AtomicU32::new(0)).collect(),
+        recording: AtomicBool::new(false),
+        record_start: AtomicU64::new(NONE),
+        extra_latency_frames: AtomicI64::new(0),
+        out_latency_ns: AtomicU64::new(0),
+        in_latency_ns: AtomicU64::new(0),
+        dropouts: AtomicU64::new(0),
+    });
+
+    // Meeluisteren: ingang naar uitgang, kort gehouden.
+    let (mon_tx, mon_rx) = rtrb::RingBuffer::<f32>::new(sample_rate as usize / 4);
+    // Opnemen: ruim vier seconden marge voor de schrijver.
+    let (rec_tx, rec_rx) =
+        rtrb::RingBuffer::<f32>::new((sample_rate as usize * in_channels.max(1) as usize * 4).max(1));
+
+    let out_config = cpal::StreamConfig { channels: out_channels, sample_rate, buffer_size: buffer };
+    let mut streams = vec![];
+    let err_shared = shared.clone();
+    let on_err = move |_e: cpal::Error| {
+        err_shared.dropouts.fetch_add(1, Ordering::Relaxed);
+    };
+
+    let out_stream = match out_default.sample_format() {
+        SampleFormat::F32 => build_output::<f32>(&out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
+        SampleFormat::I16 => build_output::<i16>(&out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
+        SampleFormat::I32 => build_output::<i32>(&out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
+        SampleFormat::F64 => build_output::<f64>(&out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
+        f => Err(format!("uitgangsformaat {f:?} wordt nog niet ondersteund")),
+    }?;
+    streams.push(out_stream);
+
+    if let (Some(dev), Some(c)) = (&in_dev, &in_cfg) {
+        let in_config = cpal::StreamConfig { channels: in_channels, sample_rate, buffer_size: buffer };
+        let s = match c.sample_format() {
+            SampleFormat::F32 => build_input::<f32>(dev, &in_config, shared.clone(), mon_tx, rec_tx, on_err.clone()),
+            SampleFormat::I16 => build_input::<i16>(dev, &in_config, shared.clone(), mon_tx, rec_tx, on_err.clone()),
+            SampleFormat::I32 => build_input::<i32>(dev, &in_config, shared.clone(), mon_tx, rec_tx, on_err.clone()),
+            SampleFormat::F64 => build_input::<f64>(dev, &in_config, shared.clone(), mon_tx, rec_tx, on_err.clone()),
+            f => Err(format!("ingangsformaat {f:?} wordt nog niet ondersteund")),
+        }?;
+        streams.push(s);
+    }
+
+    let info = RunningInfo {
+        sample_rate,
+        buffer_frames: cfg.buffer_frames,
+        input_channels: in_channels,
+        output_channels: out_channels,
+        input_name: in_dev.as_ref().and_then(|d| d.description().ok()).map(|d| d.name().to_string()),
+        output_name: out_dev.description().map(|d| d.name().to_string()).unwrap_or_default(),
+    };
+    Ok((streams, info, shared, rec_rx))
+}
+
+fn build_output<T>(
+    dev: &cpal::Device,
+    config: &cpal::StreamConfig,
+    shared: Arc<Shared>,
+    mut monitor: rtrb::Consumer<f32>,
+    on_err: impl FnMut(cpal::Error) + Send + 'static,
+) -> Result<cpal::Stream, String>
+where
+    T: SizedSample + FromSample<f32>,
+{
+    let channels = config.channels as usize;
+    let mut click = ClickRenderer::new(config.sample_rate);
+    let mut mix: Vec<f32> = vec![0.0; 8192 * channels];
+    dev.build_output_stream::<T, _, _>(
+        *config,
+        move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+            let frames = data.len() / channels;
+            if mix.len() < data.len() {
+                // Alleen als de kaart ineens een grotere buffer vraagt.
+                mix.resize(data.len(), 0.0);
+            }
+            let buf = &mut mix[..data.len()];
+            buf.fill(0.0);
+
+            let ts = info.timestamp();
+            if let Some(lat) = ts.playback.checked_duration_since(ts.callback) {
+                shared.out_latency_ns.store(lat.as_nanos() as u64, Ordering::Relaxed);
+            }
+
+            let seek = shared.seek_to.swap(NONE, Ordering::AcqRel);
+            if seek != NONE {
+                shared.frame.store(seek, Ordering::Release);
+                click.reset();
+            }
+            let start = shared.frame.load(Ordering::Acquire);
+            let playing = shared.playing.load(Ordering::Acquire);
+            shared.clock.write(ts.playback.as_nanos() as u64, start);
+
+            if playing {
+                if shared.click_on.load(Ordering::Acquire) {
+                    click.render(&shared.tempo.load(), start, buf, channels);
+                }
+                shared.frame.store(start + frames as u64, Ordering::Release);
+            } else {
+                click.reset();
+            }
+
+            // Meeluisteren: wat er ligt, maar nooit meer dan twee buffers achter.
+            let gain = f32::from_bits(shared.monitor_gain.load(Ordering::Relaxed));
+            let mut avail = monitor.slots();
+            while avail > frames * 2 {
+                let _ = monitor.pop();
+                avail -= 1;
+            }
+            if shared.monitor_channel.load(Ordering::Acquire) != u32::MAX {
+                for i in 0..frames.min(avail) {
+                    let v = monitor.pop().unwrap_or(0.0) * gain;
+                    for ch in 0..channels.min(2) {
+                        buf[i * channels + ch] += v;
+                    }
+                }
+            }
+
+            for (d, s) in data.iter_mut().zip(buf.iter()) {
+                *d = T::from_sample(s.clamp(-1.0, 1.0));
+            }
+        },
+        on_err,
+        None,
+    )
+    .map_err(|e| format!("uitgang openen lukt niet: {e}"))
+}
+
+fn build_input<T>(
+    dev: &cpal::Device,
+    config: &cpal::StreamConfig,
+    shared: Arc<Shared>,
+    mut monitor: rtrb::Producer<f32>,
+    mut record: rtrb::Producer<f32>,
+    on_err: impl FnMut(cpal::Error) + Send + 'static,
+) -> Result<cpal::Stream, String>
+where
+    T: SizedSample,
+    f32: FromSample<T>,
+{
+    let channels = config.channels as usize;
+    let sample_rate = config.sample_rate;
+    let mut conv: Vec<f32> = vec![0.0; 8192 * channels];
+    dev.build_input_stream::<T, _, _>(
+        *config,
+        move |data: &[T], info: &cpal::InputCallbackInfo| {
+            if conv.len() < data.len() {
+                conv.resize(data.len(), 0.0);
+            }
+            let buf = &mut conv[..data.len()];
+            for (d, s) in buf.iter_mut().zip(data.iter()) {
+                *d = s.to_sample::<f32>();
+            }
+            let ts = info.timestamp();
+            if let Some(lat) = ts.callback.checked_duration_since(ts.capture) {
+                shared.in_latency_ns.store(lat.as_nanos() as u64, Ordering::Relaxed);
+            }
+
+            // Meters: hoogste uitslag per kanaal. Positieve floats sorteren als hun bits.
+            for ch in 0..channels.min(MAX_CHANNELS) {
+                let mut peak = 0f32;
+                for frame in buf.chunks_exact(channels) {
+                    peak = peak.max(frame[ch].abs());
+                }
+                shared.peaks[ch].fetch_max(peak.to_bits(), Ordering::Relaxed);
+            }
+
+            let mon = shared.monitor_channel.load(Ordering::Acquire);
+            if (mon as usize) < channels {
+                for frame in buf.chunks_exact(channels) {
+                    if monitor.push(frame[mon as usize]).is_err() {
+                        break;
+                    }
+                }
+            }
+
+            if shared.recording.load(Ordering::Acquire) && shared.playing.load(Ordering::Acquire) {
+                if shared.record_start.load(Ordering::Acquire) == NONE {
+                    if let Some((pns, pframe)) = shared.clock.read() {
+                        let extra = shared.extra_latency_frames.load(Ordering::Acquire) as f64;
+                        let at = transport_frame_at(ts.capture.as_nanos() as u64, pns, pframe, sample_rate) - extra;
+                        shared.record_start.store(at.to_bits(), Ordering::Release);
+                    }
+                }
+                if let Ok(mut chunk) = record.write_chunk_uninit(buf.len()) {
+                    let (a, b) = chunk.as_mut_slices();
+                    for (d, s) in a.iter_mut().chain(b.iter_mut()).zip(buf.iter()) {
+                        d.write(*s);
+                    }
+                    unsafe { chunk.commit_all() };
+                } else {
+                    shared.dropouts.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        },
+        on_err,
+        None,
+    )
+    .map_err(|e| format!("ingang openen lukt niet: {e}"))
+}

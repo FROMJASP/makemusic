@@ -9,9 +9,13 @@
     "lint": "eslint",
     "db:push": "dotenv -e .env.local -- drizzle-kit push",
     "db:studio": "dotenv -e .env.local -- drizzle-kit studio",
-    "verify:theory": "tsx scripts/verify-theory.ts"
+    "verify:theory": "tsx scripts/verify-theory.ts",
+    "desktop": "tauri dev",
+    "desktop:build": "tauri build",
+    "test:engine": "cargo test -p makemusic-engine"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.12.5",
     "drizzle-orm": "^0.45.2",
     "next": "16.3.3",
     "postgres": "^3.4.9",
@@ -21,6 +25,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
+    "@tauri-apps/cli": "^2.12.6",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

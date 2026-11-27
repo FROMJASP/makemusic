@@ -1,0 +1,9 @@
+# Rust-werkruimte voor de desktop-app: de motor los (testbaar zonder Tauri) en
+# de app-schil eromheen.
+[workspace]
+resolver = "2"
+members = ["engine", "src-tauri"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"

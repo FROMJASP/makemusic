@@ -2,16 +2,22 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { hasEngine } from "@/lib/engine";
 import { Character } from "./Character";
 
 export function TopBar({
   labels,
   count,
 }: {
-  labels: { quests: string; keys: string; pieces: string; practice: string; settings: string };
+  labels: { quests: string; keys: string; pieces: string; practice: string; engine: string; settings: string };
   count: string;
 }) {
   const path = usePathname();
+  // De motor bestaat alleen in de desktop-app; pas na het laden te zien.
+  const [desktop, setDesktop] = useState(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- eenmalig vaststellen waar we draaien
+  useEffect(() => setDesktop(hasEngine()), []);
   const tabs = [
     { href: "/", label: labels.quests, on: path === "/" || path.startsWith("/challenge") },
     { href: "/toonsoorten", label: labels.keys, on: path.startsWith("/toonsoorten") },
@@ -21,6 +27,7 @@ export function TopBar({
       on: path.startsWith("/stukken") || path.startsWith("/song"),
     },
     { href: "/oefenen", label: labels.practice, on: path.startsWith("/oefenen") },
+    ...(desktop ? [{ href: "/motor", label: labels.engine, on: path.startsWith("/motor") }] : []),
     { href: "/instellingen", label: labels.settings, on: path.startsWith("/instellingen") },
   ];
 

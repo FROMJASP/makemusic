@@ -17,6 +17,24 @@ Nederlands en Engels, cozy game-uiterlijk (perkament, karakters, 3D).
 - **Push en deploy alleen op signaal van Jasper.** Lokaal committen mag altijd.
 - **Nooit em-dashes** in welke output dan ook, ook niet in code-commentaar.
 
+## Desktop-app
+
+- **Starten**: `pnpm desktop` (Tauri, laadt de dev-server op :4027 in een
+  venster). Rust staat in `~/.cargo`, niet in het shellprofiel: eerst
+  `. ~/.cargo/env`.
+- **De motor** (`engine/`) is een losse Rust-crate zonder Tauri. Rekenwerk
+  (tempo, maatsoort, klik, uitlijning) heeft tests: `pnpm test:engine`.
+  `cargo run -p makemusic-engine --example probe` start hem stil (klik uit) en
+  meldt wat je kaart als vertraging opgeeft.
+- **De app-schil** (`src-tauri/`) zet de motor om in commando's; de webkant
+  praat ermee via `src/lib/engine.ts`. Het tabblad Motor verschijnt alleen in
+  de app.
+- **Bouwen voor Windows, Linux en Mac** via `.github/workflows/desktop.yml`,
+  alleen met de hand te starten. Apple Silicon vanaf macOS 11, Intel-Macs vanaf
+  10.15 (x86_64-build met `MACOSX_DEPLOYMENT_TARGET=10.15`), Windows 10 en hoger.
+- **Audiothreads**: geen slot, geen allocatie, geen bestanden in de callbacks.
+  Alleen atomics en ringbuffers; wav schrijven gebeurt in een eigen thread.
+
 ## Voor je muziektheorie aanraakt
 
 Draai `pnpm verify:theory`. Dat vergelijkt de code met een met de hand
@@ -42,6 +60,11 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `src/components/Tuner.tsx` | stemapparaat: microfoon plus referentietonen |
 | `src/components/TriadTrainer.tsx` | drieklanken op de hals: bekijken en quiz |
 | `docs/inventaris.md` | wat er nodig is en in welke volgorde |
+| `docs/architectuur.md` | de ombouw naar desktop-DAW met notatie en tab |
+| `engine/src/tempo.rs` | tempo- en maatsoortkaart, waar de klik valt |
+| `engine/src/engine.rs` | de draaiende motor: klik, meeluisteren, opnemen |
+| `engine/src/align.rs` | een opname op de goede plek op de tijdbalk |
+| `src-tauri/src/lib.rs` | de commando's van de desktop-app |
 | `src/lib/useRecorder.ts` | alle kanalen van de geluidskaart tegelijk, knippen per ronde |
 | `src/lib/comp.ts` | samenstellen: per maat een take kiezen en dat afspelen |
 | `src/lib/spiritMesh.ts` | de 3D-opbouw van een karakter |
