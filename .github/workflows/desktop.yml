@@ -1,9 +1,13 @@
-# Bouwt de desktop-app voor Windows, Linux en de Mac. Alleen met de hand te
-# starten (Actions > desktop > Run workflow), zodat niet elke push gaat bouwen.
+# Bouwt de desktop-app voor Windows, Linux en de Mac. Niet bij elke push:
+# alleen met de hand (Actions > desktop > Run workflow, zodra dit op main staat)
+# of door een tag die met desktop- begint, bijvoorbeeld:
+#   git tag desktop-0.1.0 && git push origin desktop-0.1.0
 name: desktop
 
 on:
   workflow_dispatch:
+  push:
+    tags: ["desktop-*"]
 
 jobs:
   build:
