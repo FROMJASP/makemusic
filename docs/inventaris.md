@@ -99,13 +99,15 @@ afspeelbron.
 - Inspiratie uit specialforce (game-gevoel, geluidseffecten, beloningen) en
   1plek (opbouw van schermen); wordt meegenomen bij het herontwerp.
 
-## Volgorde van bouwen
+## Bijgesteld na feedback (2026-11-28)
 
-1. Akkoordmodel correct maken, met controles. (nu)
-2. Stemapparaat met referentietonen en microfoon. (nu)
-3. Triad-trainer met quiz. (nu)
-4. Liedjesspeurtocht met LRCLIB-tekst en titel plus artiest.
-5. Spotify koppelen (inloggen, bibliotheek, afspelen in lus).
-6. GetSongBPM als hint.
-7. Meer klanken en zangspoor.
-8. Herontwerp en spelvoortgang.
+- Jasper heeft Spotify Premium: afspelen en lussen in de app kan.
+- Teksten: LRCLIB als begin, maar zelf schrijven en aanpassen moet altijd kunnen,
+  ook voor eigen liedjes zonder bestaande tekst.
+- GetSongBPM is een voorstel, geen waarheid. Gebruikers kunnen het aanpassen.
+- Samen uitvogelen: je ziet of iemand een liedje al heeft uitgezocht, met
+  stemmen en bronnen per waarde.
+- De app wordt omgebouwd tot een echte DAW plus notatie plus tab. Zie
+  `docs/architectuur.md` voor de opzet en de volgorde.
+
+Al gebouwd: het akkoordmodel, het stemapparaat en de triad-trainer.
