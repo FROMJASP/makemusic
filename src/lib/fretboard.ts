@@ -1,7 +1,7 @@
 // Vertaalt akkoorden naar echte grepen op de hals. Dit is wat de app van een
 // theorie-quiz een gitaartool maakt: je ziet waar je vingers heen moeten.
 
-import { Chord, chordTones, noteName, Key } from "./theory";
+import { Chord, triadTones, noteName, Key } from "./theory";
 
 /** Standaardstemming, laag naar hoog, als MIDI-nummers. Snaar 6 = index 0. */
 export const STANDARD_TUNING = [40, 45, 50, 55, 59, 64];
@@ -40,7 +40,7 @@ export function triadShape(
   key?: Key,
   preferAboveFret = 0,
 ): TriadShape | null {
-  const tones = chordTones(chord).slice(0, 3);
+  const tones = triadTones(chord);
   if (tones.length < 3) return null;
 
   // Omkering bepaalt welke akkoordtoon onderin ligt.

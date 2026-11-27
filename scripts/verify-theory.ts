@@ -5,7 +5,7 @@
  * Draaien met: pnpm verify:theory
  */
 
-import { parseChord, analyzeChord, noteName, Key } from "../src/lib/theory";
+import { parseChord, analyzeChord, noteName, parseNote, chordTones, chordSpelling, Key } from "../src/lib/theory";
 import { fretboardNotes, cagedBoxes, stringRow, STRING_NAMES_TOP_DOWN, TUNING } from "../src/lib/caged";
 import { voicingsFor, voicingNotes } from "../src/lib/chords";
 import { keySignature } from "../src/lib/keyfacts";
@@ -116,12 +116,6 @@ check("Bdim in C is vii", degree("Bdim", cMajor), "vii°");
 check("Bb in C is bVII", degree("Bb", cMajor), "bVII");
 check("Em in G is vi", degree("Em", { tonic: "G", mode: "major" }), "vi");
 
-// -------------------------------------------------------------------------
-if (failures > 0) {
-  console.log(`\n${failures} controle(s) mislukt.`);
-  process.exit(1);
-}
-console.log("Alle theoriecontroles kloppen.");
 
 // --- 8. Alle vierentwintig toonsoorten -----------------------------------
 // Met de hand ingetypt: de zeven noten van elke toonsoort, met de spelling die
@@ -225,3 +219,188 @@ for (const [label, expected] of Object.entries(SIGNATURES)) {
   const actual = sig.type === "none" ? "0" : `${sig.count}${sig.type === "sharps" ? "#" : "b"}`;
   check(`voortekens ${label}`, actual, expected);
 }
+
+
+// --- 10. Akkoordsoorten -------------------------------------------------
+// Met de hand: welke noten zitten in elk akkoord. Vergeleken als toonhoogte-
+// klassen, zodat Bb en A# hier hetzelfde tellen; de spelling toetsen we apart.
+const pcs = (names: string[]) => names.map((n) => parseNote(n)!);
+const tones = (symbol: string) => {
+  const c = parseChord(symbol);
+  return c ? chordTones(c) : null;
+};
+const CHORD_TONES: [string, string[]][] = [
+  ["C", ["C", "E", "G"]],
+  ["Cm", ["C", "Eb", "G"]],
+  ["Cmin", ["C", "Eb", "G"]],
+  ["C-", ["C", "Eb", "G"]],
+  ["Cdim", ["C", "Eb", "Gb"]],
+  ["C°", ["C", "Eb", "Gb"]],
+  ["Caug", ["C", "E", "G#"]],
+  ["C+", ["C", "E", "G#"]],
+  ["Csus2", ["C", "D", "G"]],
+  ["Csus4", ["C", "F", "G"]],
+  ["Csus", ["C", "F", "G"]],
+  ["C5", ["C", "G"]],
+  ["C6", ["C", "E", "G", "A"]],
+  ["Cm6", ["C", "Eb", "G", "A"]],
+  ["C6/9", ["C", "E", "G", "A", "D"]],
+  ["C7", ["C", "E", "G", "Bb"]],
+  ["Cmaj7", ["C", "E", "G", "B"]],
+  ["CM7", ["C", "E", "G", "B"]],
+  ["CΔ7", ["C", "E", "G", "B"]],
+  ["CMaj7", ["C", "E", "G", "B"]],
+  ["Cm7", ["C", "Eb", "G", "Bb"]],
+  ["Cmin7", ["C", "Eb", "G", "Bb"]],
+  ["C-7", ["C", "Eb", "G", "Bb"]],
+  ["Cm(maj7)", ["C", "Eb", "G", "B"]],
+  ["CmM7", ["C", "Eb", "G", "B"]],
+  ["Cm7b5", ["C", "Eb", "Gb", "Bb"]],
+  ["Cø", ["C", "Eb", "Gb", "Bb"]],
+  ["Cø7", ["C", "Eb", "Gb", "Bb"]],
+  ["Cdim7", ["C", "Eb", "Gb", "A"]],
+  ["C°7", ["C", "Eb", "Gb", "A"]],
+  ["C7#5", ["C", "E", "G#", "Bb"]],
+  ["Caug7", ["C", "E", "G#", "Bb"]],
+  ["C7sus4", ["C", "F", "G", "Bb"]],
+  ["Cadd9", ["C", "E", "G", "D"]],
+  ["Cmadd9", ["C", "Eb", "G", "D"]],
+  ["C9", ["C", "E", "G", "Bb", "D"]],
+  ["Cmaj9", ["C", "E", "G", "B", "D"]],
+  ["Cm9", ["C", "Eb", "G", "Bb", "D"]],
+  ["C11", ["C", "E", "G", "Bb", "D", "F"]],
+  ["C13", ["C", "E", "G", "Bb", "D", "A"]],
+  ["C7b9", ["C", "E", "G", "Bb", "Db"]],
+  ["C7#9", ["C", "E", "G", "Bb", "D#"]],
+  // Echte liedjesakkoorden, andere grondtonen.
+  ["AM7", ["A", "C#", "E", "G#"]],
+  ["Am7", ["A", "C", "E", "G"]],
+  ["F#m7b5", ["F#", "A", "C", "E"]],
+  ["Bbmaj7", ["Bb", "D", "F", "A"]],
+  ["Ebm", ["Eb", "Gb", "Bb"]],
+  ["G7", ["G", "B", "D", "F"]],
+  ["Dsus4", ["D", "G", "A"]],
+  ["E7#9", ["E", "G#", "B", "D", "G"]],
+  ["C/E", ["C", "E", "G"]],
+  ["Am7/G", ["A", "C", "E", "G"]],
+];
+for (const [symbol, expected] of CHORD_TONES) {
+  check(`noten van ${symbol}`, tones(symbol), pcs(expected));
+}
+check("bas van C/E", parseChord("C/E")!.bass, parseNote("E"));
+check("bas van Am7/G", parseChord("Am7/G")!.bass, parseNote("G"));
+check("6/9 is geen slash-akkoord", parseChord("C6/9")!.bass, null);
+// Onbekend wordt niet geraden.
+check("Cxyz bestaat niet", parseChord("Cxyz"), null);
+check("H is geen noot hier", parseChord("H"), null);
+
+// --- 11. Trappen van septiemakkoorden -----------------------------------
+const aMinor: Key = { tonic: "A", mode: "minor" };
+const deg = (symbol: string, key: Key) => {
+  const d = analyzeChord(parseChord(symbol)!, key);
+  return `${d.numeral}${d.diatonic ? "" : " (vreemd)"}`;
+};
+check("Cmaj7 in C", deg("Cmaj7", cMajor), "Imaj7");
+check("Dm7 in C", deg("Dm7", cMajor), "ii7");
+check("Em7 in C", deg("Em7", cMajor), "iii7");
+check("Fmaj7 in C", deg("Fmaj7", cMajor), "IVmaj7");
+check("G7 in C", deg("G7", cMajor), "V7");
+check("Am7 in C", deg("Am7", cMajor), "vi7");
+check("Bm7b5 in C", deg("Bm7b5", cMajor), "viiø7");
+check("Gmaj7 in C is vreemd", deg("Gmaj7", cMajor), "Vmaj7 (vreemd)");
+check("Bdim7 in C is vreemd", deg("Bdim7", cMajor), "vii°7 (vreemd)");
+check("Csus4 in C", deg("Csus4", cMajor), "Isus4");
+check("Cadd9 in C", deg("Cadd9", cMajor), "Iadd9");
+check("Db in C", deg("Db", cMajor), "bII (vreemd)");
+check("Eb in C", deg("Eb", cMajor), "bIII (vreemd)");
+check("F#dim in C", deg("F#dim", cMajor), "#iv° (vreemd)");
+check("Ab in C", deg("Ab", cMajor), "bVI (vreemd)");
+check("Bb in C", deg("Bb", cMajor), "bVII (vreemd)");
+check("E in A mineur", deg("E", aMinor), "V (vreemd)");
+check("E7 in A mineur", deg("E7", aMinor), "V7 (vreemd)");
+check("G#dim in A mineur", deg("G#dim", aMinor), "#vii° (vreemd)");
+check("Am in A mineur", deg("Am", aMinor), "i");
+check("Bm7b5 in A mineur", deg("Bm7b5", aMinor), "iiø7");
+
+// --- 12. Septiemgrepen, met de hand -------------------------------------
+check("open A7", shapeOf("A7"), "x-0-2-0-2-0");
+check("open C7", shapeOf("C7"), "x-3-2-3-1-0");
+check("open D7", shapeOf("D7"), "x-x-0-2-1-2");
+check("open E7", shapeOf("E7"), "0-2-0-1-0-0");
+check("open G7", shapeOf("G7"), "3-2-0-0-0-1");
+check("open B7", shapeOf("B7"), "x-2-1-2-0-2");
+check("open Cmaj7", shapeOf("Cmaj7"), "x-3-2-0-0-0");
+check("open Fmaj7", shapeOf("Fmaj7"), "x-x-3-2-1-0");
+check("open Am7", shapeOf("Am7"), "x-0-2-0-1-0");
+check("open Dm7", shapeOf("Dm7"), "x-x-0-2-1-1");
+check("Bm7b5", shapeOf("Bm7b5"), "x-2-3-2-3-x");
+check("F#m7b5", shapeOf("F#m7b5"), "x-9-10-9-10-x");
+check("Bdim7", shapeOf("Bdim7"), "x-2-3-1-3-x");
+check("Gm7 barre", shapeOf("Gm7"), "3-5-3-3-3-3");
+check("Bb7 barre", shapeOf("Bb7"), "6-8-6-7-6-6");
+check("A#7 is dezelfde greep als Bb7", shapeOf("A#7"), "6-8-6-7-6-6");
+
+// --- 13. Elke greep klinkt als zijn akkoord -----------------------------
+// Over alle twaalf grondtonen en alle soorten met een eigen greep: wat je
+// aanslaat moet precies de akkoordtonen zijn. Alleen de kwint mag ontbreken,
+// zoals bij Gmaj7 3-x-4-4-3-x. Een drieklank-greep voor een groter akkoord moet
+// als `partial` gemarkeerd staan.
+const TUN = [40, 45, 50, 55, 59, 64];
+for (let root = 0; root < 12; root++) {
+  for (const kind of ["", "m", "dim", "7", "m7", "maj7", "m7b5", "dim7", "add9", "6", "9", "sus4"]) {
+    const symbol = noteName(root) + kind;
+    const chord = parseChord(symbol)!;
+    const want = new Set(chordTones(chord));
+    const fifth = (chord.root + (chord.intervals.find((i) => i === 6 || i === 7 || i === 8) ?? 7)) % 12;
+    for (const v of voicingsFor(chord)) {
+      const sounding = new Set(v.frets.flatMap((f, i) => (f === null ? [] : [(TUN[i] + f) % 12])));
+      const label = `${symbol} ${v.frets.map((f) => (f === null ? "x" : f)).join("-")}`;
+      check(`${label}: geen negatieve fret`, v.frets.every((f) => f === null || f >= 0), true);
+      check(`${label}: grondtoon klinkt`, sounding.has(chord.root), true);
+      const extra = [...sounding].filter((pc) => !want.has(pc));
+      check(`${label}: geen vreemde noten`, extra.map((pc) => noteName(pc)), []);
+      if (v.partial) continue;
+      const missing = [...want].filter((pc) => !sounding.has(pc) && pc !== fifth);
+      check(`${label}: niets wezenlijks mist`, missing.map((pc) => noteName(pc)), []);
+    }
+    // Een soort zonder eigen greep mag alleen drieklank-grepen geven, gemarkeerd.
+    if (["add9", "6", "9"].includes(kind)) {
+      check(`${symbol}: alleen gemarkeerde grepen`, voicingsFor(chord).every((v) => v.partial), true);
+    }
+  }
+}
+
+
+// --- 14. Spelling van akkoorden -----------------------------------------
+const SPELLED: [string, string[]][] = [
+  ["C", ["C", "E", "G"]],
+  ["Eb", ["Eb", "G", "Bb"]],
+  ["Db", ["Db", "F", "Ab"]],
+  ["F#", ["F#", "A#", "C#"]],
+  ["G#m", ["G#", "B", "D#"]],
+  ["Bbm", ["Bb", "Db", "F"]],
+  ["Ebmaj7", ["Eb", "G", "Bb", "D"]],
+  ["F#m7b5", ["F#", "A", "C", "E"]],
+  ["Bdim7", ["B", "D", "F", "Ab"]],
+  ["Fdim7", ["F", "Ab", "Cb", "Ebb"]],
+  ["C7#9", ["C", "E", "G", "Bb", "D#"]],
+  ["C7b9", ["C", "E", "G", "Bb", "Db"]],
+  ["Caug", ["C", "E", "G#"]],
+  ["Cdim", ["C", "Eb", "Gb"]],
+  ["Csus4", ["C", "F", "G"]],
+  ["Dsus2", ["D", "E", "A"]],
+  ["A6", ["A", "C#", "E", "F#"]],
+  ["Cadd9", ["C", "E", "G", "D"]],
+  ["E7", ["E", "G#", "B", "D"]],
+  ["Ab7", ["Ab", "C", "Eb", "Gb"]],
+];
+for (const [symbol, expected] of SPELLED) {
+  check(`spelling ${symbol}`, chordSpelling(parseChord(symbol)!), expected);
+}
+
+// -------------------------------------------------------------------------
+if (failures > 0) {
+  console.log(`\n${failures} controle(s) mislukt.`);
+  process.exit(1);
+}
+console.log("Alle theoriecontroles kloppen.");

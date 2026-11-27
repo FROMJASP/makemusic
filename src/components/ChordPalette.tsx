@@ -102,6 +102,11 @@ export function ChordPalette({ songKey }: { songKey: Key }) {
                   <span className="text-[10.5px] leading-tight text-[var(--ink-3)]">
                     {t.voices(v.voices)} · {voicingNotes(v, songKey).join(" ")}
                   </span>
+                  {v.partial && (
+                    <span className="max-w-[120px] text-center text-[10px] leading-tight text-[var(--rust)]">
+                      {t.partialShape}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>

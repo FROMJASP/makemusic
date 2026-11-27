@@ -219,6 +219,7 @@ export interface Dict {
   fullShapes: string;
   shapeNames: Record<string, string>;
   notPlayable: string;
+  partialShape: string;
   voices: (n: number) => string;
 
   roleRest: string;
@@ -491,8 +492,9 @@ const nl: Dict = {
   removeBar: "Maat weghalen",
   triadsOnStrings: (set) => `Triads op snaren ${set}`,
   fullShapes: "Hele akkoord",
-  shapeNames: { open: "open greep", eShape: "E-vorm barre", aShape: "A-vorm barre", dim: "verminderd" },
+  shapeNames: { open: "open greep", eShape: "E-vorm barre", aShape: "A-vorm barre", dim: "verminderd", compact: "compacte greep" },
   notPlayable: "niet speelbaar",
+  partialShape: "alleen de drieklank, niet het hele akkoord",
   voices: (n) => `${n} noten`,
 
   roleRest: "rust",
@@ -765,8 +767,9 @@ const en: Dict = {
   removeBar: "Remove bar",
   triadsOnStrings: (set) => `Triads on strings ${set}`,
   fullShapes: "Full chord",
-  shapeNames: { open: "open shape", eShape: "E-shape barre", aShape: "A-shape barre", dim: "diminished" },
+  shapeNames: { open: "open shape", eShape: "E-shape barre", aShape: "A-shape barre", dim: "diminished", compact: "compact shape" },
   notPlayable: "not playable",
+  partialShape: "triad only, not the full chord",
   voices: (n) => `${n} notes`,
 
   roleRest: "home",

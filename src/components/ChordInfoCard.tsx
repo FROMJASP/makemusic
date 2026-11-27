@@ -62,6 +62,11 @@ export function ChordInfoCard({
             <span className="text-[10px] font-bold text-[var(--ink-3)]">
               {t.shapeNames[first.shape] ?? first.shape}
             </span>
+            {first.partial && (
+              <span className="max-w-[110px] text-center text-[9.5px] leading-tight text-[var(--rust)]">
+                {t.partialShape}
+              </span>
+            )}
           </div>
         )}
         <div className="flex gap-2">
