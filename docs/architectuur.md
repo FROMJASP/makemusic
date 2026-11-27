@@ -17,7 +17,32 @@ Met een kaart die zelf kan meeluisteren (direct monitoring, zoals een FM9) maakt
 het voor het meeluisteren niet uit. Zonder zo'n kaart is een desktop-app de enige
 manier om jezelf zonder hoorbare vertraging te horen.
 
-## Voorstel: één app, twee motoren
+## Besluit (2026-11-28)
+
+- **Meteen een desktop-app** voor Windows, Linux en Mac, liefst ook op oudere
+  versies. De webversie blijft bestaan voor delen en de liedjeskaart, maar het
+  opnemen en mixen gebeurt in de desktop-app.
+- **Eigen motor**, geen openDAW (AGPL). Notatie en tab via alphaTab (MPL-2.0).
+
+### Welke systemen haalbaar zijn
+
+| | Ondergrens | Waarom daar |
+|---|---|---|
+| Windows | 10 | Rust zelf ondersteunt Windows 7 en 8 niet meer, en WebView2 ook niet |
+| macOS | 10.15 of 11 | Tauri gebruikt de ingebouwde WebKit; nog na te gaan welke van de twee |
+| Linux | Ubuntu 22.04, Debian 12 en vergelijkbaar | Tauri 2 heeft webkit2gtk 4.1 nodig |
+
+Valkuil: de nieuwste cpal (0.18) vraagt op de Mac macOS 14.2 voor CoreAudio.
+Voor oudere Macs moet de motor een oudere cpal of rechtstreeks coreaudio-rs
+gebruiken. Dat wordt getest voordat er op gebouwd wordt.
+
+Bouwen: de Mac-versie op de Mini, Windows en Linux via GitHub Actions
+(`FROMJASP/makemusic`), zodat niemand drie computers hoeft te hebben.
+
+Een standaard-DAW-ding dat hierdoor binnen bereik komt: **plug-ins laden**
+(VST3, CLAP, op de Mac ook AU). Dat kan alleen in een desktop-app.
+
+## Opbouw: één scherm, twee motoren
 
 ```
 ┌──────────────────────────────────────────────────────────┐
@@ -106,11 +131,12 @@ access is.
 
 ## Volgorde van ombouwen
 
-1. **Fundament**: motorprotocol, browsermotor op AudioWorklet, tempo- en
-   maatsoortkaart, klik. De huidige opnamecode verhuist erin.
+1. **Fundament**: Tauri-schil om de bestaande app, Rust-motor die apparaten
+   opsomt, een klik speelt en opneemt met gemeten rondgang. Motorprotocol,
+   tempo- en maatsoortkaart. De huidige opnamecode verhuist erin.
 2. **Accounts en de gedeelde liedjeskaart** (database, stemmen, bronnen).
 3. **Spotify plus LRCLIB plus GetSongBPM** in de speurtocht.
 4. **Notatie en tab** met alphaTab, gekoppeld aan de tijdbalk.
 5. **Mixer en effecten**, export.
-6. **Desktop-app** met Tauri en de Rust-motor.
+6. **Plug-ins** (VST3, CLAP, AU).
 7. Nieuw ontwerp over alles heen, met wat van specialforce en 1plek bruikbaar is.
