@@ -29,6 +29,8 @@ const STORE = "makemusic.tuner";
 /** Binnen zoveel cent noemen we het op toon. */
 const IN_TUNE = 3;
 
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
 function midiName(midi: number, flats: boolean): string {
   return (flats ? FLATS : SHARPS)[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1);
 }
@@ -252,10 +254,11 @@ export function Tuner() {
               return (
                 <line
                   key={i}
-                  x1={160 + Math.cos(a) * r1}
-                  y1={150 + Math.sin(a) * r1}
-                  x2={160 + Math.cos(a) * 130}
-                  y2={150 + Math.sin(a) * 130}
+                  // Afronden: server en browser rekenen sinus en cosinus net anders uit.
+                  x1={r2(160 + Math.cos(a) * r1)}
+                  y1={r2(150 + Math.sin(a) * r1)}
+                  x2={r2(160 + Math.cos(a) * 130)}
+                  y2={r2(150 + Math.sin(a) * 130)}
                   stroke={Math.abs(c) <= IN_TUNE ? "var(--sage-deep)" : "var(--ink-2)"}
                   strokeWidth={c % 25 === 0 ? 2.5 : 1.5}
                   strokeLinecap="round"
@@ -310,7 +313,7 @@ export function Tuner() {
                 <div key={i} className="flex flex-col gap-1">
                   <button
                     onClick={() => playString(i)}
-                    className={`slot ${on || isHeard ? "slot-active" : ""} flex flex-col items-center px-1 py-2.5`}
+                    className={`slot ${on || isHeard ? "slot-active" : ""} flex flex-1 flex-col items-center px-1 py-2.5`}
                   >
                     <span className="text-[10.5px] font-extrabold text-[var(--ink-3)]">
                       {p.stringWord} {number}
@@ -319,9 +322,13 @@ export function Tuner() {
                     <span className="text-[11px] text-[var(--ink-3)]">
                       {note} · {midiToFreq(midis[i], a4).toFixed(1)} Hz
                     </span>
-                    {(i === 0 || i === n - 1) && tuning.instrument !== "ukulele" && (
-                      <span className="text-[10px] text-[var(--ink-3)]">{i === 0 ? p.thickest : p.thinnest}</span>
-                    )}
+                    <span className="text-[10px] text-[var(--ink-3)]">
+                      {(i === 0 || i === n - 1) && tuning.instrument !== "ukulele"
+                        ? i === 0
+                          ? p.thickest
+                          : p.thinnest
+                        : "\u00a0"}
+                    </span>
                   </button>
                   <label className="flex items-center justify-center gap-1 text-[10.5px] text-[var(--ink-2)]">
                     <input

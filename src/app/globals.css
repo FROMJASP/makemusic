@@ -388,3 +388,8 @@ textarea {
 .tuner-dial[data-state="ok"] .tuner-status { color: var(--sage-deep); }
 .tuner-dial[data-state="far"] .tuner-status { color: var(--rust); }
 .tuner-dial[data-state="ok"] { background: color-mix(in srgb, var(--sage) 22%, var(--parch-lit)); }
+
+/* --- Triad-trainer ------------------------------------------------------ */
+
+.triad-cell { fill: transparent; cursor: pointer; }
+.triad-cell:hover { fill: color-mix(in srgb, var(--sage) 35%, transparent); }

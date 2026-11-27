@@ -9,7 +9,7 @@ import { parseChord, analyzeChord, noteName, parseNote, chordTones, chordSpellin
 import { fretboardNotes, cagedBoxes, stringRow, STRING_NAMES_TOP_DOWN, TUNING } from "../src/lib/caged";
 import { voicingsFor, voicingNotes } from "../src/lib/chords";
 import { keySignature } from "../src/lib/keyfacts";
-import { triadShape } from "../src/lib/fretboard";
+import { triadShape, allTriadShapes, STRING_SETS_ORDER } from "../src/lib/fretboard";
 import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../src/lib/tunings";
 import { detectPitch } from "../src/lib/pitch";
 import { renderPluck } from "../src/lib/pluckSynth";
@@ -482,6 +482,46 @@ for (const sr of [44100, 48000]) {
     const got = detectPitch(buf, sr, low ? 28 : 60, 2000);
     const err = got ? Math.round(centsBetween(got.freq, f) * 10) / 10 : null;
     check(`snaarklank ${note} (${sr} Hz) binnen 1 cent`, err !== null && Math.abs(err) < 1, true);
+  }
+}
+
+
+// --- 18. Alle triad-posities over de hals -------------------------------
+// Met de hand uitgerekend. Vorm "omkering:fret-fret-fret", laag naar hoog,
+// gesorteerd op positie. Tot en met fret 15.
+const along = (symbol: string, set: "1-3" | "2-4" | "3-5" | "4-6") =>
+  allTriadShapes(parseChord(symbol)!, set).map((t) => `${t.inversion}:${t.frets.join("-")}`);
+// C op G-B-E: G C E open, C E G op 5, E G C op 8, en G C E weer op 12.
+check("C op snaren 1-3", along("C", "1-3"), ["2:0-1-0", "0:5-5-3", "1:9-8-8", "2:12-13-12"]);
+// C op D-G-B: E G C, G C E, C E G, en E G C weer een octaaf hoger.
+check("C op snaren 2-4", along("C", "2-4"), ["1:2-0-1", "2:5-5-5", "0:10-9-8", "1:14-12-13"]);
+// Am op G-B-E: A C E, C E A, E A C, A C E.
+check("Am op snaren 1-3", along("Am", "1-3"), ["0:2-1-0", "1:5-5-5", "2:9-10-8", "0:14-13-12"]);
+// G op E-A-D: G B D vanaf fret 3, B D G op 7, D G B op 10. De lage open stand
+// open stand bestaat hier niet: een losse E-snaar is geen G, B of D.
+check("G op snaren 4-6", along("G", "4-6"), ["0:3-2-0", "1:7-5-5", "2:10-10-9", "0:15-14-12"]);
+
+// En voor alle grondtonen en soorten: elke positie klinkt als de drieklank, in
+// de juiste omkering, oplopend, binnen vijf frets en op de hals.
+const STD = [40, 45, 50, 55, 59, 64];
+const SET_IDX: Record<string, number[]> = { "4-6": [0, 1, 2], "3-5": [1, 2, 3], "2-4": [2, 3, 4], "1-3": [3, 4, 5] };
+for (let root = 0; root < 12; root++) {
+  for (const [kind, ivs] of [["", [0, 4, 7]], ["m", [0, 3, 7]], ["dim", [0, 3, 6]], ["aug", [0, 4, 8]]] as [string, number[]][]) {
+    const chord = parseChord(noteName(root) + kind)!;
+    for (const set of STRING_SETS_ORDER) {
+      const shapes = allTriadShapes(chord, set);
+      for (const t of shapes) {
+        const pitches = t.frets.map((f, i) => STD[SET_IDX[set][i]] + f);
+        const label = `${noteName(root)}${kind} ${set} ${t.frets.join("-")}`;
+        const bass = (root + ivs[t.inversion]) % 12;
+        check(`${label}: bas klopt bij omkering`, pitches[0] % 12, bass);
+        check(`${label}: noten`, [...new Set(pitches.map((x) => x % 12))].sort((a, b) => a - b), ivs.map((i) => (root + i) % 12).sort((a, b) => a - b));
+        check(`${label}: oplopend`, pitches[0] < pitches[1] && pitches[1] < pitches[2], true);
+        check(`${label}: speelbaar`, Math.max(...t.frets) - Math.min(...t.frets) <= 4 && Math.max(...t.frets) <= 15, true);
+      }
+      // Elke omkering komt minstens een keer voor op elke set.
+      check(`${noteName(root)}${kind} ${set}: alle drie omkeringen`, [...new Set(shapes.map((t) => t.inversion))].sort(), [0, 1, 2]);
+    }
   }
 }
 

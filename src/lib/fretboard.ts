@@ -86,6 +86,27 @@ export function triadShape(
   return best;
 }
 
+/** Hoogste fret die we op de hals tekenen. */
+export const NECK_FRETS = 15;
+
+/**
+ * Alle posities van een drieklank op een snarenset, in alle omkeringen, van
+ * laag naar hoog op de hals. Elke omkering komt eens per twaalf frets terug.
+ */
+export function allTriadShapes(chord: Chord, stringSet: StringSet, key?: Key): TriadShape[] {
+  const out: TriadShape[] = [];
+  for (const inversion of [0, 1, 2] as Inversion[]) {
+    let from = 0;
+    for (;;) {
+      const t = triadShape(chord, inversion, stringSet, key, from);
+      if (!t || Math.max(...t.frets) > NECK_FRETS) break;
+      out.push(t);
+      from = t.lowestFret + 1;
+    }
+  }
+  return out.sort((a, b) => a.lowestFret - b.lowestFret || Math.max(...a.frets) - Math.max(...b.frets));
+}
+
 export const INVERSION_LABELS: Record<Inversion, string> = {
   0: "grondligging",
   1: "1e omkering",

@@ -35,7 +35,13 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `src/lib/caged.ts` | halsnoten en de vijf CAGED-posities |
 | `src/lib/keyfacts.ts` | voortekens, verwante toonsoorten, open akkoorden, capo-tip |
 | `src/lib/constraints.ts` | de eisen van een quest en de controle daarop |
-| `src/lib/audio.ts` | afspelen: Karplus-Strong snaren plus klik |
+| `src/lib/audio.ts` | afspelen: snaren, klik, referentietoon |
+| `src/lib/pluckSynth.ts` | de snaarklank, in JavaScript uitgerekend zodat hij op toon staat |
+| `src/lib/pitch.ts` | toonhoogte herkennen (YIN) voor het stemapparaat |
+| `src/lib/tunings.ts` | stemmingen voor gitaar, bas en ukelele |
+| `src/components/Tuner.tsx` | stemapparaat: microfoon plus referentietonen |
+| `src/components/TriadTrainer.tsx` | drieklanken op de hals: bekijken en quiz |
+| `docs/inventaris.md` | wat er nodig is en in welke volgorde |
 | `src/lib/useRecorder.ts` | alle kanalen van de geluidskaart tegelijk, knippen per ronde |
 | `src/lib/comp.ts` | samenstellen: per maat een take kiezen en dat afspelen |
 | `src/lib/spiritMesh.ts` | de 3D-opbouw van een karakter |
@@ -111,6 +117,19 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
   Het is geen instelling in je stuk maar een keuze voor nu, en de verbinding
   naar de uitgang wordt pas gelegd als je hem aanzet. Een node met het volume
   op nul die wel aan de uitgang hing heeft twee keer voor rondzingen gezorgd.
+- **Een akkoord is een lijst intervallen** (`KINDS` in `theory.ts`). Een
+  achtervoegsel dat er niet in staat wordt niet geraden: `parseChord` geeft
+  dan null. Hoofdletter-M is betekenisvol (CM7 is maj7, Cm7 is mineur).
+- **Een greep die alleen de drieklank is heet `partial`** en het scherm zegt
+  dat erbij. Controle 13 eist dat elke andere greep precies het akkoord laat
+  klinken.
+- **De snaarklank wordt niet met een DelayNode-lus gemaakt.** Zo'n lus kan in
+  Web Audio niet korter dan 128 monsters, dus alles boven ongeveer 375 Hz klonk
+  te laag. `pluckSynth.ts` rekent hem uit; controle 17 meet de toonhoogte na.
+- **Spotify geeft geen toonsoort of geluid** aan nieuwe apps (audio features
+  dicht sinds nov 2024, ontwikkelmodus vanaf feb 2026 alleen Premium en vijf
+  testgebruikers). Het is een extra ingang, nooit de enige. Zie
+  `docs/inventaris.md`.
 - **Alles in de tijdbalk hangt aan `BAR_W`** uit `Arranger.tsx`. Verander je die,
   dan schuift ook de playhead mee.
 - **De playhead en de meters gaan buiten React om.** Zestig keer per seconde de
@@ -125,7 +144,14 @@ van ingang, een lus over een deel of maatbereik, elke ronde een eigen take, per
 maat kiezen welke take je houdt, en een arranger met een lopende playhead en
 meerdere sporen tegelijk.
 
-Nog te doen:
-1. **Uitrusting vrijspelen**: quests afronden geeft hoeden, brillen en
-   voorwerpen voor het karakter waarmee je werkte. De slots staan er al, leeg.
-2. **Gehoor-quests**: fragmenten herkennen (toonsoort, progressie).
+Daarnaast onder Oefenen: een stemapparaat (microfoon en referentietonen, tien
+gitaarstemmingen, bas, ukelele) en een triad-trainer met quiz.
+
+Nog te doen, in deze volgorde (details in `docs/inventaris.md`):
+1. **Liedjesspeurtocht**: titel plus artiest, tekst via LRCLIB, en stap voor
+   stap zelf de toonsoort, akkoorden en grepen vinden.
+2. **Spotify koppelen**: bibliotheek, afspelen en een stuk in lus.
+3. **GetSongBPM** als hint voor toonsoort en tempo.
+4. **Meer klanken en een zangspoor** voor covers.
+5. **Uitrusting vrijspelen**: de slots staan er al, leeg.
+6. **Gehoor-quests**: fragmenten herkennen (toonsoort, progressie).
