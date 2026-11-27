@@ -4,6 +4,7 @@ import "./globals.css";
 import { TopBar } from "@/components/TopBar";
 import { getDict } from "@/i18n/server";
 import { LangProvider } from "@/i18n/client";
+import { PRACTICE } from "@/i18n/practice";
 import { PageTransition } from "@/components/PageTransition";
 import { SpiritStage } from "@/components/SpiritStage";
 import { db } from "@/db";
@@ -37,6 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 quests: t.tabQuests,
                 keys: t.tabKeys,
                 pieces: t.tabPieces,
+                practice: PRACTICE[lang].tabPractice,
                 settings: t.tabSettings,
               }}
               count={t.pieces(written.length)}

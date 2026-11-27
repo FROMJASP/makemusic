@@ -8,7 +8,7 @@ export function TopBar({
   labels,
   count,
 }: {
-  labels: { quests: string; keys: string; pieces: string; settings: string };
+  labels: { quests: string; keys: string; pieces: string; practice: string; settings: string };
   count: string;
 }) {
   const path = usePathname();
@@ -20,6 +20,7 @@ export function TopBar({
       label: labels.pieces,
       on: path.startsWith("/stukken") || path.startsWith("/song"),
     },
+    { href: "/oefenen", label: labels.practice, on: path.startsWith("/oefenen") },
     { href: "/instellingen", label: labels.settings, on: path.startsWith("/instellingen") },
   ];
 

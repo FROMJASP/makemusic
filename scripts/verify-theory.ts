@@ -10,6 +10,9 @@ import { fretboardNotes, cagedBoxes, stringRow, STRING_NAMES_TOP_DOWN, TUNING } 
 import { voicingsFor, voicingNotes } from "../src/lib/chords";
 import { keySignature } from "../src/lib/keyfacts";
 import { triadShape } from "../src/lib/fretboard";
+import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../src/lib/tunings";
+import { detectPitch } from "../src/lib/pitch";
+import { renderPluck } from "../src/lib/pluckSynth";
 
 let failures = 0;
 
@@ -396,6 +399,90 @@ const SPELLED: [string, string[]][] = [
 ];
 for (const [symbol, expected] of SPELLED) {
   check(`spelling ${symbol}`, chordSpelling(parseChord(symbol)!), expected);
+}
+
+
+// --- 15. Stemmingen -----------------------------------------------------
+// MIDI met de hand: C4 = 60, A4 = 69, E2 = 40, enzovoort.
+const TUNING_MIDI: Record<string, number[]> = {
+  standard: [40, 45, 50, 55, 59, 64],
+  dropD: [38, 45, 50, 55, 59, 64],
+  halfDown: [39, 44, 49, 54, 58, 63],
+  dStandard: [38, 43, 48, 53, 57, 62],
+  dropC: [36, 43, 48, 53, 57, 62],
+  dadgad: [38, 45, 50, 55, 57, 62],
+  openG: [38, 43, 50, 55, 59, 62],
+  openD: [38, 45, 50, 54, 57, 62],
+  openE: [40, 47, 52, 56, 59, 64],
+  openC: [36, 43, 48, 55, 60, 64],
+  bass4: [28, 33, 38, 43],
+  bass5: [23, 28, 33, 38, 43],
+  bassDropD: [26, 33, 38, 43],
+  ukulele: [67, 60, 64, 69],
+  ukuleleLowG: [55, 60, 64, 69],
+};
+check("elke stemming heeft een controle", TUNINGS.map((t) => t.id).sort(), Object.keys(TUNING_MIDI).sort());
+for (const [id, midi] of Object.entries(TUNING_MIDI)) {
+  check(`stemming ${id}`, tuningById(id).strings.map(noteToMidi), midi);
+}
+// De standaardstemming moet dezelfde zijn als de hals in de rest van de app.
+check("stemapparaat en hals gelijk", tuningById("standard").strings.map(noteToMidi), TUNING);
+// Frequenties uit een tabel (A4 = 440 Hz), op twee decimalen.
+const HZ: [string, number][] = [
+  ["E2", 82.41], ["A2", 110.0], ["D3", 146.83], ["G3", 196.0], ["B3", 246.94], ["E4", 329.63],
+  ["E1", 41.2], ["B0", 30.87], ["C4", 261.63], ["G4", 392.0], ["A4", 440.0], ["Eb2", 77.78], ["D2", 73.42],
+];
+for (const [note, hz] of HZ) {
+  check(`frequentie ${note}`, Math.round(midiToFreq(noteToMidi(note)!) * 100) / 100, hz);
+}
+check("A4 op 432", Math.round(midiToFreq(69, 432) * 100) / 100, 432);
+check("Cb4 is B3", noteToMidi("Cb4"), 59);
+check("B#3 is C4", noteToMidi("B#3"), 60);
+
+// --- 16. Toonhoogte herkennen -------------------------------------------
+// Nagemaakte snaar: grondtoon plus boventonen. Ook een geval waar de tweede
+// boventoon sterker is dan de grondtoon, zoals bij een lage E vaak gebeurt.
+function synth(freq: number, sr: number, n: number, partials: number[]): Float32Array {
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let v = 0;
+    partials.forEach((amp, k) => (v += amp * Math.sin((2 * Math.PI * freq * (k + 1) * i) / sr + k)));
+    out[i] = 0.3 * v;
+  }
+  return out;
+}
+const STRINGY = [1, 0.6, 0.4, 0.3, 0.2, 0.15, 0.1];
+const STRONG_SECOND = [0.5, 1, 0.5, 0.3, 0.2];
+for (const sr of [44100, 48000]) {
+  for (const [note, minHz] of [["E2", 60], ["A2", 60], ["D3", 60], ["G3", 60], ["B3", 60], ["E4", 60], ["C2", 60], ["E1", 28], ["B0", 28], ["A4", 60]] as [string, number][]) {
+    const f = midiToFreq(noteToMidi(note)!);
+    for (const [label, partials] of [["snaar", STRINGY], ["sterke 2e", STRONG_SECOND]] as [string, number[]][]) {
+      const size = minHz < 50 ? 8192 : 4096;
+      const got = detectPitch(synth(f, sr, size, partials), sr, minHz);
+      const err = got ? Math.abs(centsBetween(got.freq, f)) : 999;
+      check(`${note} (${label}, ${sr} Hz) binnen 1 cent`, err < 1, true);
+    }
+    // Vijf cent te hoog moet ook als vijf cent te hoog gemeten worden.
+    const sharp = f * Math.pow(2, 5 / 1200);
+    const got = detectPitch(synth(sharp, sr, minHz < 50 ? 8192 : 4096, STRINGY), sr, minHz);
+    check(`${note} +5 cent (${sr} Hz)`, got ? Math.round(centsBetween(got.freq, f)) : null, 5);
+  }
+}
+check("stilte geeft niets", detectPitch(new Float32Array(4096), 48000), null);
+
+
+// --- 17. De snaarklank zelf staat op toon ------------------------------
+// Wat de app laat horen moet de noot zijn die er staat. Gemeten met dezelfde
+// detector, een stukje na de aanslag. Ook hoge noten, want daar ging het mis.
+for (const sr of [44100, 48000]) {
+  for (const note of ["B0", "E2", "A2", "E4", "A4", "E5", "B5", "E6"]) {
+    const f = midiToFreq(noteToMidi(note)!);
+    const low = f < 50;
+    const buf = renderPluck(f, sr).slice(Math.floor(sr * 0.1), Math.floor(sr * 0.1) + (low ? 8192 : 4096));
+    const got = detectPitch(buf, sr, low ? 28 : 60, 2000);
+    const err = got ? Math.round(centsBetween(got.freq, f) * 10) / 10 : null;
+    check(`snaarklank ${note} (${sr} Hz) binnen 1 cent`, err !== null && Math.abs(err) < 1, true);
+  }
 }
 
 // -------------------------------------------------------------------------

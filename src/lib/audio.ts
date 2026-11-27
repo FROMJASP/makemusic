@@ -4,6 +4,7 @@
 
 import { Key, parseChord } from "./theory";
 import { voicingsFor } from "./chords";
+import { renderPluck } from "./pluckSynth";
 
 const TUNING = [40, 45, 50, 55, 59, 64];
 
@@ -69,33 +70,21 @@ function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-function noiseBuffer(c: AudioContext, seconds = 0.03): AudioBuffer {
-  const len = Math.floor(c.sampleRate * seconds);
-  const buf = c.createBuffer(1, len, c.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-  return buf;
-}
-
 interface Voice {
   stop(when: number): void;
 }
 
-/** Eén aangeslagen snaar. */
-function pluck(c: AudioContext, out: GainNode, freq: number, at: number, level: number): Voice {
-  const burst = c.createBufferSource();
-  burst.buffer = noiseBuffer(c);
-
-  const delay = c.createDelay(0.05);
-  delay.delayTime.value = 1 / freq;
-
-  const feedback = c.createGain();
-  // Hoge snaren sterven sneller uit, net als op een echte gitaar.
-  feedback.gain.value = freq > 400 ? 0.955 : 0.975;
-
-  const damp = c.createBiquadFilter();
-  damp.type = "lowpass";
-  damp.frequency.value = Math.min(5200, freq * 9);
+/**
+ * Eén aangeslagen snaar. De klank wordt in JavaScript uitgerekend (zie
+ * pluckSynth.ts): een DelayNode-lus kan niet korter dan 128 monsters en liet
+ * alles boven zo'n 375 Hz te laag klinken.
+ */
+function pluck(c: AudioContext, out: AudioNode, freq: number, at: number, level: number): Voice {
+  const data = renderPluck(freq, c.sampleRate);
+  const buffer = c.createBuffer(1, data.length, c.sampleRate);
+  buffer.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
+  const src = c.createBufferSource();
+  src.buffer = buffer;
 
   const body = c.createBiquadFilter();
   body.type = "peaking";
@@ -103,30 +92,70 @@ function pluck(c: AudioContext, out: GainNode, freq: number, at: number, level: 
   body.gain.value = 4;
 
   const amp = c.createGain();
-  amp.gain.setValueAtTime(level, at);
+  amp.gain.setValueAtTime(level * 0.5, at);
 
-  burst.connect(delay);
-  delay.connect(damp);
-  damp.connect(feedback);
-  feedback.connect(delay);
-  delay.connect(body);
+  src.connect(body);
   body.connect(amp);
   amp.connect(out);
-
-  burst.start(at);
-  burst.stop(at + 0.03);
+  src.start(at);
 
   return {
     stop(when: number) {
       amp.gain.cancelScheduledValues(when);
       amp.gain.setTargetAtTime(0, when, 0.05);
       try {
-        burst.stop(when);
+        src.stop(when + 0.4);
       } catch {
         // al gestopt
       }
     },
   };
+}
+
+/**
+ * Een referentietoon om op te stemmen. "pluck" is een aangeslagen snaar,
+ * "hold" een aangehouden toon met een paar boventonen: daarbij hoor je het
+ * zweven als je snaar er net naast zit, en dat zweven stopt als hij goed staat.
+ * Beide staan exact op de gevraagde frequentie.
+ */
+export async function playReference(freq: number, mode: "pluck" | "hold"): Promise<() => void> {
+  const c = await audio();
+  const out = c.createGain();
+  out.gain.value = 0.9;
+  out.connect(c.destination);
+  const now = c.currentTime + 0.02;
+
+  if (mode === "pluck") {
+    const v = pluck(c, out, freq, now, 1);
+    return () => v.stop(c.currentTime);
+  }
+
+  const osc = c.createOscillator();
+  const real = new Float32Array([0, 1, 0.45, 0.25, 0.12, 0.06]);
+  osc.setPeriodicWave(c.createPeriodicWave(real, new Float32Array(real.length)));
+  osc.frequency.value = freq;
+  const env = c.createGain();
+  env.gain.setValueAtTime(0.0001, now);
+  env.gain.exponentialRampToValueAtTime(0.18, now + 0.08);
+  osc.connect(env);
+  env.connect(out);
+  osc.start(now);
+  return () => {
+    const t = c.currentTime;
+    env.gain.cancelScheduledValues(t);
+    env.gain.setTargetAtTime(0.0001, t, 0.06);
+    osc.stop(t + 0.4);
+  };
+}
+
+/** Losse noten na elkaar of tegelijk, voor de oefenschermen. */
+export async function playMidi(notes: number[], opts: { strum?: number; level?: number } = {}) {
+  const c = await audio();
+  const out = c.createGain();
+  out.gain.value = opts.level ?? 0.8;
+  out.connect(c.destination);
+  const now = c.currentTime + 0.02;
+  notes.forEach((m, i) => pluck(c, out, midiToFreq(m), now + i * (opts.strum ?? 0.03), 0.7));
 }
 
 function click(c: AudioContext, out: GainNode, at: number, accent: boolean) {

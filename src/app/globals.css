@@ -377,3 +377,14 @@ textarea {
 .cursor-help {
   cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2230%22%20height%3D%2230%22%20viewBox%3D%220%200%2030%2030%22%3E%3Cpath%20d%3D%22M4.4%204.4%20C13.2%204.6%2021.4%208.4%2025%2013.4%20C27.4%2016.8%2025.6%2023%2021%2025%20C16.4%2027%209.4%2022.2%206.2%2014.4%20C5%2011.4%204.5%207.6%204.4%204.4%20Z%22%20fill%3D%22%23d9a93c%22%20stroke%3D%22%23241f18%22%20stroke-width%3D%222%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M9.6%208.6%20C14.4%209.6%2019.4%2012.4%2022.4%2016%22%20fill%3D%22none%22%20stroke%3D%22%23f5efe0%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20opacity%3D%220.55%22%2F%3E%3C%2Fsvg%3E") 5 4, help;
 }
+
+/* --- Stemapparaat ------------------------------------------------------- */
+
+.tuner-needle line { stroke: var(--ink-2); transition: stroke 160ms ease; }
+.tuner-needle { transition: transform 90ms linear; }
+.tuner-dial[data-state="ok"] .tuner-needle line { stroke: var(--sage-deep); }
+.tuner-dial[data-state="off"] .tuner-needle line { stroke: var(--gold); }
+.tuner-dial[data-state="far"] .tuner-needle line { stroke: var(--rust); }
+.tuner-dial[data-state="ok"] .tuner-status { color: var(--sage-deep); }
+.tuner-dial[data-state="far"] .tuner-status { color: var(--rust); }
+.tuner-dial[data-state="ok"] { background: color-mix(in srgb, var(--sage) 22%, var(--parch-lit)); }
