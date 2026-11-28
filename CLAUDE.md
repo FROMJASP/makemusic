@@ -17,6 +17,19 @@ Nederlands en Engels, cozy game-uiterlijk (perkament, karakters, 3D).
 - **Push en deploy alleen op signaal van Jasper.** Lokaal committen mag altijd.
 - **Nooit em-dashes** in welke output dan ook, ook niet in code-commentaar.
 
+## Site en app
+
+- `/` is de landingspagina (`src/app/(site)`), met downloads. De app zelf
+  begint op `/quests`; alle app-schermen staan in `src/app/(app)` met hun
+  eigen layout (tabbladen, figuurtjes). De desktop-app opent op `/quests`.
+- Downloads lopen via `/download/<systeem>`, die doorstuurt naar het bestand
+  in de nieuwste GitHub-release met een tag `desktop-*`. De repo is privé, dus
+  de server heeft `MAKEMUSIC_RELEASES_TOKEN` nodig (alleen lezen, deze repo).
+  Zonder token zegt de pagina dat de download er nog niet is.
+- Een nieuwe desktop-versie uitbrengen: `git tag desktop-0.2.0 && git push
+  origin desktop-0.2.0`. Een streepje in de versie (`-dev.1`) maakt er een
+  proefversie van.
+
 ## Desktop-app
 
 - **Starten**: `pnpm desktop` (Tauri, laadt de dev-server op :4027 in een

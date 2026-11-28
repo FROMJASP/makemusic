@@ -19,7 +19,7 @@ export function TopBar({
   // eslint-disable-next-line react-hooks/set-state-in-effect -- eenmalig vaststellen waar we draaien
   useEffect(() => setDesktop(hasEngine()), []);
   const tabs = [
-    { href: "/", label: labels.quests, on: path === "/" || path.startsWith("/challenge") },
+    { href: "/quests", label: labels.quests, on: path.startsWith("/quests") || path.startsWith("/challenge") },
     { href: "/toonsoorten", label: labels.keys, on: path.startsWith("/toonsoorten") },
     {
       href: "/stukken",
@@ -34,7 +34,7 @@ export function TopBar({
   return (
     <header className="shrink-0 border-b-2 border-[var(--ink)] bg-[var(--parch-deep)]">
       <div className="flex items-end gap-1.5 px-4 pt-2 sm:px-7">
-        <Link href="/" className="flex items-center gap-2 pb-2 pr-4">
+        <Link href="/quests" className="flex items-center gap-2 pb-2 pr-4">
           <Character name="quill" size={22} />
           <span className="display text-[16px] leading-none">makemusic</span>
         </Link>

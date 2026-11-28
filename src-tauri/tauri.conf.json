@@ -11,6 +11,7 @@
     "windows": [
       {
         "label": "main",
+        "url": "/quests",
         "title": "makemusic",
         "width": 1440,
         "height": 900,

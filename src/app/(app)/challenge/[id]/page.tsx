@@ -38,7 +38,7 @@ export default async function ChallengePage({
     return (
       <PanelPage>
         <div>
-          <Link href="/" className="label hover:text-[var(--ink)]">
+          <Link href="/quests" className="label hover:text-[var(--ink)]">
             ← {t.back}
           </Link>
           <header className="mt-3">
