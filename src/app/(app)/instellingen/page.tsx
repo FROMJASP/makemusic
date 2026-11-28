@@ -4,6 +4,7 @@ import { setLanguage } from "@/app/settings-actions";
 import { Flourish } from "@/components/Character";
 import { AudioSettings } from "@/components/AudioSettings";
 import { PanelPage } from "@/components/PanelPage";
+import { SITE } from "@/i18n/site";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,14 @@ export default async function SettingsPage() {
       <div className="mt-3">
         <AudioSettings />
       </div>
+
+      {/* AGPL: wie de app gebruikt, moet bij de broncode kunnen. */}
+      <p className="mx-auto mt-6 max-w-md text-center text-[12.5px] text-[var(--ink-3)]">
+        makemusic ·{" "}
+        <a href="https://github.com/FROMJASP/makemusic" className="underline hover:text-[var(--ink)]">
+          {SITE[lang].source}
+        </a>
+      </p>
     </div>
     </PanelPage>
   );

@@ -47,3 +47,11 @@ database staan alleen de gegevens van een take, niet het geluid zelf.
 - Arena: ear-challenges met YouTube-fragmenten (progressie/toonsoort herkennen)
 - Audio-opname per song
 - Afspelen van het akkoordraster
+
+## Licentie
+
+makemusic is open source onder de [GNU Affero General Public License v3.0 of
+later](LICENSE) (AGPL-3.0-or-later). Je mag het gebruiken, aanpassen en
+verspreiden. Draai je een aangepaste versie als website of dienst, dan moet je
+de broncode daarvan ook beschikbaar maken voor wie hem gebruikt.
+

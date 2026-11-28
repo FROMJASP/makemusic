@@ -23,9 +23,11 @@ Nederlands en Engels, cozy game-uiterlijk (perkament, karakters, 3D).
   begint op `/quests`; alle app-schermen staan in `src/app/(app)` met hun
   eigen layout (tabbladen, figuurtjes). De desktop-app opent op `/quests`.
 - Downloads lopen via `/download/<systeem>`, die doorstuurt naar het bestand
-  in de nieuwste GitHub-release met een tag `desktop-*`. De repo is privé, dus
-  de server heeft `MAKEMUSIC_RELEASES_TOKEN` nodig (alleen lezen, deze repo).
-  Zonder token zegt de pagina dat de download er nog niet is.
+  in de nieuwste GitHub-release met een tag `desktop-*`. De repo is openbaar,
+  dus daar is geen token voor nodig.
+- **Open source onder AGPL-3.0-or-later.** De app moet een link naar de
+  broncode tonen (staat op de landingspagina en onder Instellingen); haal die
+  niet weg.
 - Een nieuwe desktop-versie uitbrengen: `git tag desktop-0.2.0 && git push
   origin desktop-0.2.0`. Een streepje in de versie (`-dev.1`) maakt er een
   proefversie van.

@@ -233,6 +233,9 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
       <footer className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-8 text-[13px] text-[var(--ink-3)] sm:px-8">
         <Character name="quill" size={18} />
         <span>{s.footer}</span>
+        <a href="https://github.com/FROMJASP/makemusic" className="ml-auto underline hover:text-[var(--ink)]">
+          {s.source}
+        </a>
       </footer>
     </div>
   );

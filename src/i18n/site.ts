@@ -92,6 +92,7 @@ const nl = {
   unsignedBody:
     "De app is nog niet ondertekend, dus je systeem waarschuwt. Op Windows: Meer informatie, dan Toch uitvoeren. Op de Mac: rechtsklik op de app, Open, en nog een keer Open.",
   footer: "Gemaakt door IAM Studios",
+  source: "Broncode (AGPLv3)",
   lyricsCredit: "Songteksten via",
 };
 
@@ -187,6 +188,7 @@ const en: SiteDict = {
   unsignedBody:
     "The app isn't signed yet, so your system will warn you. On Windows: More info, then Run anyway. On a Mac: right-click the app, Open, and Open once more.",
   footer: "Made by IAM Studios",
+  source: "Source code (AGPLv3)",
   lyricsCredit: "Lyrics via",
 };
 

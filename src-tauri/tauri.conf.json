@@ -27,6 +27,8 @@
     "active": true,
     "targets": "all",
     "category": "Music",
+    "license": "AGPL-3.0-or-later",
+    "licenseFile": "../LICENSE",
     "shortDescription": "Muziek leren door het te maken",
     "icon": [
       "icons/32x32.png",

@@ -1,7 +1,6 @@
-// De nieuwste desktop-versie, uit de GitHub-releases. De repo is privé, dus
-// dit kan alleen met een token op de server (MAKEMUSIC_RELEASES_TOKEN, alleen
-// leesrechten op deze repo). Zonder token zegt de site eerlijk dat de download
-// er nog niet is.
+// De nieuwste desktop-versie, uit de GitHub-releases van de (openbare) repo.
+// Een token is niet nodig; als MAKEMUSIC_RELEASES_TOKEN er toch staat, telt
+// GitHub de aanvragen op dat token in plaats van op het IP van de server.
 
 import "server-only";
 
@@ -27,9 +26,9 @@ export function isPlatform(v: string): v is Platform {
 
 export interface ReleaseAsset {
   platform: Platform;
-  id: number;
   name: string;
   size: number;
+  url: string;
 }
 
 export interface Release {
@@ -40,21 +39,12 @@ export interface Release {
   assets: ReleaseAsset[];
 }
 
-function token(): string | null {
-  return process.env.MAKEMUSIC_RELEASES_TOKEN || null;
-}
-
-interface GhAsset {
-  id: number;
-  name: string;
-  size: number;
-}
 interface GhRelease {
   tag_name: string;
   prerelease: boolean;
   draft: boolean;
   published_at: string;
-  assets: GhAsset[];
+  assets: { name: string; size: number; browser_download_url: string }[];
 }
 
 /** Waar een release-bestand bij hoort, of null als het geen installer is. */
@@ -63,11 +53,13 @@ export function platformOf(name: string): Platform | null {
 }
 
 export async function latestRelease(): Promise<Release | null> {
-  const t = token();
-  if (!t) return null;
+  const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
+  const token = process.env.MAKEMUSIC_RELEASES_TOKEN;
+  if (token) headers.Authorization = `Bearer ${token}`;
   try {
     const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`, {
-      headers: { Authorization: `Bearer ${t}`, Accept: "application/vnd.github+json" },
+      headers,
+      // Vijf minuten bewaren: GitHub staat zonder token 60 aanvragen per uur toe.
       next: { revalidate: 300 },
     });
     if (!res.ok) return null;
@@ -81,26 +73,10 @@ export async function latestRelease(): Promise<Release | null> {
       publishedAt: r.published_at,
       assets: r.assets.flatMap((a) => {
         const platform = platformOf(a.name);
-        return platform ? [{ platform, id: a.id, name: a.name, size: a.size }] : [];
+        return platform ? [{ platform, name: a.name, size: a.size, url: a.browser_download_url }] : [];
       }),
     };
   } catch {
     return null;
   }
-}
-
-/**
- * Een tijdelijke, openbare link naar het bestand. GitHub stuurt bij een privé
- * repo door naar een ondertekende link die een paar minuten geldig is; die
- * geven we door, zodat het bestand niet door onze server hoeft.
- */
-export async function assetUrl(id: number): Promise<string | null> {
-  const t = token();
-  if (!t) return null;
-  const res = await fetch(`https://api.github.com/repos/${REPO}/releases/assets/${id}`, {
-    headers: { Authorization: `Bearer ${t}`, Accept: "application/octet-stream" },
-    redirect: "manual",
-    cache: "no-store",
-  });
-  return res.headers.get("location");
 }
