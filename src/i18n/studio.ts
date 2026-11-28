@@ -86,6 +86,10 @@ const en = {
   out: "Out 1-2",
   faderHint: "Drag to set the volume, Shift for fine. Alt-click: 0 dB.",
   panHint: "Drag up for right, down for left. Alt-click: centre.",
+  chordEditHint: "Double-click or type A to G to enter a chord. Enter sets it, Tab goes to the next bar.",
+  unknownChord: "Unknown chord",
+  seventhChords: "Seventh chords",
+  putOn: (n: number) => (n === 1 ? "Put on this bar" : `Put on ${n} bars`),
 };
 
 export type StudioDict = typeof en;
@@ -144,6 +148,10 @@ const nl: StudioDict = {
   insertsLater: "Plug-ins komen later",
   faderHint: "Sleep voor het volume, met Shift fijner. Alt-klik: 0 dB.",
   panHint: "Omhoog slepen is rechts, omlaag links. Alt-klik: midden.",
+  chordEditHint: "Dubbelklik of typ A tot G om een akkoord in te voeren. Enter zet het, Tab gaat naar de volgende maat.",
+  unknownChord: "Onbekend akkoord",
+  seventhChords: "Septiemakkoorden",
+  putOn: (n: number) => (n === 1 ? "Op deze maat zetten" : `Op ${n} maten zetten`),
 };
 
 export const STUDIO: Record<Lang, StudioDict> = { en, nl };

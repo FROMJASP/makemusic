@@ -211,3 +211,15 @@ body:has(.studio)::after { display: none; }
 .studio .mixer .meter.tall .bar { width: 7px; }
 .studio .mixer .plate { height: 24px; flex: none; margin: 0 4px 4px; display: flex; align-items: center; justify-content: center; background: #1d1d1f; border: 1px solid #111; border-top: 3px solid; border-radius: 2px; font-weight: 600; font-size: 11px; padding: 0 4px; }
 .studio .mixer .plate span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* akkoorden bewerken */
+.studio .dchips button { all: unset; cursor: pointer; }
+.studio .dchips button:hover { filter: brightness(1.25); }
+.studio .chedit { position: absolute; top: 0; z-index: 20; width: 120px; }
+.studio .chedit input { width: 100%; height: 18px; padding: 0 5px; background: #0b0b0c; color: var(--ink); border: 1px solid var(--amber); border-radius: 2px; font: 600 11px/1 var(--font-inter), system-ui, sans-serif; outline: none; user-select: text; }
+.studio .chedit input.bad { border-color: var(--red); color: #ffb3ad; }
+.studio .chedit .chmsg { margin-top: 2px; padding: 2px 5px; background: #2a1414; color: #ffb3ad; border: 1px solid #5a2020; border-radius: 2px; font-size: 10px; white-space: nowrap; }
+.studio .chedit .chlist { margin-top: 2px; background: #1c1c1d; border: 1px solid #0e0e0f; border-radius: 3px; box-shadow: 0 4px 12px rgba(0,0,0,.6); }
+.studio .chedit .chlist > div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 6px; font-weight: 600; cursor: pointer; }
+.studio .chedit .chlist > div small { color: var(--ink3); font-weight: 500; }
+.studio .chedit .chlist > div.on, .studio .chedit .chlist > div:hover { background: var(--selbg); }

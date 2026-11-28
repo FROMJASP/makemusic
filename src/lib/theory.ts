@@ -229,6 +229,30 @@ export function diatonicChords(key: Key): { numeral: string; root: number; quali
   }));
 }
 
+/** Welk achtervoegsel bij welke stapel uit de toonladder hoort (halve tonen boven de grondtoon). */
+const SUFFIX_BY_STACK: Record<string, string> = {
+  "4,7": "", "3,7": "m", "3,6": "dim", "4,8": "aug",
+  "4,7,11": "maj7", "3,7,10": "m7", "4,7,10": "7", "3,6,10": "m7b5", "3,6,9": "dim7",
+};
+
+/**
+ * De zeven diatonische akkoorden als symbool om te kiezen, gestapeld in tertsen
+ * uit de toonladder zelf en gespeld volgens de toonsoort (E#dim in F# majeur).
+ * Met `sevenths` komt de septiem uit de ladder erbij. De trap komt uit
+ * `analyzeChord`, dus hij staat er precies zo als elders in de app.
+ */
+export function diatonicSymbols(key: Key, sevenths = false): { numeral: string; symbol: string }[] {
+  const names = scaleSpelling(key);
+  const steps = key.mode === "major" ? MAJOR_STEPS : MINOR_STEPS;
+  return steps.map((step, i) => {
+    const up = (k: number) => (steps[(i + k) % 7] - step + 12) % 12;
+    const stack = [up(2), up(4), ...(sevenths ? [up(6)] : [])].join(",");
+    const symbol = names[i] + SUFFIX_BY_STACK[stack];
+    const chord = parseChord(symbol);
+    return { numeral: chord ? analyzeChord(chord, key).numeral : "?", symbol };
+  });
+}
+
 function formatNumeral(numeral: string, quality: Quality): string {
   if (quality === "min") return numeral.toLowerCase();
   if (quality === "dim") return numeral.toLowerCase() + "°";

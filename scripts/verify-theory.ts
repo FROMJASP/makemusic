@@ -5,7 +5,7 @@
  * Draaien met: pnpm verify:theory
  */
 
-import { parseChord, analyzeChord, noteName, parseNote, chordTones, chordSpelling, Key } from "../src/lib/theory";
+import { parseChord, analyzeChord, noteName, parseNote, chordTones, chordSpelling, Key, diatonicSymbols } from "../src/lib/theory";
 import { fretboardNotes, cagedBoxes, stringRow, STRING_NAMES_TOP_DOWN, TUNING } from "../src/lib/caged";
 import { voicingsFor, voicingNotes } from "../src/lib/chords";
 import { keySignature } from "../src/lib/keyfacts";
@@ -587,6 +587,26 @@ check("dB niets", formatDb(-Infinity), "-inf");
 check("pan links", formatPan(-1), "<100");
 check("pan rechts half", formatPan(0.5), "50>");
 check("pan midden", formatPan(0), "0");
+
+// --- 21. Diatonische akkoorden als symbool -------------------------------
+// Met de hand uitgeschreven, inclusief de spelling van de toonsoort (E#dim in
+// F# majeur, Cbmaj7 in Eb mineur) en de trappen zoals de app ze schrijft.
+{
+  const sym = (tonic: string, mode: "major" | "minor", sev = false) => diatonicSymbols({ tonic, mode }, sev).map((d) => d.symbol);
+  const num = (tonic: string, mode: "major" | "minor", sev = false) => diatonicSymbols({ tonic, mode }, sev).map((d) => d.numeral);
+  check("C majeur drieklanken", sym("C", "major"), ["C", "Dm", "Em", "F", "G", "Am", "Bdim"]);
+  check("C majeur septiemen", sym("C", "major", true), ["Cmaj7", "Dm7", "Em7", "Fmaj7", "G7", "Am7", "Bm7b5"]);
+  check("C majeur trappen", num("C", "major"), ["I", "ii", "iii", "IV", "V", "vi", "vii°"]);
+  check("C majeur septiemtrappen", num("C", "major", true), ["Imaj7", "ii7", "iii7", "IVmaj7", "V7", "vi7", "viiø7"]);
+  check("A mineur drieklanken", sym("A", "minor"), ["Am", "Bdim", "C", "Dm", "Em", "F", "G"]);
+  check("A mineur septiemen", sym("A", "minor", true), ["Am7", "Bm7b5", "Cmaj7", "Dm7", "Em7", "Fmaj7", "G7"]);
+  check("A mineur septiemtrappen", num("A", "minor", true), ["i7", "iiø7", "IIImaj7", "iv7", "v7", "VImaj7", "VII7"]);
+  check("F# majeur drieklanken", sym("F#", "major"), ["F#", "G#m", "A#m", "B", "C#", "D#m", "E#dim"]);
+  check("Eb majeur septiemen", sym("Eb", "major", true), ["Ebmaj7", "Fm7", "Gm7", "Abmaj7", "Bb7", "Cm7", "Dm7b5"]);
+  check("Eb mineur septiemen", sym("Eb", "minor", true), ["Ebm7", "Fm7b5", "Gbmaj7", "Abm7", "Bbm7", "Cbmaj7", "Db7"]);
+  check("F# mineur septiemen", sym("F#", "minor", true), ["F#m7", "G#m7b5", "Amaj7", "Bm7", "C#m7", "Dmaj7", "E7"]);
+  check("Bb majeur drieklanken", sym("Bb", "major"), ["Bb", "Cm", "Dm", "Eb", "F", "Gm", "Adim"]);
+}
 
 // -------------------------------------------------------------------------
 if (failures > 0) {

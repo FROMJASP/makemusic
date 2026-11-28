@@ -49,6 +49,13 @@ nooit een tweede.
   faders, pan, dempen en solo werken meteen, ook tijdens het afspelen. Klik en
   akkoordbegeleiding staan in `SongData.mix`. De fadercurve staat in
   `verify:theory`. Inserts zijn nog lege plekken voor de plug-ins.
+- **Akkoorden bewerken in de studio**: dubbelklik in de Chords-ruler (of op het
+  akkoordbegeleidingsspoor) of tik een letter A tot G. Enter zet, Tab gaat naar
+  de volgende maat, alleen wat `parseChord` kent mag erin. De knoppen in het
+  Theory-paneel (`diatonicSymbols`, drieklanken en septiemen) zetten op de
+  selectie of de cursormaat. Delete wist, Cmd/Ctrl+C/V kopieert akkoorden,
+  Cmd/Ctrl+Z en Shift+Cmd/Ctrl+Z gaan terug en vooruit (alle wijzigingen,
+  samengevoegd binnen 600 ms).
   Testen kan zonder geluid met headless Chromium en
   `--use-fake-device-for-media-stream`.
 

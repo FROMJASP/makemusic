@@ -17,9 +17,8 @@ import { flatBars, sectionKey, SongData, totalBars, TrackSpec, tracksOf } from "
 import {
   analyzeChord,
   chordSpelling,
-  chordTones,
   degreeOf,
-  diatonicChords,
+  diatonicSymbols,
   Key,
   noteName,
   parseChord,
@@ -46,6 +45,23 @@ function keyName(k: Key, s: StudioDict) {
   return `${k.tonic} ${k.mode === "major" ? s.major : s.minor}`;
 }
 
+interface History {
+  past: SongData[];
+  future: SongData[];
+  at: number;
+}
+
+/** De stand van voor een wijziging bewaren, tenzij de vorige minder dan 600 ms geleden was. */
+function remember(h: History, current: SongData) {
+  const now = performance.now();
+  if (now - h.at > 600) {
+    h.past.push(current);
+    if (h.past.length > 50) h.past.shift();
+  }
+  h.at = now;
+  h.future = [];
+}
+
 type Armed = { id: string; channel: number; stereo: boolean };
 
 export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; takes: Take[]; lang: Lang }) {
@@ -65,13 +81,45 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
   const [pending, setPending] = useState(false);
   const [savedAt, setSavedAt] = useState(() => new Date(song.updatedAt));
   const dirty = useRef(false);
+  // Ongedaan maken: de stand van voor elke wijziging. Wijzigingen kort achter
+  // elkaar (een fader slepen, een rij akkoorden typen) zijn samen één stap.
+  const dataRef = useRef(data);
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
+  const history = useRef<History>({ past: [], future: [], at: 0 });
   function update(fn: (draft: SongData) => void) {
+    remember(history.current, dataRef.current);
     dirty.current = true;
     setPending(true);
     setData((prev) => {
       const next = structuredClone(prev) as SongData;
       fn(next);
       return next;
+    });
+  }
+  function travel(back: boolean) {
+    const h = history.current;
+    const to = back ? h.past.pop() : h.future.pop();
+    if (!to) return;
+    (back ? h.future : h.past).push(dataRef.current);
+    h.at = 0;
+    dirty.current = true;
+    setPending(true);
+    setData(to);
+  }
+
+  /** Akkoorden zetten vanaf een maat, geteld over alle delen heen. */
+  function setChords(from: number, chords: string[]) {
+    update((d) => {
+      let i = 0;
+      for (const section of d.sections) {
+        for (const bar of section.bars) {
+          const k = i - from;
+          if (k >= 0 && k < chords.length) bar.chord = chords[k];
+          i++;
+        }
+      }
     });
   }
   useEffect(() => {
@@ -422,6 +470,85 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
     else void startRecording();
   }
 
+  // ---------------------------------------------------------------- akkoorden
+  // Typen in de Chords-ruler: dubbelklik op een maat of tik een letter A tot G.
+  // Uit het Theory-paneel klikken zet een akkoord op de selectie of de cursor.
+  const [editing, setEditing] = useState<{ bar: number; text: string; typed?: boolean } | null>(null);
+  const chordClip = useRef<string[]>([]);
+
+  /** De maten waar een akkoordkeuze op slaat: de selectie, anders de cursormaat. */
+  function chordTarget() {
+    const at = Math.min(total - 1, Math.floor(cursor));
+    return sel ? { from: sel.from, to: Math.min(total, sel.to) } : { from: at, to: at + 1 };
+  }
+
+  function putChord(symbol: string) {
+    const { from, to } = chordTarget();
+    setChords(from, Array.from({ length: to - from }, () => symbol));
+  }
+
+  function openChordEditor(bar: number, text?: string) {
+    if (recordingRef.current) return;
+    const b = Math.max(0, Math.min(total - 1, bar));
+    setSel(null);
+    setCursor(b);
+    setEditing({ bar: b, text: text ?? bars[b]?.chord.trim() ?? "", typed: text !== undefined });
+  }
+
+  /** Wat het invoerveld teruggeeft: null is annuleren. */
+  function chordEdited(bar: number, value: string | null, move: "close" | "next" | "prev") {
+    if (value !== null && value !== (bars[bar]?.chord.trim() ?? "")) setChords(bar, [value]);
+    const nextBar = move === "prev" ? bar - 1 : bar + 1;
+    if (move !== "close" && nextBar >= 0 && nextBar < total) {
+      setCursor(nextBar);
+      setEditing({ bar: nextBar, text: bars[nextBar]?.chord.trim() ?? "" });
+      return;
+    }
+    setEditing(null);
+    if (value !== null && move === "close") setCursor(Math.min(total - 1, bar + 1));
+  }
+
+  /** De toetsen voor akkoorden en ongedaan maken. Waar als de toets gebruikt is. */
+  function chordKey(e: KeyboardEvent): boolean {
+    const mod = e.metaKey || e.ctrlKey;
+    const k = e.key.toLowerCase();
+    if (mod && k === "z") {
+      travel(!e.shiftKey);
+      return true;
+    }
+    if (mod && k === "y") {
+      travel(false);
+      return true;
+    }
+    if (view !== "edit" || recordingRef.current) return false;
+    if (mod && k === "c") {
+      const { from, to } = chordTarget();
+      chordClip.current = bars.slice(from, to).map((b) => b.chord.trim());
+      return true;
+    }
+    if (mod && k === "v") {
+      if (!chordClip.current.length) return false;
+      const start = sel ? sel.from : Math.min(total - 1, Math.floor(cursor));
+      setChords(start, chordClip.current.slice(0, total - start));
+      return true;
+    }
+    if (e.key === "Delete" || e.key === "Backspace") {
+      const { from, to } = chordTarget();
+      setChords(from, Array.from({ length: to - from }, () => ""));
+      return true;
+    }
+    if (!mod && !e.altKey && /^[a-g]$/i.test(e.key)) {
+      openChordEditor(Math.floor(cursor), e.key.toUpperCase());
+      return true;
+    }
+    return false;
+  }
+
+  const barFromEvent = (e: React.MouseEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return Math.floor((e.clientX - r.left) / barW);
+  };
+
   // ---------------------------------------------------------------- takes kiezen
   // Elk spoor klapt open in een baan per take, zoals de playlists in Pro Tools.
   // Klik of sleep over de maten van een take: die maten klinken dan uit die take.
@@ -462,11 +589,12 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
 
   // Spatie: afspelen of stoppen (ook van een opname). Enter: naar het begin.
   // F12 of Cmd/Ctrl+Spatie: opnemen, zoals in Pro Tools.
-  const keys = useRef({ play, stop: () => {}, toggleRecord });
+  const keys = useRef({ play, stop: () => {}, toggleRecord, chordKey: (() => false) as (e: KeyboardEvent) => boolean });
   useEffect(() => {
     keys.current = {
       play,
       toggleRecord,
+      chordKey,
       stop: () => {
         if (recordingRef.current) void stopRecording();
         else stop();
@@ -479,7 +607,9 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "SELECT") return;
-      if (e.key === "=" && (e.metaKey || e.ctrlKey)) {
+      if (keys.current.chordKey(e)) {
+        e.preventDefault();
+      } else if (e.key === "=" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setView((v) => (v === "edit" ? "mix" : "edit"));
       } else if (e.key === "F12" || (e.code === "Space" && (e.metaKey || e.ctrlKey))) {
@@ -817,7 +947,19 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
             </div>
             <div className="lane ruler">
               <div className="hd">{s.chords}</div>
-              <div className="tl" style={{ width }} {...tlProps}>
+              <div className="tl" style={{ width }} {...tlProps} onDoubleClick={(e) => openChordEditor(barFromEvent(e))} title={s.chordEditHint}>
+                {editing && bars[editing.bar] && (
+                  <ChordInput
+                    key={editing.bar}
+                    left={editing.bar * barW}
+                    initial={editing.text}
+                    typed={!!editing.typed}
+                    current={bars[editing.bar].chord.trim()}
+                    keyOf={bars[editing.bar].key}
+                    s={s}
+                    onDone={(value, move) => chordEdited(editing.bar, value, move)}
+                  />
+                )}
                 {bars.map((b, i) => {
                   const ch = b.chord.trim() ? parseChord(b.chord) : null;
                   const deg = ch ? analyzeChord(ch, b.key) : null;
@@ -847,7 +989,8 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
               onMute={() => setMute((m) => ({ ...m, __click: !m.__click }))}
               onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))}
               meter={strips[0].meter} />
-            <PseudoTrack name={s.chordTrack} color="#d0b070" info={s.instrument} width={width} grid={gridBg} tl={tlProps}
+            <PseudoTrack name={s.chordTrack} color="#d0b070" info={s.instrument} width={width} grid={gridBg}
+              tl={{ ...tlProps, onDoubleClick: (e: React.MouseEvent<HTMLElement>) => openChordEditor(barFromEvent(e)) }}
               muted={!!mute.__chords} soloed={!!solo.__chords}
               onMute={() => setMute((m) => ({ ...m, __chords: !m.__chords }))}
               onSolo={() => setSolo((m) => ({ ...m, __chords: !m.__chords }))}
@@ -963,7 +1106,8 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
         {/* theorie */}
         <div className="dock">
           <div className="dtab"><span className="on">{s.theory}</span></div>
-          <Theory bar={bars[curBar]} barIndex={curBar} section={curSection?.name} s={s} />
+          <Theory bar={bars[curBar]} barIndex={curBar} section={curSection?.name} s={s}
+            onPick={putChord} targetBars={sel ? Math.min(total, sel.to) - sel.from : 1} />
         </div>
       </div>
       )}
@@ -1095,15 +1239,20 @@ function Clip({ take, from, to, color, barW, bpm, away, dim, title, handlers }: 
 }
 
 /** Het Theory-paneel: het akkoord onder de cursor, uit de theoriecode. */
-function Theory({ bar, barIndex, section, s }: { bar?: { chord: string; key: Key }; barIndex: number; section?: string; s: StudioDict }) {
+function Theory({ bar, barIndex, section, s, onPick, targetBars }: {
+  bar?: { chord: string; key: Key }; barIndex: number; section?: string; s: StudioDict;
+  onPick: (symbol: string) => void; targetBars: number;
+}) {
   if (!bar) return null;
   const key = bar.key;
   const kname = `${key.tonic} ${key.mode === "major" ? s.major : s.minor}`;
   const chord = bar.chord.trim() ? parseChord(bar.chord) : null;
-  const diatonic = diatonicChords(key).map((d) => {
-    const name = noteName(d.root, key) + (d.quality === "min" ? "m" : d.quality === "dim" ? "dim" : "");
-    return { name, numeral: d.numeral, root: d.root };
-  });
+  const picker = (
+    <>
+      <Diatonic list={diatonicSymbols(key)} current={bar.chord.trim()} title={s.chordsInKey(kname)} onPick={onPick} pickTitle={s.putOn(targetBars)} />
+      <Diatonic list={diatonicSymbols(key, true)} current={bar.chord.trim()} title={s.seventhChords} onPick={onPick} pickTitle={s.putOn(targetBars)} />
+    </>
+  );
 
   const head = (
     <div className="h">
@@ -1115,7 +1264,7 @@ function Theory({ bar, barIndex, section, s }: { bar?: { chord: string; key: Key
     return (
       <div className="dbody">
         <div className="grp">{head}<div className="muted">{bar.chord.trim() ? `"${bar.chord}"` : s.noChord}</div></div>
-        <Diatonic list={diatonic} on={null} title={s.chordsInKey(kname)} />
+        {picker}
       </div>
     );
   }
@@ -1170,7 +1319,7 @@ function Theory({ bar, barIndex, section, s }: { bar?: { chord: string; key: Key
           </div>
         </div>
       )}
-      <Diatonic list={diatonic} on={chordTones(chord)[0]} title={s.chordsInKey(kname)} quality={chord.quality} />
+      {picker}
     </div>
   );
 }
@@ -1180,20 +1329,120 @@ function f2(v: Voicing) {
   return v.frets.some((f) => f !== null && f > 9) ? "-" : "";
 }
 
-function Diatonic({ list, on, title, quality }: { list: { name: string; numeral: string; root: number }[]; on: number | null; title: string; quality?: string }) {
+/** De akkoorden van de toonsoort als knoppen; een klik zet ze op de selectie of de cursormaat. */
+function Diatonic({ list, current, title, onPick, pickTitle }: {
+  list: { numeral: string; symbol: string }[]; current: string; title: string;
+  onPick: (symbol: string) => void; pickTitle: string;
+}) {
   return (
     <div className="grp">
       <div className="h">{title}</div>
       <div className="dchips">
-        {list.map((d) => {
-          const isOn = on !== null && d.root === on && (quality === undefined || (quality === "min") === d.name.endsWith("m") && (quality === "dim") === d.name.endsWith("dim"));
-          return (
-            <span key={d.numeral} className={isOn ? "on" : ""}>
-              {d.name}<small>{d.numeral}</small>
-            </span>
-          );
-        })}
+        {list.map((d) => (
+          <button key={d.numeral} type="button" className={d.symbol === current ? "on" : ""} title={pickTitle} onClick={() => onPick(d.symbol)}>
+            {d.symbol}<small>{d.numeral}</small>
+          </button>
+        ))}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Het invoerveld voor een akkoord in de Chords-ruler. Alleen wat de akkoordparser
+ * kent mag erin (of niets, dan is de maat leeg); daaronder de akkoorden van de
+ * toonsoort die beginnen met wat je typt.
+ */
+function ChordInput({ left, initial, typed, current, keyOf, s, onDone }: {
+  left: number; initial: string; typed: boolean; current: string; keyOf: Key; s: StudioDict;
+  onDone: (value: string | null, move: "close" | "next" | "prev") => void;
+}) {
+  const [text, setText] = useState(initial);
+  const [hi, setHi] = useState(-1);
+  const done = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  // Begonnen met een letter: verder typen. Anders staat het oude akkoord
+  // geselecteerd, zodat je het in een keer vervangt.
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.focus();
+    if (typed) el.setSelectionRange(el.value.length, el.value.length);
+    else el.select();
+  }, [typed]);
+  const t = text.trim();
+  const valid = t === "" || parseChord(t) !== null;
+  const all = [...diatonicSymbols(keyOf), ...diatonicSymbols(keyOf, true)];
+  const list = all.filter((d) => t !== "" && d.symbol.toLowerCase().startsWith(t.toLowerCase()) && d.symbol !== t).slice(0, 8);
+
+  /** Wat er gezet wordt: een gekozen suggestie, anders je tekst, of bij onbekende tekst de eerste suggestie. */
+  function value(): string | null {
+    if (hi >= 0 && list[hi]) return list[hi].symbol;
+    if (valid) return t;
+    return list[0]?.symbol ?? null;
+  }
+  function finish(move: "close" | "next" | "prev", cancel = false) {
+    if (done.current) return;
+    const v = cancel ? null : value();
+    if (!cancel && v === null) return; // onbekend akkoord: blijven staan
+    done.current = true;
+    onDone(v, move);
+  }
+
+  return (
+    <div className="chedit" style={{ left }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+      <input
+        ref={input}
+        spellCheck={false}
+        className={valid ? "" : "bad"}
+        value={text}
+        aria-label={s.chordEditHint}
+        onChange={(e) => {
+          setText(e.target.value);
+          setHi(-1);
+        }}
+        onBlur={() => {
+          if (done.current) return;
+          if (value() === null || t === current) finish("close", true);
+          else finish("close");
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            finish("close");
+          } else if (e.key === "Tab") {
+            e.preventDefault();
+            finish(e.shiftKey ? "prev" : "next");
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            finish("close", true);
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setHi((h) => Math.min(list.length - 1, h + 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setHi((h) => Math.max(-1, h - 1));
+          }
+        }}
+      />
+      {!valid && !list.length && <div className="chmsg">{s.unknownChord}</div>}
+      {list.length > 0 && (
+        <div className="chlist">
+          {list.map((d, i) => (
+            <div
+              key={d.symbol}
+              className={i === hi ? "on" : ""}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                done.current = true;
+                onDone(d.symbol, "close");
+              }}
+            >
+              {d.symbol}<small>{d.numeral}</small>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
