@@ -12,7 +12,7 @@ import { keySignature } from "../src/lib/keyfacts";
 import { triadShape, allTriadShapes, STRING_SETS_ORDER } from "../src/lib/fretboard";
 import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../src/lib/tunings";
 import { detectPitch } from "../src/lib/pitch";
-import { formatBbt, formatMinSec, formatLength, compForTrack } from "../src/lib/timeline";
+import { formatBbt, formatMinSec, formatLength, compForTrack, compWithPicks, compWithoutTake } from "../src/lib/timeline";
 import { renderPluck } from "../src/lib/pluckSynth";
 
 let failures = 0;
@@ -549,6 +549,24 @@ check("lengte anderhalve tel", formatLength(0.375), "0| 1| 480");
   check("oude comp, spoor 1", compForTrack(song, takesT, "t1", "t1"), { "0": "a", "2": "a" });
   check("oude comp, spoor 2", compForTrack(song, takesT, "t2", "t1"), { "1": "b" });
   check("eigen comp gaat voor", compForTrack({ ...song, compByTrack: { t2: { "5": "b" } } }, takesT, "t2", "t1"), { "5": "b" });
+}
+// Kiezen per maat. Spoor t1 heeft take a (maat 0-3) en c (maat 2-5), spoor t2
+// take b (maat 0-1). Uitgeschreven wat er na elke stap moet staan.
+{
+  const mk = (id: string, trackId: string, startBar: number, barCount: number) =>
+    ({ id, trackId, startBar, barCount } as unknown as Parameters<typeof compForTrack>[1][number]);
+  const takesP = [mk("a", "t1", 0, 4), mk("c", "t1", 2, 4), mk("b", "t2", 0, 2)];
+  const tracksP = [{ id: "t1", name: "1", channel: 0, armed: false }, { id: "t2", name: "2", channel: 1, armed: false }];
+  const song = { key: cMajor, sections: [], tracks: tracksP, comp: { "0": "a", "1": "b", "2": "a", "3": "a" } };
+  const one = compWithPicks(song, takesP, [{ trackId: "t1", takeId: "c", from: 3, to: 7 }]);
+  check("kiezen: alleen maten van de take", one.compByTrack, { t1: { "0": "a", "2": "a", "3": "c", "4": "c", "5": "c" }, t2: { "1": "b" } });
+  check("kiezen: oude lijst schuift mee", one.comp, { "0": "a", "1": "b", "2": "a", "3": "c", "4": "c", "5": "c" });
+  const back = compWithPicks({ ...song, ...one }, takesP, [{ trackId: "t1", takeId: "a", from: 4, to: 4 }]);
+  check("kiezen: spoor 2 blijft staan", back.compByTrack.t2, { "1": "b" });
+  check("kiezen: maat 4 buiten take a", back.compByTrack.t1["4"], "c");
+  const gone = compWithoutTake({ ...song, ...one }, takesP, "c");
+  check("weggooien: die maten zwijgen", gone.compByTrack, { t1: { "0": "a", "2": "a" }, t2: { "1": "b" } });
+  check("weggooien: ook in de oude lijst", gone.comp, { "0": "a", "1": "b", "2": "a" });
 }
 
 // -------------------------------------------------------------------------

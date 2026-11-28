@@ -9,7 +9,7 @@
 // elders in de app: zestig keer per seconde de staat verzetten laat alles
 // hertekenen.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song, Take } from "@/db/schema";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO, StudioDict } from "@/i18n/studio";
@@ -27,11 +27,11 @@ import {
 import { keySignature } from "@/lib/keyfacts";
 import { voicingsFor, Voicing } from "@/lib/chords";
 import { playBars, Transport } from "@/lib/audio";
-import { CompTransport, peaksFor, playComp, slicesFrom, takeIsHere, takeRange } from "@/lib/comp";
-import { barSeconds, compForTrack, formatBbt, formatLength, formatMinSec, trackOfTake } from "@/lib/timeline";
+import { CompTransport, forgetTake, peaksFor, playComp, playTake, slicesFrom, takeIsHere, takeRange } from "@/lib/comp";
+import { barSeconds, compForTrack, compWithoutTake, compWithPicks, CompPick, formatBbt, formatLength, formatMinSec, trackOfTake } from "@/lib/timeline";
 import { useAudioSettings } from "@/lib/audioSettings";
 import { useRecorder, Recording } from "@/lib/useRecorder";
-import { keepStorage, putTake } from "@/lib/takeStore";
+import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { upsertSong } from "@/app/actions";
 
 const TRACK_COLORS = ["#e7a33b", "#d9823f", "#3fbf9f", "#3aa0c9", "#7b7bf0", "#e0629a", "#a8c94f", "#b58ae8", "#c9b45a"];
@@ -347,27 +347,10 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
     );
     if (!fresh.length) return;
 
-    // Wat je net opnam klinkt meteen mee, per spoor. Eerst legt elk spoor zijn
-    // huidige keuze vast, anders zou een nieuwe opname op het ene spoor via de
-    // oude gezamenlijke lijst een maat van het andere spoor wegnemen. De oude
-    // lijst schuift mee zodat de werkplek onder /song hem ook hoort.
-    update((d) => {
-      const all = [...takesRef.current, ...fresh];
-      const first = tracksOf(d)[0].id;
-      const byTrack: Record<string, Record<string, string>> = {};
-      for (const tr of tracksOf(d)) byTrack[tr.id] = { ...compForTrack(d, all, tr.id, first) };
-      const legacy = { ...(d.comp ?? {}) };
-      for (const row of fresh) {
-        const tid = trackOfTake(row, first);
-        byTrack[tid] ??= {};
-        for (let bar = row.startBar; bar < row.startBar + row.barCount; bar++) {
-          byTrack[tid][String(bar)] = row.id;
-          legacy[String(bar)] = row.id;
-        }
-      }
-      d.compByTrack = byTrack;
-      d.comp = legacy;
-    });
+    // Wat je net opnam klinkt meteen mee, op zijn eigen spoor.
+    const all = [...takesRef.current, ...fresh];
+    const picks = fresh.map((row) => ({ trackId: trackOfTake(row, firstTrackId), takeId: row.id, from: row.startBar, to: row.startBar + row.barCount - 1 }));
+    update((d) => Object.assign(d, compWithPicks(d, all, picks)));
     await refreshTakes();
   }
 
@@ -432,6 +415,44 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
     else void startRecording();
   }
 
+  // ---------------------------------------------------------------- takes kiezen
+  // Elk spoor klapt open in een baan per take, zoals de playlists in Pro Tools.
+  // Klik of sleep over de maten van een take: die maten klinken dan uit die take.
+  const [openTakes, setOpenTakes] = useState<Record<string, boolean>>({});
+  const [picking, setPicking] = useState<CompPick | null>(null);
+  const [auditioning, setAuditioning] = useState<string | null>(null);
+  const audition = useRef<CompTransport | null>(null);
+
+  function pick(p: CompPick) {
+    update((d) => Object.assign(d, compWithPicks(d, takesRef.current, [p])));
+  }
+
+  async function listen(id: string) {
+    audition.current?.stop();
+    audition.current = null;
+    if (auditioning === id) return setAuditioning(null);
+    if (transport.current) stop();
+    setAuditioning(id);
+    audition.current = await playTake(id, () => {
+      audition.current = null;
+      setAuditioning((cur) => (cur === id ? null : cur));
+    });
+    if (!audition.current) setAuditioning(null);
+  }
+
+  async function removeTake(take: Take) {
+    if (!window.confirm(s.deleteTakeAsk(take.name))) return;
+    if (auditioning === take.id) {
+      audition.current?.stop();
+      setAuditioning(null);
+    }
+    forgetTake(take.id);
+    update((d) => Object.assign(d, compWithoutTake(d, takesRef.current, take.id)));
+    await removeLocalTake(take.id);
+    await fetch(`/api/takes/${take.id}`, { method: "DELETE" });
+    await refreshTakes();
+  }
+
   // Spatie: afspelen of stoppen (ook van een opname). Enter: naar het begin.
   // F12 of Cmd/Ctrl+Spatie: opnemen, zoals in Pro Tools.
   const keys = useRef({ play, stop: () => {}, toggleRecord });
@@ -469,18 +490,16 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
     () => () => {
       transport.current?.stop();
       comps.current.forEach((c) => c.stop());
+      audition.current?.stop();
     },
     [],
   );
 
   /** De keuzes voor de ingang: elk kanaal los, en elk paar voor stereo. */
-  const inputChoices = useMemo(() => {
-    const n = Math.max(rec.channels, ...tracks.map((tr) => tr.channel + (tr.stereo ? 2 : 1)));
-    const out: { value: string; label: string }[] = [];
-    for (let c = 0; c < n; c++) out.push({ value: `${c}`, label: s.input(c + 1, false) });
-    for (let c = 0; c + 1 < n; c += 2) out.push({ value: `${c}s`, label: s.input(c + 1, true) });
-    return out;
-  }, [rec.channels, tracks, s]);
+  const inputChoices: { value: string; label: string }[] = [];
+  const inputCount = Math.max(rec.channels, ...tracks.map((tr) => tr.channel + (tr.stereo ? 2 : 1)));
+  for (let c = 0; c < inputCount; c++) inputChoices.push({ value: `${c}`, label: s.input(c + 1, false) });
+  for (let c = 0; c + 1 < inputCount; c += 2) inputChoices.push({ value: `${c}s`, label: s.input(c + 1, true) });
 
   // ---------------------------------------------------------------- selecteren
   const drag = useRef<{ start: number; moved: boolean } | null>(null);
@@ -712,7 +731,8 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
               const own = takes.filter((tk) => trackOfTake(tk, firstTrackId) === tr.id);
               const comp = compForTrack(data, takes, tr.id, firstTrackId);
               return (
-                <div key={tr.id} className={`lane trk ${selected === tr.id ? "sel" : ""}`} onClick={() => setSelected(tr.id)}>
+                <Fragment key={tr.id}>
+                <div className={`lane trk ${selected === tr.id ? "sel" : ""}`} onClick={() => setSelected(tr.id)}>
                   <div className="hd">
                     <span className="cb" style={{ background: color }} />
                     <div className="nmcol">
@@ -731,6 +751,14 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
                         >I</button>
                         <button className={`b solo ${solo[tr.id] ? "on" : ""}`} onClick={() => setSolo((m) => ({ ...m, [tr.id]: !m[tr.id] }))}>S</button>
                         <button className={`b mute ${mute[tr.id] ? "on" : ""}`} onClick={() => setMute((m) => ({ ...m, [tr.id]: !m[tr.id] }))}>M</button>
+                        <button
+                          className={`b lanes ${openTakes[tr.id] ? "on" : ""}`}
+                          title={s.showTakes}
+                          disabled={!own.length}
+                          onClick={(e) => { e.stopPropagation(); setOpenTakes((m) => ({ ...m, [tr.id]: !m[tr.id] })); }}
+                        >
+                          <svg className="ico" viewBox="0 0 10 10"><path d={openTakes[tr.id] ? "M1 3h8L5 8z" : "M3 1v8l5-4z"} fill="currentColor" /></svg>
+                        </button>
                       </div>
                     </div>
                     <div className="info">
@@ -762,8 +790,8 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
                   </div>
                   <div className="tl" style={{ width }} {...tlProps}>
                     <div className="grid" style={{ background: gridBg }} />
-                    {own.map((tk) => (
-                      <Clip key={tk.id} take={tk} color={color} barW={barW} bpm={bpm} chosen={(bar) => comp[String(bar)] === tk.id} away={s.notOnThisComputer} />
+                    {compRuns(own, comp).map((r) => (
+                      <Clip key={`${r.take.id}:${r.from}`} take={r.take} from={r.from} to={r.to} color={color} barW={barW} bpm={bpm} away={s.notOnThisComputer} />
                     ))}
                     <div className="clip live" ref={(el) => void liveRegion.current.set(tr.id, el)} style={{ display: "none" }}>
                       <span className="cn">{s.recording}</span>
@@ -771,6 +799,53 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
                     <canvas className="livewave" ref={(el) => void liveCanvas.current.set(tr.id, el)} style={{ width }} />
                   </div>
                 </div>
+                {openTakes[tr.id] && [...own].reverse().map((tk) => {
+                  const r = takeRange(tk);
+                  const pv = picking && picking.takeId === tk.id ? picking : null;
+                  const lit = (bar: number) => pv ? bar >= Math.min(pv.from, pv.to) && bar <= Math.max(pv.from, pv.to) : comp[String(bar)] === tk.id;
+                  const barOf = (e: React.PointerEvent<HTMLElement>) => {
+                    const box = e.currentTarget.getBoundingClientRect();
+                    return Math.max(r.from, Math.min(r.to, r.from + Math.floor((e.clientX - box.left) / barW)));
+                  };
+                  return (
+                    <div key={tk.id} className="lane trk take">
+                      <div className="hd">
+                        <span className="cb" style={{ background: color, opacity: 0.45 }} />
+                        <div className="tname">{tk.name}</div>
+                        <button className={`b ${auditioning === tk.id ? "on" : ""}`} title={s.listenTake} onClick={() => void listen(tk.id)}>
+                          <svg className="ico" viewBox="0 0 12 12">{auditioning === tk.id ? <rect x="3" y="3" width="6" height="6" fill="currentColor" /> : <path d="M3 1.5v9l7-4.5z" fill="currentColor" />}</svg>
+                        </button>
+                        <button className="b" title={s.deleteTake} disabled={recording} onClick={() => void removeTake(tk)}>×</button>
+                      </div>
+                      <div className="tl" style={{ width }}>
+                        <div className="grid" style={{ background: gridBg }} />
+                        <Clip
+                          take={tk} from={r.from} to={r.to} color={color} barW={barW} bpm={bpm} away={s.notOnThisComputer}
+                          dim={(bar) => !lit(bar)}
+                          title={s.pickHint}
+                          handlers={{
+                            onPointerDown: (e) => {
+                              if (recording) return;
+                              e.currentTarget.setPointerCapture(e.pointerId);
+                              const bar = barOf(e);
+                              setPicking({ trackId: tr.id, takeId: tk.id, from: bar, to: bar });
+                            },
+                            onPointerMove: (e) => {
+                              if (!picking || picking.takeId !== tk.id) return;
+                              const bar = barOf(e);
+                              if (bar !== picking.to) setPicking({ ...picking, to: bar });
+                            },
+                            onPointerUp: () => {
+                              if (picking && picking.takeId === tk.id) pick(picking);
+                              setPicking(null);
+                            },
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </Fragment>
               );
             })}
 
@@ -885,11 +960,34 @@ function PseudoTrack({
   );
 }
 
-/** Eén opname op de tijdlijn, met golfvorm; maten die niet gekozen zijn gedimd. */
-function Clip({ take, color, barW, bpm, chosen, away }: {
-  take: Take; color: string; barW: number; bpm: number; chosen: (bar: number) => boolean; away: string;
+/**
+ * Per take de aaneengesloten stukken maten die in de comp staan. Zo toont de
+ * hoofdbaan alleen wat er klinkt, zoals een comp in elke DAW.
+ */
+function compRuns(own: Take[], comp: Record<string, string>) {
+  const out: { take: Take; from: number; to: number }[] = [];
+  for (const take of own) {
+    const { from, to } = takeRange(take);
+    let run: { take: Take; from: number; to: number } | null = null;
+    for (let bar = from; bar <= to; bar++) {
+      if (comp[String(bar)] === take.id) {
+        if (run && run.to === bar - 1) run.to = bar;
+        else out.push((run = { take, from: bar, to: bar }));
+      } else run = null;
+    }
+  }
+  return out;
+}
+
+/**
+ * Een stuk van een opname op de tijdlijn, maat `from` tot en met `to`, met de
+ * golfvorm van precies dat stuk. Maten waarvoor `dim` waar is worden gedimd.
+ */
+function Clip({ take, from, to, color, barW, bpm, away, dim, title, handlers }: {
+  take: Take; from: number; to: number; color: string; barW: number; bpm: number; away: string;
+  dim?: (bar: number) => boolean; title?: string;
+  handlers?: Pick<React.HTMLAttributes<HTMLDivElement>, "onPointerDown" | "onPointerMove" | "onPointerUp">;
 }) {
-  const { from, to } = takeRange(take);
   const bars = to - from + 1;
   const w = bars * barW;
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -901,16 +999,19 @@ function Clip({ take, color, barW, bpm, chosen, away }: {
       if (!alive) return;
       setHere(ok);
       if (!ok) return;
-      const buckets = Math.max(16, Math.min(4000, Math.round(w)));
-      void peaksFor(take.id, buckets * 4).then((lanes) => {
+      // Altijd de hele take uitlezen, dan delen alle stukken dezelfde omtrek.
+      const full = Math.max(1, take.barCount);
+      const buckets = Math.max(64, Math.min(8000, Math.round(full * 240)));
+      void peaksFor(take.id, buckets).then((lanes) => {
         const c = canvas.current;
         if (!alive || !c || !lanes.length) return;
         // Welk deel van het bestand hier ligt: de verschuiving eraf, dan de
         // maten op het tempo waarop de opname gemaakt is.
         const dur = take.durationMs / 1000 || 1;
         const barSec = (4 * 60) / (take.bpm || bpm);
-        const a = Math.max(0, take.offsetMs / 1000) / dur;
-        const b = Math.min(1, (take.offsetMs / 1000 + bars * barSec) / dur);
+        const start = take.offsetMs / 1000 + (from - take.startBar) * barSec;
+        const a = Math.max(0, start) / dur;
+        const b = Math.min(1, (start + bars * barSec) / dur);
         const ctx = c.getContext("2d");
         if (!ctx) return;
         const dpr = window.devicePixelRatio || 1;
@@ -930,13 +1031,18 @@ function Clip({ take, color, barW, bpm, chosen, away }: {
     return () => {
       alive = false;
     };
-  }, [take, w, bars, bpm]);
+  }, [take, from, bars, w, bpm]);
 
   return (
-    <div className={`clip ${here ? "" : "away"}`} style={{ left: from * barW, width: w - 1, background: `color-mix(in srgb, ${color} 62%, #262628)` }} title={here ? take.name : `${take.name}: ${away}`}>
+    <div
+      className={`clip ${here ? "" : "away"} ${handlers ? "pickable" : ""}`}
+      style={{ left: from * barW, width: w - 1, background: `color-mix(in srgb, ${color} 62%, #262628)` }}
+      title={here ? (title ? `${take.name}. ${title}` : take.name) : `${take.name}: ${away}`}
+      {...handlers}
+    >
       <span className="cn" style={{ background: color }}>{take.name}</span>
       <canvas ref={canvas} />
-      {Array.from({ length: bars }, (_, k) => (chosen(from + k) ? null : <span key={k} className="dim" style={{ left: k * barW, width: barW }} />))}
+      {dim && Array.from({ length: bars }, (_, k) => (dim(from + k) ? <span key={k} className="dim" style={{ left: k * barW, width: barW }} /> : null))}
     </div>
   );
 }

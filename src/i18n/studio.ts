@@ -74,6 +74,11 @@ const en = {
   micDenied: "No access to the input. Allow the microphone in your browser.",
   saving: "Saving",
   monitorLag: (ms: number) => `Monitoring through the browser lags ${ms} ms`,
+  showTakes: "Show takes",
+  listenTake: "Listen to this take on its own",
+  deleteTake: "Delete take",
+  deleteTakeAsk: (name: string) => `Delete "${name}"? The recording on this computer is deleted too.`,
+  pickHint: "Click or drag over bars to use them in the comp.",
 };
 
 export type StudioDict = typeof en;
@@ -124,6 +129,11 @@ const nl: StudioDict = {
   micDenied: "Geen toegang tot de ingang. Sta de microfoon toe in je browser.",
   saving: "Opslaan",
   monitorLag: (ms: number) => `Meeluisteren via de browser loopt ${ms} ms achter`,
+  showTakes: "Takes tonen",
+  listenTake: "Deze take los beluisteren",
+  deleteTake: "Take weggooien",
+  deleteTakeAsk: (name: string) => `"${name}" weggooien? De opname op deze computer gaat ook weg.`,
+  pickHint: "Klik of sleep over maten om ze in de comp te zetten.",
 };
 
 export const STUDIO: Record<Lang, StudioDict> = { en, nl };

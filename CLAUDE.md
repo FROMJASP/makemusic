@@ -39,6 +39,10 @@ nooit een tweede.
   selectie (met Loop aan per ronde een take). Wat je opneemt komt in
   `compByTrack` van zijn spoor en schuift ook in de oude `comp`, zodat
   `/song/[id]` het blijft horen. De andere sporen spelen mee tijdens het opnemen.
+- **Takes kiezen**: het pijltje in de spoorkop klapt een baan per take open.
+  Klik of sleep over maten in een take om ze in de comp te zetten; de hoofdbaan
+  toont alleen wat er klinkt. Het rekenwerk (`compWithPicks`, `compWithoutTake`
+  in `timeline.ts`) heeft controles in `verify:theory`.
   Testen kan zonder geluid met headless Chromium en
   `--use-fake-device-for-media-stream`.
 

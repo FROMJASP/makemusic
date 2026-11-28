@@ -3,7 +3,7 @@
 // Geen browser, geen React: zo is het met gewone controles na te rekenen.
 
 import type { Take } from "@/db/schema";
-import type { SongData } from "./song";
+import { tracksOf, type SongData } from "./song";
 
 /** Zoals Pro Tools: 960 ticks per tel. */
 export const TICKS_PER_BEAT = 960;
@@ -77,4 +77,60 @@ export function compForTrack(
   const onTrack = new Set(takes.filter((t) => trackOfTake(t, firstTrackId) === trackId).map((t) => t.id));
   for (const [bar, id] of Object.entries(song.comp ?? {})) if (onTrack.has(id)) out[bar] = id;
   return out;
+}
+
+/** Op een spoor de maten `from` tot en met `to` laten klinken uit één opname. */
+export interface CompPick {
+  trackId: string;
+  takeId: string;
+  from: number;
+  to: number;
+}
+
+/**
+ * Alle sporen leggen eerst hun huidige keuze vast in `compByTrack`; anders zou
+ * een keuze op het ene spoor via de oude gezamenlijke lijst een maat van het
+ * andere spoor wegnemen. De oude lijst (`comp`) schuift mee, zodat de werkplek
+ * die alleen die lijst kent het laatst gekozene blijft horen.
+ */
+function materialize(song: SongData, takes: Take[]) {
+  const ids = tracksOf(song).map((t) => t.id);
+  const first = ids[0];
+  const byTrack: Record<string, Record<string, string>> = {};
+  for (const id of ids) byTrack[id] = { ...compForTrack(song, takes, id, first) };
+  return { byTrack, legacy: { ...(song.comp ?? {}) } };
+}
+
+/** De comp na een of meer keuzes. Alleen maten die de opname echt beslaat tellen. */
+export function compWithPicks(
+  song: SongData,
+  takes: Take[],
+  picks: CompPick[],
+): { compByTrack: Record<string, Record<string, string>>; comp: Record<string, string> } {
+  const { byTrack, legacy } = materialize(song, takes);
+  for (const p of picks) {
+    const take = takes.find((t) => t.id === p.takeId);
+    if (!take) continue;
+    const first = take.startBar;
+    const last = take.startBar + Math.max(1, take.barCount) - 1;
+    byTrack[p.trackId] ??= {};
+    for (let bar = Math.max(first, Math.min(p.from, p.to)); bar <= Math.min(last, Math.max(p.from, p.to)); bar++) {
+      byTrack[p.trackId][String(bar)] = p.takeId;
+      legacy[String(bar)] = p.takeId;
+    }
+  }
+  return { compByTrack: byTrack, comp: legacy };
+}
+
+/** De comp zonder een opname die weggegooid wordt; die maten zwijgen dan. */
+export function compWithoutTake(
+  song: SongData,
+  takes: Take[],
+  takeId: string,
+): { compByTrack: Record<string, Record<string, string>>; comp: Record<string, string> } {
+  const { byTrack, legacy } = materialize(song, takes);
+  for (const list of [...Object.values(byTrack), legacy]) {
+    for (const [bar, id] of Object.entries(list)) if (id === takeId) delete list[bar];
+  }
+  return { compByTrack: byTrack, comp: legacy };
 }

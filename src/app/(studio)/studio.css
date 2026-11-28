@@ -163,3 +163,14 @@ body:has(.studio)::after { display: none; }
 .studio .clip.live .cn { background: var(--red); color: #fff; }
 .studio .livewave { position: absolute; left: 0; top: 2px; bottom: 2px; height: calc(100% - 4px); pointer-events: none; }
 .studio .status .err { color: var(--red); }
+
+/* takes kiezen: een baan per take onder het spoor */
+.studio .trk .btns .b.lanes .ico { width: 8px; height: 8px; }
+.studio .take > .hd { height: 34px; align-items: center; gap: 4px; background: #303032; padding-left: 4px; }
+.studio .take .cb { margin: -4px 2px -4px 0; align-self: stretch; }
+.studio .take .tname { flex: 1; padding-left: 18px; color: var(--ink2); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.studio .take .hd .b { width: 22px; height: 17px; padding: 0; }
+.studio .take > .tl { height: 34px; background: #1f1f21; }
+.studio .clip.pickable { cursor: pointer; }
+.studio .clip.pickable:hover { filter: brightness(1.12); }
+.studio .take .clip .dim { top: 0; z-index: 2; background: rgba(16, 16, 18, 0.62); }
