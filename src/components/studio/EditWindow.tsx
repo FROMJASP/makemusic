@@ -13,7 +13,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import type { Song, Take } from "@/db/schema";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO, StudioDict } from "@/i18n/studio";
-import { flatBars, sectionKey, SongData, totalBars, TrackSpec, tracksOf } from "@/lib/song";
+import { flatBars, sectionKey, SongData, StudioState, totalBars, TrackSpec, tracksOf } from "@/lib/song";
 import {
   analyzeChord,
   chordSpelling,
@@ -170,21 +170,27 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   }
 
   // ---------------------------------------------------------------- weergave
-  const [barW, setBarW] = useState(72);
-  const [cursor, setCursor] = useState(0); // in maten, vanaf nul
-  const [sel, setSel] = useState<{ from: number; to: number } | null>(data.loop ? { from: data.loop.from, to: data.loop.to + 1 } : null);
-  const [selected, setSelected] = useState(firstTrackId);
-  const [click, setClick] = useState(true);
-  const [countIn, setCountIn] = useState(false);
-  const [loop, setLoop] = useState(!!data.loop);
+  // Alles hieronder begint zoals het in het project bewaard is (SongData.studio).
+  const saved0 = song.data.studio ?? {};
+  const [barW, setBarW] = useState(saved0.zoom ?? 72);
+  const [cursor, setCursor] = useState(saved0.cursor ?? 0); // in maten, vanaf nul
+  const [sel, setSel] = useState<{ from: number; to: number } | null>(
+    saved0.sel !== undefined ? saved0.sel : data.loop ? { from: data.loop.from, to: data.loop.to + 1 } : null,
+  );
+  const [selected, setSelected] = useState(saved0.selected && tracks.some((t) => t.id === saved0.selected) ? saved0.selected : firstTrackId);
+  const [click, setClick] = useState(saved0.click ?? true);
+  const [countIn, setCountIn] = useState(saved0.countIn ?? false);
+  const [loop, setLoop] = useState(saved0.loop ?? !!data.loop);
   const chordGuide = true; // dempen gaat via de M van het begeleidingsspoor
-  const [mute, setMute] = useState<Record<string, boolean>>({});
-  const [solo, setSolo] = useState<Record<string, boolean>>({});
+  const [mute, setMute] = useState<Record<string, boolean>>(saved0.mute ?? {});
+  const [solo, setSolo] = useState<Record<string, boolean>>(saved0.solo ?? {});
   const [playing, setPlaying] = useState(false);
   /** Edit of Mix, zoals de twee hoofdvensters van Pro Tools. Cmd/Ctrl + = wisselt. */
-  const [view, setView] = useState<"edit" | "mix">("edit");
+  const [view, setView] = useState<"edit" | "mix">(saved0.view ?? "edit");
   /** Welk paneel rechts open staat. */
-  const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge">(challenge ? "challenge" : "theory");
+  const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge">(
+    saved0.tab && (saved0.tab !== "challenge" || challenge) ? saved0.tab : challenge ? "challenge" : "theory",
+  );
   /** Welk spoor hernoemd wordt, en waar: in de sporenlijst of in de spoorkop. */
   const [renaming, setRenaming] = useState<{ id: string; at: "side" | "head" } | null>(null);
   const [addMenu, setAddMenu] = useState(false);
@@ -660,7 +666,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   // ---------------------------------------------------------------- takes kiezen
   // Elk spoor klapt open in een baan per take, zoals de playlists in Pro Tools.
   // Klik of sleep over de maten van een take: die maten klinken dan uit die take.
-  const [openTakes, setOpenTakes] = useState<Record<string, boolean>>({});
+  const [openTakes, setOpenTakes] = useState<Record<string, boolean>>(saved0.openTakes ?? {});
   const [picking, setPicking] = useState<CompPick | null>(null);
   const [auditioning, setAuditioning] = useState<string | null>(null);
   const audition = useRef<CompTransport | null>(null);
@@ -879,6 +885,35 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   const secondsLabel = Array.from({ length: Math.ceil((total * 4 * 60) / bpm / 5) + 1 }, (_, i) => i * 5);
   const gridBg = `repeating-linear-gradient(90deg, transparent 0 ${barW - 1}px, rgba(255,255,255,.07) ${barW - 1}px ${barW}px)`;
   const lat = settings.latencyMs;
+
+  // ---------------------------------------------------------------- studiostand bewaren
+  // Wat je in de studio instelt hoort bij het project, net als in een DAW. Een
+  // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
+  // zonder een stap voor ongedaan maken te worden.
+  const studioState = JSON.stringify({
+    zoom: barW, cursor, sel, click, countIn, loop, view, tab, selected,
+    mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
+    solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
+    openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
+  });
+  const firstStudio = useRef(studioState);
+  useEffect(() => {
+    // Alleen openen is geen wijziging: dan niet opslaan.
+    if (!dataRef.current.studio && studioState === firstStudio.current) return;
+    const timer = setTimeout(() => {
+      if (JSON.stringify(dataRef.current.studio ?? null) === studioState) return;
+      const next = JSON.parse(studioState) as StudioState;
+      dirty.current = true;
+      setPending(true);
+      setData((prev) => ({
+        ...prev,
+        studio: next,
+        // De lus ook in de oude vorm, maat tot en met maat.
+        loop: next.loop && next.sel ? { from: next.sel.from, to: next.sel.to - 1 } : null,
+      }));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [studioState]);
 
   // ---------------------------------------------------------------- mengpaneel
   // Wat het mengpaneel moet doen, als tekst; verandert er iets, dan wordt het

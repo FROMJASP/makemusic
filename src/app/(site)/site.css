@@ -96,3 +96,10 @@ body:has(.site)::after { display: none; }
   .site .truth { grid-template-columns: 1fr; }
   .site .hero { padding-top: 44px; }
 }
+
+/* scrollbalken in de stijl van de site */
+.site, .site * { scrollbar-width: thin; scrollbar-color: #56565a #1c1c1d; }
+.site ::-webkit-scrollbar { width: 11px; height: 11px; }
+.site ::-webkit-scrollbar-track { background: #1c1c1d; }
+.site ::-webkit-scrollbar-thumb { background: #4a4a4e; border: 2px solid #1c1c1d; border-radius: 6px; }
+html:has(.site), html:has(.studio) { scrollbar-color: #56565a #1c1c1d; background: #1c1c1d; }

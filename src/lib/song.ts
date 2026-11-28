@@ -75,6 +75,14 @@ export interface SongData {
    */
   compByTrack?: Record<string, Record<string, string>>;
   /**
+   * Hoe de studio erbij stond: zoom, cursor, selectie, Click, Count In, Loop,
+   * demp en solo, welk venster en welk paneel. Zoals een DAW dat in de sessie
+   * bewaart, zodat het project er bij heropenen precies zo uitziet. Geen stap
+   * voor ongedaan maken. Meeluisteren staat hier bewust niet in (zie
+   * TrackSpec).
+   */
+  studio?: StudioState;
+  /**
    * Het mengpaneel buiten de sporen om: klik, akkoordbegeleiding en de master.
    * De sporen dragen hun eigen fader en pan (`volumeDb`, `pan`).
    */
@@ -87,6 +95,21 @@ export interface SongData {
 
 /** Een project zonder challenge. De kolom is verplicht, dus dit is de vaste waarde. */
 export const FREE_PROJECT = "free";
+
+export interface StudioState {
+  zoom?: number;
+  cursor?: number;
+  sel?: { from: number; to: number } | null;
+  click?: boolean;
+  countIn?: boolean;
+  loop?: boolean;
+  mute?: Record<string, boolean>;
+  solo?: Record<string, boolean>;
+  view?: "edit" | "mix";
+  tab?: "theory" | "key" | "song" | "challenge";
+  openTakes?: Record<string, boolean>;
+  selected?: string;
+}
 
 export function emptySong(key: Key, names: { verse: string; chorus: string }): SongData {
   return {
