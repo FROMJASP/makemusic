@@ -44,6 +44,7 @@ export const COMMANDS = [
   { id: "paste", group: "edit" },
   { id: "clear", group: "edit" },
   { id: "split", group: "edit" },
+  { id: "crossfade", group: "edit" },
   { id: "gridCycle", group: "edit" },
   { id: "importAudio", group: "tracks" },
   { id: "missingAudio", group: "tracks" },
@@ -53,7 +54,19 @@ export const COMMANDS = [
 
 export type CommandId = (typeof COMMANDS)[number]["id"];
 export type CommandGroup = (typeof COMMANDS)[number]["group"];
-export type Bindings = Partial<Record<CommandId, string>>;
+/** Per commando zijn toetsen; meer dan één mag (Delete en Backspace allebei wissen). */
+export type Bindings = Partial<Record<CommandId, string[]>>;
+
+/** Oude sets bewaarden één toets per commando als tekst; die worden een lijst. */
+export function normalize(raw: Record<string, string | string[] | undefined>): Bindings {
+  const out: Bindings = {};
+  for (const c of COMMANDS) {
+    const v = raw[c.id];
+    const list = Array.isArray(v) ? v : v ? [v] : [];
+    if (list.length) out[c.id] = [...new Set(list)];
+  }
+  return out;
+}
 
 /** Wat de fysieke toetsen heten, voor zover ze een sneltoets kunnen zijn. */
 const CODE_NAMES: Record<string, string> = {
@@ -135,21 +148,39 @@ export function reservedFor(combo: string): "typeChord" | null {
 /** Welk ander commando deze toets al heeft, of null als hij vrij is. */
 export function conflictOf(bindings: Bindings, combo: string, except?: CommandId): CommandId | null {
   for (const c of COMMANDS) {
-    if (c.id !== except && bindings[c.id] === combo) return c.id;
+    if (c.id !== except && bindings[c.id]?.includes(combo)) return c.id;
   }
   return null;
 }
 
-/** Een toets geven aan een commando; wie hem al had raakt hem kwijt. */
-export function assign(bindings: Bindings, cmd: CommandId, combo: string | null): Bindings {
+/**
+ * Een toets geven aan een commando. "replace" maakt hem de enige toets van dat
+ * commando, "add" zet hem erbij. Wie hem al had raakt hem kwijt. Null haalt
+ * alle toetsen van het commando weg.
+ */
+export function assign(bindings: Bindings, cmd: CommandId, combo: string | null, mode: "replace" | "add" = "replace"): Bindings {
   const next: Bindings = { ...bindings };
-  if (combo) {
-    const other = conflictOf(next, combo, cmd);
-    if (other) delete next[other];
-    next[cmd] = combo;
-  } else {
+  if (!combo) {
     delete next[cmd];
+    return next;
   }
+  const other = conflictOf(next, combo, cmd);
+  if (other) {
+    const rest = (next[other] ?? []).filter((k) => k !== combo);
+    if (rest.length) next[other] = rest;
+    else delete next[other];
+  }
+  const mine = mode === "add" ? [...(next[cmd] ?? []).filter((k) => k !== combo), combo] : [combo];
+  next[cmd] = mine;
+  return next;
+}
+
+/** Eén toets van een commando weghalen. */
+export function removeKey(bindings: Bindings, cmd: CommandId, combo: string): Bindings {
+  const next: Bindings = { ...bindings };
+  const rest = (next[cmd] ?? []).filter((k) => k !== combo);
+  if (rest.length) next[cmd] = rest;
+  else delete next[cmd];
   return next;
 }
 
@@ -177,70 +208,79 @@ export type TemplateId = "makemusic" | "protools" | "logic" | "ableton" | "cubas
  * op een toets heeft, staat hier ook leeg. Waar een DAW het anders noemt (Mixer
  * in plaats van Mix, Cycle in plaats van Loop) is het dichtstbijzijnde gekozen.
  */
-export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }> = {
+type Raw = Partial<Record<CommandId, string | string[]>>;
+/** Wat elke template gemeen heeft: Voorkeuren onder Mod+, en wissen met Delete en Backspace, zoals op elk systeem. */
+const COMMON: Raw = { preferences: "Mod+,", clear: ["Delete", "Backspace"], undo: "Mod+Z", redo: "Mod+Shift+Z", copy: "Mod+C", paste: "Mod+V", mapping: "Mod+K" };
+
+const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
   makemusic: {
     name: "makemusic",
     bindings: {
+      ...COMMON,
       play: "Space", toStart: "Enter", record: "R", loop: "L", click: "K", countIn: "Shift+K", tapTempo: "T",
-      toggleEditMix: "Mod+=", newMono: "Mod+Shift+N", renameTrack: "Mod+Shift+R",
+      toggleEditMix: ["Tab", "Mod+="], newMono: "Mod+Shift+N", renameTrack: "Mod+Shift+R",
       armTrack: "Shift+R", muteTrack: "Shift+M", soloTrack: "Shift+S", taller: "Mod+Up", shorter: "Mod+Down",
-      undo: "Mod+Z", redo: "Mod+Shift+Z", copy: "Mod+C", paste: "Mod+V", clear: "Delete",
-      zoomIn: "Mod+]", zoomOut: "Mod+[", hotkeys: "Mod+/", mapping: "Mod+K",
-      split: "Mod+E", gridCycle: "Mod+G", importAudio: "Mod+Shift+I",
+      zoomIn: ["Mod+]", "Mod+Shift+="], zoomOut: ["Mod+[", "Mod+-"], hotkeys: "Mod+/",
+      split: "Mod+E", gridCycle: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F",
     },
   },
   protools: {
     name: "Pro Tools",
     bindings: {
-      play: "Space", toStart: "Enter", record: "F12", loop: "Mod+Shift+L", click: "Num7", countIn: "Num8",
+      ...COMMON,
+      play: "Space", toStart: "Enter", record: ["F12", "Mod+Space"], loop: "Mod+Shift+L", click: "Num7", countIn: "Num8",
       toggleEditMix: "Mod+=", newMono: "Mod+Shift+N",
       armTrack: "Shift+R", muteTrack: "Shift+M", soloTrack: "Shift+S", taller: "Ctrl+Up", shorter: "Ctrl+Down",
-      undo: "Mod+Z", redo: "Mod+Shift+Z", copy: "Mod+C", paste: "Mod+V", clear: "Delete",
-      zoomIn: "Mod+]", zoomOut: "Mod+[", mapping: "Mod+K",
-      split: "Mod+E", importAudio: "Mod+Shift+I",
+      zoomIn: "Mod+]", zoomOut: "Mod+[", split: "Mod+E", importAudio: "Mod+Shift+I", crossfade: "Mod+F",
     },
   },
   logic: {
     name: "Logic Pro",
     bindings: {
+      ...COMMON,
       play: "Space", toStart: "Enter", record: "R", loop: "C", click: "K", countIn: "Shift+K",
       toggleEditMix: "X", newMono: "Mod+Alt+N",
       muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
-      undo: "Mod+Z", redo: "Mod+Shift+Z", copy: "Mod+C", paste: "Mod+V", clear: "Delete",
-      zoomIn: "Mod+Right", zoomOut: "Mod+Left", mapping: "Mod+K",
-      split: "Mod+T", importAudio: "Mod+Shift+I",
+      zoomIn: "Mod+Right", zoomOut: "Mod+Left", split: "Mod+T", importAudio: "Mod+Shift+I",
     },
   },
   ableton: {
     name: "Ableton Live",
     bindings: {
+      ...COMMON,
       play: "Space", toStart: "Home", record: "F9", loop: "Mod+L",
       toggleEditMix: "Tab", newMono: "Mod+T", renameTrack: "Mod+R",
-      taller: "Alt+=", shorter: "Alt+-",
-      undo: "Mod+Z", redo: "Mod+Shift+Z", copy: "Mod+C", paste: "Mod+V", clear: "Delete",
-      zoomIn: "=", zoomOut: "-", mapping: "Mod+K",
-      split: "Mod+E",
+      taller: "Alt+=", shorter: "Alt+-", zoomIn: "=", zoomOut: "-", split: "Mod+E",
     },
   },
   cubase: {
     name: "Cubase",
     bindings: {
+      ...COMMON,
       play: "Space", toStart: "Num.", record: "Num*", loop: "Num/", click: "C",
       toggleEditMix: "F3", armTrack: "R", muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
-      undo: "Mod+Z", redo: "Mod+Shift+Z", copy: "Mod+C", paste: "Mod+V", clear: "Delete",
-      zoomIn: "H", zoomOut: "G", mapping: "Mod+K",
+      zoomIn: "H", zoomOut: "G",
     },
   },
   reaper: {
     name: "REAPER",
     bindings: {
+      ...COMMON,
       play: "Space", toStart: "Home", record: "Mod+R", loop: "R",
-      toggleEditMix: "Mod+M", newMono: "Mod+T", split: "S",
-      undo: "Mod+Z", redo: "Mod+Shift+Z", copy: "Mod+C", paste: "Mod+V", clear: "Delete",
-      zoomIn: "=", zoomOut: "-", mapping: "Mod+K",
+      toggleEditMix: "Mod+M", newMono: "Mod+T", split: "S", zoomIn: "=", zoomOut: "-",
     },
   },
 };
+
+/**
+ * Het begin van een set. De DAW-templates volgen de standaardtoetsen van dat
+ * programma voor zover het die handeling kent; wat het programma niet standaard
+ * op een toets heeft, staat hier ook leeg. Waar een DAW het anders noemt (Mixer
+ * in plaats van Mix, Cycle in plaats van Loop) is het dichtstbijzijnde gekozen.
+ */
+export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }> = Object.fromEntries(
+  Object.entries(RAW).map(([id, t]) => [id, { name: t.name, bindings: normalize(t.bindings as Record<string, string | string[]>) }]),
+) as Record<TemplateId, { name: string; bindings: Bindings }>;
 
 // ---------------------------------------------------------------- tap tempo
 
@@ -270,8 +310,8 @@ export function tapBpm(times: number[]): number | null {
  */
 export function templateBindings(id: TemplateId, mac: boolean): Bindings {
   const out: Bindings = {};
-  for (const [cmd, combo] of Object.entries(TEMPLATES[id].bindings) as [CommandId, string][]) {
-    out[cmd] = mac ? combo : combo.replace(/(^|\+)Ctrl\+/, "$1Mod+").replace(/^Mod\+Mod\+/, "Mod+");
+  for (const [cmd, combos] of Object.entries(TEMPLATES[id].bindings) as [CommandId, string[]][]) {
+    out[cmd] = combos.map((combo) => (mac ? combo : combo.replace(/(^|\+)Ctrl\+/, "$1Mod+").replace(/^Mod\+Mod\+/, "Mod+")));
   }
   return out;
 }

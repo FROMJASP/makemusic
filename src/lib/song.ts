@@ -117,6 +117,12 @@ export interface StudioState {
   selected?: string;
   /** Het raster in maten (1, 0.25, 0.125), 0 is uit. */
   grid?: number;
+  /** De klik: eerste tel hoger, en alleen tijdens opnemen. */
+  clickAccent?: boolean;
+  clickRecOnly?: boolean;
+  /** Aftellen: hoeveel maten, en alleen tijdens opnemen. */
+  countInBars?: number;
+  countInRecOnly?: boolean;
 }
 
 export function emptySong(key: Key, names: { verse: string; chorus: string }): SongData {

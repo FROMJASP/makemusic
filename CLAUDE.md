@@ -74,6 +74,19 @@ nooit een tweede.
   is los van het raster. Mod+E knipt op de cursor, Delete gooit de geselecteerde
   region weg. Wat eronder ligt wordt bijgesneden (`place`). Afspelen via
   `playRegions` in `comp.ts`. Het rekenwerk staat in `verify:theory`.
+- **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
+  crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
+  door, de rechter begint eerder, met fades over het gedeelde stuk). De witte
+  lijn in een region is zijn volume; slepen, Shift voor fijn. Fades en volume
+  vastleggen vervangt de region, verplaatsen en bijsnijden gebruikt `place`.
+- **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
+  `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2
+  of 4 maten, alleen bij opnemen) en regions.
+- **Meerdere toetsen per commando** (`Bindings` is een lijst). Mod+, opent
+  Voorkeuren, Delete en Backspace wissen, Tab wisselt Edit en Mix, Ctrl/Cmd +
+  scrollwiel zoomt rond de muis. TAP zet de tapmodus aan en uit.
+- **Golfvormen in een worker** (`peaksFor` in `comp.ts`), zodat lange opnames
+  het beeld niet ophouden.
 - **Audio importeren** (+ in de sporenlijst, Mod+Shift+I, of slepen op een
   spoor): het bestand wordt gekopieerd naar de projectopslag (IndexedDB op deze
   computer), nooit alleen verwezen. **Ontbrekende audio** staat in de

@@ -16,6 +16,8 @@ import {
   comboOf,
   conflictOf,
   formatCombo,
+  normalize,
+  removeKey,
   reservedFor,
   TemplateId,
   templateBindings,
@@ -51,7 +53,9 @@ function read(): Stored {
   try {
     const raw = localStorage.getItem(KEY);
     const parsed = raw ? (JSON.parse(raw) as Stored) : null;
-    cache = parsed?.sets?.length ? parsed : fresh(isMac());
+    cache = parsed?.sets?.length
+      ? { ...parsed, sets: parsed.sets.map((x) => ({ ...x, bindings: normalize(x.bindings as Record<string, string | string[]>) })) }
+      : fresh(isMac());
   } catch {
     cache = fresh(isMac());
   }
@@ -88,20 +92,26 @@ interface HotkeysApi {
   sets: HotkeySet[];
   active: HotkeySet;
   bindings: Bindings;
+  /** Alle toetsen van een commando, om te tonen. */
   label(cmd: CommandId): string;
+  keys(cmd: CommandId): string[];
   commandFor(combo: string): CommandId | null;
   /** Props voor een knop: zo weet de mapping-stand welke knop wat doet. */
   hk(cmd: CommandId): { "data-cmd": CommandId; "data-key": string };
   mapping: boolean;
   setMapping(on: boolean): void;
   listening: CommandId | null;
-  listen(cmd: CommandId | null): void;
+  /** Luisteren naar een toets; "add" zet hem erbij in plaats van te vervangen. */
+  listen(cmd: CommandId | null, mode?: "replace" | "add"): void;
+  addMode: boolean;
+  setAddMode(on: boolean): void;
   setActive(id: string): void;
   createSet(name: string, template: TemplateId): void;
   renameSet(id: string, name: string): void;
   deleteSet(id: string): void;
   resetSet(id: string): void;
-  setBinding(cmd: CommandId, combo: string | null): void;
+  setBinding(cmd: CommandId, combo: string | null, mode?: "replace" | "add"): void;
+  removeBinding(cmd: CommandId, combo: string): void;
 }
 
 const Ctx = createContext<HotkeysApi | null>(null);
@@ -128,10 +138,17 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
     [],
   );
   const setBinding = useCallback(
-    (cmd: CommandId, combo: string | null) =>
-      update((st) => ({ ...st, sets: st.sets.map((x) => (x.id === st.active ? { ...x, bindings: assign(x.bindings, cmd, combo) } : x)) })),
+    (cmd: CommandId, combo: string | null, mode: "replace" | "add" = "replace") =>
+      update((st) => ({ ...st, sets: st.sets.map((x) => (x.id === st.active ? { ...x, bindings: assign(x.bindings, cmd, combo, mode) } : x)) })),
     [update],
   );
+  const removeBinding = useCallback(
+    (cmd: CommandId, combo: string) =>
+      update((st) => ({ ...st, sets: st.sets.map((x) => (x.id === st.active ? { ...x, bindings: removeKey(x.bindings, cmd, combo) } : x)) })),
+    [update],
+  );
+  /** Vervangen (zoals Ableton) of een toets erbij zetten. */
+  const [addMode, setAddMode] = useState(false);
 
   const setMapping = useCallback((on: boolean) => {
     setMappingState(on);
@@ -147,15 +164,27 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
       const chordLetter = !!reservedFor(combo);
       const browser = browserReserved(combo);
       if (!taken && !chordLetter && !browser) {
-        setBinding(cmd, combo);
+        setBinding(cmd, combo, addMode ? "add" : "replace");
         setListening(null);
         setNotice(s.hkAssigned(s.cmds[cmd], formatCombo(combo, mac)));
         return;
       }
       setPending({ cmd, combo, taken, chordLetter, browser });
     },
-    [bindings, setBinding, s, mac],
+    [bindings, setBinding, s, mac, addMode],
   );
+
+  // Geen browsermenu (afbeelding opslaan, inspecteren) in de studio; waar het
+  // zin heeft staat een eigen menu. In tekstvelden blijft knippen en plakken.
+  useEffect(() => {
+    const off = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest?.("input, textarea, [contenteditable]")) return;
+      e.preventDefault();
+    };
+    window.addEventListener("contextmenu", off);
+    return () => window.removeEventListener("contextmenu", off);
+  }, []);
 
   // Klikken in de mapping-stand: niet de knop indrukken, maar hem kiezen.
   useEffect(() => {
@@ -182,11 +211,6 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.code === "Escape") return setListening(null);
-      if (e.code === "Backspace" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-        setBinding(listening, null);
-        setNotice(s.hkRemoved(s.cmds[listening]));
-        return setListening(null);
-      }
       const combo = comboOf(e, mac);
       if (combo) offer(listening, combo);
     };
@@ -200,17 +224,21 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
       sets: store.sets,
       active,
       bindings,
-      label: (cmd) => formatCombo(bindings[cmd], mac),
+      label: (cmd) => (bindings[cmd] ?? []).map((k) => formatCombo(k, mac)).join(" / "),
+      keys: (cmd) => bindings[cmd] ?? [],
       commandFor: (combo) => conflictOf(bindings, combo),
-      hk: (cmd) => ({ "data-cmd": cmd, "data-key": formatCombo(bindings[cmd], mac) }),
+      hk: (cmd) => ({ "data-cmd": cmd, "data-key": (bindings[cmd] ?? []).map((k) => formatCombo(k, mac)).join(" ") }),
       mapping,
       setMapping,
       listening,
-      listen: (cmd) => {
+      listen: (cmd, mode) => {
         setPending(null);
         setNotice(null);
+        if (mode) setAddMode(mode === "add");
         setListening(cmd);
       },
+      addMode,
+      setAddMode,
       setActive: (id) => update((st) => ({ ...st, active: id })),
       createSet: (name, template) =>
         update((st) => {
@@ -227,8 +255,9 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
       resetSet: (id) =>
         update((st) => ({ ...st, sets: st.sets.map((x) => (x.id === id ? { ...x, bindings: templateBindings(x.template, mac) } : x)) })),
       setBinding,
+      removeBinding,
     }),
-    [mac, store.sets, active, bindings, mapping, setMapping, listening, update, setBinding],
+    [mac, store.sets, active, bindings, mapping, setMapping, listening, update, setBinding, removeBinding, addMode],
   );
 
   return (
@@ -242,7 +271,7 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
           notice={notice}
           onAccept={() => {
             if (!pending) return;
-            setBinding(pending.cmd, pending.combo);
+            setBinding(pending.cmd, pending.combo, addMode ? "add" : "replace");
             setNotice(s.hkAssigned(s.cmds[pending.cmd], formatCombo(pending.combo, mac)));
             setPending(null);
             setListening(null);
@@ -280,7 +309,16 @@ function MapBar({ s, api, pending, notice, onAccept, onCancel }: {
           <button className="b" onClick={onCancel}>{s.hkCancel}</button>
         </span>
       ) : api.listening ? (
-        <span className="msg live">{s.hkPress(s.cmds[api.listening])}</span>
+        <span className="msg live">
+          {s.hkPress(s.cmds[api.listening])}
+          <label className="add">
+            <input type="checkbox" checked={api.addMode} onChange={(e) => api.setAddMode(e.target.checked)} />
+            {s.hkAddExtra}
+          </label>
+          {api.keys(api.listening).length > 0 && (
+            <button className="b" onClick={() => { api.setBinding(api.listening!, null); api.listen(null); }}>{s.hkRemoveAll}</button>
+          )}
+        </span>
       ) : (
         <span className="msg">{notice ?? s.hkIntro}</span>
       )}
@@ -336,10 +374,19 @@ export function HotkeysPanel({ s }: { s: StudioDict }) {
             {COMMANDS.filter((c) => c.group === g).map((c) => (
               <div key={c.id} className={`row ${api.listening === c.id ? "listening" : ""}`}>
                 <span>{s.cmds[c.id]}</span>
-                <button className="key" data-hk-ui onClick={() => api.listen(api.listening === c.id ? null : c.id)}>
-                  {api.listening === c.id ? s.hkPressShort : api.label(c.id) || "-"}
-                </button>
-                <button className="x" title={s.hkRemove} disabled={!api.bindings[c.id]} onClick={() => api.setBinding(c.id, null)}>×</button>
+                <span className="chips">
+                  {api.keys(c.id).map((k) => (
+                    <span key={k} className="chip">
+                      <button className="key" data-hk-ui title={s.hkChangeKey} onClick={() => api.listen(c.id, "replace")}>{formatCombo(k, api.mac)}</button>
+                      <button className="x" data-hk-ui title={s.hkRemove} onClick={() => api.removeBinding(c.id, k)}>×</button>
+                    </span>
+                  ))}
+                  {api.listening === c.id ? (
+                    <span className="key live">{s.hkPressShort}</span>
+                  ) : (
+                    <button className="key add" data-hk-ui title={s.hkAddExtra} onClick={() => api.listen(c.id, "add")}>+</button>
+                  )}
+                </span>
               </div>
             ))}
           </section>

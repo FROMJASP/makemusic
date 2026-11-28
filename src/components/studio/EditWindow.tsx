@@ -37,7 +37,9 @@ import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeS
 import { upsertSong } from "@/app/actions";
 import { StudioMenus } from "./StudioMenus";
 import { RegionClip } from "./RegionClip";
-import { barSec as barSecOf, MIN_LENGTH, place, Region, regionEnd, regionsOf, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
+import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
+import { dbToFader, faderToDb } from "@/lib/mixer";
+import { barSec as barSecOf, crossfade, leftNeighbour, MIN_LENGTH, place, Region, regionEnd, regionsOf, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
 import { useHotkeys } from "./Hotkeys";
 import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
@@ -201,6 +203,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   const [selected, setSelected] = useState(saved0.selected && tracks.some((t) => t.id === saved0.selected) ? saved0.selected : firstTrackId);
   const [click, setClick] = useState(saved0.click ?? true);
   const [countIn, setCountIn] = useState(saved0.countIn ?? false);
+  const [clickAccent, setClickAccent] = useState(saved0.clickAccent ?? true);
+  const [clickRecOnly, setClickRecOnly] = useState(saved0.clickRecOnly ?? false);
+  const [countInBars, setCountInBars] = useState(saved0.countInBars ?? 1);
+  const [countInRecOnly, setCountInRecOnly] = useState(saved0.countInRecOnly ?? false);
+  const ctx = useContextMenu();
+
   const [loop, setLoop] = useState(saved0.loop ?? !!data.loop);
   /** Het raster in maten: 1, een kwart, een achtste, of uit (0). */
   const GRIDS = [1, 0.25, 0.125, 0];
@@ -212,6 +220,37 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   const [playing, setPlaying] = useState(false);
   /** Edit of Mix, zoals de twee hoofdvensters van Pro Tools. Cmd/Ctrl + = wisselt. */
   const [view, setView] = useState<"edit" | "mix">(saved0.view ?? "edit");
+  // Zoomen met Ctrl of Cmd en het scrollwiel (of knijpen op een trackpad), rond
+  // de plek onder de muis, zoals in elke DAW. Een gewone listener, want React
+  // kan wheel niet tegenhouden en dan zoomt de browser de hele pagina.
+  const editRef = useRef<HTMLDivElement>(null);
+  const zoomAnchor = useRef<{ bar: number; x: number } | null>(null);
+  useEffect(() => {
+    const el = editRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const box = el.getBoundingClientRect();
+      const hd = parseFloat(getComputedStyle(el).getPropertyValue("--hd")) || 330;
+      const x = e.clientX - box.left - hd + el.scrollLeft;
+      setBarW((w) => {
+        const next = Math.max(24, Math.min(240, w * Math.exp(-e.deltaY * 0.0025)));
+        zoomAnchor.current = { bar: x / w, x: e.clientX - box.left - hd };
+        return next;
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [view]);
+  // Na het zoomen de maat onder de muis op zijn plek houden.
+  useEffect(() => {
+    const el = editRef.current;
+    const a = zoomAnchor.current;
+    if (!el || !a) return;
+    zoomAnchor.current = null;
+    el.scrollLeft = Math.max(0, a.bar * barW - a.x);
+  }, [barW]);
   /** Welk paneel rechts open staat. */
   const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge">(
     saved0.tab && (saved0.tab !== "challenge" || challenge) ? saved0.tab : challenge ? "challenge" : "theory",
@@ -432,8 +471,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
       bars.slice(from, to),
       {
         bpm,
-        metronome: click,
-        countIn,
+        metronome: click && (!clickRecOnly || forRecording),
+        countIn: countIn && (!countInRecOnly || forRecording),
+        countInBars,
+        accent: clickAccent,
         loop: looping ? { times: null } : null,
         chords: chordGuide,
         // Dempen en faders doet het mengpaneel, dus dat werkt ook midden in het stuk.
@@ -858,6 +899,48 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
     setAudioRev((v) => v + 1);
   }
 
+  /** Hoe lang een bestand is, voor bijsnijden en crossfades. */
+  const sourceSeconds = (takeId: string) => {
+    const t = takesRef.current.find((x) => x.id === takeId);
+    return t ? takeSeconds(t) : 0;
+  };
+  /** Standaardlengte van een crossfade, zoals een korte crossfade in een DAW. */
+  const XFADE = 0.1;
+  function crossfadeSelected(seconds = XFADE) {
+    if (!selRegion) return;
+    editRegions(selRegion.trackId, (l, d) => crossfade(l, selRegion.id, seconds, d.bpm ?? 92, sourceSeconds));
+  }
+
+  /** Het rechtermuisknop-menu van een region. */
+  function regionMenu(trackId: string, r: Region): MenuItem[] {
+    const list = regionsOf(data, takes, trackId, firstTrackId);
+    const left = leftNeighbour(list, r, bpm);
+    const inside = cursor > r.start + 1e-6 && cursor < regionEnd(r, bpm) - 1e-6;
+    const hasX = !!left && regionEnd(left, bpm) > r.start + 1e-6;
+    return [
+      { kind: "title", label: s.regionMenu },
+      { label: s.cmds.split, disabled: !inside, hint: hot.label("split"), onClick: () => splitAtCursor() },
+      {
+        label: s.cmds.crossfade,
+        disabled: !left,
+        hint: hot.label("crossfade"),
+        onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, XFADE, d.bpm ?? 92, sourceSeconds)),
+      },
+      ...(hasX ? [{ label: s.removeCrossfade, onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, 0, d.bpm ?? 92, sourceSeconds)) }] : []),
+      { label: s.removeFades, disabled: !r.fadeIn && !r.fadeOut, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? setFades(x, 0, 0) : x))) },
+      { label: s.resetGain, disabled: !r.gainDb, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? regionGain(x, 0) : x))) },
+      { kind: "sep" },
+      {
+        label: s.deleteRegion,
+        hint: hot.label("clear"),
+        onClick: () => {
+          editRegions(trackId, (l) => l.filter((x) => x.id !== r.id));
+          setSelRegion(null);
+        },
+      },
+    ];
+  }
+
   /** Knippen op de cursor: de geselecteerde region, of wat er op het spoor onder de cursor ligt. */
   function splitAtCursor() {
     const trackId = selRegion?.trackId ?? selected;
@@ -872,32 +955,35 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   // Spatie: afspelen of stoppen (ook van een opname). Enter: naar het begin.
   // F12 of Cmd/Ctrl+Spatie: opnemen, zoals in Pro Tools.
   // ---------------------------------------------------------------- tap tempo
-  // Tap mee op de TAP-knop of zijn toets. Het tempo loopt live mee in het
-  // venster en wordt pas gezet als je even stopt, zodat het één stap is om
-  // terug te draaien.
+  // Klik TAP en je zit in de tapmodus: tap met zijn toets (T in de makemusic-set)
+  // en het tempo loopt live mee in het venster. Klik nog eens op TAP (of Esc) en
+  // het tempo wordt gezet, als één stap om terug te draaien. De toets zelf zet
+  // de tapmodus ook aan, zodat je meteen kunt beginnen.
   const taps = useRef<number[]>([]);
-  const tapTimer = useRef<number | null>(null);
+  const [tapMode, setTapMode] = useState(false);
   const [tapped, setTapped] = useState<number | null>(null);
-  /** `now` is de tijdstempel van de klik of toets (Event.timeStamp, in ms). */
+  /** `now` is de tijdstempel van de toets (Event.timeStamp, in ms). */
   function tap(now: number) {
     if (recordingRef.current) return;
+    if (!tapMode) setTapMode(true);
     const last = taps.current[taps.current.length - 1];
     if (last !== undefined && now - last > TAP_RESET_MS) taps.current = [];
     taps.current = [...taps.current.slice(-8), now];
-    const bpmNow = tapBpm(taps.current);
-    setTapped(bpmNow ?? -1);
-    if (tapTimer.current) window.clearTimeout(tapTimer.current);
-    tapTimer.current = window.setTimeout(() => {
-      const final = tapBpm(taps.current);
-      taps.current = [];
-      setTapped(null);
-      if (final && final !== bpmRef.current) update((d) => void (d.bpm = final));
-    }, 1500);
+    setTapped(tapBpm(taps.current) ?? -1);
   }
-  const bpmRef = useRef(bpm);
+  function endTap() {
+    const final = tapBpm(taps.current);
+    taps.current = [];
+    setTapped(null);
+    setTapMode(false);
+    if (final && final !== bpm) update((d) => void (d.bpm = final));
+  }
   useEffect(() => {
-    bpmRef.current = bpm;
-  }, [bpm]);
+    if (!tapMode) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && endTap();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   // Alle sneltoetsen lopen via de set die je gekozen hebt (Hotkeys.tsx). Hier
   // staat alleen wat elk commando doet. A tot G typen een akkoord, behalve als
@@ -952,6 +1038,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
         setChords(start, chordClip.current.slice(0, total - start));
       },
       split: () => view === "edit" && !recordingRef.current && splitAtCursor(),
+      crossfade: () => view === "edit" && !recordingRef.current && crossfadeSelected(),
       gridCycle: () => setGrid((g) => GRIDS[(GRIDS.indexOf(g) + 1) % GRIDS.length]),
       importAudio: () => !recordingRef.current && askImport(),
       missingAudio: () => setShowMissing(true),
@@ -1072,7 +1159,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, view, tab, selected, grid,
+    zoom: barW, cursor, sel, click, countIn, loop, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -1237,6 +1324,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
         <span className="views">
           <button className={`b dark ${view === "edit" ? "on" : ""}`} {...hot.hk("showEdit")} onClick={() => setView("edit")}>{s.edit}</button>
           <button className={`b dark ${view === "mix" ? "on" : ""}`} {...hot.hk("showMix")} onClick={() => setView("mix")}>{s.mix}</button>
+          <button className="b dark swap" {...hot.hk("toggleEditMix")} title={s.cmds.toggleEditMix} onClick={() => setView((v) => (v === "edit" ? "mix" : "edit"))}>⇄</button>
         </span>
       </div>
 
@@ -1318,8 +1406,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
               }}
             />
           ) : (
-            <button className={`v click ${tapped !== null ? "tapping" : ""}`} disabled={recording} title={s.tempo} onClick={() => setMeta("tempo")}>
-              {tapped !== null ? (tapped > 0 ? tapped.toFixed(2) : "- - -") : bpm.toFixed(2)}
+            <button className={`v click ${tapMode ? "tapping" : ""}`} disabled={recording} title={s.tempo} onClick={() => setMeta("tempo")}>
+              {tapMode ? (tapped && tapped > 0 ? tapped.toFixed(2) : "- - -") : bpm.toFixed(2)}
             </button>
           )}
           <span className="k">{s.meter}</span>
@@ -1343,9 +1431,61 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
         )}
         <div className="col">
           <div className="row">
-            <button className={`b ${click ? "on" : ""}`} {...hot.hk("click")} onClick={() => setClick((v) => !v)}>{s.click}</button>
-            <button className={`b ${countIn ? "on" : ""}`} {...hot.hk("countIn")} onClick={() => setCountIn((v) => !v)}>{s.countIn}</button>
-            <button className={`b tap ${tapped !== null ? "on" : ""}`} {...hot.hk("tapTempo")} title={s.tapHint} disabled={recording} onClick={(e) => tap(e.timeStamp)}>{s.tap}</button>
+            <button
+              className={`b ${click ? "on" : ""}`}
+              {...hot.hk("click")}
+              title={s.rightClickHint}
+              onClick={() => setClick((v) => !v)}
+              onContextMenu={(e) =>
+                ctx.open(e, [
+                  { kind: "title", label: s.clickSettings },
+                  { label: s.click, checked: click, onClick: () => setClick((v) => !v) },
+                  { label: s.clickAccent, checked: clickAccent, onClick: () => setClickAccent((v) => !v) },
+                  { label: s.onlyRecording, checked: clickRecOnly, onClick: () => setClickRecOnly((v) => !v) },
+                  { kind: "sep" },
+                  {
+                    kind: "custom",
+                    render: () => (
+                      <label className="ctxslider">
+                        <span>{s.clickVolume}</span>
+                        <input
+                          type="range" min={0} max={1} step={0.005}
+                          defaultValue={dbToFader(data.mix?.click?.volumeDb ?? 0)}
+                          onChange={(ev) => {
+                            const db = faderToDb(Number(ev.target.value));
+                            setMix("click", (x) => void (x.volumeDb = Number.isFinite(db) ? Math.round(db * 10) / 10 : -100));
+                          }}
+                        />
+                        <span className="num">{formatDb(data.mix?.click?.volumeDb ?? 0)}</span>
+                      </label>
+                    ),
+                  },
+                ])
+              }
+            >{s.click}</button>
+            <button
+              className={`b ${countIn ? "on" : ""}`}
+              {...hot.hk("countIn")}
+              title={s.rightClickHint}
+              onClick={() => setCountIn((v) => !v)}
+              onContextMenu={(e) =>
+                ctx.open(e, [
+                  { kind: "title", label: s.countInSettings },
+                  { label: s.countIn, checked: countIn, onClick: () => setCountIn((v) => !v) },
+                  { kind: "sep" },
+                  ...[1, 2, 4].map((n) => ({ label: s.countInBarsN(n), checked: countInBars === n, onClick: () => setCountInBars(n) })),
+                  { kind: "sep" as const },
+                  { label: s.onlyRecording, checked: countInRecOnly, onClick: () => setCountInRecOnly((v) => !v) },
+                ])
+              }
+            >{countIn && countInBars > 1 ? `${s.countIn} ${countInBars}` : s.countIn}</button>
+            <button
+              className={`b tap ${tapMode ? "on" : ""}`}
+              {...hot.hk("tapTempo")}
+              title={tapMode ? s.tapMode : s.tapHint}
+              disabled={recording}
+              onClick={() => (tapMode ? endTap() : setTapMode(true))}
+            >{s.tap}</button>
           </div>
         </div>
         {lat !== null && (
@@ -1410,7 +1550,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
         </div>
 
         {/* tijdlijn */}
-        <div className="edit">
+        <div className="edit" ref={editRef}>
           <div style={{ position: "relative", minWidth: "max-content" }}>
             <div className="lane ruler">
               <div className="hd">{s.barsBeats}</div>
@@ -1604,9 +1744,20 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
                           setSel(null);
                           setCursor(snap(at, grid));
                         }}
-                        onCommit={(next) => {
+                        onCommit={(next, mode) => {
                           setSelRegion({ trackId: tr.id, id: next.id });
-                          editRegions(tr.id, (l, d) => place(l.filter((x) => x.id !== next.id), next, d.bpm ?? 92));
+                          // Verplaatsen en bijsnijden schuiven wat eronder ligt opzij; fades en
+                          // volume veranderen alleen deze region, zodat een crossfade blijft staan.
+                          if (mode === "move" || mode === "trimStart" || mode === "trimEnd") {
+                            editRegions(tr.id, (l, d) => place(l.filter((x) => x.id !== next.id), next, d.bpm ?? 92));
+                          } else {
+                            editRegions(tr.id, (l) => l.map((x) => (x.id === next.id ? next : x)));
+                          }
+                        }}
+                        onMenu={(e) => {
+                          setSelected(tr.id);
+                          setSelRegion({ trackId: tr.id, id: r.id });
+                          ctx.open(e, regionMenu(tr.id, r));
                         }}
                         onLocate={() => {
                           locateFor.current = r.takeId;
@@ -1769,6 +1920,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
           </div>
         </div>
       )}
+      <ContextMenu menu={ctx.menu} onClose={ctx.close} />
       <div className="status num">
         <span>{title}</span>
         <span>{keyName(data.key, s)} · {bpm} bpm · {total} bars</span>

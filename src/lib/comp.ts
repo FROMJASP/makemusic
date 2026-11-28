@@ -83,40 +83,88 @@ export async function takeIsHere(take: Take): Promise<boolean> {
 
 export function forgetTake(id: string) {
   buffers.delete(id);
-  peaks.delete(id);
+  // De omtrek staat per resolutie bewaard (id:aantal); die moeten allemaal weg.
+  for (const key of [...peaks.keys()]) if (key.startsWith(id + ":")) peaks.delete(key);
 }
 
-const peaks = new Map<string, Promise<number[][]>>();
+const peaks = new Map<string, Promise<Float32Array[]>>();
+
+// De omtrek uitrekenen is het zwaarste werk van de studio: miljoenen monsters
+// per opname. Dat gebeurt in een eigen worker, zodat het beeld en het geluid
+// er nooit op hoeven te wachten. Zonder workers (heel oude omgeving) gaat het
+// hier, met hetzelfde resultaat.
+const PEAK_WORKER = `self.onmessage = (e) => {
+  const { id, channels, buckets } = e.data;
+  const lanes = channels.map((data) => {
+    const per = Math.max(1, Math.floor(data.length / buckets));
+    const out = new Float32Array(buckets);
+    for (let b = 0; b < buckets; b++) {
+      let peak = 0;
+      const end = Math.min(data.length, b * per + per);
+      for (let i = b * per; i < end; i++) { const v = data[i] < 0 ? -data[i] : data[i]; if (v > peak) peak = v; }
+      out[b] = peak;
+    }
+    return out;
+  });
+  self.postMessage({ id, lanes }, lanes.map((l) => l.buffer));
+};`;
+
+let worker: Worker | null | undefined;
+let nextJob = 0;
+const jobs = new Map<number, (lanes: Float32Array[]) => void>();
+
+function peakWorker(): Worker | null {
+  if (worker !== undefined) return worker;
+  try {
+    worker = new Worker(URL.createObjectURL(new Blob([PEAK_WORKER], { type: "text/javascript" })));
+    worker.onmessage = (e: MessageEvent<{ id: number; lanes: Float32Array[] }>) => {
+      jobs.get(e.data.id)?.(e.data.lanes);
+      jobs.delete(e.data.id);
+    };
+  } catch {
+    worker = null;
+  }
+  return worker;
+}
+
+function peaksHere(channels: Float32Array[], buckets: number): Float32Array[] {
+  return channels.map((data) => {
+    const per = Math.max(1, Math.floor(data.length / buckets));
+    const out = new Float32Array(buckets);
+    for (let b = 0; b < buckets; b++) {
+      let peak = 0;
+      const end = Math.min(data.length, b * per + per);
+      for (let i = b * per; i < end; i++) {
+        const v = Math.abs(data[i]);
+        if (v > peak) peak = v;
+      }
+      out[b] = peak;
+    }
+    return out;
+  });
+}
 
 /**
  * De omtrek van een opname per kanaal, samengeperst tot een vast aantal
  * stapeltjes. Eén rij voor mono, twee voor stereo, zodat je in het blokje ziet
  * wat je hebt opgenomen. Het scheelt ook de hele golf in het geheugen houden.
  */
-export async function peaksFor(id: string, buckets: number): Promise<number[][]> {
+export async function peaksFor(id: string, buckets: number): Promise<Float32Array[]> {
   const key = `${id}:${buckets}`;
   let pending = peaks.get(key);
   if (!pending) {
     pending = audioContext()
       .then((ctx) => bufferFor(ctx, id))
       .then((buffer) => {
-        const lanes: number[][] = [];
-        for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
-          const data = buffer.getChannelData(ch);
-          const per = Math.max(1, Math.floor(data.length / buckets));
-          const out: number[] = [];
-          for (let b = 0; b < buckets; b++) {
-            let peak = 0;
-            const start = b * per;
-            for (let i = start; i < start + per && i < data.length; i++) {
-              const v = Math.abs(data[i]);
-              if (v > peak) peak = v;
-            }
-            out.push(peak);
-          }
-          lanes.push(out);
-        }
-        return lanes;
+        // Een kopie per kanaal: die mag naar de worker, het origineel blijft hier om af te spelen.
+        const channels = Array.from({ length: buffer.numberOfChannels }, (_, ch) => buffer.getChannelData(ch).slice());
+        const w = peakWorker();
+        if (!w) return peaksHere(channels, buckets);
+        return new Promise<Float32Array[]>((resolve) => {
+          const job = nextJob++;
+          jobs.set(job, resolve);
+          w.postMessage({ id: job, channels, buckets }, channels.map((c) => c.buffer));
+        });
       });
     peaks.set(key, pending);
   }

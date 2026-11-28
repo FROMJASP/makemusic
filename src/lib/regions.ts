@@ -178,3 +178,64 @@ export function fadeGainAt(r: Region, t: number): number {
   if (r.fadeOut > 0 && t > r.length - r.fadeOut) g = Math.min(g, (r.length - t) / r.fadeOut);
   return g;
 }
+
+/** Volume van een region in decibel, tussen niets (-100) en +12. */
+export function setGain(r: Region, db: number): Region {
+  const v = Math.max(-100, Math.min(12, Math.round(db * 10) / 10));
+  return { ...r, gainDb: v === 0 ? undefined : v };
+}
+
+/** De region die direct voor deze ligt op hetzelfde spoor (rakend of al in een crossfade). */
+export function leftNeighbour(list: Region[], r: Region, bpm: number): Region | null {
+  let best: Region | null = null;
+  for (const x of list) {
+    if (x.id === r.id || x.start >= r.start) continue;
+    const end = regionEnd(x, bpm);
+    if (end < r.start - 1e-6) continue;
+    if (!best || x.start > best.start) best = x;
+  }
+  return best;
+}
+
+/**
+ * Een crossfade tussen een region en die ervoor, `seconds` lang. De linker loopt
+ * door voorbij de naad en de rechter begint eerder, allebei met een fade over
+ * het stuk dat ze delen. Heeft één kant geen geluid meer om te lenen (de take
+ * begint precies op de naad), dan neemt de andere kant het hele stuk. Nul
+ * seconden haalt de crossfade weer weg. `sourceSeconds` geeft per take hoe
+ * lang het bestand is.
+ */
+export function crossfade(
+  list: Region[],
+  rightId: string,
+  seconds: number,
+  bpm: number,
+  sourceSeconds: (takeId: string) => number,
+): Region[] {
+  const s = barSec(bpm);
+  const right = list.find((x) => x.id === rightId);
+  if (!right) return list;
+  const left = leftNeighbour(list, right, bpm);
+  if (!left) return list;
+  // De naad: waar ze elkaar raken, of het midden van een bestaande crossfade.
+  const leftEnd = regionEnd(left, bpm);
+  const seam = leftEnd > right.start + 1e-9 ? (right.start + leftEnd) / 2 : right.start;
+  // Eerst terug naar een naad zonder overlap.
+  const l0 = { ...left, length: (seam - left.start) * s, fadeOut: 0 };
+  const r0 = { ...right, start: seam, offset: right.offset + (seam - right.start) * s, length: right.length - (seam - right.start) * s, fadeIn: 0 };
+  let l1 = l0;
+  let r1 = r0;
+  if (seconds > 0) {
+    const roomL = Math.max(0, sourceSeconds(left.takeId) - (l0.offset + l0.length));
+    const roomR = Math.max(0, r0.offset);
+    let extL = Math.min(seconds / 2, roomL);
+    let extR = Math.min(seconds / 2, roomR);
+    // Wat de ene kant niet kan, neemt de andere over.
+    extL = Math.min(roomL, extL + (seconds / 2 - extR));
+    extR = Math.min(roomR, extR + (seconds / 2 - Math.min(seconds / 2, roomL)));
+    const overlap = extL + extR;
+    l1 = fit({ ...l0, length: l0.length + extL, fadeOut: overlap });
+    r1 = fit({ ...r0, start: seam - extR / s, offset: r0.offset - extR, length: r0.length + extR, fadeIn: overlap });
+  }
+  return list.map((x) => (x.id === left.id ? l1 : x.id === right.id ? r1 : x));
+}

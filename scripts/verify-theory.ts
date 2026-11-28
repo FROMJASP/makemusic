@@ -12,8 +12,8 @@ import { keySignature } from "../src/lib/keyfacts";
 import { triadShape, allTriadShapes, STRING_SETS_ORDER } from "../src/lib/fretboard";
 import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../src/lib/tunings";
 import { detectPitch } from "../src/lib/pitch";
-import { place, split as splitRegion, trimStart, trimEnd, move as moveRegion, setFades, snap, fadeGainAt, regionsOf, regionEnd } from "../src/lib/regions";
-import { comboOf, formatCombo, conflictOf, assign, reservedFor, tapBpm, templateBindings, TEMPLATES } from "../src/lib/hotkeys";
+import { crossfade, setGain, place, split as splitRegion, trimStart, trimEnd, move as moveRegion, setFades, snap, fadeGainAt, regionsOf, regionEnd } from "../src/lib/regions";
+import { comboOf, formatCombo, conflictOf, assign, removeKey, normalize, reservedFor, tapBpm, templateBindings, TEMPLATES } from "../src/lib/hotkeys";
 import { faderToDb, dbToFader, formatDb, formatPan } from "../src/lib/mixer";
 import { formatBbt, formatMinSec, formatLength, compForTrack, compWithPicks, compWithoutTake } from "../src/lib/timeline";
 import { renderPluck } from "../src/lib/pluckSynth";
@@ -628,20 +628,28 @@ check("pan midden", formatPan(0), "0");
   check("toon keypad plus", formatCombo("Num+", false), "Num+");
   check("A is voor akkoorden", reservedFor("A"), "typeChord");
   check("Shift+A is vrij", reservedFor("Shift+A"), null);
-  const b = { play: "Space", loop: "L" } as const;
+  const b = { play: ["Space"], loop: ["L"] };
   check("conflict gevonden", conflictOf(b, "L", "record"), "loop");
   check("geen conflict met zichzelf", conflictOf(b, "L", "loop"), null);
-  check("toewijzen neemt over", assign(b, "record", "L"), { play: "Space", record: "L" });
-  check("weghalen", assign(b, "loop", null), { play: "Space" });
-  check("Pro Tools op Windows", templateBindings("protools", false).taller, "Mod+Up");
-  check("Pro Tools op de Mac", templateBindings("protools", true).taller, "Ctrl+Up");
+  check("toewijzen neemt over", assign(b, "record", "L"), { play: ["Space"], record: ["L"] });
+  check("toewijzen vervangt", assign({ record: ["R", "F12"] }, "record", "F9"), { record: ["F9"] });
+  check("toets erbij", assign({ clear: ["Delete"] }, "clear", "Backspace", "add"), { clear: ["Delete", "Backspace"] });
+  check("erbij neemt het van een ander", assign({ clear: ["Delete"], undo: ["Mod+Z", "Backspace"] }, "clear", "Backspace", "add"), { clear: ["Delete", "Backspace"], undo: ["Mod+Z"] });
+  check("weghalen", assign(b, "loop", null), { play: ["Space"] });
+  check("één toets weghalen", removeKey({ clear: ["Delete", "Backspace"] }, "clear", "Delete"), { clear: ["Backspace"] });
+  check("oude set wordt een lijst", normalize({ play: "Space", clear: ["Delete", "Delete"] }), { play: ["Space"], clear: ["Delete"] });
+  check("Pro Tools op Windows", templateBindings("protools", false).taller, ["Mod+Up"]);
+  check("Pro Tools op de Mac", templateBindings("protools", true).taller, ["Ctrl+Up"]);
+  check("Voorkeuren onder Mod+,", templateBindings("logic", true).preferences, ["Mod+,"]);
+  check("Backspace wist", templateBindings("makemusic", true).clear, ["Delete", "Backspace"]);
+  check("Tab wisselt Edit en Mix", templateBindings("makemusic", true).toggleEditMix, ["Tab", "Mod+="]);
   // Geen template geeft twee commando's dezelfde toets.
   for (const [id, t] of Object.entries(TEMPLATES)) {
-    const combos = Object.values(t.bindings);
+    const combos = Object.values(t.bindings).flat();
     check(`${id}: elke toets één keer`, new Set(combos).size, combos.length);
   }
   // makemusic zelf laat A tot G vrij voor het typen van akkoorden.
-  check("makemusic: A tot G vrij", Object.values(TEMPLATES.makemusic.bindings).filter((c) => reservedFor(c)).length, 0);
+  check("makemusic: A tot G vrij", Object.values(TEMPLATES.makemusic.bindings).flat().filter((c) => reservedFor(c)).length, 0);
   // Tap tempo, met de hand uitgerekend: om de 500 ms is 120 bpm, om de 652 ms
   // is 60000/652 = 92,02 en dus 92; na een gat van drie seconden telt alleen
   // wat erna kwam.
@@ -684,6 +692,21 @@ check("pan midden", formatPan(0), "0");
   // Uit een oud stuk: maat 0 en 1 uit take a horen bij elkaar, maat 3 los.
   const tk = { id: "a", trackId: "t1", startBar: 0, offsetMs: 100, bpm: 120, durationMs: 8000, barCount: 4 } as unknown as Parameters<typeof regionsOf>[1][number];
   const old = { key: cMajor, sections: [], bpm: 120, tracks: [{ id: "t1", name: "1", channel: 0, armed: false }], compByTrack: { t1: { "0": "a", "1": "a", "3": "a" } } };
+  // Crossfades, op 120 bpm, bestanden van 10 seconden. A ligt op maat 0 tot 2,
+  // B begint op maat 2. Een crossfade van 1 seconde: elk een halve seconde.
+  const src = () => 10;
+  const A = R("A", 0, 0, 4);
+  const B = R("B", 2, 2, 4);
+  check("crossfade, beide kanten", crossfade([A, B], "B", 1, 120, src), [R("A", 0, 0, 4.5, 0, 1), R("B", 1.75, 1.5, 4.5, 1, 0)]);
+  // B begint vooraan zijn bestand: dan neemt A de hele seconde.
+  const B0 = R("B", 2, 0, 4);
+  check("crossfade, één kant", crossfade([A, B0], "B", 1, 120, src), [R("A", 0, 0, 5, 0, 1), R("B", 2, 0, 4, 1, 0)]);
+  // Opnieuw zetten gaat uit van de naad, niet van de vorige crossfade.
+  check("crossfade weer weg", crossfade(crossfade([A, B], "B", 1, 120, src), "B", 0, 120, src), [A, B]);
+  check("crossfade zonder buur doet niets", crossfade([B], "B", 1, 120, src), [B]);
+  check("volume", setGain(r, 3.04).gainDb, 3);
+  check("volume begrensd", setGain(r, 20).gainDb, 12);
+  check("volume nul is weg", setGain(r, 0).gainDb, undefined);
   check("regions uit de comp", regionsOf(old, [tk], "t1", "t1").map((x) => [x.start, x.offset, x.length]), [[0, 0.1, 4], [3, 6.1, 2]]);
 }
 

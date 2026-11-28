@@ -9,13 +9,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { Take } from "@/db/schema";
 import { peaksFor, takeIsHere } from "@/lib/comp";
-import { barSec, Region, regionEnd, setFades, snap, takeSeconds, trimEnd, trimStart } from "@/lib/regions";
+import { barSec, Region, regionEnd, setFades, setGain, snap, takeSeconds, trimEnd, trimStart } from "@/lib/regions";
+import { dbToFader, faderToDb, formatDb } from "@/lib/mixer";
 
-type Mode = "move" | "trimStart" | "trimEnd" | "fadeIn" | "fadeOut";
+export type Mode = "move" | "trimStart" | "trimEnd" | "fadeIn" | "fadeOut" | "gain";
 
 export function RegionClip({
   region, take, color, barW, bpm, h, grid, selected, rev, hint, missingLabel, locateLabel,
-  onSelect, onCommit, onLocate,
+  onSelect, onCommit, onLocate, onMenu,
 }: {
   region: Region;
   take: Take | undefined;
@@ -31,10 +32,12 @@ export function RegionClip({
   missingLabel: string;
   locateLabel: string;
   onSelect(atBar: number): void;
-  onCommit(r: Region): void;
+  /** Bij loslaten; `mode` zegt wat er gesleept is, zodat fades en volume een crossfade laten staan. */
+  onCommit(r: Region, mode: Mode): void;
   onLocate(): void;
+  onMenu(e: React.MouseEvent): void;
 }) {
-  const [drag, setDrag] = useState<{ mode: Mode; x: number; orig: Region; cur: Region; moved: boolean } | null>(null);
+  const [drag, setDrag] = useState<{ mode: Mode; x: number; y: number; h: number; orig: Region; cur: Region; moved: boolean } | null>(null);
   const r = drag?.cur ?? region;
   const s = barSec(bpm);
   const left = r.start * barW;
@@ -62,6 +65,8 @@ export function RegionClip({
         if (!ctx) return;
         ctx.clearRect(0, 0, c.width, c.height);
         ctx.fillStyle = "rgba(0,0,0,.62)";
+        // Het volume van de region zie je terug in de golfvorm, zoals clip gain in Pro Tools.
+        const level = Math.min(2, Math.pow(10, (r.gainDb ?? 0) / 20));
         const a = r.offset / dur;
         const b = (r.offset + r.length) / dur;
         const rows = Math.min(2, lanes.length);
@@ -73,7 +78,7 @@ export function RegionClip({
           for (let x = 0; x < c.width; x++) {
             const i = Math.floor((a + (x / c.width) * (b - a)) * n);
             const v = lane[Math.min(n - 1, Math.max(0, i))] ?? 0;
-            const hh = Math.max(1, v * (rowH - 2));
+            const hh = Math.max(1, Math.min(rowH - 2, v * level * (rowH - 2)));
             ctx.fillRect(x, mid - hh / 2, 1, hh);
           }
           if (k > 0) ctx.fillRect(0, Math.round(rowH * k), c.width, 1);
@@ -83,14 +88,15 @@ export function RegionClip({
     return () => {
       alive = false;
     };
-  }, [take, r.offset, r.length, width, h, rev]);
+  }, [take, r.offset, r.length, r.gainDb, width, h, rev]);
 
   function down(mode: Mode) {
     return (e: React.PointerEvent<HTMLElement>) => {
       e.stopPropagation();
       if (e.button !== 0) return;
       e.currentTarget.setPointerCapture(e.pointerId);
-      setDrag({ mode, x: e.clientX, orig: region, cur: region, moved: false });
+      const box = (e.currentTarget.closest(".rg") as HTMLElement).getBoundingClientRect();
+      setDrag({ mode, x: e.clientX, y: e.clientY, h: box.height - 12, orig: region, cur: region, moved: false });
     };
   }
   function moveTo(e: React.PointerEvent<HTMLElement>) {
@@ -104,14 +110,21 @@ export function RegionClip({
     if (drag.mode === "trimEnd") cur = trimEnd(o, snap(regionEnd(o, bpm) + dx, g), bpm, take ? takeSeconds(take) : o.offset + o.length);
     if (drag.mode === "fadeIn") cur = setFades(o, o.fadeIn + dx * s, o.fadeOut);
     if (drag.mode === "fadeOut") cur = setFades(o, o.fadeIn, o.fadeOut - dx * s);
-    setDrag({ ...drag, cur, moved: drag.moved || Math.abs(e.clientX - drag.x) > 2 });
+    if (drag.mode === "gain") {
+      // Omhoog is harder, langs dezelfde curve als de fader; met Shift fijner.
+      // Altijd minstens 160 pixels voor het hele bereik, ook op een laag spoor.
+      const p = dbToFader(o.gainDb ?? 0) - ((e.clientY - drag.y) / Math.max(160, drag.h)) * (e.shiftKey ? 0.25 : 1);
+      cur = setGain(o, faderToDb(Math.max(0, Math.min(1, p))));
+    }
+    const moved = drag.moved || Math.abs(e.clientX - drag.x) > 2 || Math.abs(e.clientY - drag.y) > 2;
+    setDrag({ ...drag, cur, moved });
   }
   function up(e: React.PointerEvent<HTMLElement>) {
     e.stopPropagation();
     if (!drag) return;
-    const { moved, cur, orig } = drag;
+    const { moved, cur, orig, mode } = drag;
     setDrag(null);
-    if (moved) onCommit(cur);
+    if (moved) onCommit(cur, mode);
     else {
       const box = e.currentTarget.closest(".rg")!.getBoundingClientRect();
       onSelect(orig.start + (e.clientX - box.left) / barW);
@@ -122,6 +135,8 @@ export function RegionClip({
   const fo = (r.fadeOut / s) * barW;
   const missing = !take || !here;
   const handlers = (mode: Mode) => ({ onPointerDown: down(mode), onPointerMove: moveTo, onPointerUp: up });
+  // De volumelijn: bovenaan is +12 dB, zoals de fader.
+  const gainY = 12 + (1 - dbToFader(r.gainDb ?? 0)) * Math.max(0, h - 4 - 12);
 
   return (
     <div
@@ -129,6 +144,7 @@ export function RegionClip({
       style={{ left, width, background: `color-mix(in srgb, ${color} 62%, #262628)` }}
       title={missing ? `${take?.name ?? ""}: ${missingLabel}` : `${take?.name ?? ""}. ${hint}`}
       {...handlers("move")}
+      onContextMenu={onMenu}
     >
       <span className="cn" style={{ background: color }}>{take?.name ?? ""}</span>
       <canvas ref={canvas} />
@@ -146,6 +162,12 @@ export function RegionClip({
           {locateLabel}
         </button>
       ) : null}
+      {!missing && (
+        <span className={`gain ${drag?.mode === "gain" ? "on" : ""}`} style={{ top: gainY - 3 }} {...handlers("gain")}>
+          <i />
+          {(drag?.mode === "gain" || (r.gainDb ?? 0) !== 0) && <b className="num">{formatDb(r.gainDb ?? 0)} dB</b>}
+        </span>
+      )}
       <span className="edge l" {...handlers("trimStart")} />
       <span className="edge r" {...handlers("trimEnd")} />
       <span className="fh l" style={{ left: Math.max(0, fi - 4) }} {...handlers("fadeIn")} />

@@ -204,6 +204,10 @@ export interface PlayOptions {
   loop?: { times: number | null } | null;
   /** De akkoorden zelf uit laten; dan hoor je alleen de klik en jezelf. */
   chords?: boolean;
+  /** Hoeveel maten aftellen als countIn aan staat. Standaard één. */
+  countInBars?: number;
+  /** De eerste tel van elke maat hoger klikken. Standaard aan. */
+  accent?: boolean;
   /** Kanalen van het mengpaneel voor de klik en de akkoorden; anders rechtstreeks naar de uitgang. */
   outs?: { click?: AudioNode; chords?: AudioNode };
 }
@@ -251,7 +255,9 @@ export async function playBars(
   clicks.connect(opts.outs?.click ?? c.destination);
 
   const start = c.currentTime + 0.12;
-  const lead = opts.countIn ? beats * beat : 0;
+  const leadBars = opts.countIn ? Math.max(1, Math.round(opts.countInBars ?? 1)) : 0;
+  const lead = leadBars * beats * beat;
+  const accent = opts.accent ?? true;
   const laps = opts.loop ? opts.loop.times : 1;
   const totalBars = laps === null ? Infinity : bars.length * laps;
   const withChords = opts.chords ?? true;
@@ -261,12 +267,12 @@ export async function playBars(
   let stopped = false;
 
   if (opts.countIn) {
-    for (let b = 0; b < beats; b++) click(c, clicks, start + b * beat, b === 0);
+    for (let b = 0; b < beats * leadBars; b++) click(c, clicks, start + b * beat, accent && b % beats === 0);
   }
 
   function scheduleBar(bar: { chord: string; key: Key }, at: number) {
     if (opts.metronome) {
-      for (let b = 0; b < beats; b++) click(c, clicks, at + b * beat, b === 0);
+      for (let b = 0; b < beats; b++) click(c, clicks, at + b * beat, accent && b === 0);
     }
     if (!withChords) return;
     const notes = bar.chord.trim() ? chordMidi(bar.chord, bar.key) : [];
