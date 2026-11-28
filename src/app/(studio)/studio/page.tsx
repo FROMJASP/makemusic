@@ -1,6 +1,6 @@
 import { desc, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { songs, takes } from "@/db/schema";
+import { songs } from "@/db/schema";
 import { getLang } from "@/i18n/server";
 import { CHALLENGES, inStudio } from "@/content/challenges";
 import { Dashboard } from "@/components/studio/Dashboard";
@@ -17,7 +17,8 @@ export default async function DashboardPage() {
       data: songs.data,
       challengeId: songs.challengeId,
       updatedAt: songs.updatedAt,
-      takes: sql<number>`(select count(*) from ${takes} where ${takes.songId} = ${songs.id})`.mapWith(Number),
+      // Met de tabelnamen erbij: anders leest Postgres "id" als takes.id en telt hij altijd nul.
+      takes: sql<number>`(select count(*) from takes t where t.song_id = songs.id)`.mapWith(Number),
     })
     .from(songs)
     .orderBy(desc(songs.updatedAt));
