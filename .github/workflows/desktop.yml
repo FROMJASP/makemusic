@@ -108,7 +108,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          ls -la dist
+          # De bestanden zitten in submappen per soort (dmg/, nsis/, ...).
+          mapfile -t files < <(find dist -type f)
+          printf '%s\n' "${files[@]}"
           pre=""
           case "${TAG#desktop-}" in *-*) pre="--prerelease" ;; esac
-          gh release create "$TAG" dist/* --repo "${{ github.repository }}" --title "makemusic ${TAG#desktop-}" --notes "Desktop-build van ${TAG}." $pre
+          gh release create "$TAG" "${files[@]}" --repo "${{ github.repository }}" --title "makemusic ${TAG#desktop-}" --notes "Desktop-build van ${TAG}." $pre
