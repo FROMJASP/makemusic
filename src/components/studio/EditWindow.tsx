@@ -36,6 +36,8 @@ import { MixWindow, StripSpec } from "./MixWindow";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { upsertSong } from "@/app/actions";
 import { StudioMenus } from "./StudioMenus";
+import { useHotkeys } from "./Hotkeys";
+import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
 import { checkAll, type Constraint } from "@/lib/constraints";
 import { DICTS } from "@/i18n/dict";
@@ -183,7 +185,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   const [view, setView] = useState<"edit" | "mix">("edit");
   /** Welk paneel rechts open staat. */
   const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge">(challenge ? "challenge" : "theory");
-  const [renaming, setRenaming] = useState<string | null>(null);
+  /** Welk spoor hernoemd wordt, en waar: in de sporenlijst of in de spoorkop. */
+  const [renaming, setRenaming] = useState<{ id: string; at: "side" | "head" } | null>(null);
   const [addMenu, setAddMenu] = useState(false);
   useEffect(() => {
     if (!addMenu) return;
@@ -639,35 +642,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   }
 
   /** De toetsen voor akkoorden en ongedaan maken. Waar als de toets gebruikt is. */
+  /** A tot en met G zonder modifier: een akkoord typen op de cursor. */
   function chordKey(e: KeyboardEvent): boolean {
-    const mod = e.metaKey || e.ctrlKey;
-    const k = e.key.toLowerCase();
-    if (mod && k === "z") {
-      travel(!e.shiftKey);
-      return true;
-    }
-    if (mod && k === "y") {
-      travel(false);
-      return true;
-    }
     if (view !== "edit" || recordingRef.current) return false;
-    if (mod && k === "c") {
-      const { from, to } = chordTarget();
-      chordClip.current = bars.slice(from, to).map((b) => b.chord.trim());
-      return true;
-    }
-    if (mod && k === "v") {
-      if (!chordClip.current.length) return false;
-      const start = sel ? sel.from : Math.min(total - 1, Math.floor(cursor));
-      setChords(start, chordClip.current.slice(0, total - start));
-      return true;
-    }
-    if (e.key === "Delete" || e.key === "Backspace") {
-      const { from, to } = chordTarget();
-      setChords(from, Array.from({ length: to - from }, () => ""));
-      return true;
-    }
-    if (!mod && !e.altKey && /^[a-g]$/i.test(e.key)) {
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && /^[a-g]$/i.test(e.key)) {
       openChordEditor(Math.floor(cursor), e.key.toUpperCase());
       return true;
     }
@@ -719,20 +697,98 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
 
   // Spatie: afspelen of stoppen (ook van een opname). Enter: naar het begin.
   // F12 of Cmd/Ctrl+Spatie: opnemen, zoals in Pro Tools.
-  const keys = useRef({ play, stop: () => {}, toggleRecord, stepHeight: (() => {}) as (dir: 1 | -1) => void, chordKey: (() => false) as (e: KeyboardEvent) => boolean });
+  // ---------------------------------------------------------------- tap tempo
+  // Tap mee op de TAP-knop of zijn toets. Het tempo loopt live mee in het
+  // venster en wordt pas gezet als je even stopt, zodat het één stap is om
+  // terug te draaien.
+  const taps = useRef<number[]>([]);
+  const tapTimer = useRef<number | null>(null);
+  const [tapped, setTapped] = useState<number | null>(null);
+  /** `now` is de tijdstempel van de klik of toets (Event.timeStamp, in ms). */
+  function tap(now: number) {
+    if (recordingRef.current) return;
+    const last = taps.current[taps.current.length - 1];
+    if (last !== undefined && now - last > TAP_RESET_MS) taps.current = [];
+    taps.current = [...taps.current.slice(-8), now];
+    const bpmNow = tapBpm(taps.current);
+    setTapped(bpmNow ?? -1);
+    if (tapTimer.current) window.clearTimeout(tapTimer.current);
+    tapTimer.current = window.setTimeout(() => {
+      const final = tapBpm(taps.current);
+      taps.current = [];
+      setTapped(null);
+      if (final && final !== bpmRef.current) update((d) => void (d.bpm = final));
+    }, 1500);
+  }
+  const bpmRef = useRef(bpm);
   useEffect(() => {
-    keys.current = {
-      play,
-      toggleRecord,
-      stepHeight,
-      chordKey,
-      stop: () => {
-        if (recordingRef.current) void stopRecording();
-        else stop();
-        setSel(null);
-        setCursor(0);
-      },
+    bpmRef.current = bpm;
+  }, [bpm]);
+
+  // Alle sneltoetsen lopen via de set die je gekozen hebt (Hotkeys.tsx). Hier
+  // staat alleen wat elk commando doet. A tot G typen een akkoord, behalve als
+  // je set zo'n letter aan een commando gegeven heeft.
+  const hot = useHotkeys();
+  const cmdRun = useRef<Partial<Record<CommandId, (e: Event) => void>>>({});
+  const chordLetter = useRef<(e: KeyboardEvent) => boolean>(() => false);
+  const keys = useRef({ stop: () => {} });
+  useEffect(() => {
+    const selTrack = () => tracks.find((t) => t.id === selected);
+    const toStart = () => {
+      if (recordingRef.current) void stopRecording();
+      else stop();
+      setSel(null);
+      setCursor(0);
     };
+    keys.current = { stop: toStart };
+    chordLetter.current = chordKey;
+    cmdRun.current = {
+      play,
+      stop: () => (recordingRef.current ? void stopRecording() : stop()),
+      toStart,
+      record: toggleRecord,
+      loop: () => setLoop((v) => !v),
+      click: () => setClick((v) => !v),
+      countIn: () => setCountIn((v) => !v),
+      tapTempo: (e) => tap(e.timeStamp),
+      toggleEditMix: () => setView((v) => (v === "edit" ? "mix" : "edit")),
+      showEdit: () => setView("edit"),
+      showMix: () => setView("mix"),
+      newMono: () => !recording && addTrack(false),
+      newStereo: () => !recording && addTrack(true),
+      renameTrack: () => selTrack() && view === "edit" && setRenaming({ id: selected, at: "head" }),
+      armTrack: () => {
+        const t = selTrack();
+        if (t && !recording) updateTrack(t.id, (x) => void (x.armed = !x.armed));
+      },
+      muteTrack: () => setMute((m) => ({ ...m, [selected]: !m[selected] })),
+      soloTrack: () => setSolo((m) => ({ ...m, [selected]: !m[selected] })),
+      taller: () => stepHeight(1),
+      shorter: () => stepHeight(-1),
+      undo: () => travel(true),
+      redo: () => travel(false),
+      copy: () => {
+        if (view !== "edit" || recordingRef.current) return;
+        const { from, to } = chordTarget();
+        chordClip.current = bars.slice(from, to).map((b) => b.chord.trim());
+      },
+      paste: () => {
+        if (view !== "edit" || recordingRef.current || !chordClip.current.length) return;
+        const start = sel ? sel.from : Math.min(total - 1, Math.floor(cursor));
+        setChords(start, chordClip.current.slice(0, total - start));
+      },
+      clear: () => {
+        if (view !== "edit" || recordingRef.current) return;
+        const { from, to } = chordTarget();
+        setChords(from, Array.from({ length: to - from }, () => ""));
+      },
+      zoomIn: () => setBarW((w) => Math.min(240, Math.round(w * 1.25))),
+      zoomOut: () => setBarW((w) => Math.max(24, Math.round(w / 1.25))),
+    };
+  });
+  const hotRef = useRef(hot);
+  useEffect(() => {
+    hotRef.current = hot;
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -740,23 +796,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
       // Een zwevend venster (Tools, Setup) heeft zijn eigen toetsen.
       if (document.querySelector(".studio .win-overlay")) return;
-      if (keys.current.chordKey(e)) {
+      const combo = comboOf(e, hotRef.current.mac);
+      const cmd = combo ? hotRef.current.commandFor(combo) : null;
+      const fn = cmd ? cmdRun.current[cmd] : undefined;
+      // Een ingedrukt gehouden toets herhaalt alleen waar dat zin heeft.
+      if (fn && e.repeat && !["taller", "shorter", "zoomIn", "zoomOut", "undo", "redo"].includes(cmd!)) {
         e.preventDefault();
-      } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && (e.metaKey || e.ctrlKey)) {
+        return;
+      }
+      if (fn) {
         e.preventDefault();
-        keys.current.stepHeight(e.key === "ArrowUp" ? 1 : -1);
-      } else if (e.key === "=" && (e.metaKey || e.ctrlKey)) {
+        fn(e);
+      } else if (chordLetter.current(e)) {
         e.preventDefault();
-        setView((v) => (v === "edit" ? "mix" : "edit"));
-      } else if (e.key === "F12" || (e.code === "Space" && (e.metaKey || e.ctrlKey))) {
-        e.preventDefault();
-        keys.current.toggleRecord();
-      } else if (e.code === "Space") {
-        e.preventDefault();
-        keys.current.play();
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        keys.current.stop();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -865,6 +917,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
     <>
       <button
         className={`b rec ${tr.armed ? (recording ? "on" : "on blink") : ""}`}
+        {...(tr.id === selected ? hot.hk("armTrack") : {})}
         title={s.recArm}
         disabled={recording}
         onClick={(e) => { e.stopPropagation(); updateTrack(tr.id, (x) => void (x.armed = !x.armed)); }}
@@ -878,8 +931,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   );
   const soloMute = (id: string) => (
     <>
-      <button className={`b solo ${solo[id] ? "on" : ""}`} onClick={() => setSolo((m) => ({ ...m, [id]: !m[id] }))}>S</button>
-      <button className={`b mute ${mute[id] ? "on" : ""}`} onClick={() => setMute((m) => ({ ...m, [id]: !m[id] }))}>M</button>
+      <button className={`b solo ${solo[id] ? "on" : ""}`} {...(id === selected ? hot.hk("soloTrack") : {})} onClick={() => setSolo((m) => ({ ...m, [id]: !m[id] }))}>S</button>
+      <button className={`b mute ${mute[id] ? "on" : ""}`} {...(id === selected ? hot.hk("muteTrack") : {})} onClick={() => setMute((m) => ({ ...m, [id]: !m[id] }))}>M</button>
     </>
   );
   const inputSelect = (tr: TrackSpec) => (
@@ -926,6 +979,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
       onDb: (db) => updateTrack(tr.id, (x) => void (x.volumeDb = db)),
       onPan: (pan) => updateTrack(tr.id, (x) => void (x.pan = pan)),
       meter: trackMeter(tr),
+      onRename: (name) => updateTrack(tr.id, (x) => void (x.name = name)),
       input: inputSelect(tr),
       buttons: (
         <>
@@ -943,7 +997,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   ];
 
   return (
-    <div className="studio">
+    <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
       <div className="appbar">
         <span className="brand">makemusic</span>
         <StudioMenus lang={lang} />
@@ -965,8 +1019,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
           </span>
         )}
         <span className="views">
-          <button className={`b dark ${view === "edit" ? "on" : ""}`} onClick={() => setView("edit")}>{s.edit}</button>
-          <button className={`b dark ${view === "mix" ? "on" : ""}`} onClick={() => setView("mix")} title="Cmd/Ctrl + =">{s.mix}</button>
+          <button className={`b dark ${view === "edit" ? "on" : ""}`} {...hot.hk("showEdit")} onClick={() => setView("edit")}>{s.edit}</button>
+          <button className={`b dark ${view === "mix" ? "on" : ""}`} {...hot.hk("showMix")} onClick={() => setView("mix")}>{s.mix}</button>
         </span>
       </div>
 
@@ -974,10 +1028,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
       <div className="tools">
         <div className="col">
           <div className="row">
-            <button className="b dark" title={s.zoomOut} onClick={() => setBarW((w) => Math.max(24, Math.round(w / 1.25)))}>
+            <button className="b dark" {...hot.hk("zoomOut")} title={s.zoomOut} onClick={() => setBarW((w) => Math.max(24, Math.round(w / 1.25)))}>
               −
             </button>
-            <button className="b dark" title={s.zoomIn} onClick={() => setBarW((w) => Math.min(240, Math.round(w * 1.25)))}>
+            <button className="b dark" {...hot.hk("zoomIn")} title={s.zoomIn} onClick={() => setBarW((w) => Math.min(240, Math.round(w * 1.25)))}>
               +
             </button>
           </div>
@@ -1005,19 +1059,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
           <span className="v">{formatLength(sel ? sel.to - sel.from : 0)}</span>
         </div>
         <div className="transport">
-          <button className="b" title={s.toStart} onClick={() => keys.current.stop()}>
+          <button className="b" {...hot.hk("toStart")} title={s.toStart} onClick={() => keys.current.stop()}>
             <svg className="ico" viewBox="0 0 12 12"><path d="M2 2v8M10 2 4 6l6 4z" fill="currentColor" /></svg>
           </button>
-          <button className="b" title={s.stop} onClick={() => (recordingRef.current ? void stopRecording() : stop())}>
+          <button className="b" {...hot.hk("stop")} title={s.stop} onClick={() => (recordingRef.current ? void stopRecording() : stop())}>
             <svg className="ico" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="currentColor" /></svg>
           </button>
-          <button className={`b ${playing ? "on" : ""}`} title={s.play} onClick={play}>
+          <button className={`b ${playing ? "on" : ""}`} {...hot.hk("play")} title={s.play} onClick={play}>
             <svg className="ico" viewBox="0 0 12 12"><path d="M3 1.5v9l7-4.5z" fill={playing ? "#fff" : "#5fe08a"} /></svg>
           </button>
-          <button className={`b rec ${recording ? "on" : ""}`} title={`${s.record} (F12)`} onClick={toggleRecord}>
+          <button className={`b rec ${recording ? "on" : ""}`} {...hot.hk("record")} title={s.record} onClick={toggleRecord}>
             <svg className="ico" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="currentColor" /></svg>
           </button>
-          <button className={`b ${loop ? "on" : ""}`} title={s.loop} onClick={() => setLoop((v) => !v)}>
+          <button className={`b ${loop ? "on" : ""}`} {...hot.hk("loop")} title={s.loop} onClick={() => setLoop((v) => !v)}>
             <svg className="ico" viewBox="0 0 14 12"><path d="M2 8V5a2 2 0 0 1 2-2h7l-2-2M12 4v3a2 2 0 0 1-2 2H3l2 2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
           </button>
         </div>
@@ -1042,7 +1096,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
               }}
             />
           ) : (
-            <button className="v click" disabled={recording} title={s.tempo} onClick={() => setMeta("tempo")}>{bpm.toFixed(2)}</button>
+            <button className={`v click ${tapped !== null ? "tapping" : ""}`} disabled={recording} title={s.tempo} onClick={() => setMeta("tempo")}>
+              {tapped !== null ? (tapped > 0 ? tapped.toFixed(2) : "- - -") : bpm.toFixed(2)}
+            </button>
           )}
           <span className="k">{s.meter}</span>
           <span className="v">4/4</span>
@@ -1065,8 +1121,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
         )}
         <div className="col">
           <div className="row">
-            <button className={`b ${click ? "on" : ""}`} onClick={() => setClick((v) => !v)}>{s.click}</button>
-            <button className={`b ${countIn ? "on" : ""}`} onClick={() => setCountIn((v) => !v)}>{s.countIn}</button>
+            <button className={`b ${click ? "on" : ""}`} {...hot.hk("click")} onClick={() => setClick((v) => !v)}>{s.click}</button>
+            <button className={`b ${countIn ? "on" : ""}`} {...hot.hk("countIn")} onClick={() => setCountIn((v) => !v)}>{s.countIn}</button>
+            <button className={`b tap ${tapped !== null ? "on" : ""}`} {...hot.hk("tapTempo")} title={s.tapHint} disabled={recording} onClick={(e) => tap(e.timeStamp)}>{s.tap}</button>
           </div>
         </div>
         {lat !== null && (
@@ -1089,8 +1146,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
               <button className="b dark add" title={s.addTrack} disabled={recording} onClick={() => setAddMenu((v) => !v)}>+</button>
               {addMenu && (
                 <span className="drop">
-                  <button onClick={() => addTrack(false)}>{s.monoTrack}</button>
-                  <button onClick={() => addTrack(true)}>{s.stereoTrack}</button>
+                  <button {...hot.hk("newMono")} onClick={() => addTrack(false)}>{s.monoTrack}<kbd>{hot.label("newMono")}</kbd></button>
+                  <button {...hot.hk("newStereo")} onClick={() => addTrack(true)}>{s.stereoTrack}<kbd>{hot.label("newStereo")}</kbd></button>
                 </span>
               )}
             </span>
@@ -1101,12 +1158,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
             {tracks.map((tr, i) => (
               <div key={tr.id} className={selected === tr.id ? "s" : ""} onClick={() => setSelected(tr.id)} title={s.renameHint}>
                 <i style={{ background: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }} />
-                {renaming === tr.id ? (
+                {renaming?.id === tr.id && renaming.at === "side" ? (
                   <input
                     className="rn"
                     defaultValue={tr.name}
                     autoFocus
                     maxLength={40}
+                    onFocus={(e) => e.target.select()}
                     onBlur={(e) => {
                       setRenaming(null);
                       const v = e.target.value.trim();
@@ -1118,7 +1176,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
                     }}
                   />
                 ) : (
-                  <span className="tn" onDoubleClick={() => setRenaming(tr.id)}>{tr.name}</span>
+                  <span className="tn" onDoubleClick={() => setRenaming({ id: tr.id, at: "side" })}>{tr.name}</span>
                 )}
                 {tracks.length > 1 && !recording && (
                   <button className="del" title={s.deleteTrack} onClick={(e) => { e.stopPropagation(); deleteTrack(tr.id, tr.name); }}>×</button>
@@ -1233,7 +1291,30 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
                     {resizer(tr)}
                     <span className="cb" style={{ background: color }} />
                     <div className="nmcol">
-                      <div className="name">{tr.name}{tr.stereo && <span className="st" title={s.stereoTrack}>st</span>}</div>
+                      {renaming?.id === tr.id && renaming.at === "head" ? (
+                        <input
+                          className="name edit"
+                          defaultValue={tr.name}
+                          autoFocus
+                          maxLength={40}
+                          onClick={(e) => e.stopPropagation()}
+                          onFocus={(e) => e.target.select()}
+                          onBlur={(e) => {
+                            setRenaming(null);
+                            const v = e.target.value.trim();
+                            if (v && v !== tr.name) updateTrack(tr.id, (x) => void (x.name = v));
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") e.currentTarget.blur();
+                            if (e.key === "Escape") setRenaming(null);
+                          }}
+                        />
+                      ) : (
+                        <div className="name" title={s.renameHint} {...(selected === tr.id ? hot.hk("renameTrack") : {})} onDoubleClick={(e) => { e.stopPropagation(); setRenaming({ id: tr.id, at: "head" }); }}>
+                          <span className="nm">{tr.name}</span>
+                          {tr.stereo && <span className="st" title={s.stereoTrack}>st</span>}
+                        </div>
+                      )}
                       <div className="btns">
                         {recButtons(tr)}
                         {soloMute(tr.id)}

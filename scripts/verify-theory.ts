@@ -12,6 +12,7 @@ import { keySignature } from "../src/lib/keyfacts";
 import { triadShape, allTriadShapes, STRING_SETS_ORDER } from "../src/lib/fretboard";
 import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../src/lib/tunings";
 import { detectPitch } from "../src/lib/pitch";
+import { comboOf, formatCombo, conflictOf, assign, reservedFor, tapBpm, templateBindings, TEMPLATES } from "../src/lib/hotkeys";
 import { faderToDb, dbToFader, formatDb, formatPan } from "../src/lib/mixer";
 import { formatBbt, formatMinSec, formatLength, compForTrack, compWithPicks, compWithoutTake } from "../src/lib/timeline";
 import { renderPluck } from "../src/lib/pluckSynth";
@@ -606,6 +607,48 @@ check("pan midden", formatPan(0), "0");
   check("Eb mineur septiemen", sym("Eb", "minor", true), ["Ebm7", "Fm7b5", "Gbmaj7", "Abm7", "Bbm7", "Cbmaj7", "Db7"]);
   check("F# mineur septiemen", sym("F#", "minor", true), ["F#m7", "G#m7b5", "Amaj7", "Bm7", "C#m7", "Dmaj7", "E7"]);
   check("Bb majeur drieklanken", sym("Bb", "major"), ["Bb", "Cm", "Dm", "Eb", "F", "Gm", "Adim"]);
+}
+
+// --- 22. Sneltoetsen en tap tempo ----------------------------------------
+{
+  const ev = (code: string, m: Partial<{ meta: boolean; ctrl: boolean; alt: boolean; shift: boolean }> = {}) =>
+    ({ code, metaKey: !!m.meta, ctrlKey: !!m.ctrl, altKey: !!m.alt, shiftKey: !!m.shift });
+  check("Cmd+Shift+Z op de Mac", comboOf(ev("KeyZ", { meta: true, shift: true }), true), "Mod+Shift+Z");
+  check("Ctrl+Shift+Z op Windows", comboOf(ev("KeyZ", { ctrl: true, shift: true }), false), "Mod+Shift+Z");
+  check("Ctrl op de Mac is eigen", comboOf(ev("ArrowUp", { ctrl: true }), true), "Ctrl+Up");
+  check("Option-toets blijft de letter", comboOf(ev("KeyL", { alt: true }), true), "Alt+L");
+  check("spatie", comboOf(ev("Space"), true), "Space");
+  check("keypad 7", comboOf(ev("Numpad7"), false), "Num7");
+  check("alleen Shift is niets", comboOf(ev("ShiftLeft", { shift: true }), true), null);
+  check("Escape is niets", comboOf(ev("Escape"), true), null);
+  check("toon op de Mac", formatCombo("Mod+Shift+Z", true), "⇧⌘Z");
+  check("toon op Windows", formatCombo("Mod+Shift+Z", false), "Ctrl+Shift+Z");
+  check("toon pijl", formatCombo("Mod+Up", true), "⌘↑");
+  check("toon keypad plus", formatCombo("Num+", false), "Num+");
+  check("A is voor akkoorden", reservedFor("A"), "typeChord");
+  check("Shift+A is vrij", reservedFor("Shift+A"), null);
+  const b = { play: "Space", loop: "L" } as const;
+  check("conflict gevonden", conflictOf(b, "L", "record"), "loop");
+  check("geen conflict met zichzelf", conflictOf(b, "L", "loop"), null);
+  check("toewijzen neemt over", assign(b, "record", "L"), { play: "Space", record: "L" });
+  check("weghalen", assign(b, "loop", null), { play: "Space" });
+  check("Pro Tools op Windows", templateBindings("protools", false).taller, "Mod+Up");
+  check("Pro Tools op de Mac", templateBindings("protools", true).taller, "Ctrl+Up");
+  // Geen template geeft twee commando's dezelfde toets.
+  for (const [id, t] of Object.entries(TEMPLATES)) {
+    const combos = Object.values(t.bindings);
+    check(`${id}: elke toets één keer`, new Set(combos).size, combos.length);
+  }
+  // makemusic zelf laat A tot G vrij voor het typen van akkoorden.
+  check("makemusic: A tot G vrij", Object.values(TEMPLATES.makemusic.bindings).filter((c) => reservedFor(c)).length, 0);
+  // Tap tempo, met de hand uitgerekend: om de 500 ms is 120 bpm, om de 652 ms
+  // is 60000/652 = 92,02 en dus 92; na een gat van drie seconden telt alleen
+  // wat erna kwam.
+  check("tap 120", tapBpm([0, 500, 1000, 1500]), 120);
+  check("tap 92", tapBpm([0, 652, 1304, 1956]), 92);
+  check("tap één tik", tapBpm([1000]), null);
+  check("tap na een gat", tapBpm([0, 400, 3400, 4000, 4600]), 100);
+  check("tap alleen de laatste acht", tapBpm([0, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000]), 120);
 }
 
 // -------------------------------------------------------------------------

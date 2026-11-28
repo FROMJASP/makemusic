@@ -14,6 +14,7 @@ import { ALL_KEYS, keyId } from "@/lib/keys";
 import type { Key } from "@/lib/theory";
 import { createProject, deleteProject } from "@/app/(studio)/studio/actions";
 import { StudioMenus } from "./StudioMenus";
+import { useHotkeys } from "./Hotkeys";
 
 export interface ProjectRow {
   id: string;
@@ -37,6 +38,7 @@ export interface ChallengeRow {
 export function Dashboard({ lang, projects, challenges }: { lang: Lang; projects: ProjectRow[]; challenges: ChallengeRow[] }) {
   const s = STUDIO[lang];
   const router = useRouter();
+  const hot = useHotkeys();
   const keyLabel = (k: Key) => `${k.tonic} ${k.mode === "major" ? s.major : s.minor}`;
   const [filter, setFilter] = useState("");
   const shown = projects.filter((p) => p.title.toLowerCase().includes(filter.trim().toLowerCase()));
@@ -50,7 +52,7 @@ export function Dashboard({ lang, projects, challenges }: { lang: Lang; projects
   const keyOptions = options();
 
   return (
-    <div className="studio">
+    <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
       <div className="appbar">
         <span className="brand">makemusic</span>
         <StudioMenus lang={lang} />

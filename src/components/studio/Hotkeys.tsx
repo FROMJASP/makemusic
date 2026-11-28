@@ -1,0 +1,355 @@
+"use client";
+
+// Sneltoetsen instellen, zoals de Key Map-stand in Ableton: zet de mapping-stand
+// aan, dan staat bij elke knop zijn toets. Klik een knop en druk een toets. Heeft
+// een ander commando die toets al, dan zie je dat en kies je of je hem overneemt.
+// Sets staan op deze computer (localStorage), zodat iedereen die hier werkt een
+// eigen set kan kiezen. Het rekenwerk staat in src/lib/hotkeys.ts.
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  assign,
+  Bindings,
+  browserReserved,
+  CommandId,
+  COMMANDS,
+  comboOf,
+  conflictOf,
+  formatCombo,
+  reservedFor,
+  TemplateId,
+  templateBindings,
+  TEMPLATES,
+} from "@/lib/hotkeys";
+import { STUDIO, type StudioDict } from "@/i18n/studio";
+import type { Lang } from "@/i18n/dict";
+
+// ---------------------------------------------------------------- opslag
+
+export interface HotkeySet {
+  id: string;
+  name: string;
+  template: TemplateId;
+  bindings: Bindings;
+}
+interface Stored {
+  active: string;
+  sets: HotkeySet[];
+}
+
+const KEY = "makemusic-hotkeys-v1";
+const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+
+function fresh(mac: boolean): Stored {
+  return { active: "default", sets: [{ id: "default", name: "makemusic", template: "makemusic", bindings: templateBindings("makemusic", mac) }] };
+}
+
+let cache: Stored | null = null;
+const listeners = new Set<() => void>();
+function read(): Stored {
+  if (cache) return cache;
+  try {
+    const raw = localStorage.getItem(KEY);
+    const parsed = raw ? (JSON.parse(raw) as Stored) : null;
+    cache = parsed?.sets?.length ? parsed : fresh(isMac());
+  } catch {
+    cache = fresh(isMac());
+  }
+  return cache;
+}
+function write(next: Stored) {
+  cache = next;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    // Geen opslag (privévenster): dan geldt het voor nu.
+  }
+  listeners.forEach((l) => l());
+}
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+const SERVER: Stored = fresh(false);
+
+// ---------------------------------------------------------------- context
+
+interface Pending {
+  cmd: CommandId;
+  combo: string;
+  /** Wie de toets al heeft, of dat hij een akkoordletter is. */
+  taken: CommandId | null;
+  chordLetter: boolean;
+  browser: boolean;
+}
+
+interface HotkeysApi {
+  mac: boolean;
+  sets: HotkeySet[];
+  active: HotkeySet;
+  bindings: Bindings;
+  label(cmd: CommandId): string;
+  commandFor(combo: string): CommandId | null;
+  /** Props voor een knop: zo weet de mapping-stand welke knop wat doet. */
+  hk(cmd: CommandId): { "data-cmd": CommandId; "data-key": string };
+  mapping: boolean;
+  setMapping(on: boolean): void;
+  listening: CommandId | null;
+  listen(cmd: CommandId | null): void;
+  setActive(id: string): void;
+  createSet(name: string, template: TemplateId): void;
+  renameSet(id: string, name: string): void;
+  deleteSet(id: string): void;
+  resetSet(id: string): void;
+  setBinding(cmd: CommandId, combo: string | null): void;
+}
+
+const Ctx = createContext<HotkeysApi | null>(null);
+
+export function useHotkeys(): HotkeysApi {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useHotkeys buiten HotkeysProvider");
+  return v;
+}
+
+export function HotkeysProvider({ lang, children }: { lang: Lang; children: React.ReactNode }) {
+  const s = STUDIO[lang];
+  const store = useSyncExternalStore(subscribe, read, () => SERVER);
+  const mac = useSyncExternalStore(subscribe, isMac, () => false);
+  const active = store.sets.find((x) => x.id === store.active) ?? store.sets[0];
+  const bindings = active.bindings;
+  const [mapping, setMappingState] = useState(false);
+  const [listening, setListening] = useState<CommandId | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const update = useCallback(
+    (fn: (st: Stored) => Stored) => write(fn(read())),
+    [],
+  );
+  const setBinding = useCallback(
+    (cmd: CommandId, combo: string | null) =>
+      update((st) => ({ ...st, sets: st.sets.map((x) => (x.id === st.active ? { ...x, bindings: assign(x.bindings, cmd, combo) } : x)) })),
+    [update],
+  );
+
+  const setMapping = useCallback((on: boolean) => {
+    setMappingState(on);
+    setListening(null);
+    setPending(null);
+    setNotice(null);
+  }, []);
+
+  /** Een toets die je net drukte: vrij is meteen toewijzen, bezet vraagt eerst. */
+  const offer = useCallback(
+    (cmd: CommandId, combo: string) => {
+      const taken = conflictOf(bindings, combo, cmd);
+      const chordLetter = !!reservedFor(combo);
+      const browser = browserReserved(combo);
+      if (!taken && !chordLetter && !browser) {
+        setBinding(cmd, combo);
+        setListening(null);
+        setNotice(s.hkAssigned(s.cmds[cmd], formatCombo(combo, mac)));
+        return;
+      }
+      setPending({ cmd, combo, taken, chordLetter, browser });
+    },
+    [bindings, setBinding, s, mac],
+  );
+
+  // Klikken in de mapping-stand: niet de knop indrukken, maar hem kiezen.
+  useEffect(() => {
+    if (!mapping) return;
+    const onClick = (e: MouseEvent) => {
+      const el = (e.target as HTMLElement).closest?.("[data-cmd]") as HTMLElement | null;
+      if (!el || el.closest("[data-hk-ui]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPending(null);
+      setNotice(null);
+      setListening(el.dataset.cmd as CommandId);
+    };
+    window.addEventListener("click", onClick, true);
+    return () => window.removeEventListener("click", onClick, true);
+  }, [mapping]);
+
+  // Luisteren naar de nieuwe toets. Escape annuleert, Backspace haalt hem weg.
+  useEffect(() => {
+    if (!listening || pending) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code === "Escape") return setListening(null);
+      if (e.code === "Backspace" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        setBinding(listening, null);
+        setNotice(s.hkRemoved(s.cmds[listening]));
+        return setListening(null);
+      }
+      const combo = comboOf(e, mac);
+      if (combo) offer(listening, combo);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [listening, pending, mac, offer, setBinding, s]);
+
+  const api = useMemo<HotkeysApi>(
+    () => ({
+      mac,
+      sets: store.sets,
+      active,
+      bindings,
+      label: (cmd) => formatCombo(bindings[cmd], mac),
+      commandFor: (combo) => conflictOf(bindings, combo),
+      hk: (cmd) => ({ "data-cmd": cmd, "data-key": formatCombo(bindings[cmd], mac) }),
+      mapping,
+      setMapping,
+      listening,
+      listen: (cmd) => {
+        setPending(null);
+        setNotice(null);
+        setListening(cmd);
+      },
+      setActive: (id) => update((st) => ({ ...st, active: id })),
+      createSet: (name, template) =>
+        update((st) => {
+          const id = crypto.randomUUID();
+          return { active: id, sets: [...st.sets, { id, name, template, bindings: templateBindings(template, mac) }] };
+        }),
+      renameSet: (id, name) => update((st) => ({ ...st, sets: st.sets.map((x) => (x.id === id ? { ...x, name } : x)) })),
+      deleteSet: (id) =>
+        update((st) => {
+          const sets = st.sets.filter((x) => x.id !== id);
+          if (!sets.length) return fresh(mac);
+          return { active: st.active === id ? sets[0].id : st.active, sets };
+        }),
+      resetSet: (id) =>
+        update((st) => ({ ...st, sets: st.sets.map((x) => (x.id === id ? { ...x, bindings: templateBindings(x.template, mac) } : x)) })),
+      setBinding,
+    }),
+    [mac, store.sets, active, bindings, mapping, setMapping, listening, update, setBinding],
+  );
+
+  return (
+    <Ctx.Provider value={api}>
+      {children}
+      {(mapping || listening) && (
+        <MapBar
+          s={s}
+          api={api}
+          pending={pending}
+          notice={notice}
+          onAccept={() => {
+            if (!pending) return;
+            setBinding(pending.cmd, pending.combo);
+            setNotice(s.hkAssigned(s.cmds[pending.cmd], formatCombo(pending.combo, mac)));
+            setPending(null);
+            setListening(null);
+          }}
+          onCancel={() => {
+            setPending(null);
+            setListening(null);
+          }}
+        />
+      )}
+    </Ctx.Provider>
+  );
+}
+
+/** De balk onderin tijdens de mapping-stand: wat je doet, en de keuze bij een conflict. */
+function MapBar({ s, api, pending, notice, onAccept, onCancel }: {
+  s: StudioDict; api: HotkeysApi; pending: Pending | null; notice: string | null; onAccept(): void; onCancel(): void;
+}) {
+  const key = pending ? formatCombo(pending.combo, api.mac) : "";
+  return (
+    <div className="mapbar" data-hk-ui>
+      <span className="mtag">{s.hkMapping}</span>
+      <select value={api.active.id} onChange={(e) => api.setActive(e.target.value)} title={s.hkSet}>
+        {api.sets.map((x) => (
+          <option key={x.id} value={x.id}>{x.name}</option>
+        ))}
+      </select>
+      {pending ? (
+        <span className="msg warn">
+          {pending.taken && <>{s.hkTaken(key, s.cmds[pending.taken])} </>}
+          {pending.chordLetter && <>{s.hkChordLetter(key)} </>}
+          {pending.browser && <>{s.hkBrowser(key)} </>}
+          <b>{s.hkUseFor(key, s.cmds[pending.cmd])}</b>
+          <button className="b on" onClick={onAccept}>{pending.taken ? s.hkReplace : s.hkUse}</button>
+          <button className="b" onClick={onCancel}>{s.hkCancel}</button>
+        </span>
+      ) : api.listening ? (
+        <span className="msg live">{s.hkPress(s.cmds[api.listening])}</span>
+      ) : (
+        <span className="msg">{notice ?? s.hkIntro}</span>
+      )}
+      <span className="sp" />
+      <button className="b dark" onClick={() => window.dispatchEvent(new CustomEvent("studio:open", { detail: "hotkeys" }))}>{s.hkAll}</button>
+      {api.mapping && <button className="b on" onClick={() => api.setMapping(false)}>{s.hkDone}</button>}
+    </div>
+  );
+}
+
+/** Het venster met alle sneltoetsen, per groep, en het beheer van de sets. */
+export function HotkeysPanel({ s }: { s: StudioDict }) {
+  const api = useHotkeys();
+  const [template, setTemplate] = useState<TemplateId>("protools");
+  const groups = ["transport", "windows", "tracks", "edit"] as const;
+  return (
+    <div className="hkpanel">
+      <div className="sets">
+        <label>
+          <span>{s.hkSet}</span>
+          <select value={api.active.id} onChange={(e) => api.setActive(e.target.value)}>
+            {api.sets.map((x) => (
+              <option key={x.id} value={x.id}>{x.name}</option>
+            ))}
+          </select>
+        </label>
+        <input
+          key={api.active.id}
+          className="name"
+          defaultValue={api.active.name}
+          title={s.hkRenameSet}
+          onBlur={(e) => e.target.value.trim() && api.renameSet(api.active.id, e.target.value.trim())}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        />
+        <button className="b dark" title={s.hkResetHint(TEMPLATES[api.active.template].name)} onClick={() => window.confirm(s.hkResetAsk) && api.resetSet(api.active.id)}>{s.hkReset}</button>
+        <button className="b dark" disabled={api.sets.length < 2} onClick={() => window.confirm(s.hkDeleteAsk(api.active.name)) && api.deleteSet(api.active.id)}>{s.hkDelete}</button>
+      </div>
+      <div className="sets">
+        <span>{s.hkNewFrom}</span>
+        <select value={template} onChange={(e) => setTemplate(e.target.value as TemplateId)}>
+          {(Object.keys(TEMPLATES) as TemplateId[]).map((t) => (
+            <option key={t} value={t}>{TEMPLATES[t].name}</option>
+          ))}
+        </select>
+        <button className="b" onClick={() => api.createSet(TEMPLATES[template].name, template)}>{s.hkCreate}</button>
+        <span className="hint">{s.hkTemplateNote}</span>
+      </div>
+      <p className="hint">{s.hkPanelHint}</p>
+      <div className="groups">
+        {groups.map((g) => (
+          <section key={g}>
+            <h3>{s.cmdGroups[g]}</h3>
+            {COMMANDS.filter((c) => c.group === g).map((c) => (
+              <div key={c.id} className={`row ${api.listening === c.id ? "listening" : ""}`}>
+                <span>{s.cmds[c.id]}</span>
+                <button className="key" data-hk-ui onClick={() => api.listen(api.listening === c.id ? null : c.id)}>
+                  {api.listening === c.id ? s.hkPressShort : api.label(c.id) || "-"}
+                </button>
+                <button className="x" title={s.hkRemove} disabled={!api.bindings[c.id]} onClick={() => api.setBinding(c.id, null)}>×</button>
+              </div>
+            ))}
+          </section>
+        ))}
+        <section>
+          <h3>{s.cmdGroups.fixed}</h3>
+          <div className="row"><span>{s.hkTypeChord}</span><span className="key fixed">A … G</span></div>
+          <div className="row"><span>{s.hkCancelKey}</span><span className="key fixed">Esc</span></div>
+        </section>
+      </div>
+    </div>
+  );
+}

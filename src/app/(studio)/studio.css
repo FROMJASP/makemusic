@@ -358,3 +358,65 @@ body:has(.studio)::after { display: none; }
   background: #2c2c2e; border: 1px solid #111; border-radius: 4px; box-shadow: 0 8px 20px rgba(0,0,0,.5); }
 .studio .side .ph .drop button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 3px; font-size: 12px; color: var(--ink); text-transform: none; letter-spacing: 0; font-weight: 500; }
 .studio .side .ph .drop button:hover { background: var(--sel); color: #fff; }
+
+/* sneltoetsen: de mapping-stand, zoals Key Map in Ableton */
+.studio .appbar .m.keys { margin-left: 6px; border: 1px solid #555; padding: 2px 8px; }
+.studio .appbar .m.keys.on { background: var(--amber); border-color: var(--amber); color: #1a1200; }
+.studio .appbar .drop kbd { margin-left: auto; padding-left: 16px; font: inherit; font-size: 11px; color: var(--ink3); }
+.studio .appbar .drop button { display: flex; }
+.studio .side .ph .drop button { display: flex; }
+.studio .side .ph .drop kbd { margin-left: auto; padding-left: 14px; font: inherit; font-size: 11px; color: var(--ink3); }
+.studio.mapping [data-cmd] { position: relative; outline: 1px dashed rgba(240, 168, 60, .75); outline-offset: 1px; }
+.studio.mapping [data-cmd]::after {
+  content: attr(data-key); position: absolute; top: -8px; right: -6px; z-index: 30; pointer-events: none;
+  padding: 0 4px; border-radius: 3px; background: var(--amber); color: #1a1200;
+  font: 700 9.5px/14px var(--font-inter), system-ui, sans-serif; letter-spacing: 0; white-space: nowrap; text-transform: none;
+}
+.studio.mapping [data-cmd][data-key=""]::after { content: "+"; background: #4a4a4d; color: var(--ink2); }
+.studio.mapping .trk > .hd { overflow: visible; }
+/* De mapping-balk staat buiten .studio (hij hoort bij de provider), dus hier
+   alles met eigen waarden in plaats van de variabelen van de studio. */
+.mapbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 200; height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+  background: #2b2110; border-top: 1px solid #f0a83c; color: #e4e4e4; font: 500 12px/1.25 var(--font-inter), system-ui, sans-serif;
+}
+.mapbar .mtag { font-weight: 800; letter-spacing: .1em; color: #f0a83c; font-size: 10.5px; }
+.mapbar select { height: 22px; background: #1d1d1f; color: #e4e4e4; border: 1px solid #111; border-radius: 3px; font: inherit; }
+.mapbar .msg { display: flex; align-items: center; gap: 8px; color: #b4b4b4; }
+.mapbar .msg.live { color: #fff; font-weight: 600; }
+.mapbar .msg.warn { color: #ffd28a; }
+.mapbar .msg.warn b { color: #fff; }
+.mapbar .sp { flex: 1; }
+.mapbar .b {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 3px; cursor: pointer; font: inherit; font-weight: 600; color: #e4e4e4;
+  background: linear-gradient(180deg, #5a5a5d, #444447); border: 1px solid #1a1a1a;
+}
+.mapbar .b.dark { background: linear-gradient(180deg, #2c2c2e, #232325); color: #b4b4b4; }
+.mapbar .b.on { background: linear-gradient(180deg, #4a7be0, #2f5cc0); color: #fff; }
+
+/* het Hotkeys-venster */
+.studio .hkpanel { display: grid; gap: 10px; font-size: 12px; }
+.studio .hkpanel .sets { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.studio .hkpanel .sets label { display: flex; align-items: center; gap: 8px; color: var(--ink2); }
+.studio .hkpanel select, .studio .hkpanel input.name { height: 24px; background: #1d1d1f; color: var(--ink); border: 1px solid #111; border-radius: 3px; font: inherit; padding: 0 6px; }
+.studio .hkpanel input.name { width: 180px; }
+.studio .hkpanel .b { height: 24px; }
+.studio .hkpanel .hint { color: var(--ink3); font-size: 11px; margin: 0; }
+.studio .hkpanel .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px 22px; }
+.studio .hkpanel h3 { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink3); margin: 6px 0 4px; }
+.studio .hkpanel .row { display: grid; grid-template-columns: 1fr auto 20px; align-items: center; gap: 6px; padding: 2px 0; border-bottom: 1px solid #333; }
+.studio .hkpanel .row.listening { background: rgba(61, 111, 209, .18); }
+.studio .hkpanel .key { all: unset; cursor: pointer; min-width: 74px; text-align: center; padding: 2px 8px; border-radius: 3px; background: #1d1d1f; border: 1px solid #111; font-weight: 600; color: var(--ink); }
+.studio .hkpanel .row.listening .key { border-color: var(--sel); color: #9ec0ff; }
+.studio .hkpanel .key.fixed { cursor: default; color: var(--ink3); }
+.studio .hkpanel .x { all: unset; cursor: pointer; color: var(--ink3); text-align: center; }
+.studio .hkpanel .x:disabled { opacity: .3; cursor: default; }
+.studio .hkpanel .x:hover:not(:disabled) { color: var(--red); }
+
+/* tap tempo en hernoemen */
+.studio .b.tap { min-width: 38px; }
+.studio .lcdbox .v.click.tapping { color: #fff; }
+.studio .trk .name { cursor: text; }
+.studio .trk .name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .trk input.name.edit { width: 100%; color: var(--ink); font: inherit; font-weight: 600; font-size: 11.5px; border-color: var(--sel); outline: none; }
+.studio .mixer input.plate.edit { width: auto; color: var(--ink); font: inherit; font-weight: 600; text-align: center; outline: none; border-left-color: #111; border-right-color: #111; border-bottom-color: #111; }

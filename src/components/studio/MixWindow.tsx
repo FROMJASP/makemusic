@@ -5,7 +5,7 @@
 // Rechts de master. Alles werkt meteen, ook tijdens het afspelen: elk kanaal is
 // een vaste weg in het mengpaneel (src/lib/mixer.ts).
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import { dbToFader, faderToDb, formatDb, formatPan } from "@/lib/mixer";
 import { Meter } from "./Meter";
@@ -19,6 +19,8 @@ export interface StripSpec {
   pan: number | null;
   onDb(db: number): void;
   onPan?(pan: number): void;
+  /** Hernoemen met een dubbelklik op het naambordje (alleen echte sporen). */
+  onRename?(name: string): void;
   meter(): (AnalyserNode | null)[];
   /** Een rij met de ingang (alleen echte sporen). */
   input?: React.ReactNode;
@@ -48,6 +50,7 @@ export function MixWindow({ strips, s }: { strips: StripSpec[]; s: StudioDict })
 }
 
 function Strip({ st, s }: { st: StripSpec; s: StudioDict }) {
+  const [renaming, setRenaming] = useState(false);
   return (
     <div className={`strip ${st.master ? "master" : ""}`}>
       <div className="sec ins">
@@ -78,9 +81,34 @@ function Strip({ st, s }: { st: StripSpec; s: StudioDict }) {
         <Meter sources={st.meter} className="tall" />
       </div>
       <div className="lcd vol num">{formatDb(st.db)}</div>
-      <div className="plate" style={{ borderTopColor: st.color }} title={st.name}>
-        <span>{st.name}</span>
-      </div>
+      {renaming && st.onRename ? (
+        <input
+          className="plate edit"
+          style={{ borderTopColor: st.color }}
+          defaultValue={st.name}
+          autoFocus
+          maxLength={40}
+          onFocus={(e) => e.target.select()}
+          onBlur={(e) => {
+            setRenaming(false);
+            const v = e.target.value.trim();
+            if (v && v !== st.name) st.onRename?.(v);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Escape") setRenaming(false);
+          }}
+        />
+      ) : (
+        <div
+          className="plate"
+          style={{ borderTopColor: st.color }}
+          title={st.onRename ? `${st.name}. ${s.renameHint}` : st.name}
+          onDoubleClick={() => st.onRename && setRenaming(true)}
+        >
+          <span>{st.name}</span>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,9 +1,16 @@
 import { Inter } from "next/font/google";
 import "./studio.css";
+import { getLang } from "@/i18n/server";
+import { HotkeysProvider } from "@/components/studio/Hotkeys";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
-/** De studio: geen tabbladen of figuurtjes van de app, het hele venster is de DAW. */
-export default function StudioLayout({ children }: { children: React.ReactNode }) {
-  return <div className={inter.variable}>{children}</div>;
+/** De studio: het hele venster is de DAW, met sneltoetsen die je zelf instelt. */
+export default async function StudioLayout({ children }: { children: React.ReactNode }) {
+  const lang = await getLang();
+  return (
+    <div className={inter.variable}>
+      <HotkeysProvider lang={lang}>{children}</HotkeysProvider>
+    </div>
+  );
 }

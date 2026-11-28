@@ -53,6 +53,19 @@ nooit een tweede.
   zonder verbonden kaart. Hoogte per spoor (`TrackSpec.height`, 46 tot 320):
   slepen aan de onderrand, dubbelklik terug, Ctrl/Cmd + pijl voor het
   geselecteerde spoor. Een stereo-take tekent twee banen.
+- **Sneltoetsen** (`src/lib/hotkeys.ts`, `studio/Hotkeys.tsx`): elke handeling is
+  een commando met hoogstens één toets, in sets die op deze computer staan
+  (localStorage), zodat meerdere mensen elk hun eigen set kiezen. Templates:
+  makemusic, Pro Tools, Logic, Ableton, Cubase, REAPER. Knop "Keys" (of Mod+K)
+  zet de mapping-stand aan: bij elke knop zijn toets, klik en druk een toets,
+  een conflict vraagt Vervangen of Annuleren. Een knop krijgt `{...hot.hk(cmd)}`;
+  wat een commando doet staat in `cmdRun` in `EditWindow.tsx` (vensters in
+  `StudioMenus.tsx`). A tot G typen een akkoord, behalve als de set zo'n letter
+  aan een commando gaf. Edit en Mix: wisselen, of elk een eigen toets.
+- **Tap tempo**: de TAP-knop of zijn toets; het tempo loopt live mee en wordt
+  gezet na anderhalve seconde zonder tik (`tapBpm`, in `verify:theory`).
+- **Spoornamen**: dubbelklik in de sporenlijst, in de spoorkop of op het
+  naambordje in de mixer.
 - **Challenges** zijn projecten met eisen; de eisen komen uit
   `questKeys` in het stuk. Challenges met een tweede partij in triads staan er
   niet tussen (`inStudio`), die kun je in de studio nog niet invoeren.

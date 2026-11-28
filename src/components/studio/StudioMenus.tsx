@@ -16,14 +16,55 @@ import { TriadTrainer } from "@/components/TriadTrainer";
 import { EnginePanel } from "@/components/EnginePanel";
 import { AudioSettings } from "@/components/AudioSettings";
 import { UpdateSettings } from "@/components/UpdateCheck";
+import { HotkeysPanel, useHotkeys } from "./Hotkeys";
+import { comboOf, type CommandId } from "@/lib/hotkeys";
 
-type WindowId = "tuner" | "triads" | "engine" | "prefs";
+type WindowId = "tuner" | "triads" | "engine" | "prefs" | "hotkeys";
 
 export function StudioMenus({ lang, children }: { lang: Lang; children?: React.ReactNode }) {
   const s = STUDIO[lang];
   const [menu, setMenu] = useState<"tools" | "setup" | null>(null);
   const [win, setWin] = useState<WindowId | null>(null);
   const bar = useRef<HTMLSpanElement>(null);
+  const hot = useHotkeys();
+
+  // Vensters openen vanuit een sneltoets of van elders in de studio.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      setMenu(null);
+      setWin((e as CustomEvent<WindowId>).detail);
+    };
+    window.addEventListener("studio:open", onOpen);
+    return () => window.removeEventListener("studio:open", onOpen);
+  }, []);
+
+  // De sneltoetsen voor vensters en de mapping-stand; de rest doet de studio zelf.
+  const winKeys = useRef<(cmd: CommandId) => boolean>(() => false);
+  useEffect(() => {
+    winKeys.current = (cmd) => {
+      const map: Partial<Record<CommandId, WindowId>> = { tuner: "tuner", triads: "triads", preferences: "prefs", hotkeys: "hotkeys" };
+      if (cmd === "mapping") {
+        setWin(null);
+        hot.setMapping(!hot.mapping);
+        return true;
+      }
+      const w = map[cmd];
+      if (!w) return false;
+      setWin((cur) => (cur === w ? null : w));
+      return true;
+    };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      const combo = comboOf(e, hot.mac);
+      const cmd = combo ? hot.commandFor(combo) : null;
+      if (cmd && winKeys.current(cmd)) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [hot]);
 
   // Een open menu gaat dicht bij een klik ernaast; een venster bij Esc.
   useEffect(() => {
@@ -45,7 +86,7 @@ export function StudioMenus({ lang, children }: { lang: Lang; children?: React.R
     setMenu(null);
     setWin(w);
   };
-  const titles: Record<WindowId, string> = { tuner: s.tuner, triads: s.triadTrainer, engine: s.playbackEngine, prefs: s.preferences };
+  const titles: Record<WindowId, string> = { tuner: s.tuner, triads: s.triadTrainer, engine: s.playbackEngine, prefs: s.preferences, hotkeys: s.cmds.hotkeys };
 
   return (
     <>
@@ -56,8 +97,8 @@ export function StudioMenus({ lang, children }: { lang: Lang; children?: React.R
           <button className={`m ${menu === "tools" ? "on" : ""}`} onClick={() => setMenu(menu === "tools" ? null : "tools")}>{s.tools}</button>
           {menu === "tools" && (
             <span className="drop">
-              <button onClick={() => open("tuner")}>{s.tuner}</button>
-              <button onClick={() => open("triads")}>{s.triadTrainer}</button>
+              <button {...hot.hk("tuner")} onClick={() => open("tuner")}>{s.tuner}<kbd>{hot.label("tuner")}</kbd></button>
+              <button {...hot.hk("triads")} onClick={() => open("triads")}>{s.triadTrainer}<kbd>{hot.label("triads")}</kbd></button>
             </span>
           )}
         </span>
@@ -66,10 +107,20 @@ export function StudioMenus({ lang, children }: { lang: Lang; children?: React.R
           {menu === "setup" && (
             <span className="drop">
               <button onClick={() => open("engine")}>{s.playbackEngine}</button>
-              <button onClick={() => open("prefs")}>{s.preferences}</button>
+              <button {...hot.hk("hotkeys")} onClick={() => open("hotkeys")}>{s.cmds.hotkeys}<kbd>{hot.label("hotkeys")}</kbd></button>
+              <button {...hot.hk("preferences")} onClick={() => open("prefs")}>{s.preferences}<kbd>{hot.label("preferences")}</kbd></button>
             </span>
           )}
         </span>
+        <button
+          className={`m keys ${hot.mapping ? "on" : ""}`}
+          data-hk-ui
+          {...hot.hk("mapping")}
+          title={s.cmds.mapping}
+          onClick={() => hot.setMapping(!hot.mapping)}
+        >
+          {s.hkKeysButton}
+        </button>
       </span>
 
       {win && (
@@ -83,6 +134,7 @@ export function StudioMenus({ lang, children }: { lang: Lang; children?: React.R
               {win === "tuner" && <Tuner />}
               {win === "triads" && <TriadTrainer />}
               {win === "engine" && <EnginePanel />}
+              {win === "hotkeys" && <HotkeysPanel s={s} />}
               {win === "prefs" && (
                 <div className="prefs">
                   <h3>{s.language}</h3>
