@@ -25,7 +25,14 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis",
+      "app",
+      "dmg",
+      "appimage",
+      "deb",
+      "rpm"
+    ],
     "category": "Music",
     "license": "AGPL-3.0-or-later",
     "licenseFile": "../LICENSE",
@@ -39,6 +46,18 @@
     ],
     "macOS": {
       "minimumSystemVersion": "10.15"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg1MjdCQjczOUEwMTA0M0MKUldROEJBR2FjN3NuaFdic1FCYXNYTmd6UGRNM2NpT3J3bVdRa1JEWVhST1VqVTFJQ3gySnVmMkoK",
+      "endpoints": [
+        "https://github.com/FROMJASP/makemusic/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

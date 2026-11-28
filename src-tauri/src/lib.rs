@@ -123,6 +123,11 @@ fn engine_record_stop(audio: State<Audio>) -> Result<Option<Recording>, String> 
 
 pub fn run() {
     tauri::Builder::default()
+        // Bijwerken: de app zoekt in de nieuwste GitHub-release naar latest.json en
+        // neemt alleen een versie aan die met onze sleutel ondertekend is.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        // Herstarten na het bijwerken.
+        .plugin(tauri_plugin_process::init())
         .manage(Audio::default())
         .invoke_handler(tauri::generate_handler![
             engine_devices,

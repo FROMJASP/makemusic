@@ -5,6 +5,7 @@ import { Flourish } from "@/components/Character";
 import { AudioSettings } from "@/components/AudioSettings";
 import { PanelPage } from "@/components/PanelPage";
 import { SITE } from "@/i18n/site";
+import { UpdateSettings } from "@/components/UpdateCheck";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +65,7 @@ export default async function SettingsPage() {
           {SITE[lang].source}
         </a>
       </p>
+      <UpdateSettings />
     </div>
     </PanelPage>
   );

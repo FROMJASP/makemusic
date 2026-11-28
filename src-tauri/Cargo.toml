@@ -18,6 +18,8 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 makemusic-engine = { path = "../engine" }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 [features]
 asio = ["makemusic-engine/asio"]

@@ -73,6 +73,19 @@ nooit een tweede.
 - Een nieuwe desktop-versie uitbrengen: `git tag desktop-0.2.0 && git push
   origin desktop-0.2.0`. Een streepje in de versie (`-dev.1`) maakt er een
   proefversie van.
+- **Bijwerken gaat vanzelf.** Het scherm komt van de server en is dus altijd
+  nieuw na een deploy van main. De app eromheen (venster en motor) werkt zich
+  bij via de updater: hij leest `latest.json` uit de nieuwste gewone release
+  (proefversies tellen niet mee) en meldt rechtsonder dat er een nieuwe versie
+  is; onder Instellingen staat de versie en "Zoek naar updates"
+  (`src/components/UpdateCheck.tsx`). De versie van de app komt uit de tag.
+- **Updates zijn ondertekend.** De sleutel staat alleen op de Mini in
+  `~/.tauri/makemusic-updater.key` (wachtwoord in `.password` ernaast) en in de
+  GitHub-geheimen `TAURI_SIGNING_PRIVATE_KEY` en
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Kwijt is kwijt: met een nieuwe sleutel
+  nemen bestaande installaties geen update meer aan en moet iedereen opnieuw
+  downloaden. Op Linux werkt bijwerken alleen voor de AppImage, niet voor
+  .deb of .rpm. Er wordt geen .msi meer gemaakt (WiX wil geen proefversies).
 
 ## Desktop-app
 

@@ -1,8 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Het hoofdvenster mag de geluidsmotor aansturen, ook als de pagina van onze eigen servers komt.",
-  "windows": ["main"],
+  "description": "Het hoofdvenster mag de geluidsmotor aansturen en zichzelf bijwerken, ook als de pagina van onze eigen servers komt.",
+  "windows": [
+    "main"
+  ],
   "remote": {
     "urls": [
       "https://makemusic.iam-studios.com",
@@ -10,5 +12,9 @@
       "https://mini.makemusic.iam-studios.com"
     ]
   },
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "updater:default",
+    "process:allow-restart"
+  ]
 }

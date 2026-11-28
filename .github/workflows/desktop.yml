@@ -69,22 +69,51 @@ jobs:
       - name: Motor testen
         run: cargo test -p makemusic-engine
 
+      # De versie komt uit de tag (desktop-0.2.0 wordt 0.2.0), zodat de app weet
+      # welke versie hij is en de updater kan vergelijken. De updatebestanden
+      # worden ondertekend met de sleutel uit de geheimen van de repo; zonder die
+      # sleutel stopt de build, want een niet-ondertekende update neemt de app
+      # toch niet aan.
       - name: App bouwen
         shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           features=""
           if [ "$RUNNER_OS" = "Windows" ]; then features="--features asio"; fi
-          pnpm tauri build --target ${{ matrix.target }} $features
+          version=""
+          case "$GITHUB_REF" in refs/tags/desktop-*) version="${GITHUB_REF_NAME#desktop-}" ;; esac
+          if [ -n "$version" ]; then
+            pnpm tauri build --target ${{ matrix.target }} $features --config "{\"version\":\"$version\"}"
+          else
+            pnpm tauri build --target ${{ matrix.target }} $features
+          fi
 
-      # Alleen de installatiebestanden, niet de hulpbestanden van de bundler.
+      # Op de Mac maken beide builds een makemusic.app.tar.gz; met de architectuur
+      # in de naam kunnen ze naast elkaar in één release staan.
+      - name: Mac-update een eigen naam geven
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cd target/${{ matrix.target }}/release/bundle/macos
+          arch="${{ matrix.target }}"; arch="${arch%%-*}"
+          mv makemusic.app.tar.gz "makemusic_${arch}.app.tar.gz"
+          mv makemusic.app.tar.gz.sig "makemusic_${arch}.app.tar.gz.sig"
+
+      # De installatiebestanden en wat de updater nodig heeft (ondertekende
+      # pakketjes), niet de hulpbestanden van de bundler.
       - uses: actions/upload-artifact@v5
         with:
           name: makemusic-${{ matrix.target }}
           path: |
             target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz
+            target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz.sig
             target/${{ matrix.target }}/release/bundle/nsis/*.exe
-            target/${{ matrix.target }}/release/bundle/msi/*.msi
+            target/${{ matrix.target }}/release/bundle/nsis/*.exe.sig
             target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            target/${{ matrix.target }}/release/bundle/appimage/*.AppImage.sig
             target/${{ matrix.target }}/release/bundle/deb/*.deb
             target/${{ matrix.target }}/release/bundle/rpm/*.rpm
           if-no-files-found: error
@@ -113,4 +142,26 @@ jobs:
           printf '%s\n' "${files[@]}"
           pre=""
           case "${TAG#desktop-}" in *-*) pre="--prerelease" ;; esac
-          gh release create "$TAG" "${files[@]}" --repo "${{ github.repository }}" --title "makemusic ${TAG#desktop-}" --notes "Desktop-build van ${TAG}." $pre
+          # latest.json: waar de geïnstalleerde apps kijken of er iets nieuws is.
+          # Per systeem het pakketje en zijn handtekening. De app leest hem uit
+          # releases/latest, en daar staan voorlopige versies nooit, dus wie de
+          # gewone versie heeft krijgt geen proefversie aangeboden.
+          version="${TAG#desktop-}"
+          base="https://github.com/${{ github.repository }}/releases/download/${TAG}"
+          platforms="{}"
+          add() {
+            local key="$1" file
+            file=$(find dist -type f -name "$2" | head -1)
+            [ -n "$file" ] && [ -f "$file.sig" ] || { echo "Geen update voor $key"; return; }
+            platforms=$(jq --arg k "$key" --arg url "$base/$(basename "$file")" --rawfile sig "$file.sig" \
+              '. + {($k): {url: $url, signature: ($sig | rtrimstr("\n"))}}' <<< "$platforms")
+          }
+          add darwin-aarch64 'makemusic_aarch64.app.tar.gz'
+          add darwin-x86_64 'makemusic_x86_64.app.tar.gz'
+          add windows-x86_64 '*_x64-setup.exe'
+          add linux-x86_64 '*.AppImage'
+          jq -n --arg v "$version" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg n "makemusic $version" \
+            --argjson p "$platforms" '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > dist/latest.json
+          cat dist/latest.json
+          files+=(dist/latest.json)
+          gh release create "$TAG" "${files[@]}" --repo "${{ github.repository }}" --title "makemusic ${version}" --notes "Desktop-build van ${TAG}." $pre

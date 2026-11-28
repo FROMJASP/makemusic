@@ -3,6 +3,7 @@ import { Fraunces, Nunito } from "next/font/google";
 import "./globals.css";
 import { getDict } from "@/i18n/server";
 import { LangProvider } from "@/i18n/client";
+import { UpdateNotice } from "@/components/UpdateCheck";
 
 const fraunces = Fraunces({
   subsets: ["latin"],
@@ -26,7 +27,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={lang} className={`${fraunces.variable} ${nunito.variable}`}>
       <body>
-        <LangProvider lang={lang}>{children}</LangProvider>
+        <LangProvider lang={lang}>
+          {children}
+          <UpdateNotice />
+        </LangProvider>
       </body>
     </html>
   );
