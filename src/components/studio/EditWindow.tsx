@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song, Take } from "@/db/schema";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO, StudioDict } from "@/i18n/studio";
-import { flatBars, sectionKey, totalBars, tracksOf } from "@/lib/song";
+import { flatBars, sectionKey, SongData, totalBars, TrackSpec, tracksOf } from "@/lib/song";
 import {
   analyzeChord,
   chordSpelling,
@@ -28,8 +28,11 @@ import { keySignature } from "@/lib/keyfacts";
 import { voicingsFor, Voicing } from "@/lib/chords";
 import { playBars, Transport } from "@/lib/audio";
 import { CompTransport, peaksFor, playComp, slicesFrom, takeIsHere, takeRange } from "@/lib/comp";
-import { compForTrack, formatBbt, formatLength, formatMinSec, trackOfTake } from "@/lib/timeline";
+import { barSeconds, compForTrack, formatBbt, formatLength, formatMinSec, trackOfTake } from "@/lib/timeline";
 import { useAudioSettings } from "@/lib/audioSettings";
+import { useRecorder, Recording } from "@/lib/useRecorder";
+import { keepStorage, putTake } from "@/lib/takeStore";
+import { upsertSong } from "@/app/actions";
 
 const TRACK_COLORS = ["#e7a33b", "#d9823f", "#3fbf9f", "#3aa0c9", "#7b7bf0", "#e0629a", "#a8c94f", "#b58ae8", "#c9b45a"];
 const MARKER_COLORS = ["#c9a26a", "#4fd3b5", "#f0a83c", "#b58ae8", "#e0629a", "#8fb4ff"];
@@ -41,15 +44,65 @@ function keyName(k: Key, s: StudioDict) {
   return `${k.tonic} ${k.mode === "major" ? s.major : s.minor}`;
 }
 
-export function EditWindow({ song, takes, lang }: { song: Song; takes: Take[]; lang: Lang }) {
+type Armed = { id: string; channel: number; stereo: boolean };
+
+export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; takes: Take[]; lang: Lang }) {
   const s = STUDIO[lang];
-  const data = song.data;
+  const [data, setData] = useState<SongData>(song.data);
+  const [takes, setTakes] = useState<Take[]>(initialTakes);
   const bpm = data.bpm ?? 92;
   const bars = useMemo(() => flatBars(data), [data]);
   const total = Math.max(1, totalBars(data));
   const tracks = tracksOf(data);
   const firstTrackId = tracks[0].id;
   const [settings] = useAudioSettings();
+
+  // ---------------------------------------------------------------- opslaan
+  // Net als de werkplek: geen opslaan-knop. Elke wijziging gaat na een korte
+  // pauze naar de server.
+  const [pending, setPending] = useState(false);
+  const [savedAt, setSavedAt] = useState(() => new Date(song.updatedAt));
+  const dirty = useRef(false);
+  function update(fn: (draft: SongData) => void) {
+    dirty.current = true;
+    setPending(true);
+    setData((prev) => {
+      const next = structuredClone(prev) as SongData;
+      fn(next);
+      return next;
+    });
+  }
+  useEffect(() => {
+    if (!dirty.current) return;
+    const timer = setTimeout(() => {
+      dirty.current = false;
+      void upsertSong(song.id, song.challengeId, song.title, data).then(() => {
+        setPending(false);
+        setSavedAt(new Date());
+      });
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [data, song.id, song.challengeId, song.title]);
+
+  function updateTrack(id: string, fn: (track: TrackSpec) => void) {
+    update((d) => {
+      d.tracks = tracksOf(d).map((track) => {
+        if (track.id !== id) return track;
+        const copy = { ...track };
+        fn(copy);
+        return copy;
+      });
+    });
+  }
+
+  const takesRef = useRef(takes);
+  useEffect(() => {
+    takesRef.current = takes;
+  }, [takes]);
+  async function refreshTakes() {
+    const res = await fetch(`/api/takes?songId=${song.id}`);
+    if (res.ok) setTakes(await res.json());
+  }
 
   // ---------------------------------------------------------------- weergave
   const [barW, setBarW] = useState(72);
@@ -80,25 +133,82 @@ export function EditWindow({ song, takes, lang }: { song: Song; takes: Take[]; l
   );
   useEffect(() => showPos(cursor), [cursor, showPos]);
 
+  // ---------------------------------------------------------------- ingang
+  // De ingang gaat open zodra er een spoor scherpstaat, zodat de meter meteen
+  // laat zien of er iets binnenkomt. Eén poging per samenstelling.
+  const rec = useRecorder();
+  const [recording, setRecording] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  /** Welke sporen je nu meeluistert. Bewust niet in het stuk: zie song.ts. */
+  const [monitoring, setMonitoring] = useState<ReadonlySet<string>>(new Set());
+  const armedKey = tracks.filter((tr) => tr.armed).map((tr) => `${tr.id}:${tr.channel}`).join(",");
+  const tried = useRef("");
+  const connect = rec.connect;
+  useEffect(() => {
+    if (!armedKey || tried.current === armedKey) return;
+    tried.current = armedKey;
+    void connect();
+  }, [armedKey, connect]);
+
+  const gainKey = tracks.map((tr) => `${tr.channel}:${tr.gainDb ?? 0}`).join(",");
+  const setGain = rec.setGain;
+  useEffect(() => {
+    for (const pair of gainKey.split(",")) {
+      const [channel, db] = pair.split(":");
+      setGain(Number(channel), Number(db));
+    }
+  }, [gainKey, setGain]);
+
+  const monitorKey = tracks.map((tr) => `${tr.channel}:${monitoring.has(tr.id) ? 1 : 0}`).join(",");
+  const setMonitor = rec.setMonitor;
+  const inputOpen = rec.open;
+  useEffect(() => {
+    for (const pair of monitorKey.split(",")) {
+      const [channel, on] = pair.split(":");
+      setMonitor(Number(channel), on === "1");
+    }
+  }, [monitorKey, inputOpen, setMonitor]);
+
+  function toggleMonitor(id: string) {
+    setMonitoring((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
   // ---------------------------------------------------------------- afspelen
   const anySolo = Object.values(solo).some(Boolean);
   const audible = (id: string) => (anySolo ? !!solo[id] : !mute[id]);
 
-  const stop = useCallback(() => {
-    transport.current?.stop();
-    transport.current = null;
+  function stopComps() {
     comps.current.forEach((c) => c.stop());
     comps.current = [];
-    setPlaying(false);
-  }, []);
+  }
 
-  const play = useCallback(async () => {
-    if (transport.current) return stop();
+  function stop() {
+    transport.current?.stop();
+    transport.current = null;
+    stopComps();
+    setPlaying(false);
+    showPos(cursor);
+  }
+
+  /**
+   * Afspelen vanaf de cursor, of over de selectie (in een lus als Loop aan
+   * staat). Bij opnemen loopt hetzelfde: je hoort de klik, de akkoorden en de
+   * andere sporen, alleen niet de sporen waarop je nu speelt.
+   */
+  async function run(forRecording: boolean) {
     const from = sel ? sel.from : Math.floor(cursor);
     const to = sel ? sel.to : total;
     const length = to - from;
-    if (length <= 0) return;
+    if (length <= 0) return false;
     const looping = loop && !!sel;
+    loopingRef.current = looping;
+    rangeRef.current = { from, count: length };
+    const skip = new Set(forRecording ? armedRef.current.map((a) => a.id) : []);
     setPlaying(true);
 
     const t = await playBars(
@@ -112,29 +222,34 @@ export function EditWindow({ song, takes, lang }: { song: Song; takes: Take[]; l
       },
       {
         onBar(i) {
-          if (i === null) {
-            transport.current = null;
-            comps.current = [];
-            setPlaying(false);
-            showPos(cursor);
-          }
+          if (i !== null) return;
+          // Het eind van het bereik. Liep er een opname, dan is die nu af.
+          transport.current = null;
+          stopComps();
+          setPlaying(false);
+          if (recordingRef.current) void stopRecording();
+          else showPos(cursor);
         },
-        onTick(t) {
-          if (t < 0) return;
-          showPos(from + (looping ? t % length : Math.min(t, length)));
+        onTick(p) {
+          if (p < 0) return;
+          const at = from + (looping ? p % length : Math.min(p, length));
+          showPos(at);
+          if (recordingRef.current) drawLive(at, from);
         },
         onLap(lap) {
           // De volgende ronde alvast inplannen, zodat hij op tijd klinkt.
           if (looping && transport.current) startComps(from, to, transport.current.startsAt + (lap + 1) * length * transport.current.barDur, transport.current.barDur);
+          if (forRecording) void onLap(lap);
         },
       },
     );
     transport.current = t;
     startComps(from, to, t.startsAt, t.barDur);
+    return true;
 
     function startComps(a: number, b: number, at: number, barDur: number) {
       for (const tr of tracks) {
-        if (!audible(tr.id)) continue;
+        if (!audible(tr.id) || skip.has(tr.id)) continue;
         const own = takes.filter((tk) => trackOfTake(tk, firstTrackId) === tr.id);
         const slices = slicesFrom(compForTrack(data, takes, tr.id, firstTrackId), own, a, b - 1);
         if (!slices.length) continue;
@@ -143,28 +258,229 @@ export function EditWindow({ song, takes, lang }: { song: Song; takes: Take[]; l
         );
       }
     }
-    // audible en tracks veranderen niet tijdens het afspelen; alleen bij een nieuwe start
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sel, cursor, total, loop, bars, bpm, click, countIn, chordGuide, mute, solo, stop, showPos]);
+  }
 
-  // Spatie: afspelen of stoppen. Enter: naar het begin.
+  function play() {
+    if (recordingRef.current) return void stopRecording();
+    if (transport.current) return stop();
+    void run(false);
+  }
+
+  // ---------------------------------------------------------------- opnemen
+  const recordingRef = useRef(false);
+  const armedRef = useRef<Armed[]>([]);
+  /** De ronde die nu loopt. Min één: we tellen nog af, of de eerste knip moet nog komen. */
+  const lapRef = useRef(-1);
+  const rangeRef = useRef({ from: 0, count: 0 });
+  const loopingRef = useRef(false);
+  const takeNoRef = useRef(0);
+  /** Per spoor het blok dat meegroeit en het doek waarop de golfvorm meeloopt. */
+  const liveRegion = useRef(new Map<string, HTMLDivElement | null>());
+  const liveCanvas = useRef(new Map<string, HTMLCanvasElement | null>());
+  const liveBuf = useRef<Float32Array<ArrayBuffer> | null>(null);
+
+  function clearLive() {
+    for (const el of liveRegion.current.values()) if (el) el.style.display = "none";
+    for (const c of liveCanvas.current.values()) {
+      if (!c) continue;
+      c.width = Math.max(1, Math.round(c.clientWidth));
+      c.height = Math.max(1, Math.round(c.clientHeight));
+    }
+  }
+
+  /** Het blok laten meegroeien en op de plek van de playhead een streepje golfvorm zetten. */
+  function drawLive(at: number, from: number) {
+    const lapFrom = loopingRef.current ? from : rangeRef.current.from;
+    for (const a of armedRef.current) {
+      const region = liveRegion.current.get(a.id);
+      if (region) {
+        region.style.display = "block";
+        region.style.left = `${lapFrom * barW}px`;
+        region.style.width = `${Math.max(0, at - lapFrom) * barW}px`;
+      }
+      const canvas = liveCanvas.current.get(a.id);
+      const node = rec.analyserFor(a.channel);
+      const g = canvas?.getContext("2d");
+      if (!canvas || !node || !g) continue;
+      if (!liveBuf.current || liveBuf.current.length !== node.fftSize) liveBuf.current = new Float32Array(node.fftSize);
+      node.getFloatTimeDomainData(liveBuf.current);
+      let peak = 0;
+      for (const v of liveBuf.current) peak = Math.max(peak, Math.abs(v));
+      const h = canvas.height - 12;
+      const half = (Math.min(1, peak) * h) / 2;
+      g.fillStyle = "rgba(0,0,0,.62)";
+      // Altijd een haartje, anders is een stil stuk helemaal onzichtbaar.
+      g.fillRect(Math.round(at * barW), 12 + h / 2 - half, 2, Math.max(1, half * 2));
+    }
+  }
+
+  async function uploadTakes(results: Map<string, Recording>, round: number) {
+    const inLoop = loopingRef.current;
+    takeNoRef.current += 1;
+    const number = takeNoRef.current;
+    // Hoeveel maten je echt gespeeld hebt, niet hoe lang het bereik was.
+    const perBar = barSeconds(bpm);
+    const played = Math.max(1, Math.min(rangeRef.current.count, Math.round([...results.values()][0].ms / 1000 / perBar) || 1));
+    const latency = rec.roundTripMs();
+    const fresh: Take[] = [];
+    await Promise.all(
+      [...results.entries()].map(async ([trackId, result]) => {
+        // Alleen de gegevens gaan naar de server; het geluid blijft op deze computer.
+        const form = new FormData();
+        form.set("songId", song.id);
+        form.set("trackId", trackId);
+        form.set("name", inLoop ? s.takeLapName(number, round) : s.takeName(number));
+        form.set("durationMs", String(Math.round(result.ms)));
+        form.set("startBar", String(rangeRef.current.from));
+        form.set("barCount", String(played));
+        form.set("bpm", String(bpm));
+        form.set("lap", String(inLoop ? round : 0));
+        form.set("mime", result.blob.type || "audio/webm");
+        // Je spel staat de hele rondgang te laat in het bestand; dat gaat er bij het afspelen af.
+        form.set("offsetMs", String(latency));
+        const res = await fetch("/api/takes", { method: "POST", body: form });
+        if (!res.ok) return;
+        const row: Take = await res.json();
+        await putTake(row.id, result.blob);
+        fresh.push(row);
+      }),
+    );
+    if (!fresh.length) return;
+
+    // Wat je net opnam klinkt meteen mee, per spoor. Eerst legt elk spoor zijn
+    // huidige keuze vast, anders zou een nieuwe opname op het ene spoor via de
+    // oude gezamenlijke lijst een maat van het andere spoor wegnemen. De oude
+    // lijst schuift mee zodat de werkplek onder /song hem ook hoort.
+    update((d) => {
+      const all = [...takesRef.current, ...fresh];
+      const first = tracksOf(d)[0].id;
+      const byTrack: Record<string, Record<string, string>> = {};
+      for (const tr of tracksOf(d)) byTrack[tr.id] = { ...compForTrack(d, all, tr.id, first) };
+      const legacy = { ...(d.comp ?? {}) };
+      for (const row of fresh) {
+        const tid = trackOfTake(row, first);
+        byTrack[tid] ??= {};
+        for (let bar = row.startBar; bar < row.startBar + row.barCount; bar++) {
+          byTrack[tid][String(bar)] = row.id;
+          legacy[String(bar)] = row.id;
+        }
+      }
+      d.compByTrack = byTrack;
+      d.comp = legacy;
+    });
+    await refreshTakes();
+  }
+
+  /** Elke ronde knipt de opname door. De eerste knip gooit het aftellen weg. */
+  async function onLap(lap: number) {
+    if (!recordingRef.current) return;
+    const previous = await rec.cut(armedRef.current);
+    const finishing = lapRef.current;
+    lapRef.current = lap;
+    if (lap > 0) clearLive();
+    if (finishing < 0 || !previous.size) return;
+    await uploadTakes(previous, finishing + 1);
+  }
+
+  async function startRecording() {
+    if (recordingRef.current) return;
+    setNotice(null);
+    if (transport.current) stop();
+    // Staat er niets scherp, dan gaat het geselecteerde spoor mee. Een
+    // opnameknop die niets doet legt niets uit.
+    let going = tracks.filter((tr) => tr.armed);
+    if (!going.length) {
+      const pick = tracks.find((tr) => tr.id === selected) ?? tracks[0];
+      going = [pick];
+      updateTrack(pick.id, (tr) => void (tr.armed = true));
+    }
+    // De browser vragen deze opnames niet weg te gooien bij een volle schijf.
+    void keepStorage();
+    if (!(await rec.connect())) {
+      setNotice(s.noInput);
+      return;
+    }
+    armedRef.current = going.map((tr) => ({ id: tr.id, channel: tr.channel, stereo: !!tr.stereo }));
+    if (!rec.start(armedRef.current)) {
+      setNotice(s.noInput);
+      return;
+    }
+    lapRef.current = -1;
+    takeNoRef.current = takes.length;
+    recordingRef.current = true;
+    setRecording(true);
+    requestAnimationFrame(clearLive);
+    if (!(await run(true))) await stopRecording();
+  }
+
+  async function stopRecording() {
+    if (!recordingRef.current) return;
+    recordingRef.current = false;
+    setRecording(false);
+    stop();
+    const results = await rec.stop();
+    const finishing = lapRef.current;
+    lapRef.current = -1;
+    clearLive();
+    // Alleen afgeteld en toen gestopt: daar zit geen spel in.
+    if (!results.size || finishing < 0) return;
+    await uploadTakes(results, finishing + 1);
+  }
+
+  function toggleRecord() {
+    if (recordingRef.current) void stopRecording();
+    else void startRecording();
+  }
+
+  // Spatie: afspelen of stoppen (ook van een opname). Enter: naar het begin.
+  // F12 of Cmd/Ctrl+Spatie: opnemen, zoals in Pro Tools.
+  const keys = useRef({ play, stop: () => {}, toggleRecord });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === "INPUT") return;
-      if (e.code === "Space") {
-        e.preventDefault();
-        void play();
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        stop();
+    keys.current = {
+      play,
+      toggleRecord,
+      stop: () => {
+        if (recordingRef.current) void stopRecording();
+        else stop();
         setSel(null);
         setCursor(0);
+      },
+    };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "SELECT") return;
+      if (e.key === "F12" || (e.code === "Space" && (e.metaKey || e.ctrlKey))) {
+        e.preventDefault();
+        keys.current.toggleRecord();
+      } else if (e.code === "Space") {
+        e.preventDefault();
+        keys.current.play();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        keys.current.stop();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [play, stop]);
-  useEffect(() => stop, [stop]);
+  }, []);
+  useEffect(
+    () => () => {
+      transport.current?.stop();
+      comps.current.forEach((c) => c.stop());
+    },
+    [],
+  );
+
+  /** De keuzes voor de ingang: elk kanaal los, en elk paar voor stereo. */
+  const inputChoices = useMemo(() => {
+    const n = Math.max(rec.channels, ...tracks.map((tr) => tr.channel + (tr.stereo ? 2 : 1)));
+    const out: { value: string; label: string }[] = [];
+    for (let c = 0; c < n; c++) out.push({ value: `${c}`, label: s.input(c + 1, false) });
+    for (let c = 0; c + 1 < n; c += 2) out.push({ value: `${c}s`, label: s.input(c + 1, true) });
+    return out;
+  }, [rec.channels, tracks, s]);
 
   // ---------------------------------------------------------------- selecteren
   const drag = useRef<{ start: number; moved: boolean } | null>(null);
@@ -173,6 +489,7 @@ export function EditWindow({ song, takes, lang }: { song: Song; takes: Take[]; l
     return Math.max(0, Math.min(total, (e.clientX - r.left) / barW));
   };
   const onDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (recordingRef.current) return;
     if (playing) stop();
     e.currentTarget.setPointerCapture(e.pointerId);
     const b = Math.floor(barAt(e));
@@ -257,14 +574,17 @@ export function EditWindow({ song, takes, lang }: { song: Song; takes: Take[]; l
           <span className="v">{formatLength(sel ? sel.to - sel.from : 0)}</span>
         </div>
         <div className="transport">
-          <button className="b" title={s.toStart} onClick={() => { stop(); setSel(null); setCursor(0); }}>
+          <button className="b" title={s.toStart} onClick={() => keys.current.stop()}>
             <svg className="ico" viewBox="0 0 12 12"><path d="M2 2v8M10 2 4 6l6 4z" fill="currentColor" /></svg>
           </button>
-          <button className="b" title={s.stop} onClick={stop}>
+          <button className="b" title={s.stop} onClick={() => (recordingRef.current ? void stopRecording() : stop())}>
             <svg className="ico" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="currentColor" /></svg>
           </button>
-          <button className={`b ${playing ? "on" : ""}`} title={s.play} onClick={() => void play()}>
+          <button className={`b ${playing ? "on" : ""}`} title={s.play} onClick={play}>
             <svg className="ico" viewBox="0 0 12 12"><path d="M3 1.5v9l7-4.5z" fill={playing ? "#fff" : "#5fe08a"} /></svg>
+          </button>
+          <button className={`b rec ${recording ? "on" : ""}`} title={`${s.record} (F12)`} onClick={toggleRecord}>
+            <svg className="ico" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="currentColor" /></svg>
           </button>
           <button className={`b ${loop ? "on" : ""}`} title={s.loop} onClick={() => setLoop((v) => !v)}>
             <svg className="ico" viewBox="0 0 14 12"><path d="M2 8V5a2 2 0 0 1 2-2h7l-2-2M12 4v3a2 2 0 0 1-2 2H3l2 2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
@@ -398,26 +718,57 @@ export function EditWindow({ song, takes, lang }: { song: Song; takes: Take[]; l
                     <div className="nmcol">
                       <div className="name">{tr.name}</div>
                       <div className="btns">
-                        <button className="b rec" disabled title="Record arm">●</button>
-                        <button className="b inp" disabled title="Input monitor">I</button>
+                        <button
+                          className={`b rec ${tr.armed ? (recording ? "on" : "on blink") : ""}`}
+                          title={s.recArm}
+                          disabled={recording}
+                          onClick={(e) => { e.stopPropagation(); updateTrack(tr.id, (x) => void (x.armed = !x.armed)); }}
+                        >●</button>
+                        <button
+                          className={`b inp ${monitoring.has(tr.id) ? "on" : ""}`}
+                          title={lat !== null ? `${s.inputMonitor}. ${s.monitorLag(Math.round(lat))}` : s.inputMonitor}
+                          onClick={(e) => { e.stopPropagation(); toggleMonitor(tr.id); }}
+                        >I</button>
                         <button className={`b solo ${solo[tr.id] ? "on" : ""}`} onClick={() => setSolo((m) => ({ ...m, [tr.id]: !m[tr.id] }))}>S</button>
                         <button className={`b mute ${mute[tr.id] ? "on" : ""}`} onClick={() => setMute((m) => ({ ...m, [tr.id]: !m[tr.id] }))}>M</button>
                       </div>
                     </div>
                     <div className="info">
-                      <span className="slot num">{s.input(tr.channel + 1, !!tr.stereo)}</span>
+                      <select
+                        className="slot num"
+                        title={s.inputPick}
+                        disabled={recording}
+                        value={`${tr.channel}${tr.stereo ? "s" : ""}`}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          updateTrack(tr.id, (x) => {
+                            x.channel = parseInt(v, 10);
+                            x.stereo = v.endsWith("s");
+                          });
+                        }}
+                      >
+                        {inputChoices.map((c) => (
+                          <option key={c.value} value={c.value}>{c.label}</option>
+                        ))}
+                      </select>
                       <span className="slot">{s.takes(own.length)}</span>
                     </div>
                     <div className="vol num">
                       <span>vol <b>{(tr.volumeDb ?? 0).toFixed(1)}</b></span>
                       <span>pan <b>{tr.pan ? (tr.pan < 0 ? `<${Math.round(-tr.pan * 100)}` : `${Math.round(tr.pan * 100)}>`) : "0"}</b></span>
                     </div>
+                    <Meter active={rec.open && (tr.armed || monitoring.has(tr.id))} channel={tr.channel} analyserFor={rec.analyserFor} />
                   </div>
                   <div className="tl" style={{ width }} {...tlProps}>
                     <div className="grid" style={{ background: gridBg }} />
                     {own.map((tk) => (
                       <Clip key={tk.id} take={tk} color={color} barW={barW} bpm={bpm} chosen={(bar) => comp[String(bar)] === tk.id} away={s.notOnThisComputer} />
                     ))}
+                    <div className="clip live" ref={(el) => void liveRegion.current.set(tr.id, el)} style={{ display: "none" }}>
+                      <span className="cn">{s.recording}</span>
+                    </div>
+                    <canvas className="livewave" ref={(el) => void liveCanvas.current.set(tr.id, el)} style={{ width }} />
                   </div>
                 </div>
               );
@@ -439,8 +790,69 @@ export function EditWindow({ song, takes, lang }: { song: Song; takes: Take[]; l
       <div className="status num">
         <span>{song.title}</span>
         <span>{keyName(data.key, s)} · {bpm} bpm · {total} bars</span>
-        <span className="r">{s.saved(new Date(song.updatedAt).toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "short", timeStyle: "short" }))}</span>
+        {(rec.error || notice) && <span className="err">{rec.error ? s.micDenied : notice}</span>}
+        <span className="r">{pending ? s.saving : s.saved(savedAt.toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "short", timeStyle: "short" }))}</span>
       </div>
+    </div>
+  );
+}
+
+/**
+ * De meter van een spoor, staand zoals in Pro Tools. Leest zelf elk beeld de
+ * ingang uit en schrijft rechtstreeks in de opmaak, buiten React om. Het
+ * cijfer is de hoogste piek van de laatste twee seconden, rood vanaf nul.
+ */
+function Meter({ active, channel, analyserFor }: { active: boolean; channel: number; analyserFor: (channel: number) => AnalyserNode | null }) {
+  const fill = useRef<HTMLSpanElement>(null);
+  const readout = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = fill.current;
+    const out = readout.current;
+    if (!el || !out) return;
+    if (!active) {
+      el.style.height = "0";
+      out.textContent = "";
+      return;
+    }
+    let raf = 0;
+    let buf: Float32Array<ArrayBuffer> | null = null;
+    let held = 0;
+    let top = 0;
+    let topAt = 0;
+    let shown = "";
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const node = analyserFor(channel);
+      let peak = 0;
+      if (node) {
+        if (!buf || buf.length !== node.fftSize) buf = new Float32Array(node.fftSize);
+        node.getFloatTimeDomainData(buf);
+        for (const v of buf) peak = Math.max(peak, Math.abs(v));
+      }
+      held = Math.max(peak, held * 0.9);
+      const db = held > 0 ? 20 * Math.log10(held) : -60;
+      el.style.height = `${Math.max(0, Math.min(1, (db + 54) / 54)) * 100}%`;
+      el.style.background = db > -3 ? "var(--red)" : db > -12 ? "var(--amber)" : "var(--green)";
+      const now = performance.now();
+      if (peak > top || now - topAt > 2000) {
+        top = peak;
+        topAt = now;
+      }
+      const topDb = top > 0 ? Math.round(20 * Math.log10(top)) : null;
+      const label = topDb === null ? "" : `${topDb}`;
+      if (label !== shown) {
+        shown = label;
+        out.textContent = label;
+        out.style.color = topDb !== null && topDb >= 0 ? "var(--red)" : "var(--ink3)";
+      }
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [active, channel, analyserFor]);
+  return (
+    <div className="meter">
+      <span className="bar"><span ref={fill} /></span>
+      <span className="pk num" ref={readout} />
     </div>
   );
 }

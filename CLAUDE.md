@@ -34,6 +34,13 @@ nooit een tweede.
   stukken met één `comp` worden per spoor gelezen via `compForTrack` in
   `src/lib/timeline.ts`.
 - De tellers en de playhead gaan buiten React om, net als de meters.
+- **Opnemen in de studio**: ● per spoor stelt scherp (de ingang gaat open, de
+  meter loopt), I is meeluisteren, de opnameknop of F12 neemt op over de
+  selectie (met Loop aan per ronde een take). Wat je opneemt komt in
+  `compByTrack` van zijn spoor en schuift ook in de oude `comp`, zodat
+  `/song/[id]` het blijft horen. De andere sporen spelen mee tijdens het opnemen.
+  Testen kan zonder geluid met headless Chromium en
+  `--use-fake-device-for-media-stream`.
 
 ## Site en app
 

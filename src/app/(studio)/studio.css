@@ -149,3 +149,17 @@ body:has(.studio)::after { display: none; }
 
 .studio .status { height: 22px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 10px; background: #232325; border-top: 1px solid #111; color: var(--ink3); font-size: 10.5px; }
 .studio .status .r { margin-left: auto; }
+
+/* opnemen */
+@keyframes studio-blink { 50% { filter: brightness(0.55); } }
+.studio .b.rec.on.blink { animation: studio-blink 1s steps(1) infinite; }
+.studio .trk .info select.slot { appearance: none; color: inherit; font: inherit; height: 14px; cursor: pointer; }
+.studio .trk .info select.slot:disabled { cursor: default; opacity: 0.7; }
+.studio .trk .meter { width: 22px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.studio .trk .meter .bar { position: relative; flex: 1; width: 6px; background: #111; border: 1px solid #000; border-radius: 1px; overflow: hidden; }
+.studio .trk .meter .bar > span { position: absolute; left: 0; right: 0; bottom: 0; height: 0; }
+.studio .trk .meter .pk { height: 10px; font-size: 8.5px; line-height: 10px; color: var(--ink3); }
+.studio .clip.live { background: color-mix(in srgb, var(--red) 45%, #262628); }
+.studio .clip.live .cn { background: var(--red); color: #fff; }
+.studio .livewave { position: absolute; left: 0; top: 2px; bottom: 2px; height: calc(100% - 4px); pointer-events: none; }
+.studio .status .err { color: var(--red); }

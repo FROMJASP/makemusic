@@ -63,6 +63,17 @@ const en = {
   major: "major",
   minor: "minor",
   shapeNames: { open: "open", eShape: "E-shape barre", aShape: "A-shape barre", dim: "diminished", compact: "compact" } as Record<string, string>,
+  record: "Record",
+  recArm: "Record enable",
+  inputMonitor: "Input monitor",
+  inputPick: "Input",
+  recording: "Recording",
+  takeName: (n: number) => `Take ${n}`,
+  takeLapName: (n: number, lap: number) => `Take ${n} · lap ${lap}`,
+  noInput: "The input won't open. Check which input is chosen under Settings.",
+  micDenied: "No access to the input. Allow the microphone in your browser.",
+  saving: "Saving",
+  monitorLag: (ms: number) => `Monitoring through the browser lags ${ms} ms`,
 };
 
 export type StudioDict = typeof en;
@@ -104,6 +115,15 @@ const nl: StudioDict = {
   major: "majeur",
   minor: "mineur",
   shapeNames: { open: "open", eShape: "E-vorm barré", aShape: "A-vorm barré", dim: "verminderd", compact: "compact" },
+  recArm: "Opnemen aan",
+  inputMonitor: "Meeluisteren",
+  inputPick: "Ingang",
+  recording: "Opname",
+  takeLapName: (n: number, lap: number) => `Take ${n} · ronde ${lap}`,
+  noInput: "De ingang gaat niet open. Kijk bij Instellingen welke ingang er gekozen staat.",
+  micDenied: "Geen toegang tot de ingang. Sta de microfoon toe in je browser.",
+  saving: "Opslaan",
+  monitorLag: (ms: number) => `Meeluisteren via de browser loopt ${ms} ms achter`,
 };
 
 export const STUDIO: Record<Lang, StudioDict> = { en, nl };
