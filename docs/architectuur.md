@@ -91,6 +91,24 @@ Een standaard-DAW-ding dat hierdoor binnen bereik komt: **plug-ins laden**
 - Bij elke greep en elk akkoord meteen: welke noten, welke rol, waar nog meer op de hals.
 - Lessen en quests die in je eigen stuk werken, niet in een los oefenscherm.
 
+## Projecten en opslaan (zoals een DAW)
+
+- **Een project is een map op je schijf** (desktop): `project.json` met tempo-
+  en maatsoortkaart, toonsoorten, delen, akkoorden, tekst, sporen, mixer en de
+  comp, plus een map `audio/` met de opnames als wav. Verplaatsen of back-uppen
+  is gewoon de map kopiëren.
+- **Bestand-menu**: nieuw, openen, recent, opslaan, opslaan als, project
+  verzamelen (alle bestanden in de map halen), importeren (Guitar Pro,
+  MusicXML, MIDI, audio), exporteren (wav, mp3, losse sporen, MIDI, GP, PDF).
+- **Automatisch bewaren** elke paar seconden naar een herstelbestand, en
+  "opslaan" schrijft het echte project. Bij openen na een crash: herstellen
+  aanbieden.
+- **Ongedaan maken** over alles heen, ook na opslaan, zolang het project open is.
+- **Versies**: bij elke keer opslaan een momentopname, zodat je terug kunt naar
+  gisteren.
+- In de browser hetzelfde model, maar bewaard in de browser (zoals nu) met
+  export en import van de projectmap als zip.
+
 ## Liedjes uitvogelen, samen
 
 Een liedje is een gedeelde kaart waar iedereen aan kan bijdragen, zoals een wiki
