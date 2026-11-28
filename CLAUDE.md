@@ -2,8 +2,10 @@
 
 # makemusic
 
-Leer-app voor gitaar: je leert muziek begrijpen door zelf stukken te schrijven.
-Nederlands en Engels, cozy game-uiterlijk (perkament, karakters, 3D).
+Een DAW waarin je muziek leert begrijpen door zelf stukken te schrijven en op
+te nemen, in de stijl van Pro Tools. Engels standaard, Nederlands als keuze.
+Geen figuurtjes of perkament meer (Jasper, 28-11-2026: "maak er maar gewoon
+een daw van zonder figuurtjes voor nu").
 
 ## Meteen weten
 
@@ -24,12 +26,30 @@ Borden volgens de `boards`-skill (`boards.config.json`, borden in
 <https://claude.ai/artifact/VbMS5q7pT2iKT89k4YESvw>. Publiceer altijd daarheen,
 nooit een tweede.
 
-## De studio (nieuw, Pro Tools-achtig)
+## De studio is de app
 
+- `/studio` is het **Dashboard** (`src/components/studio/Dashboard.tsx`): nieuw
+  project, recente projecten, challenges. Projecten maken en weggooien in
+  `src/app/(studio)/studio/actions.ts`. Een project zonder challenge heeft
+  `challengeId` `free` (`FREE_PROJECT`).
 - `/studio/[id]` is het Edit-venster (`src/components/studio/EditWindow.tsx`,
-  stijl in `src/app/(studio)/studio.css`, teksten `src/i18n/studio.ts`). Het
-  draait op dezelfde gegevens als `/song/[id]`; de oude werkplek blijft tot
-  opnemen, akkoorden bewerken en de mixer zijn overgezet.
+  stijl in `src/app/(studio)/studio.css`, teksten `src/i18n/studio.ts`).
+  Titel (dubbelklik), tempo en toonsoort (klik in het venster rechts van het
+  transport; meeverplaatsen alleen bij dezelfde modus) zijn daar te wijzigen,
+  sporen met + in de sporenlijst. Rechts de panelen Challenge, Theory, Key en
+  Song (`Panels.tsx`).
+- **Tools** (stemapparaat, triad-trainer) en **Setup** (Playback Engine,
+  Preferences met taal en geluid) zijn zwevende vensters (`StudioMenus.tsx`).
+  De onderdelen daarin zijn de oude, met de kleuren van de studio via
+  `.legacy` in `studio.css`. Let op: studio-klassen als `.grid` botsen met
+  Tailwind; scope ze (`.tl > .grid`).
+- **Challenges** zijn projecten met eisen; de eisen komen uit
+  `questKeys` in het stuk. Challenges met een tweede partij in triads staan er
+  niet tussen (`inStudio`), die kun je in de studio nog niet invoeren.
+  `majorOnly` voor challenges met majeur-trappen.
+- Alle oude adressen (`/quests`, `/stukken`, `/oefenen/...`, `/motor`,
+  `/instellingen`, `/challenge/...`, `/song/[id]`) sturen door in
+  `next.config.ts`. De desktop-app tot en met 0.2.0 opent op `/quests`.
 - **Comp per spoor** (`compByTrack`): elk spoor zijn eigen keuze per maat. Oude
   stukken met één `comp` worden per spoor gelezen via `compForTrack` in
   `src/lib/timeline.ts`.
@@ -37,8 +57,8 @@ nooit een tweede.
 - **Opnemen in de studio**: ● per spoor stelt scherp (de ingang gaat open, de
   meter loopt), I is meeluisteren, de opnameknop of F12 neemt op over de
   selectie (met Loop aan per ronde een take). Wat je opneemt komt in
-  `compByTrack` van zijn spoor en schuift ook in de oude `comp`, zodat
-  `/song/[id]` het blijft horen. De andere sporen spelen mee tijdens het opnemen.
+  `compByTrack` van zijn spoor (en de oude `comp` schuift mee). De andere
+  sporen spelen mee tijdens het opnemen.
 - **Takes kiezen**: het pijltje in de spoorkop klapt een baan per take open.
   Klik of sleep over maten in een take om ze in de comp te zetten; de hoofdbaan
   toont alleen wat er klinkt. Het rekenwerk (`compWithPicks`, `compWithoutTake`
@@ -61,9 +81,9 @@ nooit een tweede.
 
 ## Site en app
 
-- `/` is de landingspagina (`src/app/(site)`), met downloads. De app zelf
-  begint op `/quests`; alle app-schermen staan in `src/app/(app)` met hun
-  eigen layout (tabbladen, figuurtjes). De desktop-app opent op `/quests`.
+- `/` is de landingspagina (`src/app/(site)`, stijl `site.css`), met downloads
+  en schermafdrukken van de studio (`public/studio-edit.jpg`, `studio-mix.jpg`,
+  gemaakt met headless Chromium op het demostuk). De app begint op `/studio`.
 - Downloads lopen via `/download/<systeem>`, die doorstuurt naar het bestand
   in de nieuwste GitHub-release met een tag `desktop-*`. De repo is openbaar,
   dus daar is geen token voor nodig.
@@ -122,7 +142,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `src/lib/fretboard.ts` | triad-grepen per omkering en snarenset |
 | `src/lib/caged.ts` | halsnoten en de vijf CAGED-posities |
 | `src/lib/keyfacts.ts` | voortekens, verwante toonsoorten, open akkoorden, capo-tip |
-| `src/lib/constraints.ts` | de eisen van een quest en de controle daarop |
+| `src/lib/constraints.ts` | de eisen van een challenge en de controle daarop |
 | `src/lib/audio.ts` | afspelen: snaren, klik, referentietoon |
 | `src/lib/pluckSynth.ts` | de snaarklank, in JavaScript uitgerekend zodat hij op toon staat |
 | `src/lib/pitch.ts` | toonhoogte herkennen (YIN) voor het stemapparaat |
@@ -137,25 +157,21 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `src-tauri/src/lib.rs` | de commando's van de desktop-app |
 | `src/lib/useRecorder.ts` | alle kanalen van de geluidskaart tegelijk, knippen per ronde |
 | `src/lib/comp.ts` | samenstellen: per maat een take kiezen en dat afspelen |
-| `src/lib/spiritMesh.ts` | de 3D-opbouw van een karakter |
-| `src/content/keys.ts` | de 24 toonsoort-karakters |
-| `src/content/challenges.ts` | de quests, los van toonsoort |
-| `src/components/SongEditor.tsx` | de werkplek: drie kolommen |
-| `src/components/Arranger.tsx` | de tijdbalk: liniaal, delen, akkoorden, sporen, playhead |
-| `src/components/TrackHeader.tsx` | de kop van een geluidsspoor: kanaal, scherpstellen, meeluisteren |
-| `src/components/TakeBlock.tsx` | een opname op de baan: golfvorm, los afspelen, per maat kiezen |
-| `src/components/SpiritStage.tsx` | één gedeeld WebGL-venster voor alle figuurtjes |
+| `src/lib/timeline.ts` | tellers, comp per spoor, kiezen en weggooien van takes |
+| `src/lib/mixer.ts` | het mengpaneel en de fadercurve |
+| `src/lib/keys.ts` | de 24 toonsoorten met hun gangbare spelling |
+| `src/content/challenges.ts` | de challenges, los van toonsoort |
+| `src/components/studio/` | Dashboard, Edit- en Mix-venster, panelen, menu's |
 
 ## Beslissingen die al genomen zijn
 
-- **Quests staan los van toonsoort.** Je kiest per quest een metgezel; quests
-  met `keySlots: 2` laten je er twee kiezen (van, naar).
-- **Karakters**: 24 stuks, één per toonsoort, procedureel opgebouwd uit
-  primitieven. In lijsten worden ze getekend op één gedeeld canvas met scissor,
-  en ze bewegen alleen bij hover. Losse canvassen per rij kan niet, een browser
-  geeft je maar een handvol WebGL-contexten.
-- **react-three-fiber werkte niet** onder deze React-versie: geen enkele mesh
-  kwam in beeld, ook geen kale kubus. Alles gaat rechtstreeks via three.js.
+- **Challenges staan los van toonsoort.** Je kiest bij het beginnen een
+  toonsoort; challenges met `keySlots: 2` laten je er twee kiezen (van, naar).
+- **De figuurtjes zijn weg** (28-11-2026). Komen ze terug, dan staan de 24
+  karakters, hun 3D-opbouw en het gedeelde WebGL-venster in de git-geschiedenis
+  vóór de commit "De app wordt een DAW". Twee lessen daaruit: een browser geeft
+  maar een handvol WebGL-contexten (dus één gedeeld canvas met scissor), en
+  react-three-fiber liet onder deze React-versie niets zien (dus kaal three.js).
 - **Opnames staan lokaal, in de browser van de computer waarop gespeeld is**
   (IndexedDB, zie `src/lib/takeStore.ts`). Naar de server gaan alleen de
   gegevens, geen byte geluid: dat scheelt opslag en het is ook eerlijker. De

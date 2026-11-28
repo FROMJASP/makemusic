@@ -83,6 +83,9 @@ export interface SongData {
   };
 }
 
+/** Een project zonder challenge. De kolom is verplicht, dus dit is de vaste waarde. */
+export const FREE_PROJECT = "free";
+
 export function emptySong(key: Key, names: { verse: string; chorus: string }): SongData {
   return {
     key,

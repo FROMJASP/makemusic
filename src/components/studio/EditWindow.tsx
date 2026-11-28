@@ -35,6 +35,12 @@ import { Meter } from "./Meter";
 import { MixWindow, StripSpec } from "./MixWindow";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { upsertSong } from "@/app/actions";
+import { StudioMenus } from "./StudioMenus";
+import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
+import { checkAll, type Constraint } from "@/lib/constraints";
+import { DICTS } from "@/i18n/dict";
+import { ALL_KEYS, keyFromId, keyId } from "@/lib/keys";
+import { parseNote, transposeChord } from "@/lib/theory";
 
 const TRACK_COLORS = ["#e7a33b", "#d9823f", "#3fbf9f", "#3aa0c9", "#7b7bf0", "#e0629a", "#a8c94f", "#b58ae8", "#c9b45a"];
 const MARKER_COLORS = ["#c9a26a", "#4fd3b5", "#f0a83c", "#b58ae8", "#e0629a", "#8fb4ff"];
@@ -64,10 +70,17 @@ function remember(h: History, current: SongData) {
 
 type Armed = { id: string; channel: number; stereo: boolean };
 
-export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; takes: Take[]; lang: Lang }) {
+export interface ChallengeInfo {
+  title: string;
+  brief: string;
+  constraints: Constraint[];
+}
+
+export function EditWindow({ song, takes: initialTakes, lang, challenge }: { song: Song; takes: Take[]; lang: Lang; challenge: ChallengeInfo | null }) {
   const s = STUDIO[lang];
   const [data, setData] = useState<SongData>(song.data);
   const [takes, setTakes] = useState<Take[]>(initialTakes);
+  const [title, setTitle] = useState(song.title);
   const bpm = data.bpm ?? 92;
   const bars = useMemo(() => flatBars(data), [data]);
   const total = Math.max(1, totalBars(data));
@@ -126,13 +139,13 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
     if (!dirty.current) return;
     const timer = setTimeout(() => {
       dirty.current = false;
-      void upsertSong(song.id, song.challengeId, song.title, data).then(() => {
+      void upsertSong(song.id, song.challengeId, title.trim() || s.untitled, data).then(() => {
         setPending(false);
         setSavedAt(new Date());
       });
     }, 700);
     return () => clearTimeout(timer);
-  }, [data, song.id, song.challengeId, song.title]);
+  }, [data, title, song.id, song.challengeId, s.untitled]);
 
   function updateTrack(id: string, fn: (track: TrackSpec) => void) {
     update((d) => {
@@ -168,6 +181,63 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
   const [playing, setPlaying] = useState(false);
   /** Edit of Mix, zoals de twee hoofdvensters van Pro Tools. Cmd/Ctrl + = wisselt. */
   const [view, setView] = useState<"edit" | "mix">("edit");
+  /** Welk paneel rechts open staat. */
+  const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge">(challenge ? "challenge" : "theory");
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [meta, setMeta] = useState<"title" | "tempo" | "key" | null>(null);
+  const [transposeToo, setTransposeToo] = useState(true);
+  const results = useMemo(() => (challenge ? checkAll(challenge.constraints, data, DICTS[lang]) : []), [challenge, data, lang]);
+
+  function rename(next: string) {
+    setMeta(null);
+    const t = next.trim();
+    if (!t || t === title) return;
+    dirty.current = true;
+    setPending(true);
+    setTitle(t);
+  }
+
+  /** De toonsoort van het stuk wijzigen, desgewenst met alle akkoorden mee. */
+  function changeKey(id: string) {
+    setMeta(null);
+    const to = keyFromId(id);
+    if (!to) return;
+    update((d) => {
+      const from = d.key;
+      // Meeverplaatsen kan alleen bij dezelfde modus: C majeur naar D majeur
+      // schuift alles een hele toon. Van majeur naar mineur is geen verschuiving
+      // maar een ander stuk, dus dan blijven de akkoorden staan.
+      if (transposeToo && from.mode === to.mode) {
+        const delta = ((parseNote(to.tonic) ?? 0) - (parseNote(from.tonic) ?? 0) + 12) % 12;
+        for (const sec of d.sections) {
+          for (const bar of sec.bars) if (bar.chord.trim()) bar.chord = transposeChord(bar.chord, from, to);
+          // Een deel in een eigen toonsoort schuift even ver mee, gespeld zoals gangbaar.
+          const own = sec.key;
+          if (own) {
+            const pc = ((parseNote(own.tonic) ?? 0) + delta) % 12;
+            sec.key = ALL_KEYS.find((k) => k.mode === own.mode && parseNote(k.tonic) === pc) ?? own;
+          }
+        }
+      }
+      d.key = to;
+    });
+  }
+
+  function addTrack() {
+    update((d) => {
+      const list = tracksOf(d);
+      const used = new Set(list.map((t) => t.channel));
+      let channel = 0;
+      while (used.has(channel)) channel++;
+      d.tracks = [...list, { id: crypto.randomUUID(), name: `${s.trackWord} ${list.length + 1}`, channel, armed: false }];
+    });
+  }
+
+  function deleteTrack(id: string, name: string) {
+    if (tracksOf(data).length <= 1 || !window.confirm(s.deleteTrackAsk(name))) return;
+    update((d) => void (d.tracks = tracksOf(d).filter((t) => t.id !== id)));
+    if (selected === id) setSelected(tracks.find((t) => t.id !== id)?.id ?? "");
+  }
 
   const mainRef = useRef<HTMLSpanElement>(null);
   const subRef = useRef<HTMLSpanElement>(null);
@@ -606,7 +676,9 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "SELECT") return;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      // Een zwevend venster (Tools, Setup) heeft zijn eigen toetsen.
+      if (document.querySelector(".studio .win-overlay")) return;
       if (keys.current.chordKey(e)) {
         e.preventDefault();
       } else if (e.key === "=" && (e.metaKey || e.ctrlKey)) {
@@ -806,10 +878,25 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
   return (
     <div className="studio">
       <div className="appbar">
-        <a href="/stukken">‹ {s.back}</a>
-        <span className="ttl">
-          {view === "mix" ? s.mix : s.edit}: {song.title}
-        </span>
+        <span className="brand">makemusic</span>
+        <StudioMenus lang={lang} />
+        {meta === "title" ? (
+          <input
+            className="ttl edit"
+            defaultValue={title}
+            autoFocus
+            maxLength={120}
+            onBlur={(e) => rename(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") rename(e.currentTarget.value);
+              if (e.key === "Escape") setMeta(null);
+            }}
+          />
+        ) : (
+          <span className="ttl" title={s.renameHint} onDoubleClick={() => setMeta("title")}>
+            {view === "mix" ? s.mix : s.edit}: {title}
+          </span>
+        )}
         <span className="views">
           <button className={`b dark ${view === "edit" ? "on" : ""}`} onClick={() => setView("edit")}>{s.edit}</button>
           <button className={`b dark ${view === "mix" ? "on" : ""}`} onClick={() => setView("mix")} title="Cmd/Ctrl + =">{s.mix}</button>
@@ -869,12 +956,46 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
         </div>
         <div className="lcdbox mini num">
           <span className="k">{s.tempo}</span>
-          <span className="v">{bpm.toFixed(2)}</span>
+          {meta === "tempo" ? (
+            <input
+              className="v edit"
+              type="number"
+              min={30}
+              max={300}
+              defaultValue={bpm}
+              autoFocus
+              onBlur={(e) => {
+                setMeta(null);
+                const n = Math.round(Number(e.target.value));
+                if (n >= 30 && n <= 300 && n !== bpm) update((d) => void (d.bpm = n));
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+                if (e.key === "Escape") setMeta(null);
+              }}
+            />
+          ) : (
+            <button className="v click" disabled={recording} title={s.tempo} onClick={() => setMeta("tempo")}>{bpm.toFixed(2)}</button>
+          )}
           <span className="k">{s.meter}</span>
           <span className="v">4/4</span>
           <span className="k">{s.key}</span>
-          <span className="v">{keyName(data.key, s)}</span>
+          <button className="v click" disabled={recording} title={s.keyChange} onClick={() => setMeta(meta === "key" ? null : "key")}>{keyName(data.key, s)}</button>
         </div>
+        {meta === "key" && (
+          <div className="keypop">
+            <select autoFocus value={keyId(data.key)} onChange={(e) => changeKey(e.target.value)}>
+              {ALL_KEYS.map((k) => (
+                <option key={keyId(k)} value={keyId(k)}>{keyName(k, s)}</option>
+              ))}
+            </select>
+            <label>
+              <input type="checkbox" checked={transposeToo} onChange={(e) => setTransposeToo(e.target.checked)} />
+              {s.transpose}
+            </label>
+            <button className="b dark" onClick={() => setMeta(null)}>{s.close}</button>
+          </div>
+        )}
         <div className="col">
           <div className="row">
             <button className={`b ${click ? "on" : ""}`} onClick={() => setClick((v) => !v)}>{s.click}</button>
@@ -895,14 +1016,38 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
       <div className="main">
         {/* lijst met sporen */}
         <div className="side">
-          <div className="ph">{s.tracks}</div>
+          <div className="ph">
+            {s.tracks}
+            <button className="b dark add" title={s.addTrack} disabled={recording} onClick={addTrack}>+</button>
+          </div>
           <div className="list" style={{ flex: 1 }}>
             <div><i style={{ background: "#8c8c8c" }} />{s.clickTrack}</div>
             <div><i style={{ background: "#d0b070" }} />{s.chordTrack}</div>
             {tracks.map((tr, i) => (
-              <div key={tr.id} className={selected === tr.id ? "s" : ""} onClick={() => setSelected(tr.id)}>
+              <div key={tr.id} className={selected === tr.id ? "s" : ""} onClick={() => setSelected(tr.id)} title={s.renameHint}>
                 <i style={{ background: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }} />
-                {tr.name}
+                {renaming === tr.id ? (
+                  <input
+                    className="rn"
+                    defaultValue={tr.name}
+                    autoFocus
+                    maxLength={40}
+                    onBlur={(e) => {
+                      setRenaming(null);
+                      const v = e.target.value.trim();
+                      if (v && v !== tr.name) updateTrack(tr.id, (x) => void (x.name = v));
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                      if (e.key === "Escape") setRenaming(null);
+                    }}
+                  />
+                ) : (
+                  <span className="tn" onDoubleClick={() => setRenaming(tr.id)}>{tr.name}</span>
+                )}
+                {tracks.length > 1 && !recording && (
+                  <button className="del" title={s.deleteTrack} onClick={(e) => { e.stopPropagation(); deleteTrack(tr.id, tr.name); }}>×</button>
+                )}
               </div>
             ))}
           </div>
@@ -1105,15 +1250,28 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
 
         {/* theorie */}
         <div className="dock">
-          <div className="dtab"><span className="on">{s.theory}</span></div>
-          <Theory bar={bars[curBar]} barIndex={curBar} section={curSection?.name} s={s}
-            onPick={putChord} targetBars={sel ? Math.min(total, sel.to) - sel.from : 1} />
+          <div className="dtab">
+            {challenge && <button className={tab === "challenge" ? "on" : ""} onClick={() => setTab("challenge")}>{s.challengeTab}</button>}
+            <button className={tab === "theory" ? "on" : ""} onClick={() => setTab("theory")}>{s.theory}</button>
+            <button className={tab === "key" ? "on" : ""} onClick={() => setTab("key")}>{s.keyTab}</button>
+            <button className={tab === "song" ? "on" : ""} onClick={() => setTab("song")}>{s.songTab}</button>
+          </div>
+          {tab === "theory" && (
+            <Theory bar={bars[curBar]} barIndex={curBar} section={curSection?.name} s={s}
+              onPick={putChord} targetBars={sel ? Math.min(total, sel.to) - sel.from : 1} />
+          )}
+          {tab === "key" && <KeyPanel keyAt={bars[curBar]?.key ?? data.key} s={s} />}
+          {tab === "song" && (
+            <SongPanel data={data} update={update} s={s}
+              onBarsChanged={() => { setSel(null); setCursor((c) => Math.min(c, Math.max(0, totalBars(data) - 2))); }} />
+          )}
+          {tab === "challenge" && challenge && <ChallengePanel title={challenge.title} brief={challenge.brief} results={results} s={s} />}
         </div>
       </div>
       )}
 
       <div className="status num">
-        <span>{song.title}</span>
+        <span>{title}</span>
         <span>{keyName(data.key, s)} · {bpm} bpm · {total} bars</span>
         {(rec.error || notice) && <span className="err">{rec.error ? s.micDenied : notice}</span>}
         <span className="r">{pending ? s.saving : s.saved(savedAt.toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "short", timeStyle: "short" }))}</span>

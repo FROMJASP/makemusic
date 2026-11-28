@@ -1,12 +1,10 @@
-// Quests zijn sjablonen, geen vaste toonsoorten. Je kiest zelf met welk
-// karakter je een quest doet; de beperkingen worden om die keuze heen gebouwd.
-// Bij transponeer-quests kies je er twee, en dan is de tweede het doel.
+// Challenges zijn sjablonen, geen vaste toonsoorten. Je kiest zelf in welke
+// toonsoort je er een doet; de eisen worden om die keuze heen gebouwd. Bij
+// challenges die van toonsoort wisselen kies je er twee, en dan is de tweede het doel.
 
 import { Constraint } from "@/lib/constraints";
 import { Key } from "@/lib/theory";
 import { Lang } from "@/i18n/dict";
-
-export type Motion = "idle" | "bounce" | "spin" | "sway" | "rise" | "march" | "brood";
 
 export interface QuestText {
   title: string;
@@ -16,8 +14,12 @@ export interface QuestText {
 export interface Challenge {
   id: string;
   order: number;
-  motion: Motion;
-  /** Eén metgezel, of twee als de quest van de ene naar de andere toonsoort gaat. */
+  /**
+   * Alleen in majeur. Trappen als I-V-vi-IV en "eindigt op I" zijn majeur-trappen;
+   * in mineur is de tonica i en klopt de opdracht niet.
+   */
+  majorOnly?: boolean;
+  /** Eén toonsoort, of twee als de challenge van de ene naar de andere gaat. */
   keySlots: 1 | 2;
   /** De beperkingen, gebouwd om de gekozen toonsoort(en) heen. */
   constraints: (a: Key, b?: Key) => Constraint[];
@@ -28,7 +30,6 @@ export const CHALLENGES: Challenge[] = [
   {
     id: "verse-chorus",
     order: 1,
-    motion: "bounce",
     keySlots: 1,
     constraints: (a) => [
       { kind: "key", key: a },
@@ -50,7 +51,6 @@ export const CHALLENGES: Challenge[] = [
   {
     id: "second-voice-triads",
     order: 2,
-    motion: "spin",
     keySlots: 1,
     constraints: (a) => [
       { kind: "key", key: a },
@@ -71,8 +71,8 @@ export const CHALLENGES: Challenge[] = [
   },
   {
     id: "hanging-verse",
+    majorOnly: true,
     order: 3,
-    motion: "sway",
     keySlots: 1,
     constraints: (a) => [
       { kind: "key", key: a },
@@ -94,7 +94,6 @@ export const CHALLENGES: Challenge[] = [
   {
     id: "across-the-neck",
     order: 4,
-    motion: "spin",
     keySlots: 1,
     constraints: (a) => [
       { kind: "key", key: a },
@@ -116,8 +115,8 @@ export const CHALLENGES: Challenge[] = [
   },
   {
     id: "pop-progression",
+    majorOnly: true,
     order: 5,
-    motion: "march",
     keySlots: 1,
     constraints: (a) => [
       { kind: "key", key: a },
@@ -127,18 +126,17 @@ export const CHALLENGES: Challenge[] = [
     text: {
       nl: {
         title: "De vier akkoorden",
-        brief: "Bouw een stuk rond I-V-vi-IV, in de toonsoort van je metgezel.",
+        brief: "Bouw een stuk rond I-V-vi-IV, in de toonsoort die je kiest.",
       },
       en: {
         title: "The four chords",
-        brief: "Build a piece around I-V-vi-IV, in the key of your companion.",
+        brief: "Build a piece around I-V-vi-IV, in the key you choose.",
       },
     },
   },
   {
     id: "relative-turn",
     order: 6,
-    motion: "brood",
     keySlots: 2,
     constraints: (a, b) => [
       { kind: "key", key: a },
@@ -147,19 +145,18 @@ export const CHALLENGES: Challenge[] = [
     ],
     text: {
       nl: {
-        title: "Draai naar je schaduw",
-        brief: "Kies twee metgezellen en geef één deel van je stuk de toonsoort van de tweede.",
+        title: "Naar een andere toonsoort",
+        brief: "Kies twee toonsoorten en zet één deel van je stuk in de tweede.",
       },
       en: {
-        title: "Turn to your shadow",
-        brief: "Pick two companions and give one part of your piece the key of the second.",
+        title: "Change key",
+        brief: "Pick two keys and put one part of your piece in the second.",
       },
     },
   },
   {
     id: "gear-change",
     order: 7,
-    motion: "rise",
     keySlots: 2,
     constraints: (a, b) => [
       { kind: "key", key: a },
@@ -170,11 +167,11 @@ export const CHALLENGES: Challenge[] = [
     text: {
       nl: {
         title: "Truckerskey",
-        brief: "Schrijf een refrein met je eerste metgezel en herhaal het bij de tweede, hoger.",
+        brief: "Schrijf een refrein in de eerste toonsoort en herhaal het in de tweede, hoger.",
       },
       en: {
         title: "Truck driver's gear change",
-        brief: "Write a chorus with your first companion and repeat it with the second, higher up.",
+        brief: "Write a chorus in the first key and repeat it in the second, higher up.",
       },
     },
   },
@@ -182,4 +179,13 @@ export const CHALLENGES: Challenge[] = [
 
 export function getChallenge(id: string): Challenge | undefined {
   return CHALLENGES.find((c) => c.id === id);
+}
+
+/**
+ * Challenges die in de studio te doen zijn. Een tweede partij in triads kun je
+ * daar nog niet invoeren, dus die challenges staan er voorlopig niet tussen.
+ */
+export function inStudio(c: Challenge): boolean {
+  const probe = c.constraints({ tonic: "C", mode: "major" }, { tonic: "D", mode: "major" });
+  return !probe.some((x) => x.kind === "triadLine" || x.kind === "inversions" || x.kind === "stringSets");
 }

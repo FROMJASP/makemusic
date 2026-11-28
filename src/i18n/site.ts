@@ -5,18 +5,16 @@ import type { Lang } from "./dict";
 const nl = {
   navFeatures: "Wat het doet",
   navDownload: "Download",
-  openApp: "Open in je browser",
+  openApp: "Open de studio",
   kicker: "Gitaar · zang · je eigen liedjes",
   title: "Leer muziek door het te maken.",
   lead:
     "Haal de liedjes die je mooi vindt uit elkaar, schrijf je eigen en neem ze op. Een studio, een notatieprogramma en een geduldige leraar in één, ook als je nog nooit van een toonsoort hebt gehoord.",
   downloadFor: (os: string) => `Download voor ${os}`,
   downloadAll: "Download",
-  tryBrowser: "Probeer het in je browser",
+  tryBrowser: "Open in je browser",
   free: "Gratis · Windows, Mac en Linux",
 
-  heroCaption: "C majeur op de hoge snaren: grondtoon, terts en kwint, in drie liggingen.",
-  heroProgression: "Een van de meest gespeelde rijtjes in de popmuziek",
 
   statusWorks: "Werkt al",
   statusDesktop: "In de desktop-app",
@@ -49,8 +47,8 @@ const nl = {
       s: "works",
     },
     {
-      t: "Toonsoorten met een gezicht",
-      d: "Vierentwintig toonsoorten, elk met een eigen karakter, hun akkoorden, voortekens en de vijf CAGED-posities.",
+      t: "Theorie naast je tijdlijn",
+      d: "Bij elk akkoord in je stuk de trap, de functie, de noten en de greep. Bij alle 24 toonsoorten de voortekening, de toonladder en de akkoorden die erbij horen.",
       s: "works",
     },
     {
@@ -101,18 +99,16 @@ export type SiteDict = typeof nl;
 const en: SiteDict = {
   navFeatures: "What it does",
   navDownload: "Download",
-  openApp: "Open in your browser",
+  openApp: "Open the studio",
   kicker: "Guitar · vocals · your own songs",
   title: "Learn music by making it.",
   lead:
     "Take apart the songs you love, write your own and record them. A studio, a notation program and a patient teacher in one, even if you have never heard of a key.",
   downloadFor: (os: string) => `Download for ${os}`,
   downloadAll: "Download",
-  tryBrowser: "Try it in your browser",
+  tryBrowser: "Open in your browser",
   free: "Free · Windows, Mac and Linux",
 
-  heroCaption: "C major on the high strings: root, third and fifth, in three positions.",
-  heroProgression: "One of the most played progressions in pop music",
 
   statusWorks: "Works today",
   statusDesktop: "In the desktop app",
@@ -145,8 +141,8 @@ const en: SiteDict = {
       s: "works",
     },
     {
-      t: "Keys with a face",
-      d: "Twenty-four keys, each with its own character, their chords, key signatures and the five CAGED positions.",
+      t: "Theory beside your timeline",
+      d: "For every chord in your song its numeral, function, notes and shape. For all 24 keys the key signature, the scale and the chords that belong to it.",
       s: "works",
     },
     {
