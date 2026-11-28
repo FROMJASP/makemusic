@@ -137,6 +137,10 @@ nooit een tweede.
   (proefversies tellen niet mee) en meldt rechtsonder dat er een nieuwe versie
   is; onder Instellingen staat de versie en "Zoek naar updates"
   (`src/components/UpdateCheck.tsx`). De versie van de app komt uit de tag.
+- **Een nieuwe versie van het scherm** (na een deploy) meldt zich in een open
+  venster: `src/components/NewVersion.tsx` vraagt elke minuut en bij focus
+  `/api/version` (de BUILD_ID) op en biedt "Herladen" aan, dat wacht tot de
+  studio klaar is met opslaan (`window.__makemusicSaving`).
 - **Updates zijn ondertekend.** De sleutel staat alleen op de Mini in
   `~/.tauri/makemusic-updater.key` (wachtwoord in `.password` ernaast) en in de
   GitHub-geheimen `TAURI_SIGNING_PRIVATE_KEY` en

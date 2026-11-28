@@ -97,6 +97,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   // pauze naar de server.
   const [pending, setPending] = useState(false);
   const [savedAt, setSavedAt] = useState(() => new Date(song.updatedAt));
+  // Herladen voor een nieuwe versie wacht hierop (src/components/NewVersion.tsx).
+  useEffect(() => {
+    window.__makemusicSaving = pending;
+    return () => {
+      window.__makemusicSaving = false;
+    };
+  }, [pending]);
   const dirty = useRef(false);
   // Ongedaan maken: de stand van voor elke wijziging. Wijzigingen kort achter
   // elkaar (een fader slepen, een rij akkoorden typen) zijn samen één stap.

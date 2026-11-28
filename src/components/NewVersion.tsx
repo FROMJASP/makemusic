@@ -1,0 +1,97 @@
+"use client";
+
+// Na een deploy draait een open venster nog de oude versie tot je herlaadt; de
+// desktop-app laat het scherm van de site zien en heeft geen herlaadknop. Dit
+// kijkt elke minuut en elke keer dat het venster weer in beeld komt of er een
+// nieuwe versie is, en biedt dan herladen aan. Herladen wacht tot de laatste
+// wijziging opgeslagen is (de studio zet window.__makemusicSaving zolang er
+// iets onderweg is), zodat er nooit werk verloren gaat.
+
+import { useEffect, useState } from "react";
+import { useT } from "@/i18n/client";
+
+const TEXT = {
+  nl: { ready: "Er staat een nieuwe versie van makemusic klaar.", reload: "Herladen", saving: "Eerst opslaan" },
+  en: { ready: "A new version of makemusic is ready.", reload: "Reload", saving: "Saving first" },
+};
+
+declare global {
+  interface Window {
+    __makemusicSaving?: boolean;
+  }
+}
+
+async function current(): Promise<string | null> {
+  try {
+    const res = await fetch("/api/version", { cache: "no-store" });
+    if (!res.ok) return null;
+    return ((await res.json()) as { version: string }).version;
+  } catch {
+    return null;
+  }
+}
+
+export function NewVersion() {
+  const { lang } = useT();
+  const t = TEXT[lang];
+  const [ready, setReady] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+
+  useEffect(() => {
+    let start: string | null = null;
+    let alive = true;
+    const check = async () => {
+      const v = await current();
+      if (!alive || !v) return;
+      if (start === null) start = v;
+      else if (v !== start) setReady(true);
+    };
+    void check();
+    const timer = window.setInterval(check, 60_000);
+    const onShow = () => document.visibilityState === "visible" && void check();
+    window.addEventListener("focus", onShow);
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onShow);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, []);
+
+  if (!ready) return null;
+
+  function reload() {
+    setWaiting(true);
+    // Hooguit tien seconden wachten op het opslaan; daarna toch, want dan hangt er iets.
+    const until = Date.now() + 10_000;
+    const go = () => {
+      if (window.__makemusicSaving && Date.now() < until) return void window.setTimeout(go, 150);
+      window.location.reload();
+    };
+    go();
+  }
+
+  return (
+    <div
+      role="status"
+      style={{
+        position: "fixed", left: "50%", top: 34, transform: "translateX(-50%)", zIndex: 1000, display: "flex", alignItems: "center", gap: 12,
+        padding: "7px 8px 7px 14px", background: "#1f2a3d", color: "#e8eefc", border: "1px solid #3d6fd1", borderRadius: 6,
+        boxShadow: "0 8px 24px rgba(0,0,0,.45)", font: "500 13px/1.3 system-ui, sans-serif",
+      }}
+    >
+      <span>{t.ready}</span>
+      <button
+        onClick={reload}
+        disabled={waiting}
+        style={{
+          padding: "5px 12px", borderRadius: 4, cursor: "pointer", font: "600 12.5px/1.2 system-ui, sans-serif",
+          border: "1px solid #000", color: "#fff", background: "linear-gradient(180deg,#4a7be0,#2f5cc0)",
+        }}
+      >
+        {waiting ? t.saving : t.reload}
+      </button>
+    </div>
+  );
+}

@@ -4,6 +4,7 @@ import "./globals.css";
 import { getDict } from "@/i18n/server";
 import { LangProvider } from "@/i18n/client";
 import { UpdateNotice } from "@/components/UpdateCheck";
+import { NewVersion } from "@/components/NewVersion";
 
 const fraunces = Fraunces({
   subsets: ["latin"],
@@ -30,6 +31,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <LangProvider lang={lang}>
           {children}
           <UpdateNotice />
+          <NewVersion />
         </LangProvider>
       </body>
     </html>
