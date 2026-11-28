@@ -41,10 +41,10 @@ export default async function StukkenPage() {
             const done = results.filter((r) => r.satisfied).length;
             const af = results.length > 0 && done === results.length;
             return (
-              <li key={s.id}>
+              <li key={s.id} className="flex items-stretch gap-1.5">
                 <Link
                   href={`/song/${s.id}`}
-                  className={`slot ${af ? "slot-active" : ""} flex items-center gap-3.5 px-3.5 py-3`}
+                  className={`slot ${af ? "slot-active" : ""} flex flex-1 items-center gap-3.5 px-3.5 py-3`}
                 >
                   <span className="tile" style={{ width: 40, height: 40 }}>
                     <SpiritThumb spirit={spiritFor(s.data.key)} size={36} />
@@ -65,6 +65,10 @@ export default async function StukkenPage() {
                       {done} / {results.length}
                     </span>
                   )}
+                </Link>
+                {/* De nieuwe studio, naast de oude werkplek tot alles is overgezet. */}
+                <Link href={`/studio/${s.id}`} className="slot flex items-center px-3 text-[12.5px] font-extrabold">
+                  Studio
                 </Link>
               </li>
             );

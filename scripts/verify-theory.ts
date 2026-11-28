@@ -12,6 +12,7 @@ import { keySignature } from "../src/lib/keyfacts";
 import { triadShape, allTriadShapes, STRING_SETS_ORDER } from "../src/lib/fretboard";
 import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../src/lib/tunings";
 import { detectPitch } from "../src/lib/pitch";
+import { formatBbt, formatMinSec, formatLength, compForTrack } from "../src/lib/timeline";
 import { renderPluck } from "../src/lib/pluckSynth";
 
 let failures = 0;
@@ -523,6 +524,31 @@ for (let root = 0; root < 12; root++) {
       check(`${noteName(root)}${kind} ${set}: alle drie omkeringen`, [...new Set(shapes.map((t) => t.inversion))].sort(), [0, 1, 2]);
     }
   }
+}
+
+
+// --- 19. Tijdlijn van de studio -----------------------------------------
+// Met de hand: 4/4, 960 ticks per tel. Plek 0 is 1| 1| 000.
+check("begin", formatBbt(0), "1| 1| 000");
+check("maat 13", formatBbt(12), "13| 1| 000");
+check("halverwege maat 3", formatBbt(2.5), "3| 3| 000");
+check("een achtste na tel 2", formatBbt(1.375), "2| 2| 480");
+check("geen 2| 4| 959 bij 3,0", formatBbt(3), "4| 1| 000");
+// 92 bpm: een maat is 4 x 60/92 = 2,6087 s. 12 maten = 31,304 s.
+check("12 maten op 92", formatMinSec(12, 92), "0:31.304");
+check("1 maat op 120", formatMinSec(1, 120), "0:02.000");
+check("30 maten op 120", formatMinSec(30, 120), "1:00.000");
+check("lengte 8 maten", formatLength(8), "8| 0| 000");
+check("lengte anderhalve tel", formatLength(0.375), "0| 1| 480");
+// Comp per spoor: een oude lijst voor het hele stuk wordt verdeeld over de
+// sporen van de takes; een eigen lijst per spoor gaat voor.
+{
+  const mk = (id: string, trackId: string) => ({ id, trackId } as unknown as Parameters<typeof compForTrack>[1][number]);
+  const takesT = [mk("a", ""), mk("b", "t2")];
+  const song = { key: cMajor, sections: [], comp: { "0": "a", "1": "b", "2": "a" } };
+  check("oude comp, spoor 1", compForTrack(song, takesT, "t1", "t1"), { "0": "a", "2": "a" });
+  check("oude comp, spoor 2", compForTrack(song, takesT, "t2", "t1"), { "1": "b" });
+  check("eigen comp gaat voor", compForTrack({ ...song, compByTrack: { t2: { "5": "b" } } }, takesT, "t2", "t1"), { "5": "b" });
 }
 
 // -------------------------------------------------------------------------

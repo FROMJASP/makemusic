@@ -25,7 +25,7 @@ export function renderPluck(freq: number, sampleRate: number, seconds?: number):
     n -= 1;
     frac += 1;
   }
-  const c = (1 - frac) / (1 + frac);
+  const c = allpassFor(frac, (2 * Math.PI * freq) / sampleRate);
 
   // Verlies per rondgang zodat de snaar na `decay` seconden 60 dB zachter is.
   const g = Math.pow(0.001, 1 / (freq * decay));
@@ -33,10 +33,13 @@ export function renderPluck(freq: number, sampleRate: number, seconds?: number):
   const len = Math.floor(sampleRate * decay);
   const out = new Float32Array(len);
   const line = new Float32Array(n);
-  // Ruisstoot, iets gladgestreken zodat hij minder schel begint.
+  // Ruisstoot, iets gladgestreken zodat hij minder schel begint. Vaste ruis
+  // (zelfde zaadje), zodat dezelfde noot altijd hetzelfde klinkt en gemeten wordt.
   let prev = 0;
+  let seed = 22222;
   for (let i = 0; i < n; i++) {
-    const r = Math.random() * 2 - 1;
+    seed = (seed * 16807) % 2147483647;
+    const r = (seed / 2147483647) * 2 - 1;
     prev = 0.6 * r + 0.4 * prev;
     line[i] = prev;
   }
@@ -65,3 +68,26 @@ export function renderPluck(freq: number, sampleRate: number, seconds?: number):
   cache.set(keyName, out);
   return out;
 }
+
+/**
+ * De coëfficiënt van het allpass-filter zodat het bij de grondtoon precies
+ * `delay` monsters vertraagt. De gangbare formule (1 - d) / (1 + d) klopt alleen
+ * voor lage tonen; hoog op de hals zat de toon er dan ruim een cent naast.
+ * Hier zoeken we hem op: de fasevertraging daalt netjes als c stijgt.
+ */
+function allpassFor(delay: number, omega: number): number {
+  const phaseDelay = (c: number) => {
+    const num = Math.atan2(-Math.sin(omega), c + Math.cos(omega));
+    const den = Math.atan2(-c * Math.sin(omega), 1 + c * Math.cos(omega));
+    return -(num - den) / omega;
+  };
+  let lo = -0.999;
+  let hi = 0.999;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (phaseDelay(mid) > delay) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+

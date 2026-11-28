@@ -349,7 +349,7 @@ export function scaleNoteName(pc: number, key: Key): string | null {
  * 3 is de kleine terts, behalve in een 7#9 waar er al een grote terts is; 9 is
  * de sext, behalve in dim7 waar het de verminderde septiem is.
  */
-function degreeOf(interval: number, chord: Chord): number {
+export function degreeOf(interval: number, chord: Chord): number {
   const has = (i: number) => chord.intervals.includes(i);
   switch (interval) {
     case 0: return 1;

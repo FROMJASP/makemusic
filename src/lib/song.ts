@@ -36,6 +36,12 @@ export interface TrackSpec {
    * golfvorm, het meeluisteren en wat er opgenomen wordt.
    */
   gainDb?: number;
+  /** Afspeelvolume in decibel (de fader in de studio), los van de ingang. */
+  volumeDb?: number;
+  /** Panorama van -1 (links) tot 1 (rechts). */
+  pan?: number;
+  /** Kleur in de studio. */
+  color?: string;
 }
 
 /**
@@ -61,6 +67,11 @@ export interface SongData {
    * maatnummer over alle delen heen, de waarde de take.
    */
   comp?: Record<string, string>;
+  /**
+   * Hetzelfde, maar per spoor: elk spoor zijn eigen keuze per maat. De studio
+   * schrijft dit; zonder deze lijst geldt `comp` voor het spoor van de take.
+   */
+  compByTrack?: Record<string, Record<string, string>>;
 }
 
 export function emptySong(key: Key, names: { verse: string; chorus: string }): SongData {

@@ -24,6 +24,17 @@ Borden volgens de `boards`-skill (`boards.config.json`, borden in
 <https://claude.ai/artifact/VbMS5q7pT2iKT89k4YESvw>. Publiceer altijd daarheen,
 nooit een tweede.
 
+## De studio (nieuw, Pro Tools-achtig)
+
+- `/studio/[id]` is het Edit-venster (`src/components/studio/EditWindow.tsx`,
+  stijl in `src/app/(studio)/studio.css`, teksten `src/i18n/studio.ts`). Het
+  draait op dezelfde gegevens als `/song/[id]`; de oude werkplek blijft tot
+  opnemen, akkoorden bewerken en de mixer zijn overgezet.
+- **Comp per spoor** (`compByTrack`): elk spoor zijn eigen keuze per maat. Oude
+  stukken met één `comp` worden per spoor gelezen via `compForTrack` in
+  `src/lib/timeline.ts`.
+- De tellers en de playhead gaan buiten React om, net als de meters.
+
 ## Site en app
 
 - `/` is de landingspagina (`src/app/(site)`), met downloads. De app zelf

@@ -162,6 +162,10 @@ export interface CompOptions {
   originBar: number;
   /** Hoe lang één maat duurt in het stuk zoals het nu staat. */
   barDur: number;
+  /** Volume als factor (1 is ongewijzigd), voor de fader van een spoor. */
+  gain?: number;
+  /** Panorama van -1 (links) tot 1 (rechts). */
+  pan?: number;
 }
 
 /**
@@ -185,8 +189,15 @@ export async function playComp(
   const decoded = await Promise.all(slices.map((s) => bufferFor(ctx, s.take.id)));
 
   const master = ctx.createGain();
-  master.gain.value = 1;
-  master.connect(ctx.destination);
+  master.gain.value = opts.gain ?? 1;
+  if (opts.pan) {
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, opts.pan));
+    master.connect(panner);
+    panner.connect(ctx.destination);
+  } else {
+    master.connect(ctx.destination);
+  }
 
   const fade = 0.008;
   const start = Math.max(opts.startAt, ctx.currentTime + 0.05);
