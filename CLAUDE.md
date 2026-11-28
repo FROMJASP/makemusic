@@ -66,6 +66,21 @@ nooit een tweede.
   gezet na anderhalve seconde zonder tik (`tapBpm`, in `verify:theory`).
 - **Spoornamen**: dubbelklik in de sporenlijst, in de spoorkop of op het
   naambordje in de mixer.
+- **Regions** (`src/lib/regions.ts`, `studio/RegionClip.tsx`): een stuk uit een
+  take op een plek (`start` in maten, `offset` en `length` in seconden, fades,
+  eigen gain), per spoor in `SongData.regions`. Oudere stukken zonder regions
+  krijgen ze uit de keuze per maat (`regionsOf`). Slim gereedschap: midden
+  slepen verplaatst, rand slepen snijdt bij, bovenhoek slepen is een fade, Alt
+  is los van het raster. Mod+E knipt op de cursor, Delete gooit de geselecteerde
+  region weg. Wat eronder ligt wordt bijgesneden (`place`). Afspelen via
+  `playRegions` in `comp.ts`. Het rekenwerk staat in `verify:theory`.
+- **Audio importeren** (+ in de sporenlijst, Mod+Shift+I, of slepen op een
+  spoor): het bestand wordt gekopieerd naar de projectopslag (IndexedDB op deze
+  computer), nooit alleen verwezen. **Ontbrekende audio** staat in de
+  statusbalk en op het blok; "Locate" of "Search a folder" zet het terug.
+- **Alles wat je in de studio instelt hoort bij het project** (`SongData.studio`:
+  zoom, cursor, selectie, raster, Click, Count In, Loop, demp, solo, venster,
+  paneel). Nieuwe features ook: bewaren en testen met herladen.
 - **Challenges** zijn projecten met eisen; de eisen komen uit
   `questKeys` in het stuk. Challenges met een tweede partij in triads staan er
   niet tussen (`inStudio`), die kun je in de studio nog niet invoeren.

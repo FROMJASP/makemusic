@@ -25,9 +25,9 @@ import {
 } from "@/lib/theory";
 import { keySignature } from "@/lib/keyfacts";
 import { voicingsFor, Voicing } from "@/lib/chords";
-import { playBars, Transport } from "@/lib/audio";
-import { CompTransport, forgetTake, peaksFor, playComp, playTake, slicesFrom, takeIsHere, takeRange } from "@/lib/comp";
-import { barSeconds, compForTrack, compWithoutTake, compWithPicks, CompPick, formatBbt, formatLength, formatMinSec, trackOfTake } from "@/lib/timeline";
+import { audioContext, playBars, Transport } from "@/lib/audio";
+import { CompTransport, forgetTake, peaksFor, playRegions, playTake, takeIsHere, takeRange } from "@/lib/comp";
+import { barSeconds, compWithoutTake, CompPick, formatBbt, formatLength, formatMinSec, trackOfTake } from "@/lib/timeline";
 import { useAudioSettings } from "@/lib/audioSettings";
 import { useRecorder, Recording } from "@/lib/useRecorder";
 import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
@@ -36,6 +36,8 @@ import { MixWindow, StripSpec } from "./MixWindow";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { upsertSong } from "@/app/actions";
 import { StudioMenus } from "./StudioMenus";
+import { RegionClip } from "./RegionClip";
+import { barSec as barSecOf, MIN_LENGTH, place, Region, regionEnd, regionsOf, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
 import { useHotkeys } from "./Hotkeys";
 import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
@@ -149,6 +151,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
     return () => clearTimeout(timer);
   }, [data, title, song.id, song.challengeId, s.untitled]);
 
+  /**
+   * De regions van een spoor wijzigen. Heeft het spoor ze nog niet (een ouder
+   * stuk met alleen een keuze per maat), dan worden ze eerst daaruit gemaakt.
+   */
+  function editRegions(trackId: string, fn: (list: Region[], d: SongData) => Region[], extra: Take[] = []) {
+    update((d) => {
+      const first = tracksOf(d)[0].id;
+      const list = regionsOf(d, [...takesRef.current, ...extra], trackId, first);
+      d.regions = { ...(d.regions ?? {}), [trackId]: fn(list.map((r) => ({ ...r })), d) };
+    });
+  }
+
   function updateTrack(id: string, fn: (track: TrackSpec) => void) {
     update((d) => {
       d.tracks = tracksOf(d).map((track) => {
@@ -181,6 +195,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   const [click, setClick] = useState(saved0.click ?? true);
   const [countIn, setCountIn] = useState(saved0.countIn ?? false);
   const [loop, setLoop] = useState(saved0.loop ?? !!data.loop);
+  /** Het raster in maten: 1, een kwart, een achtste, of uit (0). */
+  const GRIDS = [1, 0.25, 0.125, 0];
+  const [grid, setGrid] = useState<number>(saved0.grid ?? 1);
+  const [selRegion, setSelRegion] = useState<{ trackId: string; id: string } | null>(null);
   const chordGuide = true; // dempen gaat via de M van het begeleidingsspoor
   const [mute, setMute] = useState<Record<string, boolean>>(saved0.mute ?? {});
   const [solo, setSolo] = useState<Record<string, boolean>>(saved0.solo ?? {});
@@ -444,10 +462,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
     function startComps(a: number, b: number, at: number, barDur: number) {
       for (const tr of tracks) {
         if (skip.has(tr.id)) continue;
-        const own = takes.filter((tk) => trackOfTake(tk, firstTrackId) === tr.id);
-        const slices = slicesFrom(compForTrack(data, takes, tr.id, firstTrackId), own, a, b - 1);
-        if (!slices.length) continue;
-        void playComp(slices, { startAt: at, originBar: a, barDur, out: mixer.input(tr.id) }, () => {}).then(
+        const list = regionsOf(data, takes, tr.id, firstTrackId);
+        if (!list.length) continue;
+        void playRegions(list, { startAt: at, originBar: a, barDur, from: a, to: b, out: mixer.input(tr.id) }).then(
           (c) => c && comps.current.push(c),
         );
       }
@@ -542,9 +559,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
     if (!fresh.length) return;
 
     // Wat je net opnam klinkt meteen mee, op zijn eigen spoor.
+    // Een region per verse take, bovenop wat er al lag.
     const all = [...takesRef.current, ...fresh];
-    const picks = fresh.map((row) => ({ trackId: trackOfTake(row, firstTrackId), takeId: row.id, from: row.startBar, to: row.startBar + row.barCount - 1 }));
-    update((d) => Object.assign(d, compWithPicks(d, all, picks)));
+    update((d) => {
+      const first = tracksOf(d)[0].id;
+      const songBpm = d.bpm ?? 92;
+      const regs = { ...(d.regions ?? {}) };
+      for (const row of fresh) {
+        const tid = trackOfTake(row, first);
+        const list = regs[tid] ?? regionsOf(d, all, tid, first);
+        const offset = row.offsetMs / 1000;
+        const length = Math.min(row.barCount * barSecOf(songBpm), Math.max(MIN_LENGTH, row.durationMs / 1000 - offset));
+        regs[tid] = place(list, { id: crypto.randomUUID(), takeId: row.id, start: row.startBar, offset, length, fadeIn: 0, fadeOut: 0 }, songBpm);
+      }
+      d.regions = regs;
+    });
     await refreshTakes();
   }
 
@@ -671,8 +700,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   const [auditioning, setAuditioning] = useState<string | null>(null);
   const audition = useRef<CompTransport | null>(null);
 
+  /** Maten uit een take kiezen: die maten worden een region op het spoor. */
   function pick(p: CompPick) {
-    update((d) => Object.assign(d, compWithPicks(d, takesRef.current, [p])));
+    const take = takesRef.current.find((t) => t.id === p.takeId);
+    if (!take) return;
+    const a = Math.min(p.from, p.to);
+    const end = Math.max(p.from, p.to) + 1;
+    editRegions(p.trackId, (list, d) => {
+      const songBpm = d.bpm ?? 92;
+      const offset = take.offsetMs / 1000 + (a - take.startBar) * barSecOf(take.bpm || songBpm);
+      const length = Math.min((end - a) * barSecOf(songBpm), takeSeconds(take) - offset);
+      if (length <= MIN_LENGTH) return list;
+      return place(list, { id: crypto.randomUUID(), takeId: take.id, start: a, offset, length, fadeIn: 0, fadeOut: 0 }, songBpm);
+    });
   }
 
   async function listen(id: string) {
@@ -695,10 +735,131 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
       setAuditioning(null);
     }
     forgetTake(take.id);
-    update((d) => Object.assign(d, compWithoutTake(d, takesRef.current, take.id)));
+    update((d) => {
+      Object.assign(d, compWithoutTake(d, takesRef.current, take.id));
+      if (d.regions) for (const k of Object.keys(d.regions)) d.regions[k] = d.regions[k].filter((r) => r.takeId !== take.id);
+    });
     await removeLocalTake(take.id);
     await fetch(`/api/takes/${take.id}`, { method: "DELETE" });
     await refreshTakes();
+  }
+
+  // ---------------------------------------------------------------- audio importeren
+  // Wat je importeert wordt gekopieerd naar de opslag van het project, net als
+  // Pro Tools het naar de Audio Files van de sessie kopieert. Gooi je het
+  // origineel elders op je computer weg, dan blijft je project heel.
+  const fileInput = useRef<HTMLInputElement>(null);
+  const importAt = useRef<{ trackId: string; at: number } | null>(null);
+  const [dropLane, setDropLane] = useState<string | null>(null);
+  function askImport(trackId = selected, at = cursor) {
+    setAddMenu(false);
+    importAt.current = { trackId, at };
+    fileInput.current?.click();
+  }
+  async function importFiles(files: File[], trackId: string, at: number) {
+    void keepStorage();
+    let pos = snap(at, grid);
+    const songBpm = bpm;
+    for (const file of files) {
+      setNotice(s.importing(file.name));
+      let seconds = 0;
+      try {
+        const ctx = await audioContext();
+        const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+        seconds = buf.duration;
+      } catch {
+        setNotice(s.importFailed(file.name));
+        continue;
+      }
+      const form = new FormData();
+      form.set("songId", song.id);
+      form.set("trackId", trackId);
+      form.set("name", file.name.replace(/\.[^.]+$/, ""));
+      form.set("durationMs", String(Math.round(seconds * 1000)));
+      form.set("startBar", String(Math.floor(pos)));
+      form.set("barCount", String(Math.max(1, Math.ceil(seconds / barSecOf(songBpm)))));
+      form.set("bpm", String(songBpm));
+      form.set("lap", "0");
+      form.set("mime", file.type || "audio/wav");
+      form.set("offsetMs", "0");
+      const res = await fetch("/api/takes", { method: "POST", body: form });
+      if (!res.ok) {
+        setNotice(s.importFailed(file.name));
+        continue;
+      }
+      const row: Take = await res.json();
+      await putTake(row.id, file);
+      const start = pos;
+      editRegions(
+        trackId,
+        (list, d) => place(list, { id: crypto.randomUUID(), takeId: row.id, start, offset: 0, length: seconds, fadeIn: 0, fadeOut: 0 }, d.bpm ?? 92),
+        [row],
+      );
+      // Meerdere bestanden komen achter elkaar.
+      pos += seconds / barSecOf(songBpm);
+      setNotice(null);
+    }
+    await refreshTakes();
+  }
+
+  // ---------------------------------------------------------------- ontbrekende audio
+  // Een take waarvan het geluid niet op deze computer staat: duidelijk tonen en
+  // het bestand eenvoudig laten aanwijzen. Het project bewaart dan een kopie.
+  const [missing, setMissing] = useState<string[]>([]);
+  const [audioRev, setAudioRev] = useState(0);
+  const [showMissing, setShowMissing] = useState(false);
+  const [missingMsg, setMissingMsg] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void Promise.all(takes.map(async (t) => ((await takeIsHere(t)) ? null : t.id))).then((ids) => {
+      if (alive) setMissing(ids.filter((x): x is string => !!x));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [takes, audioRev]);
+  const locateFor = useRef<string | null>(null);
+  const relinkInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
+  async function relink(take: Take, file: File, ask = true): Promise<boolean> {
+    let seconds = 0;
+    try {
+      const ctx = await audioContext();
+      seconds = (await ctx.decodeAudioData(await file.arrayBuffer())).duration;
+    } catch {
+      setMissingMsg(s.importFailed(file.name));
+      return false;
+    }
+    const want = takeSeconds(take);
+    if (ask && want > 0 && Math.abs(seconds - want) > 0.5) {
+      if (!window.confirm(s.durationDiffers(`${seconds.toFixed(1)} s`, `${want.toFixed(1)} s`))) return false;
+    }
+    await putTake(take.id, file);
+    forgetTake(take.id);
+    return true;
+  }
+  async function searchFolder(files: File[]) {
+    let found = 0;
+    for (const id of missing) {
+      const take = takes.find((t) => t.id === id);
+      if (!take) continue;
+      const base = take.name.toLowerCase();
+      const hit = files.find((f) => f.name.toLowerCase() === base || f.name.toLowerCase().replace(/\.[^.]+$/, "") === base);
+      if (hit && (await relink(take, hit, false))) found++;
+    }
+    setMissingMsg(s.foundInFolder(found));
+    setAudioRev((v) => v + 1);
+  }
+
+  /** Knippen op de cursor: de geselecteerde region, of wat er op het spoor onder de cursor ligt. */
+  function splitAtCursor() {
+    const trackId = selRegion?.trackId ?? selected;
+    const list = regionsOf(data, takes, trackId, firstTrackId);
+    const target = (selRegion && list.find((r) => r.id === selRegion.id)) || list.find((r) => cursor > r.start && cursor < regionEnd(r, bpm));
+    if (!target) return;
+    const newId = crypto.randomUUID();
+    editRegions(trackId, (l, d) => splitRegion(l, target.id, cursor, d.bpm ?? 92, newId));
+    setSelRegion({ trackId, id: newId });
   }
 
   // Spatie: afspelen of stoppen (ook van een opname). Enter: naar het begin.
@@ -783,8 +944,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
         const start = sel ? sel.from : Math.min(total - 1, Math.floor(cursor));
         setChords(start, chordClip.current.slice(0, total - start));
       },
+      split: () => view === "edit" && !recordingRef.current && splitAtCursor(),
+      gridCycle: () => setGrid((g) => GRIDS[(GRIDS.indexOf(g) + 1) % GRIDS.length]),
+      importAudio: () => !recordingRef.current && askImport(),
+      missingAudio: () => setShowMissing(true),
       clear: () => {
         if (view !== "edit" || recordingRef.current) return;
+        // Een geselecteerde region gaat eerst; anders de akkoorden.
+        if (selRegion) {
+          editRegions(selRegion.trackId, (l) => l.filter((r) => r.id !== selRegion.id));
+          setSelRegion(null);
+          return;
+        }
         const { from, to } = chordTarget();
         setChords(from, Array.from({ length: to - from }, () => ""));
       },
@@ -848,10 +1019,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
     if (recordingRef.current) return;
     if (playing) stop();
     e.currentTarget.setPointerCapture(e.pointerId);
-    const b = Math.floor(barAt(e));
+    const raw = barAt(e);
+    const b = Math.floor(raw);
     drag.current = { start: b, moved: false };
-    setCursor(b);
+    // De cursor op het raster (of vrij met Alt), zodat je ook midden in een maat kunt knippen.
+    setCursor(Math.min(total, snap(raw, e.altKey ? 0 : grid)));
     setSel(null);
+    setSelRegion(null);
   };
   const onMove = (e: React.PointerEvent<HTMLElement>) => {
     if (!drag.current) return;
@@ -891,7 +1065,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, view, tab, selected,
+    zoom: barW, cursor, sel, click, countIn, loop, view, tab, selected, grid,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -1071,12 +1245,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
             </button>
           </div>
           <div className="row">
-            <span className="b dark" style={{ width: 92, justifyContent: "space-between" }}>
+            <button
+              className="b dark"
+              style={{ width: 96, justifyContent: "space-between" }}
+              {...hot.hk("gridCycle")}
+              title={s.cmds.gridCycle}
+              onClick={() => setGrid((g) => GRIDS[(GRIDS.indexOf(g) + 1) % GRIDS.length])}
+            >
               <span>{s.grid}</span>
-              <span className="num" style={{ color: "var(--lcd)" }}>
-                {s.gridBar}
+              <span className="num" style={{ color: grid ? "var(--lcd)" : "var(--ink3)" }}>
+                {s.gridNames[String(grid)]}
               </span>
-            </span>
+            </button>
           </div>
         </div>
         <div className="lcdbox counter">
@@ -1183,6 +1363,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
                 <span className="drop">
                   <button {...hot.hk("newMono")} onClick={() => addTrack(false)}>{s.monoTrack}<kbd>{hot.label("newMono")}</kbd></button>
                   <button {...hot.hk("newStereo")} onClick={() => addTrack(true)}>{s.stereoTrack}<kbd>{hot.label("newStereo")}</kbd></button>
+                  <button {...hot.hk("importAudio")} onClick={() => askImport()}>{s.importAudioMenu}<kbd>{hot.label("importAudio")}</kbd></button>
                 </span>
               )}
             </span>
@@ -1318,7 +1499,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
             {tracks.map((tr, i) => {
               const color = tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length];
               const own = takes.filter((tk) => trackOfTake(tk, firstTrackId) === tr.id);
-              const comp = compForTrack(data, takes, tr.id, firstTrackId);
+              const regs = regionsOf(data, takes, tr.id, firstTrackId);
               return (
                 <Fragment key={tr.id}>
                 <div className={`lane trk ${selected === tr.id ? "sel" : ""}`} onClick={() => setSelected(tr.id)}>
@@ -1373,11 +1554,60 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
                     </div>
                     <Meter sources={trackMeter(tr)} />
                   </div>
-                  <div className="tl" style={{ width, height: heightOf(tr) }} {...tlProps}>
+                  <div
+                    className={`tl ${dropLane === tr.id ? "drop" : ""}`}
+                    style={{ width, height: heightOf(tr) }}
+                    {...tlProps}
+                    onDragOver={(e) => {
+                      if (recording || !e.dataTransfer.types.includes("Files")) return;
+                      e.preventDefault();
+                      setDropLane(tr.id);
+                    }}
+                    onDragLeave={() => setDropLane(null)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDropLane(null);
+                      const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac)$/i.test(f.name));
+                      if (!files.length) return;
+                      const box = e.currentTarget.getBoundingClientRect();
+                      setSelected(tr.id);
+                      void importFiles(files, tr.id, Math.max(0, (e.clientX - box.left) / barW));
+                    }}
+                  >
                     <div className="grid" style={{ background: gridBg }} />
-                    {compRuns(own, comp).map((r) => (
-                      <Clip key={`${r.take.id}:${r.from}`} take={r.take} from={r.from} to={r.to} color={color} barW={barW} bpm={bpm} away={s.notOnThisComputer} h={heightOf(tr)} />
+                    {regs.map((r) => (
+                      <RegionClip
+                        key={r.id}
+                        region={r}
+                        take={takes.find((t) => t.id === r.takeId)}
+                        color={color}
+                        barW={barW}
+                        bpm={bpm}
+                        h={heightOf(tr)}
+                        grid={grid}
+                        rev={audioRev}
+                        selected={selRegion?.id === r.id}
+                        hint={s.regionHint}
+                        missingLabel={s.notOnThisComputer}
+                        locateLabel={s.locate}
+                        onSelect={(at) => {
+                          if (playing) stop();
+                          setSelected(tr.id);
+                          setSelRegion({ trackId: tr.id, id: r.id });
+                          setSel(null);
+                          setCursor(snap(at, grid));
+                        }}
+                        onCommit={(next) => {
+                          setSelRegion({ trackId: tr.id, id: next.id });
+                          editRegions(tr.id, (l, d) => place(l.filter((x) => x.id !== next.id), next, d.bpm ?? 92));
+                        }}
+                        onLocate={() => {
+                          locateFor.current = r.takeId;
+                          setShowMissing(true);
+                        }}
+                      />
                     ))}
+                    {dropLane === tr.id && <div className="droph">{s.dropHere}</div>}
                     <div className="clip live" ref={(el) => void liveRegion.current.set(tr.id, el)} style={{ display: "none" }}>
                       <span className="cn">{s.recording}</span>
                     </div>
@@ -1387,7 +1617,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
                 {openTakes[tr.id] && [...own].reverse().map((tk) => {
                   const r = takeRange(tk);
                   const pv = picking && picking.takeId === tk.id ? picking : null;
-                  const lit = (bar: number) => pv ? bar >= Math.min(pv.from, pv.to) && bar <= Math.max(pv.from, pv.to) : comp[String(bar)] === tk.id;
+                  // Een maat is in gebruik als een region uit deze take hem op het spoor laat klinken.
+                  const lit = (bar: number) =>
+                    pv ? bar >= Math.min(pv.from, pv.to) && bar <= Math.max(pv.from, pv.to)
+                      : regs.some((rg) => rg.takeId === tk.id && rg.start <= bar + 0.5 && regionEnd(rg, bpm) >= bar + 0.5);
                   const barOf = (e: React.PointerEvent<HTMLElement>) => {
                     const box = e.currentTarget.getBoundingClientRect();
                     return Math.max(r.from, Math.min(r.to, r.from + Math.floor((e.clientX - box.left) / barW)));
@@ -1462,10 +1695,82 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
       </div>
       )}
 
+      <input
+        ref={fileInput}
+        type="file"
+        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = "";
+          const t = importAt.current ?? { trackId: selected, at: cursor };
+          if (files.length) void importFiles(files, t.trackId, t.at);
+        }}
+      />
+      <input
+        ref={relinkInput}
+        type="file"
+        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a"
+        hidden
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          const take = takes.find((t) => t.id === locateFor.current);
+          if (file && take && (await relink(take, file))) setAudioRev((v) => v + 1);
+        }}
+      />
+      <input
+        ref={folderInput}
+        type="file"
+        hidden
+        multiple
+        {...({ webkitdirectory: "" } as Record<string, string>)}
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = "";
+          if (files.length) void searchFolder(files);
+        }}
+      />
+      {showMissing && (
+        <div className="win-overlay" onPointerDown={(e) => e.target === e.currentTarget && setShowMissing(false)}>
+          <div className="win" role="dialog" aria-label={s.missingTitle} style={{ width: "min(620px, 100%)" }}>
+            <div className="wt">
+              <span>{s.missingTitle}</span>
+              <button className="b dark" onClick={() => setShowMissing(false)} aria-label={s.close}>×</button>
+            </div>
+            <div className="wb missingwin">
+              <p className="hint">{missing.length ? s.missingHint : s.missingNone}</p>
+              {missing.map((id) => {
+                const t = takes.find((x) => x.id === id);
+                if (!t) return null;
+                return (
+                  <div key={id} className="mrow">
+                    <span className="nm">{t.name}</span>
+                    <span className="num dim">{(t.durationMs / 1000).toFixed(1)} s</span>
+                    <button className="b" onClick={() => { locateFor.current = id; relinkInput.current?.click(); }}>{s.locateFile}</button>
+                  </div>
+                );
+              })}
+              {missing.length > 0 && (
+                <div className="mfoot">
+                  <button className="b" onClick={() => folderInput.current?.click()}>{s.searchFolder}</button>
+                  {missingMsg && <span className="hint">{missingMsg}</span>}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       <div className="status num">
         <span>{title}</span>
         <span>{keyName(data.key, s)} · {bpm} bpm · {total} bars</span>
         {(rec.error || notice) && <span className="err">{rec.error ? s.micDenied : notice}</span>}
+        {missing.length > 0 && (
+          <button className="missing" {...hot.hk("missingAudio")} onClick={() => setShowMissing(true)}>
+            {s.missingCount(missing.length)} · {s.locate}
+          </button>
+        )}
         <span className="r">{pending ? s.saving : s.saved(savedAt.toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "short", timeStyle: "short" }))}</span>
       </div>
     </div>
@@ -1499,25 +1804,6 @@ function PseudoTrack({
       </div>
     </div>
   );
-}
-
-/**
- * Per take de aaneengesloten stukken maten die in de comp staan. Zo toont de
- * hoofdbaan alleen wat er klinkt, zoals een comp in elke DAW.
- */
-function compRuns(own: Take[], comp: Record<string, string>) {
-  const out: { take: Take; from: number; to: number }[] = [];
-  for (const take of own) {
-    const { from, to } = takeRange(take);
-    let run: { take: Take; from: number; to: number } | null = null;
-    for (let bar = from; bar <= to; bar++) {
-      if (comp[String(bar)] === take.id) {
-        if (run && run.to === bar - 1) run.to = bar;
-        else out.push((run = { take, from: bar, to: bar }));
-      } else run = null;
-    }
-  }
-  return out;
 }
 
 /**

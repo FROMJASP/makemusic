@@ -1,5 +1,6 @@
 import { Key } from "./theory";
 import { Inversion, StringSet } from "./fretboard";
+import type { Region } from "./regions";
 
 export interface Bar {
   chord: string;
@@ -83,6 +84,11 @@ export interface SongData {
    */
   studio?: StudioState;
   /**
+   * Per spoor de regions: stukken uit opnames op hun plek, met fades. Zonder
+   * deze lijst worden ze gemaakt uit de keuze per maat (`compByTrack`).
+   */
+  regions?: Record<string, Region[]>;
+  /**
    * Het mengpaneel buiten de sporen om: klik, akkoordbegeleiding en de master.
    * De sporen dragen hun eigen fader en pan (`volumeDb`, `pan`).
    */
@@ -109,6 +115,8 @@ export interface StudioState {
   tab?: "theory" | "key" | "song" | "challenge";
   openTakes?: Record<string, boolean>;
   selected?: string;
+  /** Het raster in maten (1, 0.25, 0.125), 0 is uit. */
+  grid?: number;
 }
 
 export function emptySong(key: Key, names: { verse: string; chorus: string }): SongData {

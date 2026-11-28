@@ -1,0 +1,155 @@
+"use client";
+
+// Eén region op de tijdlijn, met de grepen van een slim gereedschap zoals in
+// Pro Tools: het midden slepen verplaatst, een rand slepen snijdt bij, een
+// bovenhoek slepen maakt een fade. Tijdens het slepen ziet alleen dit blokje de
+// nieuwe stand; bij loslaten gaat hij in één keer het stuk in (en is het één
+// stap om terug te draaien). Alt houdt hem los van het raster.
+
+import { useEffect, useRef, useState } from "react";
+import type { Take } from "@/db/schema";
+import { peaksFor, takeIsHere } from "@/lib/comp";
+import { barSec, Region, regionEnd, setFades, snap, takeSeconds, trimEnd, trimStart } from "@/lib/regions";
+
+type Mode = "move" | "trimStart" | "trimEnd" | "fadeIn" | "fadeOut";
+
+export function RegionClip({
+  region, take, color, barW, bpm, h, grid, selected, rev, hint, missingLabel, locateLabel,
+  onSelect, onCommit, onLocate,
+}: {
+  region: Region;
+  take: Take | undefined;
+  color: string;
+  barW: number;
+  bpm: number;
+  h: number;
+  grid: number;
+  selected: boolean;
+  /** Verandert als er geluid teruggezet is: dan opnieuw kijken en tekenen. */
+  rev: number;
+  hint: string;
+  missingLabel: string;
+  locateLabel: string;
+  onSelect(atBar: number): void;
+  onCommit(r: Region): void;
+  onLocate(): void;
+}) {
+  const [drag, setDrag] = useState<{ mode: Mode; x: number; orig: Region; cur: Region; moved: boolean } | null>(null);
+  const r = drag?.cur ?? region;
+  const s = barSec(bpm);
+  const left = r.start * barW;
+  const width = Math.max(3, (r.length / s) * barW);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [here, setHere] = useState(true);
+
+  // De golfvorm van precies dit stuk van het bestand.
+  useEffect(() => {
+    let alive = true;
+    if (!take) return;
+    void takeIsHere(take).then((ok) => {
+      if (!alive) return;
+      setHere(ok);
+      if (!ok) return;
+      const dur = takeSeconds(take) || 1;
+      const buckets = Math.max(64, Math.min(12000, Math.round(dur * 60)));
+      void peaksFor(take.id, buckets).then((lanes) => {
+        const c = canvas.current;
+        if (!alive || !c || !lanes.length) return;
+        const dpr = window.devicePixelRatio || 1;
+        c.width = Math.max(1, Math.round(c.clientWidth * dpr));
+        c.height = Math.max(1, Math.round(c.clientHeight * dpr));
+        const ctx = c.getContext("2d");
+        if (!ctx) return;
+        ctx.clearRect(0, 0, c.width, c.height);
+        ctx.fillStyle = "rgba(0,0,0,.62)";
+        const a = r.offset / dur;
+        const b = (r.offset + r.length) / dur;
+        const rows = Math.min(2, lanes.length);
+        const rowH = c.height / rows;
+        for (let k = 0; k < rows; k++) {
+          const lane = lanes[k];
+          const n = lane.length;
+          const mid = rowH * k + rowH / 2;
+          for (let x = 0; x < c.width; x++) {
+            const i = Math.floor((a + (x / c.width) * (b - a)) * n);
+            const v = lane[Math.min(n - 1, Math.max(0, i))] ?? 0;
+            const hh = Math.max(1, v * (rowH - 2));
+            ctx.fillRect(x, mid - hh / 2, 1, hh);
+          }
+          if (k > 0) ctx.fillRect(0, Math.round(rowH * k), c.width, 1);
+        }
+      }).catch(() => {});
+    });
+    return () => {
+      alive = false;
+    };
+  }, [take, r.offset, r.length, width, h, rev]);
+
+  function down(mode: Mode) {
+    return (e: React.PointerEvent<HTMLElement>) => {
+      e.stopPropagation();
+      if (e.button !== 0) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDrag({ mode, x: e.clientX, orig: region, cur: region, moved: false });
+    };
+  }
+  function moveTo(e: React.PointerEvent<HTMLElement>) {
+    if (!drag) return;
+    const dx = (e.clientX - drag.x) / barW;
+    const g = e.altKey ? 0 : grid;
+    const o = drag.orig;
+    let cur = o;
+    if (drag.mode === "move") cur = { ...o, start: snap(o.start + dx, g) };
+    if (drag.mode === "trimStart") cur = trimStart(o, snap(o.start + dx, g), bpm);
+    if (drag.mode === "trimEnd") cur = trimEnd(o, snap(regionEnd(o, bpm) + dx, g), bpm, take ? takeSeconds(take) : o.offset + o.length);
+    if (drag.mode === "fadeIn") cur = setFades(o, o.fadeIn + dx * s, o.fadeOut);
+    if (drag.mode === "fadeOut") cur = setFades(o, o.fadeIn, o.fadeOut - dx * s);
+    setDrag({ ...drag, cur, moved: drag.moved || Math.abs(e.clientX - drag.x) > 2 });
+  }
+  function up(e: React.PointerEvent<HTMLElement>) {
+    e.stopPropagation();
+    if (!drag) return;
+    const { moved, cur, orig } = drag;
+    setDrag(null);
+    if (moved) onCommit(cur);
+    else {
+      const box = e.currentTarget.closest(".rg")!.getBoundingClientRect();
+      onSelect(orig.start + (e.clientX - box.left) / barW);
+    }
+  }
+
+  const fi = (r.fadeIn / s) * barW;
+  const fo = (r.fadeOut / s) * barW;
+  const missing = !take || !here;
+  const handlers = (mode: Mode) => ({ onPointerDown: down(mode), onPointerMove: moveTo, onPointerUp: up });
+
+  return (
+    <div
+      className={`clip rg ${selected ? "selected" : ""} ${missing ? "away" : ""} ${drag ? "dragging" : ""}`}
+      style={{ left, width, background: `color-mix(in srgb, ${color} 62%, #262628)` }}
+      title={missing ? `${take?.name ?? ""}: ${missingLabel}` : `${take?.name ?? ""}. ${hint}`}
+      {...handlers("move")}
+    >
+      <span className="cn" style={{ background: color }}>{take?.name ?? ""}</span>
+      <canvas ref={canvas} />
+      {/* de fades: een lijn van stil naar vol, met de stilte erboven donker */}
+      {(fi > 0 || fo > 0) && (
+        <svg className="fades" viewBox={`0 0 ${width} 100`} preserveAspectRatio="none">
+          {fi > 0 && <polygon points={`0,0 ${fi},0 0,100`} />}
+          {fo > 0 && <polygon points={`${width - fo},0 ${width},0 ${width},100`} />}
+          {fi > 0 && <line x1="0" y1="100" x2={fi} y2="0" />}
+          {fo > 0 && <line x1={width - fo} y1="0" x2={width} y2="100" />}
+        </svg>
+      )}
+      {missing ? (
+        <button className="locate" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onLocate(); }}>
+          {locateLabel}
+        </button>
+      ) : null}
+      <span className="edge l" {...handlers("trimStart")} />
+      <span className="edge r" {...handlers("trimEnd")} />
+      <span className="fh l" style={{ left: Math.max(0, fi - 4) }} {...handlers("fadeIn")} />
+      <span className="fh r" style={{ right: Math.max(0, fo - 4) }} {...handlers("fadeOut")} />
+    </div>
+  );
+}

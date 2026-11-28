@@ -273,3 +273,77 @@ export async function playComp(
     },
   };
 }
+
+/**
+ * Regions van één spoor afspelen, van maat `from` tot maat `to`. Elke region
+ * klinkt op zijn plek met zijn eigen stuk uit het bestand, zijn fades en zijn
+ * volume. Begint het afspelen midden in een region, dan begint het geluid daar
+ * ook, met de fade op de stand van dat moment.
+ */
+export async function playRegions(
+  regions: import("./regions").Region[],
+  opts: { startAt: number; originBar: number; barDur: number; from: number; to: number; out: AudioNode },
+): Promise<CompTransport | null> {
+  const ctx = await audioContext();
+  const live = regions.filter((r) => r.start < opts.to && r.start + r.length / opts.barDur > opts.from);
+  if (!live.length) return null;
+  const decoded = await Promise.all(live.map((r) => bufferFor(ctx, r.takeId).catch(() => null)));
+  const master = ctx.createGain();
+  master.connect(opts.out);
+  const sources: AudioBufferSourceNode[] = [];
+  const now = ctx.currentTime;
+  const edge = 0.004; // een paar milliseconden, tegen tikken aan de randen
+
+  live.forEach((r, i) => {
+    const buffer = decoded[i];
+    if (!buffer) return;
+    // Waar we in de region instappen en hoe lang hij nog klinkt.
+    const into = Math.max(0, (opts.from - r.start) * opts.barDur);
+    const until = Math.min(r.length, (opts.to - r.start) * opts.barDur);
+    if (until - into <= 0.005) return;
+    const at = opts.startAt + (r.start - opts.originBar) * opts.barDur + into;
+    const offset = r.offset + into;
+    if (offset >= buffer.duration) return;
+    const dur = Math.min(until - into, buffer.duration - offset);
+    const begin = Math.max(at, now);
+    const skip = begin - at;
+
+    const g = ctx.createGain();
+    const level = Math.pow(10, (r.gainDb ?? 0) / 20);
+    const env = (t: number) => {
+      let v = 1;
+      if (r.fadeIn > 0 && t < r.fadeIn) v = Math.min(v, t / r.fadeIn);
+      if (r.fadeOut > 0 && t > r.length - r.fadeOut) v = Math.min(v, Math.max(0, (r.length - t) / r.fadeOut));
+      return v * level;
+    };
+    // De fades als rechte lijnen, vanaf waar we instappen.
+    const t0 = into + skip;
+    const t1 = into + dur;
+    g.gain.setValueAtTime(0, begin);
+    g.gain.linearRampToValueAtTime(env(t0), begin + edge);
+    const points = [r.fadeIn, r.length - r.fadeOut].filter((p) => p > t0 + edge && p < t1 - edge).sort((a, b) => a - b);
+    for (const p of points) g.gain.linearRampToValueAtTime(env(p), begin + (p - t0));
+    g.gain.linearRampToValueAtTime(env(t1 - edge), begin + (t1 - t0) - edge);
+    g.gain.linearRampToValueAtTime(0, begin + (t1 - t0));
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(g);
+    g.connect(master);
+    src.start(begin, offset + skip, Math.max(0.005, dur - skip));
+    sources.push(src);
+  });
+
+  return {
+    stop() {
+      sources.forEach((s) => {
+        try {
+          s.stop();
+        } catch {
+          // al klaar
+        }
+      });
+      master.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
+    },
+  };
+}

@@ -445,3 +445,32 @@ body:has(.studio)::after { display: none; }
 .studio .mixer .row { gap: 3px; }
 .studio .mixer .row .b { width: 24px; height: 19px; }
 .studio .b { gap: 5px; }
+
+/* regions: verplaatsen, bijsnijden, fades */
+.studio .clip.rg { cursor: grab; touch-action: none; }
+.studio .clip.rg.dragging { cursor: grabbing; z-index: 4; box-shadow: 0 0 0 1px #fff8; }
+.studio .clip.rg.selected { box-shadow: inset 0 0 0 2px #fff, 0 0 0 1px #000; z-index: 3; }
+.studio .clip.rg .edge { position: absolute; top: 12px; bottom: 0; width: 7px; z-index: 3; cursor: ew-resize; }
+.studio .clip.rg .edge.l { left: 0; }
+.studio .clip.rg .edge.r { right: 0; }
+.studio .clip.rg .edge:hover { background: rgba(255, 255, 255, .18); }
+.studio .clip.rg .fh { position: absolute; top: 0; width: 9px; height: 9px; z-index: 4; cursor: crosshair; background: rgba(255,255,255,.0); border: 1px solid transparent; }
+.studio .clip.rg:hover .fh { background: #fff; border-color: #000; }
+.studio .clip.rg .fades { position: absolute; left: 0; top: 12px; width: 100%; height: calc(100% - 12px); pointer-events: none; }
+.studio .clip.rg .fades polygon { fill: rgba(10, 10, 12, .55); }
+.studio .clip.rg .fades line { stroke: #fff; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.studio .clip.rg .locate { position: absolute; left: 6px; top: 16px; z-index: 5; height: 18px; padding: 0 8px; border-radius: 3px; border: 1px solid #000;
+  background: var(--amber); color: #1a1200; font-weight: 700; font-size: 10.5px; cursor: pointer; }
+.studio .trk > .tl.drop { box-shadow: inset 0 0 0 2px var(--sel); background: #2a3242; }
+.studio .droph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #cfe0ff; font-weight: 600; pointer-events: none; }
+
+/* ontbrekende audio */
+.studio .status .missing { all: unset; cursor: pointer; padding: 0 8px; border-radius: 3px; background: #3a2a10; color: var(--amber); font-weight: 600; }
+.studio .status .missing:hover { background: #4a3514; }
+.studio .missingwin { display: grid; gap: 6px; font-size: 12px; }
+.studio .missingwin .hint { color: var(--ink3); margin: 0 0 6px; }
+.studio .missingwin .mrow { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 6px 8px; background: #333335; border: 1px solid #1a1a1a; border-radius: 4px; }
+.studio .missingwin .nm { font-weight: 600; }
+.studio .missingwin .dim { color: var(--ink3); }
+.studio .missingwin .mfoot { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.studio .missingwin .b { height: 24px; padding: 0 10px; }

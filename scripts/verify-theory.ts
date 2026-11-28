@@ -12,6 +12,7 @@ import { keySignature } from "../src/lib/keyfacts";
 import { triadShape, allTriadShapes, STRING_SETS_ORDER } from "../src/lib/fretboard";
 import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../src/lib/tunings";
 import { detectPitch } from "../src/lib/pitch";
+import { place, split as splitRegion, trimStart, trimEnd, move as moveRegion, setFades, snap, fadeGainAt, regionsOf, regionEnd } from "../src/lib/regions";
 import { comboOf, formatCombo, conflictOf, assign, reservedFor, tapBpm, templateBindings, TEMPLATES } from "../src/lib/hotkeys";
 import { faderToDb, dbToFader, formatDb, formatPan } from "../src/lib/mixer";
 import { formatBbt, formatMinSec, formatLength, compForTrack, compWithPicks, compWithoutTake } from "../src/lib/timeline";
@@ -649,6 +650,41 @@ check("pan midden", formatPan(0), "0");
   check("tap één tik", tapBpm([1000]), null);
   check("tap na een gat", tapBpm([0, 400, 3400, 4000, 4600]), 100);
   check("tap alleen de laatste acht", tapBpm([0, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000]), 120);
+}
+
+// --- 23. Regions: knippen, bijsnijden, verschuiven, fades ----------------
+// Met de hand, op 120 bpm: een maat is 2 seconden.
+{
+  const R = (id: string, start: number, offset: number, length: number, fadeIn = 0, fadeOut = 0) =>
+    ({ id, takeId: "t", start, offset, length, fadeIn, fadeOut });
+  const r = R("a", 2, 1, 4);
+  check("eind van een region", regionEnd(r, 120), 4);
+  check("knippen in het midden", splitRegion([r], "a", 3, 120, "b"), [R("a", 2, 1, 2), R("b", 3, 3, 2)]);
+  check("knippen op de rand doet niets", splitRegion([r], "a", 2, 120, "b"), [r]);
+  check("begin naar rechts", trimStart(r, 2.5, 120), R("a", 2.5, 2, 3));
+  check("begin niet voor het bestand", trimStart(r, 1, 120), R("a", 1.5, 0, 5));
+  check("eind niet voorbij het bestand", trimEnd(r, 5, 120, 6), R("a", 2, 1, 5));
+  check("eind korter", trimEnd(r, 3, 120, 6), R("a", 2, 1, 2));
+  check(
+    "neerleggen knipt wat eronder ligt",
+    place([R("A", 0, 0, 8)], R("B", 1, 0, 2), 120),
+    [R("A", 0, 0, 2), R("B", 1, 0, 2), R("A-r2000", 2, 4, 4)],
+  );
+  check("neerleggen over alles heen", place([R("A", 1, 0, 2)], R("B", 0, 0, 8), 120), [R("B", 0, 0, 8)]);
+  check("verschuiven", moveRegion([R("A", 0, 0, 2), R("B", 3, 0, 2)], "A", 3.5, 120), [R("B", 3, 0, 1), R("A", 3.5, 0, 2)]);
+  check("fades te lang worden kleiner", setFades(r, 3, 3), R("a", 2, 1, 4, 2, 2));
+  check("raster kwart", snap(1.37, 0.25), 1.25);
+  check("raster kwart omhoog", snap(1.38, 0.25), 1.5);
+  check("raster nooit negatief", snap(-0.2, 1), 0);
+  check("raster vrij", snap(1.37, 0), 1.37);
+  const f = R("f", 0, 0, 4, 1, 2);
+  check("fade in halverwege", fadeGainAt(f, 0.5), 0.5);
+  check("fade out halverwege", fadeGainAt(f, 3), 0.5);
+  check("tussen de fades", fadeGainAt(f, 2), 1);
+  // Uit een oud stuk: maat 0 en 1 uit take a horen bij elkaar, maat 3 los.
+  const tk = { id: "a", trackId: "t1", startBar: 0, offsetMs: 100, bpm: 120, durationMs: 8000, barCount: 4 } as unknown as Parameters<typeof regionsOf>[1][number];
+  const old = { key: cMajor, sections: [], bpm: 120, tracks: [{ id: "t1", name: "1", channel: 0, armed: false }], compByTrack: { t1: { "0": "a", "1": "a", "3": "a" } } };
+  check("regions uit de comp", regionsOf(old, [tk], "t1", "t1").map((x) => [x.start, x.offset, x.length]), [[0, 0.1, 4], [3, 6.1, 2]]);
 }
 
 // -------------------------------------------------------------------------

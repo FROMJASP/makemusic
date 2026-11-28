@@ -43,6 +43,10 @@ export const COMMANDS = [
   { id: "copy", group: "edit" },
   { id: "paste", group: "edit" },
   { id: "clear", group: "edit" },
+  { id: "split", group: "edit" },
+  { id: "gridCycle", group: "edit" },
+  { id: "importAudio", group: "tracks" },
+  { id: "missingAudio", group: "tracks" },
   { id: "zoomIn", group: "edit" },
   { id: "zoomOut", group: "edit" },
 ] as const;
@@ -182,6 +186,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
       armTrack: "Shift+R", muteTrack: "Shift+M", soloTrack: "Shift+S", taller: "Mod+Up", shorter: "Mod+Down",
       undo: "Mod+Z", redo: "Mod+Shift+Z", copy: "Mod+C", paste: "Mod+V", clear: "Delete",
       zoomIn: "Mod+]", zoomOut: "Mod+[", hotkeys: "Mod+/", mapping: "Mod+K",
+      split: "Mod+E", gridCycle: "Mod+G", importAudio: "Mod+Shift+I",
     },
   },
   protools: {
@@ -192,6 +197,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
       armTrack: "Shift+R", muteTrack: "Shift+M", soloTrack: "Shift+S", taller: "Ctrl+Up", shorter: "Ctrl+Down",
       undo: "Mod+Z", redo: "Mod+Shift+Z", copy: "Mod+C", paste: "Mod+V", clear: "Delete",
       zoomIn: "Mod+]", zoomOut: "Mod+[", mapping: "Mod+K",
+      split: "Mod+E", importAudio: "Mod+Shift+I",
     },
   },
   logic: {
@@ -202,6 +208,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
       muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
       undo: "Mod+Z", redo: "Mod+Shift+Z", copy: "Mod+C", paste: "Mod+V", clear: "Delete",
       zoomIn: "Mod+Right", zoomOut: "Mod+Left", mapping: "Mod+K",
+      split: "Mod+T", importAudio: "Mod+Shift+I",
     },
   },
   ableton: {
@@ -212,6 +219,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
       taller: "Alt+=", shorter: "Alt+-",
       undo: "Mod+Z", redo: "Mod+Shift+Z", copy: "Mod+C", paste: "Mod+V", clear: "Delete",
       zoomIn: "=", zoomOut: "-", mapping: "Mod+K",
+      split: "Mod+E",
     },
   },
   cubase: {
@@ -227,7 +235,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
     name: "REAPER",
     bindings: {
       play: "Space", toStart: "Home", record: "Mod+R", loop: "R",
-      toggleEditMix: "Mod+M", newMono: "Mod+T",
+      toggleEditMix: "Mod+M", newMono: "Mod+T", split: "S",
       undo: "Mod+Z", redo: "Mod+Shift+Z", copy: "Mod+C", paste: "Mod+V", clear: "Delete",
       zoomIn: "=", zoomOut: "-", mapping: "Mod+K",
     },
