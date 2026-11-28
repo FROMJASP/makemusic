@@ -12,6 +12,7 @@ import { keySignature } from "../src/lib/keyfacts";
 import { triadShape, allTriadShapes, STRING_SETS_ORDER } from "../src/lib/fretboard";
 import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../src/lib/tunings";
 import { detectPitch } from "../src/lib/pitch";
+import { faderToDb, dbToFader, formatDb, formatPan } from "../src/lib/mixer";
 import { formatBbt, formatMinSec, formatLength, compForTrack, compWithPicks, compWithoutTake } from "../src/lib/timeline";
 import { renderPluck } from "../src/lib/pluckSynth";
 
@@ -568,6 +569,24 @@ check("lengte anderhalve tel", formatLength(0.375), "0| 1| 480");
   check("weggooien: die maten zwijgen", gone.compByTrack, { t1: { "0": "a", "2": "a" }, t2: { "1": "b" } });
   check("weggooien: ook in de oude lijst", gone.comp, { "0": "a", "1": "b", "2": "a" });
 }
+
+// --- 20. Mengpaneel ------------------------------------------------------
+// Met de hand: de fader staat op 0,78 bij 0 dB, bovenaan +12, onderaan niets.
+check("fader 0 dB", faderToDb(0.78), 0);
+check("fader bovenaan", faderToDb(1), 12);
+check("fader onderaan", faderToDb(0), -Infinity);
+check("fader halverwege -20 en -10", Math.round(faderToDb(0.475) * 1e9) / 1e9, -15);
+check("0 dB op de fader", dbToFader(0), 0.78);
+check("-10 dB op de fader", dbToFader(-10), 0.55);
+check("-inf op de fader", dbToFader(-Infinity), 0);
+check("heen en terug -7,5 dB", Math.round(dbToFader(-7.5) * 1e9) / 1e9, Math.round((0.55 + (2.5 / 7) * 0.15) * 1e9) / 1e9);
+check("dB plus", formatDb(3), "+3.0");
+check("dB nul", formatDb(0), "0.0");
+check("dB min", formatDb(-12.46), "-12.5");
+check("dB niets", formatDb(-Infinity), "-inf");
+check("pan links", formatPan(-1), "<100");
+check("pan rechts half", formatPan(0.5), "50>");
+check("pan midden", formatPan(0), "0");
 
 // -------------------------------------------------------------------------
 if (failures > 0) {

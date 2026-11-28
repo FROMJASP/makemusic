@@ -156,8 +156,9 @@ body:has(.studio)::after { display: none; }
 .studio .trk .info select.slot { appearance: none; color: inherit; font: inherit; height: 14px; cursor: pointer; }
 .studio .trk .info select.slot:disabled { cursor: default; opacity: 0.7; }
 .studio .trk .meter { width: 22px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.studio .trk .meter .bar { position: relative; flex: 1; width: 6px; background: #111; border: 1px solid #000; border-radius: 1px; overflow: hidden; }
-.studio .trk .meter .bar > span { position: absolute; left: 0; right: 0; bottom: 0; height: 0; }
+.studio .meter .bars { flex: 1; display: flex; gap: 2px; min-height: 0; }
+.studio .meter .bar { position: relative; height: 100%; width: 6px; background: #111; border: 1px solid #000; border-radius: 1px; overflow: hidden; }
+.studio .meter .bar > span { position: absolute; left: 0; right: 0; bottom: 0; height: 0; }
 .studio .trk .meter .pk { height: 10px; font-size: 8.5px; line-height: 10px; color: var(--ink3); }
 .studio .clip.live { background: color-mix(in srgb, var(--red) 45%, #262628); }
 .studio .clip.live .cn { background: var(--red); color: #fff; }
@@ -174,3 +175,39 @@ body:has(.studio)::after { display: none; }
 .studio .clip.pickable { cursor: pointer; }
 .studio .clip.pickable:hover { filter: brightness(1.12); }
 .studio .take .clip .dim { top: 0; z-index: 2; background: rgba(16, 16, 18, 0.62); }
+
+/* wisselen tussen Edit en Mix */
+.studio .appbar .views { margin-left: auto; display: flex; gap: 2px; }
+.studio .appbar .views .b { height: 18px; }
+
+/* het Mix-venster */
+.studio .mixer { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; background: #262628; }
+.studio .mixer .labels, .studio .mixer .strip { display: flex; flex-direction: column; flex: none; border-right: 1px solid #141415; }
+.studio .mixer .labels { width: 74px; background: #2d2d2f; color: var(--ink3); font-size: 9.5px; font-weight: 600; letter-spacing: 0.04em; }
+.studio .mixer .labels .sec { display: flex; align-items: flex-start; justify-content: flex-end; padding: 4px 6px; }
+.studio .mixer .strip { width: 92px; background: linear-gradient(180deg, #3d3d40, #343436); }
+.studio .mixer .strip.master { width: 104px; margin-left: auto; border-left: 2px solid #141415; background: linear-gradient(180deg, #424245, #38383a); }
+.studio .mixer .sec { border-bottom: 1px solid #1c1c1d; padding: 4px 5px; display: flex; flex-direction: column; gap: 2px; }
+.studio .mixer .sec.ins { height: 86px; }
+.studio .mixer .sec.io { height: 42px; }
+.studio .mixer .sec.pn { height: 58px; align-items: center; justify-content: center; }
+.studio .mixer .sec.bt { height: 48px; align-items: center; justify-content: center; }
+.studio .mixer .sec.fd { flex: 1; min-height: 160px; flex-direction: row; align-items: stretch; gap: 3px; padding: 12px 4px; border-bottom: 0; }
+.studio .mixer .slot { height: 14px; background: #1d1d1f; border: 1px solid #111; border-radius: 2px; padding: 0 4px; font-size: 9.5px; line-height: 12px; color: var(--ink2); white-space: nowrap; overflow: hidden; }
+.studio .mixer select.slot { appearance: none; color: var(--ink); font: inherit; font-size: 9.5px; cursor: pointer; }
+.studio .mixer .row { display: flex; gap: 2px; }
+.studio .mixer .row .b { width: 21px; height: 17px; padding: 0; font-size: 10px; }
+.studio .mixer .knob { cursor: ns-resize; touch-action: none; }
+.studio .mixer .lcd { background: #070807; border: 1px solid #000; border-radius: 2px; color: var(--lcd); font-size: 10px; padding: 0 5px; min-width: 40px; text-align: center; line-height: 14px; }
+.studio .mixer .lcd.vol { margin: 0 6px 5px; }
+.studio .mixer .scale { position: relative; width: 22px; font-size: 8.5px; color: var(--ink3); }
+.studio .mixer .scale span { position: absolute; right: 0; transform: translateY(50%); }
+.studio .mixer .fader { position: relative; width: 26px; cursor: ns-resize; touch-action: none; }
+.studio .mixer .fader .groove { position: absolute; left: 11px; width: 4px; top: 0; bottom: 0; background: #0c0c0d; border-radius: 2px; box-shadow: inset 0 1px 2px #000; }
+.studio .mixer .fader .cap { position: absolute; left: 1px; width: 24px; height: 18px; border-radius: 3px; border: 1px solid #111;
+  background: linear-gradient(180deg, #d8d8da 0, #a9a9ac 45%, #7e7e82 50%, #b9b9bc 100%); box-shadow: 0 2px 3px rgba(0,0,0,.6); }
+.studio .mixer .fader .cap::after { content: ""; position: absolute; left: 3px; right: 3px; top: 8px; height: 1px; background: #222; }
+.studio .mixer .meter.tall { width: 24px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.studio .mixer .meter.tall .bar { width: 7px; }
+.studio .mixer .plate { height: 24px; flex: none; margin: 0 4px 4px; display: flex; align-items: center; justify-content: center; background: #1d1d1f; border: 1px solid #111; border-top: 3px solid; border-radius: 2px; font-weight: 600; font-size: 11px; padding: 0 4px; }
+.studio .mixer .plate span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

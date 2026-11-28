@@ -43,6 +43,12 @@ nooit een tweede.
   Klik of sleep over maten in een take om ze in de comp te zetten; de hoofdbaan
   toont alleen wat er klinkt. Het rekenwerk (`compWithPicks`, `compWithoutTake`
   in `timeline.ts`) heeft controles in `verify:theory`.
+- **Mix-venster** (`MixWindow.tsx`, wisselen met Cmd/Ctrl + =): per kanaal een
+  strook met fader, pan en meter, plus de master. Alles wat de studio afspeelt
+  loopt door het mengpaneel (`src/lib/mixer.ts`, één per geluidscontext), dus
+  faders, pan, dempen en solo werken meteen, ook tijdens het afspelen. Klik en
+  akkoordbegeleiding staan in `SongData.mix`. De fadercurve staat in
+  `verify:theory`. Inserts zijn nog lege plekken voor de plug-ins.
   Testen kan zonder geluid met headless Chromium en
   `--use-fake-device-for-media-stream`.
 

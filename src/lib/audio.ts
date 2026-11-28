@@ -204,6 +204,8 @@ export interface PlayOptions {
   loop?: { times: number | null } | null;
   /** De akkoorden zelf uit laten; dan hoor je alleen de klik en jezelf. */
   chords?: boolean;
+  /** Kanalen van het mengpaneel voor de klik en de akkoorden; anders rechtstreeks naar de uitgang. */
+  outs?: { click?: AudioNode; chords?: AudioNode };
 }
 
 export interface PlayEvents {
@@ -242,7 +244,11 @@ export async function playBars(
   const barDur = beats * beat;
   const master = c.createGain();
   master.gain.value = 0.9;
-  master.connect(c.destination);
+  master.connect(opts.outs?.chords ?? c.destination);
+  // De klik een eigen weg, zodat hij in het mengpaneel een eigen fader heeft.
+  const clicks = c.createGain();
+  clicks.gain.value = 0.9;
+  clicks.connect(opts.outs?.click ?? c.destination);
 
   const start = c.currentTime + 0.12;
   const lead = opts.countIn ? beats * beat : 0;
@@ -255,12 +261,12 @@ export async function playBars(
   let stopped = false;
 
   if (opts.countIn) {
-    for (let b = 0; b < beats; b++) click(c, master, start + b * beat, b === 0);
+    for (let b = 0; b < beats; b++) click(c, clicks, start + b * beat, b === 0);
   }
 
   function scheduleBar(bar: { chord: string; key: Key }, at: number) {
     if (opts.metronome) {
-      for (let b = 0; b < beats; b++) click(c, master, at + b * beat, b === 0);
+      for (let b = 0; b < beats; b++) click(c, clicks, at + b * beat, b === 0);
     }
     if (!withChords) return;
     const notes = bar.chord.trim() ? chordMidi(bar.chord, bar.key) : [];
@@ -346,6 +352,7 @@ export async function playBars(
       live.forEach((v) => v.voice.stop(now));
       live = [];
       master.gain.setTargetAtTime(0, now, 0.03);
+      clicks.gain.setTargetAtTime(0, now, 0.03);
       events.onBar(null);
     },
   };

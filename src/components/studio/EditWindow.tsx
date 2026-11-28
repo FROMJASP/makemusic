@@ -31,6 +31,9 @@ import { CompTransport, forgetTake, peaksFor, playComp, playTake, slicesFrom, ta
 import { barSeconds, compForTrack, compWithoutTake, compWithPicks, CompPick, formatBbt, formatLength, formatMinSec, trackOfTake } from "@/lib/timeline";
 import { useAudioSettings } from "@/lib/audioSettings";
 import { useRecorder, Recording } from "@/lib/useRecorder";
+import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
+import { Meter } from "./Meter";
+import { MixWindow, StripSpec } from "./MixWindow";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { upsertSong } from "@/app/actions";
 
@@ -38,7 +41,6 @@ const TRACK_COLORS = ["#e7a33b", "#d9823f", "#3fbf9f", "#3aa0c9", "#7b7bf0", "#e
 const MARKER_COLORS = ["#c9a26a", "#4fd3b5", "#f0a83c", "#b58ae8", "#e0629a", "#8fb4ff"];
 const ROLE_COLOR: Record<number, string> = { 1: "var(--root)", 3: "var(--third)", 5: "var(--fifth)", 7: "#b79cff" };
 
-const dbToGain = (db: number) => Math.pow(10, db / 20);
 
 function keyName(k: Key, s: StudioDict) {
   return `${k.tonic} ${k.mode === "major" ? s.major : s.minor}`;
@@ -116,6 +118,8 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
   const [mute, setMute] = useState<Record<string, boolean>>({});
   const [solo, setSolo] = useState<Record<string, boolean>>({});
   const [playing, setPlaying] = useState(false);
+  /** Edit of Mix, zoals de twee hoofdvensters van Pro Tools. Cmd/Ctrl + = wisselt. */
+  const [view, setView] = useState<"edit" | "mix">("edit");
 
   const mainRef = useRef<HTMLSpanElement>(null);
   const subRef = useRef<HTMLSpanElement>(null);
@@ -210,15 +214,18 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
     rangeRef.current = { from, count: length };
     const skip = new Set(forRecording ? armedRef.current.map((a) => a.id) : []);
     setPlaying(true);
+    const mixer = await getMixer();
 
     const t = await playBars(
       bars.slice(from, to),
       {
         bpm,
-        metronome: click && audible("__click"),
+        metronome: click,
         countIn,
         loop: looping ? { times: null } : null,
-        chords: chordGuide && audible("__chords"),
+        chords: chordGuide,
+        // Dempen en faders doet het mengpaneel, dus dat werkt ook midden in het stuk.
+        outs: { click: mixer.input("__click"), chords: mixer.input("__chords") },
       },
       {
         onBar(i) {
@@ -249,11 +256,11 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
 
     function startComps(a: number, b: number, at: number, barDur: number) {
       for (const tr of tracks) {
-        if (!audible(tr.id) || skip.has(tr.id)) continue;
+        if (skip.has(tr.id)) continue;
         const own = takes.filter((tk) => trackOfTake(tk, firstTrackId) === tr.id);
         const slices = slicesFrom(compForTrack(data, takes, tr.id, firstTrackId), own, a, b - 1);
         if (!slices.length) continue;
-        void playComp(slices, { startAt: at, originBar: a, barDur, gain: dbToGain(tr.volumeDb ?? 0), pan: tr.pan }, () => {}).then(
+        void playComp(slices, { startAt: at, originBar: a, barDur, out: mixer.input(tr.id) }, () => {}).then(
           (c) => c && comps.current.push(c),
         );
       }
@@ -472,7 +479,10 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "SELECT") return;
-      if (e.key === "F12" || (e.code === "Space" && (e.metaKey || e.ctrlKey))) {
+      if (e.key === "=" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        setView((v) => (v === "edit" ? "mix" : "edit"));
+      } else if (e.key === "F12" || (e.code === "Space" && (e.metaKey || e.ctrlKey))) {
         e.preventDefault();
         keys.current.toggleRecord();
       } else if (e.code === "Space") {
@@ -549,12 +559,130 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
   const gridBg = `repeating-linear-gradient(90deg, transparent 0 ${barW - 1}px, rgba(255,255,255,.07) ${barW - 1}px ${barW}px)`;
   const lat = settings.latencyMs;
 
+  // ---------------------------------------------------------------- mengpaneel
+  // Wat het mengpaneel moet doen, als tekst; verandert er iets, dan wordt het
+  // doorgezet. Gedempt is een fader op niets, zodat het meteen stil is.
+  const mixPlan = JSON.stringify({
+    ch: [
+      ...tracks.map((tr) => [tr.id, tr.volumeDb ?? 0, tr.pan ?? 0]),
+      ["__click", data.mix?.click?.volumeDb ?? 0, data.mix?.click?.pan ?? 0],
+      ["__chords", data.mix?.chords?.volumeDb ?? 0, data.mix?.chords?.pan ?? 0],
+    ].map(([id, db, pan]) => [id, audible(id as string) ? db : -100, pan]),
+    master: data.mix?.masterDb ?? 0,
+  });
+  useEffect(() => {
+    const plan = JSON.parse(mixPlan) as { ch: [string, number, number][]; master: number };
+    void getMixer().then((m) => {
+      for (const [id, db, pan] of plan.ch) m.set(id, db, pan);
+      m.setMaster(plan.master);
+    });
+  }, [mixPlan]);
+
+  function setMix(part: "click" | "chords", fn: (x: { volumeDb?: number; pan?: number }) => void) {
+    update((d) => {
+      d.mix = { ...(d.mix ?? {}) };
+      const x = { ...(d.mix[part] ?? {}) };
+      fn(x);
+      d.mix[part] = x;
+    });
+  }
+
+  /** De meter van een spoor: de ingang als hij scherpstaat of je meeluistert, anders wat hij afspeelt. */
+  const trackMeter = (tr: TrackSpec) => () => [
+    rec.open && (tr.armed || monitoring.has(tr.id)) ? rec.analyserFor(tr.channel) : (mixerNow()?.meter(tr.id) ?? null),
+  ];
+
+  const recButtons = (tr: TrackSpec) => (
+    <>
+      <button
+        className={`b rec ${tr.armed ? (recording ? "on" : "on blink") : ""}`}
+        title={s.recArm}
+        disabled={recording}
+        onClick={(e) => { e.stopPropagation(); updateTrack(tr.id, (x) => void (x.armed = !x.armed)); }}
+      >●</button>
+      <button
+        className={`b inp ${monitoring.has(tr.id) ? "on" : ""}`}
+        title={lat !== null ? `${s.inputMonitor}. ${s.monitorLag(Math.round(lat))}` : s.inputMonitor}
+        onClick={(e) => { e.stopPropagation(); toggleMonitor(tr.id); }}
+      >I</button>
+    </>
+  );
+  const soloMute = (id: string) => (
+    <>
+      <button className={`b solo ${solo[id] ? "on" : ""}`} onClick={() => setSolo((m) => ({ ...m, [id]: !m[id] }))}>S</button>
+      <button className={`b mute ${mute[id] ? "on" : ""}`} onClick={() => setMute((m) => ({ ...m, [id]: !m[id] }))}>M</button>
+    </>
+  );
+  const inputSelect = (tr: TrackSpec) => (
+    <select
+      className="slot num"
+      title={s.inputPick}
+      disabled={recording}
+      value={`${tr.channel}${tr.stereo ? "s" : ""}`}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => {
+        const v = e.target.value;
+        updateTrack(tr.id, (x) => {
+          x.channel = parseInt(v, 10);
+          x.stereo = v.endsWith("s");
+        });
+      }}
+    >
+      {inputChoices.map((c) => (
+        <option key={c.value} value={c.value}>{c.label}</option>
+      ))}
+    </select>
+  );
+
+  const strips: StripSpec[] = [
+    {
+      id: "__click", name: s.clickTrack, color: "#8c8c8c", output: s.master,
+      db: data.mix?.click?.volumeDb ?? 0, pan: data.mix?.click?.pan ?? 0,
+      onDb: (db) => setMix("click", (x) => void (x.volumeDb = db)),
+      onPan: (pan) => setMix("click", (x) => void (x.pan = pan)),
+      meter: () => [mixerNow()?.meter("__click") ?? null],
+      buttons: <div className="row">{soloMute("__click")}</div>,
+    },
+    {
+      id: "__chords", name: s.chordTrack, color: "#d0b070", output: s.master,
+      db: data.mix?.chords?.volumeDb ?? 0, pan: data.mix?.chords?.pan ?? 0,
+      onDb: (db) => setMix("chords", (x) => void (x.volumeDb = db)),
+      onPan: (pan) => setMix("chords", (x) => void (x.pan = pan)),
+      meter: () => [mixerNow()?.meter("__chords") ?? null],
+      buttons: <div className="row">{soloMute("__chords")}</div>,
+    },
+    ...tracks.map((tr, i): StripSpec => ({
+      id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], output: s.master,
+      db: tr.volumeDb ?? 0, pan: tr.pan ?? 0,
+      onDb: (db) => updateTrack(tr.id, (x) => void (x.volumeDb = db)),
+      onPan: (pan) => updateTrack(tr.id, (x) => void (x.pan = pan)),
+      meter: trackMeter(tr),
+      input: inputSelect(tr),
+      buttons: (
+        <>
+          <div className="row">{recButtons(tr)}</div>
+          <div className="row">{soloMute(tr.id)}</div>
+        </>
+      ),
+    })),
+    {
+      id: "__master", name: s.master, color: "#e4e4e4", output: s.out, master: true,
+      db: data.mix?.masterDb ?? 0, pan: null,
+      onDb: (db) => update((d) => void (d.mix = { ...(d.mix ?? {}), masterDb: db })),
+      meter: () => mixerNow()?.masterMeters ?? [null, null],
+    },
+  ];
+
   return (
     <div className="studio">
       <div className="appbar">
         <a href="/stukken">‹ {s.back}</a>
         <span className="ttl">
-          {s.edit}: {song.title}
+          {view === "mix" ? s.mix : s.edit}: {song.title}
+        </span>
+        <span className="views">
+          <button className={`b dark ${view === "edit" ? "on" : ""}`} onClick={() => setView("edit")}>{s.edit}</button>
+          <button className={`b dark ${view === "mix" ? "on" : ""}`} onClick={() => setView("mix")} title="Cmd/Ctrl + =">{s.mix}</button>
         </span>
       </div>
 
@@ -631,6 +759,9 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
         )}
       </div>
 
+      {view === "mix" ? (
+        <MixWindow strips={strips} s={s} />
+      ) : (
       <div className="main">
         {/* lijst met sporen */}
         <div className="side">
@@ -714,11 +845,13 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
             <PseudoTrack name={s.clickTrack} color="#8c8c8c" info={s.click} width={width} grid={gridBg} tl={tlProps}
               muted={!!mute.__click} soloed={!!solo.__click}
               onMute={() => setMute((m) => ({ ...m, __click: !m.__click }))}
-              onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))} />
+              onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))}
+              meter={strips[0].meter} />
             <PseudoTrack name={s.chordTrack} color="#d0b070" info={s.instrument} width={width} grid={gridBg} tl={tlProps}
               muted={!!mute.__chords} soloed={!!solo.__chords}
               onMute={() => setMute((m) => ({ ...m, __chords: !m.__chords }))}
-              onSolo={() => setSolo((m) => ({ ...m, __chords: !m.__chords }))}>
+              onSolo={() => setSolo((m) => ({ ...m, __chords: !m.__chords }))}
+              meter={strips[1].meter}>
               {bars.map((b, i) => b.chord.trim() ? (
                 <div key={i} className="clip" style={{ left: i * barW + 1, width: barW - 2, background: "color-mix(in srgb,#d0b070 55%,#262628)" }}>
                   <span className="cn" style={{ background: "#d0b070" }}>{b.chord}</span>
@@ -738,19 +871,8 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
                     <div className="nmcol">
                       <div className="name">{tr.name}</div>
                       <div className="btns">
-                        <button
-                          className={`b rec ${tr.armed ? (recording ? "on" : "on blink") : ""}`}
-                          title={s.recArm}
-                          disabled={recording}
-                          onClick={(e) => { e.stopPropagation(); updateTrack(tr.id, (x) => void (x.armed = !x.armed)); }}
-                        >●</button>
-                        <button
-                          className={`b inp ${monitoring.has(tr.id) ? "on" : ""}`}
-                          title={lat !== null ? `${s.inputMonitor}. ${s.monitorLag(Math.round(lat))}` : s.inputMonitor}
-                          onClick={(e) => { e.stopPropagation(); toggleMonitor(tr.id); }}
-                        >I</button>
-                        <button className={`b solo ${solo[tr.id] ? "on" : ""}`} onClick={() => setSolo((m) => ({ ...m, [tr.id]: !m[tr.id] }))}>S</button>
-                        <button className={`b mute ${mute[tr.id] ? "on" : ""}`} onClick={() => setMute((m) => ({ ...m, [tr.id]: !m[tr.id] }))}>M</button>
+                        {recButtons(tr)}
+                        {soloMute(tr.id)}
                         <button
                           className={`b lanes ${openTakes[tr.id] ? "on" : ""}`}
                           title={s.showTakes}
@@ -762,31 +884,14 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
                       </div>
                     </div>
                     <div className="info">
-                      <select
-                        className="slot num"
-                        title={s.inputPick}
-                        disabled={recording}
-                        value={`${tr.channel}${tr.stereo ? "s" : ""}`}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          updateTrack(tr.id, (x) => {
-                            x.channel = parseInt(v, 10);
-                            x.stereo = v.endsWith("s");
-                          });
-                        }}
-                      >
-                        {inputChoices.map((c) => (
-                          <option key={c.value} value={c.value}>{c.label}</option>
-                        ))}
-                      </select>
+                      {inputSelect(tr)}
                       <span className="slot">{s.takes(own.length)}</span>
                     </div>
                     <div className="vol num">
-                      <span>vol <b>{(tr.volumeDb ?? 0).toFixed(1)}</b></span>
-                      <span>pan <b>{tr.pan ? (tr.pan < 0 ? `<${Math.round(-tr.pan * 100)}` : `${Math.round(tr.pan * 100)}>`) : "0"}</b></span>
+                      <span>vol <b>{formatDb(tr.volumeDb ?? 0)}</b></span>
+                      <span>pan <b>{formatPan(tr.pan ?? 0)}</b></span>
                     </div>
-                    <Meter active={rec.open && (tr.armed || monitoring.has(tr.id))} channel={tr.channel} analyserFor={rec.analyserFor} />
+                    <Meter sources={trackMeter(tr)} />
                   </div>
                   <div className="tl" style={{ width }} {...tlProps}>
                     <div className="grid" style={{ background: gridBg }} />
@@ -861,6 +966,7 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
           <Theory bar={bars[curBar]} barIndex={curBar} section={curSection?.name} s={s} />
         </div>
       </div>
+      )}
 
       <div className="status num">
         <span>{song.title}</span>
@@ -872,72 +978,12 @@ export function EditWindow({ song, takes: initialTakes, lang }: { song: Song; ta
   );
 }
 
-/**
- * De meter van een spoor, staand zoals in Pro Tools. Leest zelf elk beeld de
- * ingang uit en schrijft rechtstreeks in de opmaak, buiten React om. Het
- * cijfer is de hoogste piek van de laatste twee seconden, rood vanaf nul.
- */
-function Meter({ active, channel, analyserFor }: { active: boolean; channel: number; analyserFor: (channel: number) => AnalyserNode | null }) {
-  const fill = useRef<HTMLSpanElement>(null);
-  const readout = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const el = fill.current;
-    const out = readout.current;
-    if (!el || !out) return;
-    if (!active) {
-      el.style.height = "0";
-      out.textContent = "";
-      return;
-    }
-    let raf = 0;
-    let buf: Float32Array<ArrayBuffer> | null = null;
-    let held = 0;
-    let top = 0;
-    let topAt = 0;
-    let shown = "";
-    const tick = () => {
-      raf = requestAnimationFrame(tick);
-      const node = analyserFor(channel);
-      let peak = 0;
-      if (node) {
-        if (!buf || buf.length !== node.fftSize) buf = new Float32Array(node.fftSize);
-        node.getFloatTimeDomainData(buf);
-        for (const v of buf) peak = Math.max(peak, Math.abs(v));
-      }
-      held = Math.max(peak, held * 0.9);
-      const db = held > 0 ? 20 * Math.log10(held) : -60;
-      el.style.height = `${Math.max(0, Math.min(1, (db + 54) / 54)) * 100}%`;
-      el.style.background = db > -3 ? "var(--red)" : db > -12 ? "var(--amber)" : "var(--green)";
-      const now = performance.now();
-      if (peak > top || now - topAt > 2000) {
-        top = peak;
-        topAt = now;
-      }
-      const topDb = top > 0 ? Math.round(20 * Math.log10(top)) : null;
-      const label = topDb === null ? "" : `${topDb}`;
-      if (label !== shown) {
-        shown = label;
-        out.textContent = label;
-        out.style.color = topDb !== null && topDb >= 0 ? "var(--red)" : "var(--ink3)";
-      }
-    };
-    tick();
-    return () => cancelAnimationFrame(raf);
-  }, [active, channel, analyserFor]);
-  return (
-    <div className="meter">
-      <span className="bar"><span ref={fill} /></span>
-      <span className="pk num" ref={readout} />
-    </div>
-  );
-}
-
 function PseudoTrack({
-  name, color, info, width, grid, tl, muted, soloed, onMute, onSolo, children,
+  name, color, info, width, grid, tl, muted, soloed, onMute, onSolo, meter, children,
 }: {
   name: string; color: string; info: string; width: number; grid: string;
   tl: Record<string, unknown>; muted: boolean; soloed: boolean;
-  onMute: () => void; onSolo: () => void; children?: React.ReactNode;
+  onMute: () => void; onSolo: () => void; meter: () => (AnalyserNode | null)[]; children?: React.ReactNode;
 }) {
   return (
     <div className="lane trk">
@@ -951,6 +997,7 @@ function PseudoTrack({
           </div>
         </div>
         <div className="info"><span className="slot">{info}</span></div>
+        <Meter sources={meter} />
       </div>
       <div className="tl" style={{ width }} {...tl}>
         <div className="grid" style={{ background: grid }} />

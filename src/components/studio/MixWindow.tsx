@@ -1,0 +1,168 @@
+"use client";
+
+// Het Mix-venster van de studio, zoals in Pro Tools: per kanaal een strook met
+// inserts, in- en uitgang, pan, de knoppen, een fader met meter en de naam.
+// Rechts de master. Alles werkt meteen, ook tijdens het afspelen: elk kanaal is
+// een vaste weg in het mengpaneel (src/lib/mixer.ts).
+
+import { useRef } from "react";
+import type { StudioDict } from "@/i18n/studio";
+import { dbToFader, faderToDb, formatDb, formatPan } from "@/lib/mixer";
+import { Meter } from "./Meter";
+
+export interface StripSpec {
+  id: string;
+  name: string;
+  color: string;
+  /** In decibel; -100 of minder is niets. */
+  db: number;
+  pan: number | null;
+  onDb(db: number): void;
+  onPan?(pan: number): void;
+  meter(): (AnalyserNode | null)[];
+  /** Een rij met de ingang (alleen echte sporen). */
+  input?: React.ReactNode;
+  output: string;
+  buttons?: React.ReactNode;
+  master?: boolean;
+}
+
+/** Waar de streepjes naast de fader staan. */
+const SCALE = [12, 6, 0, -5, -10, -20, -40, -60];
+
+export function MixWindow({ strips, s }: { strips: StripSpec[]; s: StudioDict }) {
+  return (
+    <div className="mixer">
+      <div className="labels">
+        <div className="sec ins">{s.inserts}</div>
+        <div className="sec io">I/O</div>
+        <div className="sec pn" />
+        <div className="sec bt" />
+        <div className="sec fd" />
+      </div>
+      {strips.map((st) => (
+        <Strip key={st.id} st={st} s={s} />
+      ))}
+    </div>
+  );
+}
+
+function Strip({ st, s }: { st: StripSpec; s: StudioDict }) {
+  return (
+    <div className={`strip ${st.master ? "master" : ""}`}>
+      <div className="sec ins">
+        {["A", "B", "C", "D", "E"].map((x) => (
+          <span key={x} className="slot" title={s.insertsLater} />
+        ))}
+      </div>
+      <div className="sec io">
+        {st.input ?? <span className="slot" />}
+        <span className="slot">{st.output}</span>
+      </div>
+      <div className="sec pn">
+        {st.pan !== null && st.onPan ? (
+          <>
+            <Knob value={st.pan} onChange={st.onPan} title={s.panHint} />
+            <span className="lcd num">{formatPan(st.pan)}</span>
+          </>
+        ) : null}
+      </div>
+      <div className="sec bt">{st.buttons}</div>
+      <div className="sec fd">
+        <div className="scale num">
+          {SCALE.map((d) => (
+            <span key={d} style={{ bottom: `${dbToFader(d) * 100}%` }}>{d > 0 ? `+${d}` : d}</span>
+          ))}
+        </div>
+        <Fader db={st.db} onChange={st.onDb} title={s.faderHint} />
+        <Meter sources={st.meter} className="tall" />
+      </div>
+      <div className="lcd vol num">{formatDb(st.db)}</div>
+      <div className="plate" style={{ borderTopColor: st.color }} title={st.name}>
+        <span>{st.name}</span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * De fader. Slepen schuift, met Shift fijner; Alt-klik (Option op de Mac) zet
+ * hem op 0 dB, zoals in elke DAW.
+ */
+function Fader({ db, onChange, title }: { db: number; onChange(db: number): void; title: string }) {
+  const drag = useRef<{ y: number; p: number; h: number } | null>(null);
+  const p = dbToFader(db);
+  return (
+    <div
+      className="fader"
+      title={title}
+      onPointerDown={(e) => {
+        if (e.altKey) return onChange(0);
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const box = e.currentTarget.getBoundingClientRect();
+        // Naast de kap klikken springt erheen; op de kap pak je hem vast.
+        const at = 1 - (e.clientY - box.top) / box.height;
+        const start = Math.abs(at - p) * box.height > 10 ? at : p;
+        if (start !== p) onChange(store(faderToDb(start)));
+        drag.current = { y: e.clientY, p: start, h: box.height };
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        const next = d.p - ((e.clientY - d.y) / d.h) * (e.shiftKey ? 0.2 : 1);
+        onChange(store(faderToDb(next)));
+      }}
+      onPointerUp={() => void (drag.current = null)}
+    >
+      <span className="groove" />
+      <span className="cap" style={{ bottom: `calc(${p * 100}% - 9px)` }} />
+    </div>
+  );
+}
+
+/** Op een tiende afgerond, en niets als -100 zodat het in JSON past. */
+function store(db: number): number {
+  if (!Number.isFinite(db) || db <= -100) return -100;
+  return Math.round(db * 10) / 10;
+}
+
+/** De panknop. Omhoog slepen is naar rechts; Alt-klik zet hem in het midden. */
+function Knob({ value, onChange, title }: { value: number; onChange(v: number): void; title: string }) {
+  const drag = useRef<{ y: number; v: number } | null>(null);
+  const angle = value * 135;
+  return (
+    <svg
+      className="knob"
+      viewBox="0 0 30 30"
+      width={30}
+      height={30}
+      role="slider"
+      aria-valuemin={-100}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(value * 100)}
+      onPointerDown={(e) => {
+        if (e.altKey) return onChange(0);
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { y: e.clientY, v: value };
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        const next = Math.max(-1, Math.min(1, d.v - (e.clientY - d.y) / (e.shiftKey ? 400 : 100)));
+        onChange(Math.round(next * 100) / 100);
+      }}
+      onPointerUp={() => void (drag.current = null)}
+    >
+      <title>{title}</title>
+      <circle cx="15" cy="15" r="12" fill="#1c1c1d" stroke="#0e0e0f" />
+      <circle cx="15" cy="15" r="9.5" fill="url(#knobface)" />
+      <defs>
+        <linearGradient id="knobface" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#6a6a6d" />
+          <stop offset="1" stopColor="#3c3c3f" />
+        </linearGradient>
+      </defs>
+      <line x1="15" y1="15" x2="15" y2="6.5" stroke="#f0a83c" strokeWidth="2" strokeLinecap="round" transform={`rotate(${angle} 15 15)`} />
+    </svg>
+  );
+}

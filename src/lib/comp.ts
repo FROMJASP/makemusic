@@ -166,6 +166,11 @@ export interface CompOptions {
   gain?: number;
   /** Panorama van -1 (links) tot 1 (rechts). */
   pan?: number;
+  /**
+   * Waar het heen gaat. Met een kanaal van het mengpaneel doet dat de fader en
+   * de pan, en dan worden `gain` en `pan` hier niet gebruikt.
+   */
+  out?: AudioNode;
 }
 
 /**
@@ -189,8 +194,10 @@ export async function playComp(
   const decoded = await Promise.all(slices.map((s) => bufferFor(ctx, s.take.id)));
 
   const master = ctx.createGain();
-  master.gain.value = opts.gain ?? 1;
-  if (opts.pan) {
+  master.gain.value = opts.out ? 1 : (opts.gain ?? 1);
+  if (opts.out) {
+    master.connect(opts.out);
+  } else if (opts.pan) {
     const panner = ctx.createStereoPanner();
     panner.pan.value = Math.max(-1, Math.min(1, opts.pan));
     master.connect(panner);

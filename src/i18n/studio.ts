@@ -79,6 +79,13 @@ const en = {
   deleteTake: "Delete take",
   deleteTakeAsk: (name: string) => `Delete "${name}"? The recording on this computer is deleted too.`,
   pickHint: "Click or drag over bars to use them in the comp.",
+  mix: "Mix",
+  inserts: "INSERTS",
+  insertsLater: "Plug-ins come later",
+  master: "Master",
+  out: "Out 1-2",
+  faderHint: "Drag to set the volume, Shift for fine. Alt-click: 0 dB.",
+  panHint: "Drag up for right, down for left. Alt-click: centre.",
 };
 
 export type StudioDict = typeof en;
@@ -134,6 +141,9 @@ const nl: StudioDict = {
   deleteTake: "Take weggooien",
   deleteTakeAsk: (name: string) => `"${name}" weggooien? De opname op deze computer gaat ook weg.`,
   pickHint: "Klik of sleep over maten om ze in de comp te zetten.",
+  insertsLater: "Plug-ins komen later",
+  faderHint: "Sleep voor het volume, met Shift fijner. Alt-klik: 0 dB.",
+  panHint: "Omhoog slepen is rechts, omlaag links. Alt-klik: midden.",
 };
 
 export const STUDIO: Record<Lang, StudioDict> = { en, nl };

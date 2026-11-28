@@ -72,6 +72,15 @@ export interface SongData {
    * schrijft dit; zonder deze lijst geldt `comp` voor het spoor van de take.
    */
   compByTrack?: Record<string, Record<string, string>>;
+  /**
+   * Het mengpaneel buiten de sporen om: klik, akkoordbegeleiding en de master.
+   * De sporen dragen hun eigen fader en pan (`volumeDb`, `pan`).
+   */
+  mix?: {
+    click?: { volumeDb?: number; pan?: number };
+    chords?: { volumeDb?: number; pan?: number };
+    masterDb?: number;
+  };
 }
 
 export function emptySong(key: Key, names: { verse: string; chorus: string }): SongData {
