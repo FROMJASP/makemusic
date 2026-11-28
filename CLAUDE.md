@@ -17,6 +17,13 @@ Nederlands en Engels, cozy game-uiterlijk (perkament, karakters, 3D).
 - **Push en deploy alleen op signaal van Jasper.** Lokaal committen mag altijd.
 - **Nooit em-dashes** in welke output dan ook, ook niet in code-commentaar.
 
+## Ontwerpborden
+
+Borden volgens de `boards`-skill (`boards.config.json`, borden in
+`.qa-out/designs/`). De hub van makemusic staat op één vaste link:
+<https://claude.ai/artifact/VbMS5q7pT2iKT89k4YESvw>. Publiceer altijd daarheen,
+nooit een tweede.
+
 ## Site en app
 
 - `/` is de landingspagina (`src/app/(site)`), met downloads. De app zelf

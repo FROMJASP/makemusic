@@ -1,0 +1,20 @@
+{
+  "title": "makemusic Boards",
+  "tokensFrom": ["src/app/globals.css"],
+  "tokensExtra": { "--font-fraunces": "'Fraunces'", "--font-nunito": "'Nunito'" },
+  "fonts": [
+    "Fraunces:opsz,wght,SOFT,WONK@9..144,400..700,0..100,0..1",
+    "Nunito:wght@400;600;700;800",
+    "Instrument Sans:wght@400;500;600;700",
+    "JetBrains Mono:wght@400;500;700",
+    "Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600",
+    "Inter Tight:wght@400;500;600;700",
+    "Bricolage Grotesque:opsz,wght@12..96,400..800"
+  ],
+  "assetHosts": ["https://makemusic.iam-studios.com/"],
+  "viewports": [[1920, 909], [1366, 657]],
+  "frames": { "desktop": [1440, 900] },
+  "boardVars": { "--bd-face-disp": "'Fraunces', Georgia, serif", "--bd-face-text": "'Nunito', system-ui, sans-serif" },
+  "hub": ".qa-out/designs/hub",
+  "boardsDir": ".qa-out/designs"
+}
