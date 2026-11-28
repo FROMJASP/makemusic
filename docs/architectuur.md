@@ -42,6 +42,18 @@ Bouwen: de Mac-versie op de Mini, Windows en Linux via GitHub Actions
 Een standaard-DAW-ding dat hierdoor binnen bereik komt: **plug-ins laden**
 (VST3, CLAP, op de Mac ook AU). Dat kan alleen in een desktop-app.
 
+## Ontwerp (besloten 2026-11-28)
+
+- **Pro Tools-achtig**: een Edit- en een Mix-venster, dicht en klein, knoppen
+  met licht reliëf, groene tellers, inserts en sends A-E, I/O, AUTO, faders
+  met dB-schaal, zwevende plug-in-vensters. Geen spelmenu, geen kaartjes-UI.
+- **Lettertype Inter**, ook voor de tellers (met vaste cijferbreedte).
+- **Engels én Nederlands**; het bord en de DAW-termen zijn in het Engels uitgewerkt.
+- **De muziekkennis zit in de DAW**, niet ernaast: een Key- en Chords-ruler,
+  een Theory-zijpaneel naast Clips, en makemusic-plug-ins (Chord, Tuner) in de
+  inserts. Onderin tabbladen Tab, Notation, MIDI Editor, Chord Grid.
+- Het bord: tabblad DAW in de hub (zie CLAUDE.md).
+
 ## Opbouw: één scherm, twee motoren
 
 ```
