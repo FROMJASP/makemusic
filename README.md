@@ -55,3 +55,7 @@ later](LICENSE) (AGPL-3.0-or-later). Je mag het gebruiken, aanpassen en
 verspreiden. Draai je een aangepaste versie als website of dienst, dan moet je
 de broncode daarvan ook beschikbaar maken voor wie hem gebruikt.
 
+De Windows-versie gebruikt ASIO via de ASIO SDK van Steinberg Media
+Technologies GmbH, die onder GPLv3 beschikbaar is. ASIO is een handelsmerk van
+Steinberg Media Technologies GmbH.
+

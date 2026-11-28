@@ -48,11 +48,33 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
+      # ASIO: de SDK van Steinberg, sinds 2.3.4 ook onder GPLv3 (makemusic is
+      # AGPLv3, dat mag samen). Staat er in het licentiebestand geen GPL, dan
+      # stopt de build: liever geen ASIO dan een build met de verkeerde licentie.
+      - name: ASIO SDK ophalen
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          curl -sSfL -o asiosdk.zip https://www.steinberg.net/asiosdk
+          unzip -q asiosdk.zip -d asiosdk
+          dir=$(ls -d asiosdk/*/ | head -1)
+          ls "$dir"
+          lic=$(ls "$dir" | grep -iE "licen[cs]e" | grep -iE "\.txt$|\.md$|^license$" | head -1)
+          echo "Licentiebestand: $lic"
+          head -30 "$dir/$lic"
+          grep -qi "GPL" "$dir/$lic" || { echo "Geen GPL in de ASIO-licentie; build gestopt."; exit 1; }
+          echo "CPAL_ASIO_DIR=$(cygpath -w "$PWD/$dir")" >> "$GITHUB_ENV"
+          echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+
       - name: Motor testen
         run: cargo test -p makemusic-engine
 
       - name: App bouwen
-        run: pnpm tauri build --target ${{ matrix.target }}
+        shell: bash
+        run: |
+          features=""
+          if [ "$RUNNER_OS" = "Windows" ]; then features="--features asio"; fi
+          pnpm tauri build --target ${{ matrix.target }} $features
 
       # Alleen de installatiebestanden, niet de hulpbestanden van de bundler.
       - uses: actions/upload-artifact@v5
