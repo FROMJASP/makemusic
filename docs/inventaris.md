@@ -12,16 +12,56 @@ Alles wat de app over muziek zegt moet kloppen. Daarom draait elke theorie-
 wijziging tegen `pnpm verify:theory`, met verwachte waarden die met de hand zijn
 uitgeschreven.
 
-## Wat er al staat
+## Wat er al staat (28-11-2026)
+
+De app is een DAW in de stijl van Pro Tools; de figuurtjes en het perkament zijn
+weg. Alles hieronder werkt en is headless getest; het rekenwerk staat in
+`pnpm verify:theory`.
 
 | Onderdeel | Staat |
 |---|---|
 | Theorie-kern: toonsoorten, spelling, trappen, transponeren | werkt, gecontroleerd |
 | Hals, CAGED, open grepen, barrévormen, triads | werkt, gecontroleerd |
-| 24 toonsoort-karakters in 3D | werkt |
-| Quests met eisen | werkt |
-| Werkplek: akkoorden per maat, delen, tekst per deel | werkt |
-| Opnemen: meerdere sporen, loop, takes, comp, latency gemeten | werkt |
+| Accounts: inloggen, eigen projecten | werkt |
+| Dashboard: nieuw project, recente projecten, challenges | werkt |
+| Edit-venster: rulers, akkoorden typen, delen, tekst, toonsoort, tempo | werkt |
+| Opnemen via de browser: sporen, loop, takes, comp, latency gemeten | werkt |
+| Regions: knippen, bijsnijden, verschuiven, fades, crossfades, volume | werkt |
+| Audio importeren (kopie in het project), ontbrekende audio terugzetten | werkt |
+| Drumsporen: sequencer, grooves, eigen klanken | werkt |
+| Mix-venster: faders, pan, meters, inserts met vijf effecten, master | werkt |
+| Exporteren: WAV 16/24 bit, stems in een zip | werkt |
+| Sneltoetsen: sets, templates van vijf DAW's, mapping-stand | werkt |
+| Tools: stemapparaat, triad-trainer; Setup: motor, voorkeuren | werkt |
+| Desktop-app met updater; scherm meldt een nieuwe versie | werkt |
+
+## Wat nog moet, in deze volgorde
+
+1. **Opnemen via de motor in de desktop-app.** Nu neemt de studio op via de
+   browser: gecomprimeerd (webm/opus) en met de vertraging van de browser. De
+   Rust-motor kan het al verliesvrij (WAV), met de kleinste buffer en ASIO; de
+   studio moet er in de desktop-app doorheen. Vraagt een nieuwe desktop-versie
+   en een test met een echte geluidskaart.
+2. **Automatie en sends.** Volume en pan over de tijd (lijnen met punten op een
+   spoor), en sends naar een gedeelde reverb- of delaybus.
+3. **Tempo- en maatsoortwisselingen** in de studio (de motor kan het al), en
+   audio die het tempo volgt (warp).
+4. **Instrumenten en MIDI.** Een pianorol, een bas- en een toetsenklank, MIDI-
+   invoer van een keyboard of drumpad, en "zet een baslijn onder deze
+   akkoorden".
+5. **Projecten op schijf** in de desktop-app (een echte map per project, zoals
+   een Pro Tools-sessie), back-ups en versies, Opslaan als.
+6. **Grotere bewerkingen.** Meerdere regions tegelijk kiezen, kopiëren,
+   dupliceren, verschuiven met de pijltjes, het lusbereik slepen in de liniaal.
+7. **Notatie en tab** naast de opname (alphaTab).
+8. **De liedjesspeurtocht** (titel en artiest, tekst via LRCLIB, toonsoort en
+   akkoorden zelf vinden, Spotify in een lus, GetSongBPM als hint).
+9. **Gehoortraining**, en de triad-challenges terug (een tweede partij in
+   triads invoeren in de studio).
+10. **Account**: wachtwoord vergeten (vraagt een maildienst) en inloggen met
+    Google.
+
+## Oudere inventaris (voor de DAW)
 
 ## Wat er ontbreekt
 
