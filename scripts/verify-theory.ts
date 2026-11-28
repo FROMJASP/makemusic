@@ -13,6 +13,8 @@ import { triadShape, allTriadShapes, STRING_SETS_ORDER } from "../src/lib/fretbo
 import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../src/lib/tunings";
 import { detectPitch } from "../src/lib/pitch";
 import { encodeWav } from "../src/lib/wav";
+import { stepTime, hitsInRange, grooveHits, GROOVES, defaultKit } from "../src/lib/drums";
+import { renderDrum, DRUM_SOUNDS } from "../src/lib/drumSynth";
 import { crc32, zipStore } from "../src/lib/zip";
 import { crossfade, setGain, place, split as splitRegion, trimStart, trimEnd, move as moveRegion, setFades, snap, fadeGainAt, regionsOf, regionEnd } from "../src/lib/regions";
 import { comboOf, formatCombo, conflictOf, assign, removeKey, normalize, reservedFor, tapBpm, templateBindings, TEMPLATES } from "../src/lib/hotkeys";
@@ -737,6 +739,36 @@ check("pan midden", formatPan(0), "0");
   check("zip: begint met PK", [z[0], z[1], z[2], z[3]], [0x50, 0x4b, 3, 4]);
   // 30 + 5 (kop en naam) + 3 (data) + 46 + 5 (centraal) + 22 (eind) = 111.
   check("zip: lengte", z.length, 111);
+}
+
+// --- 25. Drumsequencer: waar de slagen vallen ----------------------------
+// Met de hand, op 120 bpm: een maat is 2 s, een zestiende 0,125 s.
+{
+  check("stap 4 recht", stepTime(4, 0.125, 0.5, 16), 0.5);
+  check("stap 1 recht", stepTime(1, 0.125, 0.5, 16), 0.125);
+  // Swing 2/3 op zestienden: stap 1 ligt op 2/3 van een achtste = 0,1667 s.
+  check("stap 1 met triolenswing", Math.round(stepTime(1, 0.125, 2 / 3, 16) * 1e6) / 1e6, 0.166667);
+  check("stap 2 swingt niet op zestienden", stepTime(2, 0.125, 2 / 3, 16), 0.25);
+  // Swing 2/3 op achtsten: stap 2 (de tweede achtste) ligt op 2/3 van een tel = 0,3333 s.
+  check("achtsten-shuffle", Math.round(stepTime(2, 0.125, 2 / 3, 8) * 1e6) / 1e6, 0.333333);
+  check("swing begrensd op 0,75", stepTime(1, 0.125, 0.9, 16), 0.1875);
+  const pat = { id: "p", name: "p", steps: 16, swing: 0.5, swingOn: 16 as const, hits: { k: [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] } };
+  const clip = { id: "c", patternId: "p", start: 2, bars: 2 };
+  check("kick op 1 en 3, twee maten", hitsInRange([clip], [pat], 0, 10, 0, 120).map((h) => h.time), [4, 5, 6, 7]);
+  check("vanaf maat 3, tijd vanaf maat 3", hitsInRange([clip], [pat], 3, 10, 3, 120).map((h) => h.time), [0, 1]);
+  check("blok korter dan het patroon", hitsInRange([{ ...clip, bars: 0.5 }], [pat], 0, 10, 0, 120).map((h) => h.time), [4]);
+  check("groove rock: snare op 2 en 4", grooveHits("rock", defaultKit("P").pads).snare.map((v, i) => (v ? i : -1)).filter((i) => i >= 0), [4, 12]);
+  check("groove house: kick op elke tel", grooveHits("house", defaultKit("P").pads).kick.map((v, i) => (v ? i : -1)).filter((i) => i >= 0), [0, 4, 8, 12]);
+  check("groove shuffle swingt op achtsten", [GROOVES.shuffle.swingOn, Math.round(GROOVES.shuffle.swing * 1000)], [8, 667]);
+  // Elke klank is er, niet stil, niet boven 0,9, en hi-hats zijn veel helderder dan de kick.
+  const zc = (x: Float32Array) => { let n = 0; for (let i = 1; i < x.length; i++) if ((x[i - 1] < 0) !== (x[i] < 0)) n++; return n / x.length; };
+  for (const d of DRUM_SOUNDS) {
+    const x = renderDrum(d, 48000);
+    let peak = 0;
+    for (const v of x) peak = Math.max(peak, Math.abs(v));
+    check(`${d}: piek 0,9`, Math.round(peak * 1000) / 1000, 0.9);
+  }
+  check("hi-hat helderder dan kick", zc(renderDrum("hatClosed", 48000)) > 20 * zc(renderDrum("kick", 48000)), true);
 }
 
 // -------------------------------------------------------------------------

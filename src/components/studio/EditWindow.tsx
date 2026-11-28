@@ -38,6 +38,10 @@ import { upsertSong } from "@/app/actions";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { RegionClip } from "./RegionClip";
 import { bounce, saveFile } from "@/lib/bounce";
+import { DrumEditor } from "./DrumEditor";
+import { DrumClipView } from "./DrumClip";
+import { defaultKit, patternBars, type DrumClip, type DrumKit } from "@/lib/drums";
+import { scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { barSec as barSecOf, crossfade, leftNeighbour, MIN_LENGTH, place, Region, regionEnd, regionsOf, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
@@ -173,6 +177,38 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
   }
 
+  /** De patroonblokken van een drumspoor wijzigen. */
+  function editClips(trackId: string, fn: (list: DrumClip[]) => DrumClip[]) {
+    update((d) => void (d.drumClips = { ...(d.drumClips ?? {}), [trackId]: fn([...(d.drumClips?.[trackId] ?? [])]) }));
+  }
+  /** Een blok neerleggen: wat eronder lag wordt ingekort of verdwijnt, zoals bij regions. */
+  function placeClip(list: DrumClip[], c: DrumClip): DrumClip[] {
+    const a = c.start;
+    const b = c.start + c.bars;
+    const out: DrumClip[] = [];
+    for (const x of list) {
+      if (x.id === c.id) continue;
+      const xa = x.start;
+      const xb = x.start + x.bars;
+      if (xb <= a + 1e-9 || xa >= b - 1e-9) out.push(x);
+      else {
+        if (xa < a) out.push({ ...x, bars: a - xa });
+        if (xb > b) out.push({ ...x, id: x.id + "-r", start: b, bars: xb - b });
+      }
+    }
+    return [...out, c].sort((p, q) => p.start - q.start);
+  }
+  /** De kit van een drumspoor wijzigen; blokken van een weggegooid patroon gaan mee. */
+  function editKit(trackId: string, fn: (kit: DrumKit) => DrumKit) {
+    update((d) => {
+      d.tracks = tracksOf(d).map((t) => (t.id === trackId && t.drums ? { ...t, drums: fn(t.drums) } : t));
+      const kit = tracksOf(d).find((t) => t.id === trackId)?.drums;
+      if (kit && d.drumClips?.[trackId]) {
+        d.drumClips = { ...d.drumClips, [trackId]: d.drumClips[trackId].filter((c) => kit.patterns.some((p) => p.id === c.patternId)) };
+      }
+    });
+  }
+
   function updateTrack(id: string, fn: (track: TrackSpec) => void) {
     update((d) => {
       d.tracks = tracksOf(d).map((track) => {
@@ -271,6 +307,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Welk spoor hernoemd wordt, en waar: in de sporenlijst of in de spoorkop. */
   const [renaming, setRenaming] = useState<{ id: string; at: "side" | "head" } | null>(null);
   const [addMenu, setAddMenu] = useState(false);
+  /** Welk drumspoor open staat in de sequencer, en welk patroon je per spoor bewerkt. */
+  const [drumEditor, setDrumEditor] = useState<string | null>(null);
+  const [patternOf, setPatternOf] = useState<Record<string, string>>({});
+  const [selClip, setSelClip] = useState<{ trackId: string; id: string } | null>(null);
   useEffect(() => {
     if (!addMenu) return;
     const close = (e: PointerEvent) => {
@@ -322,8 +362,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * Een spoor erbij, mono of stereo, zoals bij New Track in Pro Tools. Het krijgt
    * de eerste ingang die nog vrij is; een stereospoor een vrij paar (1-2, 3-4).
    */
-  function addTrack(stereo: boolean) {
+  function addTrack(stereo: boolean, kind: "audio" | "drums" = "audio") {
     setAddMenu(false);
+    if (kind === "drums") {
+      const id = crypto.randomUUID();
+      const kit = defaultKit(`${s.patternWord} 1`);
+      update((d) => {
+        const list = tracksOf(d);
+        d.tracks = [...list, { id, name: s.drumTrackName, channel: 0, armed: false, kind: "drums", drums: kit }];
+        // Meteen een blok over het hele stuk, zodat je bij afspelen al een groove hoort.
+        d.drumClips = { ...(d.drumClips ?? {}), [id]: [{ id: crypto.randomUUID(), patternId: kit.patterns[0].id, start: 0, bars: Math.max(1, total) }] };
+      });
+      setSelected(id);
+      setDrumEditor(id);
+      return;
+    }
     update((d) => {
       const list = tracksOf(d);
       const used = new Set(list.flatMap((t) => (t.stereo ? [t.channel, t.channel + 1] : [t.channel])));
@@ -523,6 +576,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     function startComps(a: number, b: number, at: number, barDur: number) {
       for (const tr of tracks) {
         if (skip.has(tr.id)) continue;
+        if (tr.kind === "drums" && tr.drums) {
+          const kit = tr.drums;
+          const clips = data.drumClips?.[tr.id] ?? [];
+          void audioContext().then((ctx) => {
+            const srcs = scheduleDrums(ctx, kit, clips, { startAt: at, originBar: a, from: a, to: b, bpm, now: ctx.currentTime }, mixer.input(tr.id));
+            comps.current.push({ stop: () => srcs.forEach((x) => { try { x.stop(); } catch { /* al klaar */ } }) });
+          });
+          continue;
+        }
         const list = regionsOf(data, takes, tr.id, firstTrackId);
         if (!list.length) continue;
         void playRegions(list, { startAt: at, originBar: a, barDur, from: a, to: b, out: mixer.input(tr.id) }).then(
@@ -655,7 +717,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (transport.current) stop();
     // Staat er niets scherp, dan gaat het geselecteerde spoor mee. Een
     // opnameknop die niets doet legt niets uit.
-    let going = tracks.filter((tr) => tr.armed);
+    let going = tracks.filter((tr) => tr.armed && tr.kind !== "drums");
     if (!going.length) {
       const pick = tracks.find((tr) => tr.id === selected) ?? tracks[0];
       going = [pick];
@@ -917,6 +979,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   function songEnd(): number {
     let end = total;
     for (const tr of tracks) for (const r of regionsOf(data, takes, tr.id, firstTrackId)) end = Math.max(end, regionEnd(r, bpm));
+    for (const list of Object.values(data.drumClips ?? {})) for (const c of list) end = Math.max(end, c.start + c.bars);
     return Math.ceil(end - 1e-6);
   }
   function openExport() {
@@ -1096,7 +1159,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       missingAudio: () => setShowMissing(true),
       clear: () => {
         if (view !== "edit" || recordingRef.current) return;
-        // Een geselecteerde region gaat eerst; anders de akkoorden.
+        // Een geselecteerd blok of region gaat eerst; anders de akkoorden.
+        if (selClip) {
+          editClips(selClip.trackId, (l) => l.filter((x) => x.id !== selClip.id));
+          setSelClip(null);
+          return;
+        }
         if (selRegion) {
           editRegions(selRegion.trackId, (l) => l.filter((r) => r.id !== selRegion.id));
           setSelRegion(null);
@@ -1172,6 +1240,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setCursor(Math.min(total, snap(raw, e.altKey ? 0 : grid)));
     setSel(null);
     setSelRegion(null);
+    setSelClip(null);
   };
   const onMove = (e: React.PointerEvent<HTMLElement>) => {
     if (!drag.current) return;
@@ -1335,10 +1404,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       onPan: (pan) => updateTrack(tr.id, (x) => void (x.pan = pan)),
       meter: trackMeter(tr),
       onRename: (name) => updateTrack(tr.id, (x) => void (x.name = name)),
-      input: inputSelect(tr),
+      input: tr.kind === "drums" ? undefined : inputSelect(tr),
       buttons: (
         <>
-          <div className="row">{recButtons(tr)}</div>
+          {tr.kind !== "drums" && <div className="row">{recButtons(tr)}</div>}
           <div className="row">{soloMute(tr.id)}</div>
         </>
       ),
@@ -1564,6 +1633,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 <span className="drop">
                   <button {...hot.hk("newMono")} onClick={() => addTrack(false)}>{s.monoTrack}<kbd>{hot.label("newMono")}</kbd></button>
                   <button {...hot.hk("newStereo")} onClick={() => addTrack(true)}>{s.stereoTrack}<kbd>{hot.label("newStereo")}</kbd></button>
+                  <button onClick={() => addTrack(false, "drums")}>{s.drumTrack}</button>
                   <button {...hot.hk("importAudio")} onClick={() => askImport()}>{s.importAudioMenu}<kbd>{hot.label("importAudio")}</kbd></button>
                 </span>
               )}
@@ -1733,8 +1803,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                         </div>
                       )}
                       <div className="btns">
-                        {recButtons(tr)}
+                        {tr.kind !== "drums" && recButtons(tr)}
                         {soloMute(tr.id)}
+                        {tr.kind === "drums" ? (
+                          <button
+                            className={`b grid ${drumEditor === tr.id ? "on" : ""}`}
+                            title={s.editPattern}
+                            onClick={(e) => { e.stopPropagation(); setDrumEditor(drumEditor === tr.id ? null : tr.id); }}
+                          >
+                            <svg className="ico" viewBox="0 0 12 12">{[0, 4, 8].flatMap((y) => [0, 4, 8].map((x) => <rect key={`${x}${y}`} x={x} y={y} width="3" height="3" fill="currentColor" />))}</svg>
+                          </button>
+                        ) : (
                         <button
                           className={`b lanes ${openTakes[tr.id] ? "on" : ""}`}
                           title={s.showTakes}
@@ -1743,11 +1822,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                         >
                           <svg className="ico" viewBox="0 0 10 10"><path d={openTakes[tr.id] ? "M1 3h8L5 8z" : "M3 1v8l5-4z"} fill="currentColor" /></svg>
                         </button>
+                        )}
                       </div>
                     </div>
                     <div className="info">
-                      {inputSelect(tr)}
-                      <span className="slot">{s.takes(own.length)}</span>
+                      {tr.kind === "drums" ? (
+                        <>
+                          <span className="slot">{s.drumTrack}</span>
+                          <span className="slot">{s.drumsInfo((data.drumClips?.[tr.id] ?? []).length)}</span>
+                        </>
+                      ) : (
+                        <>
+                          {inputSelect(tr)}
+                          <span className="slot">{s.takes(own.length)}</span>
+                        </>
+                      )}
                     </div>
                     <div className="vol num">
                       <span>vol <b>{formatDb(tr.volumeDb ?? 0)}</b></span>
@@ -1776,6 +1865,67 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                     }}
                   >
                     <div className="grid" style={{ background: gridBg }} />
+                    {tr.kind === "drums" && tr.drums && (
+                      <div
+                        className="drumhit"
+                        title={s.drumLaneHint}
+                        onDoubleClick={(e) => {
+                          const box = e.currentTarget.getBoundingClientRect();
+                          const kit = tr.drums!;
+                          const pid = patternOf[tr.id] ?? kit.patterns[0].id;
+                          const pat = kit.patterns.find((p) => p.id === pid) ?? kit.patterns[0];
+                          const at = Math.floor((e.clientX - box.left) / barW);
+                          const id = crypto.randomUUID();
+                          editClips(tr.id, (l) => placeClip(l, { id, patternId: pat.id, start: at, bars: Math.max(1, patternBars(pat)) }));
+                          setSelClip({ trackId: tr.id, id });
+                        }}
+                      />
+                    )}
+                    {tr.kind === "drums" && tr.drums && (data.drumClips?.[tr.id] ?? []).map((c) => (
+                      <DrumClipView
+                        key={c.id}
+                        clip={c}
+                        pattern={tr.drums!.patterns.find((p) => p.id === c.patternId)}
+                        pads={tr.drums!.pads}
+                        color={color}
+                        barW={barW}
+                        grid={grid}
+                        selected={selClip?.id === c.id}
+                        hint={s.drumLaneHint}
+                        onSelect={() => {
+                          setSelected(tr.id);
+                          setSelRegion(null);
+                          setSelClip({ trackId: tr.id, id: c.id });
+                        }}
+                        onCommit={(next) => {
+                          setSelClip({ trackId: tr.id, id: next.id });
+                          editClips(tr.id, (l) => placeClip(l.filter((x) => x.id !== next.id), next));
+                        }}
+                        onOpen={() => {
+                          setSelected(tr.id);
+                          setPatternOf((m) => ({ ...m, [tr.id]: c.patternId }));
+                          setDrumEditor(tr.id);
+                        }}
+                        onMenu={(e) => {
+                          setSelClip({ trackId: tr.id, id: c.id });
+                          ctx.open(e, [
+                            { kind: "title", label: s.patternWord.toUpperCase() },
+                            ...tr.drums!.patterns.map((p) => ({
+                              label: s.usePattern(p.name),
+                              checked: p.id === c.patternId,
+                              onClick: () => editClips(tr.id, (l) => l.map((x) => (x.id === c.id ? { ...x, patternId: p.id } : x))),
+                            })),
+                            { kind: "sep" as const },
+                            { label: s.editPattern, onClick: () => { setPatternOf((m) => ({ ...m, [tr.id]: c.patternId })); setDrumEditor(tr.id); } },
+                            {
+                              label: s.duplicateBlock,
+                              onClick: () => editClips(tr.id, (l) => placeClip(l, { ...c, id: crypto.randomUUID(), start: c.start + c.bars })),
+                            },
+                            { label: s.deleteBlock, hint: hot.label("clear"), onClick: () => editClips(tr.id, (l) => l.filter((x) => x.id !== c.id)) },
+                          ]);
+                        }}
+                      />
+                    ))}
                     {regs.map((r) => (
                       <RegionClip
                         key={r.id}
@@ -1973,6 +2123,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             </div>
           </div>
         </div>
+      )}
+      {view === "edit" && drumEditor && tracks.find((t) => t.id === drumEditor)?.drums && (
+        <DrumEditor
+          track={tracks.find((t) => t.id === drumEditor)!}
+          patternId={patternOf[drumEditor] ?? tracks.find((t) => t.id === drumEditor)!.drums!.patterns[0].id}
+          bpm={bpm}
+          s={s}
+          onKit={(fn) => editKit(drumEditor, fn)}
+          onPattern={(id) => setPatternOf((m) => ({ ...m, [drumEditor]: id }))}
+          onClose={() => setDrumEditor(null)}
+        />
       )}
       <ContextMenu menu={ctx.menu} onClose={ctx.close} />
       {showExport && (

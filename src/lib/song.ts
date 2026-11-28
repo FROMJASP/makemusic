@@ -1,6 +1,7 @@
 import { Key } from "./theory";
 import { Inversion, StringSet } from "./fretboard";
 import type { Region } from "./regions";
+import type { DrumClip, DrumKit } from "./drums";
 
 export interface Bar {
   chord: string;
@@ -41,6 +42,10 @@ export interface TrackSpec {
   volumeDb?: number;
   /** Panorama van -1 (links) tot 1 (rechts). */
   pan?: number;
+  /** Een geluidsspoor (standaard) of een drumspoor met een sequencer. */
+  kind?: "audio" | "drums";
+  /** Bij een drumspoor: de pads en de patronen. */
+  drums?: DrumKit;
   /** Hoogte van het spoor in de studio, in pixels. Zonder: de standaard. */
   height?: number;
   /** Kleur in de studio. */
@@ -88,6 +93,8 @@ export interface SongData {
    * deze lijst worden ze gemaakt uit de keuze per maat (`compByTrack`).
    */
   regions?: Record<string, Region[]>;
+  /** Per drumspoor de patroonblokken op de tijdlijn. */
+  drumClips?: Record<string, DrumClip[]>;
   /**
    * Het mengpaneel buiten de sporen om: klik, akkoordbegeleiding en de master.
    * De sporen dragen hun eigen fader en pan (`volumeDb`, `pan`).

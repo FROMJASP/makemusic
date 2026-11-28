@@ -9,6 +9,7 @@ import { flatBars, tracksOf, type SongData } from "./song";
 import { barSec, regionsOf } from "./regions";
 import { decodedTake, scheduleRegion } from "./comp";
 import { guideBar } from "./audio";
+import { scheduleDrums } from "./drumPlay";
 import { encodeWav } from "./wav";
 import { zipStore } from "./zip";
 
@@ -57,6 +58,10 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   for (const tr of tracks) {
     if (!wants(tr.id)) continue;
     const ch = channel(tr.volumeDb, tr.pan);
+    if (tr.kind === "drums" && tr.drums) {
+      scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, bpm, now: 0 }, ch);
+      continue;
+    }
     for (const r of regionsOf(o.song, o.takes, tr.id, first)) {
       if (r.start >= o.to || r.start + r.length / barDur <= o.from) continue;
       const buffer = await decodedTake(r.takeId);
@@ -129,7 +134,11 @@ export async function bounce(
   const bpm = o.song.bpm ?? 92;
   const tracks = tracksOf(o.song);
   const parts: { id: string; name: string }[] = tracks
-    .filter((t) => regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && r.start + r.length / barSec(bpm) > o.from))
+    .filter((t) =>
+      t.kind === "drums"
+        ? (o.song.drumClips?.[t.id] ?? []).some((c) => c.start < o.to && c.start + c.bars > o.from)
+        : regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && r.start + r.length / barSec(bpm) > o.from),
+    )
     .map((t) => ({ id: t.id, name: t.name }));
   if (o.chords) parts.push({ id: "__chords", name: names.chords });
   if (o.click) parts.push({ id: "__click", name: names.click });

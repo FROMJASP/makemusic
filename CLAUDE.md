@@ -96,6 +96,14 @@ nooit een tweede.
   dezelfde begeleiding (`guideBar`) als het afspelen, naar WAV 16 of 24 bit
   (`wav.ts`), of een zip met de mix en per spoor een stem (`zip.ts`). De
   instellingen blijven per project bewaard.
+- **Drumsporen** (+ in de sporenlijst, "Drum track"): een sequencer zoals de
+  channel rack van FL Studio (`DrumEditor.tsx`), patroonblokken op de tijdlijn
+  (`DrumClip.tsx`, `SongData.drumClips`), de kit en patronen in
+  `TrackSpec.drums`. Klanken worden uitgerekend in `drumSynth.ts` (geen samples,
+  geen licenties), timing en swing in `drums.ts` (`hitsInRange`, `stepTime`,
+  nagerekend in `verify:theory`), klinken via `drumPlay.ts` (gedeeld door
+  afspelen en exporteren; gesloten hi-hat kapt open hi-hat af). `KIT_LEVEL`
+  houdt een volle groove onder nul.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2
   of 4 maten, alleen bij opnemen) en regions.

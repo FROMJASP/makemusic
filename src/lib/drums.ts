@@ -1,0 +1,161 @@
+// De drumsequencer, zoals de channel rack van FL Studio: per klank een rij
+// stappen, per stap hoe hard. Patronen staan als blokken op de tijdlijn van een
+// drumspoor en herhalen zich over de lengte van het blok. Het rekenwerk (waar
+// valt elke slag, met swing) staat los van de browser en wordt nagerekend in
+// scripts/verify-theory.ts.
+
+import type { DrumSound } from "./drumSynth";
+import { DRUM_SOUNDS } from "./drumSynth";
+
+/** Zestien stappen per maat: zestienden in 4/4. */
+export const STEPS_PER_BAR = 16;
+
+export interface Pad {
+  id: string;
+  sound: DrumSound;
+  volumeDb?: number;
+  pan?: number;
+  /** Stemmen in halve tonen, door sneller of langzamer af te spelen. */
+  tune?: number;
+  mute?: boolean;
+}
+
+export interface Pattern {
+  id: string;
+  name: string;
+  /** 16 (één maat) of 32 (twee maten). */
+  steps: number;
+  /** Swing als fractie: 0,5 is recht, 2/3 is triolengevoel, 0,75 het maximum. */
+  swing: number;
+  /** Op zestienden (16) of op achtsten (8) swingen. */
+  swingOn: 8 | 16;
+  /** Per pad een rij sterktes, 0 is stil. */
+  hits: Record<string, number[]>;
+}
+
+export interface DrumKit {
+  pads: Pad[];
+  patterns: Pattern[];
+}
+
+/** Een blok op de tijdlijn: een patroon dat zich herhaalt over `bars` maten. */
+export interface DrumClip {
+  id: string;
+  patternId: string;
+  start: number;
+  bars: number;
+}
+
+/** De sterktes die je kunt kiezen: normaal, accent en ghost. */
+export const VELOCITY = { normal: 0.8, accent: 1, ghost: 0.45 };
+
+export function patternBars(p: Pattern): number {
+  return p.steps / STEPS_PER_BAR;
+}
+
+/**
+ * Waar een stap valt binnen zijn patroon, in seconden. Met swing schuift elke
+ * tweede zestiende (of achtste) naar achteren: bij 2/3 ligt hij op een triool.
+ */
+export function stepTime(step: number, stepDur: number, swing: number, swingOn: 8 | 16): number {
+  const unit = swingOn === 8 ? 2 : 1;
+  const straight = step * stepDur;
+  if (step % (2 * unit) !== unit) return straight;
+  return straight + (Math.max(0.5, Math.min(0.75, swing)) - 0.5) * 2 * unit * stepDur;
+}
+
+export interface Hit {
+  padId: string;
+  /** Seconden vanaf maat `origin`. */
+  time: number;
+  velocity: number;
+}
+
+/**
+ * Alle slagen van een drumspoor tussen maat `from` en `to`, in tijd vanaf maat
+ * `origin`. Een blok herhaalt zijn patroon tot het eind van het blok.
+ */
+export function hitsInRange(
+  clips: DrumClip[],
+  patterns: Pattern[],
+  from: number,
+  to: number,
+  origin: number,
+  bpm: number,
+): Hit[] {
+  const barDur = 240 / bpm;
+  const stepDur = barDur / STEPS_PER_BAR;
+  const out: Hit[] = [];
+  for (const c of clips) {
+    const p = patterns.find((x) => x.id === c.patternId);
+    if (!p || c.start >= to || c.start + c.bars <= from) continue;
+    const len = patternBars(p);
+    for (let rep = 0; rep * len < c.bars; rep++) {
+      const repStart = c.start + rep * len;
+      for (const [padId, row] of Object.entries(p.hits)) {
+        for (let step = 0; step < p.steps; step++) {
+          const v = row[step] ?? 0;
+          if (v <= 0) continue;
+          const bar = repStart + step / STEPS_PER_BAR;
+          // Alleen binnen het blok en binnen het gevraagde stuk.
+          if (bar >= c.start + c.bars - 1e-9 || bar < from - 1e-9 || bar >= to - 1e-9) continue;
+          const time = (repStart - origin) * barDur + stepTime(step, stepDur, p.swing, p.swingOn);
+          out.push({ padId, time, velocity: v });
+        }
+      }
+    }
+  }
+  return out.sort((a, b) => a.time - b.time);
+}
+
+// ---------------------------------------------------------------- grooves
+
+export type GrooveId = "rock" | "pop" | "house" | "boombap" | "funk" | "onedrop" | "halftime" | "bossa" | "shuffle";
+
+/**
+ * Bekende grooves, één maat. X is een accent, x normaal, o een ghost-noot, een
+ * punt is stil. De uitleg per groove staat in de teksten (studio.ts).
+ */
+export const GROOVES: Record<GrooveId, { swing: number; swingOn: 8 | 16; rows: Partial<Record<DrumSound, string>> }> = {
+  rock: { swing: 0.5, swingOn: 16, rows: { kick: "x.......x.x.....", snare: "....X.......X...", hatClosed: "x.x.x.x.x.x.x.x." } },
+  pop: { swing: 0.5, swingOn: 16, rows: { kick: "x.....x.x.......", snare: "....X.......X...", hatClosed: "x.x.x.x.x.x.x.x." } },
+  house: { swing: 0.5, swingOn: 16, rows: { kick: "X...X...X...X...", clap: "....x.......x...", hatClosed: "x.x.x.x.x.x.x.x.", hatOpen: "..x...x...x...x." } },
+  boombap: { swing: 0.6, swingOn: 16, rows: { kick: "x......x..x.....", snare: "....X.......X...", hatClosed: "xoxoxoxoxoxoxoxo" } },
+  funk: { swing: 0.55, swingOn: 16, rows: { kick: "x.....x...x..x..", snare: "....X..o.o..X..o", hatClosed: "XoxoXoxoXoxoXoxo" } },
+  onedrop: { swing: 0.6, swingOn: 8, rows: { kick: "........X.......", snare: "........x.......", hatClosed: "x.x.x.x.x.x.x.x." } },
+  halftime: { swing: 0.5, swingOn: 16, rows: { kick: "x.........x.....", snare: "........X.......", hatClosed: "x.x.x.x.x.x.x.x." } },
+  bossa: { swing: 0.5, swingOn: 16, rows: { kick: "x..xx..xx..xx..x", snare: "o..o..o...o..o..", hatClosed: "x.x.x.x.x.x.x.x." } },
+  shuffle: { swing: 2 / 3, swingOn: 8, rows: { kick: "x.......x.......", snare: "....X.......X...", hatClosed: "x.x.x.x.x.x.x.x." } },
+};
+
+const LEVEL: Record<string, number> = { X: VELOCITY.accent, x: VELOCITY.normal, o: VELOCITY.ghost };
+
+/** Een groove als patroon op deze pads. Pads zonder rij in de groove blijven stil. */
+export function grooveHits(id: GrooveId, pads: Pad[], steps = 16): Record<string, number[]> {
+  const g = GROOVES[id];
+  const out: Record<string, number[]> = {};
+  for (const pad of pads) {
+    const row = g.rows[pad.sound] ?? "";
+    out[pad.id] = Array.from({ length: steps }, (_, i) => LEVEL[row[i % 16]] ?? 0);
+  }
+  return out;
+}
+
+/** Een nieuw drumspoor: de acht klanken en een eerste patroon met een popgroove. */
+export function defaultKit(patternName: string): DrumKit {
+  const pads: Pad[] = DRUM_SOUNDS.map((sound) => ({ id: sound, sound }));
+  return {
+    pads,
+    patterns: [{ id: "p1", name: patternName, steps: 16, swing: GROOVES.pop.swing, swingOn: GROOVES.pop.swingOn, hits: grooveHits("pop", pads) }],
+  };
+}
+
+export function emptyHits(pads: Pad[], steps: number): Record<string, number[]> {
+  return Object.fromEntries(pads.map((p) => [p.id, Array.from({ length: steps }, () => 0)]));
+}
+
+/** Op het raster in maten; nul is vrij. Nooit voor het begin. */
+export function snapBars(pos: number, grid: number): number {
+  if (!grid) return Math.max(0, pos);
+  return Math.max(0, Math.round(pos / grid) * grid);
+}
