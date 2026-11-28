@@ -40,6 +40,8 @@ export interface TrackSpec {
   volumeDb?: number;
   /** Panorama van -1 (links) tot 1 (rechts). */
   pan?: number;
+  /** Hoogte van het spoor in de studio, in pixels. Zonder: de standaard. */
+  height?: number;
   /** Kleur in de studio. */
   color?: string;
 }

@@ -347,3 +347,14 @@ body:has(.studio)::after { display: none; }
 .studio .dock .reqs b { font-weight: 600; display: block; }
 .studio .dock .reqs small { display: block; color: var(--ink3); font-size: 10.5px; }
 .studio input::placeholder, .studio textarea::placeholder { color: var(--ink3); opacity: 1; }
+
+/* spoorhoogte en stereo */
+.studio .trk > .hd { position: relative; overflow: hidden; }
+.studio .trk .resize { position: absolute; left: 0; right: 0; bottom: -3px; height: 6px; z-index: 3; cursor: ns-resize; }
+.studio .trk .resize:hover { background: rgba(61, 111, 209, .55); }
+.studio .trk .name .st { margin-left: auto; padding: 0 3px; border-radius: 2px; background: #3a3a3c; color: var(--ink2); font-size: 9px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.studio .side .ph .addw { position: relative; }
+.studio .side .ph .drop { position: absolute; top: 20px; right: 0; z-index: 50; min-width: 130px; display: flex; flex-direction: column; padding: 4px;
+  background: #2c2c2e; border: 1px solid #111; border-radius: 4px; box-shadow: 0 8px 20px rgba(0,0,0,.5); }
+.studio .side .ph .drop button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 3px; font-size: 12px; color: var(--ink); text-transform: none; letter-spacing: 0; font-weight: 500; }
+.studio .side .ph .drop button:hover { background: var(--sel); color: #fff; }

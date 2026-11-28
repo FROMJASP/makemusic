@@ -48,6 +48,11 @@ nooit een tweede.
   De onderdelen daarin zijn de oude, met de kleuren van de studio via
   `.legacy` in `studio.css`. Let op: studio-klassen als `.grid` botsen met
   Tailwind; scope ze (`.tl > .grid`).
+- **Sporen**: + in de sporenlijst vraagt Mono of Stereo; een stereospoor krijgt
+  een vrij paar (In 1-2, 3-4). De ingangskeuze toont altijd minstens 1-2, ook
+  zonder verbonden kaart. Hoogte per spoor (`TrackSpec.height`, 46 tot 320):
+  slepen aan de onderrand, dubbelklik terug, Ctrl/Cmd + pijl voor het
+  geselecteerde spoor. Een stereo-take tekent twee banen.
 - **Challenges** zijn projecten met eisen; de eisen komen uit
   `questKeys` in het stuk. Challenges met een tweede partij in triads staan er
   niet tussen (`inStudio`), die kun je in de studio nog niet invoeren.

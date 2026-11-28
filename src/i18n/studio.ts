@@ -164,6 +164,9 @@ const en = {
   allDone: "All requirements met.",
   freeProject: "This project has no challenge.",
   trackWord: "Track",
+  monoTrack: "Mono track",
+  stereoTrack: "Stereo track",
+  resizeHint: "Drag to change the height. Double-click: back to normal. Ctrl/Cmd + up or down for the selected track.",
 };
 
 export type StudioDict = typeof en;
@@ -293,6 +296,9 @@ const nl: StudioDict = {
   allDone: "Aan alle eisen voldaan.",
   freeProject: "Dit project heeft geen challenge.",
   trackWord: "Spoor",
+  monoTrack: "Monospoor",
+  stereoTrack: "Stereospoor",
+  resizeHint: "Sleep om de hoogte te wijzigen. Dubbelklik: terug naar normaal. Ctrl/Cmd + omhoog of omlaag voor het geselecteerde spoor.",
 };
 
 export const STUDIO: Record<Lang, StudioDict> = { en, nl };

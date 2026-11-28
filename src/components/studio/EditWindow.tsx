@@ -184,6 +184,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
   /** Welk paneel rechts open staat. */
   const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge">(challenge ? "challenge" : "theory");
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [addMenu, setAddMenu] = useState(false);
+  useEffect(() => {
+    if (!addMenu) return;
+    const close = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement).closest?.(".addw")) setAddMenu(false);
+    };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [addMenu]);
   const [meta, setMeta] = useState<"title" | "tempo" | "key" | null>(null);
   const [transposeToo, setTransposeToo] = useState(true);
   const results = useMemo(() => (challenge ? checkAll(challenge.constraints, data, DICTS[lang]) : []), [challenge, data, lang]);
@@ -223,15 +232,66 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
     });
   }
 
-  function addTrack() {
+  /**
+   * Een spoor erbij, mono of stereo, zoals bij New Track in Pro Tools. Het krijgt
+   * de eerste ingang die nog vrij is; een stereospoor een vrij paar (1-2, 3-4).
+   */
+  function addTrack(stereo: boolean) {
+    setAddMenu(false);
     update((d) => {
       const list = tracksOf(d);
-      const used = new Set(list.map((t) => t.channel));
+      const used = new Set(list.flatMap((t) => (t.stereo ? [t.channel, t.channel + 1] : [t.channel])));
       let channel = 0;
-      while (used.has(channel)) channel++;
-      d.tracks = [...list, { id: crypto.randomUUID(), name: `${s.trackWord} ${list.length + 1}`, channel, armed: false }];
+      while (stereo ? used.has(channel) || used.has(channel + 1) : used.has(channel)) channel += stereo ? 2 : 1;
+      d.tracks = [...list, { id: crypto.randomUUID(), name: `${s.trackWord} ${list.length + 1}`, channel, stereo, armed: false }];
     });
   }
+
+  // ---------------------------------------------------------------- spoorhoogte
+  // Zoals in Pro Tools: van heel klein tot heel groot. Slepen aan de onderrand,
+  // of Ctrl/Cmd + pijl omhoog/omlaag voor het geselecteerde spoor.
+  // Kleiner dan 46 past de kop niet meer: dan vallen de naam en de knoppen weg.
+  const HEIGHTS = [46, 72, 110, 160, 240];
+  const DEFAULT_H = 46;
+  /** Tijdens het slepen alleen hier, pas bij loslaten in het stuk. */
+  const [dragH, setDragH] = useState<{ id: string; h: number } | null>(null);
+  const resizing = useRef<{ id: string; y: number; h: number } | null>(null);
+  const heightOf = (tr: TrackSpec) => (dragH?.id === tr.id ? dragH.h : (tr.height ?? DEFAULT_H));
+  function setHeight(id: string, h: number) {
+    const v = Math.max(HEIGHTS[0], Math.min(320, Math.round(h)));
+    updateTrack(id, (x) => void (v <= DEFAULT_H ? delete x.height : (x.height = v)));
+  }
+  function stepHeight(dir: 1 | -1) {
+    const tr = tracks.find((t) => t.id === selected);
+    if (!tr) return;
+    const h = tr.height ?? DEFAULT_H;
+    const next = dir > 0 ? HEIGHTS.find((x) => x > h) : [...HEIGHTS].reverse().find((x) => x < h);
+    if (next) setHeight(tr.id, next);
+  }
+  const resizer = (tr: TrackSpec) => (
+    <div
+      className="resize"
+      title={s.resizeHint}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => { e.stopPropagation(); setHeight(tr.id, DEFAULT_H); }}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        resizing.current = { id: tr.id, y: e.clientY, h: tr.height ?? DEFAULT_H };
+      }}
+      onPointerMove={(e) => {
+        const r = resizing.current;
+        if (!r) return;
+        setDragH({ id: r.id, h: Math.max(HEIGHTS[0], Math.min(320, r.h + e.clientY - r.y)) });
+      }}
+      onPointerUp={() => {
+        const r = resizing.current;
+        resizing.current = null;
+        if (r && dragH?.id === r.id) setHeight(r.id, dragH.h);
+        setDragH(null);
+      }}
+    />
+  );
 
   function deleteTrack(id: string, name: string) {
     if (tracksOf(data).length <= 1 || !window.confirm(s.deleteTrackAsk(name))) return;
@@ -659,11 +719,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
 
   // Spatie: afspelen of stoppen (ook van een opname). Enter: naar het begin.
   // F12 of Cmd/Ctrl+Spatie: opnemen, zoals in Pro Tools.
-  const keys = useRef({ play, stop: () => {}, toggleRecord, chordKey: (() => false) as (e: KeyboardEvent) => boolean });
+  const keys = useRef({ play, stop: () => {}, toggleRecord, stepHeight: (() => {}) as (dir: 1 | -1) => void, chordKey: (() => false) as (e: KeyboardEvent) => boolean });
   useEffect(() => {
     keys.current = {
       play,
       toggleRecord,
+      stepHeight,
       chordKey,
       stop: () => {
         if (recordingRef.current) void stopRecording();
@@ -681,6 +742,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
       if (document.querySelector(".studio .win-overlay")) return;
       if (keys.current.chordKey(e)) {
         e.preventDefault();
+      } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        keys.current.stepHeight(e.key === "ArrowUp" ? 1 : -1);
       } else if (e.key === "=" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setView((v) => (v === "edit" ? "mix" : "edit"));
@@ -709,7 +773,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
 
   /** De keuzes voor de ingang: elk kanaal los, en elk paar voor stereo. */
   const inputChoices: { value: string; label: string }[] = [];
-  const inputCount = Math.max(rec.channels, ...tracks.map((tr) => tr.channel + (tr.stereo ? 2 : 1)));
+  // Altijd minstens 1-2, ook als de kaart nog niet verbonden is: dan kun je
+  // vooraf een stereospoor neerzetten. Verbind je een kaart met meer ingangen,
+  // dan komen die erbij.
+  const inputCount = Math.max(2, rec.channels, ...tracks.map((tr) => tr.channel + (tr.stereo ? 2 : 1)));
   for (let c = 0; c < inputCount; c++) inputChoices.push({ value: `${c}`, label: s.input(c + 1, false) });
   for (let c = 0; c + 1 < inputCount; c += 2) inputChoices.push({ value: `${c}s`, label: s.input(c + 1, true) });
 
@@ -1018,7 +1085,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
         <div className="side">
           <div className="ph">
             {s.tracks}
-            <button className="b dark add" title={s.addTrack} disabled={recording} onClick={addTrack}>+</button>
+            <span className="addw">
+              <button className="b dark add" title={s.addTrack} disabled={recording} onClick={() => setAddMenu((v) => !v)}>+</button>
+              {addMenu && (
+                <span className="drop">
+                  <button onClick={() => addTrack(false)}>{s.monoTrack}</button>
+                  <button onClick={() => addTrack(true)}>{s.stereoTrack}</button>
+                </span>
+              )}
+            </span>
           </div>
           <div className="list" style={{ flex: 1 }}>
             <div><i style={{ background: "#8c8c8c" }} />{s.clickTrack}</div>
@@ -1154,10 +1229,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
               return (
                 <Fragment key={tr.id}>
                 <div className={`lane trk ${selected === tr.id ? "sel" : ""}`} onClick={() => setSelected(tr.id)}>
-                  <div className="hd">
+                  <div className="hd" style={{ height: heightOf(tr) }}>
+                    {resizer(tr)}
                     <span className="cb" style={{ background: color }} />
                     <div className="nmcol">
-                      <div className="name">{tr.name}</div>
+                      <div className="name">{tr.name}{tr.stereo && <span className="st" title={s.stereoTrack}>st</span>}</div>
                       <div className="btns">
                         {recButtons(tr)}
                         {soloMute(tr.id)}
@@ -1181,10 +1257,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
                     </div>
                     <Meter sources={trackMeter(tr)} />
                   </div>
-                  <div className="tl" style={{ width }} {...tlProps}>
+                  <div className="tl" style={{ width, height: heightOf(tr) }} {...tlProps}>
                     <div className="grid" style={{ background: gridBg }} />
                     {compRuns(own, comp).map((r) => (
-                      <Clip key={`${r.take.id}:${r.from}`} take={r.take} from={r.from} to={r.to} color={color} barW={barW} bpm={bpm} away={s.notOnThisComputer} />
+                      <Clip key={`${r.take.id}:${r.from}`} take={r.take} from={r.from} to={r.to} color={color} barW={barW} bpm={bpm} away={s.notOnThisComputer} h={heightOf(tr)} />
                     ))}
                     <div className="clip live" ref={(el) => void liveRegion.current.set(tr.id, el)} style={{ display: "none" }}>
                       <span className="cn">{s.recording}</span>
@@ -1332,8 +1408,10 @@ function compRuns(own: Take[], comp: Record<string, string>) {
  * Een stuk van een opname op de tijdlijn, maat `from` tot en met `to`, met de
  * golfvorm van precies dat stuk. Maten waarvoor `dim` waar is worden gedimd.
  */
-function Clip({ take, from, to, color, barW, bpm, away, dim, title, handlers }: {
+function Clip({ take, from, to, color, barW, bpm, away, dim, title, handlers, h = 0 }: {
   take: Take; from: number; to: number; color: string; barW: number; bpm: number; away: string;
+  /** De hoogte van de baan; verandert die, dan wordt de golfvorm opnieuw getekend. */
+  h?: number;
   dim?: (bar: number) => boolean; title?: string;
   handlers?: Pick<React.HTMLAttributes<HTMLDivElement>, "onPointerDown" | "onPointerMove" | "onPointerUp">;
 }) {
@@ -1367,20 +1445,28 @@ function Clip({ take, from, to, color, barW, bpm, away, dim, title, handlers }: 
         c.width = Math.max(1, Math.round(c.clientWidth * dpr));
         c.height = Math.max(1, Math.round(c.clientHeight * dpr));
         ctx.fillStyle = "rgba(0,0,0,.62)";
-        const lane = lanes[0];
-        const n = lane.length;
-        for (let x = 0; x < c.width; x++) {
-          const i = Math.floor((a + (x / c.width) * (b - a)) * n);
-          const v = lane[Math.min(n - 1, Math.max(0, i))] ?? 0;
-          const h = Math.max(1, v * c.height);
-          ctx.fillRect(x, (c.height - h) / 2, 1, h);
+        // Een baan per kanaal: stereo staat links boven en rechts onder, zodat
+        // je aan het blokje ziet wat je opgenomen hebt.
+        const rows = Math.min(2, lanes.length);
+        const rowH = c.height / rows;
+        for (let r = 0; r < rows; r++) {
+          const lane = lanes[r];
+          const n = lane.length;
+          const mid = rowH * r + rowH / 2;
+          for (let x = 0; x < c.width; x++) {
+            const i = Math.floor((a + (x / c.width) * (b - a)) * n);
+            const v = lane[Math.min(n - 1, Math.max(0, i))] ?? 0;
+            const hh = Math.max(1, v * (rowH - 2));
+            ctx.fillRect(x, mid - hh / 2, 1, hh);
+          }
+          if (r > 0) ctx.fillRect(0, Math.round(rowH * r), c.width, 1);
         }
       }).catch(() => {});
     });
     return () => {
       alive = false;
     };
-  }, [take, from, bars, w, bpm]);
+  }, [take, from, bars, w, bpm, h]);
 
   return (
     <div
