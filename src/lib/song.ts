@@ -123,6 +123,8 @@ export interface StudioState {
   /** Aftellen: hoeveel maten, en alleen tijdens opnemen. */
   countInBars?: number;
   countInRecOnly?: boolean;
+  /** Hoe je het laatst exporteerde: zo staat het de volgende keer weer klaar. */
+  export?: { bits?: 16 | 24; rate?: 44100 | 48000; chords?: boolean; click?: boolean; stems?: boolean };
 }
 
 export function emptySong(key: Key, names: { verse: string; chorus: string }): SongData {

@@ -27,6 +27,7 @@ export const COMMANDS = [
   { id: "triads", group: "windows" },
   { id: "preferences", group: "windows" },
   { id: "hotkeys", group: "windows" },
+  { id: "bounce", group: "windows" },
   { id: "mapping", group: "windows" },
   // sporen
   { id: "newMono", group: "tracks" },
@@ -221,7 +222,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       toggleEditMix: ["Tab", "Mod+="], newMono: "Mod+Shift+N", renameTrack: "Mod+Shift+R",
       armTrack: "Shift+R", muteTrack: "Shift+M", soloTrack: "Shift+S", taller: "Mod+Up", shorter: "Mod+Down",
       zoomIn: ["Mod+]", "Mod+Shift+="], zoomOut: ["Mod+[", "Mod+-"], hotkeys: "Mod+/",
-      split: "Mod+E", gridCycle: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F",
+      split: "Mod+E", gridCycle: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
     },
   },
   protools: {
@@ -231,7 +232,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       play: "Space", toStart: "Enter", record: ["F12", "Mod+Space"], loop: "Mod+Shift+L", click: "Num7", countIn: "Num8",
       toggleEditMix: "Mod+=", newMono: "Mod+Shift+N",
       armTrack: "Shift+R", muteTrack: "Shift+M", soloTrack: "Shift+S", taller: "Ctrl+Up", shorter: "Ctrl+Down",
-      zoomIn: "Mod+]", zoomOut: "Mod+[", split: "Mod+E", importAudio: "Mod+Shift+I", crossfade: "Mod+F",
+      zoomIn: "Mod+]", zoomOut: "Mod+[", split: "Mod+E", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
     },
   },
   logic: {
@@ -241,7 +242,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       play: "Space", toStart: "Enter", record: "R", loop: "C", click: "K", countIn: "Shift+K",
       toggleEditMix: "X", newMono: "Mod+Alt+N",
       muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
-      zoomIn: "Mod+Right", zoomOut: "Mod+Left", split: "Mod+T", importAudio: "Mod+Shift+I",
+      zoomIn: "Mod+Right", zoomOut: "Mod+Left", split: "Mod+T", importAudio: "Mod+Shift+I", bounce: "Mod+B",
     },
   },
   ableton: {
@@ -250,7 +251,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       ...COMMON,
       play: "Space", toStart: "Home", record: "F9", loop: "Mod+L",
       toggleEditMix: "Tab", newMono: "Mod+T", renameTrack: "Mod+R",
-      taller: "Alt+=", shorter: "Alt+-", zoomIn: "=", zoomOut: "-", split: "Mod+E",
+      taller: "Alt+=", shorter: "Alt+-", zoomIn: "=", zoomOut: "-", split: "Mod+E", bounce: "Mod+Shift+R",
     },
   },
   cubase: {
@@ -267,7 +268,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
     bindings: {
       ...COMMON,
       play: "Space", toStart: "Home", record: "Mod+R", loop: "R",
-      toggleEditMix: "Mod+M", newMono: "Mod+T", split: "S", zoomIn: "=", zoomOut: "-",
+      toggleEditMix: "Mod+M", newMono: "Mod+T", split: "S", zoomIn: "=", zoomOut: "-", bounce: "Mod+Alt+R",
     },
   },
 };

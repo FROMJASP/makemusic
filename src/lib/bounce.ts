@@ -1,0 +1,156 @@
+// Exporteren (bounce): het stuk offline uitrekenen, sneller dan het duurt, met
+// precies wat je bij afspelen hoort: de regions met hun fades en crossfades, per
+// spoor het volume en de pan, demp en solo, en de master. De begeleiding en de
+// klik gaan alleen mee als je dat kiest. Daarna een WAV, of een zip met de mix
+// en elk spoor apart (stems).
+
+import type { Take } from "@/db/schema";
+import { flatBars, tracksOf, type SongData } from "./song";
+import { barSec, regionsOf } from "./regions";
+import { decodedTake, scheduleRegion } from "./comp";
+import { guideBar } from "./audio";
+import { encodeWav } from "./wav";
+import { zipStore } from "./zip";
+
+export interface BounceOptions {
+  song: SongData;
+  takes: Take[];
+  /** Van maat tot maat (de tweede telt niet mee). */
+  from: number;
+  to: number;
+  sampleRate: 44100 | 48000;
+  bits: 16 | 24;
+  chords: boolean;
+  click: boolean;
+  accent: boolean;
+  /** Is dit kanaal te horen (demp en solo)? */
+  audible(id: string): boolean;
+  /** Seconden na het eind, zodat een uitklinkende noot niet afgekapt wordt. */
+  tail: number;
+}
+
+const gainOf = (db: number | undefined) => (db === undefined ? 1 : db <= -100 ? 0 : Math.pow(10, db / 20));
+
+/** Eén weergave: de hele mix, of alleen het kanaal `only` (voor een stem). */
+async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
+  const bpm = o.song.bpm ?? 92;
+  const barDur = barSec(bpm);
+  const seconds = (o.to - o.from) * barDur + o.tail;
+  const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(seconds * o.sampleRate)), o.sampleRate);
+  const master = ctx.createGain();
+  master.gain.value = gainOf(o.song.mix?.masterDb);
+  master.connect(ctx.destination);
+
+  const channel = (db: number | undefined, pan: number | undefined) => {
+    const g = ctx.createGain();
+    g.gain.value = gainOf(db);
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan ?? 0));
+    g.connect(p);
+    p.connect(master);
+    return g;
+  };
+  const wants = (id: string) => (only ? only === id : o.audible(id));
+
+  const tracks = tracksOf(o.song);
+  const first = tracks[0].id;
+  for (const tr of tracks) {
+    if (!wants(tr.id)) continue;
+    const ch = channel(tr.volumeDb, tr.pan);
+    for (const r of regionsOf(o.song, o.takes, tr.id, first)) {
+      if (r.start >= o.to || r.start + r.length / barDur <= o.from) continue;
+      const buffer = await decodedTake(r.takeId);
+      if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: o.from, barDur, from: o.from, to: o.to, now: 0 }, ch);
+    }
+  }
+
+  // De begeleiding en de klik, precies zoals bij afspelen (0,9 is hun eigen niveau daar).
+  const bars = flatBars(o.song);
+  const guide = (id: "__chords" | "__click", part: "chords" | "click") => {
+    if (!wants(id) || (!only && !o[part])) return;
+    const mix = o.song.mix?.[part];
+    const ch = channel(mix?.volumeDb, mix?.pan);
+    const level = ctx.createGain();
+    level.gain.value = 0.9;
+    level.connect(ch);
+    for (let i = Math.floor(o.from); i < Math.min(o.to, bars.length); i++) {
+      guideBar(ctx, bars[i], (i - o.from) * barDur, {
+        beats: 4,
+        beat: barDur / 4,
+        metronome: part === "click",
+        chords: part === "chords",
+        accent: o.accent,
+        chordsOut: level,
+        clickOut: level,
+      });
+    }
+  };
+  guide("__chords", "chords");
+  guide("__click", "click");
+
+  return ctx.startRendering();
+}
+
+/** Hoe hard het hardste monster is, in dB. Boven nul vervormt het. */
+export function peakDb(buffer: AudioBuffer): number {
+  let peak = 0;
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const d = buffer.getChannelData(c);
+    for (let i = 0; i < d.length; i++) {
+      const v = d[i] < 0 ? -d[i] : d[i];
+      if (v > peak) peak = v;
+    }
+  }
+  return peak > 0 ? 20 * Math.log10(peak) : -Infinity;
+}
+
+const safe = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() || "makemusic";
+
+/**
+ * De export. Zonder stems een WAV van de mix; met stems een zip met de mix en
+ * per spoor een WAV (plus begeleiding en klik als die meegaan).
+ */
+export async function bounce(
+  o: BounceOptions,
+  title: string,
+  stems: boolean,
+  names: { chords: string; click: string; mix: string },
+  onStep?: (label: string) => void,
+): Promise<{ file: Blob; name: string; peak: number }> {
+  onStep?.(names.mix);
+  const mix = await render(o);
+  const peak = peakDb(mix);
+  const base = safe(title);
+  if (!stems) {
+    return { file: new Blob([encodeWav(mix, o.bits) as Uint8Array<ArrayBuffer>], { type: "audio/wav" }), name: `${base}.wav`, peak };
+  }
+  const files = [{ name: `${base} - ${names.mix}.wav`, data: encodeWav(mix, o.bits) }];
+  // Alleen sporen waar in dit bereik iets op staat; een lege stem is ruis in je map.
+  const bpm = o.song.bpm ?? 92;
+  const tracks = tracksOf(o.song);
+  const parts: { id: string; name: string }[] = tracks
+    .filter((t) => regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && r.start + r.length / barSec(bpm) > o.from))
+    .map((t) => ({ id: t.id, name: t.name }));
+  if (o.chords) parts.push({ id: "__chords", name: names.chords });
+  if (o.click) parts.push({ id: "__click", name: names.click });
+  let n = 1;
+  for (const part of parts) {
+    if (!o.audible(part.id)) continue;
+    onStep?.(part.name);
+    const buf = await render(o, part.id);
+    files.push({ name: `${base} - ${String(n++).padStart(2, "0")} ${safe(part.name)}.wav`, data: encodeWav(buf, o.bits) });
+  }
+  return { file: new Blob([zipStore(files) as Uint8Array<ArrayBuffer>], { type: "application/zip" }), name: `${base} stems.zip`, peak };
+}
+
+/** Een bestand aan de gebruiker geven om op te slaan. */
+export function saveFile(file: Blob, name: string) {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

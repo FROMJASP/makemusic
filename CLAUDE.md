@@ -91,6 +91,11 @@ nooit een tweede.
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte
   lijn in een region is zijn volume; slepen, Shift voor fijn. Fades en volume
   vastleggen vervangt de region, verplaatsen en bijsnijden gebruikt `place`.
+- **Exporteren** (menu Export, Mod+Alt+B): `src/lib/bounce.ts` rekent het stuk
+  offline uit met hetzelfde mengpaneel, dezelfde regions (`scheduleRegion`) en
+  dezelfde begeleiding (`guideBar`) als het afspelen, naar WAV 16 of 24 bit
+  (`wav.ts`), of een zip met de mix en per spoor een stem (`zip.ts`). De
+  instellingen blijven per project bewaard.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2
   of 4 maten, alleen bij opnemen) en regions.

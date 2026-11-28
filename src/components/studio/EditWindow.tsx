@@ -37,6 +37,7 @@ import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeS
 import { upsertSong } from "@/app/actions";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { RegionClip } from "./RegionClip";
+import { bounce, saveFile } from "@/lib/bounce";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { barSec as barSecOf, crossfade, leftNeighbour, MIN_LENGTH, place, Region, regionEnd, regionsOf, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
@@ -208,6 +209,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [countInBars, setCountInBars] = useState(saved0.countInBars ?? 1);
   const [countInRecOnly, setCountInRecOnly] = useState(saved0.countInRecOnly ?? false);
   const ctx = useContextMenu();
+  const exp0 = saved0.export ?? {};
+  const [exportOpts, setExportOpts] = useState({
+    bits: exp0.bits ?? (24 as 16 | 24),
+    rate: exp0.rate ?? (48000 as 44100 | 48000),
+    chords: exp0.chords ?? false,
+    click: exp0.click ?? false,
+    stems: exp0.stems ?? false,
+  });
+  const [showExport, setShowExport] = useState(false);
+  const [exportRange, setExportRange] = useState<"all" | "sel">("all");
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const [loop, setLoop] = useState(saved0.loop ?? !!data.loop);
   /** Het raster in maten: 1, een kwart, een achtste, of uit (0). */
@@ -899,6 +912,44 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setAudioRev((v) => v + 1);
   }
 
+  // ---------------------------------------------------------------- exporteren
+  /** Waar het stuk eindigt: de laatste maat, of later als er een region doorloopt. */
+  function songEnd(): number {
+    let end = total;
+    for (const tr of tracks) for (const r of regionsOf(data, takes, tr.id, firstTrackId)) end = Math.max(end, regionEnd(r, bpm));
+    return Math.ceil(end - 1e-6);
+  }
+  function openExport() {
+    if (transport.current) stop();
+    setExportMsg(null);
+    setExportRange(sel ? "sel" : "all");
+    setShowExport(true);
+  }
+  async function runExport() {
+    setExporting(true);
+    setExportMsg(null);
+    try {
+      const range = exportRange === "sel" && sel ? sel : { from: 0, to: songEnd() };
+      const { file, name, peak } = await bounce(
+        {
+          song: data, takes, from: range.from, to: range.to, sampleRate: exportOpts.rate, bits: exportOpts.bits,
+          chords: exportOpts.chords, click: exportOpts.click, accent: clickAccent, audible, tail: 2,
+        },
+        title,
+        exportOpts.stems,
+        { chords: s.chordTrack, click: s.clickTrack, mix: s.exportMix },
+        (what) => setExportMsg(s.exportBusy(what)),
+      );
+      saveFile(file, name);
+      const p = Number.isFinite(peak) ? peak : -100;
+      setExportMsg(`${s.exportDone(name)} ${p > 0 ? s.exportClipped(p.toFixed(1)) : s.exportPeak(p.toFixed(1))}`);
+    } catch {
+      setExportMsg(s.importFailed(title));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   /** Hoe lang een bestand is, voor bijsnijden en crossfades. */
   const sourceSeconds = (takeId: string) => {
     const t = takesRef.current.find((x) => x.id === takeId);
@@ -1039,6 +1090,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       },
       split: () => view === "edit" && !recordingRef.current && splitAtCursor(),
       crossfade: () => view === "edit" && !recordingRef.current && crossfadeSelected(),
+      bounce: () => !recordingRef.current && openExport(),
       gridCycle: () => setGrid((g) => GRIDS[(GRIDS.indexOf(g) + 1) % GRIDS.length]),
       importAudio: () => !recordingRef.current && askImport(),
       missingAudio: () => setShowMissing(true),
@@ -1159,7 +1211,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly,
+    zoom: barW, cursor, sel, click, countIn, loop, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, export: exportOpts,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -1303,7 +1355,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
       <div className="appbar">
         <span className="brand">makemusic</span>
-        <StudioMenus lang={lang} account={account} />
+        <StudioMenus lang={lang} account={account}>
+          <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
+        </StudioMenus>
         {meta === "title" ? (
           <input
             className="ttl edit"
@@ -1921,6 +1975,54 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         </div>
       )}
       <ContextMenu menu={ctx.menu} onClose={ctx.close} />
+      {showExport && (
+        <div className="win-overlay" onPointerDown={(e) => e.target === e.currentTarget && !exporting && setShowExport(false)}>
+          <div className="win" role="dialog" aria-label={s.exportTitle} style={{ width: "min(520px, 100%)" }}>
+            <div className="wt">
+              <span>{s.exportTitle}</span>
+              <button className="b dark" disabled={exporting} onClick={() => setShowExport(false)} aria-label={s.close}>×</button>
+            </div>
+            <div className="wb exportwin">
+              <div className="row">
+                <span className="k">{s.exportRange}</span>
+                <span className="opts">
+                  <label><input type="radio" checked={exportRange === "all"} onChange={() => setExportRange("all")} /> {s.exportWhole(songEnd())}</label>
+                  {sel && (
+                    <label><input type="radio" checked={exportRange === "sel"} onChange={() => setExportRange("sel")} /> {s.exportSel(sel.from + 1, sel.to)}</label>
+                  )}
+                </span>
+              </div>
+              <div className="row">
+                <span className="k">{s.exportFormat}</span>
+                <span className="opts">
+                  <label><input type="radio" checked={exportOpts.bits === 24} onChange={() => setExportOpts((o) => ({ ...o, bits: 24 }))} /> WAV 24 bit</label>
+                  <label><input type="radio" checked={exportOpts.bits === 16} onChange={() => setExportOpts((o) => ({ ...o, bits: 16 }))} /> WAV 16 bit</label>
+                </span>
+              </div>
+              <div className="row">
+                <span className="k">{s.exportRate}</span>
+                <span className="opts">
+                  <label><input type="radio" checked={exportOpts.rate === 48000} onChange={() => setExportOpts((o) => ({ ...o, rate: 48000 }))} /> 48 kHz</label>
+                  <label><input type="radio" checked={exportOpts.rate === 44100} onChange={() => setExportOpts((o) => ({ ...o, rate: 44100 }))} /> 44.1 kHz</label>
+                </span>
+              </div>
+              <div className="row">
+                <span className="k">{s.exportInclude}</span>
+                <span className="opts">
+                  <label><input type="checkbox" checked={exportOpts.chords} onChange={(e) => setExportOpts((o) => ({ ...o, chords: e.target.checked }))} /> {s.exportChords}</label>
+                  <label><input type="checkbox" checked={exportOpts.click} onChange={(e) => setExportOpts((o) => ({ ...o, click: e.target.checked }))} /> {s.exportClick}</label>
+                </span>
+              </div>
+              <label className="stems"><input type="checkbox" checked={exportOpts.stems} onChange={(e) => setExportOpts((o) => ({ ...o, stems: e.target.checked }))} /> {s.exportStems}</label>
+              {missing.length > 0 && <p className="warn">{s.exportMissing}</p>}
+              {exportMsg && <p className="msg">{exportMsg}</p>}
+              <div className="go">
+                <button className="b on" disabled={exporting} onClick={() => void runExport()}>{s.exportGo}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="status num">
         <span>{title}</span>
         <span>{keyName(data.key, s)} · {bpm} bpm · {total} bars</span>

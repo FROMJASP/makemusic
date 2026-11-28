@@ -79,7 +79,7 @@ interface Voice {
  * pluckSynth.ts): een DelayNode-lus kan niet korter dan 128 monsters en liet
  * alles boven zo'n 375 Hz te laag klinken.
  */
-function pluck(c: AudioContext, out: AudioNode, freq: number, at: number, level: number): Voice {
+function pluck(c: BaseAudioContext, out: AudioNode, freq: number, at: number, level: number): Voice {
   const data = renderPluck(freq, c.sampleRate);
   const buffer = c.createBuffer(1, data.length, c.sampleRate);
   buffer.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
@@ -158,7 +158,7 @@ export async function playMidi(notes: number[], opts: { strum?: number; level?: 
   notes.forEach((m, i) => pluck(c, out, midiToFreq(m), now + i * (opts.strum ?? 0.03), 0.7));
 }
 
-function click(c: AudioContext, out: GainNode, at: number, accent: boolean) {
+function click(c: BaseAudioContext, out: AudioNode, at: number, accent: boolean) {
   const osc = c.createOscillator();
   const gain = c.createGain();
   osc.type = "square";
@@ -170,6 +170,30 @@ function click(c: AudioContext, out: GainNode, at: number, accent: boolean) {
   gain.connect(out);
   osc.start(at);
   osc.stop(at + 0.06);
+}
+
+/**
+ * Eén maat begeleiding: de klik op elke tel en het akkoord, op de eerste tel en
+ * halverwege nog eens zachtjes. Gedeeld door het afspelen en het exporteren,
+ * zodat een export precies klinkt als wat je hoorde.
+ */
+export function guideBar(
+  c: BaseAudioContext,
+  bar: { chord: string; key: Key },
+  at: number,
+  o: { beats: number; beat: number; metronome: boolean; chords: boolean; accent: boolean; chordsOut: AudioNode; clickOut: AudioNode },
+): Voice[] {
+  if (o.metronome) {
+    for (let b = 0; b < o.beats; b++) click(c, o.clickOut, at + b * o.beat, o.accent && b === 0);
+  }
+  if (!o.chords) return [];
+  const notes = bar.chord.trim() ? chordMidi(bar.chord, bar.key) : [];
+  const voices = notes.map((m, s) => pluck(c, o.chordsOut, midiToFreq(m), at + s * 0.018, 0.5));
+  // Halverwege nog een zachte aanslag, anders is de maat halverwege stil.
+  if (notes.length && o.beats >= 4) {
+    notes.forEach((m, s) => voices.push(pluck(c, o.chordsOut, midiToFreq(m), at + 2 * o.beat + s * 0.015, 0.28)));
+  }
+  return voices;
 }
 
 /** De klinkende noten van het eerste bruikbare voicing van een akkoord. */
@@ -271,25 +295,8 @@ export async function playBars(
   }
 
   function scheduleBar(bar: { chord: string; key: Key }, at: number) {
-    if (opts.metronome) {
-      for (let b = 0; b < beats; b++) click(c, clicks, at + b * beat, accent && b === 0);
-    }
-    if (!withChords) return;
-    const notes = bar.chord.trim() ? chordMidi(bar.chord, bar.key) : [];
-    notes.forEach((m, s) => {
-      live.push({
-        voice: pluck(c, master, midiToFreq(m), at + s * 0.018, 0.5),
-        until: at + barDur + 1,
-      });
-    });
-    // Halverwege nog een zachte aanslag, anders is de maat halverwege stil.
-    if (notes.length && beats >= 4) {
-      notes.forEach((m, s) => {
-        live.push({
-          voice: pluck(c, master, midiToFreq(m), at + 2 * beat + s * 0.015, 0.28),
-          until: at + barDur + 1,
-        });
-      });
+    for (const voice of guideBar(c, bar, at, { beats, beat, metronome: opts.metronome, chords: withChords, accent, chordsOut: master, clickOut: clicks })) {
+      live.push({ voice, until: at + barDur + 1 });
     }
   }
 

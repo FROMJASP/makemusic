@@ -12,6 +12,8 @@ import { keySignature } from "../src/lib/keyfacts";
 import { triadShape, allTriadShapes, STRING_SETS_ORDER } from "../src/lib/fretboard";
 import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../src/lib/tunings";
 import { detectPitch } from "../src/lib/pitch";
+import { encodeWav } from "../src/lib/wav";
+import { crc32, zipStore } from "../src/lib/zip";
 import { crossfade, setGain, place, split as splitRegion, trimStart, trimEnd, move as moveRegion, setFades, snap, fadeGainAt, regionsOf, regionEnd } from "../src/lib/regions";
 import { comboOf, formatCombo, conflictOf, assign, removeKey, normalize, reservedFor, tapBpm, templateBindings, TEMPLATES } from "../src/lib/hotkeys";
 import { faderToDb, dbToFader, formatDb, formatPan } from "../src/lib/mixer";
@@ -708,6 +710,33 @@ check("pan midden", formatPan(0), "0");
   check("volume begrensd", setGain(r, 20).gainDb, 12);
   check("volume nul is weg", setGain(r, 0).gainDb, undefined);
   check("regions uit de comp", regionsOf(old, [tk], "t1", "t1").map((x) => [x.start, x.offset, x.length]), [[0, 0.1, 4], [3, 6.1, 2]]);
+}
+
+// --- 24. Exporteren: WAV en zip ------------------------------------------
+{
+  // Met de hand: mono, 48 kHz, 16 bit, twee monsters 0,5 en -1. De kop is 44
+  // bytes, de data 4 bytes. 0,5 x 32767 = 16383,5 wordt 16384 (0x4000), -1
+  // wordt -32768 (0x8000).
+  const src = { numberOfChannels: 1, sampleRate: 48000, length: 2, getChannelData: () => new Float32Array([0.5, -1]) };
+  const w = encodeWav(src, 16, false);
+  const ascii = (a: number, n: number) => String.fromCharCode(...w.slice(a, a + n));
+  const dv = new DataView(w.buffer);
+  check("wav: lengte", w.length, 48);
+  check("wav: RIFF en WAVE", ascii(0, 4) + ascii(8, 4), "RIFFWAVE");
+  check("wav: grootte na RIFF", dv.getUint32(4, true), 40);
+  check("wav: bytes per seconde", dv.getUint32(28, true), 96000);
+  check("wav: 16 bit", dv.getUint16(34, true), 16);
+  check("wav: monsters", [dv.getInt16(44, true), dv.getInt16(46, true)], [16384, -32768]);
+  const w24 = encodeWav(src, 24, false);
+  check("wav 24: lengte", w24.length, 50);
+  // 0,5 x 8388607 = 4194303,5 wordt 4194304 = 0x400000, klein-endiaans 00 00 40.
+  check("wav 24: eerste monster", [...w24.slice(44, 47)], [0, 0, 0x40]);
+  // De standaardcontrole van CRC-32: "123456789" geeft CBF43926.
+  check("crc32", crc32(new TextEncoder().encode("123456789")).toString(16), "cbf43926");
+  const z = zipStore([{ name: "a.txt", data: new TextEncoder().encode("hoi") }]);
+  check("zip: begint met PK", [z[0], z[1], z[2], z[3]], [0x50, 0x4b, 3, 4]);
+  // 30 + 5 (kop en naam) + 3 (data) + 46 + 5 (centraal) + 22 (eind) = 111.
+  check("zip: lengte", z.length, 111);
 }
 
 // -------------------------------------------------------------------------
