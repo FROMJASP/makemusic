@@ -4,7 +4,8 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { requireUser } from "@/lib/auth";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
 import { bars, FREE_PROJECT, SongData } from "@/lib/song";
@@ -14,6 +15,7 @@ import { getLang } from "@/i18n/server";
 import { STUDIO } from "@/i18n/studio";
 
 export async function createProject(form: FormData) {
+  const user = await requireUser();
   const s = STUDIO[await getLang()];
   const key = keyFromId(String(form.get("key") ?? "")) ?? { tonic: "C", mode: "major" as const };
   const second = keyFromId(String(form.get("key2") ?? ""));
@@ -41,19 +43,21 @@ export async function createProject(form: FormData) {
   };
   const [row] = await db
     .insert(songs)
-    .values({ challengeId: challenge?.id ?? FREE_PROJECT, title: title.slice(0, 120), data })
+    .values({ userId: user.id, challengeId: challenge?.id ?? FREE_PROJECT, title: title.slice(0, 120), data })
     .returning({ id: songs.id });
   redirect(`/studio/${row.id}`);
 }
 
 export async function deleteProject(id: string) {
+  const user = await requireUser();
   if (!/^[0-9a-f-]{36}$/i.test(id)) return;
-  await db.delete(songs).where(eq(songs.id, id));
+  await db.delete(songs).where(and(eq(songs.id, id), eq(songs.userId, user.id)));
   revalidatePath("/studio");
 }
 
 export async function renameProject(id: string, title: string) {
   const t = title.trim().slice(0, 120);
+  const user = await requireUser();
   if (!t || !/^[0-9a-f-]{36}$/i.test(id)) return;
-  await db.update(songs).set({ title: t, updatedAt: new Date() }).where(eq(songs.id, id));
+  await db.update(songs).set({ title: t, updatedAt: new Date() }).where(and(eq(songs.id, id), eq(songs.userId, user.id)));
 }

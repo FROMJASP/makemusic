@@ -1,16 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readFile, unlink } from "node:fs/promises";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { takes } from "@/db/schema";
+import { songs, takes } from "@/db/schema";
 import { takesDir } from "@/lib/storage";
+import { currentUser } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
+/** De take, alleen als het project ervan van de ingelogde gebruiker is. */
 async function findTake(id: string) {
-  const [row] = await db.select().from(takes).where(eq(takes.id, id));
-  return row;
+  const user = await currentUser();
+  if (!user || !/^[0-9a-f-]{36}$/i.test(id)) return undefined;
+  const [row] = await db
+    .select({ take: takes })
+    .from(takes)
+    .innerJoin(songs, eq(songs.id, takes.songId))
+    .where(and(eq(takes.id, id), eq(songs.userId, user.id)));
+  return row?.take;
 }
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -33,6 +41,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 /** De verschuiving bijstellen als de automatische schatting er net naast zit. */
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!(await findTake(id))) return new NextResponse("niet gevonden", { status: 404 });
   const body = (await req.json()) as { offsetMs?: number };
   if (typeof body.offsetMs !== "number") {
     return NextResponse.json({ error: "offsetMs is verplicht" }, { status: 400 });

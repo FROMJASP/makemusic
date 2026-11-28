@@ -1,4 +1,5 @@
-import { desc, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
+import { requireUser } from "@/lib/auth";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
 import { getLang } from "@/i18n/server";
@@ -9,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 /** Het Dashboard: waar de app opent. Nieuw project, recente projecten, challenges. */
 export default async function DashboardPage() {
+  const user = await requireUser("/studio");
   const lang = await getLang();
   const rows = await db
     .select({
@@ -21,6 +23,7 @@ export default async function DashboardPage() {
       takes: sql<number>`(select count(*) from takes t where t.song_id = songs.id)`.mapWith(Number),
     })
     .from(songs)
+    .where(eq(songs.userId, user.id))
     .orderBy(desc(songs.updatedAt));
   const projects = rows.map((r) => ({
     id: r.id,
@@ -35,5 +38,5 @@ export default async function DashboardPage() {
   const challenges = CHALLENGES.filter(inStudio)
     .sort((a, b) => a.order - b.order)
     .map((c) => ({ id: c.id, keySlots: c.keySlots, majorOnly: !!c.majorOnly, ...c.text[lang] }));
-  return <Dashboard lang={lang} projects={projects} challenges={challenges} />;
+  return <Dashboard lang={lang} projects={projects} challenges={challenges} account={{ name: user.name, email: user.email }} />;
 }

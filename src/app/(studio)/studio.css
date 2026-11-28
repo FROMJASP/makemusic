@@ -514,3 +514,17 @@ body:has(.studio)::after { display: none; }
 .studio .b.tap.on { background: linear-gradient(180deg, #ff6a5e, #d6362c); color: #fff; animation: studio-blink 1s steps(1) infinite; }
 /* hernoemen: het invoerveld blijft zo hoog als de naam, ook bij een hoog spoor */
 .studio .trk .nmcol > input.name.edit { flex: none; height: 18px; min-height: 0; padding: 0 5px; line-height: 16px; }
+
+/* inloggen */
+.studio .login { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.studio .login .box { width: min(380px, 100%); display: grid; gap: 10px; padding: 24px; background: #2d2d2f; border: 1px solid #141415; border-radius: 6px; box-shadow: 0 20px 60px rgba(0,0,0,.45); user-select: text; }
+.studio .login h1 { margin: 0 0 6px; font-size: 18px; font-weight: 700; }
+.studio .login label { display: grid; gap: 4px; color: var(--ink2); font-size: 12px; }
+.studio .login input { height: 30px; padding: 0 9px; background: #1d1d1f; color: var(--ink); border: 1px solid #111; border-radius: 3px; font: inherit; font-size: 13px; }
+.studio .login input:focus { outline: 1px solid var(--sel); }
+.studio .login .err { margin: 0; color: #ff8a80; font-size: 12px; }
+.studio .login .b.big { height: 32px; font-size: 13px; margin-top: 4px; }
+.studio .login .switch { all: unset; cursor: pointer; justify-self: center; color: var(--ink2); font-size: 12px; text-decoration: underline; }
+.studio .appbar .drop hr { border: 0; border-top: 1px solid #3c3c3f; margin: 4px 2px; }
+.studio .appbar .drop .who { padding: 4px 10px; color: var(--ink3); font-size: 11px; }
+.studio .appbar .drop form { display: contents; }

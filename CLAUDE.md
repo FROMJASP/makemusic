@@ -31,6 +31,18 @@ Borden volgens de `boards`-skill (`boards.config.json`, borden in
 <https://claude.ai/artifact/VbMS5q7pT2iKT89k4YESvw>. Publiceer altijd daarheen,
 nooit een tweede.
 
+## Accounts
+
+- Inloggen met e-mail en wachtwoord (`src/lib/auth.ts`, `/login`): scrypt-hash,
+  sessie als willekeurig token in de httpOnly-cookie `mm_session`, alleen de
+  sha256 in de tabel `sessions`. Elke pagina, actie en API-route die bij een
+  project komt controleert de eigenaar (`requireUser`, `ownsSong`); geen proxy.
+- Projecten van voor de accounts gaan naar het eerste account dat gemaakt wordt
+  (`claimOrphans`). Migratie `drizzle/0002_accounts.sql` moet op prod en dev
+  staan vóór deze code draait.
+- Op de Mini is er een testaccount; e-mail en wachtwoord staan in `.env.local`
+  (`DEV_ACCOUNT_EMAIL`, `DEV_ACCOUNT_PASSWORD`). Headless tests loggen daarmee in.
+
 ## De studio is de app
 
 - `/studio` is het **Dashboard** (`src/components/studio/Dashboard.tsx`): nieuw

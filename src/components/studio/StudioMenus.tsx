@@ -11,6 +11,7 @@ import type { Lang } from "@/i18n/dict";
 import { LANGS } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
 import { setLanguage } from "@/app/settings-actions";
+import { signOut } from "@/app/(studio)/login/actions";
 import { Tuner } from "@/components/Tuner";
 import { TriadTrainer } from "@/components/TriadTrainer";
 import { EnginePanel } from "@/components/EnginePanel";
@@ -21,7 +22,12 @@ import { comboOf, type CommandId } from "@/lib/hotkeys";
 
 type WindowId = "tuner" | "triads" | "engine" | "prefs" | "hotkeys";
 
-export function StudioMenus({ lang, children }: { lang: Lang; children?: React.ReactNode }) {
+export interface Account {
+  name: string;
+  email: string;
+}
+
+export function StudioMenus({ lang, children, account }: { lang: Lang; children?: React.ReactNode; account?: Account }) {
   const s = STUDIO[lang];
   const [menu, setMenu] = useState<"tools" | "setup" | null>(null);
   const [win, setWin] = useState<WindowId | null>(null);
@@ -109,6 +115,15 @@ export function StudioMenus({ lang, children }: { lang: Lang; children?: React.R
               <button onClick={() => open("engine")}>{s.playbackEngine}</button>
               <button {...hot.hk("hotkeys")} onClick={() => open("hotkeys")}>{s.cmds.hotkeys}<kbd>{hot.label("hotkeys")}</kbd></button>
               <button {...hot.hk("preferences")} onClick={() => open("prefs")}>{s.preferences}<kbd>{hot.label("preferences")}</kbd></button>
+              {account && (
+                <>
+                  <hr />
+                  <span className="who">{account.name || account.email}</span>
+                  <form action={signOut}>
+                    <button type="submit">{s.signOut}</button>
+                  </form>
+                </>
+              )}
             </span>
           )}
         </span>

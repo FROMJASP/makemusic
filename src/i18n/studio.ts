@@ -241,6 +241,23 @@ const en = {
   resetGain: "Volume to 0 dB",
   deleteRegion: "Delete region",
   tapMode: "Tap mode: tap with the button or its key, click TAP again to stop",
+  authSignIn: "Sign in",
+  authCreate: "Create an account",
+  authName: "Name",
+  authEmail: "Email",
+  authPassword: "Password",
+  authSignInButton: "Sign in",
+  authCreateButton: "Create account",
+  authHaveAccount: "I already have an account",
+  authNoAccount: "New here? Create an account",
+  authErrors: {
+    invalid: "That email and password don't match.",
+    exists: "There is already an account with this email.",
+    short: "Use at least 8 characters for your password.",
+    email: "That doesn't look like an email address.",
+    busy: "Too many attempts. Wait a few minutes and try again.",
+  } as Record<string, string>,
+  signOut: "Sign out",
 };
 
 export type StudioDict = typeof en;
@@ -442,6 +459,23 @@ const nl: StudioDict = {
   resetGain: "Volume naar 0 dB",
   deleteRegion: "Region weggooien",
   tapMode: "Tapmodus: tap met de knop of zijn toets, klik weer op TAP om te stoppen",
+  authSignIn: "Inloggen",
+  authCreate: "Account maken",
+  authName: "Naam",
+  authEmail: "E-mail",
+  authPassword: "Wachtwoord",
+  authSignInButton: "Inloggen",
+  authCreateButton: "Account maken",
+  authHaveAccount: "Ik heb al een account",
+  authNoAccount: "Nieuw hier? Maak een account",
+  authErrors: {
+    invalid: "Dat e-mailadres en wachtwoord horen niet bij elkaar.",
+    exists: "Er is al een account met dit e-mailadres.",
+    short: "Gebruik minstens 8 tekens voor je wachtwoord.",
+    email: "Dat lijkt geen e-mailadres.",
+    busy: "Te veel pogingen. Wacht een paar minuten en probeer het opnieuw.",
+  },
+  signOut: "Uitloggen",
 };
 
 export const STUDIO: Record<Lang, StudioDict> = { en, nl };

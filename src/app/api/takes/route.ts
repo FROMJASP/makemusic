@@ -6,13 +6,15 @@ import { db } from "@/db";
 import { takes } from "@/db/schema";
 import { eq, asc } from "drizzle-orm";
 import { ensureTakesDir } from "@/lib/storage";
+import { currentUser, ownsSong } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
 /** De opnames bij een stuk. Nodig omdat het questscherm nog geen stuk kent. */
 export async function GET(req: NextRequest) {
   const songId = req.nextUrl.searchParams.get("songId");
-  if (!songId) return NextResponse.json([]);
+  const user = await currentUser();
+  if (!songId || !user || !(await ownsSong(user.id, songId))) return NextResponse.json([]);
   const rows = await db
     .select()
     .from(takes)
@@ -38,6 +40,10 @@ export async function POST(req: NextRequest) {
 
   if (!songId) {
     return NextResponse.json({ error: "songId is verplicht" }, { status: 400 });
+  }
+  const user = await currentUser();
+  if (!user || !(await ownsSong(user.id, songId))) {
+    return NextResponse.json({ error: "niet van jou" }, { status: 403 });
   }
 
   // Zonder geluid erbij staat de opname op de computer van de speler zelf. Dan

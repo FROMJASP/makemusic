@@ -1,8 +1,34 @@
 import { pgTable, text, uuid, timestamp, jsonb, integer } from "drizzle-orm/pg-core";
 import type { SongData } from "@/lib/song";
 
+/** Een account. Het wachtwoord staat er alleen als scrypt-hash met zout in. */
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull().default(""),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export type User = typeof users.$inferSelect;
+
+/**
+ * Een ingelogde sessie. In de cookie staat een willekeurig token; hier alleen de
+ * sha256 daarvan, zodat een uitgelekte database niemand inlogt.
+ */
+export const sessions = pgTable("sessions", {
+  id: text("id").primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
 export const songs = pgTable("songs", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** Van wie het project is. Leeg alleen bij projecten van voor de accounts. */
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
   challengeId: text("challenge_id").notNull(),
   title: text("title").notNull(),
   data: jsonb("data").$type<SongData>().notNull(),

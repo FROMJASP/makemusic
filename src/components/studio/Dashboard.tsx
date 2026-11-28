@@ -13,7 +13,7 @@ import { STUDIO } from "@/i18n/studio";
 import { ALL_KEYS, keyId } from "@/lib/keys";
 import type { Key } from "@/lib/theory";
 import { createProject, deleteProject } from "@/app/(studio)/studio/actions";
-import { StudioMenus } from "./StudioMenus";
+import { StudioMenus, type Account } from "./StudioMenus";
 import { useHotkeys } from "./Hotkeys";
 
 export interface ProjectRow {
@@ -35,7 +35,7 @@ export interface ChallengeRow {
   majorOnly: boolean;
 }
 
-export function Dashboard({ lang, projects, challenges }: { lang: Lang; projects: ProjectRow[]; challenges: ChallengeRow[] }) {
+export function Dashboard({ lang, projects, challenges, account }: { lang: Lang; projects: ProjectRow[]; challenges: ChallengeRow[]; account: Account }) {
   const s = STUDIO[lang];
   const router = useRouter();
   const hot = useHotkeys();
@@ -55,7 +55,7 @@ export function Dashboard({ lang, projects, challenges }: { lang: Lang; projects
     <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
       <div className="appbar">
         <span className="brand">makemusic</span>
-        <StudioMenus lang={lang} />
+        <StudioMenus lang={lang} account={account} />
         <span className="ttl">{s.dashboard}</span>
       </div>
 

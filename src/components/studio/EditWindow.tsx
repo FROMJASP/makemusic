@@ -35,7 +35,7 @@ import { Meter } from "./Meter";
 import { MixWindow, StripSpec } from "./MixWindow";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { upsertSong } from "@/app/actions";
-import { StudioMenus } from "./StudioMenus";
+import { StudioMenus, type Account } from "./StudioMenus";
 import { RegionClip } from "./RegionClip";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { dbToFader, faderToDb } from "@/lib/mixer";
@@ -82,7 +82,7 @@ export interface ChallengeInfo {
   constraints: Constraint[];
 }
 
-export function EditWindow({ song, takes: initialTakes, lang, challenge }: { song: Song; takes: Take[]; lang: Lang; challenge: ChallengeInfo | null }) {
+export function EditWindow({ song, takes: initialTakes, lang, challenge, account }: { song: Song; takes: Take[]; lang: Lang; challenge: ChallengeInfo | null; account: Account }) {
   const s = STUDIO[lang];
   const [data, setData] = useState<SongData>(song.data);
   const [takes, setTakes] = useState<Take[]>(initialTakes);
@@ -1303,7 +1303,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge }: { son
     <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
       <div className="appbar">
         <span className="brand">makemusic</span>
-        <StudioMenus lang={lang} />
+        <StudioMenus lang={lang} account={account} />
         {meta === "title" ? (
           <input
             className="ttl edit"
