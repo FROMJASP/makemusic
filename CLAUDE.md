@@ -17,6 +17,11 @@ een daw van zonder figuurtjes voor nu").
   `makemusic.iam-studios.com` (branch `main`), allebei Coolify op iam-main.
   Coolify deployt niet vanzelf bij een push. UUID's staan in de `coolify`-skill.
 - **Push en deploy alleen op signaal van Jasper.** Lokaal committen mag altijd.
+- **Databasewijzigingen gaan niet vanzelf mee met een deploy.** Zet een nieuwe
+  tabel of kolom als SQL in `drizzle/` (veilig om opnieuw te draaien) en draai
+  die op prod (container `jk4oosc4sw8k8kswgscs4wc8`) en dev
+  (`rg48sk4ww888k40wgc08ggoc`) op iam-main. `0001_takes.sql` is op 28-11-2026
+  op beide gedraaid; daarvoor bestond de takes-tabel daar niet.
 - **Nooit em-dashes** in welke output dan ook, ook niet in code-commentaar.
 
 ## Ontwerpborden
