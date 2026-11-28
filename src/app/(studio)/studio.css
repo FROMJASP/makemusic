@@ -584,3 +584,21 @@ body:has(.studio)::after { display: none; }
 .studio .drumed .st.acc { background: #ff7a3c; box-shadow: inset 0 0 0 1px #fff8; }
 .studio .drumed .st.ghost { background: #8a6a3a; }
 .studio .drumed .st.now { outline: 2px solid #9ad1ff; outline-offset: -1px; }
+
+/* effecten in de inserts */
+.studio .mixer .slot.fx { all: unset; box-sizing: border-box; height: 14px; border-radius: 2px; padding: 0 4px; font-size: 9.5px; line-height: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; border: 1px solid #111; }
+.studio .mixer .slot.fx.add { background: #1d1d1f; color: var(--ink3); text-align: center; }
+.studio .mixer .slot.fx.add:hover { color: var(--ink); background: #2a2a2d; }
+.studio .mixer .slot.fx.off { background: #1d1d1f; cursor: default; }
+.studio .mixer .slot.fx.on { background: linear-gradient(180deg, #3d6fd1, #2c56a8); color: #fff; font-weight: 600; }
+.studio .mixer .slot.fx.on.bypass { background: #3a3a3d; color: var(--ink3); text-decoration: line-through; }
+.studio .mixer .slot.off { opacity: .5; }
+.studio .fxwin { position: fixed; right: 130px; top: 120px; z-index: 120; width: 330px; background: #2b2b2d; border: 1px solid #000; border-radius: 6px; box-shadow: 0 20px 60px rgba(0,0,0,.6); overflow: hidden; }
+.studio .fxwin .wt { height: 28px; display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 12px; background: linear-gradient(180deg, #3c3c3e, #323234); border-bottom: 1px solid #111; font-size: 12px; font-weight: 600; }
+.studio .fxwin .fxb { padding: 12px; display: grid; gap: 8px; font-size: 12px; }
+.studio .fxwin .fxp { display: grid; grid-template-columns: 92px 1fr 70px; align-items: center; gap: 8px; color: var(--ink2); }
+.studio .fxwin .fxp input { accent-color: #3d6fd1; }
+.studio .fxwin .fxp .v { text-align: right; color: var(--lcd); }
+.studio .fxwin .fxf { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.studio .fxwin .fxf label { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; }
+.studio .fxwin .fxf .b { height: 22px; padding: 0 9px; }

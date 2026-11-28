@@ -2,6 +2,7 @@ import { Key } from "./theory";
 import { Inversion, StringSet } from "./fretboard";
 import type { Region } from "./regions";
 import type { DrumClip, DrumKit } from "./drums";
+import type { Effect } from "./effects";
 
 export interface Bar {
   chord: string;
@@ -42,6 +43,8 @@ export interface TrackSpec {
   volumeDb?: number;
   /** Panorama van -1 (links) tot 1 (rechts). */
   pan?: number;
+  /** De effecten in de inserts, van boven naar beneden. */
+  inserts?: Effect[];
   /** Een geluidsspoor (standaard) of een drumspoor met een sequencer. */
   kind?: "audio" | "drums";
   /** Bij een drumspoor: de pads en de patronen. */
@@ -103,6 +106,8 @@ export interface SongData {
     click?: { volumeDb?: number; pan?: number };
     chords?: { volumeDb?: number; pan?: number };
     masterDb?: number;
+    /** De effecten op de master, bijvoorbeeld een limiter. */
+    masterInserts?: Effect[];
   };
 }
 

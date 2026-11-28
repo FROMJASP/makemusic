@@ -9,6 +9,7 @@ import { useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import { dbToFader, faderToDb, formatDb, formatPan } from "@/lib/mixer";
 import { Meter } from "./Meter";
+import type { Effect } from "@/lib/effects";
 
 export interface StripSpec {
   id: string;
@@ -27,6 +28,14 @@ export interface StripSpec {
   output: string;
   buttons?: React.ReactNode;
   master?: boolean;
+  /** De effecten in de inserts; zonder dit veld heeft de strook geen inserts. */
+  inserts?: Effect[];
+  /** Een leeg vakje aangeklikt: kies een effect. */
+  onAddInsert?(e: React.MouseEvent): void;
+  /** Een effect aangeklikt: open het. */
+  onOpenInsert?(id: string): void;
+  /** Rechtermuisknop op een effect. */
+  onInsertMenu?(id: string, e: React.MouseEvent): void;
 }
 
 /** Waar de streepjes naast de fader staan. */
@@ -54,9 +63,30 @@ function Strip({ st, s }: { st: StripSpec; s: StudioDict }) {
   return (
     <div className={`strip ${st.master ? "master" : ""}`}>
       <div className="sec ins">
-        {["A", "B", "C", "D", "E"].map((x) => (
-          <span key={x} className="slot" title={s.insertsLater} />
-        ))}
+        {["A", "B", "C", "D", "E"].map((x, i) => {
+          const fx = st.inserts?.[i];
+          if (!st.inserts) return <span key={x} className="slot off" />;
+          if (!fx) {
+            // Alleen het eerste lege vakje neemt een nieuw effect; zo blijft de volgorde dicht.
+            const next = i === st.inserts.length;
+            return (
+              <button key={x} className={`slot fx ${next ? "add" : "off"}`} disabled={!next} title={next ? s.fxAdd : undefined} onClick={(e) => st.onAddInsert?.(e)}>
+                {next ? "+" : ""}
+              </button>
+            );
+          }
+          return (
+            <button
+              key={x}
+              className={`slot fx on ${fx.bypass ? "bypass" : ""}`}
+              title={`${s.fxNames[fx.type]}${fx.bypass ? ` (${s.fxBypass})` : ""}`}
+              onClick={() => st.onOpenInsert?.(fx.id)}
+              onContextMenu={(e) => st.onInsertMenu?.(fx.id, e)}
+            >
+              {s.fxNames[fx.type]}
+            </button>
+          );
+        })}
       </div>
       <div className="sec io">
         {st.input ?? <span className="slot" />}

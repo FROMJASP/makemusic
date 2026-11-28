@@ -10,6 +10,7 @@ import { barSec, regionsOf } from "./regions";
 import { decodedTake, scheduleRegion } from "./comp";
 import { guideBar } from "./audio";
 import { scheduleDrums } from "./drumPlay";
+import { connectChain, type Effect } from "./effects";
 import { encodeWav } from "./wav";
 import { zipStore } from "./zip";
 
@@ -38,18 +39,23 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   const barDur = barSec(bpm);
   const seconds = (o.to - o.from) * barDur + o.tail;
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(seconds * o.sampleRate)), o.sampleRate);
+  // Dezelfde weg als in de mixer: kanalen, inserts van de master, masterfader.
+  const masterIn = ctx.createGain();
   const master = ctx.createGain();
   master.gain.value = gainOf(o.song.mix?.masterDb);
+  connectChain(ctx, o.song.mix?.masterInserts ?? [], masterIn, master);
   master.connect(ctx.destination);
 
-  const channel = (db: number | undefined, pan: number | undefined) => {
+  const channel = (db: number | undefined, pan: number | undefined, inserts: Effect[] = []) => {
+    const input = ctx.createGain();
     const g = ctx.createGain();
     g.gain.value = gainOf(db);
+    connectChain(ctx, inserts, input, g);
     const p = ctx.createStereoPanner();
     p.pan.value = Math.max(-1, Math.min(1, pan ?? 0));
     g.connect(p);
-    p.connect(master);
-    return g;
+    p.connect(masterIn);
+    return input;
   };
   const wants = (id: string) => (only ? only === id : o.audible(id));
 
@@ -57,7 +63,7 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   const first = tracks[0].id;
   for (const tr of tracks) {
     if (!wants(tr.id)) continue;
-    const ch = channel(tr.volumeDb, tr.pan);
+    const ch = channel(tr.volumeDb, tr.pan, tr.inserts);
     if (tr.kind === "drums" && tr.drums) {
       scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, bpm, now: 0 }, ch);
       continue;

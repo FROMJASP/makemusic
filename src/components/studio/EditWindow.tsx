@@ -39,6 +39,8 @@ import { StudioMenus, type Account } from "./StudioMenus";
 import { RegionClip } from "./RegionClip";
 import { bounce, saveFile } from "@/lib/bounce";
 import { DrumEditor } from "./DrumEditor";
+import { FxWindow } from "./FxWindow";
+import { newEffect, type Effect, type EffectType } from "@/lib/effects";
 import { DrumClipView } from "./DrumClip";
 import { defaultKit, patternBars, type DrumClip, type DrumKit } from "@/lib/drums";
 import { scheduleDrums } from "@/lib/drumPlay";
@@ -1314,14 +1316,56 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ["__chords", data.mix?.chords?.volumeDb ?? 0, data.mix?.chords?.pan ?? 0],
     ].map(([id, db, pan]) => [id, audible(id as string) ? db : -100, pan]),
     master: data.mix?.masterDb ?? 0,
+    inserts: Object.fromEntries(tracks.map((tr) => [tr.id, tr.inserts ?? []])),
+    masterInserts: data.mix?.masterInserts ?? [],
   });
   useEffect(() => {
-    const plan = JSON.parse(mixPlan) as { ch: [string, number, number][]; master: number };
+    const plan = JSON.parse(mixPlan) as { ch: [string, number, number][]; master: number; inserts: Record<string, Effect[]>; masterInserts: Effect[] };
     void getMixer().then((m) => {
       for (const [id, db, pan] of plan.ch) m.set(id, db, pan);
+      for (const [id, list] of Object.entries(plan.inserts)) m.setInserts(id, list);
+      m.setMasterInserts(plan.masterInserts);
       m.setMaster(plan.master);
     });
   }, [mixPlan]);
+
+  // ---------------------------------------------------------------- inserts
+  const [openFx, setOpenFx] = useState<{ strip: string; id: string } | null>(null);
+  const insertsOf = (strip: string): Effect[] =>
+    strip === "__master" ? (data.mix?.masterInserts ?? []) : (tracks.find((t) => t.id === strip)?.inserts ?? []);
+  function editInserts(strip: string, fn: (list: Effect[]) => Effect[]) {
+    if (strip === "__master") {
+      update((d) => void (d.mix = { ...(d.mix ?? {}), masterInserts: fn([...(d.mix?.masterInserts ?? [])]) }));
+    } else {
+      updateTrack(strip, (x) => void (x.inserts = fn([...(x.inserts ?? [])])));
+    }
+  }
+  const insertProps = (strip: string) => ({
+    inserts: insertsOf(strip),
+    onAddInsert: (e: React.MouseEvent) =>
+      ctx.open(e, [
+        { kind: "title", label: s.fxAdd.toUpperCase() },
+        ...(["eq", "comp", "reverb", "delay", "limiter"] as EffectType[]).map((t) => ({
+          label: s.fxNames[t],
+          onClick: () => {
+            const fx = newEffect(t);
+            editInserts(strip, (l) => [...l, fx].slice(0, 5));
+            setOpenFx({ strip, id: fx.id });
+          },
+        })),
+      ]),
+    onOpenInsert: (id: string) => setOpenFx({ strip, id }),
+    onInsertMenu: (id: string, e: React.MouseEvent) => {
+      const fx = insertsOf(strip).find((x) => x.id === id);
+      ctx.open(e, [
+        { kind: "title", label: s.fxMenu },
+        { label: s.fxOpen, onClick: () => setOpenFx({ strip, id }) },
+        { label: s.fxBypassAction, checked: !!fx?.bypass, onClick: () => editInserts(strip, (l) => l.map((x) => (x.id === id ? { ...x, bypass: !x.bypass } : x))) },
+        { kind: "sep" },
+        { label: s.fxRemove, onClick: () => editInserts(strip, (l) => l.filter((x) => x.id !== id)) },
+      ]);
+    },
+  });
 
   function setMix(part: "click" | "chords", fn: (x: { volumeDb?: number; pan?: number }) => void) {
     update((d) => {
@@ -1403,6 +1447,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       onDb: (db) => updateTrack(tr.id, (x) => void (x.volumeDb = db)),
       onPan: (pan) => updateTrack(tr.id, (x) => void (x.pan = pan)),
       meter: trackMeter(tr),
+      ...insertProps(tr.id),
       onRename: (name) => updateTrack(tr.id, (x) => void (x.name = name)),
       input: tr.kind === "drums" ? undefined : inputSelect(tr),
       buttons: (
@@ -1417,6 +1462,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       db: data.mix?.masterDb ?? 0, pan: null,
       onDb: (db) => update((d) => void (d.mix = { ...(d.mix ?? {}), masterDb: db })),
       meter: () => mixerNow()?.masterMeters ?? [null, null],
+      ...insertProps("__master"),
     },
   ];
 
@@ -2133,6 +2179,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           onKit={(fn) => editKit(drumEditor, fn)}
           onPattern={(id) => setPatternOf((m) => ({ ...m, [drumEditor]: id }))}
           onClose={() => setDrumEditor(null)}
+        />
+      )}
+      {openFx && insertsOf(openFx.strip).some((x) => x.id === openFx.id) && (
+        <FxWindow
+          effect={insertsOf(openFx.strip).find((x) => x.id === openFx.id)!}
+          strip={openFx.strip === "__master" ? s.master : (tracks.find((t) => t.id === openFx.strip)?.name ?? "")}
+          s={s}
+          onChange={(fx) => editInserts(openFx.strip, (l) => l.map((x) => (x.id === fx.id ? fx : x)))}
+          onRemove={() => {
+            editInserts(openFx.strip, (l) => l.filter((x) => x.id !== openFx.id));
+            setOpenFx(null);
+          }}
+          onClose={() => setOpenFx(null)}
         />
       )}
       <ContextMenu menu={ctx.menu} onClose={ctx.close} />

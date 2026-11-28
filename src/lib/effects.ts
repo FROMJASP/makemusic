@@ -1,0 +1,224 @@
+// De ingebouwde effecten van de inserts: EQ, compressor, reverb, delay en een
+// limiter. Elk effect wordt gebouwd uit Web Audio-bouwstenen, in een gewone of
+// een offline context, zodat afspelen en exporteren hetzelfde klinken. Een
+// schuif verzetten past de bestaande knopen aan; alleen een ander effect of
+// een andere volgorde bouwt de keten opnieuw.
+
+export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter";
+
+export interface Effect {
+  id: string;
+  type: EffectType;
+  bypass?: boolean;
+  params: Record<string, number>;
+}
+
+export interface ParamSpec {
+  key: string;
+  min: number;
+  max: number;
+  step: number;
+  def: number;
+  unit: "dB" | "Hz" | "ms" | "%" | ":1" | "s";
+}
+
+export const EFFECTS: Record<EffectType, ParamSpec[]> = {
+  eq: [
+    { key: "low", min: -15, max: 15, step: 0.5, def: 0, unit: "dB" },
+    { key: "mid", min: -15, max: 15, step: 0.5, def: 0, unit: "dB" },
+    { key: "midFreq", min: 200, max: 5000, step: 10, def: 1000, unit: "Hz" },
+    { key: "high", min: -15, max: 15, step: 0.5, def: 0, unit: "dB" },
+    { key: "lowCut", min: 20, max: 400, step: 1, def: 20, unit: "Hz" },
+  ],
+  comp: [
+    { key: "threshold", min: -60, max: 0, step: 0.5, def: -18, unit: "dB" },
+    { key: "ratio", min: 1, max: 20, step: 0.1, def: 4, unit: ":1" },
+    { key: "attack", min: 0.5, max: 200, step: 0.5, def: 10, unit: "ms" },
+    { key: "release", min: 20, max: 1000, step: 5, def: 200, unit: "ms" },
+    { key: "makeup", min: 0, max: 24, step: 0.5, def: 0, unit: "dB" },
+  ],
+  reverb: [
+    { key: "size", min: 0.3, max: 6, step: 0.1, def: 2.2, unit: "s" },
+    { key: "predelay", min: 0, max: 120, step: 1, def: 20, unit: "ms" },
+    { key: "tone", min: 1000, max: 14000, step: 100, def: 6000, unit: "Hz" },
+    { key: "mix", min: 0, max: 100, step: 1, def: 25, unit: "%" },
+  ],
+  delay: [
+    { key: "time", min: 20, max: 2000, step: 1, def: 375, unit: "ms" },
+    { key: "feedback", min: 0, max: 90, step: 1, def: 35, unit: "%" },
+    { key: "tone", min: 500, max: 14000, step: 100, def: 4000, unit: "Hz" },
+    { key: "mix", min: 0, max: 100, step: 1, def: 25, unit: "%" },
+  ],
+  limiter: [
+    { key: "ceiling", min: -12, max: 0, step: 0.1, def: -1, unit: "dB" },
+    { key: "gain", min: 0, max: 18, step: 0.5, def: 0, unit: "dB" },
+  ],
+};
+
+export function newEffect(type: EffectType): Effect {
+  return { id: crypto.randomUUID(), type, params: Object.fromEntries(EFFECTS[type].map((p) => [p.key, p.def])) };
+}
+
+const dbGain = (db: number) => Math.pow(10, db / 20);
+const p = (e: Effect, key: string) => e.params[key] ?? EFFECTS[e.type].find((x) => x.key === key)!.def;
+
+/** Een galm van ruis die uitsterft, per kanaal anders, en donkerder naarmate `tone` lager is. */
+const impulses = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
+function impulse(ctx: BaseAudioContext, size: number, tone: number): AudioBuffer {
+  let map = impulses.get(ctx);
+  if (!map) impulses.set(ctx, (map = new Map()));
+  const key = `${size.toFixed(1)}:${Math.round(tone)}`;
+  let buf = map.get(key);
+  if (buf) return buf;
+  const sr = ctx.sampleRate;
+  const n = Math.max(1, Math.round(size * sr));
+  buf = ctx.createBuffer(2, n, sr);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    let seed = 0x9e3779b9 ^ (c * 7919);
+    const rnd = () => {
+      seed = (seed + 0x6d2b79f5) >>> 0;
+      let t = seed;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return (((t ^ (t >>> 14)) >>> 0) / 4294967296) * 2 - 1;
+    };
+    // Eén-polig laagdoorlaat: hogere tonen sterven sneller uit.
+    const a = Math.exp((-2 * Math.PI * tone) / sr);
+    let y = 0;
+    for (let i = 0; i < n; i++) {
+      y = (1 - a) * rnd() + a * y;
+      d[i] = y * Math.exp((-6.9 * i) / n) * 3;
+    }
+  }
+  map.set(key, buf);
+  return buf;
+}
+
+export interface Built {
+  input: AudioNode;
+  output: AudioNode;
+  /** Nieuwe instellingen, zonder de keten opnieuw te bouwen. */
+  update(e: Effect): void;
+}
+
+export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
+  const input = ctx.createGain();
+  const output = ctx.createGain();
+  if (e.type === "eq") {
+    const cut = ctx.createBiquadFilter();
+    cut.type = "highpass";
+    const low = ctx.createBiquadFilter();
+    low.type = "lowshelf";
+    low.frequency.value = 120;
+    const mid = ctx.createBiquadFilter();
+    mid.type = "peaking";
+    mid.Q.value = 0.9;
+    const high = ctx.createBiquadFilter();
+    high.type = "highshelf";
+    high.frequency.value = 8000;
+    input.connect(cut).connect(low).connect(mid).connect(high).connect(output);
+    const update = (x: Effect) => {
+      cut.frequency.value = p(x, "lowCut");
+      low.gain.value = p(x, "low");
+      mid.gain.value = p(x, "mid");
+      mid.frequency.value = p(x, "midFreq");
+      high.gain.value = p(x, "high");
+    };
+    update(e);
+    return { input, output, update };
+  }
+  if (e.type === "comp" || e.type === "limiter") {
+    const comp = ctx.createDynamicsCompressor();
+    const pre = ctx.createGain();
+    const makeup = ctx.createGain();
+    input.connect(pre).connect(comp).connect(makeup).connect(output);
+    const update = (x: Effect) => {
+      if (x.type === "limiter") {
+        // Een limiter: zo hard mogelijk dichtknijpen boven het plafond.
+        pre.gain.value = dbGain(p(x, "gain"));
+        comp.threshold.value = p(x, "ceiling");
+        comp.knee.value = 0;
+        comp.ratio.value = 20;
+        comp.attack.value = 0.001;
+        comp.release.value = 0.08;
+        makeup.gain.value = 1;
+      } else {
+        pre.gain.value = 1;
+        comp.threshold.value = p(x, "threshold");
+        comp.knee.value = 6;
+        comp.ratio.value = p(x, "ratio");
+        comp.attack.value = p(x, "attack") / 1000;
+        comp.release.value = p(x, "release") / 1000;
+        makeup.gain.value = dbGain(p(x, "makeup"));
+      }
+    };
+    update(e);
+    return { input, output, update };
+  }
+  if (e.type === "reverb") {
+    const dry = ctx.createGain();
+    const wet = ctx.createGain();
+    const pre = ctx.createDelay(0.5);
+    const conv = ctx.createConvolver();
+    input.connect(dry).connect(output);
+    input.connect(pre).connect(conv).connect(wet).connect(output);
+    let shape = "";
+    const update = (x: Effect) => {
+      const mix = p(x, "mix") / 100;
+      dry.gain.value = 1 - mix * 0.5;
+      wet.gain.value = mix;
+      pre.delayTime.value = p(x, "predelay") / 1000;
+      const next = `${p(x, "size")}:${p(x, "tone")}`;
+      if (next !== shape) {
+        shape = next;
+        conv.buffer = impulse(ctx, p(x, "size"), p(x, "tone"));
+      }
+    };
+    update(e);
+    return { input, output, update };
+  }
+  // delay
+  const dry = ctx.createGain();
+  const wet = ctx.createGain();
+  const delay = ctx.createDelay(2.5);
+  const tone = ctx.createBiquadFilter();
+  tone.type = "lowpass";
+  const fb = ctx.createGain();
+  input.connect(dry).connect(output);
+  input.connect(delay).connect(tone).connect(wet).connect(output);
+  tone.connect(fb).connect(delay);
+  const update = (x: Effect) => {
+    const mix = p(x, "mix") / 100;
+    dry.gain.value = 1 - mix * 0.5;
+    wet.gain.value = mix;
+    delay.delayTime.value = p(x, "time") / 1000;
+    fb.gain.value = p(x, "feedback") / 100;
+    tone.frequency.value = p(x, "tone");
+  };
+  update(e);
+  return { input, output, update };
+}
+
+/** Wat bepaalt of een keten opnieuw gebouwd moet worden: welke effecten, in welke volgorde, en wat overgeslagen wordt. */
+export function chainShape(effects: Effect[]): string {
+  return effects.map((e) => `${e.id}:${e.type}:${e.bypass ? 1 : 0}`).join("|");
+}
+
+/**
+ * Een keten tussen `from` en `to`. Overgeslagen effecten doen niet mee. Geeft
+ * de gebouwde effecten terug, om later bij te werken of los te koppelen.
+ */
+export function connectChain(ctx: BaseAudioContext, effects: Effect[], from: AudioNode, to: AudioNode): Map<string, Built> {
+  const built = new Map<string, Built>();
+  let at: AudioNode = from;
+  for (const e of effects) {
+    if (e.bypass) continue;
+    const b = buildEffect(ctx, e);
+    at.connect(b.input);
+    at = b.output;
+    built.set(e.id, b);
+  }
+  at.connect(to);
+  return built;
+}

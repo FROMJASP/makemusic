@@ -4,6 +4,7 @@
 // stuk. De fadercurve staat los van de browser, zodat hij na te rekenen is.
 
 import { audioContext } from "./audio";
+import { chainShape, connectChain, type Built, type Effect } from "./effects";
 
 /** Zoals Pro Tools: bovenaan +12 dB, onderaan niets. */
 export const FADER_MAX_DB = 12;
@@ -71,16 +72,26 @@ interface Channel {
   fader: GainNode;
   panner: StereoPannerNode;
   meter: AnalyserNode;
+  /** De effecten in de inserts, tussen de ingang en de fader. */
+  shape: string;
+  built: Map<string, Built>;
 }
 
 export class Mixer {
   private channels = new Map<string, Channel>();
+  /** Waar alle kanalen samenkomen, voor de inserts van de master. */
+  private masterIn: GainNode;
+  /** De fader van de master, na zijn inserts. */
   readonly master: GainNode;
+  private masterShape = "";
+  private masterBuilt = new Map<string, Built>();
   /** Links en rechts apart, voor de stereometer van de master. */
   readonly masterMeters: [AnalyserNode, AnalyserNode];
 
   constructor(private ctx: AudioContext) {
+    this.masterIn = ctx.createGain();
     this.master = ctx.createGain();
+    this.masterIn.connect(this.master);
     const split = ctx.createChannelSplitter(2);
     const l = ctx.createAnalyser();
     const r = ctx.createAnalyser();
@@ -96,12 +107,12 @@ export class Mixer {
     let ch = this.channels.get(id);
     if (!ch) {
       const c = this.ctx;
-      ch = { input: c.createGain(), fader: c.createGain(), panner: c.createStereoPanner(), meter: c.createAnalyser() };
+      ch = { input: c.createGain(), fader: c.createGain(), panner: c.createStereoPanner(), meter: c.createAnalyser(), shape: "", built: new Map() };
       ch.meter.fftSize = 1024;
       ch.input.connect(ch.fader);
       ch.fader.connect(ch.panner);
       ch.panner.connect(ch.meter);
-      ch.panner.connect(this.master);
+      ch.panner.connect(this.masterIn);
       this.channels.set(id, ch);
     }
     return ch;
@@ -123,6 +134,35 @@ export class Mixer {
     const now = this.ctx.currentTime;
     ch.fader.gain.setTargetAtTime(toGain(db), now, 0.015);
     ch.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.015);
+  }
+
+  /**
+   * De inserts van een kanaal. Zelfde effecten in dezelfde volgorde: alleen de
+   * instellingen bijwerken, zodat er niets hapert. Anders de keten opnieuw.
+   */
+  setInserts(id: string, effects: Effect[]) {
+    const ch = this.channel(id);
+    const shape = chainShape(effects);
+    if (shape === ch.shape) {
+      for (const e of effects) ch.built.get(e.id)?.update(e);
+      return;
+    }
+    ch.input.disconnect();
+    ch.built.forEach((b) => b.output.disconnect());
+    ch.built = connectChain(this.ctx, effects, ch.input, ch.fader);
+    ch.shape = shape;
+  }
+
+  setMasterInserts(effects: Effect[]) {
+    const shape = chainShape(effects);
+    if (shape === this.masterShape) {
+      for (const e of effects) this.masterBuilt.get(e.id)?.update(e);
+      return;
+    }
+    this.masterIn.disconnect();
+    this.masterBuilt.forEach((b) => b.output.disconnect());
+    this.masterBuilt = connectChain(this.ctx, effects, this.masterIn, this.master);
+    this.masterShape = shape;
   }
 
   setMaster(db: number) {

@@ -312,6 +312,20 @@ const en = {
   usePattern: (n: string) => `Use ${n}`,
   duplicateBlock: "Duplicate after",
   deleteBlock: "Delete block",
+  fxNames: { eq: "EQ", comp: "Compressor", reverb: "Reverb", delay: "Delay", limiter: "Limiter" } as Record<string, string>,
+  fxParams: {
+    low: "Low", mid: "Mid", midFreq: "Mid freq", high: "High", lowCut: "Low cut",
+    threshold: "Threshold", ratio: "Ratio", attack: "Attack", release: "Release", makeup: "Makeup",
+    size: "Size", predelay: "Pre-delay", tone: "Tone", mix: "Mix", time: "Time", feedback: "Feedback",
+    ceiling: "Ceiling", gain: "Gain",
+  } as Record<string, string>,
+  fxAdd: "Add an effect",
+  fxBypass: "bypassed",
+  fxBypassAction: "Bypass",
+  fxRemove: "Remove",
+  fxOpen: "Open",
+  fxMenu: "INSERT",
+  fxReset: "Defaults",
 };
 
 export type StudioDict = typeof en;
@@ -584,6 +598,18 @@ const nl: StudioDict = {
   usePattern: (n: string) => `${n} gebruiken`,
   duplicateBlock: "Erachter kopiëren",
   deleteBlock: "Blok weggooien",
+  fxParams: {
+    low: "Laag", mid: "Midden", midFreq: "Middentoon", high: "Hoog", lowCut: "Laag weg",
+    threshold: "Drempel", ratio: "Ratio", attack: "Attack", release: "Release", makeup: "Makeup",
+    size: "Grootte", predelay: "Voorvertraging", tone: "Klankkleur", mix: "Mix", time: "Tijd", feedback: "Feedback",
+    ceiling: "Plafond", gain: "Versterking",
+  },
+  fxAdd: "Een effect toevoegen",
+  fxBypass: "overgeslagen",
+  fxBypassAction: "Overslaan",
+  fxRemove: "Weghalen",
+  fxOpen: "Openen",
+  fxReset: "Standaard",
 };
 
 export const STUDIO: Record<Lang, StudioDict> = { en, nl };

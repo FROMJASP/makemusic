@@ -104,6 +104,12 @@ nooit een tweede.
   nagerekend in `verify:theory`), klinken via `drumPlay.ts` (gedeeld door
   afspelen en exporteren; gesloten hi-hat kapt open hi-hat af). `KIT_LEVEL`
   houdt een volle groove onder nul.
+- **Effecten in de inserts** (`src/lib/effects.ts`, `FxWindow.tsx`): EQ,
+  compressor, reverb, delay en limiter, per spoor (`TrackSpec.inserts`) en op de
+  master (`mix.masterInserts`). De mixer bouwt de keten tussen ingang en fader
+  (`setInserts`); een schuif verzetten werkt de knopen bij zonder herbouw. De
+  export bouwt dezelfde keten (`connectChain`). De reverb rekent zijn eigen
+  galm uit, zonder impulsbestanden van anderen.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2
   of 4 maten, alleen bij opnemen) en regions.
