@@ -2,7 +2,7 @@
 
 # OhMyDAW
 
-A complete, free and open-source DAW, in your browser and on your desktop.
+A complete, free and open-source DAW for Windows, Mac, Linux and the browser.
 Record, edit, comp, program drums, mix with effects and export, in the
 layout you know from Pro Tools.
 

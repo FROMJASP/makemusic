@@ -117,7 +117,7 @@ await ensure("site-activity", T.text, { parent_id: catStaff.id, position: 1, top
 
 // ------------------------------------------------------------------ server
 await api("PATCH", `/guilds/${G}`, {
-  description: "OhMyDAW: a complete, free and open-source DAW in your browser. Record, edit, mix and export.",
+  description: "OhMyDAW: a complete, free and open-source DAW for Windows, Mac, Linux and the browser. Record, edit, mix and export.",
   system_channel_id: general.id,
   rules_channel_id: rules.id,
   verification_level: 1,
@@ -139,7 +139,7 @@ async function pin(ch, content) {
 await pin(welcome, [
   "# Welcome to OhMyDAW 🎛️",
   "",
-  "OhMyDAW is a complete, free and open-source DAW that runs in your browser (and as a desktop app). Record, edit, comp, program drums, mix with effects and export, in the layout you know from Pro Tools.",
+  "OhMyDAW is a complete, free and open-source DAW for Windows, Mac, Linux and the browser. Record, edit, comp, program drums, mix with effects and export, in the layout you know from Pro Tools.",
   "",
   `🌐 **Open the studio:** ${SITE}`,
   "💻 **Source code:** <https://github.com/FROMJASP/ohmydaw>",

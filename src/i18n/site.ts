@@ -7,13 +7,13 @@ const nl = {
   navDownload: "Download",
   openApp: "Open de studio",
   kicker: "Opnemen · bewerken · mixen · gratis",
-  title: "Een complete DAW. Gewoon in je browser.",
+  title: "Een complete DAW. Gratis.",
   lead:
-    "Neem op, knip, comp, programmeer drums, mix met effecten en exporteer, met de indeling die je kent van Pro Tools. Gratis, open source, en ook als desktop-app.",
+    "Neem op, knip, comp, programmeer drums, mix met effecten en exporteer, met de indeling die je kent van Pro Tools. Op Windows, Mac en Linux, of gewoon in je browser.",
   downloadFor: (os: string) => `Download voor ${os}`,
   downloadAll: "Download",
   tryBrowser: "Open in je browser",
-  free: "Gratis · Windows, Mac, Linux en de browser",
+  free: "Gratis en open source · Windows, Mac, Linux en browser",
 
 
   statusWorks: "Werkt al",
@@ -117,13 +117,13 @@ const en: SiteDict = {
   navDownload: "Download",
   openApp: "Open the studio",
   kicker: "Record · edit · mix · free",
-  title: "A complete DAW. Right in your browser.",
+  title: "A complete DAW. Free.",
   lead:
-    "Record, cut, comp, program drums, mix with effects and export, in the layout you know from Pro Tools. Free, open source, and also a desktop app.",
+    "Record, cut, comp, program drums, mix with effects and export, in the layout you know from Pro Tools. On Windows, Mac and Linux, or right in your browser.",
   downloadFor: (os: string) => `Download for ${os}`,
   downloadAll: "Download",
   tryBrowser: "Open in your browser",
-  free: "Free · Windows, Mac, Linux and the browser",
+  free: "Free and open source · Windows, Mac, Linux and browser",
 
 
   statusWorks: "Works today",
