@@ -1,5 +1,5 @@
 {
-  "name": "makemusic",
+  "name": "ohmydaw",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -12,7 +12,7 @@
     "verify:theory": "tsx scripts/verify-theory.ts",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
-    "test:engine": "cargo test -p makemusic-engine"
+    "test:engine": "cargo test -p ohmydaw-engine"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.5",
@@ -43,6 +43,6 @@
   "license": "AGPL-3.0-or-later",
   "repository": {
     "type": "git",
-    "url": "https://github.com/FROMJASP/makemusic"
+    "url": "https://github.com/FROMJASP/ohmydaw"
   }
 }

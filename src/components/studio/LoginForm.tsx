@@ -4,6 +4,7 @@
 // wisselt tussen de twee, zodat je niet hoeft te zoeken. Bovenaan Google en
 // Discord, als die aan staan.
 
+import { Brand } from "@/components/Brand";
 import { useActionState, useState } from "react";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
@@ -38,7 +39,7 @@ export function LoginForm({ lang, next, startNew, providers, error }: {
   return (
     <div className="studio">
       <div className="appbar">
-        <span className="brand">OhMyDAW</span>
+        <Brand />
       </div>
       <div className="login">
         <div className="box">

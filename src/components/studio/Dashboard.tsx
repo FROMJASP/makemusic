@@ -5,6 +5,7 @@
 // Een challenge is gewoon een project met eisen erbij; die staan daarna in het
 // Challenge-paneel van de studio.
 
+import { Brand } from "@/components/Brand";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -54,7 +55,7 @@ export function Dashboard({ lang, projects, challenges, account }: { lang: Lang;
   return (
     <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
       <div className="appbar">
-        <span className="brand">OhMyDAW</span>
+        <Brand />
         <StudioMenus lang={lang} account={account} />
         <span className="ttl">{s.dashboard}</span>
       </div>
@@ -163,7 +164,7 @@ export function Dashboard({ lang, projects, challenges, account }: { lang: Lang;
       <div className="status num">
         <span>{s.projectCount(projects.length)}</span>
         <span className="r">
-          <a href="https://github.com/FROMJASP/makemusic">{s.sourceCode}</a>
+          <a href="https://github.com/FROMJASP/ohmydaw">{s.sourceCode}</a>
         </span>
       </div>
     </div>

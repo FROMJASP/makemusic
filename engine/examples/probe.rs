@@ -1,9 +1,9 @@
 //! Proefrit zonder geluid: apparaten tonen, de motor starten met de klik uit,
 //! een seconde laten lopen en kijken of de tijdbalk meeloopt.
 //!
-//! cargo run -p makemusic-engine --example probe
+//! cargo run -p ohmydaw-engine --example probe
 
-use makemusic_engine::{devices, Engine, EngineConfig};
+use ohmydaw_engine::{devices, Engine, EngineConfig};
 use std::time::{Duration, Instant};
 
 fn main() {

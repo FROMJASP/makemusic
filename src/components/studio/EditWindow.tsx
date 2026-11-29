@@ -9,6 +9,7 @@
 // elders in de app: zestig keer per seconde de staat verzetten laat alles
 // hertekenen.
 
+import { Brand } from "@/components/Brand";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song, Take } from "@/db/schema";
 import type { Lang } from "@/i18n/dict";
@@ -1562,7 +1563,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   return (
     <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
       <div className="appbar">
-        <span className="brand">OhMyDAW</span>
+        <Brand />
         <StudioMenus lang={lang} account={account}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
         </StudioMenus>

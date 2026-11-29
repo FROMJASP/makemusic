@@ -48,7 +48,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
-      # ASIO: de SDK van Steinberg, sinds 2.3.4 ook onder GPLv3 (makemusic is
+      # ASIO: de SDK van Steinberg, sinds 2.3.4 ook onder GPLv3 (OhMyDAW is
       # AGPLv3, dat mag samen). Staat er in het licentiebestand geen GPL, dan
       # stopt de build: liever geen ASIO dan een build met de verkeerde licentie.
       - name: ASIO SDK ophalen
@@ -67,7 +67,7 @@ jobs:
           echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
 
       - name: Motor testen
-        run: cargo test -p makemusic-engine
+        run: cargo test -p ohmydaw-engine
 
       # De versie komt uit de tag (desktop-0.2.0 wordt 0.2.0), zodat de app weet
       # welke versie hij is en de updater kan vergelijken. De updatebestanden
@@ -90,7 +90,7 @@ jobs:
             pnpm tauri build --target ${{ matrix.target }} $features
           fi
 
-      # Op de Mac maken beide builds een makemusic.app.tar.gz; met de architectuur
+      # Op de Mac maken beide builds een OhMyDAW.app.tar.gz; met de architectuur
       # in de naam kunnen ze naast elkaar in één release staan.
       - name: Mac-update een eigen naam geven
         if: runner.os == 'macOS'
@@ -98,14 +98,14 @@ jobs:
         run: |
           cd target/${{ matrix.target }}/release/bundle/macos
           arch="${{ matrix.target }}"; arch="${arch%%-*}"
-          mv makemusic.app.tar.gz "makemusic_${arch}.app.tar.gz"
-          mv makemusic.app.tar.gz.sig "makemusic_${arch}.app.tar.gz.sig"
+          mv OhMyDAW.app.tar.gz "OhMyDAW_${arch}.app.tar.gz"
+          mv OhMyDAW.app.tar.gz.sig "OhMyDAW_${arch}.app.tar.gz.sig"
 
       # De installatiebestanden en wat de updater nodig heeft (ondertekende
       # pakketjes), niet de hulpbestanden van de bundler.
       - uses: actions/upload-artifact@v5
         with:
-          name: makemusic-${{ matrix.target }}
+          name: ohmydaw-${{ matrix.target }}
           path: |
             target/${{ matrix.target }}/release/bundle/dmg/*.dmg
             target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz
@@ -156,12 +156,12 @@ jobs:
             platforms=$(jq --arg k "$key" --arg url "$base/$(basename "$file")" --rawfile sig "$file.sig" \
               '. + {($k): {url: $url, signature: ($sig | rtrimstr("\n"))}}' <<< "$platforms")
           }
-          add darwin-aarch64 'makemusic_aarch64.app.tar.gz'
-          add darwin-x86_64 'makemusic_x86_64.app.tar.gz'
+          add darwin-aarch64 'OhMyDAW_aarch64.app.tar.gz'
+          add darwin-x86_64 'OhMyDAW_x86_64.app.tar.gz'
           add windows-x86_64 '*_x64-setup.exe'
           add linux-x86_64 '*.AppImage'
-          jq -n --arg v "$version" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg n "makemusic $version" \
+          jq -n --arg v "$version" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg n "OhMyDAW $version" \
             --argjson p "$platforms" '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > dist/latest.json
           cat dist/latest.json
           files+=(dist/latest.json)
-          gh release create "$TAG" "${files[@]}" --repo "${{ github.repository }}" --title "makemusic ${version}" --notes "Desktop-build van ${TAG}." $pre
+          gh release create "$TAG" "${files[@]}" --repo "${{ github.repository }}" --title "OhMyDAW ${version}" --notes "Desktop-build van ${TAG}." $pre

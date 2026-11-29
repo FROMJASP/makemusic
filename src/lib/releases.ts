@@ -4,7 +4,7 @@
 
 import "server-only";
 
-const REPO = "FROMJASP/makemusic";
+const REPO = "FROMJASP/ohmydaw";
 
 export type Platform = "windows" | "mac-arm" | "mac-intel" | "linux-appimage" | "linux-deb" | "linux-rpm";
 

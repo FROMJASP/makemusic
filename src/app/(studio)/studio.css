@@ -648,3 +648,9 @@ body:has(.studio)::after { display: none; }
   font: inherit; text-align: right;
 }
 .studio .lcdbox input.v.edit.tempo::selection { background: rgba(95, 224, 138, 0.45); color: #000; }
+
+/* Het merk in de appbalk: de OMD-meter en OhMyDAW. */
+.studio .brand { display: inline-flex; align-items: center; gap: 7px; }
+.studio .brand .brand-mark { height: 12px; width: auto; display: block; }
+.studio .brand .brand-word { font-weight: 400; letter-spacing: 0.01em; }
+.studio .brand .brand-word b { font-weight: 800; }

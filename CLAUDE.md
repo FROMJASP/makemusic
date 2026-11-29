@@ -1,6 +1,14 @@
 @AGENTS.md
 
-# makemusic
+# OhMyDAW (voorheen makemusic)
+
+De app heet **OhMyDAW** (ohmydaw.com, 29-11-2026), een grap op "oh my god"
+en DAW. Logo: de letters OMD als ledmeter, gerekend in `brand/make.py`
+(`icon.svg`, `omd.svg`; app-iconen met `pnpm tauri icon brand/icon-1024.png`).
+Repo `FROMJASP/ohmydaw`, desktop-id `com.ohmydaw.app`, crates `ohmydaw-engine`
+en `ohmydaw-desktop`. Opslagsleutels in de browser (`makemusic-*`, IndexedDB
+`makemusic`) blijven zo heten, anders raakt iemand zijn opnames kwijt. De map
+op de Mini en de launchd-naam heten nog makemusic.
 
 Een DAW waarin je muziek leert begrijpen door zelf stukken te schrijven en op
 te nemen, in de stijl van Pro Tools. Engels standaard, Nederlands als keuze.

@@ -37,7 +37,7 @@ Voor oudere Macs moet de motor een oudere cpal of rechtstreeks coreaudio-rs
 gebruiken. Dat wordt getest voordat er op gebouwd wordt.
 
 Bouwen: de Mac-versie op de Mini, Windows en Linux via GitHub Actions
-(`FROMJASP/makemusic`), zodat niemand drie computers hoeft te hebben.
+(`FROMJASP/ohmydaw`), zodat niemand drie computers hoeft te hebben.
 
 Een standaard-DAW-ding dat hierdoor binnen bereik komt: **plug-ins laden**
 (VST3, CLAP, op de Mac ook AU). Dat kan alleen in een desktop-app.

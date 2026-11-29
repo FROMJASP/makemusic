@@ -1,18 +1,18 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "makemusic",
+  "productName": "OhMyDAW",
   "version": "0.1.0",
-  "identifier": "com.iamstudios.makemusic",
+  "identifier": "com.ohmydaw.app",
   "build": {
     "devUrl": "http://localhost:4027",
-    "frontendDist": "https://makemusic.iam-studios.com"
+    "frontendDist": "https://ohmydaw.com"
   },
   "app": {
     "windows": [
       {
         "label": "main",
         "url": "/studio",
-        "title": "makemusic",
+        "title": "OhMyDAW",
         "width": 1440,
         "height": 900,
         "minWidth": 1024,
@@ -53,7 +53,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg1MjdCQjczOUEwMTA0M0MKUldROEJBR2FjN3NuaFdic1FCYXNYTmd6UGRNM2NpT3J3bVdRa1JEWVhST1VqVTFJQ3gySnVmMkoK",
       "endpoints": [
-        "https://github.com/FROMJASP/makemusic/releases/latest/download/latest.json"
+        "https://github.com/FROMJASP/ohmydaw/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

@@ -1,10 +1,10 @@
 [package]
-name = "makemusic-engine"
+name = "ohmydaw-engine"
 version = "0.1.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
-repository = "https://github.com/FROMJASP/makemusic"
-description = "De geluidsmotor van makemusic: tempo, klik, opnemen en meeluisteren"
+repository = "https://github.com/FROMJASP/ohmydaw"
+description = "De geluidsmotor van OhMyDAW: tempo, klik, opnemen en meeluisteren"
 
 [dependencies]
 cpal = "0.18"

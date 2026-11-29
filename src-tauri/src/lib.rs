@@ -5,9 +5,9 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use makemusic_engine::devices::{self, DeviceInfo};
-use makemusic_engine::tempo::TempoMap;
-use makemusic_engine::{Engine, EngineConfig, Recording, RunningInfo, Status};
+use ohmydaw_engine::devices::{self, DeviceInfo};
+use ohmydaw_engine::tempo::TempoMap;
+use ohmydaw_engine::{Engine, EngineConfig, Recording, RunningInfo, Status};
 use tauri::{Manager, State};
 
 #[derive(Default)]
@@ -112,7 +112,7 @@ fn engine_record_start(app: tauri::AppHandle, audio: State<Audio>, channels: Vec
 }
 
 #[tauri::command]
-fn engine_position(audio: State<Audio>, frame: f64) -> Result<makemusic_engine::tempo::Position, String> {
+fn engine_position(audio: State<Audio>, frame: f64) -> Result<ohmydaw_engine::tempo::Position, String> {
     with(&audio, |e| Ok(e.position_of(frame)))
 }
 
@@ -146,5 +146,5 @@ pub fn run() {
             engine_position,
         ])
         .run(tauri::generate_context!())
-        .expect("makemusic kon niet starten");
+        .expect("OhMyDAW kon niet starten");
 }

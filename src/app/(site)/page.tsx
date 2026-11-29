@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Brand } from "@/components/Brand";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
 import { getDict } from "@/i18n/server";
@@ -50,7 +51,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
   return (
     <div className="site">
       <header className="top">
-        <Link href="/" className="brand">OhMyDAW</Link>
+        <Link href="/" className="brand"><Brand className="brand-in" /></Link>
         <nav>
           <a href="#features" className="hide-sm">{s.navFeatures}</a>
           <a href="#download" className="hide-sm">{s.navDownload}</a>
@@ -173,7 +174,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
 
       <footer className="wrap foot">
         <span>{s.footer}</span>
-        <a href="https://github.com/FROMJASP/makemusic">{s.source}</a>
+        <a href="https://github.com/FROMJASP/ohmydaw">{s.source}</a>
       </footer>
     </div>
   );

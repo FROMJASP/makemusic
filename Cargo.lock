@@ -2138,30 +2138,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
-name = "makemusic-desktop"
-version = "0.1.0"
-dependencies = [
- "makemusic-engine",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-process",
- "tauri-plugin-updater",
-]
-
-[[package]]
-name = "makemusic-engine"
-version = "0.1.0"
-dependencies = [
- "arc-swap",
- "cpal",
- "hound",
- "rtrb",
- "serde",
-]
-
-[[package]]
 name = "markup5ever"
 version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2632,6 +2608,30 @@ dependencies = [
  "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-foundation",
+]
+
+[[package]]
+name = "ohmydaw-desktop"
+version = "0.1.0"
+dependencies = [
+ "ohmydaw-engine",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-process",
+ "tauri-plugin-updater",
+]
+
+[[package]]
+name = "ohmydaw-engine"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "cpal",
+ "hound",
+ "rtrb",
+ "serde",
 ]
 
 [[package]]
