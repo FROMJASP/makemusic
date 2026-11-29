@@ -63,6 +63,14 @@ nooit een tweede.
 
 ## Accounts
 
+- **Een account is niet nodig** (Jasper, 30-11-2026). Zonder account staat een
+  project in de browser van deze computer (`src/lib/projectStore.ts`, vakken
+  `projects` en `takemeta` in IndexedDB `makemusic` versie 2, naast `takes` met
+  het geluid) en opent het op `/studio/local/[id]` (`LocalStudio.tsx`). Het
+  Edit-venster praat alleen met `ProjectBackend` (server of lokaal). Wie inlogt
+  ziet op het Dashboard "Add to my account": `adoptLocalProject` zet project en
+  takes met dezelfde id's op de server, het geluid blijft hier. Opslag op de
+  server is klein (een project is een paar KB, nooit geluid).
 - Inloggen met e-mail en wachtwoord (`src/lib/auth.ts`, `/login`): scrypt-hash,
   sessie als willekeurig token in de httpOnly-cookie `mm_session`, alleen de
   sha256 in de tabel `sessions`. Elke pagina, actie en API-route die bij een
@@ -176,6 +184,14 @@ nooit een tweede.
 - **Meerdere toetsen per commando** (`Bindings` is een lijst). Mod+, opent
   Voorkeuren, Delete en Backspace wissen, Tab wisselt Edit en Mix, Ctrl/Cmd +
   scrollwiel zoomt rond de muis. TAP zet de tapmodus aan en uit.
+- **Files** (paneel rechts, `SampleBrowser.tsx`, `src/lib/sampleLibrary.ts`):
+  samplemappen van deze computer, ook gesynchroniseerde cloudmappen. Chrome en
+  Edge onthouden de map (File System Access, vak `folders`; na herladen eenmaal
+  "Allow access"); elders een gewoon mapvenster dat alleen deze sessie geldt.
+  Klik luistert voor (Auto: ook met de pijltjes), dubbelklik, Enter of slepen
+  naar een spoor zet hem erin via `importFiles` (kopie in het project). De
+  mappen horen bij de computer, niet bij het project. Desktop kan hier later
+  een bron met echte schijftoegang naast zetten.
 - **Golfvormen in een worker** (`peaksFor` in `comp.ts`), zodat lange opnames
   het beeld niet ophouden.
 - **Audio importeren** (+ in de sporenlijst, Mod+Shift+I, of slepen op een

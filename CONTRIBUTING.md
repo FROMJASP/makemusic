@@ -23,8 +23,9 @@ pnpm db:push                    # create the tables
 pnpm dev                        # http://localhost:4027
 ```
 
-Open http://localhost:4027/login and create an account; the first account on a
-fresh database is yours.
+Open http://localhost:4027/studio: you can work without an account (projects
+stay in your browser). To test accounts, create one at /login; the first
+account on a fresh database gets the projects that have no owner.
 
 Google and Discord sign-in are optional: the buttons only appear when
 `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` or `DISCORD_CLIENT_ID`/

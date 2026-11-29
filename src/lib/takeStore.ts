@@ -10,33 +10,51 @@
 
 const DB = "makemusic";
 const STORE = "takes";
+/** Alle vakken in deze opslag. Versie 2 voegt projecten zonder account en de samplemappen toe. */
+export const STORES = ["takes", "projects", "takemeta", "folders"] as const;
+export type StoreName = (typeof STORES)[number];
 
 let open: Promise<IDBDatabase> | null = null;
 
 function db(): Promise<IDBDatabase> {
   if (!open) {
     open = new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB, 1);
+      const req = indexedDB.open(DB, 2);
       req.onupgradeneeded = () => {
-        if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
+        for (const name of STORES) if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        // Een nieuwere versie in een ander tabblad mag de opslag ombouwen.
+        req.result.onversionchange = () => {
+          req.result.close();
+          open = null;
+        };
+        resolve(req.result);
+      };
+      req.onerror = () => {
+        open = null;
+        reject(req.error);
+      };
     });
   }
   return open;
 }
 
-function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+/** Eén handeling op een vak van de opslag. */
+export function runIn<T>(store: StoreName, mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   return db().then(
     (conn) =>
       new Promise<T>((resolve, reject) => {
-        const tx = conn.transaction(STORE, mode);
-        const req = fn(tx.objectStore(STORE));
+        const tx = conn.transaction(store, mode);
+        const req = fn(tx.objectStore(store));
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
       }),
   );
+}
+
+function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return runIn(STORE, mode, fn);
 }
 
 /**

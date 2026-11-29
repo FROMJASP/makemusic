@@ -30,7 +30,7 @@ export interface Account {
   providers?: ("google" | "discord")[];
 }
 
-export function StudioMenus({ lang, children, account }: { lang: Lang; children?: React.ReactNode; account?: Account }) {
+export function StudioMenus({ lang, children, account }: { lang: Lang; children?: React.ReactNode; account?: Account | null }) {
   const s = STUDIO[lang];
   const [menu, setMenu] = useState<"tools" | "setup" | null>(null);
   const [win, setWin] = useState<WindowId | null>(null);
@@ -118,6 +118,12 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
               <button onClick={() => open("engine")}>{s.playbackEngine}</button>
               <button {...hot.hk("hotkeys")} onClick={() => open("hotkeys")}>{s.cmds.hotkeys}<kbd>{hot.label("hotkeys")}</kbd></button>
               <button {...hot.hk("preferences")} onClick={() => open("prefs")}>{s.preferences}<kbd>{hot.label("preferences")}</kbd></button>
+              {!account && (
+                <>
+                  <hr />
+                  <Link href="/login?next=/studio" className="as-btn">{s.signInToSync}</Link>
+                </>
+              )}
               {account && (
                 <>
                   <hr />

@@ -8,7 +8,7 @@ import { Brand } from "@/components/Brand";
 
 export const metadata: Metadata = { title: "Privacy · OhMyDAW" };
 
-const UPDATED = "2026-11-29";
+const UPDATED = "2026-11-30";
 const CONTACT = "contact@ohmydaw.com";
 
 const TEXT = {
@@ -18,7 +18,9 @@ const TEXT = {
     intro: "OhMyDAW is a free, open-source DAW made by Jasper Hartsuijker in the Netherlands. This page says what we keep about you and why. We keep as little as we can.",
     sections: [
       ["Your account", "Your email address, your name if you give one, and your password as a salted scrypt hash (never the password itself). If you sign in with Google or Discord, we keep which account that is (its id) and the email address it gives us. We use this only to sign you in."],
-      ["Your projects", "Your songs live on our server: titles, chords, tracks, regions, drum patterns, the mix and how you left the studio. Of your recordings we only keep the details (length, tempo, where they sit). The sound itself stays in your browser on the computer you recorded on and is never uploaded."],
+      ["Without an account", "You don't need an account. Without one, your projects stay in your browser on this computer and we keep nothing about them."],
+      ["Your projects", "With an account, your songs live on our server: titles, chords, tracks, regions, drum patterns, the mix and how you left the studio. Of your recordings we only keep the details (length, tempo, where they sit). The sound itself stays in your browser on the computer you recorded on and is never uploaded."],
+      ["Your sample folders", "Folders you add under Files are read on your computer only. We never see their names or contents; a sample is copied into your project, on your computer, when you put it on a track."],
       ["Password resets", "When you ask for a new password we keep a hash of the link we mail you, for one hour, so it works once."],
       ["Cookies", "mm_session keeps you signed in (a random token; we store only a hash of it). mm_oauth lives ten minutes while you sign in with Google or Discord. No tracking, no advertising, no analytics cookies."],
       ["Who else sees it", "Nobody we sell or give it to. The server runs at Hetzner in Germany. Google or Discord only learn that you signed in to OhMyDAW if you choose that button. Emails we send (like a password reset) go out through Resend, from servers in Ireland."],

@@ -35,7 +35,7 @@ import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
 import { Meter } from "./Meter";
 import { MixWindow, StripSpec } from "./MixWindow";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
-import { upsertSong } from "@/app/actions";
+import { localBackend, serverBackend } from "@/lib/projectStore";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { RegionClip } from "./RegionClip";
 import { bounce, saveFile } from "@/lib/bounce";
@@ -51,6 +51,8 @@ import { barSec as barSecOf, crossfade, leftNeighbour, MIN_LENGTH, place, Region
 import { useHotkeys } from "./Hotkeys";
 import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
+import { SampleBrowser } from "./SampleBrowser";
+import { fileAt, SAMPLE_DRAG } from "@/lib/sampleLibrary";
 import { checkAll, type Constraint } from "@/lib/constraints";
 import { DICTS } from "@/i18n/dict";
 import { ALL_KEYS, keyFromId, keyId } from "@/lib/keys";
@@ -90,8 +92,10 @@ export interface ChallengeInfo {
   constraints: Constraint[];
 }
 
-export function EditWindow({ song, takes: initialTakes, lang, challenge, account }: { song: Song; takes: Take[]; lang: Lang; challenge: ChallengeInfo | null; account: Account }) {
+export function EditWindow({ song, takes: initialTakes, lang, challenge, account, local = false }: { song: Song; takes: Take[]; lang: Lang; challenge: ChallengeInfo | null; account: Account | null; local?: boolean }) {
   const s = STUDIO[lang];
+  /** Waar dit project staat: op de server bij je account, of alleen op deze computer. */
+  const store = local ? localBackend : serverBackend;
   const [data, setData] = useState<SongData>(song.data);
   const [takes, setTakes] = useState<Take[]>(initialTakes);
   const [title, setTitle] = useState(song.title);
@@ -103,8 +107,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [settings] = useAudioSettings();
 
   // ---------------------------------------------------------------- opslaan
-  // Net als de werkplek: geen opslaan-knop. Elke wijziging gaat na een korte
-  // pauze naar de server.
+  // Net als de werkplek: geen opslaan-knop. Elke wijziging wordt na een korte
+  // pauze bewaard, op de server of op deze computer.
   const [pending, setPending] = useState(false);
   const [savedAt, setSavedAt] = useState(() => new Date(song.updatedAt));
   // Herladen voor een nieuwe versie wacht hierop (src/components/NewVersion.tsx).
@@ -160,13 +164,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (!dirty.current) return;
     const timer = setTimeout(() => {
       dirty.current = false;
-      void upsertSong(song.id, song.challengeId, title.trim() || s.untitled, data).then(() => {
+      void store.save(song.id, song.challengeId, title.trim() || s.untitled, data).then(() => {
         setPending(false);
         setSavedAt(new Date());
       });
     }, 700);
     return () => clearTimeout(timer);
-  }, [data, title, song.id, song.challengeId, s.untitled]);
+  }, [data, title, song.id, song.challengeId, s.untitled, store]);
 
   /**
    * De regions van een spoor wijzigen. Heeft het spoor ze nog niet (een ouder
@@ -228,8 +232,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     takesRef.current = takes;
   }, [takes]);
   async function refreshTakes() {
-    const res = await fetch(`/api/takes?songId=${song.id}`);
-    if (res.ok) setTakes(await res.json());
+    setTakes(await store.listTakes(song.id));
   }
 
   // ---------------------------------------------------------------- weergave
@@ -319,7 +322,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     el.scrollLeft = Math.max(0, a.bar * barW - a.x);
   }, [barW]);
   /** Welk paneel rechts open staat. */
-  const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge">(
+  const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge" | "files">(
     saved0.tab && (saved0.tab !== "challenge" || challenge) ? saved0.tab : challenge ? "challenge" : "theory",
   );
   /** Welk spoor hernoemd wordt, en waar: in de sporenlijst of in de spoorkop. */
@@ -704,22 +707,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const fresh: Take[] = [];
     await Promise.all(
       [...results.entries()].map(async ([trackId, result]) => {
-        // Alleen de gegevens gaan naar de server; het geluid blijft op deze computer.
-        const form = new FormData();
-        form.set("songId", song.id);
-        form.set("trackId", trackId);
-        form.set("name", inLoop ? s.takeLapName(number, round) : s.takeName(number));
-        form.set("durationMs", String(Math.round(result.ms)));
-        form.set("startBar", String(rangeRef.current.from));
-        form.set("barCount", String(played));
-        form.set("bpm", String(bpm));
-        form.set("lap", String(inLoop ? round : 0));
-        form.set("mime", result.blob.type || "audio/webm");
-        // Je spel staat de hele rondgang te laat in het bestand; dat gaat er bij het afspelen af.
-        form.set("offsetMs", String(latency));
-        const res = await fetch("/api/takes", { method: "POST", body: form });
-        if (!res.ok) return;
-        const row: Take = await res.json();
+        // Alleen de gegevens gaan eventueel naar de server; het geluid blijft op deze computer.
+        const row = await store.addTake({
+          songId: song.id,
+          trackId,
+          name: inLoop ? s.takeLapName(number, round) : s.takeName(number),
+          durationMs: result.ms,
+          startBar: rangeRef.current.from,
+          barCount: played,
+          bpm,
+          lap: inLoop ? round : 0,
+          mime: result.blob.type || "audio/webm",
+          // Je spel staat de hele rondgang te laat in het bestand; dat gaat er bij het afspelen af.
+          offsetMs: latency,
+        });
+        if (!row) return;
         await putTake(row.id, result.blob);
         fresh.push(row);
       }),
@@ -960,7 +962,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       if (d.regions) for (const k of Object.keys(d.regions)) d.regions[k] = d.regions[k].filter((r) => r.takeId !== take.id);
     });
     await removeLocalTake(take.id);
-    await fetch(`/api/takes/${take.id}`, { method: "DELETE" });
+    await store.deleteTake(take.id);
     await refreshTakes();
   }
 
@@ -991,23 +993,22 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         setNotice(s.importFailed(file.name));
         continue;
       }
-      const form = new FormData();
-      form.set("songId", song.id);
-      form.set("trackId", trackId);
-      form.set("name", file.name.replace(/\.[^.]+$/, ""));
-      form.set("durationMs", String(Math.round(seconds * 1000)));
-      form.set("startBar", String(Math.floor(pos)));
-      form.set("barCount", String(Math.max(1, Math.ceil(seconds / barSecOf(songBpm)))));
-      form.set("bpm", String(songBpm));
-      form.set("lap", "0");
-      form.set("mime", file.type || "audio/wav");
-      form.set("offsetMs", "0");
-      const res = await fetch("/api/takes", { method: "POST", body: form });
-      if (!res.ok) {
+      const row = await store.addTake({
+        songId: song.id,
+        trackId,
+        name: file.name.replace(/\.[^.]+$/, ""),
+        durationMs: seconds * 1000,
+        startBar: Math.floor(pos),
+        barCount: Math.max(1, Math.ceil(seconds / barSecOf(songBpm))),
+        bpm: songBpm,
+        lap: 0,
+        mime: file.type || "audio/wav",
+        offsetMs: 0,
+      });
+      if (!row) {
         setNotice(s.importFailed(file.name));
         continue;
       }
-      const row: Take = await res.json();
       await putTake(row.id, file);
       const start = pos;
       editRegions(
@@ -2056,7 +2057,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                     style={{ width, height: heightOf(tr) }}
                     {...tlProps}
                     onDragOver={(e) => {
-                      if (recording || !e.dataTransfer.types.includes("Files")) return;
+                      if (recording || !(e.dataTransfer.types.includes("Files") || e.dataTransfer.types.includes(SAMPLE_DRAG))) return;
                       e.preventDefault();
                       setDropLane(tr.id);
                     }}
@@ -2064,6 +2065,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                     onDrop={(e) => {
                       e.preventDefault();
                       setDropLane(null);
+                      const sample = e.dataTransfer.getData(SAMPLE_DRAG);
+                      if (sample) {
+                        const box = e.currentTarget.getBoundingClientRect();
+                        const at = Math.max(0, (e.clientX - box.left) / barW);
+                        setSelected(tr.id);
+                        void fileAt(sample).then((f) => f && importFiles([f], tr.id, at));
+                        return;
+                      }
                       const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac)$/i.test(f.name));
                       if (!files.length) return;
                       const box = e.currentTarget.getBoundingClientRect();
@@ -2250,6 +2259,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <button className={tab === "theory" ? "on" : ""} onClick={() => setTab("theory")}>{s.theory}</button>
             <button className={tab === "key" ? "on" : ""} onClick={() => setTab("key")}>{s.keyTab}</button>
             <button className={tab === "song" ? "on" : ""} onClick={() => setTab("song")}>{s.songTab}</button>
+            <button className={tab === "files" ? "on" : ""} onClick={() => setTab("files")}>{s.filesTab}</button>
           </div>
           {tab === "theory" && (
             <Theory bar={bars[curBar]} barIndex={curBar} section={curSection?.name} s={s}
@@ -2260,6 +2270,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <SongPanel data={data} update={update} s={s}
               onBarsChanged={() => { setSel(null); setCursor((c) => Math.min(c, Math.max(0, totalBars(data) - 2))); }} />
           )}
+          {tab === "files" && <SampleBrowser s={s} onAdd={(f) => !recording && void importFiles([f], selected, cursor)} />}
           {tab === "challenge" && challenge && <ChallengePanel title={challenge.title} brief={challenge.brief} results={results} s={s} />}
         </div>
       </div>
@@ -2418,7 +2429,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             {s.missingCount(missing.length)} · {s.locate}
           </button>
         )}
-        <span className="r">{pending ? s.saving : s.saved(savedAt.toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "short", timeStyle: "short" }))}</span>
+        <span className="r">{pending ? s.saving : (local ? s.savedHere : s.saved)(savedAt.toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "short", timeStyle: "short" }))}</span>
       </div>
     </div>
   );

@@ -124,7 +124,7 @@ export interface StudioState {
   mute?: Record<string, boolean>;
   solo?: Record<string, boolean>;
   view?: "edit" | "mix";
-  tab?: "theory" | "key" | "song" | "challenge";
+  tab?: "theory" | "key" | "song" | "challenge" | "files";
   openTakes?: Record<string, boolean>;
   selected?: string;
   /** Het raster in maten (1, 0.25, 0.125), 0 is uit. */

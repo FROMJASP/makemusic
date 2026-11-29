@@ -234,8 +234,8 @@ body:has(.studio)::after { display: none; }
 .studio .appbar .mw { position: relative; }
 .studio .appbar .drop { position: absolute; top: 22px; left: 0; z-index: 50; min-width: 170px; display: flex; flex-direction: column; padding: 4px;
   background: #2c2c2e; border: 1px solid #111; border-radius: 4px; box-shadow: 0 8px 20px rgba(0,0,0,.5); }
-.studio .appbar .drop button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 3px; font-size: 12px; color: var(--ink); }
-.studio .appbar .drop button:hover { background: var(--sel); color: #fff; }
+.studio .appbar .drop button, .studio .appbar .drop .as-btn { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 3px; font-size: 12px; color: var(--ink); }
+.studio .appbar .drop button:hover, .studio .appbar .drop .as-btn:hover { background: var(--sel); color: #fff; }
 
 /* zwevende vensters: Tools en Setup */
 .studio .win-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 24px; }
@@ -657,3 +657,41 @@ body:has(.studio)::after { display: none; }
 .studio .login .note { margin: 0; color: var(--ink2); font-size: 13px; line-height: 1.5; }
 .studio .login .forgot { justify-self: end; margin-top: -4px; color: var(--ink2); font-size: 12px; }
 .studio .login .forgot:hover { color: var(--ink); }
+
+/* Dashboard: werken zonder account en projecten op deze computer */
+.studio .dash .note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; padding: 7px 9px; background: #232325; border: 1px solid #161617; border-radius: 4px; color: var(--ink2, #c8c8c8); font-size: 11.5px; }
+.studio .dash .note a { color: var(--sel); }
+.studio .dash small.here { color: var(--ink3); }
+
+/* Files: de samplebrowser in het dock (SampleBrowser.tsx) */
+.studio .samples { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.studio .samples .stools { display: flex; gap: 4px; padding: 8px 10px 6px; }
+.studio .samples .stools .field { flex: 1; }
+.studio .samples .stools .b { width: 24px; height: 22px; padding: 0; flex: none; }
+.studio .samples .slist { flex: 1; min-height: 0; overflow: auto; outline: none; padding: 2px 0 6px; background: var(--well); border-top: 1px solid #111; border-bottom: 1px solid #111; }
+.studio .samples .srow { display: flex; align-items: center; gap: 6px; height: 22px; padding-right: 6px; color: var(--ink2); cursor: default; white-space: nowrap; user-select: none; }
+.studio .samples .srow:hover { background: var(--hi); }
+.studio .samples .srow.s { background: #26324a; color: var(--ink); }
+.studio .samples .slist:focus .srow.s { background: var(--selbg); }
+.studio .samples .srow.root { font-weight: 600; color: var(--ink); margin-top: 4px; }
+.studio .samples .srow.play .ic { color: var(--green); }
+.studio .samples .srow.file .ic { color: var(--ink3); }
+.studio .samples .srow.dir .ic { color: #d0b070; }
+.studio .samples .srow .sn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.studio .samples .srow small { color: var(--ink3); font-size: 10.5px; }
+.studio .samples .srow .b.mini { height: 17px; padding: 0 7px; font-size: 10.5px; }
+.studio .samples .srow .del { all: unset; cursor: pointer; padding: 0 3px; color: var(--ink3); opacity: 0; }
+.studio .samples .srow:hover .del { opacity: 1; }
+.studio .samples .sadd { all: unset; box-sizing: border-box; display: grid; gap: 4px; margin: 10px; padding: 14px 12px; width: calc(100% - 20px); border: 1px dashed #4a4a4d; border-radius: 5px; cursor: pointer; color: var(--ink2); font-size: 11.5px; line-height: 1.4; }
+.studio .samples .sadd:hover { border-color: var(--sel); background: var(--hi); }
+.studio .samples .sadd b { color: var(--ink); font-size: 12px; }
+.studio .samples .sscan { padding: 4px 10px; color: var(--ink3); font-size: 11px; }
+.studio .samples .sfoot { padding: 8px 10px 10px; display: grid; gap: 6px; }
+.studio .samples .swave { position: relative; height: 44px; background: var(--deep); border: 1px solid #111; border-radius: 3px; overflow: hidden; }
+.studio .samples .swave canvas { width: 100%; height: 100%; display: block; }
+.studio .samples .sprog { position: absolute; inset: 0; background: rgba(79, 211, 106, 0.14); border-right: 1px solid var(--green); transform-origin: left; transform: scaleX(0); pointer-events: none; }
+.studio .samples .smeta { display: flex; justify-content: space-between; gap: 8px; font-size: 10.5px; color: var(--ink3); }
+.studio .samples .smeta .sn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.studio .samples .sctl { display: flex; align-items: center; gap: 4px; }
+.studio .samples .sctl .b { height: 22px; min-width: 26px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; }
+.studio .samples .sctl input[type="range"] { flex: 1; min-width: 0; accent-color: var(--green); }
