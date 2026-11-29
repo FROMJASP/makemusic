@@ -8,9 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { Lang } from "@/i18n/dict";
-import { LANGS } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
-import { setLanguage } from "@/app/settings-actions";
 import { signOut } from "@/app/(studio)/login/actions";
 import { PROVIDER_NAMES } from "./LoginForm";
 import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
@@ -167,12 +165,6 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
               {win === "hotkeys" && <HotkeysPanel s={s} />}
               {win === "prefs" && (
                 <div className="prefs">
-                  <h3>{s.language}</h3>
-                  <form action={setLanguage} className="langs">
-                    {LANGS.map((l) => (
-                      <button key={l.code} name="lang" value={l.code} className={`b ${lang === l.code ? "on" : ""}`}>{l.label}</button>
-                    ))}
-                  </form>
                   <AudioSettings />
                   <UpdateSettings />
                   <p className="src">

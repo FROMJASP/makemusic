@@ -11,7 +11,10 @@ en `ohmydaw-desktop`. Opslagsleutels in de browser (`makemusic-*`, IndexedDB
 op de Mini en de launchd-naam heten nog makemusic.
 
 **Een volledige DAW**, in de stijl van Pro Tools, in de browser en als
-desktop-app. Engels standaard, Nederlands als keuze. Niet meer gebracht als
+desktop-app. **Alleen Engels** (Jasper, 29-11-2026: "nederlands hoef je niet
+te supporten voor nu"): `getLang()` geeft altijd `en`, er is geen taalkeuze;
+de Nederlandse teksten blijven in `src/i18n/` staan maar worden niet getoond.
+Nieuwe teksten alleen in het Engels. Niet meer gebracht als
 leerapp (Jasper, 29-11-2026: "OHMYDAW wordt gewoon een volledige daw"): de
 akkoord- en toonsoorthulp, challenges en theorie zijn functies, geen verhaal.
 Teksten op de site, README, Discord en GitHub praten over opnemen, bewerken,

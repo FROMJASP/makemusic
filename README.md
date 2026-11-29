@@ -24,7 +24,6 @@ layout you know from Pro Tools.
 - **Export** to WAV (16 or 24 bit) or stems.
 - **Your hotkeys**: sets per person, with templates from Pro Tools, Logic,
   Ableton, Cubase and REAPER.
-- **English and Dutch.**
 
 Recordings stay on your own computer; only the project data goes to the server.
 

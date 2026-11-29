@@ -1,13 +1,17 @@
-import { cookies } from "next/headers";
-import { DICTS, isLang, Lang, Dict } from "./dict";
+import { DICTS, Lang, Dict } from "./dict";
 
+/** De naam van de taalcookie, voor als er weer een taalkeuze komt. */
 export const LANG_COOKIE = "lang";
 
-/** Taal uit de cookie, met Engels als vertrekpunt. */
+/**
+ * De app is voorlopig alleen Engels (Jasper, 29-11-2026). De Nederlandse
+ * teksten blijven in de woordenboeken staan, maar worden niet getoond. Komt er
+ * weer een taalkeuze, lees dan hier de cookie LANG_COOKIE uit.
+ */
+export const ONLY_LANG: Lang = "en";
+
 export async function getLang(): Promise<Lang> {
-  const store = await cookies();
-  const v = store.get(LANG_COOKIE)?.value;
-  return isLang(v) ? v : "en";
+  return ONLY_LANG;
 }
 
 export async function getDict(): Promise<{ lang: Lang; t: Dict }> {

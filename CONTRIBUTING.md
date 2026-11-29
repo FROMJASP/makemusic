@@ -66,7 +66,7 @@ week passes without an answer, ping on Discord.
 | `src/lib/mixer.ts`, `effects.ts`, `comp.ts`, `regions.ts` | Playback, the mixer, effects, regions |
 | `src/lib/bounce.ts` | Offline export, using the same code as playback |
 | `src/lib/song.ts` | `SongData`: everything a project stores |
-| `src/i18n/` | All text, in English and Dutch |
+| `src/i18n/` | All text (English; the Dutch is kept but not shown) |
 | `engine/` | The native audio engine (Rust, no Tauri) |
 | `src-tauri/` | The desktop app shell |
 | `drizzle/` | Database changes as SQL, safe to run twice |
@@ -92,9 +92,8 @@ These keep OhMyDAW trustworthy and fast. Pull requests that break them get sent 
   the DOM directly, not through React state.
 - **Audio threads (Rust):** no locks, no allocation and no file access in audio
   callbacks. Only atomics and ring buffers.
-- **Both languages.** New text goes into `src/i18n/` in English and Dutch. If
-  you don't speak Dutch, write the English and say so in the pull request; we'll
-  add the Dutch.
+- **English only, for now.** New text goes into `src/i18n/` in English. The
+  Dutch strings that are still there are not shown; you don't need to add them.
 - **No em dashes**, in text or in code comments. Use a colon, a comma or a full stop.
 - **No samples or impulse responses you don't own.** Drum sounds and reverbs
   are synthesized in code on purpose.

@@ -5,8 +5,6 @@ import { headers } from "next/headers";
 import type { Metadata } from "next";
 import { getDict } from "@/i18n/server";
 import { SITE } from "@/i18n/site";
-import { LANGS } from "@/i18n/dict";
-import { setLanguage } from "@/app/settings-actions";
 import { latestRelease, Platform, Release } from "@/lib/releases";
 
 export const dynamic = "force-dynamic";
@@ -57,11 +55,6 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
           <a href="#features" className="hide-sm">{s.navFeatures}</a>
           <a href="#download" className="hide-sm">{s.navDownload}</a>
           <a href={DISCORD_URL} className="hide-sm">Discord</a>
-          <form action={setLanguage} className="langs">
-            {LANGS.map((l) => (
-              <button key={l.code} name="lang" value={l.code} className={lang === l.code ? "on" : ""}>{l.code}</button>
-            ))}
-          </form>
           <Link href="/studio" className="btn">{s.openApp}</Link>
         </nav>
       </header>
@@ -99,7 +92,6 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         <div className="wrap">
           <div className="head">
             <h2>{s.journeyTitle}</h2>
-            <span className="tag soon">{s.statusSoon}</span>
           </div>
           <p className="intro">{s.journeyIntro}</p>
           <ol className="steps">
