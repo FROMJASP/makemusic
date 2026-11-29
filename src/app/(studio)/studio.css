@@ -524,9 +524,20 @@ body:has(.studio)::after { display: none; }
 .studio .login input:focus { outline: 1px solid var(--sel); }
 .studio .login .err { margin: 0; color: #ff8a80; font-size: 12px; }
 .studio .login .b.big { height: 32px; font-size: 13px; margin-top: 4px; }
+.studio .login .fm { display: grid; gap: 10px; }
+.studio .login .prov { display: grid; gap: 8px; }
+.studio .login .pbtn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 36px; border-radius: 4px; font-size: 13px; font-weight: 600; text-decoration: none; border: 1px solid #111; }
+.studio .login .pbtn svg { width: 18px; height: 18px; flex: none; }
+.studio .login .pbtn.google { background: #fff; color: #1f1f1f; }
+.studio .login .pbtn.google:hover { background: #f1f3f4; }
+.studio .login .pbtn.discord { background: #5865f2; color: #fff; }
+.studio .login .pbtn.discord:hover { background: #4752c4; }
+.studio .login .or { display: flex; align-items: center; gap: 10px; color: var(--ink2); font-size: 11px; margin: 4px 0; }
+.studio .login .or::before, .studio .login .or::after { content: ""; flex: 1; height: 1px; background: #444; }
 .studio .login .switch { all: unset; cursor: pointer; justify-self: center; color: var(--ink2); font-size: 12px; text-decoration: underline; }
 .studio .appbar .drop hr { border: 0; border-top: 1px solid #3c3c3f; margin: 4px 2px; }
-.studio .appbar .drop .who { padding: 4px 10px; color: var(--ink3); font-size: 11px; }
+.studio .appbar .drop .who { padding: 4px 10px; color: var(--ink3); font-size: 11px; display: grid; gap: 2px; }
+.studio .appbar .drop .who small { font-size: 10px; opacity: .8; }
 .studio .appbar .drop form { display: contents; }
 
 /* exporteren */

@@ -40,6 +40,15 @@ nooit een tweede.
 - Projecten van voor de accounts gaan naar het eerste account dat gemaakt wordt
   (`claimOrphans`). Migratie `drizzle/0002_accounts.sql` moet op prod en dev
   staan vóór deze code draait.
+- **Google en Discord** (`src/lib/oauth.ts`, routes `/api/auth/[provider]` en
+  `/api/auth/[provider]/callback`): OAuth zonder bibliotheek, state en PKCE in
+  de cookie `mm_oauth`. Een knop verschijnt alleen als `GOOGLE_CLIENT_ID/SECRET`
+  of `DISCORD_CLIENT_ID/SECRET` in de omgeving staan. Gekoppelde inlogs staan in
+  `identities`; een geverifieerd e-mailadres koppelt aan het bestaande account,
+  anders een nieuw account zonder wachtwoord. Koppelen kan onder Setup.
+  Callback-adres: `<site>/api/auth/<provider>/callback`. Testen zonder echte
+  provider: `OAUTH_FAKE_URL` (alleen buiten productie). Migratie
+  `drizzle/0003_identities.sql` moet op prod en dev staan vóór deze code draait.
 - Op de Mini is er een testaccount; e-mail en wachtwoord staan in `.env.local`
   (`DEV_ACCOUNT_EMAIL`, `DEV_ACCOUNT_PASSWORD`). Headless tests loggen daarmee in.
 

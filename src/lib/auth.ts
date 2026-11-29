@@ -12,7 +12,8 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "no
 import { promisify } from "node:util";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { sessions, songs, users, type User } from "@/db/schema";
+import { identities, sessions, songs, users, type User } from "@/db/schema";
+import { enabledProviders, type Provider } from "@/lib/oauth";
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
@@ -102,4 +103,16 @@ export async function tooManyAttempts(): Promise<boolean> {
   }
   a.n += 1;
   return a.n > 12;
+}
+
+/** Wat de studio van je account laat zien: naam, e-mail en welke inlog van buiten gekoppeld is. */
+export async function accountOf(user: Pick<User, "id" | "email" | "name">) {
+  const linked = await db.select({ provider: identities.provider }).from(identities).where(eq(identities.userId, user.id));
+  return {
+    name: user.name,
+    // Een account zonder geverifieerd adres heeft een nepadres; dat tonen we niet.
+    email: user.email.endsWith("@users.noreply.makemusic") ? "" : user.email,
+    linked: [...new Set(linked.map((l) => l.provider as Provider))],
+    providers: enabledProviders(),
+  };
 }

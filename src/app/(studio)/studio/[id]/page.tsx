@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
-import { requireUser } from "@/lib/auth";
+import { accountOf, requireUser } from "@/lib/auth";
 import { db } from "@/db";
 import { songs, takes as takesTable } from "@/db/schema";
 import { getDict } from "@/i18n/server";
@@ -21,5 +21,5 @@ export default async function StudioPage({ params }: { params: Promise<{ id: str
   const c = getChallenge(song.challengeId);
   const keys = song.data.questKeys ?? [song.data.key];
   const challenge: ChallengeInfo | null = c ? { ...c.text[lang], constraints: c.constraints(keys[0], keys[1]) } : null;
-  return <EditWindow song={song} takes={takes} lang={lang} challenge={challenge} account={{ name: user.name, email: user.email }} />;
+  return <EditWindow song={song} takes={takes} lang={lang} challenge={challenge} account={await accountOf(user)} />;
 }

@@ -1,5 +1,5 @@
 import { desc, eq, sql } from "drizzle-orm";
-import { requireUser } from "@/lib/auth";
+import { accountOf, requireUser } from "@/lib/auth";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
 import { getLang } from "@/i18n/server";
@@ -38,5 +38,5 @@ export default async function DashboardPage() {
   const challenges = CHALLENGES.filter(inStudio)
     .sort((a, b) => a.order - b.order)
     .map((c) => ({ id: c.id, keySlots: c.keySlots, majorOnly: !!c.majorOnly, ...c.text[lang] }));
-  return <Dashboard lang={lang} projects={projects} challenges={challenges} account={{ name: user.name, email: user.email }} />;
+  return <Dashboard lang={lang} projects={projects} challenges={challenges} account={await accountOf(user)} />;
 }

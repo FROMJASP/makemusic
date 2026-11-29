@@ -1,4 +1,4 @@
-import { pgTable, text, uuid, timestamp, jsonb, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, uuid, timestamp, jsonb, integer, primaryKey } from "drizzle-orm/pg-core";
 import type { SongData } from "@/lib/song";
 
 /** Een account. Het wachtwoord staat er alleen als scrypt-hash met zout in. */
@@ -6,7 +6,8 @@ export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull().unique(),
   name: text("name").notNull().default(""),
-  passwordHash: text("password_hash").notNull(),
+  /** Leeg bij een account dat alleen via Google of Discord inlogt. */
+  passwordHash: text("password_hash"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -24,6 +25,21 @@ export const sessions = pgTable("sessions", {
   expiresAt: timestamp("expires_at").notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
+
+/** Een gekoppelde inlog van buiten (Google, Discord): wie het daar is, en van wie hier. */
+export const identities = pgTable(
+  "identities",
+  {
+    provider: text("provider").notNull(),
+    subject: text("subject").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    email: text("email"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.subject] })],
+);
 
 export const songs = pgTable("songs", {
   id: uuid("id").primaryKey().defaultRandom(),

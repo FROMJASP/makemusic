@@ -21,7 +21,7 @@ export async function signIn(_: AuthState, form: FormData): Promise<AuthState> {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const password = String(form.get("password") ?? "");
   const [user] = await db.select().from(users).where(eq(users.email, email));
-  if (!user || !(await checkPassword(password, user.passwordHash))) return { error: "invalid" };
+  if (!user || !user.passwordHash || !(await checkPassword(password, user.passwordHash))) return { error: "invalid" };
   await startSession(user.id);
   redirect(safeNext(form.get("next")));
 }

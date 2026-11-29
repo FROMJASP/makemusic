@@ -12,6 +12,7 @@ import { LANGS } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
 import { setLanguage } from "@/app/settings-actions";
 import { signOut } from "@/app/(studio)/login/actions";
+import { PROVIDER_NAMES } from "./LoginForm";
 import { Tuner } from "@/components/Tuner";
 import { TriadTrainer } from "@/components/TriadTrainer";
 import { EnginePanel } from "@/components/EnginePanel";
@@ -25,6 +26,9 @@ type WindowId = "tuner" | "triads" | "engine" | "prefs" | "hotkeys";
 export interface Account {
   name: string;
   email: string;
+  /** Welke inlog van buiten gekoppeld is, en welke er kunnen. */
+  linked?: ("google" | "discord")[];
+  providers?: ("google" | "discord")[];
 }
 
 export function StudioMenus({ lang, children, account }: { lang: Lang; children?: React.ReactNode; account?: Account }) {
@@ -118,7 +122,17 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
               {account && (
                 <>
                   <hr />
-                  <span className="who">{account.name || account.email}</span>
+                  <span className="who">
+                    {account.name || account.email}
+                    {!!account.linked?.length && (
+                      <small>{s.authLinked} {account.linked.map((p) => PROVIDER_NAMES[p]).join(", ")}</small>
+                    )}
+                  </span>
+                  {(account.providers ?? []).filter((p) => !account.linked?.includes(p)).map((p) => (
+                    <button key={p} onClick={() => void (location.href = `/api/auth/${p}?link=1&next=${encodeURIComponent(location.pathname)}`)}>
+                      {s.authLink(PROVIDER_NAMES[p])}
+                    </button>
+                  ))}
                   <form action={signOut}>
                     <button type="submit">{s.signOut}</button>
                   </form>
