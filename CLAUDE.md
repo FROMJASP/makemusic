@@ -58,7 +58,13 @@ nooit een tweede.
   of `DISCORD_CLIENT_ID/SECRET` in de omgeving staan. Gekoppelde inlogs staan in
   `identities`; een geverifieerd e-mailadres koppelt aan het bestaande account,
   anders een nieuw account zonder wachtwoord. Koppelen kan onder Setup.
-  Callback-adres: `<site>/api/auth/<provider>/callback`. Testen zonder echte
+  Callback-adres: `<site>/api/auth/<provider>/callback` (ohmydaw.com, dev en
+  mini staan bij beide). Google: project `ohmydaw` onder Jaspers privé-Gmail,
+  client "OhMyDAW web", in productie. Discord: app "OhMyDAW"
+  (`1576410398570192956`) onder Jaspers account. Geheimen staan in Coolify en
+  `.env.local`, nergens anders; Jasper plakt ze zelf (read -rs in de terminal).
+  Privacypagina `/privacy` (EN/NL): pas aan als er iets bijkomt dat we bewaren.
+  contact@ohmydaw.com stuurt door via Cloudflare Email Routing. Testen zonder echte
   provider: `OAUTH_FAKE_URL` (alleen buiten productie). Migratie
   `drizzle/0003_identities.sql` moet op prod en dev staan vóór deze code draait.
 - Op de Mini is er een testaccount; e-mail en wachtwoord staan in `.env.local`
