@@ -643,6 +643,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   // ---------------------------------------------------------------- opnemen
   const recordingRef = useRef(false);
+  // Click aan of uit terwijl het speelt: meteen horen, niet pas bij de volgende start.
+  useEffect(() => {
+    transport.current?.setMetronome(click && (!clickRecOnly || recording));
+  }, [click, clickRecOnly, recording]);
   const armedRef = useRef<Armed[]>([]);
   /** De ronde die nu loopt. Min één: we tellen nog af, of de eerste knip moet nog komen. */
   const lapRef = useRef(-1);

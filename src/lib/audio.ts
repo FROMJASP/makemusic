@@ -224,6 +224,8 @@ export interface Transport {
   startsAt: number;
   /** Hoe lang één maat duurt. */
   barDur: number;
+  /** De klik aan of uit zetten terwijl hij loopt. */
+  setMetronome(on: boolean): void;
 }
 
 export interface PlayOptions {
@@ -290,6 +292,11 @@ export async function playBars(
   const clicks = c.createGain();
   clicks.gain.value = 0.9;
   clicks.connect(opts.outs?.click ?? c.destination);
+  // De klik van de maten zelf heeft een eigen schakelaar, zodat Click ook tijdens
+  // het afspelen aan en uit kan. Hij wordt altijd ingepland, uit is volume nul.
+  const metro = c.createGain();
+  metro.gain.value = opts.metronome ? 1 : 0;
+  metro.connect(clicks);
 
   const start = c.currentTime + 0.12;
   const leadBars = opts.countIn ? Math.max(1, Math.round(opts.countInBars ?? 1)) : 0;
@@ -312,7 +319,7 @@ export async function playBars(
   }
 
   function scheduleBar(bar: { chord: string; key: Key }, at: number) {
-    for (const voice of guideBar(c, bar, at, { beats, beat, metronome: opts.metronome, chords: withChords, accent, chordsOut: master, clickOut: clicks, after: firstSound })) {
+    for (const voice of guideBar(c, bar, at, { beats, beat, metronome: true, chords: withChords, accent, chordsOut: master, clickOut: metro, after: firstSound })) {
       live.push({ voice, until: at + barDur + 1 });
     }
   }
@@ -376,6 +383,9 @@ export async function playBars(
   return {
     startsAt: zero,
     barDur,
+    setMetronome(on: boolean) {
+      metro.gain.setTargetAtTime(on ? 1 : 0, c.currentTime, 0.01);
+    },
     stop() {
       cleanup();
       const now = c.currentTime;
