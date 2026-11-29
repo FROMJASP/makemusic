@@ -15,7 +15,7 @@ const TEXT = {
   en: {
     title: "Privacy",
     updated: `Last updated ${UPDATED}.`,
-    intro: "OhMyDAW is a free, open-source music app made by Jasper Hartsuijker in the Netherlands. This page says what we keep about you and why. We keep as little as we can.",
+    intro: "OhMyDAW is a free, open-source DAW made by Jasper Hartsuijker in the Netherlands. This page says what we keep about you and why. We keep as little as we can.",
     sections: [
       ["Your account", "Your email address, your name if you give one, and your password as a salted scrypt hash (never the password itself). If you sign in with Google or Discord, we keep which account that is (its id) and the email address it gives us. We use this only to sign you in."],
       ["Your projects", "Your songs live on our server: titles, chords, tracks, regions, drum patterns, the mix and how you left the studio. Of your recordings we only keep the details (length, tempo, where they sit). The sound itself stays in your browser on the computer you recorded on and is never uploaded."],
@@ -31,7 +31,7 @@ const TEXT = {
   nl: {
     title: "Privacy",
     updated: `Bijgewerkt op ${UPDATED}.`,
-    intro: "OhMyDAW is een gratis muziekapp met open broncode, gemaakt door Jasper Hartsuijker in Nederland. Hier staat wat we van je bewaren en waarom. Zo weinig mogelijk.",
+    intro: "OhMyDAW is een gratis DAW met open broncode, gemaakt door Jasper Hartsuijker in Nederland. Hier staat wat we van je bewaren en waarom. Zo weinig mogelijk.",
     sections: [
       ["Je account", "Je e-mailadres, je naam als je die opgeeft, en je wachtwoord als scrypt-hash met zout (nooit het wachtwoord zelf). Log je in met Google of Discord, dan bewaren we welk account dat is (het id) en het e-mailadres dat we krijgen. Alleen om je in te laten loggen."],
       ["Je projecten", "Je stukken staan op onze server: titels, akkoorden, sporen, regions, drumpatronen, de mix en hoe je de studio achterliet. Van je opnames bewaren we alleen de gegevens (lengte, tempo, waar ze staan). Het geluid zelf blijft in je browser op de computer waarop je opnam en gaat nooit naar ons."],

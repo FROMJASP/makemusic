@@ -10,10 +10,12 @@ en `ohmydaw-desktop`. Opslagsleutels in de browser (`makemusic-*`, IndexedDB
 `makemusic`) blijven zo heten, anders raakt iemand zijn opnames kwijt. De map
 op de Mini en de launchd-naam heten nog makemusic.
 
-Een DAW waarin je muziek leert begrijpen door zelf stukken te schrijven en op
-te nemen, in de stijl van Pro Tools. Engels standaard, Nederlands als keuze.
-Geen figuurtjes of perkament meer (Jasper, 28-11-2026: "maak er maar gewoon
-een daw van zonder figuurtjes voor nu").
+**Een volledige DAW**, in de stijl van Pro Tools, in de browser en als
+desktop-app. Engels standaard, Nederlands als keuze. Niet meer gebracht als
+leerapp (Jasper, 29-11-2026: "OHMYDAW wordt gewoon een volledige daw"): de
+akkoord- en toonsoorthulp, challenges en theorie zijn functies, geen verhaal.
+Teksten op de site, README, Discord en GitHub praten over opnemen, bewerken,
+mixen en exporteren. Geen figuurtjes of perkament (28-11-2026).
 
 ## Meteen weten
 

@@ -12,9 +12,9 @@ import { latestRelease, Platform, Release } from "@/lib/releases";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "OhMyDAW: leer muziek door het te maken",
+  title: "OhMyDAW: a complete DAW in your browser",
   description:
-    "Haal liedjes uit elkaar, schrijf je eigen en neem ze op. Studio, notatie en leraar in één, voor Windows, Mac en Linux.",
+    "Record, edit, mix and export in your browser or on Windows, Mac and Linux. Free and open source.",
 };
 
 type Os = "windows" | "mac" | "linux" | null;

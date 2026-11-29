@@ -1,7 +1,7 @@
 # Contributing to OhMyDAW
 
-Thanks for wanting to help. OhMyDAW is a DAW in the browser (and a desktop app)
-that teaches music theory while you make music. Bug fixes, features, sounds,
+Thanks for wanting to help. OhMyDAW is a complete DAW in the browser (and a
+desktop app): record, edit, mix and export. Bug fixes, features, sounds,
 translations and docs are all welcome.
 
 **Talk first for anything big.** Open an issue or ask in `💬｜general` on
@@ -81,7 +81,8 @@ These keep OhMyDAW trustworthy and fast. Pull requests that break them get sent 
 - **Music theory is checked against a hand-written truth.** Changing notes,
   keys, chords, chord shapes or analysis? Add the expected values to
   `scripts/verify-theory.ts` by hand first, from a source you trust, and never
-  by copying what the code prints. A wrong note in a lesson is not ugly, it is wrong.
+  by copying what the code prints. A wrong chord name or a transposition that
+  lands on the wrong note is a bug, not a detail.
 - **Everything you set in the studio is saved with the project** (`SongData`)
   and survives a reload. Test that with a reload.
 - **Audio files the user brings in are copied into the project**, never only

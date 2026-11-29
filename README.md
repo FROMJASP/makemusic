@@ -2,9 +2,9 @@
 
 # OhMyDAW
 
-A free, open-source DAW in your browser and on your desktop. Write chords,
-record yourself, program drums, mix and export, while the app explains the
-music theory behind what you play.
+A complete, free and open-source DAW, in your browser and on your desktop.
+Record, edit, comp, program drums, mix with effects and export, in the
+layout you know from Pro Tools.
 
 **Try it:** [ohmydaw.com](https://ohmydaw.com) ·
 **Talk:** [Discord](https://discord.gg/VF4EYPXdeQ) ·
@@ -19,8 +19,8 @@ music theory behind what you play.
   and loop recording (one take per pass).
 - **A drum sequencer** like FL Studio's channel rack, with synthesized sounds,
   swing, grooves and velocity.
-- **Chords and theory**: type chords, see what they do in the key, get the
-  diatonic chords of any key, transpose.
+- **Chords and key**: type chords into the timeline, transpose, see which
+  chords belong to your key.
 - **Export** to WAV (16 or 24 bit) or stems.
 - **Your hotkeys**: sets per person, with templates from Pro Tools, Logic,
   Ableton, Cubase and REAPER.

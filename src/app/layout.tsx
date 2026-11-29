@@ -16,7 +16,7 @@ const nunito = Nunito({ subsets: ["latin"], variable: "--font-nunito" });
 
 export const metadata: Metadata = {
   title: "OhMyDAW",
-  description: "Muziek leren door het te maken",
+  description: "A free, open-source DAW in your browser: record, edit, mix and export.",
 };
 
 /**

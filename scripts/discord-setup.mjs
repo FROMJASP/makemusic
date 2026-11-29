@@ -94,7 +94,7 @@ await ensure("📝｜patch-notes", T.text, { parent_id: catStart.id, position: 3
 
 const general = await ensure("💬｜general", T.text, { parent_id: catCommunity.id, position: 0, topic: "Talk about anything music." });
 await ensure("🎧｜show-your-music", T.text, { parent_id: catCommunity.id, position: 1, topic: "Share what you made in OhMyDAW (or anywhere). Feedback welcome." });
-await ensure("🎼｜theory-and-questions", T.text, { parent_id: catCommunity.id, position: 2, topic: "Chords, keys, rhythm, why something sounds the way it does." });
+await ensure("🎚️｜mixing-and-production", T.text, { parent_id: catCommunity.id, position: 2, topic: "Mixing, effects, arranging, getting a song finished." });
 await ensure("🎸｜gear-and-setup", T.text, { parent_id: catCommunity.id, position: 3, topic: "Audio interfaces, mics, guitars, latency, headphones." });
 await ensure("🇳🇱｜nederlands", T.text, { parent_id: catCommunity.id, position: 4, topic: "Voor wie liever Nederlands praat." });
 await ensure("🍿｜off-topic", T.text, { parent_id: catCommunity.id, position: 5 });
@@ -117,7 +117,7 @@ await ensure("site-activity", T.text, { parent_id: catStaff.id, position: 1, top
 
 // ------------------------------------------------------------------ server
 await api("PATCH", `/guilds/${G}`, {
-  description: "OhMyDAW: a free, open-source DAW in your browser. Write, record and mix songs, and learn music theory while you do.",
+  description: "OhMyDAW: a complete, free and open-source DAW in your browser. Record, edit, mix and export.",
   system_channel_id: general.id,
   rules_channel_id: rules.id,
   verification_level: 1,
@@ -139,7 +139,7 @@ async function pin(ch, content) {
 await pin(welcome, [
   "# Welcome to OhMyDAW 🎛️",
   "",
-  "OhMyDAW is a free, open-source DAW that runs in your browser (and as a desktop app). Write chords, record yourself, program drums, mix, and export, while the app explains the music theory behind what you play.",
+  "OhMyDAW is a complete, free and open-source DAW that runs in your browser (and as a desktop app). Record, edit, comp, program drums, mix with effects and export, in the layout you know from Pro Tools.",
   "",
   `🌐 **Open the studio:** ${SITE}`,
   "💻 **Source code:** <https://github.com/FROMJASP/ohmydaw>",
