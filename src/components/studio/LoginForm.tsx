@@ -75,6 +75,7 @@ export function LoginForm({ lang, next, startNew, providers, error }: {
             <input name="password" type="password" required minLength={creating ? 8 : 1} autoComplete={creating ? "new-password" : "current-password"} />
           </label>
           {state.error && <p className="err">{s.authErrors[state.error]}</p>}
+          {!creating && <a href="/login/forgot" className="forgot">{s.authForgot}</a>}
           <button className="b on big" type="submit" disabled={busy}>{creating ? s.authCreateButton : s.authSignInButton}</button>
           <button type="button" className="switch" onClick={() => setCreating((v) => !v)}>
             {creating ? s.authHaveAccount : s.authNoAccount}

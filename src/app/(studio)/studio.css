@@ -654,3 +654,6 @@ body:has(.studio)::after { display: none; }
 .studio .brand .brand-mark { height: 12px; width: auto; display: block; }
 .studio .brand .brand-word { font-weight: 400; letter-spacing: 0.01em; }
 .studio .brand .brand-word b { font-weight: 800; }
+.studio .login .note { margin: 0; color: var(--ink2); font-size: 13px; line-height: 1.5; }
+.studio .login .forgot { justify-self: end; margin-top: -4px; color: var(--ink2); font-size: 12px; }
+.studio .login .forgot:hover { color: var(--ink); }

@@ -41,6 +41,17 @@ export const identities = pgTable(
   (t) => [primaryKey({ columns: [t.provider, t.subject] })],
 );
 
+/** Een link uit een wachtwoord-vergeten-mail: alleen de sha256 van het token, één keer te gebruiken. */
+export const passwordResets = pgTable("password_resets", {
+  id: text("id").primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
 export const songs = pgTable("songs", {
   id: uuid("id").primaryKey().defaultRandom(),
   /** Van wie het project is. Leeg alleen bij projecten van voor de accounts. */
