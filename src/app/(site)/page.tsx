@@ -10,7 +10,7 @@ import { latestRelease, Platform, Release } from "@/lib/releases";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "makemusic: leer muziek door het te maken",
+  title: "OhMyDAW: leer muziek door het te maken",
   description:
     "Haal liedjes uit elkaar, schrijf je eigen en neem ze op. Studio, notatie en leraar in één, voor Windows, Mac en Linux.",
 };
@@ -50,7 +50,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
   return (
     <div className="site">
       <header className="top">
-        <Link href="/" className="brand">makemusic</Link>
+        <Link href="/" className="brand">OhMyDAW</Link>
         <nav>
           <a href="#features" className="hide-sm">{s.navFeatures}</a>
           <a href="#download" className="hide-sm">{s.navDownload}</a>

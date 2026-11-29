@@ -11,8 +11,8 @@ import { useEffect, useState } from "react";
 import { useT } from "@/i18n/client";
 
 const TEXT = {
-  nl: { ready: "Er staat een nieuwe versie van makemusic klaar.", reload: "Herladen", saving: "Eerst opslaan" },
-  en: { ready: "A new version of makemusic is ready.", reload: "Reload", saving: "Saving first" },
+  nl: { ready: "Er staat een nieuwe versie van OhMyDAW klaar.", reload: "Herladen", saving: "Eerst opslaan" },
+  en: { ready: "A new version of OhMyDAW is ready.", reload: "Reload", saving: "Saving first" },
 };
 
 declare global {

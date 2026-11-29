@@ -38,7 +38,7 @@ export function LoginForm({ lang, next, startNew, providers, error }: {
   return (
     <div className="studio">
       <div className="appbar">
-        <span className="brand">makemusic</span>
+        <span className="brand">OhMyDAW</span>
       </div>
       <div className="login">
         <div className="box">

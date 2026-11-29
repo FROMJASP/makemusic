@@ -6,7 +6,7 @@ const nl = {
   tab: "Motor",
   title: "Geluidsmotor",
   onlyDesktop:
-    "Dit scherm werkt alleen in de desktop-app. Daar praat makemusic rechtstreeks met je geluidskaart, zodat je jezelf zonder hoorbare vertraging hoort.",
+    "Dit scherm werkt alleen in de desktop-app. Daar praat OhMyDAW rechtstreeks met je geluidskaart, zodat je jezelf zonder hoorbare vertraging hoort.",
   input: "Ingang",
   output: "Uitgang",
   noInput: "geen ingang",
@@ -53,7 +53,7 @@ const en: DesktopDict = {
   tab: "Engine",
   title: "Audio engine",
   onlyDesktop:
-    "This screen only works in the desktop app. There makemusic talks to your audio interface directly, so you hear yourself without audible delay.",
+    "This screen only works in the desktop app. There OhMyDAW talks to your audio interface directly, so you hear yourself without audible delay.",
   input: "Input",
   output: "Output",
   noInput: "no input",

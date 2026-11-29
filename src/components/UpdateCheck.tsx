@@ -14,7 +14,7 @@ import type { Lang } from "@/i18n/dict";
 
 const TEXT = {
   nl: {
-    available: (v: string) => `Er is een nieuwe versie van makemusic: ${v}`,
+    available: (v: string) => `Er is een nieuwe versie van OhMyDAW: ${v}`,
     install: "Bijwerken",
     later: "Later",
     downloading: (pct: number | null) => (pct === null ? "Downloaden" : `Downloaden ${pct}%`),
@@ -26,7 +26,7 @@ const TEXT = {
     upToDate: "Je hebt de nieuwste versie.",
   },
   en: {
-    available: (v: string) => `A new version of makemusic is available: ${v}`,
+    available: (v: string) => `A new version of OhMyDAW is available: ${v}`,
     install: "Update",
     later: "Later",
     downloading: (pct: number | null) => (pct === null ? "Downloading" : `Downloading ${pct}%`),

@@ -15,7 +15,7 @@ const fraunces = Fraunces({
 const nunito = Nunito({ subsets: ["latin"], variable: "--font-nunito" });
 
 export const metadata: Metadata = {
-  title: "makemusic",
+  title: "OhMyDAW",
   description: "Muziek leren door het te maken",
 };
 

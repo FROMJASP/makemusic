@@ -175,7 +175,7 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
                   <AudioSettings />
                   <UpdateSettings />
                   <p className="src">
-                    makemusic · <a href="https://github.com/FROMJASP/makemusic">{s.sourceCode}</a> · AGPL-3.0
+                    OhMyDAW · <a href="https://github.com/FROMJASP/makemusic">{s.sourceCode}</a> · AGPL-3.0
                   </p>
                 </div>
               )}

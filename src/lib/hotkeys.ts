@@ -215,7 +215,7 @@ const COMMON: Raw = { preferences: "Mod+,", clear: ["Delete", "Backspace"], undo
 
 const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
   makemusic: {
-    name: "makemusic",
+    name: "OhMyDAW",
     bindings: {
       ...COMMON,
       play: "Space", toStart: "Enter", record: "R", loop: "L", click: "K", countIn: "Shift+K", tapTempo: "T",

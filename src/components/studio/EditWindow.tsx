@@ -1161,7 +1161,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Spatie: afspelen of stoppen (ook van een opname). Enter: naar het begin.
   // F12 of Cmd/Ctrl+Spatie: opnemen, zoals in Pro Tools.
   // ---------------------------------------------------------------- tap tempo
-  // Klik TAP en je zit in de tapmodus: tap met zijn toets (T in de makemusic-set)
+  // Klik TAP en je zit in de tapmodus: tap met zijn toets (T in de OhMyDAW-set)
   // en het tempo loopt live mee in het venster. Klik nog eens op TAP (of Esc) en
   // het tempo wordt gezet, als één stap om terug te draaien. De toets zelf zet
   // de tapmodus ook aan, zodat je meteen kunt beginnen.
@@ -1562,7 +1562,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   return (
     <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
       <div className="appbar">
-        <span className="brand">makemusic</span>
+        <span className="brand">OhMyDAW</span>
         <StudioMenus lang={lang} account={account}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
         </StudioMenus>

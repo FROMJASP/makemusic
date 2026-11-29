@@ -54,7 +54,7 @@ export function Dashboard({ lang, projects, challenges, account }: { lang: Lang;
   return (
     <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
       <div className="appbar">
-        <span className="brand">makemusic</span>
+        <span className="brand">OhMyDAW</span>
         <StudioMenus lang={lang} account={account} />
         <span className="ttl">{s.dashboard}</span>
       </div>

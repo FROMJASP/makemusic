@@ -43,7 +43,7 @@ const KEY = "makemusic-hotkeys-v1";
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
 
 function fresh(mac: boolean): Stored {
-  return { active: "default", sets: [{ id: "default", name: "makemusic", template: "makemusic", bindings: templateBindings("makemusic", mac) }] };
+  return { active: "default", sets: [{ id: "default", name: "OhMyDAW", template: "makemusic", bindings: templateBindings("makemusic", mac) }] };
 }
 
 let cache: Stored | null = null;

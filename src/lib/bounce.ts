@@ -115,7 +115,7 @@ export function peakDb(buffer: AudioBuffer): number {
   return peak > 0 ? 20 * Math.log10(peak) : -Infinity;
 }
 
-const safe = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() || "makemusic";
+const safe = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() || "OhMyDAW";
 
 /**
  * De export. Zonder stems een WAV van de mix; met stems een zip met de mix en

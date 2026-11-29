@@ -65,10 +65,10 @@ const nl = {
 
   truthTitle: "Wat we zeggen, klopt",
   truthBody:
-    "Een verkeerde noot in een lesboek is niet lelijk maar fout: wie hem naspeelt hoort iets anders dan er staat. Daarom wordt alles wat makemusic over muziek zegt nagerekend tegen een met de hand geschreven waarheid. Elke toonsoort met zijn spelling, elke greep, elke drieklank op de hele hals, en of de toon die je hoort ook echt de toon is die er staat.",
+    "Een verkeerde noot in een lesboek is niet lelijk maar fout: wie hem naspeelt hoort iets anders dan er staat. Daarom wordt alles wat OhMyDAW over muziek zegt nagerekend tegen een met de hand geschreven waarheid. Elke toonsoort met zijn spelling, elke greep, elke drieklank op de hele hals, en of de toon die je hoort ook echt de toon is die er staat.",
   truthChecks: ["24 toonsoorten", "elke greep klinkt als zijn akkoord", "48 drieklanken op 4 snarensets", "tonen tot op een cent zuiver"],
 
-  downloadTitle: "Download makemusic",
+  downloadTitle: "Download OhMyDAW",
   downloadIntro: "De desktop-app heeft alles van de browserversie, plus opnemen met je geluidskaart zonder hoorbare vertraging.",
   downloadSoon: "De eerste versie staat er bijna. Kom snel terug, of probeer het intussen in je browser.",
   notYet: "Nog niet beschikbaar",
@@ -159,10 +159,10 @@ const en: SiteDict = {
 
   truthTitle: "What we say is right",
   truthBody:
-    "A wrong note in a lesson isn't ugly but wrong: whoever plays it hears something other than what's written. That's why everything makemusic says about music is checked against a hand-written truth. Every key with its spelling, every chord shape, every triad across the neck, and whether the pitch you hear is really the pitch on the page.",
+    "A wrong note in a lesson isn't ugly but wrong: whoever plays it hears something other than what's written. That's why everything OhMyDAW says about music is checked against a hand-written truth. Every key with its spelling, every chord shape, every triad across the neck, and whether the pitch you hear is really the pitch on the page.",
   truthChecks: ["24 keys", "every shape sounds like its chord", "48 triads on 4 string sets", "pitches true to a cent"],
 
-  downloadTitle: "Download makemusic",
+  downloadTitle: "Download OhMyDAW",
   downloadIntro: "The desktop app has everything from the browser version, plus recording through your audio interface without audible delay.",
   downloadSoon: "The first version is almost here. Check back soon, or try it in your browser meanwhile.",
   notYet: "Not available yet",
