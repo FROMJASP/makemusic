@@ -135,6 +135,14 @@ export interface StudioState {
   /** Aftellen: hoeveel maten, en alleen tijdens opnemen. */
   countInBars?: number;
   countInRecOnly?: boolean;
+  /** Na stoppen terug naar de cursor ("cursor") of doorgaan waar je stopte ("continue"). */
+  playFrom?: "cursor" | "continue";
+  /** Het beeld schuift mee met de playhead. */
+  follow?: boolean;
+  /** Staat er niets scherp, dan neemt het geselecteerde spoor op. */
+  autoArm?: boolean;
+  /** Het drumvenster los: plek en maat. */
+  drumFloat?: { x: number; y: number; w: number; h: number } | null;
   /** Hoe je het laatst exporteerde: zo staat het de volgende keer weer klaar. */
   export?: { bits?: 16 | 24; rate?: 44100 | 48000; chords?: boolean; click?: boolean; stems?: boolean };
 }

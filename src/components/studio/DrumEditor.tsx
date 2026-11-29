@@ -4,7 +4,10 @@
 // Studio: per klank een rij stappen. Klik zet een stap aan of uit, slepen
 // schildert een hele rij, rechtermuisknop of Shift-klik wisselt tussen normaal,
 // accent en ghost. Bovenin het patroon, de lengte, de swing en de grooves.
-// "Patroon spelen" laat alleen dit patroon in een lus horen.
+// "Patroon spelen" laat alleen dit patroon in een lus horen. Onderaan de
+// velocitybaan van de gekozen klank: slepen zet per stap hoe hard. Het venster
+// kan los zweven (en groter); tijdens het afspelen van het stuk loopt de
+// playhead mee over de stappen.
 
 import { useEffect, useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
@@ -17,6 +20,7 @@ import {
   stepTime,
   STEPS_PER_BAR,
   VELOCITY,
+  type DrumClip,
   type DrumKit,
   type GrooveId,
   type Pattern,
@@ -25,13 +29,22 @@ import { auditionPad, scheduleDrums } from "@/lib/drumPlay";
 import { audioContext } from "@/lib/audio";
 import { getMixer } from "@/lib/mixer";
 
+/** Waar en hoe groot het losse venster staat. */
+export interface FloatBox { x: number; y: number; w: number; h: number }
+
 export function DrumEditor({
-  track, patternId, bpm, s, onKit, onPattern, onClose,
+  track, patternId, bpm, s, clips, followRef, float, onFloat, onKit, onPattern, onClose,
 }: {
   track: TrackSpec;
   patternId: string;
   bpm: number;
   s: StudioDict;
+  /** De blokken van dit spoor, om de playhead van het stuk te volgen. */
+  clips: DrumClip[];
+  /** Hier hangt de studio de plek van de playhead aan (in maten, null is gestopt). */
+  followRef: React.MutableRefObject<((bar: number | null) => void) | null>;
+  float: FloatBox | null;
+  onFloat(box: FloatBox | null): void;
   onKit(fn: (kit: DrumKit) => DrumKit): void;
   onPattern(id: string): void;
   onClose(): void;
@@ -40,17 +53,57 @@ export function DrumEditor({
   const pattern = kit.patterns.find((p) => p.id === patternId) ?? kit.patterns[0];
   const kitRef = useRef(kit);
   const patRef = useRef(pattern);
+  const clipsRef = useRef(clips);
   useEffect(() => {
     kitRef.current = kit;
     patRef.current = pattern;
+    clipsRef.current = clips;
   });
+
+  // ---------------------------------------------------------------- de lopende stap
+  // Buiten React om: per stap een kolom oplichten.
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const lit = useRef(-1);
+  const light = (step: number) => {
+    if (step === lit.current) return;
+    const box = rowsRef.current;
+    if (!box) return;
+    box.querySelectorAll(".st.now").forEach((el) => el.classList.remove("now"));
+    if (step >= 0) box.querySelectorAll(`[data-step="${step}"]`).forEach((el) => el.classList.add("now"));
+    lit.current = step;
+  };
+  const stepAt = (into: number, p: Pattern, barDur: number) => {
+    const stepDur = barDur / STEPS_PER_BAR;
+    let step = 0;
+    for (let i = 0; i < p.steps; i++) if (stepTime(i, stepDur, p.swing, p.swingOn) <= into + 1e-6) step = i;
+    return step;
+  };
 
   const editPattern = (fn: (p: Pattern) => Pattern) =>
     onKit((k) => ({ ...k, patterns: k.patterns.map((p) => (p.id === pattern.id ? fn(p) : p)) }));
 
   // ---------------------------------------------------------------- patroon spelen
   const [previewing, setPreviewing] = useState(false);
-  const stepRefs = useRef<(HTMLElement | null)[]>([]);
+  const previewingRef = useRef(false);
+  useEffect(() => {
+    previewingRef.current = previewing;
+  });
+  // De playhead van het stuk: welk blok van dit patroon ligt er, en welke stap is het.
+  useEffect(() => {
+    followRef.current = (bar) => {
+      if (previewingRef.current) return;
+      const p = patRef.current;
+      if (bar === null) return light(-1);
+      const c = clipsRef.current.find((x) => x.patternId === p.id && bar >= x.start && bar < x.start + x.bars);
+      if (!c) return light(-1);
+      const len = patternBars(p);
+      const barDur = 240 / bpm;
+      light(stepAt(((bar - c.start) % len) * barDur, p, barDur));
+    };
+    return () => {
+      followRef.current = null;
+    };
+  });
   useEffect(() => {
     if (!previewing) return;
     let alive = true;
@@ -81,22 +134,14 @@ export function DrumEditor({
       pump();
       timer = window.setInterval(pump, 60);
       // De lopende stap oplichten, buiten React om.
-      let lit = -1;
-      const follow = () => {
-        raf = requestAnimationFrame(follow);
+      const run = () => {
+        raf = requestAnimationFrame(run);
         const p = patRef.current;
         const into = (ctx.currentTime - first) % (patternBars(p) * barDur);
         if (into < 0) return;
-        const stepDur = barDur / STEPS_PER_BAR;
-        let step = 0;
-        for (let i = 0; i < p.steps; i++) if (stepTime(i, stepDur, p.swing, p.swingOn) <= into) step = i;
-        if (step !== lit) {
-          stepRefs.current[lit]?.classList.remove("now");
-          stepRefs.current[step]?.classList.add("now");
-          lit = step;
-        }
+        light(stepAt(into, p, barDur));
       };
-      follow();
+      run();
       stopAll = () => {
         sources.forEach((src) => {
           try {
@@ -105,7 +150,7 @@ export function DrumEditor({
             // al klaar
           }
         });
-        stepRefs.current.forEach((el) => el?.classList.remove("now"));
+        light(-1);
       };
     });
     return () => {
@@ -134,7 +179,28 @@ export function DrumEditor({
       row[step] = value;
       return { ...p, hits: { ...p.hits, [padId]: row } };
     });
-  const cycle = (v: number) => (v === VELOCITY.normal ? VELOCITY.accent : v === VELOCITY.accent ? VELOCITY.ghost : VELOCITY.normal);
+  const cycle = (v: number) => (v >= 0.95 ? VELOCITY.ghost : v <= 0.5 ? VELOCITY.normal : VELOCITY.accent);
+
+  // ---------------------------------------------------------------- velocity
+  // De baan onderaan toont de gekozen klank; slepen zet de sterkte van de stappen
+  // die aan staan, als een lijn die je over de stappen trekt.
+  const [velPad, setVelPad] = useState(kit.pads[0]?.id ?? "");
+  const vpad = kit.pads.find((p) => p.id === velPad) ?? kit.pads[0];
+  const velDrag = useRef<{ box: DOMRect } | null>(null);
+  const velAt = (e: React.PointerEvent, box: DOMRect) => {
+    const step = Math.floor(((e.clientX - box.left) / box.width) * pattern.steps);
+    const v = Math.round(Math.max(0.05, Math.min(1, 1 - (e.clientY - box.top) / box.height)) * 100) / 100;
+    return { step, v };
+  };
+  const setVel = (e: React.PointerEvent) => {
+    const d = velDrag.current;
+    if (!d || !vpad) return;
+    const { step, v } = velAt(e, d.box);
+    if (step < 0 || step >= pattern.steps) return;
+    const cur = pattern.hits[vpad.id]?.[step] ?? 0;
+    if (cur > 0 && cur !== v) setStep(vpad.id, step, v);
+  };
+  const kindOf = (v: number) => (v <= 0 ? "" : v >= 0.95 ? "acc" : v <= 0.5 ? "ghost" : "on");
 
   function setSteps(n: 16 | 32) {
     editPattern((p) => ({
@@ -160,10 +226,56 @@ export function DrumEditor({
     onPattern(id);
   }
 
+  // ---------------------------------------------------------------- los venster
+  const winRef = useRef<HTMLDivElement>(null);
+  const move = useRef<{ x: number; y: number; box: FloatBox } | null>(null);
+  const clampBox = (b: FloatBox): FloatBox => ({
+    w: Math.max(520, Math.min(window.innerWidth, b.w)),
+    h: Math.max(220, Math.min(window.innerHeight, b.h)),
+    x: Math.max(0, Math.min(window.innerWidth - 120, b.x)),
+    y: Math.max(0, Math.min(window.innerHeight - 40, b.y)),
+  });
+  // Groter of kleiner trekken gaat met de hoek (CSS resize); bij loslaten bewaren.
+  const keepSize = () => {
+    const el = winRef.current;
+    if (!float || !el) return;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    if (Math.abs(w - float.w) > 2 || Math.abs(h - float.h) > 2) onFloat(clampBox({ ...float, w, h }));
+  };
+  const popOut = () => {
+    const w = Math.min(window.innerWidth - 40, 1060);
+    onFloat(clampBox({ x: (window.innerWidth - w) / 2, y: Math.max(60, window.innerHeight * 0.18), w, h: 460 }));
+  };
+
   const beats = Array.from({ length: pattern.steps }, (_, i) => i);
   return (
-    <div className="drumed">
-      <div className="dh">
+    <div
+      ref={winRef}
+      className={`drumed ${float ? "float" : ""}`}
+      style={float ? { left: float.x, top: float.y, width: float.w, height: float.h } : undefined}
+      onPointerUp={keepSize}
+    >
+      <div
+        className="dh"
+        onPointerDown={(e) => {
+          if (!float || e.button !== 0 || (e.target as HTMLElement).closest("button,select,input,label")) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          move.current = { x: e.clientX, y: e.clientY, box: float };
+        }}
+        onPointerMove={(e) => {
+          const m = move.current;
+          if (!m || !winRef.current) return;
+          // Meeschuiven zonder React; bij loslaten bewaren.
+          winRef.current.style.left = `${m.box.x + e.clientX - m.x}px`;
+          winRef.current.style.top = `${m.box.y + e.clientY - m.y}px`;
+        }}
+        onPointerUp={(e) => {
+          const m = move.current;
+          move.current = null;
+          if (m) onFloat(clampBox({ ...m.box, x: m.box.x + e.clientX - m.x, y: m.box.y + e.clientY - m.y }));
+        }}
+      >
         <span className="ttl">{track.name}</span>
         <select value={pattern.id} onChange={(e) => onPattern(e.target.value)} title={s.patternWord}>
           {kit.patterns.map((p) => (
@@ -230,14 +342,24 @@ export function DrumEditor({
         <button className={`b ${previewing ? "on" : ""}`} onClick={() => setPreviewing((v) => !v)}>
           {previewing ? s.stopPattern : s.playPattern}
         </button>
+        <button className="b dark" title={float ? s.dockWindow : s.floatWindow} onClick={() => (float ? onFloat(null) : popOut())}>
+          {float ? "▁" : "⧉"}
+        </button>
         <button className="b dark" onClick={onClose} aria-label={s.close}>×</button>
       </div>
-      <div className="rows" style={{ ["--steps" as string]: pattern.steps }}>
+      <div className="rows" ref={rowsRef} style={{ ["--steps" as string]: pattern.steps }}>
         {kit.pads.map((pad) => {
           const row = pattern.hits[pad.id] ?? [];
           return (
             <div key={pad.id} className={`pr ${pad.mute ? "muted" : ""}`}>
-              <button className="pn" onPointerDown={() => void audition(pad.id)} title={s.auditionHint}>{s.drumNames[pad.sound]}</button>
+              <button
+                className={`pn ${vpad?.id === pad.id ? "vsel" : ""}`}
+                onPointerDown={() => {
+                  setVelPad(pad.id);
+                  void audition(pad.id);
+                }}
+                title={s.auditionHint}
+              >{s.drumNames[pad.sound]}</button>
               <button
                 className={`b mute ${pad.mute ? "on" : ""}`}
                 onClick={() => onKit((k) => ({ ...k, pads: k.pads.map((p) => (p.id === pad.id ? { ...p, mute: !p.mute } : p)) }))}
@@ -248,6 +370,12 @@ export function DrumEditor({
                 onChange={(e) => onKit((k) => ({ ...k, pads: k.pads.map((p) => (p.id === pad.id ? { ...p, volumeDb: Number(e.target.value) } : p)) }))}
               />
               <input
+                className="pan" type="range" min={-1} max={1} step={0.05} title={s.padPan}
+                value={pad.pan ?? 0}
+                onDoubleClick={() => onKit((k) => ({ ...k, pads: k.pads.map((p) => (p.id === pad.id ? { ...p, pan: 0 } : p)) }))}
+                onChange={(e) => onKit((k) => ({ ...k, pads: k.pads.map((p) => (p.id === pad.id ? { ...p, pan: Number(e.target.value) } : p)) }))}
+              />
+              <input
                 className="tune num" type="number" min={-12} max={12} step={1} title={s.padTune}
                 value={pad.tune ?? 0}
                 onChange={(e) => onKit((k) => ({ ...k, pads: k.pads.map((p) => (p.id === pad.id ? { ...p, tune: Math.max(-12, Math.min(12, Math.round(Number(e.target.value) || 0))) } : p)) }))}
@@ -255,12 +383,14 @@ export function DrumEditor({
               <div className="steps">
                 {beats.map((i) => {
                   const v = row[i] ?? 0;
-                  const kind = v <= 0 ? "" : v >= VELOCITY.accent ? "acc" : v <= VELOCITY.ghost ? "ghost" : "on";
+                  const kind = kindOf(v);
                   return (
                     <span
                       key={i}
-                      ref={pad === kit.pads[0] ? (el) => void (stepRefs.current[i] = el) : undefined}
+                      data-step={i}
                       className={`st ${kind} ${Math.floor(i / 4) % 2 ? "odd" : ""}`}
+                      style={v > 0 ? { ["--v" as string]: v } : undefined}
+                      title={v > 0 ? `${Math.round(v * 100)}%` : undefined}
                       onPointerDown={(e) => {
                         e.preventDefault();
                         if (e.button === 2 || e.shiftKey) {
@@ -284,6 +414,36 @@ export function DrumEditor({
           );
         })}
       </div>
+      {vpad && (
+        <div className="vel" style={{ ["--steps" as string]: pattern.steps }}>
+          <div className="vh">
+            <span>{s.velocity}</span>
+            <b>{s.drumNames[vpad.sound]}</b>
+            <small>{s.velocityHint}</small>
+          </div>
+          <div
+            className="vbars"
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              velDrag.current = { box: e.currentTarget.getBoundingClientRect() };
+              setVel(e);
+            }}
+            onPointerMove={setVel}
+            onPointerUp={() => (velDrag.current = null)}
+            onPointerCancel={() => (velDrag.current = null)}
+          >
+            {beats.map((i) => {
+              const v = pattern.hits[vpad.id]?.[i] ?? 0;
+              return (
+                <span key={i} data-step={i} className={`vb st-col ${v > 0 ? kindOf(v) : "off"}`}>
+                  {v > 0 && <i style={{ height: `${v * 100}%` }} />}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

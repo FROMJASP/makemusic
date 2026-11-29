@@ -38,7 +38,7 @@ import { upsertSong } from "@/app/actions";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { RegionClip } from "./RegionClip";
 import { bounce, saveFile } from "@/lib/bounce";
-import { DrumEditor } from "./DrumEditor";
+import { DrumEditor, type FloatBox } from "./DrumEditor";
 import { FxWindow } from "./FxWindow";
 import { newEffect, type Effect, type EffectType } from "@/lib/effects";
 import { DrumClipView } from "./DrumClip";
@@ -246,6 +246,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [clickRecOnly, setClickRecOnly] = useState(saved0.clickRecOnly ?? false);
   const [countInBars, setCountInBars] = useState(saved0.countInBars ?? 1);
   const [countInRecOnly, setCountInRecOnly] = useState(saved0.countInRecOnly ?? false);
+  const [playFrom, setPlayFrom] = useState<"cursor" | "continue">(saved0.playFrom ?? "cursor");
+  const [follow, setFollow] = useState(saved0.follow ?? true);
+  const [autoArm, setAutoArm] = useState(saved0.autoArm ?? true);
+  /** Waar de playhead nu is, in maten; om na stoppen door te kunnen gaan. */
+  const lastPos = useRef<number | null>(null);
   const ctx = useContextMenu();
   const exp0 = saved0.export ?? {};
   const [exportOpts, setExportOpts] = useState({
@@ -276,9 +281,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // kan wheel niet tegenhouden en dan zoomt de browser de hele pagina.
   const editRef = useRef<HTMLDivElement>(null);
   const zoomAnchor = useRef<{ bar: number; x: number } | null>(null);
+  /** Hoe breed de tijdlijn in beeld is, zodat het raster altijd tot de rechterrand doorloopt. */
+  const [viewW, setViewW] = useState(0);
   useEffect(() => {
     const el = editRef.current;
     if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const hd = parseFloat(getComputedStyle(el).getPropertyValue("--hd")) || 330;
+      setViewW(Math.max(0, el.clientWidth - hd));
+    });
+    ro.observe(el);
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
@@ -292,7 +304,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       });
     };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("wheel", onWheel);
+    };
   }, [view]);
   // Na het zoomen de maat onder de muis op zijn plek houden.
   useEffect(() => {
@@ -311,6 +326,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [addMenu, setAddMenu] = useState(false);
   /** Welk drumspoor open staat in de sequencer, en welk patroon je per spoor bewerkt. */
   const [drumEditor, setDrumEditor] = useState<string | null>(null);
+  /** Het losse drumvenster: plek en maat, of null als hij onderin vastzit. */
+  const [drumFloat, setDrumFloat] = useState<FloatBox | null>(saved0.drumFloat ?? null);
+  const drumFollow = useRef<((bar: number | null) => void) | null>(null);
   const [patternOf, setPatternOf] = useState<Record<string, string>>({});
   const [selClip, setSelClip] = useState<{ trackId: string; id: string } | null>(null);
   useEffect(() => {
@@ -455,6 +473,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     [barW, bpm],
   );
   useEffect(() => showPos(cursor), [cursor, showPos]);
+  /** Loopt de playhead uit beeld, dan een pagina verder, zoals in Pro Tools. */
+  function keepInView(at: number) {
+    const el = editRef.current;
+    if (!el || !viewW) return;
+    const x = at * barW;
+    if (x > el.scrollLeft + viewW - 24 || x < el.scrollLeft) el.scrollLeft = Math.max(0, x - 24);
+  }
 
   // ---------------------------------------------------------------- ingang
   // De ingang gaat open zodra er een spoor scherpstaat, zodat de meter meteen
@@ -511,11 +536,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
 
   function stop() {
+    const at = lastPos.current;
+    lastPos.current = null;
     transport.current?.stop();
     transport.current = null;
     stopComps();
     setPlaying(false);
-    showPos(cursor);
+    // Doorgaan waar je stopte, of terug naar waar je de cursor had gezet.
+    if (playFrom === "continue" && at !== null && !sel) setCursor(Math.max(0, Math.min(total - 0.001, at)));
+    else showPos(cursor);
   }
 
   /**
@@ -524,7 +553,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * andere sporen, alleen niet de sporen waarop je nu speelt.
    */
   async function run(forRecording: boolean) {
-    const from = sel ? sel.from : Math.floor(cursor);
+    // Zonder selectie begin je precies op de cursor, ook midden in een maat.
+    const begin = sel ? sel.from : Math.max(0, Math.min(total - 0.001, cursor));
+    const from = Math.floor(begin);
+    const offset = begin - from;
     const to = sel ? sel.to : total;
     const length = to - from;
     if (length <= 0) return false;
@@ -547,6 +579,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         chords: chordGuide,
         // Dempen en faders doet het mengpaneel, dus dat werkt ook midden in het stuk.
         outs: { click: mixer.input("__click"), chords: mixer.input("__chords") },
+        offset: looping ? 0 : offset,
       },
       {
         onBar(i) {
@@ -555,13 +588,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           transport.current = null;
           stopComps();
           setPlaying(false);
+          lastPos.current = null;
+          drumFollow.current?.(null);
           if (recordingRef.current) void stopRecording();
           else showPos(cursor);
         },
         onTick(p) {
           if (p < 0) return;
           const at = from + (looping ? p % length : Math.min(p, length));
+          lastPos.current = at;
           showPos(at);
+          drumFollow.current?.(at);
+          if (follow) keepInView(at);
           if (recordingRef.current) drawLive(at, from);
         },
         onLap(lap) {
@@ -720,6 +758,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     // Staat er niets scherp, dan gaat het geselecteerde spoor mee. Een
     // opnameknop die niets doet legt niets uit.
     let going = tracks.filter((tr) => tr.armed && tr.kind !== "drums");
+    if (!going.length && !autoArm) {
+      setNotice(s.nothingArmed);
+      return;
+    }
     if (!going.length) {
       const pick = tracks.find((tr) => tr.id === selected) ?? tracks[0];
       going = [pick];
@@ -810,6 +852,54 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       return true;
     }
     return false;
+  }
+
+  /**
+   * Rechtermuisknop op een akkoord (in de Chords-ruler of op het
+   * begeleidingsspoor): bewerken, wissen, kopiëren, plakken, of meteen een
+   * akkoord uit de toonsoort. Dubbel rechts klikken of Alt-klik wist meteen.
+   * Ligt de maat in de selectie, dan geldt het voor de hele selectie.
+   */
+  function chordRange(bar: number) {
+    const b = Math.max(0, Math.min(total - 1, bar));
+    return sel && b >= sel.from && b < sel.to ? { from: sel.from, to: Math.min(total, sel.to) } : { from: b, to: b + 1 };
+  }
+  function clearChords(bar: number) {
+    const r = chordRange(bar);
+    setChords(r.from, Array.from({ length: r.to - r.from }, () => ""));
+  }
+  function chordMenu(e: React.MouseEvent<HTMLElement>, bar: number) {
+    if (recordingRef.current || bar < 0 || bar >= total) return;
+    const r = chordRange(bar);
+    if (r.to - r.from === 1) {
+      setSel(null);
+      setCursor(r.from);
+    }
+    const name = bars[r.from]?.chord.trim();
+    const many = r.to - r.from > 1;
+    const k = bars[r.from].key;
+    const has = bars.slice(r.from, r.to).some((b) => b.chord.trim());
+    ctx.open(
+      e,
+      [
+        { kind: "title", label: many ? s.putOn(r.to - r.from) : `${s.bar(r.from + 1)}${name ? `: ${name}` : ""}` },
+        { label: s.chordEdit, hint: "Enter", onClick: () => openChordEditor(r.from) },
+        { label: s.chordDelete, hint: s.doubleRightClick, disabled: !has, onClick: () => clearChords(bar) },
+        { kind: "sep" },
+        { label: s.copy, hint: "Mod+C", disabled: !has, onClick: () => void (chordClip.current = bars.slice(r.from, r.to).map((b) => b.chord.trim())) },
+        {
+          label: s.paste, hint: "Mod+V", disabled: !chordClip.current.length,
+          onClick: () => setChords(r.from, chordClip.current.slice(0, total - r.from)),
+        },
+        { kind: "sep" },
+        { kind: "title", label: s.chordsInKey(keyName(k, s)) },
+        ...diatonicSymbols(k).map((d) => ({
+          label: `${d.symbol}  ${d.numeral}`, checked: !many && d.symbol === name,
+          onClick: () => setChords(r.from, Array.from({ length: r.to - r.from }, () => d.symbol)),
+        })),
+      ],
+      has ? () => clearChords(bar) : undefined,
+    );
   }
 
   const barFromEvent = (e: React.MouseEvent<HTMLElement>) => {
@@ -1259,7 +1349,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const tlProps = { onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp };
 
   // ---------------------------------------------------------------- inhoud
-  const width = total * barW;
+  // Het raster loopt door tot de rechterrand van het venster (en een maat verder),
+  // ook voorbij het eind van het stuk; dat stuk is iets donkerder.
+  const shown = Math.max(total, Math.ceil(viewW / barW) + 1);
+  const width = shown * barW;
   const sections = useMemo(
     () =>
       data.sections.map((sec, i) => ({
@@ -1273,7 +1366,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   );
   const curBar = Math.min(total - 1, Math.floor(cursor));
   const curSection = sections.find((x) => curBar >= x.from && curBar < x.from + x.len);
-  const secondsLabel = Array.from({ length: Math.ceil((total * 4 * 60) / bpm / 5) + 1 }, (_, i) => i * 5);
+  const secondsLabel = Array.from({ length: Math.floor((shown * 240) / bpm / 5) + 1 }, (_, i) => i * 5);
   const gridBg = `repeating-linear-gradient(90deg, transparent 0 ${barW - 1}px, rgba(255,255,255,.07) ${barW - 1}px ${barW}px)`;
   const lat = settings.latencyMs;
 
@@ -1282,7 +1375,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, export: exportOpts,
+    zoom: barW, cursor, sel, click, countIn, loop, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, follow, autoArm, drumFloat, export: exportOpts,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -1544,40 +1637,85 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           <button className="b" {...hot.hk("stop")} title={s.stop} onClick={() => (recordingRef.current ? void stopRecording() : stop())}>
             <svg className="ico" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="currentColor" /></svg>
           </button>
-          <button className={`b ${playing ? "on" : ""}`} {...hot.hk("play")} title={s.play} onClick={play}>
+          <button
+            className={`b ${playing ? "on" : ""}`} {...hot.hk("play")} title={`${s.play}. ${s.rightClickHint}`} onClick={play}
+            onContextMenu={(e) =>
+              ctx.open(e, [
+                { kind: "title", label: s.playSettings },
+                { label: s.playFromCursor, checked: playFrom === "cursor", onClick: () => setPlayFrom("cursor") },
+                { label: s.playContinue, checked: playFrom === "continue", onClick: () => setPlayFrom("continue") },
+                { kind: "sep" },
+                { label: s.followPlayhead, checked: follow, onClick: () => setFollow((v) => !v) },
+              ])
+            }
+          >
             <svg className="ico" viewBox="0 0 12 12"><path d="M3 1.5v9l7-4.5z" fill={playing ? "#fff" : "#5fe08a"} /></svg>
           </button>
-          <button className={`b rec ${recording ? "on" : ""}`} {...hot.hk("record")} title={s.record} onClick={toggleRecord}>
+          <button
+            className={`b rec ${recording ? "on" : ""}`} {...hot.hk("record")} title={`${s.record}. ${s.rightClickHint}`} onClick={toggleRecord}
+            onContextMenu={(e) =>
+              ctx.open(e, [
+                { kind: "title", label: s.recordSettings },
+                { label: s.autoArm, checked: autoArm, onClick: () => setAutoArm((v) => !v) },
+                { kind: "sep" },
+                { label: s.countIn, checked: countIn, onClick: () => setCountIn((v) => !v) },
+                ...[1, 2, 4].map((n) => ({ label: s.countInBarsN(n), checked: countInBars === n, onClick: () => setCountInBars(n) })),
+                { kind: "sep" as const },
+                { label: s.click, checked: click, onClick: () => setClick((v) => !v) },
+                { label: `${s.click}: ${s.onlyRecording.toLowerCase()}`, checked: clickRecOnly, onClick: () => setClickRecOnly((v) => !v) },
+              ])
+            }
+          >
             <svg className="ico" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="currentColor" /></svg>
           </button>
-          <button className={`b ${loop ? "on" : ""}`} {...hot.hk("loop")} title={s.loop} onClick={() => setLoop((v) => !v)}>
+          <button
+            className={`b ${loop ? "on" : ""}`} {...hot.hk("loop")} title={`${s.loop}. ${s.rightClickHint}`} onClick={() => setLoop((v) => !v)}
+            onContextMenu={(e) =>
+              ctx.open(e, [
+                { kind: "title", label: s.loopSettings },
+                { label: s.loop, checked: loop, onClick: () => setLoop((v) => !v) },
+                { kind: "sep" },
+                ...sections.map((x) => ({
+                  label: s.loopSection(x.name),
+                  checked: loop && !!sel && sel.from === x.from && sel.to === x.from + x.len,
+                  onClick: () => {
+                    if (playing) stop();
+                    setSel({ from: x.from, to: x.from + x.len });
+                    setCursor(x.from);
+                    setLoop(true);
+                  },
+                })),
+                {
+                  label: s.loopWholeSong,
+                  checked: loop && !!sel && sel.from === 0 && sel.to === total,
+                  onClick: () => {
+                    if (playing) stop();
+                    setSel({ from: 0, to: total });
+                    setCursor(0);
+                    setLoop(true);
+                  },
+                },
+              ])
+            }
+          >
             <svg className="ico" viewBox="0 0 14 12"><path d="M2 8V5a2 2 0 0 1 2-2h7l-2-2M12 4v3a2 2 0 0 1-2 2H3l2 2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
           </button>
         </div>
         <div className="lcdbox mini num">
           <span className="k">{s.tempo}</span>
-          {meta === "tempo" ? (
-            <input
-              className="v edit"
-              type="number"
-              min={30}
-              max={300}
-              defaultValue={bpm}
-              autoFocus
-              onBlur={(e) => {
-                setMeta(null);
-                const n = Math.round(Number(e.target.value));
-                if (n >= 30 && n <= 300 && n !== bpm) update((d) => void (d.bpm = n));
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") e.currentTarget.blur();
-                if (e.key === "Escape") setMeta(null);
-              }}
-            />
-          ) : (
-            <button className={`v click ${tapMode ? "tapping" : ""}`} disabled={recording} title={s.tempo} onClick={() => setMeta("tempo")}>
-              {tapMode ? (tapped && tapped > 0 ? tapped.toFixed(2) : "- - -") : bpm.toFixed(2)}
+          {tapMode ? (
+            <button className="v click tapping" title={s.tapMode} onClick={() => endTap()}>
+              {tapped && tapped > 0 ? tapped.toFixed(2) : "- - -"}
             </button>
+          ) : (
+            <TempoField
+              bpm={bpm}
+              disabled={recording}
+              editing={meta === "tempo"}
+              title={s.tempoHint}
+              onEdit={(on) => setMeta(on ? "tempo" : null)}
+              onSet={(n) => n !== bpm && update((d) => void (d.bpm = n))}
+            />
           )}
           <span className="k">{s.meter}</span>
           <span className="v">4/4</span>
@@ -1725,8 +1863,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <div className="lane ruler">
               <div className="hd">{s.barsBeats}</div>
               <div className="tl num" style={{ width }} {...tlProps}>
-                {Array.from({ length: total }, (_, i) => (
-                  <span key={i} className="t" style={{ left: i * barW }}>{(barW >= 36 || i % 2 === 0) ? i + 1 : ""}</span>
+                {Array.from({ length: shown }, (_, i) => (
+                  <span key={i} className={`t ${i >= total ? "past" : ""}`} style={{ left: i * barW }}>{(barW >= 36 || i % 2 === 0) ? i + 1 : ""}</span>
                 ))}
               </div>
             </div>
@@ -1758,7 +1896,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             </div>
             <div className="lane ruler">
               <div className="hd">{s.chords}</div>
-              <div className="tl" style={{ width }} {...tlProps} onDoubleClick={(e) => openChordEditor(barFromEvent(e))} title={s.chordEditHint}>
+              <div
+                className="tl" style={{ width }} {...tlProps} title={s.chordEditHint}
+                onDoubleClick={(e) => openChordEditor(barFromEvent(e))}
+                onContextMenu={(e) => chordMenu(e, barFromEvent(e))}
+                onPointerDownCapture={(e) => {
+                  // Alt-klik wist het akkoord meteen, zoals Option-klik in Pro Tools.
+                  if (!e.altKey || e.button !== 0) return;
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const b = Math.floor((e.clientX - r.left) / barW);
+                  if (b >= 0 && b < total && bars[b]?.chord.trim()) {
+                    e.stopPropagation();
+                    clearChords(b);
+                  }
+                }}
+              >
                 {editing && bars[editing.bar] && (
                   <ChordInput
                     key={editing.bar}
@@ -1801,7 +1953,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))}
               meter={strips[0].meter} />
             <PseudoTrack name={s.chordTrack} color="#d0b070" info={s.instrument} width={width} grid={gridBg}
-              tl={{ ...tlProps, onDoubleClick: (e: React.MouseEvent<HTMLElement>) => openChordEditor(barFromEvent(e)) }}
+              tl={{
+                ...tlProps,
+                onDoubleClick: (e: React.MouseEvent<HTMLElement>) => openChordEditor(barFromEvent(e)),
+                onContextMenu: (e: React.MouseEvent<HTMLElement>) => chordMenu(e, barFromEvent(e)),
+              }}
               muted={!!mute.__chords} soloed={!!solo.__chords}
               onMute={() => setMute((m) => ({ ...m, __chords: !m.__chords }))}
               onSolo={() => setSolo((m) => ({ ...m, __chords: !m.__chords }))}
@@ -2075,6 +2231,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               );
             })}
 
+            {shown > total && <div className="songend" style={{ left: `calc(var(--hd) + ${total * barW}px)` }} />}
             {sel && <div className="selr" style={{ left: `calc(var(--hd) + ${sel.from * barW}px)`, width: (sel.to - sel.from) * barW }} />}
             <div className="cursor" style={{ left: `calc(var(--hd) + ${cursor * barW}px)` }} />
             <div className="playhead" ref={headRef} style={{ left: "var(--hd)", opacity: playing ? 1 : 0 }} />
@@ -2170,8 +2327,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           </div>
         </div>
       )}
-      {view === "edit" && drumEditor && tracks.find((t) => t.id === drumEditor)?.drums && (
+      {(view === "edit" || drumFloat) && drumEditor && tracks.find((t) => t.id === drumEditor)?.drums && (
         <DrumEditor
+          clips={data.drumClips?.[drumEditor] ?? []}
+          followRef={drumFollow}
+          float={drumFloat}
+          onFloat={setDrumFloat}
           track={tracks.find((t) => t.id === drumEditor)!}
           patternId={patternOf[drumEditor] ?? tracks.find((t) => t.id === drumEditor)!.drums!.patterns[0].id}
           bpm={bpm}
@@ -2600,5 +2761,89 @@ function DarkDiagram({ v }: { v: Voicing }) {
         return <circle key={i} cx={x} cy={y0 + (f - start + 0.5) * dy} r={6.5} fill="#e4e4e4" />;
       })}
     </svg>
+  );
+}
+
+/**
+ * Het tempo in het venster rechts van het transport. Klik om te typen (het
+ * getal staat meteen geselecteerd, Enter zet, Escape laat), sleep omhoog of
+ * omlaag om te verzetten (Shift voor fijn, in honderdsten), of pijltjes
+ * (Shift voor tien). Tijdens slepen loopt het getal mee; zetten gebeurt bij
+ * loslaten, zodat het een stap is voor ongedaan maken.
+ */
+function TempoField({ bpm, disabled, editing, title, onEdit, onSet }: {
+  bpm: number;
+  disabled: boolean;
+  editing: boolean;
+  title: string;
+  onEdit(on: boolean): void;
+  onSet(n: number): void;
+}) {
+  const [drag, setDrag] = useState<{ y: number; from: number; now: number; moved: boolean } | null>(null);
+  const clamp = (n: number) => Math.round(Math.max(30, Math.min(300, n)) * 100) / 100;
+  if (editing) {
+    return (
+      <input
+        className="v edit tempo"
+        type="text"
+        inputMode="decimal"
+        defaultValue={Number.isInteger(bpm) ? String(bpm) : bpm.toFixed(2)}
+        autoFocus
+        spellCheck={false}
+        onFocus={(e) => e.target.select()}
+        onBlur={(e) => {
+          onEdit(false);
+          const n = Number(e.target.value.replace(",", "."));
+          if (Number.isFinite(n) && n >= 30 && n <= 300) onSet(clamp(n));
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          else if (e.key === "Escape") onEdit(false);
+          else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            e.preventDefault();
+            const n = Number(e.currentTarget.value.replace(",", ".")) || bpm;
+            const step = (e.shiftKey ? 10 : 1) * (e.key === "ArrowUp" ? 1 : -1);
+            e.currentTarget.value = String(clamp(n + step));
+            e.currentTarget.select();
+          }
+        }}
+      />
+    );
+  }
+  const shown = drag ? drag.now : bpm;
+  return (
+    <button
+      className={`v click tempo ${drag?.moved ? "dragging" : ""}`}
+      disabled={disabled}
+      title={title}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDrag({ y: e.clientY, from: bpm, now: bpm, moved: false });
+      }}
+      onPointerMove={(e) => {
+        if (!drag) return;
+        const dy = drag.y - e.clientY;
+        if (!drag.moved && Math.abs(dy) < 3) return;
+        // Een tel per 3 pixels, met Shift een honderdste per pixel.
+        const now = clamp(e.shiftKey ? drag.from + dy * 0.01 : Math.round(drag.from + dy / 3));
+        setDrag({ ...drag, now, moved: true });
+      }}
+      onPointerUp={() => {
+        if (!drag) return;
+        setDrag(null);
+        if (drag.moved) onSet(drag.now);
+        else onEdit(true);
+      }}
+      onPointerCancel={() => setDrag(null)}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+        e.preventDefault();
+        e.stopPropagation();
+        onSet(clamp(bpm + (e.shiftKey ? 10 : 1) * (e.key === "ArrowUp" ? 1 : -1)));
+      }}
+    >
+      {shown.toFixed(2)}
+    </button>
   );
 }

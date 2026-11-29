@@ -181,17 +181,28 @@ export function guideBar(
   c: BaseAudioContext,
   bar: { chord: string; key: Key },
   at: number,
-  o: { beats: number; beat: number; metronome: boolean; chords: boolean; accent: boolean; chordsOut: AudioNode; clickOut: AudioNode },
+  o: {
+    beats: number; beat: number; metronome: boolean; chords: boolean; accent: boolean; chordsOut: AudioNode; clickOut: AudioNode;
+    /** Begin je midden in de maat, dan klinkt niets van voor dit moment; het akkoord valt dan hier in. */
+    after?: number;
+  },
 ): Voice[] {
+  const after = o.after ?? -Infinity;
   if (o.metronome) {
-    for (let b = 0; b < o.beats; b++) click(c, o.clickOut, at + b * o.beat, o.accent && b === 0);
+    for (let b = 0; b < o.beats; b++) if (at + b * o.beat >= after - 0.001) click(c, o.clickOut, at + b * o.beat, o.accent && b === 0);
   }
   if (!o.chords) return [];
   const notes = bar.chord.trim() ? chordMidi(bar.chord, bar.key) : [];
-  const voices = notes.map((m, s) => pluck(c, o.chordsOut, midiToFreq(m), at + s * 0.018, 0.5));
+  const voices: Voice[] = [];
+  const half = at + 2 * o.beat;
+  if (at >= after - 0.001) notes.forEach((m, s) => voices.push(pluck(c, o.chordsOut, midiToFreq(m), at + s * 0.018, 0.5)));
+  else if (notes.length && after < at + o.beats * o.beat - 0.05 && !(o.beats >= 4 && Math.abs(after - half) < 0.02)) {
+    // Midden in de maat begonnen: het akkoord zacht inzetten waar je instapt.
+    notes.forEach((m, s) => voices.push(pluck(c, o.chordsOut, midiToFreq(m), after + s * 0.015, 0.35)));
+  }
   // Halverwege nog een zachte aanslag, anders is de maat halverwege stil.
-  if (notes.length && o.beats >= 4) {
-    notes.forEach((m, s) => voices.push(pluck(c, o.chordsOut, midiToFreq(m), at + 2 * o.beat + s * 0.015, 0.28)));
+  if (notes.length && o.beats >= 4 && half >= after - 0.001) {
+    notes.forEach((m, s) => voices.push(pluck(c, o.chordsOut, midiToFreq(m), half + s * 0.015, 0.28)));
   }
   return voices;
 }
@@ -234,6 +245,8 @@ export interface PlayOptions {
   accent?: boolean;
   /** Kanalen van het mengpaneel voor de klik en de akkoorden; anders rechtstreeks naar de uitgang. */
   outs?: { click?: AudioNode; chords?: AudioNode };
+  /** Hoe ver in de eerste maat je begint, als deel van een maat (0 tot 1). Niet samen met een lus. */
+  offset?: number;
 }
 
 export interface PlayEvents {
@@ -285,6 +298,10 @@ export async function playBars(
   const laps = opts.loop ? opts.loop.times : 1;
   const totalBars = laps === null ? Infinity : bars.length * laps;
   const withChords = opts.chords ?? true;
+  const off = opts.loop ? 0 : Math.max(0, Math.min(0.999, opts.offset ?? 0));
+  /** Maat nul begint hier; bij een begin midden in de maat ligt dat al achter ons. */
+  const zero = start + lead - off * barDur;
+  const firstSound = start + lead;
 
   let live: Scheduled[] = [];
   const timers: number[] = [];
@@ -295,7 +312,7 @@ export async function playBars(
   }
 
   function scheduleBar(bar: { chord: string; key: Key }, at: number) {
-    for (const voice of guideBar(c, bar, at, { beats, beat, metronome: opts.metronome, chords: withChords, accent, chordsOut: master, clickOut: clicks })) {
+    for (const voice of guideBar(c, bar, at, { beats, beat, metronome: opts.metronome, chords: withChords, accent, chordsOut: master, clickOut: clicks, after: firstSound })) {
       live.push({ voice, until: at + barDur + 1 });
     }
   }
@@ -317,7 +334,7 @@ export async function playBars(
     if (stopped) return;
     const horizon = c.currentTime + 1.2;
     while (next < totalBars) {
-      const at = start + lead + next * barDur;
+      const at = zero + next * barDur;
       if (at > horizon) break;
       if (next % bars.length === 0) announceLap(next / bars.length, at);
       scheduleBar(bars[next % bars.length], at);
@@ -339,7 +356,7 @@ export async function playBars(
   }
 
   function follow() {
-    const into = c.currentTime - start - lead;
+    const into = c.currentTime < firstSound ? c.currentTime - firstSound : c.currentTime - zero;
     events.onTick?.(into / barDur);
     if (into >= 0) {
       const abs = Math.floor(into / barDur);
@@ -357,7 +374,7 @@ export async function playBars(
   follow();
 
   return {
-    startsAt: start + lead,
+    startsAt: zero,
     barDur,
     stop() {
       cleanup();

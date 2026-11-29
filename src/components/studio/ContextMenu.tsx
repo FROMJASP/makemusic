@@ -16,16 +16,19 @@ export interface MenuState {
   x: number;
   y: number;
   items: MenuItem[];
+  /** Een tweede rechtermuisklik vlak na de eerste: de snelle handeling (zoals wissen). */
+  onDouble?: () => void;
+  at: number;
 }
 
 export function useContextMenu() {
   const [menu, setMenu] = useState<MenuState | null>(null);
   return {
     menu,
-    open: (e: React.MouseEvent, items: MenuItem[]) => {
+    open: (e: React.MouseEvent, items: MenuItem[], onDouble?: () => void) => {
       e.preventDefault();
       e.stopPropagation();
-      setMenu({ x: e.clientX, y: e.clientY, items });
+      setMenu({ x: e.clientX, y: e.clientY, items, onDouble, at: e.timeStamp });
     },
     close: () => setMenu(null),
   };
@@ -63,7 +66,14 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose
   if (!menu) return null;
   const at = pos ?? { x: menu.x, y: menu.y };
   return (
-    <div ref={box} className="ctxmenu" role="menu" style={{ left: at.x, top: at.y }} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={box} className="ctxmenu" role="menu" style={{ left: at.x, top: at.y }} onContextMenu={(e) => {
+        e.preventDefault();
+        // Dubbel rechts klikken: het menu valt onder de muis, dus de tweede klik komt hier.
+        if (menu.onDouble && e.timeStamp - menu.at < 450) {
+          menu.onDouble();
+          onClose();
+        }
+      }}>
       {menu.items.map((it, i) => {
         if (it.kind === "sep") return <hr key={i} />;
         if (it.kind === "title") return <div key={i} className="ttl">{it.label}</div>;

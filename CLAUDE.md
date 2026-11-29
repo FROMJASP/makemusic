@@ -74,6 +74,18 @@ nooit een tweede.
   wat een commando doet staat in `cmdRun` in `EditWindow.tsx` (vensters in
   `StudioMenus.tsx`). A tot G typen een akkoord, behalve als de set zo'n letter
   aan een commando gaf. Edit en Mix: wisselen, of elk een eigen toets.
+- **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,
+  slepen omhoog of omlaag (Shift fijn), pijltjes (Shift tien). Decimalen mogen.
+- **Transportmenu's** (rechtermuisknop): Play kiest of stoppen teruggaat naar de
+  cursor of blijft staan (`playFrom`) en of het beeld meeschuift (`follow`);
+  Record heeft `autoArm`, aftellen en klik; Loop zet een deel of het hele stuk
+  in een lus. Afspelen kan midden in een maat beginnen (`offset` in `playBars`).
+- **Raster tot de rechterrand**: de tijdlijn tekent maten tot het eind van het
+  venster (`shown`), na het eind van het stuk donkerder (`.songend`).
+- **Akkoorden wissen**: rechtermuisknop op de Chords-ruler of het
+  begeleidingsspoor (bewerken, wissen, kopiëren, plakken, akkoorden uit de
+  toonsoort); dubbel rechts klikken (`onDouble` in `ContextMenu.tsx`) of Alt-klik
+  wist meteen.
 - **Tap tempo**: de TAP-knop of zijn toets; het tempo loopt live mee en wordt
   gezet na anderhalve seconde zonder tik (`tapBpm`, in `verify:theory`).
 - **Spoornamen**: dubbelklik in de sporenlijst, in de spoorkop of op het
@@ -103,7 +115,10 @@ nooit een tweede.
   geen licenties), timing en swing in `drums.ts` (`hitsInRange`, `stepTime`,
   nagerekend in `verify:theory`), klinken via `drumPlay.ts` (gedeeld door
   afspelen en exporteren; gesloten hi-hat kapt open hi-hat af). `KIT_LEVEL`
-  houdt een volle groove onder nul.
+  houdt een volle groove onder nul. De sequencer kan los zweven (`drumFloat` in
+  de studiostand, te verslepen en groter te trekken), heeft een velocitybaan per
+  klank en pan per klank, en de playhead van het stuk loopt erin mee
+  (`drumFollow`).
 - **Effecten in de inserts** (`src/lib/effects.ts`, `FxWindow.tsx`): EQ,
   compressor, reverb, delay en limiter, per spoor (`TrackSpec.inserts`) en op de
   master (`mix.masterInserts`). De mixer bouwt de keten tussen ingang en fader
