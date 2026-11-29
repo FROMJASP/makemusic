@@ -19,10 +19,14 @@ een daw van zonder figuurtjes voor nu").
 
 - **Lokaal**: `~/Projects/makemusic`, branch `dev`, dev-server permanent op
   `:4027` via launchd `com.iamstudios.makemusic-dev`. Live op
-  <https://mini.makemusic.iam-studios.com>. Niet `pnpm build` draaien in deze map
+  <https://mini.ohmydaw.com> (Caddy, DNS en certificaat via Jaspers eigen
+  Cloudflare; het token staat in `~/.secrets/cloudflare-jasper.env` en, kaal,
+  `cf-jasper.token`). Niet `pnpm build` draaien in deze map
   tenzij je daarna de dev-server herstart; dat verstoort de Turbopack-cache.
-- **Deploy**: `dev.makemusic.iam-studios.com` (branch `dev`) en
-  `makemusic.iam-studios.com` (branch `main`), allebei Coolify op iam-main.
+- **Deploy**: `dev.ohmydaw.com` (branch `dev`) en `ohmydaw.com` (branch
+  `main`), allebei Coolify op iam-main. De oude makemusic-adressen en www
+  sturen door (`next.config.ts`). DNS staat in Jaspers eigen Cloudflare
+  (zone ohmydaw.com), niet in die van IAM Studios.
   Coolify deployt niet vanzelf bij een push. UUID's staan in de `coolify`-skill.
 - **Push en deploy alleen op signaal van Jasper.** Lokaal committen mag altijd.
 - **Databasewijzigingen gaan niet vanzelf mee met een deploy.** Zet een nieuwe

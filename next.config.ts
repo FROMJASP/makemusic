@@ -15,7 +15,14 @@ const nextConfig: NextConfig = {
   // met 0.2.0 mee opent.
   async redirects() {
     const toDashboard = ["/quests", "/stukken", "/toonsoorten", "/oefenen/:rest*", "/motor", "/instellingen", "/challenge/:rest*"];
+    // De oude namen sturen door naar OhMyDAW, en www naar het kale domein.
+    const hosts: [string, string][] = [
+      ["makemusic.iam-studios.com", "https://ohmydaw.com"],
+      ["www.ohmydaw.com", "https://ohmydaw.com"],
+      ["dev.makemusic.iam-studios.com", "https://dev.ohmydaw.com"],
+    ];
     return [
+      ...hosts.map(([host, to]) => ({ source: "/:path*", has: [{ type: "host" as const, value: host }], destination: `${to}/:path*`, permanent: true })),
       ...toDashboard.map((source) => ({ source, destination: "/studio", permanent: false })),
       { source: "/song/:id", destination: "/studio/:id", permanent: false },
     ];
