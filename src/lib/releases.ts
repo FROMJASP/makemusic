@@ -52,6 +52,13 @@ export function platformOf(name: string): Platform | null {
   return PLATFORMS.find((p) => PATTERNS[p].test(name)) ?? null;
 }
 
+/**
+ * De laatst gelukte opvraag. Lukt een opvraag bij GitHub even niet (limiet,
+ * storing, net tijdens een uitrol), dan tonen we deze in plaats van "nog niet
+ * beschikbaar".
+ */
+let lastGood: Release | null = null;
+
 export async function latestRelease(): Promise<Release | null> {
   const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
   const token = process.env.MAKEMUSIC_RELEASES_TOKEN;
@@ -62,11 +69,11 @@ export async function latestRelease(): Promise<Release | null> {
       // Vijf minuten bewaren: GitHub staat zonder token 60 aanvragen per uur toe.
       next: { revalidate: 300 },
     });
-    if (!res.ok) return null;
+    if (!res.ok) return lastGood;
     const list = (await res.json()) as GhRelease[];
     const r = list.find((x) => !x.draft && x.tag_name.startsWith("desktop-"));
-    if (!r) return null;
-    return {
+    if (!r) return lastGood;
+    lastGood = {
       tag: r.tag_name,
       version: r.tag_name.replace(/^desktop-/, ""),
       prerelease: r.prerelease,
@@ -76,7 +83,11 @@ export async function latestRelease(): Promise<Release | null> {
         return platform ? [{ platform, name: a.name, size: a.size, url: a.browser_download_url }] : [];
       }),
     };
+    return lastGood;
   } catch {
-    return null;
+    return lastGood;
   }
 }
+
+/** Waar de downloads staan als we GitHub even niet konden vragen. */
+export const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;

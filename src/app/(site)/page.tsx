@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import type { Metadata } from "next";
 import { getDict } from "@/i18n/server";
 import { SITE } from "@/i18n/site";
-import { latestRelease, Platform, Release } from "@/lib/releases";
+import { latestRelease, Platform, Release, RELEASES_PAGE } from "@/lib/releases";
 
 export const dynamic = "force-dynamic";
 
@@ -133,7 +133,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
           <h2>{s.downloadTitle}</h2>
           <p className="intro">{s.downloadIntro}</p>
           {release ? <p className="small">{s.version(release.version, release.prerelease)}</p> : null}
-          {(soon || !release) && <p className="note">{s.downloadSoon}</p>}
+          {soon && release && <p className="note">{s.downloadSoon}</p>}
           <div className="dl">
             <DownloadCard title={s.windows} highlight={os === "windows"} items={[{ p: "windows", label: s.windows, req: s.windowsReq }]} release={release} notYet={s.notYet} />
             <DownloadCard
@@ -196,6 +196,15 @@ function DownloadCard({
       <h3>{title}</h3>
       {items.map((it) => {
         const asset = release?.assets.find((a) => a.platform === it.p);
+        // Konden we GitHub even niet vragen, dan gaat de link naar de releasepagina daar.
+        if (!release) {
+          return (
+            <a key={it.p} href={RELEASES_PAGE} className="file">
+              <b>{it.label}</b>
+              <span>{it.req ? `${it.req} · ` : ""}GitHub</span>
+            </a>
+          );
+        }
         return asset ? (
           <a key={it.p} href={`/download/${it.p}`} className="file">
             <b>{it.label}</b>
