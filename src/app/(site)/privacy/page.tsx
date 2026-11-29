@@ -1,0 +1,70 @@
+// Wat OhMyDAW van je bewaart, in gewone taal. Klopt dit niet meer met wat de
+// app opslaat (een nieuwe tabel, cookie of dienst van buiten), pas het hier aan.
+
+import Link from "next/link";
+import type { Metadata } from "next";
+import { getLang } from "@/i18n/server";
+import { Brand } from "@/components/Brand";
+
+export const metadata: Metadata = { title: "Privacy · OhMyDAW" };
+
+const UPDATED = "2026-11-29";
+const CONTACT = "contact@ohmydaw.com";
+
+const TEXT = {
+  en: {
+    title: "Privacy",
+    updated: `Last updated ${UPDATED}.`,
+    intro: "OhMyDAW is a free, open-source music app made by Jasper Hartsuijker in the Netherlands. This page says what we keep about you and why. We keep as little as we can.",
+    sections: [
+      ["Your account", "Your email address, your name if you give one, and your password as a salted scrypt hash (never the password itself). If you sign in with Google or Discord, we keep which account that is (its id) and the email address it gives us. We use this only to sign you in."],
+      ["Your projects", "Your songs live on our server: titles, chords, tracks, regions, drum patterns, the mix and how you left the studio. Of your recordings we only keep the details (length, tempo, where they sit). The sound itself stays in your browser on the computer you recorded on and is never uploaded."],
+      ["Cookies", "mm_session keeps you signed in (a random token; we store only a hash of it). mm_oauth lives ten minutes while you sign in with Google or Discord. lang remembers your language. No tracking, no advertising, no analytics cookies."],
+      ["Who else sees it", "Nobody we sell or give it to. The server runs at Hetzner in Germany. Google or Discord only learn that you signed in to OhMyDAW if you choose that button."],
+      ["Deleting", `Want your account and projects gone? Mail ${CONTACT} and we delete everything. Recordings in your browser you remove yourself by clearing the site's data.`],
+      ["Questions", `Mail ${CONTACT}. You can also look at exactly what the app does: the source code is public.`],
+    ],
+    back: "Back to OhMyDAW",
+    source: "Source code",
+  },
+  nl: {
+    title: "Privacy",
+    updated: `Bijgewerkt op ${UPDATED}.`,
+    intro: "OhMyDAW is een gratis muziekapp met open broncode, gemaakt door Jasper Hartsuijker in Nederland. Hier staat wat we van je bewaren en waarom. Zo weinig mogelijk.",
+    sections: [
+      ["Je account", "Je e-mailadres, je naam als je die opgeeft, en je wachtwoord als scrypt-hash met zout (nooit het wachtwoord zelf). Log je in met Google of Discord, dan bewaren we welk account dat is (het id) en het e-mailadres dat we krijgen. Alleen om je in te laten loggen."],
+      ["Je projecten", "Je stukken staan op onze server: titels, akkoorden, sporen, regions, drumpatronen, de mix en hoe je de studio achterliet. Van je opnames bewaren we alleen de gegevens (lengte, tempo, waar ze staan). Het geluid zelf blijft in je browser op de computer waarop je opnam en gaat nooit naar ons."],
+      ["Cookies", "mm_session houdt je ingelogd (een willekeurig token; wij bewaren alleen een hash). mm_oauth bestaat tien minuten terwijl je met Google of Discord inlogt. lang onthoudt je taal. Geen volgen, geen reclame, geen analysecookies."],
+      ["Wie het nog meer ziet", "Niemand aan wie we het verkopen of geven. De server draait bij Hetzner in Duitsland. Google of Discord weten alleen dat je bij OhMyDAW inlogde als je die knop kiest."],
+      ["Weggooien", `Wil je je account en projecten kwijt? Mail ${CONTACT} en we gooien alles weg. Opnames in je browser verwijder je zelf door de gegevens van de site te wissen.`],
+      ["Vragen", `Mail ${CONTACT}. Je kunt ook precies nakijken wat de app doet: de broncode is openbaar.`],
+    ],
+    back: "Terug naar OhMyDAW",
+    source: "Broncode",
+  },
+};
+
+export default async function PrivacyPage() {
+  const t = TEXT[await getLang()] ?? TEXT.en;
+  return (
+    <div className="site">
+      <header className="top">
+        <Link href="/" className="brand"><Brand className="brand-in" /></Link>
+      </header>
+      <main className="wrap legal">
+        <h1>{t.title}</h1>
+        <p className="upd">{t.updated}</p>
+        <p>{t.intro}</p>
+        {t.sections.map(([h, body]) => (
+          <section key={h}>
+            <h2>{h}</h2>
+            <p>{body}</p>
+          </section>
+        ))}
+        <p className="links">
+          <Link href="/">{t.back}</Link> · <a href="https://github.com/FROMJASP/ohmydaw">{t.source}</a>
+        </p>
+      </main>
+    </div>
+  );
+}

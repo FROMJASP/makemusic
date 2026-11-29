@@ -174,7 +174,9 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
 
       <footer className="wrap foot">
         <span>{s.footer}</span>
-        <a href="https://github.com/FROMJASP/ohmydaw">{s.source}</a>
+        <span>
+          <Link href="/privacy">Privacy</Link> · <a href="https://github.com/FROMJASP/ohmydaw">{s.source}</a>
+        </span>
       </footer>
     </div>
   );

@@ -109,3 +109,10 @@ html:has(.site), html:has(.studio) { scrollbar-color: #56565a #1c1c1d; backgroun
 .brand-in .brand-mark { height: 16px; width: auto; display: block; }
 .brand-in .brand-word { font-weight: 400; }
 .brand-in .brand-word b { font-weight: 800; }
+
+/* Privacy: gewone leestekst. */
+.site .legal { max-width: 720px; padding-top: 48px; padding-bottom: 80px; display: grid; gap: 18px; line-height: 1.6; }
+.site .legal h1 { font-size: 34px; }
+.site .legal h2 { font-size: 17px; margin-bottom: 4px; }
+.site .legal .upd { color: #9a9aa0; font-size: 13px; }
+.site .legal .links { margin-top: 12px; color: #9a9aa0; }
