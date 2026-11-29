@@ -1,0 +1,32 @@
+name: Bug report
+description: Something in OhMyDAW is broken or wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      placeholder: |
+        1. Open a project
+        2. Add a drum track
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Browser or desktop app, and your OS
+      placeholder: Chrome 131 on Windows 11 / desktop app 0.3.0 on macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, audio interface, anything else

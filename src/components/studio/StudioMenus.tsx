@@ -13,6 +13,7 @@ import { STUDIO } from "@/i18n/studio";
 import { setLanguage } from "@/app/settings-actions";
 import { signOut } from "@/app/(studio)/login/actions";
 import { PROVIDER_NAMES } from "./LoginForm";
+import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
 import { Tuner } from "@/components/Tuner";
 import { TriadTrainer } from "@/components/TriadTrainer";
 import { EnginePanel } from "@/components/EnginePanel";
@@ -175,7 +176,7 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
                   <AudioSettings />
                   <UpdateSettings />
                   <p className="src">
-                    OhMyDAW · <a href="https://github.com/FROMJASP/ohmydaw">{s.sourceCode}</a> · AGPL-3.0
+                    OhMyDAW · <a href={SOURCE_URL}>{s.sourceCode}</a> · <a href={DISCORD_URL}>Discord</a> · AGPL-3.0
                   </p>
                 </div>
               )}

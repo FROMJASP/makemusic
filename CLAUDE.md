@@ -36,6 +36,19 @@ een daw van zonder figuurtjes voor nu").
   op beide gedraaid; daarvoor bestond de takes-tabel daar niet.
 - **Nooit em-dashes** in welke output dan ook, ook niet in code-commentaar.
 
+## Open source: bijdragen van anderen
+
+- Bijdragers lezen `CONTRIBUTING.md` (Engels): pull requests naar `dev` (de
+  standaardbranch op GitHub), elke PR draait `.github/workflows/ci.yml` (tsc,
+  lint, `verify:theory`, motortests) en vraagt via `CODEOWNERS` een review van
+  Jasper. Sjablonen voor bugs, ideeën en PR's in `.github/`. Houd de regels in
+  CONTRIBUTING gelijk met deze file als hier iets verandert.
+- Lint moet op 0 fouten blijven, anders faalt elke PR van een ander.
+- Discord-server OhMyDAW (`1576414503053164675`), ingericht met
+  `node scripts/discord-setup.mjs` (herhaalbaar; bot-token in
+  `~/.secrets/discord-ohmydaw.env` en Coolify). 🔧｜github krijgt issues, PR's
+  en releases via een GitHub-webhook. Uitnodiging en links: `src/lib/links.ts`.
+
 ## Ontwerpborden
 
 Borden volgens de `boards`-skill (`boards.config.json`, borden in

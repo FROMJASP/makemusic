@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 /**
  * Wat je geluidskaart betreft onthouden we per browser. Een interface als een
@@ -36,26 +36,27 @@ function read(): AudioSettings {
 }
 
 /** Zodat twee schermen tegelijk dezelfde keuze zien. */
-const listeners = new Set<(s: AudioSettings) => void>();
+const listeners = new Set<() => void>();
+/** De laatst gelezen keuze; dezelfde waarde zolang er niets verandert. */
+let current: AudioSettings | null = null;
+const snapshot = () => (current ??= read());
+const subscribe = (fn: () => void) => {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+};
 
 export function useAudioSettings(): [AudioSettings, (patch: Partial<AudioSettings>) => void] {
-  const [settings, setSettings] = useState<AudioSettings>(DEFAULTS);
-
-  useEffect(() => {
-    setSettings(read());
-    const fn = (s: AudioSettings) => setSettings(s);
-    listeners.add(fn);
-    return () => void listeners.delete(fn);
-  }, []);
+  const settings = useSyncExternalStore(subscribe, snapshot, () => DEFAULTS);
 
   const update = useCallback((patch: Partial<AudioSettings>) => {
-    const next = { ...read(), ...patch };
+    const next = { ...snapshot(), ...patch };
     try {
       localStorage.setItem(KEY, JSON.stringify(next));
     } catch {
       // privémodus; dan geldt de keuze alleen deze sessie
     }
-    listeners.forEach((fn) => fn(next));
+    current = next;
+    listeners.forEach((fn) => fn());
   }, []);
 
   return [settings, update];

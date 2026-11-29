@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Brand } from "@/components/Brand";
+import { CONTRIBUTING_URL, DISCORD_URL, SOURCE_URL } from "@/lib/links";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
 import { getDict } from "@/i18n/server";
@@ -55,6 +56,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         <nav>
           <a href="#features" className="hide-sm">{s.navFeatures}</a>
           <a href="#download" className="hide-sm">{s.navDownload}</a>
+          <a href={DISCORD_URL} className="hide-sm">Discord</a>
           <form action={setLanguage} className="langs">
             {LANGS.map((l) => (
               <button key={l.code} name="lang" value={l.code} className={lang === l.code ? "on" : ""}>{l.code}</button>
@@ -175,7 +177,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
       <footer className="wrap foot">
         <span>{s.footer}</span>
         <span>
-          <Link href="/privacy">Privacy</Link> · <a href="https://github.com/FROMJASP/ohmydaw">{s.source}</a>
+          <a href={DISCORD_URL}>Discord</a> · <a href={CONTRIBUTING_URL}>{s.contribute}</a> · <Link href="/privacy">Privacy</Link> · <a href={SOURCE_URL}>{s.source}</a>
         </span>
       </footer>
     </div>

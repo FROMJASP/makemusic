@@ -6,6 +6,7 @@
 // Challenge-paneel van de studio.
 
 import { Brand } from "@/components/Brand";
+import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -164,7 +165,7 @@ export function Dashboard({ lang, projects, challenges, account }: { lang: Lang;
       <div className="status num">
         <span>{s.projectCount(projects.length)}</span>
         <span className="r">
-          <a href="https://github.com/FROMJASP/ohmydaw">{s.sourceCode}</a>
+          <a href={DISCORD_URL}>Discord</a> · <a href={SOURCE_URL}>{s.sourceCode}</a>
         </span>
       </div>
     </div>

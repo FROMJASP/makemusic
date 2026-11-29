@@ -1,0 +1,41 @@
+# Checks on every pull request and every push to dev and main. A PR can only be
+# merged when these pass. Nothing here deploys anything.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Types, lint and music theory
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Types
+        run: pnpm exec tsc --noEmit -p .
+      - name: Lint
+        run: pnpm lint
+      - name: Music theory (checked against hand-written truth)
+        run: pnpm verify:theory
+
+  engine:
+    name: Audio engine tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p ohmydaw-engine

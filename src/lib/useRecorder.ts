@@ -110,9 +110,13 @@ export function useRecorder() {
   }, []);
 
   useEffect(() => {
-    void refreshDevices();
+    // De lijst na de eerste render ophalen; een belofte, dus geen setState midden in het effect.
+    const first = window.setTimeout(() => void refreshDevices(), 0);
     navigator.mediaDevices.addEventListener("devicechange", refreshDevices);
-    return () => navigator.mediaDevices.removeEventListener("devicechange", refreshDevices);
+    return () => {
+      window.clearTimeout(first);
+      navigator.mediaDevices.removeEventListener("devicechange", refreshDevices);
+    };
   }, [refreshDevices]);
 
   const close = useCallback(() => {

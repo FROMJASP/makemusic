@@ -1,0 +1,20 @@
+name: Idea or feature
+description: Something OhMyDAW should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation, not the solution yet. "When I record guitar I want to..."
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: textarea
+    id: other
+    attributes:
+      label: How do other DAWs do it?
+      description: Pro Tools, Logic, Ableton, FL Studio, REAPER... a screenshot helps.
