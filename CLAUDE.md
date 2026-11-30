@@ -33,7 +33,9 @@ mixen en exporteren. Geen figuurtjes of perkament (28-11-2026).
   sturen door (`next.config.ts`). DNS staat in Jaspers eigen Cloudflare
   (zone ohmydaw.com), niet in die van IAM Studios.
   Coolify deployt niet vanzelf bij een push. UUID's staan in de `coolify`-skill.
-- **Push en deploy alleen op signaal van Jasper.** Lokaal committen mag altijd.
+- **Pushen, deployen en desktop-versies uitbrengen mag altijd direct**, zonder
+  te vragen (Jasper, 30-11-2026: "we zijn toch vollop in development"). Wel eerst
+  testen, en databasemigraties eerst op prod en dev draaien.
 - **Databasewijzigingen gaan niet vanzelf mee met een deploy.** Zet een nieuwe
   tabel of kolom als SQL in `drizzle/` (veilig om opnieuw te draaien) en draai
   die op prod (container `jk4oosc4sw8k8kswgscs4wc8`) en dev
