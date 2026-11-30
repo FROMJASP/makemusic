@@ -141,7 +141,7 @@ export function Select({
       <button
         ref={btn}
         type="button"
-        className={`sel ${className} ${open ? "open" : ""}`}
+        className={`osel ${className} ${open ? "open" : ""}`}
         disabled={disabled}
         title={title}
         autoFocus={autoFocus}

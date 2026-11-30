@@ -3,6 +3,7 @@
 // Het venster van één effect in een insert: per instelling een schuif met de
 // waarde erbij. Wat je verschuift hoor je meteen, ook tijdens het afspelen.
 
+import { useDragWindow } from "./useDragWindow";
 import type { StudioDict } from "@/i18n/studio";
 import { EFFECTS, type Effect } from "@/lib/effects";
 
@@ -16,9 +17,10 @@ export function FxWindow({ effect, strip, s, onChange, onRemove, onClose }: {
 }) {
   const fmt = (v: number, unit: string) =>
     unit === "Hz" && v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : unit === ":1" ? `${v.toFixed(1)}:1` : `${Number.isInteger(v) ? v : v.toFixed(1)} ${unit}`;
+  const win = useDragWindow("fx", 330);
   return (
-    <div className="fxwin" role="dialog" aria-label={s.fxNames[effect.type]}>
-      <div className="wt">
+    <div className="fxwin" role="dialog" aria-label={s.fxNames[effect.type]} style={win.style}>
+      <div className="wt" {...win.handle}>
         <span>{strip}: {s.fxNames[effect.type]}</span>
         <button className="b dark" onClick={onClose} aria-label={s.close}>×</button>
       </div>
