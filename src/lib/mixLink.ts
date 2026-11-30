@@ -30,7 +30,11 @@ export type MixAction =
 
 export type MixMsg =
   | { t: "hello"; song: string }
+  /** Elke seconde vanuit het losse venster: zolang dit komt, staat het open. */
+  | { t: "ping"; song: string }
   | { t: "bye"; song: string }
+  /** Vanuit het hoofdvenster: het losse venster gaat dicht (de Mix komt terug). */
+  | { t: "close"; song: string }
   | { t: "state"; song: string; title: string; strips: RemoteStrip[]; recording: boolean }
   | { t: "meters"; song: string; m: Record<string, number[]> }
   | { t: "action"; song: string; a: MixAction };
@@ -40,6 +44,8 @@ const me = Math.random().toString(36).slice(2);
 
 export interface MixLink {
   send(msg: MixMsg): void;
+  /** Sturen en wachten tot het weg is (voor het afscheid vlak voor het sluiten). */
+  sendNow(msg: MixMsg): Promise<void>;
   close(): void;
 }
 
@@ -58,6 +64,7 @@ export function openMixLink(onMsg: (msg: MixMsg) => void): MixLink {
     });
     return {
       send: (msg) => void ready.then((emit) => emit(EVENT, { from: me, msg })).catch(() => {}),
+      sendNow: (msg) => ready.then((emit) => emit(EVENT, { from: me, msg })).catch(() => {}),
       close: () => {
         closed = true;
         unlisten?.();
@@ -68,6 +75,7 @@ export function openMixLink(onMsg: (msg: MixMsg) => void): MixLink {
   ch.onmessage = (e) => onMsg(e.data as MixMsg);
   return {
     send: (msg) => ch.postMessage(msg),
+    sendNow: async (msg) => ch.postMessage(msg),
     close: () => ch.close(),
   };
 }

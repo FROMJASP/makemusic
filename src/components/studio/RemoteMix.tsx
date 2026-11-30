@@ -8,10 +8,19 @@ import { useEffect, useRef, useState } from "react";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
 import { comboOf } from "@/lib/hotkeys";
+import { hasEngine } from "@/lib/engine";
 import { openMixLink, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
 import type { Effect } from "@/lib/effects";
 import { MixWindow, type StripSpec } from "./MixWindow";
 import { useHotkeys } from "./Hotkeys";
+
+/** Dit venster sluiten; in de app via Tauri, anders als popup. */
+async function closeSelf() {
+  if (hasEngine()) {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().close();
+  } else window.close();
+}
 
 export function RemoteMix({ lang }: { lang: Lang }) {
   const s = STUDIO[lang];
@@ -27,22 +36,34 @@ export function RemoteMix({ lang }: { lang: Lang }) {
       if (!("song" in msg) || msg.song !== song) return;
       if (msg.t === "state") setState({ title: msg.title, strips: msg.strips, recording: msg.recording });
       if (msg.t === "meters") meters.current = msg.m;
+      if (msg.t === "close") void closeSelf();
     });
     link.current = l;
     l.send({ t: "hello", song });
-    // Ging het hoofdvenster net opnieuw open, dan vraagt het zelf niet: blijf af en toe groeten tot er stand is.
-    const again = setInterval(() => l.send({ t: "hello", song }), 1500);
+    // Een hartslag: zo weet het hoofdvenster ook dat dit venster dicht is als het
+    // afscheid niet aankwam (een venster dat sluit wacht niet op een bericht).
+    const beat = setInterval(() => l.send({ t: "ping", song }), 1000);
     const bye = () => l.send({ t: "bye", song });
     window.addEventListener("beforeunload", bye);
+    // In de app: eerst afmelden, dan pas sluiten.
+    let unClose: (() => void) | null = null;
+    if (hasEngine()) {
+      void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
+        const w = getCurrentWindow();
+        unClose = await w.onCloseRequested(async () => {
+          await l.sendNow({ t: "bye", song });
+        });
+      });
+    }
     return () => {
-      clearInterval(again);
+      clearInterval(beat);
       bye();
+      unClose?.();
       window.removeEventListener("beforeunload", bye);
       l.close();
     };
   }, [song]);
 
-  // Groeten stoppen zodra er stand is.
   useEffect(() => {
     if (state) document.title = `${s.mix}: ${state.title}`;
   }, [state, s.mix]);

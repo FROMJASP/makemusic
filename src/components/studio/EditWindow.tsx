@@ -267,6 +267,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [selected, setSelected] = useState(saved0.selected && tracks.some((t) => t.id === saved0.selected) ? saved0.selected : firstTrackId);
   // Click en de M van het clickspoor zijn één schakelaar: Click uit is het spoor gedempt.
   const [inspector, setInspector] = useState(saved0.inspector ?? true);
+  // Het Mix-venster in een eigen venster (zie "los Mix-venster" verderop).
+  const [detached, setDetached] = useState(false);
+  const detachedRef = useRef(false);
+  const lastPing = useRef(0);
+  useEffect(() => {
+    detachedRef.current = detached;
+  }, [detached]);
   /** Het kleurenpalet voor een spoor, bij de muis. */
   const [colorPick, setColorPick] = useState<{ id: string; x: number; y: number } | null>(null);
   const [click, setClick] = useState((saved0.click ?? true) && !saved0.mute?.__click);
@@ -1522,9 +1529,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       click: () => setClick((v) => !v),
       countIn: () => setCountIn((v) => !v),
       tapTempo: (e) => tap(e.timeStamp),
-      toggleEditMix: () => setView((v) => (v === "edit" ? "mix" : "edit")),
+      toggleEditMix: () => (detachedRef.current ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView((v) => (v === "edit" ? "mix" : "edit"))),
       showEdit: () => setView("edit"),
-      showMix: () => setView("mix"),
+      showMix: () => (detachedRef.current ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView("mix")),
       inspector: () => setInspector((v) => !v),
       newMono: () => !recording && addTrack(false),
       newStereo: () => !recording && addTrack(true),
@@ -2019,17 +2026,36 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       else if (a.kind === "cmd") cmdRun.current[a.cmd as CommandId]?.(new KeyboardEvent("keydown"));
     };
   });
-  const [detached, setDetached] = useState(false);
+
+  // Geen hartslag meer: het losse venster is dicht, ook als het afscheid niet aankwam.
+  useEffect(() => {
+    if (!detached) return;
+    const id = setInterval(() => {
+      if (Date.now() - lastPing.current > 3000) {
+        detachedRef.current = false;
+        setDetached(false);
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [detached]);
   const mixLink = useRef<MixLink | null>(null);
   const remoteKeyRef = useRef(remoteKey);
   useEffect(() => {
     const l = openMixLink((msg) => {
       if (!("song" in msg) || msg.song !== song.id) return;
-      if (msg.t === "hello") {
+      if (msg.t === "hello" || msg.t === "ping") {
+        lastPing.current = Date.now();
+        // Nieuw (of het hoofdvenster is net herladen): de hele stand sturen.
+        if (msg.t === "hello" || !detachedRef.current) {
+          const [t, rec, list] = JSON.parse(remoteKeyRef.current) as [string, boolean, RemoteStrip[]];
+          l.send({ t: "state", song: song.id, title: t, recording: rec, strips: list });
+        }
+        detachedRef.current = true;
         setDetached(true);
-        const [t, rec, list] = JSON.parse(remoteKeyRef.current) as [string, boolean, RemoteStrip[]];
-        l.send({ t: "state", song: song.id, title: t, recording: rec, strips: list });
-      } else if (msg.t === "bye") setDetached(false);
+      } else if (msg.t === "bye") {
+        detachedRef.current = false;
+        setDetached(false);
+      }
       else if (msg.t === "action") remoteAct.current(msg.a);
     });
     mixLink.current = l;
@@ -2062,6 +2088,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     return () => clearInterval(id);
   }, [detached, song.id]);
   async function detachMix() {
+    // Staat hij al los, dan komt de Mix terug in dit venster.
+    if (detached) {
+      mixLink.current?.send({ t: "close", song: song.id });
+      setDetached(false);
+      return;
+    }
     try {
       await openMixWindow(song.id, `${s.mix}: ${title}`);
       if (view === "mix") setView("edit");
@@ -2096,10 +2128,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         )}
         <span className="views">
           <button className={`b dark ${view === "edit" ? "on" : ""}`} {...hot.hk("showEdit")} onClick={() => setView("edit")}>{s.edit}</button>
-          <button className={`b dark ${view === "mix" ? "on" : ""}`} {...hot.hk("showMix")} onClick={() => setView("mix")}>{s.mix}</button>
+          <button
+            className={`b dark ${view === "mix" || detached ? "on" : ""} ${detached ? "away" : ""}`}
+            {...hot.hk("showMix")}
+            title={detached ? s.mixFocus : undefined}
+            onClick={() => (detached ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView("mix"))}
+          >{s.mix}</button>
           <button className="b dark swap" {...hot.hk("toggleEditMix")} title={s.cmds.toggleEditMix} onClick={() => setView((v) => (v === "edit" ? "mix" : "edit"))}>⇄</button>
-          <button className={`b dark detach ${detached ? "on" : ""}`} title={detached ? s.mixDetached : s.mixDetach} onClick={() => void detachMix()}>
-            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><rect x="1" y="3.5" width="7.5" height="7.5" rx="1" fill="none" stroke="currentColor" /><path d="M5 1h6v6M11 1 6 6" fill="none" stroke="currentColor" /></svg>
+          <button className={`b dark detach ${detached ? "on" : ""}`} title={detached ? s.mixDock : s.mixDetach} onClick={() => void detachMix()}>
+            {detached ? (
+              <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><rect x="1" y="3.5" width="7.5" height="7.5" rx="1" fill="none" stroke="currentColor" /><path d="M11 1 5.5 6.5M5.5 3v3.5H9" fill="none" stroke="currentColor" /></svg>
+            ) : (
+              <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><rect x="1" y="3.5" width="7.5" height="7.5" rx="1" fill="none" stroke="currentColor" /><path d="M5 1h6v6M11 1 6 6" fill="none" stroke="currentColor" /></svg>
+            )}
           </button>
         </span>
         <WindowChrome />
