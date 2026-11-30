@@ -4,7 +4,7 @@
 // spoorkoppen rechts), de aanpas-stand (panelen slepen of verzetten, templates,
 // accentkleur, exporteren en importeren) en hetzelfde in Preferences.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import {
   ACCENTS, cleanLayout, defaultLayout, exportLayout, hidden, importLayout, layoutNow, LAYOUT_TEMPLATES, movePanel,
@@ -241,25 +241,6 @@ export function DropZone({ side, inner = false, s }: { side: "left" | "right"; i
   );
 }
 
-/** Een paneel oppakken aan zijn kop: zet de plekken om los te laten aan. */
-export function panelDragProps(p: PanelId, onDragging: (on: boolean) => void) {
-  return {
-    draggable: true,
-    onDragStart: (e: React.DragEvent<HTMLElement>) => {
-      // Knoppen in de kop slepen niets mee.
-      if ((e.target as Element).closest?.("button, input, select")) {
-        e.preventDefault();
-        return;
-      }
-      e.dataTransfer.setData("text/ohmydaw-panel", p);
-      e.dataTransfer.effectAllowed = "move";
-      // Na deze tekening pas de plekken tonen, anders breekt de browser het slepen af.
-      requestAnimationFrame(() => onDragging(true));
-    },
-    onDragEnd: () => onDragging(false),
-  };
-}
-
 /** Preferences > Layout. */
 export function LayoutPrefs({ s, onCustomize }: { s: StudioDict; onCustomize?: () => void }) {
   const l = useLayout();
@@ -292,4 +273,84 @@ export function PanelRail({ side, s }: { side: "left" | "right"; s: StudioDict }
       ))}
     </div>
   );
+}
+
+/**
+ * Een paneel aan zijn kop verslepen, zoals een tabblad in een browser: een spook
+ * volgt de muis, de andere panelen schuiven al opzij naar waar het komt, en bij
+ * loslaten blijft het daar. Geeft de voorlopige indeling (of null) en een functie
+ * voor op de kop.
+ */
+export function usePanelDrag(s: StudioDict) {
+  const [drag, setDrag] = useState<{ p: PanelId; x: number; y: number; preview: Layout } | null>(null);
+  const start = (p: PanelId) => (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || (e.target as Element).closest("button, input, select")) return;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let on = false;
+    const main = (e.currentTarget as HTMLElement).closest(".main") as HTMLElement | null;
+    const target = (x: number): Layout => {
+      const l = layoutNow();
+      if (!main) return l;
+      const edit = main.querySelector<HTMLElement>(".edit")?.getBoundingClientRect();
+      const mid = edit ? edit.left + edit.width / 2 : window.innerWidth / 2;
+      const side = x < mid ? "left" : "right";
+      // De plek tussen de andere panelen aan die kant, op hun midden.
+      const others = (side === "left" ? l.left : l.right).filter((q) => q !== p);
+      let index = others.length;
+      for (let i = 0; i < others.length; i++) {
+        const el = main.querySelector<HTMLElement>(`[data-panel="${others[i]}"]`);
+        const r = el?.getBoundingClientRect();
+        if (r && x < r.left + r.width / 2) {
+          index = i;
+          break;
+        }
+      }
+      return movePanel(l, p, side, index);
+    };
+    const move = (ev: PointerEvent) => {
+      if (!on && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+      on = true;
+      document.body.classList.add("panel-dragging");
+      setDrag({ p, x: ev.clientX, y: ev.clientY, preview: target(ev.clientX) });
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("panel-dragging");
+      if (on) setLayout(target(ev.clientX));
+      setDrag(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  const ghost = drag ? (
+    <div className="pghost" style={{ left: drag.x + 14, top: drag.y + 10 }}>
+      <span className="grip">⠿</span>
+      {panelName(drag.p, s)}
+    </div>
+  ) : null;
+  return { preview: drag?.preview ?? null, dragging: drag?.p ?? null, start, ghost };
+}
+
+/**
+ * Panelen glijden naar hun nieuwe plek (FLIP): onthoud waar ze stonden, en laat
+ * ze vanaf daar naar de nieuwe plek schuiven als de volgorde verandert.
+ */
+export function useSlidePanels(key: string) {
+  const last = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const els = document.querySelectorAll<HTMLElement>("[data-panel]");
+    const next = new Map<string, number>();
+    els.forEach((el) => {
+      const id = el.dataset.panel!;
+      const x = el.getBoundingClientRect().left;
+      next.set(id, x);
+      const was = last.current.get(id);
+      if (was !== undefined && Math.abs(was - x) > 1) {
+        el.animate([{ transform: `translateX(${was - x}px)` }, { transform: "translateX(0)" }], { duration: 180, easing: "cubic-bezier(.2,.7,.2,1)" });
+      }
+    });
+    last.current = next;
+  }, [key]);
 }

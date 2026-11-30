@@ -35,7 +35,7 @@ import { formatDb, getMixer, mixerNow } from "@/lib/mixer";
 import { Meter } from "./Meter";
 import { Inspector, MixWindow, StripSpec } from "./MixWindow";
 import { ColorPicker } from "./ColorPicker";
-import { DropZone, LayoutBar, PanelOverlay, PanelRail, panelDragProps, useLayout, ViewMenu } from "./LayoutUI";
+import { DropZone, LayoutBar, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
 import { layoutNow, pullLayout, setLayout, togglePanel, TRACK_PARTS, type PanelId, type TrackPart } from "@/lib/layout";
 import { MiniSlider } from "./MiniSlider";
 
@@ -273,13 +273,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [selected, setSelected] = useState(saved0.selected && tracks.some((t) => t.id === saved0.selected) ? saved0.selected : firstTrackId);
   // Click en de M van het clickspoor zijn één schakelaar: Click uit is het spoor gedempt.
   // De indeling hoort bij jou, niet bij het project (src/lib/layout.ts).
-  const layout = useLayout();
+  const layoutSaved = useLayout();
+  // Tijdens het verslepen van een paneel: de voorlopige indeling, zodat de rest al opzij schuift.
+  const panelDrag = usePanelDrag(s);
+  const layout = panelDrag.preview ?? layoutSaved;
+  useSlidePanels(`${layout.left.join()}|${layout.right.join()}`);
   const shownPanel = (p: PanelId) => layout.left.includes(p) || layout.right.includes(p);
   const inspector = shownPanel("inspector");
   const parts = layout.parts;
   const [customizing, setCustomizing] = useState(false);
-  /** Er wordt een paneel aan zijn kop gesleept: dan de plekken om los te laten tonen. */
-  const [panelDragging, setPanelDragging] = useState(false);
+
   /** Links van buiten naar binnen (0, 1, ...), dan de tijdlijn (50), dan rechts (60, ...). */
   const panelOrder = (p: PanelId) => (layout.left.includes(p) ? layout.left.indexOf(p) : 60 + layout.right.indexOf(p));
   const panelAt = (p: PanelId) => (layout.left.includes(p) ? "at-left" : "at-right");
@@ -508,7 +511,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Zoals in Pro Tools: van heel klein tot heel groot. Slepen aan de onderrand,
   // of Ctrl/Cmd + pijl omhoog/omlaag voor het geselecteerde spoor.
   // Kleiner dan 46 past de kop niet meer: dan vallen de naam en de knoppen weg.
-  const HEIGHTS = [56, 80, 120, 170, 250];
+  // Vanaf 24 px: lager dan ~50 wordt de kop één rij (naam, knoppen, volume).
+  const HEIGHTS = [24, 40, 56, 80, 120, 170, 250];
   const DEFAULT_H = 56;
   /** Tijdens het slepen alleen hier, pas bij loslaten in het stuk. */
   const [dragH, setDragH] = useState<{ id: string; h: number } | null>(null);
@@ -2135,7 +2139,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   );
   const inputSelect = (tr: TrackSpec) => (
     <select
-      className="slot num"
+      className="slot inp num"
       title={s.inputPick}
       disabled={recording}
       value={`${tr.channel}${tr.stereo ? "s" : ""}`}
@@ -2605,8 +2609,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ) : (
       <>
       {customizing && <LayoutBar s={s} account={!!account} onDone={() => setCustomizing(false)} />}
-      <div className={`main ${customizing || panelDragging ? "customizing" : ""}`} onDrop={() => setPanelDragging(false)}>
-        {(customizing || panelDragging) && (
+      <div className={`main ${customizing ? "customizing" : ""}`}>
+        {panelDrag.ghost}
+        {customizing && (
           <>
             <DropZone side="left" s={s} />
             <DropZone side="left" inner s={s} />
@@ -2617,9 +2622,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         {!customizing && <PanelRail side="left" s={s} />}
         {!customizing && <PanelRail side="right" s={s} />}
         {inspector && (
-          <div className={`lpanel inspw ${panelAt("inspector")}`} style={{ order: panelOrder("inspector") }}>
+          <div data-panel="inspector" className={`lpanel inspw ${panelAt("inspector")} ${panelDrag.dragging === "inspector" ? "lifted" : ""}`} style={{ order: panelOrder("inspector") }}>
             {customizing && <PanelOverlay p="inspector" s={s} />}
-            <div className="ph insph" {...panelDragProps("inspector", setPanelDragging)} title={s.dragPanelHint}>
+            <div className="ph insph" onPointerDown={panelDrag.start("inspector")} title={s.dragPanelHint}>
               {s.layInspectorShort.toUpperCase()}
               <button className="b dark hidep" title={s.hidePanel(s.layInspector)} onClick={() => setLayout(togglePanel(layout, "inspector"))}>×</button>
             </div>
@@ -2628,9 +2633,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         )}
         {/* lijst met sporen */}
         {shownPanel("tracks") && (
-        <div className={`side lpanel ${panelAt("tracks")}`} style={{ order: panelOrder("tracks") }}>
+        <div data-panel="tracks" className={`side lpanel ${panelAt("tracks")} ${panelDrag.dragging === "tracks" ? "lifted" : ""}`} style={{ order: panelOrder("tracks") }}>
           {customizing && <PanelOverlay p="tracks" s={s} />}
-          <div className="ph" {...panelDragProps("tracks", setPanelDragging)} title={s.dragPanelHint}>
+          <div className="ph" onPointerDown={panelDrag.start("tracks")} title={s.dragPanelHint}>
             {s.tracks}
             <span className="addw">
               <button
@@ -2840,7 +2845,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 <Fragment key={tr.id}>
                 <div className={`lane trk ${selected === tr.id ? "sel" : ""} ${isGroup ? "grp" : ""} ${depth ? "member" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : undefined} onClick={() => setSelected(tr.id)}>
                   <div
-                    className="hd"
+                    className={`hd ${heightOf(tr) < 50 ? "compact" : ""}`}
                     style={{ height: heightOf(tr) }}
                     onDoubleClick={(e) => {
                       // Dubbelklik op een lege plek van een groepskop klapt de groep in of uit.
@@ -2950,13 +2955,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                     <div className="info">
                       {isGroup ? (
                         <>
-                          <span className="slot">{s.groupWord}</span>
-                          <span className="slot">{s.groupMembers(tracks.filter((t) => t.group === tr.id && t.kind !== "group").length)}</span>
+                          <span className="slot kind">{s.groupWord}</span>
+                          <span className="slot count">{s.groupMembers(tracks.filter((t) => t.group === tr.id && t.kind !== "group").length)}</span>
                         </>
                       ) : tr.kind === "drums" ? (
                         <>
-                          <span className="slot">{s.drumTrack}</span>
-                          <span className="slot">{s.drumsInfo((data.drumClips?.[tr.id] ?? []).length)}</span>
+                          <span className="slot kind">{s.drumTrack}</span>
+                          <span className="slot count">{s.drumsInfo((data.drumClips?.[tr.id] ?? []).length)}</span>
                         </>
                       ) : (
                         <>
@@ -2980,7 +2985,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                     </div>
                     )}
                     {(parts.volume || parts.pan) && (
-                      <div className="vol num">
+                      <div className="volcol num">
                         {parts.volume && <MiniSlider kind="vol" value={tr.volumeDb ?? 0} title={s.volHint} onChange={(v) => updateTrack(tr.id, (x) => void (x.volumeDb = v))} />}
                         {parts.pan && <MiniSlider kind="pan" value={tr.pan ?? 0} title={s.panHint2} onChange={(v) => updateTrack(tr.id, (x) => void (x.pan = v))} />}
                       </div>
@@ -3254,9 +3259,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
         {/* theorie */}
         {shownPanel("panel") && (
-        <div className={`dock lpanel ${panelAt("panel")}`} style={{ order: panelOrder("panel") }}>
+        <div data-panel="panel" className={`dock lpanel ${panelAt("panel")} ${panelDrag.dragging === "panel" ? "lifted" : ""}`} style={{ order: panelOrder("panel") }}>
           {customizing && <PanelOverlay p="panel" s={s} />}
-          <div className="dtab" {...panelDragProps("panel", setPanelDragging)} title={s.dragPanelHint}>
+          <div className="dtab" onPointerDown={panelDrag.start("panel")} title={s.dragPanelHint}>
             {challenge && <button className={tab === "challenge" ? "on" : ""} onClick={() => setTab("challenge")}>{s.challengeTab}</button>}
             <button className={tab === "theory" ? "on" : ""} onClick={() => setTab("theory")}>{s.theory}</button>
             <button className={tab === "key" ? "on" : ""} onClick={() => setTab("key")}>{s.keyTab}</button>
@@ -3467,7 +3472,7 @@ function PseudoTrack({
 }) {
   return (
     <div className="lane trk">
-      <div className="hd" style={{ height }}>
+      <div className={`hd ${height < 50 ? "compact" : ""}`} style={{ height }}>
         {resizer}
         <span className="cb" style={{ background: color }} />
         <div className="nmcol">
