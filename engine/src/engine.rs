@@ -466,35 +466,78 @@ fn drain(c: &mut rtrb::Consumer<f32>, into: &mut [f32]) -> usize {
 
 type Opened = (Vec<cpal::Stream>, RunningInfo, Arc<Shared>, rtrb::Consumer<f32>);
 
+/// In- en uitgang openen. Windows (WASAPI) neemt in de gewone stand alleen het
+/// eigen formaat van een apparaat aan: zijn samplerate en zijn aantal kanalen.
+/// Daarom proberen we: eerst de samplerate van de uitgang, dan die van de
+/// ingang; en per samplerate eerst het eigen formaat van de ingang, dan de rest.
 fn open_streams(cfg: &EngineConfig) -> Result<Opened, String> {
     let out_dev = devices::find(cfg.output_device.as_deref(), false).ok_or("uitgang niet gevonden")?;
     let out_default = out_dev.default_output_config().map_err(|e| e.to_string())?;
-    let sample_rate = cfg.sample_rate.unwrap_or(out_default.sample_rate());
-    let out_channels = out_default.channels();
-    let buffer = match cfg.buffer_frames {
-        Some(n) => cpal::BufferSize::Fixed(n),
-        None => cpal::BufferSize::Default,
-    };
-
     let in_dev = if cfg.use_input {
         Some(devices::find(cfg.input_device.as_deref(), true).ok_or("ingang niet gevonden")?)
     } else {
         None
     };
-    // De ingang met zoveel kanalen als hij bij deze samplerate kan.
-    let in_cfg = match &in_dev {
-        Some(d) => {
-            let best = d
-                .supported_input_configs()
-                .map_err(|e| e.to_string())?
-                .filter(|c| c.min_sample_rate() <= sample_rate && sample_rate <= c.max_sample_rate())
-                .max_by_key(|c| c.channels())
-                .ok_or(format!("de ingang kan niet op {sample_rate} Hz"))?;
-            Some(best.with_sample_rate(sample_rate))
+    let in_default = in_dev.as_ref().and_then(|d| d.default_input_config().ok());
+    let mut rates = vec![cfg.sample_rate.unwrap_or(out_default.sample_rate())];
+    if cfg.sample_rate.is_none() {
+        if let Some(r) = in_default.as_ref().map(|c| c.sample_rate()) {
+            if !rates.contains(&r) {
+                rates.push(r);
+            }
         }
-        None => None,
+    }
+    let mut last = String::new();
+    for &rate in &rates {
+        match open_at(cfg, &out_dev, &out_default, in_dev.as_ref(), in_default.as_ref(), rate) {
+            Ok(o) => return Ok(o),
+            Err(e) => last = e,
+        }
+    }
+    match (in_default.as_ref().map(|c| c.sample_rate()), out_default.sample_rate()) {
+        (Some(i), o) if i != o => Err(format!(
+            "The input runs at {i} Hz and the output at {o} Hz. Set both to the same sample rate in your sound settings, or use one interface for both. ({last})"
+        )),
+        _ => Err(last),
+    }
+}
+
+fn open_at(
+    cfg: &EngineConfig,
+    out_dev: &cpal::Device,
+    out_default: &cpal::SupportedStreamConfig,
+    in_dev: Option<&cpal::Device>,
+    in_default: Option<&cpal::SupportedStreamConfig>,
+    sample_rate: u32,
+) -> Result<Opened, String> {
+    let out_channels = out_default.channels();
+    let buffer = match cfg.buffer_frames {
+        Some(n) => cpal::BufferSize::Fixed(n),
+        None => cpal::BufferSize::Default,
     };
-    let in_channels = in_cfg.as_ref().map(|c| c.channels()).unwrap_or(0);
+    // Kandidaten voor de ingang bij deze samplerate: het eigen formaat eerst, dan
+    // wat hij verder opgeeft, met de meeste kanalen voorop.
+    let mut in_cfgs: Vec<cpal::SupportedStreamConfig> = vec![];
+    if let Some(d) = in_dev {
+        if let Some(c) = in_default.filter(|c| c.sample_rate() == sample_rate) {
+            in_cfgs.push(c.clone());
+        }
+        let mut more: Vec<_> = d
+            .supported_input_configs()
+            .map_err(|e| e.to_string())?
+            .filter(|c| c.min_sample_rate() <= sample_rate && sample_rate <= c.max_sample_rate())
+            .map(|c| c.with_sample_rate(sample_rate))
+            .collect();
+        more.sort_by_key(|c| std::cmp::Reverse(c.channels()));
+        for c in more {
+            if !in_cfgs.iter().any(|x| x.channels() == c.channels() && x.sample_format() == c.sample_format()) {
+                in_cfgs.push(c);
+            }
+        }
+        if in_cfgs.is_empty() {
+            return Err(format!("the input can't run at {sample_rate} Hz"));
+        }
+    }
 
     let shared = Arc::new(Shared {
         sample_rate,
@@ -524,46 +567,66 @@ fn open_streams(cfg: &EngineConfig) -> Result<Opened, String> {
         input_gain: (0..MAX_CHANNELS).map(|_| AtomicU32::new(f32_bits(1.0))).collect(),
     });
 
-    // Meeluisteren: ingang naar uitgang, kort gehouden.
-    let (mon_tx, mon_rx) = rtrb::RingBuffer::<f32>::new(sample_rate as usize / 2);
-    // Opnemen: ruim vier seconden marge voor de schrijver.
-    let (rec_tx, rec_rx) =
-        rtrb::RingBuffer::<f32>::new((sample_rate as usize * in_channels.max(1) as usize * 4).max(1));
-
-    let out_config = cpal::StreamConfig { channels: out_channels, sample_rate, buffer_size: buffer };
     let mut streams = vec![];
     let err_shared = shared.clone();
     let on_err = move |_e: cpal::Error| {
         err_shared.dropouts.fetch_add(1, Ordering::Relaxed);
     };
 
-    let out_stream = match out_default.sample_format() {
-        SampleFormat::F32 => build_output::<f32>(&out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
-        SampleFormat::I16 => build_output::<i16>(&out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
-        SampleFormat::I32 => build_output::<i32>(&out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
-        SampleFormat::F64 => build_output::<f64>(&out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
-        f => Err(format!("uitgangsformaat {f:?} wordt nog niet ondersteund")),
-    }?;
-    streams.push(out_stream);
-
-    if let (Some(dev), Some(c)) = (&in_dev, &in_cfg) {
-        let in_config = cpal::StreamConfig { channels: in_channels, sample_rate, buffer_size: buffer };
-        let s = match c.sample_format() {
+    // Eerst de ingang: elke poging krijgt eigen ringbuffers, want een mislukte
+    // poging neemt ze mee. Opnemen: ruim vier seconden marge voor de schrijver.
+    let mut chosen: Option<(u16, rtrb::Consumer<f32>, rtrb::Consumer<f32>)> = None;
+    let mut in_err = String::new();
+    for c in &in_cfgs {
+        let (mon_tx, mon_rx) = rtrb::RingBuffer::<f32>::new(sample_rate as usize / 2);
+        let (rec_tx, rec_rx) = rtrb::RingBuffer::<f32>::new((sample_rate as usize * c.channels().max(1) as usize * 4).max(1));
+        let in_config = cpal::StreamConfig { channels: c.channels(), sample_rate, buffer_size: buffer };
+        let dev = in_dev.expect("kandidaten alleen met ingang");
+        let built = match c.sample_format() {
             SampleFormat::F32 => build_input::<f32>(dev, &in_config, shared.clone(), mon_tx, rec_tx, on_err.clone()),
             SampleFormat::I16 => build_input::<i16>(dev, &in_config, shared.clone(), mon_tx, rec_tx, on_err.clone()),
             SampleFormat::I32 => build_input::<i32>(dev, &in_config, shared.clone(), mon_tx, rec_tx, on_err.clone()),
             SampleFormat::F64 => build_input::<f64>(dev, &in_config, shared.clone(), mon_tx, rec_tx, on_err.clone()),
-            f => Err(format!("ingangsformaat {f:?} wordt nog niet ondersteund")),
-        }?;
-        streams.push(s);
+            f => Err(format!("input format {f:?} is not supported yet")),
+        };
+        match built {
+            Ok(st) => {
+                streams.push(st);
+                chosen = Some((c.channels(), mon_rx, rec_rx));
+                break;
+            }
+            Err(e) => in_err = e,
+        }
     }
+    if in_dev.is_some() && chosen.is_none() {
+        return Err(in_err);
+    }
+    let in_channels = chosen.as_ref().map(|c| c.0).unwrap_or(0);
+    let (mon_rx, rec_rx) = match chosen {
+        Some((_, m, r)) => (m, r),
+        None => {
+            let (_, m) = rtrb::RingBuffer::<f32>::new(2);
+            let (_, r) = rtrb::RingBuffer::<f32>::new(1);
+            (m, r)
+        }
+    };
+
+    let out_config = cpal::StreamConfig { channels: out_channels, sample_rate, buffer_size: buffer };
+    let out_stream = match out_default.sample_format() {
+        SampleFormat::F32 => build_output::<f32>(out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
+        SampleFormat::I16 => build_output::<i16>(out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
+        SampleFormat::I32 => build_output::<i32>(out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
+        SampleFormat::F64 => build_output::<f64>(out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
+        f => Err(format!("output format {f:?} is not supported yet")),
+    }?;
+    streams.push(out_stream);
 
     let info = RunningInfo {
         sample_rate,
         buffer_frames: cfg.buffer_frames,
         input_channels: in_channels,
         output_channels: out_channels,
-        input_name: in_dev.as_ref().and_then(|d| d.description().ok()).map(|d| d.name().to_string()),
+        input_name: in_dev.and_then(|d| d.description().ok()).map(|d| d.name().to_string()),
         output_name: out_dev.description().map(|d| d.name().to_string()).unwrap_or_default(),
     };
     Ok((streams, info, shared, rec_rx))
