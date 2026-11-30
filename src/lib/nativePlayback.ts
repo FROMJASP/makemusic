@@ -9,7 +9,7 @@
 // en één keer doorgegeven; daarna heeft de motor het in zijn geheugen.
 
 import { useCallback, useSyncExternalStore } from "react";
-import { engine, hasEngine } from "@/lib/engine";
+import { engine, hasEngine, type EngineStatus, type RunningInfo } from "@/lib/engine";
 import { getTake } from "@/lib/takeStore";
 
 const KEY = "ohmydaw-native-playback";
@@ -44,10 +44,12 @@ export function useNativePlayback(): [boolean, boolean, (on: boolean) => void] {
   return [on && available, available, set];
 }
 
-/** De motor aan (zonder ingang als hij nog uit stond); geeft zijn samplerate. */
-export async function ensureEngine(): Promise<number> {
-  const info = await engine.ensure({ useInput: false });
-  return info.sampleRate;
+/**
+ * De motor aan. Zonder `input` blijft hij zoals hij is (of start zonder ingang);
+ * met `input` start hij zo nodig opnieuw met de standaardingang erbij.
+ */
+export function ensureEngine(input = false): Promise<RunningInfo> {
+  return engine.ensure({ useInput: input });
 }
 
 async function takeBytes(id: string): Promise<ArrayBuffer | null> {
@@ -84,4 +86,61 @@ export async function syncTakes(ids: string[], sampleRate: number): Promise<void
       return p.catch(() => {});
     }),
   );
+}
+
+// ---------------------------------------------------------------- status en meters
+
+/**
+ * Eén lezer van de motorstatus voor het hele scherm. De motor zet zijn
+ * meterpieken bij elke vraag terug, dus twee lezers zouden elkaars pieken
+ * opeten. Loopt zolang iemand meeleest.
+ */
+let latest: EngineStatus | null = null;
+const held: number[] = [];
+let readers = 0;
+let raf = 0;
+let busy = false;
+const statusListeners = new Set<(s: EngineStatus) => void>();
+
+function poll() {
+  raf = requestAnimationFrame(poll);
+  if (busy) return;
+  busy = true;
+  void engine
+    .status()
+    .then((st) => {
+      latest = st;
+      st.peaks.forEach((p, i) => (held[i] = p));
+      statusListeners.forEach((fn) => fn(st));
+    })
+    .catch(() => {})
+    .finally(() => (busy = false));
+}
+
+/** Meelezen met de motorstatus; geeft een functie om te stoppen. */
+export function watchEngine(fn?: (s: EngineStatus) => void): () => void {
+  if (fn) statusListeners.add(fn);
+  if (readers++ === 0) raf = requestAnimationFrame(poll);
+  return () => {
+    if (fn) statusListeners.delete(fn);
+    if (--readers === 0) {
+      cancelAnimationFrame(raf);
+      latest = null;
+    }
+  };
+}
+
+export const engineStatus = () => latest;
+
+/**
+ * Een meterbron voor een ingangskanaal van de motor, in de vorm van een
+ * AnalyserNode zodat de gewone meter hem kan lezen: hij geeft de laatste piek.
+ */
+export function enginePeakSource(channel: number, right?: number): AnalyserNode {
+  return {
+    fftSize: 32,
+    getFloatTimeDomainData(buf: Float32Array) {
+      buf.fill(Math.max(held[channel] ?? 0, right === undefined ? 0 : (held[right] ?? 0)));
+    },
+  } as unknown as AnalyserNode;
 }

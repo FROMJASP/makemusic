@@ -36,8 +36,8 @@ import { Meter } from "./Meter";
 import { MixWindow, StripSpec } from "./MixWindow";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { localBackend, serverBackend } from "@/lib/projectStore";
-import { ensureEngine, syncTakes, useNativePlayback } from "@/lib/nativePlayback";
-import { engine, type ArrangementSpec } from "@/lib/engine";
+import { enginePeakSource, ensureEngine, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
+import { engine, type ArrangementSpec, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { RegionClip } from "./RegionClip";
 import { bounce, saveFile } from "@/lib/bounce";
@@ -471,7 +471,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const comps = useRef<CompTransport[]>([]);
   /** Afspelen via de motor van de desktop-app: aan, en wat er nu loopt. */
   const [native, nativeAvailable, setNative] = useNativePlayback();
-  const nativeRun = useRef<{ sr: number; barDur: number; from: number; looping: boolean } | null>(null);
+  const nativeRun = useRef<{ sr: number; barDur: number; from: number; looping: boolean; unwatch: () => void } | null>(null);
+  /** Wat de motor teruggaf bij het stoppen: de opname, als die liep. */
+  const nativeStopped = useRef<Promise<EngineRecording | null> | null>(null);
+  /** Een opname via de motor: het bestand, welke ingangen erin staan, en het bereik. */
+  const nativeRec = useRef<{ path: string; union: number[]; from: number; to: number; looping: boolean; sr: number; barDur: number } | null>(null);
+  /** Hoeveel ingangen de motor heeft, voor de keuze per spoor. */
+  const [engineInputs, setEngineInputs] = useState(0);
 
   const showPos = useCallback(
     (pos: number) => {
@@ -502,10 +508,29 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const tried = useRef("");
   const connect = rec.connect;
   useEffect(() => {
-    if (!armedKey || tried.current === armedKey) return;
+    // Met de eigen motor opent die de ingang; de browser vraagt dan niets.
+    if (native || !armedKey || tried.current === armedKey) return;
     tried.current = armedKey;
     void connect();
-  }, [armedKey, connect]);
+  }, [armedKey, connect, native]);
+  // Eigen motor: bij scherpstellen of meeluisteren de ingang van de motor open, en de meters lezen.
+  const engineInputKey = native ? `${armedKey}|${monitoring.size}` : "";
+  useEffect(() => {
+    if (!engineInputKey || engineInputKey === "|0") return;
+    let live = true;
+    let unwatch = () => {};
+    void ensureEngine(true)
+      .then((info) => {
+        if (!live) return;
+        setEngineInputs(info.inputChannels);
+        unwatch = watchEngine();
+      })
+      .catch((e) => live && setNotice(`${s.nativeFailed}: ${e instanceof Error ? e.message : String(e)}`));
+    return () => {
+      live = false;
+      unwatch();
+    };
+  }, [engineInputKey, s.nativeFailed]);
 
   const gainKey = tracks.map((tr) => `${tr.channel}:${tr.gainDb ?? 0}`).join(",");
   const setGain = rec.setGain;
@@ -513,18 +538,30 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     for (const pair of gainKey.split(",")) {
       const [channel, db] = pair.split(":");
       setGain(Number(channel), Number(db));
+      if (native && engineInputs) void engine.setInputGain(Number(channel), Number(db)).catch(() => {});
     }
-  }, [gainKey, setGain]);
+  }, [gainKey, setGain, native, engineInputs]);
 
   const monitorKey = tracks.map((tr) => `${tr.channel}:${monitoring.has(tr.id) ? 1 : 0}`).join(",");
   const setMonitor = rec.setMonitor;
   const inputOpen = rec.open;
   useEffect(() => {
+    if (native) return;
     for (const pair of monitorKey.split(",")) {
       const [channel, on] = pair.split(":");
       setMonitor(Number(channel), on === "1");
     }
-  }, [monitorKey, inputOpen, setMonitor]);
+  }, [monitorKey, inputOpen, setMonitor, native]);
+  // Eigen motor: meeluisteren naar het eerste spoor dat aan staat, mono of als paar.
+  const engineMonitor = native ? (tracks.find((tr) => monitoring.has(tr.id)) ?? null) : null;
+  const engineMonitorKey = engineMonitor ? `${engineMonitor.channel}:${engineMonitor.stereo ? 1 : 0}` : "";
+  useEffect(() => {
+    if (!native || !engineInputs) return;
+    const [ch, st] = engineMonitorKey.split(":");
+    void engine
+      .setMonitorPair(engineMonitorKey ? Number(ch) : null, engineMonitorKey && st === "1" ? Number(ch) + 1 : null, 1)
+      .catch(() => {});
+  }, [engineMonitorKey, native, engineInputs]);
 
   function toggleMonitor(id: string) {
     setMonitoring((prev) => {
@@ -550,8 +587,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     transport.current?.stop();
     transport.current = null;
     if (nativeRun.current) {
+      nativeRun.current.unwatch();
       nativeRun.current = null;
-      void engine.stop();
+      nativeStopped.current = engine.stop();
     }
     stopComps();
     setPlaying(false);
@@ -574,8 +612,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const length = to - from;
     if (length <= 0) return false;
     const looping = loop && !!sel;
-    // Opnemen loopt nog via de browser; gewoon afspelen kan via de motor.
-    if (native && !forRecording) return runNative(looping ? from : begin, from, to, looping);
+    if (native) {
+      const counting = countIn && (!countInRecOnly || forRecording) ? countInBars : 0;
+      return runNative(looping ? from : begin, from, to, looping, forRecording, counting);
+    }
     loopingRef.current = looping;
     rangeRef.current = { from, count: length };
     const skip = new Set(forRecording ? armedRef.current.map((a) => a.id) : []);
@@ -650,11 +690,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
 
   /** Wat de motor moet spelen, uit de huidige stand van het project. */
-  function nativeSpec(): ArrangementSpec {
+  function nativeSpec(skip: ReadonlySet<string> = new Set()): ArrangementSpec {
     const barDur = 240 / bpm;
     return {
       tracks: tracks
-        .filter((tr) => tr.kind !== "drums")
+        .filter((tr) => tr.kind !== "drums" && !skip.has(tr.id))
         .map((tr) => ({
           id: tr.id,
           volumeDb: tr.volumeDb ?? 0,
@@ -677,51 +717,62 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     };
   }
 
-  /** Afspelen via de motor: alles in monsters op de tijdbalk, de playhead uit zijn status. */
-  async function runNative(begin: number, from: number, to: number, looping: boolean) {
+  /**
+   * Afspelen via de motor: alles in monsters op de tijdbalk, de playhead uit
+   * zijn status. Bij opnemen spelen de sporen waarop je speelt niet mee, en
+   * telt de motor zelf af.
+   */
+  async function runNative(begin: number, from: number, to: number, looping: boolean, forRecording = false, countBars = 0) {
     setPlaying(true);
+    loopingRef.current = looping;
+    rangeRef.current = { from, count: to - from };
+    const skip = new Set(forRecording ? armedRef.current.map((a) => a.id) : []);
+    let sr = 0;
+    const barDur = 240 / bpm;
     try {
-      const sr = await ensureEngine();
-      const barDur = 240 / bpm;
-      const spec = nativeSpec();
+      sr = (await ensureEngine(forRecording)).sampleRate;
+      const spec = nativeSpec(skip);
       await syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)), sr);
       await engine.setTempo([{ startBar: 0, bpm, num: 4, den: 4 }]);
-      await engine.setClick(click && !clickRecOnly);
+      await engine.setClick(click && (!clickRecOnly || forRecording));
       await engine.setArrangement(spec);
+      if (forRecording && nativeRec.current) Object.assign(nativeRec.current, { from, to, looping, sr, barDur });
       const f = (bar: number) => Math.round(bar * barDur * sr);
-      nativeRun.current = { sr, barDur, from, looping };
-      await engine.playRange(f(begin), looping ? null : f(to), looping ? [f(from), f(to)] : null);
+      nativeRun.current = { sr, barDur, from, looping, unwatch: () => {} };
+      await engine.playRange(f(begin), looping ? null : f(to), looping ? [f(from), f(to)] : null, f(countBars));
     } catch (e) {
       nativeRun.current = null;
       setPlaying(false);
       setNotice(`${s.nativeFailed}: ${e instanceof Error ? e.message : String(e)}`);
       return false;
     }
-    const tick = () => {
-      const run = nativeRun.current;
-      if (!run) return;
-      void engine.status().then((st) => {
-        if (nativeRun.current !== run) return;
-        if (!st.playing) {
-          // Het eind van het bereik.
-          nativeRun.current = null;
-          setPlaying(false);
-          lastPos.current = null;
-          drumFollow.current?.(null);
-          showPos(cursor);
-          return;
-        }
-        // Wat de motor nu rekent klinkt pas na de vertraging van de uitgang.
-        const heard = Math.max(0, st.frame / run.sr - (st.outputLatencyMs ?? 0) / 1000) / run.barDur;
-        const at = run.looping ? Math.max(run.from, heard) : heard;
-        lastPos.current = at;
-        showPos(at);
-        drumFollow.current?.(at);
-        if (follow) keepInView(at);
-        requestAnimationFrame(tick);
-      });
-    };
-    requestAnimationFrame(tick);
+    const run = nativeRun.current;
+    // Pas als de motor gezien heeft dat hij speelt, telt "speelt niet meer" als het eind.
+    let seen = false;
+    run.unwatch = watchEngine((st) => {
+      if (nativeRun.current !== run) return;
+      if (st.playing) seen = true;
+      if (!seen) return;
+      if (!st.playing) {
+        // Het eind van het bereik. Liep er een opname, dan is die nu af.
+        run.unwatch();
+        nativeRun.current = null;
+        setPlaying(false);
+        lastPos.current = null;
+        drumFollow.current?.(null);
+        if (recordingRef.current) void stopRecording();
+        else showPos(cursor);
+        return;
+      }
+      // Wat de motor nu rekent klinkt pas na de vertraging van de uitgang.
+      const heard = Math.max(0, st.frame / run.sr - (st.outputLatencyMs ?? 0) / 1000) / run.barDur;
+      const at = run.looping ? Math.max(run.from, heard) : heard;
+      lastPos.current = at;
+      showPos(at);
+      drumFollow.current?.(at);
+      if (follow) keepInView(at);
+      if (recordingRef.current) drawLive(at, from);
+    });
     return true;
   }
 
@@ -769,7 +820,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         region.style.width = `${Math.max(0, at - lapFrom) * barW}px`;
       }
       const canvas = liveCanvas.current.get(a.id);
-      const node = rec.analyserFor(a.channel);
+      const node = native ? enginePeakSource(a.channel, a.stereo ? a.channel + 1 : undefined) : rec.analyserFor(a.channel);
       const g = canvas?.getContext("2d");
       if (!canvas || !node || !g) continue;
       if (!liveBuf.current || liveBuf.current.length !== node.fftSize) liveBuf.current = new Float32Array(node.fftSize);
@@ -815,9 +866,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }),
     );
     if (!fresh.length) return;
+    placeFresh(fresh);
+    await refreshTakes();
+  }
 
-    // Wat je net opnam klinkt meteen mee, op zijn eigen spoor.
-    // Een region per verse take, bovenop wat er al lag.
+  /** Wat je net opnam klinkt meteen mee, op zijn eigen spoor: een region per verse take, bovenop wat er al lag. */
+  function placeFresh(fresh: Take[]) {
     const all = [...takesRef.current, ...fresh];
     update((d) => {
       const first = tracksOf(d)[0].id;
@@ -832,12 +886,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }
       d.regions = regs;
     });
-    await refreshTakes();
   }
 
   /** Elke ronde knipt de opname door. De eerste knip gooit het aftellen weg. */
   async function onLap(lap: number) {
-    if (!recordingRef.current) return;
+    if (!recordingRef.current || nativeRec.current) return;
     const previous = await rec.cut(armedRef.current);
     const finishing = lapRef.current;
     lapRef.current = lap;
@@ -864,6 +917,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
     // De browser vragen deze opnames niet weg te gooien bij een volle schijf.
     void keepStorage();
+    if (native) return startNativeRecording(going);
     if (!(await rec.connect())) {
       setNotice(s.noInput);
       return;
@@ -881,8 +935,110 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (!(await run(true))) await stopRecording();
   }
 
+  /** Opnemen via de motor: alle ingangen van de scherpe sporen in één bestand. */
+  async function startNativeRecording(going: TrackSpec[]) {
+    let inputs = 0;
+    try {
+      inputs = (await ensureEngine(true)).inputChannels;
+    } catch (e) {
+      setNotice(`${s.nativeFailed}: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    const union = [...new Set(going.flatMap((tr) => (tr.stereo ? [tr.channel, tr.channel + 1] : [tr.channel])))]
+      .filter((c) => c < inputs)
+      .sort((a, b) => a - b);
+    if (!union.length) {
+      setNotice(s.noInput);
+      return;
+    }
+    armedRef.current = going.map((tr) => ({ id: tr.id, channel: tr.channel, stereo: !!tr.stereo }));
+    let path = "";
+    try {
+      path = await engine.recordStart(union);
+    } catch (e) {
+      setNotice(`${s.nativeFailed}: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    nativeRec.current = { path, union, from: 0, to: 0, looping: false, sr: 0, barDur: 240 / bpm };
+    lapRef.current = -1;
+    takeNoRef.current = takes.length;
+    recordingRef.current = true;
+    setRecording(true);
+    requestAnimationFrame(clearLive);
+    if (!(await run(true))) await stopRecording();
+  }
+
+  /**
+   * Na het opnemen via de motor: de opname in takes knippen, precies op de
+   * maatgrenzen. De motor heeft je spel al uitgelijnd (startFrame is het
+   * monster van de tijdbalk waar de eerste opgenomen sample hoort). In een lus
+   * is elke ronde een take; het aftellen valt er vanzelf buiten.
+   */
+  async function saveNativeTakes(info: NonNullable<typeof nativeRec.current>, r: EngineRecording) {
+    const { sr, barDur } = info;
+    if (!sr) return;
+    const barF = barDur * sr;
+    const A = Math.round(info.from * barF);
+    const B = Math.round(info.to * barF);
+    const S = r.startFrame;
+    const U = S + r.frames;
+    const segs: { a: number; b: number; lap: number }[] = [];
+    if (info.looping) {
+      const L = B - A;
+      for (let n = 0; L > 0 && A + n * L < U; n++) {
+        const a = A + n * L;
+        const b = Math.min(A + (n + 1) * L, U);
+        if (b - a > 0.25 * sr) segs.push({ a, b, lap: n + 1 });
+      }
+    } else {
+      const b = Math.min(B, U);
+      if (b - A > 0.05 * sr) segs.push({ a: A, b, lap: 0 });
+    }
+    const number = ++takeNoRef.current;
+    const fresh: Take[] = [];
+    for (const seg of segs) {
+      for (const a of armedRef.current) {
+        const chans = (a.stereo ? [a.channel, a.channel + 1] : [a.channel]).map((c) => info.union.indexOf(c)).filter((i) => i >= 0);
+        if (!chans.length) continue;
+        const row = await store.addTake({
+          songId: song.id,
+          trackId: a.id,
+          name: info.looping ? s.takeLapName(number, seg.lap) : s.takeName(number),
+          durationMs: ((seg.b - seg.a) / sr) * 1000,
+          startBar: info.from,
+          barCount: Math.max(1, Math.min(info.to - info.from, Math.round((seg.b - seg.a) / barF))),
+          bpm,
+          lap: seg.lap,
+          mime: "audio/wav",
+          // Al uitgelijnd en op de maatgrens geknipt.
+          offsetMs: 0,
+        });
+        if (!row) continue;
+        const wav = await engine.takeFromRecording(r.path, chans, Math.round(seg.a - S), Math.round(seg.b - S), row.id);
+        await putTake(row.id, new Blob([wav], { type: "audio/wav" }));
+        fresh.push(row);
+      }
+    }
+    void engine.discardRecording(r.path).catch(() => {});
+    if (fresh.length) placeFresh(fresh);
+    await refreshTakes();
+  }
+
   async function stopRecording() {
     if (!recordingRef.current) return;
+    if (nativeRec.current) {
+      const info = nativeRec.current;
+      nativeRec.current = null;
+      recordingRef.current = false;
+      setRecording(false);
+      stop();
+      const pending = nativeStopped.current;
+      nativeStopped.current = null;
+      const r = (pending ? await pending : null) ?? (await engine.recordStop().catch(() => null));
+      clearLive();
+      if (r) await saveNativeTakes(info, r);
+      return;
+    }
     recordingRef.current = false;
     setRecording(false);
     stop();
@@ -1405,7 +1561,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Altijd minstens 1-2, ook als de kaart nog niet verbonden is: dan kun je
   // vooraf een stereospoor neerzetten. Verbind je een kaart met meer ingangen,
   // dan komen die erbij.
-  const inputCount = Math.max(2, rec.channels, ...tracks.map((tr) => tr.channel + (tr.stereo ? 2 : 1)));
+  const inputCount = Math.max(2, native ? engineInputs : rec.channels, ...tracks.map((tr) => tr.channel + (tr.stereo ? 2 : 1)));
   for (let c = 0; c < inputCount; c++) inputChoices.push({ value: `${c}`, label: s.input(c + 1, false) });
   for (let c = 0; c + 1 < inputCount; c += 2) inputChoices.push({ value: `${c}s`, label: s.input(c + 1, true) });
 
@@ -1576,7 +1732,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   /** De meter van een spoor: de ingang als hij scherpstaat of je meeluistert, anders wat hij afspeelt. */
   const trackMeter = (tr: TrackSpec) => () => [
-    rec.open && (tr.armed || monitoring.has(tr.id)) ? rec.analyserFor(tr.channel) : (mixerNow()?.meter(tr.id) ?? null),
+    native && engineInputs && (tr.armed || monitoring.has(tr.id))
+      ? enginePeakSource(tr.channel, tr.stereo ? tr.channel + 1 : undefined)
+      : rec.open && (tr.armed || monitoring.has(tr.id)) ? rec.analyserFor(tr.channel) : (mixerNow()?.meter(tr.id) ?? null),
   ];
 
   const recButtons = (tr: TrackSpec) => (

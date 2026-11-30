@@ -25,6 +25,9 @@ pub struct Controls {
 pub struct Outcome {
     /// Waar de volgende buffer begint.
     pub pos: u64,
+    /// Hoeveel monsters aan het begin van deze buffer nog aftellen waren.
+    /// Het eerste monster van de tijdbalk klinkt pas daarna.
+    pub counted: usize,
     /// Het afspelen is klaar (eind bereikt, of uitgefade na stoppen).
     pub stopped: bool,
     /// Hoe vaak de lus in deze buffer rond ging.
@@ -33,6 +36,11 @@ pub struct Outcome {
 
 pub struct Player {
     click: ClickRenderer,
+    /// De klik van het aftellen, op een eigen tijdbalk die bij nul begint.
+    count_click: ClickRenderer,
+    /// Nog af te tellen monsters, en hoeveel het er in totaal waren.
+    counting: u64,
+    count_total: u64,
     mixdown: Mixdown,
     tick: Vec<f32>,
     fade: f32,
@@ -43,6 +51,9 @@ impl Player {
     pub fn new(sample_rate: u32, max_frames: usize) -> Player {
         Player {
             click: ClickRenderer::new(sample_rate),
+            count_click: ClickRenderer::new(sample_rate),
+            counting: 0,
+            count_total: 0,
             mixdown: Mixdown::new(max_frames),
             tick: vec![0.0; max_frames],
             fade: 0.0,
@@ -57,6 +68,19 @@ impl Player {
         self.fade = 0.0;
     }
 
+    /// Hoeveel er nog af te tellen is.
+    pub fn counting_left(&self) -> u64 {
+        self.counting
+    }
+
+    /// Voor het begin eerst `frames` monsters aftellen: alleen de klik, de
+    /// tijdbalk staat stil. Hele maten, zodat de laatste tel netjes uitkomt.
+    pub fn count_in(&mut self, frames: u64) {
+        self.counting = frames;
+        self.count_total = frames;
+        self.count_click.reset();
+    }
+
     /// Rekent `l` en `r` (al leeg) vanaf monster `start` op de tijdbalk.
     pub fn render(&mut self, arr: &Arrangement, map: &TempoMap, ctl: Controls, start: u64, l: &mut [f32], r: &mut [f32]) -> Outcome {
         let frames = l.len();
@@ -66,6 +90,20 @@ impl Player {
         let (cl, cr) = pan_mono(arr.click_pan);
         let mut pos = start;
         let mut done = 0usize;
+        // Eerst het aftellen: alleen de klik, altijd, ook als de klik verder uit staat.
+        let counted = (self.counting.min(frames as u64)) as usize;
+        if counted > 0 {
+            let t = &mut self.tick[..counted];
+            t.fill(0.0);
+            self.count_click.render(map, self.count_total - self.counting, t, 1);
+            for i in 0..counted {
+                let c = t[i] * arr.click_gain.max(0.5);
+                l[i] += c * cl;
+                r[i] += c * cr;
+            }
+            self.counting -= counted as u64;
+            done = counted;
+        }
         let mut finished = false;
         let mut laps = 0;
         while done < frames {
@@ -108,7 +146,7 @@ impl Player {
         if stopped {
             self.click.reset();
         }
-        Outcome { pos, stopped, laps }
+        Outcome { pos, counted, stopped, laps }
     }
 }
 
@@ -123,6 +161,10 @@ mod tests {
 
     /// Een spoor met een oplopende rij: elk monster zegt waar in het bestand het vandaan komt.
     fn arrangement() -> Arrangement {
+        arrangement_at(SR)
+    }
+
+    fn arrangement_at(sr: u32) -> Arrangement {
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![(0..5000).map(|i| i as f32).collect()] }))]);
         let spec = ArrangementSpec {
             // Helemaal links, zodat links precies het bestand is (pan_mono(-1) = (1, 0)).
@@ -132,7 +174,7 @@ mod tests {
             click_pan: 0.0,
             click_audible: false,
         };
-        Arrangement::build(&spec, &samples, SR)
+        Arrangement::build(&spec, &samples, sr)
     }
 
     fn ctl() -> Controls {
@@ -149,7 +191,7 @@ mod tests {
         let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
         let o = p.render(&arr, &map, c, 1000, &mut l, &mut r);
         // Met de hand: 100 monsters 1000..1099, dan weer 1000..1099, dan 1000..1055.
-        assert_eq!(o, Outcome { pos: 1056, stopped: false, laps: 2 });
+        assert_eq!(o, Outcome { pos: 1056, counted: 0, stopped: false, laps: 2 });
         assert_eq!(l[0], 1000.0);
         assert_eq!(l[99], 1099.0);
         assert_eq!(l[100], 1000.0);
@@ -195,6 +237,56 @@ mod tests {
         let o = p.render(&arr, &map, Controls { stopping: true, ..ctl() }, 1016, &mut l, &mut r);
         assert_eq!(&l[..5], &[0.75, 0.5, 0.25, 0.0, 0.0]);
         assert!(o.stopped);
+    }
+
+    #[test]
+    fn eerst_aftellen_dan_de_tijdbalk() {
+        // 8000 Hz, zodat de toon van de klik (1000 en 1600 Hz) echt klinkt.
+        let sr = 8000;
+        let arr = arrangement_at(sr);
+        // 120 bpm: een tel is 4000 monsters, een maat van 4/4 16000.
+        let map = TempoMap::new(120.0, 4, 4);
+        let mut p = Player::new(sr, 20_000);
+        p.restart();
+        p.count_in(16_000);
+        let (mut l, mut r) = (vec![0.0; 20_000], vec![0.0; 20_000]);
+        let o = p.render(&arr, &map, ctl(), 1000, &mut l, &mut r);
+        // Met de hand: 16000 monsters aftellen, dan 4000 van de tijdbalk vanaf monster 1000.
+        assert_eq!(o.counted, 16_000);
+        assert_eq!(o.pos, 5000);
+        // Op monster 16000 begint de tijdbalk bij 1000 (pan links: links is het bestand),
+        // met een infade van 4 ms (32 monsters); daarna precies het bestand.
+        assert_eq!(l[16_100], 1100.0);
+        assert_eq!(l[19_000], 4000.0);
+        // De tikken van het aftellen: op 0, 4000, 8000 en 12000. Rechts zit alleen de klik.
+        let loud = |i: usize| r[i..i + 40].iter().any(|v| v.abs() > 0.01);
+        let quiet = |i: usize| r[i - 200..i].iter().all(|v| v.abs() < 1e-4);
+        assert!(loud(0) && loud(4000) && loud(8000) && loud(12_000));
+        assert!(quiet(4000) && quiet(8000) && quiet(12_000) && quiet(16_000));
+    }
+
+    #[test]
+    fn aftellen_in_stukjes_is_hetzelfde() {
+        let arr = arrangement();
+        let map = TempoMap::new(97.0, 3, 4);
+        let total = 5000;
+        let mut whole = Player::new(SR, total);
+        whole.restart();
+        whole.count_in(1855);
+        let (mut wl, mut wr) = (vec![0.0; total], vec![0.0; total]);
+        whole.render(&arr, &map, Controls { click_on: true, ..ctl() }, 700, &mut wl, &mut wr);
+        let mut p = Player::new(SR, 97);
+        p.restart();
+        p.count_in(1855);
+        let (mut pl, mut pr) = (vec![0.0; total], vec![0.0; total]);
+        let (mut f, mut pos) = (0, 700);
+        while f < total {
+            let n = 97.min(total - f);
+            pos = p.render(&arr, &map, Controls { click_on: true, ..ctl() }, pos, &mut pl[f..f + n], &mut pr[f..f + n]).pos;
+            f += n;
+        }
+        assert_eq!(pl, wl);
+        assert_eq!(pr, wr);
     }
 
     #[test]

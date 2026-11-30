@@ -288,8 +288,21 @@ nooit een tweede.
   pakt takes uit op de samplerate van de motor en geeft ze als ruwe bytes door
   (`src/lib/nativePlayback.ts`, `engine_load_sample`). Aan/uit: rechtermuisknop
   op Play, "Native audio engine (beta)", alleen in de app. Nog niet in de
-  motor: drums, akkoordbegeleiding, inserts, opnemen, export, meters per spoor.
+  motor: drums, akkoordbegeleiding, inserts, export, meters per spoor.
   Proefrit zonder geluid: `cargo run -p ohmydaw-engine --example playback`.
+- **Opnemen via de motor** (native stand, 30-11-2026): scherpstellen opent de
+  ingang van de motor, niet de browsermicrofoon (geen "ohmydaw.com wants to use
+  your microphones" meer). Meters lezen de pieken uit `watchEngine` (één lezer:
+  de motor zet pieken bij elke statusvraag terug). Aftellen doet de motor
+  (`Player::count_in`); de klok rekent het aftellen mee zodat `startFrame`
+  klopt. Alle ingangen van de scherpe sporen gaan in één wav; na het stoppen
+  knipt `saveNativeTakes` takes op maatgrenzen (per ronde in een lus) via
+  `engine_take_from_recording`, dat het geluid meteen in de motor zet en een
+  wav aan het scherm geeft voor IndexedDB. Daarna gaat het bestand weg.
+- **De browserstudio krijgt geen nieuwe geluidsfuncties meer** (Jasper,
+  30-11-2026, "ja" op het voorstel): alles nieuw gaat in de motor. De site wordt
+  de plek voor downloaden; de studio in de browser gaat weg zodra de motor alles
+  kan. Tot dan blijft hij staan zoals hij is.
 - **Remote-adressen** in `src-tauri/capabilities/default.json`: de app mag de
   motor en de updater alleen aanroepen vanaf de adressen die daar staan. Na de
   hernoeming stonden alleen de makemusic-adressen erin, dus 0.3.0 kan vanaf

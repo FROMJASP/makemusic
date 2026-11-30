@@ -114,6 +114,13 @@ export const engine = {
   missingSamples: (ids: string[]) => call<string[]>("engine_missing_samples", { ids }),
   keepSamples: (ids: string[]) => call<void>("engine_keep_samples", { ids }),
   setArrangement: (spec: ArrangementSpec) => call<void>("engine_set_arrangement", { spec }),
-  playRange: (start: number, end: number | null, loop: [number, number] | null) =>
-    call<void>("engine_play_range", { start, end, loopStart: loop?.[0] ?? null, loopEnd: loop?.[1] ?? null }),
+  playRange: (start: number, end: number | null, loop: [number, number] | null, countIn = 0) =>
+    call<void>("engine_play_range", { start, end, loopStart: loop?.[0] ?? null, loopEnd: loop?.[1] ?? null, countIn }),
+  setInputGain: (channel: number, db: number) => call<void>("engine_set_input_gain", { channel, db }),
+  setMonitorPair: (channel: number | null, right: number | null, gain: number) =>
+    call<void>("engine_set_monitor_pair", { channel, right, gain }),
+  /** Een take uit een opname; de motor houdt het geluid meteen onder `take`. Geeft een wav terug. */
+  takeFromRecording: (path: string, channels: number[], from: number, to: number, take: string) =>
+    call<ArrayBuffer>("engine_take_from_recording", { path, channels, from, to, take }),
+  discardRecording: (path: string) => call<void>("engine_discard_recording", { path }),
 };

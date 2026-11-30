@@ -33,7 +33,7 @@ fn main() {
 
     // Een lus van 0,25 s: in 1,1 s hoort hij 4 keer rond te gaan.
     let (a, b) = (sr as u64, sr as u64 + sr as u64 / 4);
-    e.play_range(a, None, Some((a, b)));
+    e.play_range(a, None, Some((a, b)), 0);
     std::thread::sleep(Duration::from_millis(1100));
     let s = e.status();
     println!("lus: speelt {}, rondes {}, positie {} (tussen {a} en {b}), uitvallers {}", s.playing, s.laps, s.frame, s.dropouts);
@@ -48,7 +48,7 @@ fn main() {
 
     // Een bereik van 0,3 s: moet daarna vanzelf stoppen.
     let t = Instant::now();
-    e.play_range(0, Some(sr as u64 * 3 / 10), None);
+    e.play_range(0, Some(sr as u64 * 3 / 10), None, 0);
     while e.status().playing && t.elapsed() < Duration::from_secs(2) {
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -57,7 +57,7 @@ fn main() {
     assert!(!s.playing && s.frame == sr as u64 * 3 / 10);
 
     // Stoppen met uitfade.
-    e.play_range(0, None, None);
+    e.play_range(0, None, None, 0);
     std::thread::sleep(Duration::from_millis(200));
     let t = Instant::now();
     e.stop();

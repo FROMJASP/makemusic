@@ -113,6 +113,12 @@ struct Shared {
     /// Stoppen met een korte uitfade in de audiothread, tegen een tik.
     stop_request: AtomicBool,
     laps: AtomicU64,
+    /// Af te tellen monsters bij de volgende start (0 = niet aftellen).
+    count_in: AtomicU64,
+    /// Tweede kanaal om mee te luisteren, voor een stereospoor (u32::MAX = mono).
+    monitor_channel2: AtomicU32,
+    /// Versterking per ingangskanaal (f32 als bits), vóór meter, meeluisteren en opname.
+    input_gain: Vec<AtomicU32>,
 }
 
 struct WavJob {
@@ -224,7 +230,7 @@ impl Engine {
     }
 
     /// Afspelen vanaf `start`, tot `end` of in een lus. Alles in monsters op de tijdbalk.
-    pub fn play_range(&self, start: u64, end: Option<u64>, looped: Option<(u64, u64)>) {
+    pub fn play_range(&self, start: u64, end: Option<u64>, looped: Option<(u64, u64)>, count_in: u64) {
         let s = &self.shared;
         s.stop_request.store(false, Ordering::Release);
         s.playing.store(false, Ordering::Release);
@@ -239,6 +245,7 @@ impl Engine {
         }
         s.end_frame.store(end.unwrap_or(NONE), Ordering::Release);
         s.laps.store(0, Ordering::Release);
+        s.count_in.store(count_in, Ordering::Release);
         s.seek_to.store(start, Ordering::Release);
         s.playing.store(true, Ordering::Release);
     }
@@ -309,10 +316,25 @@ impl Engine {
 
     /// Meeluisteren naar één ingangskanaal (vanaf nul), of uit met None.
     pub fn set_monitor(&self, channel: Option<u16>, gain: f32) {
+        self.set_monitor_pair(channel, None, gain);
+    }
+
+    /// Meeluisteren naar een kanaal, of een paar voor links en rechts.
+    pub fn set_monitor_pair(&self, channel: Option<u16>, right: Option<u16>, gain: f32) {
         self.shared.monitor_gain.store(f32_bits(gain), Ordering::Release);
+        self.shared
+            .monitor_channel2
+            .store(right.map(u32::from).unwrap_or(u32::MAX), Ordering::Release);
         self.shared
             .monitor_channel
             .store(channel.map(u32::from).unwrap_or(u32::MAX), Ordering::Release);
+    }
+
+    /// Versterking van een ingangskanaal in decibel; geldt voor meter, meeluisteren en opname.
+    pub fn set_input_gain(&self, channel: u16, db: f32) {
+        if let Some(g) = self.shared.input_gain.get(channel as usize) {
+            g.store(f32_bits(10f32.powf(db.clamp(-60.0, 24.0) / 20.0)), Ordering::Release);
+        }
     }
 
     /// Wat er bovenop de opgegeven vertraging gemeten is, in monsters.
@@ -497,10 +519,13 @@ fn open_streams(cfg: &EngineConfig) -> Result<Opened, String> {
         end_frame: AtomicU64::new(NONE),
         stop_request: AtomicBool::new(false),
         laps: AtomicU64::new(0),
+        count_in: AtomicU64::new(0),
+        monitor_channel2: AtomicU32::new(u32::MAX),
+        input_gain: (0..MAX_CHANNELS).map(|_| AtomicU32::new(f32_bits(1.0))).collect(),
     });
 
     // Meeluisteren: ingang naar uitgang, kort gehouden.
-    let (mon_tx, mon_rx) = rtrb::RingBuffer::<f32>::new(sample_rate as usize / 4);
+    let (mon_tx, mon_rx) = rtrb::RingBuffer::<f32>::new(sample_rate as usize / 2);
     // Opnemen: ruim vier seconden marge voor de schrijver.
     let (rec_tx, rec_rx) =
         rtrb::RingBuffer::<f32>::new((sample_rate as usize * in_channels.max(1) as usize * 4).max(1));
@@ -555,6 +580,7 @@ where
     T: SizedSample + FromSample<f32>,
 {
     let channels = config.channels as usize;
+    let sample_rate = config.sample_rate;
     let mut mix: Vec<f32> = vec![0.0; 8192 * channels];
     let mut left: Vec<f32> = vec![0.0; 8192];
     let mut right: Vec<f32> = vec![0.0; 8192];
@@ -584,17 +610,23 @@ where
             }
 
             let seek = shared.seek_to.swap(NONE, Ordering::AcqRel);
+            let playing = shared.playing.load(Ordering::Acquire);
             if seek != NONE {
                 shared.frame.store(seek, Ordering::Release);
                 player.restart();
             }
-            let start = shared.frame.load(Ordering::Acquire);
-            let playing = shared.playing.load(Ordering::Acquire);
-            shared.clock.write(ts.playback.as_nanos() as u64, start);
-            if playing && !was_playing {
+            if playing && (!was_playing || seek != NONE) {
                 player.restart();
+                let c = shared.count_in.swap(0, Ordering::AcqRel);
+                if c > 0 {
+                    player.count_in(c);
+                }
             }
             was_playing = playing;
+            let start = shared.frame.load(Ordering::Acquire);
+            // De klok: het eerste monster van de tijdbalk klinkt pas na wat er nog af te tellen is.
+            let wait_ns = player.counting_left() as f64 * 1e9 / sample_rate as f64;
+            shared.clock.write(ts.playback.as_nanos() as u64 + wait_ns as u64, start);
 
             if playing {
                 let ctl = Controls {
@@ -628,15 +660,22 @@ where
             // Meeluisteren: wat er ligt, maar nooit meer dan twee buffers achter.
             let gain = f32::from_bits(shared.monitor_gain.load(Ordering::Relaxed));
             let mut avail = monitor.slots();
-            while avail > frames * 2 {
+            while avail > frames * 4 {
                 let _ = monitor.pop();
-                avail -= 1;
+                let _ = monitor.pop();
+                avail -= 2;
             }
+            // Steeds een paar: links en rechts.
+            avail -= avail % 2;
             if shared.monitor_channel.load(Ordering::Acquire) != u32::MAX {
-                for i in 0..frames.min(avail) {
-                    let v = monitor.pop().unwrap_or(0.0) * gain;
-                    for ch in 0..channels.min(2) {
-                        buf[i * channels + ch] += v;
+                for i in 0..frames.min(avail / 2) {
+                    let vl = monitor.pop().unwrap_or(0.0) * gain;
+                    let vr = monitor.pop().unwrap_or(0.0) * gain;
+                    if channels == 1 {
+                        buf[i] += (vl + vr) * 0.5;
+                    } else {
+                        buf[i * channels] += vl;
+                        buf[i * channels + 1] += vr;
                     }
                 }
             }
@@ -673,8 +712,10 @@ where
                 conv.resize(data.len(), 0.0);
             }
             let buf = &mut conv[..data.len()];
-            for (d, s) in buf.iter_mut().zip(data.iter()) {
-                *d = s.to_sample::<f32>();
+            for (i, (d, s)) in buf.iter_mut().zip(data.iter()).enumerate() {
+                let ch = i % channels;
+                let g = if ch < MAX_CHANNELS { f32::from_bits(shared.input_gain[ch].load(Ordering::Relaxed)) } else { 1.0 };
+                *d = s.to_sample::<f32>() * g;
             }
             let ts = info.timestamp();
             if let Some(lat) = ts.callback.checked_duration_since(ts.capture) {
@@ -692,10 +733,14 @@ where
 
             let mon = shared.monitor_channel.load(Ordering::Acquire);
             if (mon as usize) < channels {
+                let right = shared.monitor_channel2.load(Ordering::Acquire);
+                let right = if (right as usize) < channels { right as usize } else { mon as usize };
                 for frame in buf.chunks_exact(channels) {
-                    if monitor.push(frame[mon as usize]).is_err() {
+                    if monitor.slots() < 2 {
                         break;
                     }
+                    let _ = monitor.push(frame[mon as usize]);
+                    let _ = monitor.push(frame[right]);
                 }
             }
 
@@ -722,4 +767,102 @@ where
         None,
     )
     .map_err(|e| format!("ingang openen lukt niet: {e}"))
+}
+
+/// Een stuk uit een opgenomen wav: de gekozen kanalen van het bestand (vanaf
+/// nul), van monster `from` tot `to`. Vóór het begin van het bestand of na het
+/// eind is het stil, zodat een take altijd precies op zijn maatgrens begint.
+pub fn extract(path: &std::path::Path, file_channels: &[usize], from: i64, to: i64) -> Result<Vec<Vec<f32>>, String> {
+    if to <= from {
+        return Err("leeg stuk".into());
+    }
+    let mut reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
+    let spec = reader.spec();
+    let n = spec.channels as usize;
+    if file_channels.iter().any(|&c| c >= n) {
+        return Err("dat kanaal staat niet in de opname".into());
+    }
+    let len = (to - from) as usize;
+    let mut out = vec![vec![0f32; len]; file_channels.len()];
+    let total = reader.duration() as i64;
+    let a = from.max(0);
+    let b = to.min(total);
+    if a < b {
+        reader.seek(a as u32).map_err(|e| e.to_string())?;
+        let mut samples = reader.samples::<f32>();
+        for f in a..b {
+            let mut frame = [0f32; MAX_CHANNELS];
+            for v in frame.iter_mut().take(n) {
+                *v = samples.next().ok_or("opname is korter dan gedacht")?.map_err(|e| e.to_string())?;
+            }
+            for (k, &c) in file_channels.iter().enumerate() {
+                out[k][(f - from) as usize] = frame[c];
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Kanalen als wav-bestand in het geheugen, 24 bit, om aan het scherm te geven.
+pub fn wav_bytes(channels: &[Vec<f32>], sample_rate: u32) -> Result<Vec<u8>, String> {
+    let spec = hound::WavSpec { channels: channels.len() as u16, sample_rate, bits_per_sample: 24, sample_format: hound::SampleFormat::Int };
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    {
+        let mut w = hound::WavWriter::new(&mut cursor, spec).map_err(|e| e.to_string())?;
+        let frames = channels.first().map(|c| c.len()).unwrap_or(0);
+        for i in 0..frames {
+            for c in channels {
+                let v = (c[i].clamp(-1.0, 1.0) * 8_388_607.0).round() as i32;
+                w.write_sample(v).map_err(|e| e.to_string())?;
+            }
+        }
+        w.finalize().map_err(|e| e.to_string())?;
+    }
+    Ok(cursor.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stuk_uit_een_opname_met_stilte_ervoor_en_erna() {
+        let dir = std::env::temp_dir().join(format!("ohmydaw-extract-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rec.wav");
+        let spec = hound::WavSpec { channels: 3, sample_rate: 1000, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+        let mut w = hound::WavWriter::create(&path, spec).unwrap();
+        // Kanaal 0 telt op, kanaal 1 telt af, kanaal 2 is een vaste waarde.
+        for i in 0..100 {
+            w.write_sample(i as f32).unwrap();
+            w.write_sample(-(i as f32)).unwrap();
+            w.write_sample(0.5f32).unwrap();
+        }
+        w.finalize().unwrap();
+        // Van -5 tot 105, kanalen 1 en 0 (in die volgorde).
+        let out = extract(&path, &[1, 0], -5, 105).unwrap();
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].len(), 110);
+        assert_eq!(&out[0][..6], &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(out[1][5], 0.0);
+        assert_eq!(out[1][6], 1.0);
+        assert_eq!(out[0][15], -10.0);
+        assert_eq!(out[1][104], 99.0);
+        assert_eq!(out[1][105], 0.0);
+        // Midden uit het bestand.
+        let mid = extract(&path, &[2], 40, 42).unwrap();
+        assert_eq!(mid, vec![vec![0.5, 0.5]]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn wav_in_het_geheugen_leest_terug() {
+        let bytes = wav_bytes(&[vec![0.0, 0.5, -1.0], vec![1.0, -0.5, 0.25]], 48_000).unwrap();
+        let r = hound::WavReader::new(std::io::Cursor::new(bytes)).unwrap();
+        assert_eq!(r.spec().channels, 2);
+        assert_eq!(r.spec().sample_rate, 48_000);
+        let v: Vec<i32> = r.into_samples::<i32>().map(|x| x.unwrap()).collect();
+        // Met de hand: 0,5 is 4194304 (afgerond), -1 is -8388607, 0,25 is 2097152.
+        assert_eq!(v, vec![0, 8_388_607, 4_194_304, -4_194_304, -8_388_607, 2_097_152]);
+    }
 }

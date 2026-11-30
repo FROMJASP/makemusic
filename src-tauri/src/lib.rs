@@ -38,12 +38,16 @@ fn engine_start(audio: State<Audio>, config: EngineConfig) -> Result<RunningInfo
 }
 
 /// De motor aanzetten als hij nog uit staat; staat hij al aan (bijvoorbeeld
-/// vanuit het Motor-paneel met een ingang), dan blijft hij zoals hij is.
+/// vanuit het Motor-paneel), dan blijft hij zoals hij is. Alleen als er een
+/// ingang nodig is en hij zonder draait, start hij opnieuw met ingang.
 #[tauri::command]
 fn engine_ensure(audio: State<Audio>, config: EngineConfig) -> Result<RunningInfo, String> {
     let mut guard = audio.0.lock().map_err(|_| "motor op slot".to_string())?;
     if let Some(e) = guard.as_ref() {
-        return Ok(e.info().clone());
+        if !config.use_input || e.info().input_channels > 0 {
+            return Ok(e.info().clone());
+        }
+        *guard = None;
     }
     let engine = Engine::start(config)?;
     let info = engine.info().clone();
@@ -97,11 +101,66 @@ fn engine_set_arrangement(audio: State<Audio>, spec: ArrangementSpec) -> Result<
 }
 
 #[tauri::command]
-fn engine_play_range(audio: State<Audio>, start: u64, end: Option<u64>, loop_start: Option<u64>, loop_end: Option<u64>) -> Result<(), String> {
+fn engine_play_range(audio: State<Audio>, start: u64, end: Option<u64>, loop_start: Option<u64>, loop_end: Option<u64>, count_in: Option<u64>) -> Result<(), String> {
     with(&audio, |e| {
-        e.play_range(start, end, loop_start.zip(loop_end));
+        e.play_range(start, end, loop_start.zip(loop_end), count_in.unwrap_or(0));
         Ok(())
     })
+}
+
+#[tauri::command]
+fn engine_set_input_gain(audio: State<Audio>, channel: u16, db: f32) -> Result<(), String> {
+    with(&audio, |e| {
+        e.set_input_gain(channel, db);
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn engine_set_monitor_pair(audio: State<Audio>, channel: Option<u16>, right: Option<u16>, gain: f32) -> Result<(), String> {
+    with(&audio, |e| {
+        e.set_monitor_pair(channel, right, gain);
+        Ok(())
+    })
+}
+
+/// Alleen opnames uit de eigen map van de app; het scherm kiest geen paden op je schijf.
+fn take_path(app: &tauri::AppHandle, path: &str) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("takes");
+    let p = PathBuf::from(path).canonicalize().map_err(|e| e.to_string())?;
+    let d = dir.canonicalize().map_err(|e| e.to_string())?;
+    if !p.starts_with(&d) {
+        return Err("die opname is niet van de app".into());
+    }
+    Ok(p)
+}
+
+/// Een take uit een opname: kanalen `channels` van het bestand, van monster
+/// `from` tot `to` (mag voor het begin, dan stil). De motor houdt het geluid
+/// meteen onder `take` om af te spelen; het scherm krijgt een wav om te bewaren.
+#[tauri::command]
+fn engine_take_from_recording(
+    app: tauri::AppHandle,
+    audio: State<Audio>,
+    path: String,
+    channels: Vec<usize>,
+    from: i64,
+    to: i64,
+    take: String,
+) -> Result<tauri::ipc::Response, String> {
+    let p = take_path(&app, &path)?;
+    let data = ohmydaw_engine::engine::extract(&p, &channels, from, to)?;
+    let rate = with(&audio, |e| Ok(e.info().sample_rate))?;
+    let bytes = ohmydaw_engine::engine::wav_bytes(&data, rate)?;
+    with(&audio, |e| e.load_sample(take, data))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Een opname weggooien als alle takes eruit zijn.
+#[tauri::command]
+fn engine_discard_recording(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let p = take_path(&app, &path)?;
+    std::fs::remove_file(p).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -207,6 +266,10 @@ pub fn run() {
             engine_keep_samples,
             engine_set_arrangement,
             engine_play_range,
+            engine_set_input_gain,
+            engine_set_monitor_pair,
+            engine_take_from_recording,
+            engine_discard_recording,
             engine_shutdown,
             engine_status,
             engine_play,
