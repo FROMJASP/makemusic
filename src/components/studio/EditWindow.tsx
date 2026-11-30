@@ -350,6 +350,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [rulers, setRulers] = useState({ bars: true, minsec: true, key: true, chords: true, markers: true, ...(saved0.rulers ?? {}) });
   /** Het raster in maten: 1, een kwart, een achtste, of uit (0). */
   const GRIDS = [1, 0.25, 0.125, 0];
+  /** Het raster van voor rechtsklik-uit, om terug te zetten. */
+  const lastGrid = useRef(1);
   const [grid, setGrid] = useState<number>(saved0.grid ?? 1);
   const [selRegion, setSelRegion] = useState<{ trackId: string; id: string } | null>(null);
   // De akkoorden zijn een liniaal, geen geluid: geen begeleiding bij afspelen (Jasper, 30-11-2026).
@@ -1638,14 +1640,37 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
 
   /** Knippen op de cursor: de geselecteerde region, of wat er op het spoor onder de cursor ligt. */
+  /**
+   * Knippen (Mod+E), zoals Separate in Pro Tools. Met een tijdselectie: op het begin
+   * en eind ervan, op elk spoor waar daar iets ligt, zodat het stuk ertussen een eigen
+   * region wordt. Zonder selectie: de geselecteerde region op de cursor, of anders
+   * elke region onder de cursor.
+   */
   function splitAtCursor() {
-    const trackId = selRegion?.trackId ?? selected;
-    const list = regionsOf(data, takes, trackId, firstTrackId);
-    const target = (selRegion && list.find((r) => r.id === selRegion.id)) || list.find((r) => cursor > r.start && cursor < regionEnd(r, bpm));
-    if (!target) return;
-    const newId = crypto.randomUUID();
-    editRegions(trackId, (l, d) => splitRegion(l, target.id, cursor, d.bpm ?? 92, newId));
-    setSelRegion({ trackId, id: newId });
+    const cuts = sel ? [sel.from, sel.to] : [cursor];
+    const audio = tracks.filter((t) => (t.kind ?? "audio") === "audio");
+    const targets = !sel && selRegion ? audio.filter((t) => t.id === selRegion.trackId) : audio;
+    let middle: { trackId: string; id: string } | null = null;
+    for (const tr of targets) {
+      let list = regionsOf(data, takes, tr.id, firstTrackId);
+      let changed = false;
+      for (const at of cuts) {
+        const hit = list.find((r) =>
+          (!sel && selRegion ? r.id === selRegion.id : true) && at > r.start + 1e-9 && at < regionEnd(r, bpm) - 1e-9,
+        );
+        if (!hit) continue;
+        const newId = crypto.randomUUID();
+        list = splitRegion(list, hit.id, at, bpm, newId);
+        changed = true;
+        // Het stuk na de eerste knip is wat je eruit knipt (of rechts van de cursor).
+        if (at === cuts[0] && (!middle || tr.id === selected)) middle = { trackId: tr.id, id: newId };
+      }
+      if (changed) {
+        const next = list;
+        editRegions(tr.id, () => next);
+      }
+    }
+    if (middle) setSelRegion(middle);
   }
 
   // Spatie: afspelen of stoppen (ook van een opname). Enter: naar het begin.
@@ -2432,6 +2457,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               {...hot.hk("gridCycle")}
               title={s.cmds.gridCycle}
               onClick={() => setGrid((g) => GRIDS[(GRIDS.indexOf(g) + 1) % GRIDS.length])}
+              onContextMenu={(e) => {
+                // Rechtsklik: raster uit, nog een keer terug naar wat het was.
+                e.preventDefault();
+                setGrid((g) => {
+                  if (g) {
+                    lastGrid.current = g;
+                    return 0;
+                  }
+                  return lastGrid.current || 1;
+                });
+              }}
             >
               <span>{s.grid}</span>
               <span className="num" style={{ color: grid ? "var(--lcd)" : "var(--ink3)" }}>
@@ -2824,6 +2860,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             />
           ) : (
           <div style={{ position: "relative", minWidth: "max-content" }}>
+            {/* De linialen blijven bovenaan staan als je door de sporen scrolt, zoals in elke DAW. */}
+            <div className="rulers">
             {rulers.bars && <div className={`lane ruler ${firstRuler === "bars" ? "first" : ""}`}>
               <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{firstRuler === "bars" && masterHeadEl}</div>
               <div className="tl num" style={{ width }} title={`${s.barsBeats}. ${s.loopHint}`} onContextMenu={rulerMenu} {...loopProps}>
@@ -2913,6 +2951,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 ))}
               </div>
             </div>}
+            </div>
 
             {/* klik en akkoordbegeleiding: echte sporen die je kunt dempen */}
             <PseudoTrack name={s.clickTrack} color={data.mix?.click?.color ?? "#8c8c8c"}

@@ -273,8 +273,36 @@ fn engine_record_stop(audio: State<Audio>) -> Result<Option<Recording>, String> 
     with(&audio, |e| e.record_stop())
 }
 
+/// Draait bij het laden van elke pagina. Een proxyfout is een kale tekstpagina
+/// ("Gateway Timeout", "Bad Gateway", ...): die vervangen we door een rustig scherm
+/// in de stijl van de app en we laden opnieuw tot de server er weer is.
+const SERVER_GUARD: &str = r##"(function () {
+  function check() {
+    var b = document.body;
+    if (!b || document.querySelector("[data-ohmydaw]")) return;
+    var t = (b.innerText || "").trim();
+    if (t.length > 80 || !/^(gateway time-?out|bad gateway|service unavailable|no available server|502|503|504)/i.test(t)) return;
+    var tries = Number(sessionStorage.getItem("ohmydaw-retry") || "0");
+    sessionStorage.setItem("ohmydaw-retry", String(tries + 1));
+    document.documentElement.style.background = "#1c1c1d";
+    b.innerHTML = '<div data-ohmydaw style="position:fixed;inset:0;display:grid;place-items:center;background:#1c1c1d;color:#e4e4e4;font:500 14px/1.5 system-ui,sans-serif">' +
+      '<div style="text-align:center"><div style="font-weight:700;font-size:16px;margin-bottom:6px">OhMyDAW wordt bijgewerkt</div>' +
+      '<div style="color:#9a9aa0">Een moment, we proberen het vanzelf opnieuw.</div></div></div>';
+    setTimeout(function () { location.reload(); }, Math.min(10000, 1500 + tries * 1000));
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", check);
+  else check();
+  window.addEventListener("load", function () {
+    if (!document.querySelector("[data-ohmydaw]")) sessionStorage.removeItem("ohmydaw-retry");
+    check();
+  });
+})();"##;
+
 pub fn run() {
     tauri::Builder::default()
+        // Geeft de server even een foutpagina (bijvoorbeeld tijdens een deploy), dan
+        // nooit die kale tekst maar ons eigen scherm, en vanzelf opnieuw proberen.
+        .plugin(tauri::plugin::Builder::<tauri::Wry, ()>::new("server-guard").js_init_script(SERVER_GUARD).build())
         // Bijwerken: de app zoekt in de nieuwste GitHub-release naar latest.json en
         // neemt alleen een versie aan die met onze sleutel ondertekend is.
         .plugin(tauri_plugin_updater::Builder::new().build())

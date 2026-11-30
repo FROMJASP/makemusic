@@ -214,6 +214,14 @@ nooit een tweede.
   `DialogHost` in `HotkeysProvider`), weggooien met een rode knop, Enter en Esc.
   Geen `<select>`: altijd `Select` (`studio/Select.tsx`, zelfde props, `<option>`-kinderen,
   `name` voor formulieren).
+- **Updates zonder foutpagina** (1-12-2026, na een "Gateway Timeout" in de app):
+  Coolify-healthcheck aan op beide apps (`/api/version`, host 127.0.0.1, want
+  localhost antwoordt niet in de container), de app-schil heeft een `server-guard`
+  (init-script in lib.rs, vanaf 0.13.0) die een proxyfout vervangt door een eigen
+  scherm en opnieuw laadt, en "Herladen" wacht tot de server de pagina geeft.
+- **Linialen staan vast bovenaan** (`.rulers`, sticky), met de master erin.
+- **Mod+E** knipt een tijdselectie eruit op elk audiospoor (begin en eind), zonder
+  selectie op de cursor. Rechtsklik op Grid: raster uit en terug.
 - **Devlog** op `/devlog` (`src/content/devlog.ts`): zet elke nieuwe feature erbij,
   in het Engels, voor muzikanten geschreven.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,

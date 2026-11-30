@@ -74,6 +74,20 @@ export function NewVersion() {
 
   if (!ready) return null;
 
+  /** Pas herladen als de server de pagina echt geeft (niet midden in een deploy een foutpagina). */
+  async function reloadWhenUp() {
+    for (let i = 0; i < 40; i++) {
+      try {
+        const r = await fetch(window.location.pathname, { method: "HEAD", cache: "no-store" });
+        if (r.ok) break;
+      } catch {
+        // Server even weg: even wachten en opnieuw.
+      }
+      await new Promise((res) => setTimeout(res, 1500));
+    }
+    window.location.reload();
+  }
+
   function reload() {
     setWaiting(true);
     // Wachten tot je project opgeslagen is. Lukt dat na twintig seconden nog
@@ -82,7 +96,7 @@ export function NewVersion() {
     const go = () => {
       if (window.__makemusicSaving && Date.now() < until) return void window.setTimeout(go, 150);
       if (window.__makemusicSaving) return setStuck(true);
-      window.location.reload();
+      void reloadWhenUp();
     };
     go();
   }
@@ -98,7 +112,7 @@ export function NewVersion() {
     >
       <span>{stuck ? t.stuck : waiting ? t.saving : t.ready}</span>
       <button
-        onClick={stuck ? () => window.location.reload() : reload}
+        onClick={stuck ? () => void reloadWhenUp() : reload}
         disabled={waiting && !stuck}
         style={{
           padding: "5px 12px", borderRadius: 4, cursor: "var(--cur-pointer)", font: "600 12.5px/1.2 system-ui, sans-serif",

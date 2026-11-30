@@ -11,6 +11,17 @@ export interface DevlogEntry {
 
 export const DEVLOG: DevlogEntry[] = [
   {
+    date: "2026-12-01",
+    version: "0.13.0",
+    title: "Steadier updates, separate and a fixed ruler bar",
+    items: [
+      "Updates no longer show a bare server error: the app waits for the new version and shows its own screen meanwhile.",
+      "Cmd/Ctrl+E with a time selection cuts it out as its own region on every track, like Separate in Pro Tools.",
+      "The rulers and the master stay at the top while you scroll through your tracks.",
+      "Right-click Grid to turn the grid off (and again to turn it back on). I shows or hides the inspector.",
+    ],
+  },
+  {
     date: "2026-11-30",
     version: "0.12.0",
     title: "Groups",
