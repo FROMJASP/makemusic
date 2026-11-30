@@ -10,6 +10,8 @@
     "db:push": "dotenv -e .env.local -- drizzle-kit push",
     "db:studio": "dotenv -e .env.local -- drizzle-kit studio",
     "verify:theory": "tsx scripts/verify-theory.ts",
+    "verify:native": "tsx scripts/verify-native.ts",
+    "verify:parity": "node scripts/parity.mjs",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
     "test:engine": "cargo test -p ohmydaw-engine"
@@ -35,6 +37,7 @@
     "drizzle-kit": "^0.31.10",
     "eslint": "^9",
     "eslint-config-next": "16.3.3",
+    "playwright": "1.57.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.12",
     "typescript": "^5"

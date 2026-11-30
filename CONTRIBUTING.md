@@ -44,6 +44,8 @@ These run on every pull request and must pass:
 pnpm exec tsc --noEmit -p .
 pnpm lint
 pnpm verify:theory
+pnpm verify:native      # the native engine plays every sound the browser plays
+pnpm verify:parity      # ...and sounds the same (needs `pnpm dev` running and Rust)
 pnpm test:engine        # only if you touched engine/ or src-tauri/
 ```
 
@@ -95,6 +97,10 @@ These keep OhMyDAW trustworthy and fast. Pull requests that break them get sent 
   callbacks. Only atomics and ring buffers.
 - **English only, for now.** New text goes into `src/i18n/` in English. The
   Dutch strings that are still there are not shown; you don't need to add them.
+- **New sounds go into the native engine too.** Anything you can hear (a new
+  track kind, instrument, effect) must play in the desktop engine and pass
+  `verify:native` and `verify:parity`. The browser studio gets no new audio
+  features of its own.
 - **No em dashes**, in text or in code comments. Use a colon, a comma or a full stop.
 - **No samples or impulse responses you don't own.** Drum sounds and reverbs
   are synthesized in code on purpose.

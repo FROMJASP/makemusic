@@ -11,18 +11,51 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { engine, hasEngine, type EngineStatus, type RunningInfo } from "@/lib/engine";
 import { getTake } from "@/lib/takeStore";
+import type { Take } from "@/db/schema";
+import type { SongData } from "@/lib/song";
+import { renderStem } from "@/lib/bounce";
+import { stemIsStereo, stemKey, stemsNeeded, trimStem, type Stem } from "@/lib/nativeSpec";
 
 const KEY = "ohmydaw-native-playback";
 const listeners = new Set<() => void>();
+// In de app staat de eigen motor standaard aan; uitzetten kan onder de rechtermuisknop op Play.
 const read = () => {
   try {
-    return localStorage.getItem(KEY) === "1";
+    return localStorage.getItem(KEY) !== "0";
   } catch {
-    return false;
+    return true;
   }
 };
 let wanted: boolean | null = null;
 const snapshot = () => (wanted ??= read());
+
+/**
+ * Welke kaart, samplerate en buffer de motor gebruikt. Per computer bewaard;
+ * leeg betekent: de standaard van het systeem.
+ */
+export interface EngineChoice {
+  host: string | null;
+  inputDevice: string | null;
+  outputDevice: string | null;
+  sampleRate: number | null;
+  bufferFrames: number | null;
+}
+const CHOICE = "ohmydaw-engine-config";
+const EMPTY: EngineChoice = { host: null, inputDevice: null, outputDevice: null, sampleRate: null, bufferFrames: null };
+export function engineChoice(): EngineChoice {
+  try {
+    return { ...EMPTY, ...JSON.parse(localStorage.getItem(CHOICE) ?? "{}") };
+  } catch {
+    return EMPTY;
+  }
+}
+export function saveEngineChoice(c: EngineChoice) {
+  try {
+    localStorage.setItem(CHOICE, JSON.stringify(c));
+  } catch {
+    // geldt dan alleen nu
+  }
+}
 const subscribe = (fn: () => void) => {
   listeners.add(fn);
   return () => void listeners.delete(fn);
@@ -86,8 +119,16 @@ export function useNativePlayback(): [boolean, boolean, (on: boolean) => void, "
  * De motor aan. Zonder `input` blijft hij zoals hij is (of start zonder ingang);
  * met `input` start hij zo nodig opnieuw met de standaardingang erbij.
  */
-export function ensureEngine(input = false): Promise<RunningInfo> {
-  return engine.ensure({ useInput: input });
+export async function ensureEngine(input = false): Promise<RunningInfo> {
+  const c = engineChoice();
+  const config = { inputDevice: c.inputDevice, outputDevice: c.outputDevice, sampleRate: c.sampleRate, bufferFrames: c.bufferFrames };
+  try {
+    // Met ingang als het kan, dan hoeft hij bij scherpstellen niet opnieuw te starten.
+    return await engine.ensure({ ...config, useInput: true });
+  } catch (e) {
+    if (input) throw e;
+    return engine.ensure({ ...config, useInput: false });
+  }
 }
 
 async function takeBytes(id: string): Promise<ArrayBuffer | null> {
@@ -181,4 +222,44 @@ export function enginePeakSource(channel: number, right?: number): AnalyserNode 
       buf.fill(Math.max(held[channel] ?? 0, right === undefined ? 0 : (held[right] ?? 0)));
     },
   } as unknown as AnalyserNode;
+}
+
+// ---------------------------------------------------------------- stems
+
+const stems = new Map<string, Promise<Stem | null>>();
+
+/**
+ * Een spoor dat de motor niet zelf uit regions kan spelen (drums, effecten,
+ * de akkoordbegeleiding): offline uitrekenen met de code van de export en naar
+ * de motor sturen. Eén keer per versie van dat spoor; daarna uit de kast.
+ */
+export function stemFor(song: SongData, takes: Take[], id: string, sampleRate: number): Promise<Stem | null> {
+  const key = `${stemKey(song, takes, id)}@${sampleRate}`;
+  let p = stems.get(key);
+  if (!p) {
+    p = (async () => {
+      const buf = await renderStem(song, takes, id, sampleRate);
+      const t = trimStem(buf.getChannelData(0), buf.getChannelData(1), sampleRate, key, stemIsStereo(song, id));
+      if (!t) return null;
+      const n = t.channels[0].length;
+      const pcm = new Float32Array(n * t.channels.length);
+      t.channels.forEach((c, i) => pcm.set(c, i * n));
+      await engine.loadSample(key, t.channels.length, new Uint8Array(pcm.buffer));
+      return t.stem;
+    })().catch(() => null);
+    stems.set(key, p);
+  }
+  return p;
+}
+
+/** Alle stems die een project nodig heeft, uitgerekend en bij de motor. */
+export async function stemsFor(song: SongData, takes: Take[], sampleRate: number, skip?: ReadonlySet<string>): Promise<Record<string, Stem | null>> {
+  const ids = stemsNeeded(song, skip);
+  // De motor kan na een herstart zijn geheugen kwijt zijn: wat hij mist opnieuw.
+  const known = ids.map((id) => `${stemKey(song, takes, id)}@${sampleRate}`);
+  const missing = new Set(await engine.missingSamples(known));
+  for (const k of known) if (missing.has(k) && stems.has(k)) stems.delete(k);
+  const out: Record<string, Stem | null> = {};
+  await Promise.all(ids.map(async (id) => (out[id] = await stemFor(song, takes, id, sampleRate))));
+  return out;
 }

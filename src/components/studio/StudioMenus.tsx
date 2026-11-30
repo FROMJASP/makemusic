@@ -14,7 +14,8 @@ import { PROVIDER_NAMES } from "./LoginForm";
 import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
 import { Tuner } from "@/components/Tuner";
 import { TriadTrainer } from "@/components/TriadTrainer";
-import { EnginePanel } from "@/components/EnginePanel";
+import { EngineSettings } from "./EngineSettings";
+import { hasEngine } from "@/lib/engine";
 import { AudioSettings } from "@/components/AudioSettings";
 import { UpdateSettings } from "@/components/UpdateCheck";
 import { HotkeysPanel, useHotkeys } from "./Hotkeys";
@@ -95,7 +96,7 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
     setMenu(null);
     setWin(w);
   };
-  const titles: Record<WindowId, string> = { tuner: s.tuner, triads: s.triadTrainer, engine: s.playbackEngine, prefs: s.preferences, hotkeys: s.cmds.hotkeys };
+  const titles: Record<WindowId, string> = { tuner: s.tuner, triads: s.triadTrainer, engine: s.audioTitle, prefs: s.preferences, hotkeys: s.cmds.hotkeys };
 
   return (
     <>
@@ -115,7 +116,7 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
           <button className={`m ${menu === "setup" ? "on" : ""}`} onClick={() => setMenu(menu === "setup" ? null : "setup")}>{s.setup}</button>
           {menu === "setup" && (
             <span className="drop">
-              <button onClick={() => open("engine")}>{s.playbackEngine}</button>
+              <button onClick={() => open("engine")}>{s.audioSetup}</button>
               <button {...hot.hk("hotkeys")} onClick={() => open("hotkeys")}>{s.cmds.hotkeys}<kbd>{hot.label("hotkeys")}</kbd></button>
               <button {...hot.hk("preferences")} onClick={() => open("prefs")}>{s.preferences}<kbd>{hot.label("preferences")}</kbd></button>
               {!account && (
@@ -167,11 +168,10 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
             <div className="wb legacy">
               {win === "tuner" && <Tuner />}
               {win === "triads" && <TriadTrainer />}
-              {win === "engine" && <EnginePanel />}
+              {win === "engine" && (hasEngine() ? <EngineSettings s={s} /> : <div className="prefs"><AudioSettings /></div>)}
               {win === "hotkeys" && <HotkeysPanel s={s} />}
               {win === "prefs" && (
                 <div className="prefs">
-                  <AudioSettings />
                   <UpdateSettings />
                   <p className="src">
                     OhMyDAW · <a href={SOURCE_URL}>{s.sourceCode}</a> · <a href={DISCORD_URL}>Discord</a> · AGPL-3.0

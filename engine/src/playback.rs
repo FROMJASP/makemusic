@@ -45,6 +45,8 @@ pub struct Player {
     tick: Vec<f32>,
     fade: f32,
     fade_step: f32,
+    /// Waar het afspelen begon of de lus opnieuw begon.
+    entry: u64,
 }
 
 impl Player {
@@ -56,16 +58,20 @@ impl Player {
             count_total: 0,
             mixdown: Mixdown::new(max_frames),
             tick: vec![0.0; max_frames],
-            fade: 0.0,
+            fade: 1.0,
+            entry: 0,
             // 4 ms
             fade_step: 1.0 / (0.004 * sample_rate as f32),
         }
     }
 
-    /// Opnieuw beginnen (starten of springen): klik opnieuw zoeken, infaden.
-    pub fn restart(&mut self) {
+    /// Opnieuw beginnen (starten of springen) op monster `at`: klik opnieuw
+    /// zoeken. Wat daar al klonk komt kort op (zie render_track); wat daarna
+    /// begint klinkt meteen, net als in de browser.
+    pub fn restart(&mut self, at: u64) {
         self.click.reset();
-        self.fade = 0.0;
+        self.fade = 1.0;
+        self.entry = at;
     }
 
     /// Hoeveel er nog af te tellen is.
@@ -122,7 +128,7 @@ impl Player {
             if ctl.click_on {
                 self.click.render(map, pos, t, 1);
             }
-            self.mixdown.mix(arr, pos, &mut l[done..done + seg], &mut r[done..done + seg]);
+            self.mixdown.mix(arr, pos, self.entry, &mut l[done..done + seg], &mut r[done..done + seg]);
             for i in 0..seg {
                 let c = t[i] * arr.click_gain;
                 l[done + i] += c * cl;
@@ -132,12 +138,15 @@ impl Player {
             pos += seg as u64;
             if ctl.loop_end != NONE && pos >= ctl.loop_end {
                 pos = ctl.loop_start;
+                self.entry = pos;
                 self.click.reset();
                 laps += 1;
             }
         }
         for i in 0..frames {
-            self.fade = if ctl.stopping || i >= done { (self.fade - self.fade_step).max(0.0) } else { (self.fade + self.fade_step).min(1.0) };
+            if ctl.stopping || i >= done {
+                self.fade = (self.fade - self.fade_step).max(0.0);
+            }
             let g = arr.master * self.fade;
             l[i] *= g;
             r[i] *= g;
@@ -168,7 +177,7 @@ mod tests {
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![(0..5000).map(|i| i as f32).collect()] }))]);
         let spec = ArrangementSpec {
             // Helemaal links, zodat links precies het bestand is (pan_mono(-1) = (1, 0)).
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0 }] }],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false }] }],
             master_db: 0.0,
             click_db: 0.0,
             click_pan: 0.0,
@@ -194,7 +203,8 @@ mod tests {
         assert_eq!(o, Outcome { pos: 1056, counted: 0, stopped: false, laps: 2 });
         assert_eq!(l[0], 1000.0);
         assert_eq!(l[99], 1099.0);
-        assert_eq!(l[100], 1000.0);
+        // Nieuwe ronde: de region klonk al, dus hij komt in 4 monsters op (0, 1/4, 2/4, 3/4, vol).
+        assert_eq!(&l[100..105], &[0.0, 250.25, 501.0, 752.25, 1004.0]);
         assert_eq!(l[255], 1055.0);
     }
 
@@ -215,10 +225,10 @@ mod tests {
     }
 
     #[test]
-    fn infaden_bij_het_starten_en_uitfaden_bij_stoppen() {
+    fn opkomen_midden_in_een_region_en_uitfaden_bij_stoppen() {
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 5000]] }))]);
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0 }] }],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false }] }],
             master_db: 0.0,
             click_db: 0.0,
             click_pan: 0.0,
@@ -227,11 +237,11 @@ mod tests {
         let arr = Arrangement::build(&spec, &samples, SR);
         let map = TempoMap::new(120.0, 4, 4);
         let mut p = Player::new(SR, 64);
-        p.restart();
+        p.restart(1000);
         let (mut l, mut r) = (vec![0.0; 16], vec![0.0; 16]);
         // Midden in de region beginnen: 4 ms is 4 monsters bij 1000 Hz.
         p.render(&arr, &map, ctl(), 1000, &mut l, &mut r);
-        assert_eq!(&l[..5], &[0.25, 0.5, 0.75, 1.0, 1.0]);
+        assert_eq!(&l[..5], &[0.0, 0.25, 0.5, 0.75, 1.0]);
         // Stoppen: in 4 monsters naar nul, en dan klaar.
         let (mut l, mut r) = (vec![0.0; 16], vec![0.0; 16]);
         let o = p.render(&arr, &map, Controls { stopping: true, ..ctl() }, 1016, &mut l, &mut r);
@@ -247,7 +257,7 @@ mod tests {
         // 120 bpm: een tel is 4000 monsters, een maat van 4/4 16000.
         let map = TempoMap::new(120.0, 4, 4);
         let mut p = Player::new(sr, 20_000);
-        p.restart();
+        p.restart(1000);
         p.count_in(16_000);
         let (mut l, mut r) = (vec![0.0; 20_000], vec![0.0; 20_000]);
         let o = p.render(&arr, &map, ctl(), 1000, &mut l, &mut r);
@@ -271,12 +281,12 @@ mod tests {
         let map = TempoMap::new(97.0, 3, 4);
         let total = 5000;
         let mut whole = Player::new(SR, total);
-        whole.restart();
+        whole.restart(700);
         whole.count_in(1855);
         let (mut wl, mut wr) = (vec![0.0; total], vec![0.0; total]);
         whole.render(&arr, &map, Controls { click_on: true, ..ctl() }, 700, &mut wl, &mut wr);
         let mut p = Player::new(SR, 97);
-        p.restart();
+        p.restart(700);
         p.count_in(1855);
         let (mut pl, mut pr) = (vec![0.0; total], vec![0.0; total]);
         let (mut f, mut pos) = (0, 700);
@@ -290,18 +300,38 @@ mod tests {
     }
 
     #[test]
+    fn vanaf_het_begin_van_een_region_klinkt_hij_meteen() {
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 5000]] }))]);
+        let spec = ArrangementSpec {
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, regions: vec![RegionSpec { take_id: "t".into(), start: 0.01, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true }] }],
+            master_db: 0.0,
+            click_db: 0.0,
+            click_pan: 0.0,
+            click_audible: false,
+        };
+        let arr = Arrangement::build(&spec, &samples, SR);
+        let map = TempoMap::new(120.0, 4, 4);
+        let mut p = Player::new(SR, 64);
+        p.restart(0);
+        let (mut l, mut r) = (vec![0.0; 16], vec![0.0; 16]);
+        p.render(&arr, &map, ctl(), 0, &mut l, &mut r);
+        // Een stem die op monster 10 begint: daar meteen vol, geen opkomen.
+        assert_eq!(&l[9..12], &[0.0, 1.0, 1.0]);
+    }
+
+    #[test]
     fn lus_in_stukjes_is_hetzelfde_als_in_een_keer() {
         let arr = arrangement();
         let map = TempoMap::new(97.0, 4, 4);
         let c = Controls { click_on: true, loop_start: 300, loop_end: 1700, ..ctl() };
         let total = 6000;
         let mut whole = Player::new(SR, total);
-        whole.fade = 1.0;
+        whole.restart(300);
         let (mut wl, mut wr) = (vec![0.0; total], vec![0.0; total]);
         whole.render(&arr, &map, c, 300, &mut wl, &mut wr);
         for chunk in [128usize, 97] {
             let mut p = Player::new(SR, chunk);
-            p.fade = 1.0;
+            p.restart(300);
             let (mut pl, mut pr) = (vec![0.0; total], vec![0.0; total]);
             let (mut f, mut pos) = (0, 300);
             while f < total {

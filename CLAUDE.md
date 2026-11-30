@@ -305,6 +305,26 @@ nooit een tweede.
   30-11-2026, "ja" op het voorstel): alles nieuw gaat in de motor. De site wordt
   de plek voor downloaden; de studio in de browser gaat weg zodra de motor alles
   kan. Tot dan blijft hij staan zoals hij is.
+- **Drums, begeleiding en effecten in de motor** gaan als "stem": per spoor
+  vooraf uitgerekend met de code van de export (`renderStem` in bounce.ts),
+  vóór fader en pan, en als één region (`raw`, niet afgerond) in de motor.
+  Opnieuw alleen als dat spoor verandert (`stemKey`). Audiosporen zonder
+  effecten speelt de motor zelf uit regions. Nog niet: effecten op de master.
+  De motor volgt de afronding en fades van `scheduleRegion` punt voor punt.
+- **Elk geluid moet door twee controles** (Jasper, 30-11-2026: "zorg dat dit
+  soort dingen zonder mijn testen voorkomen kunnen worden"):
+  `pnpm verify:native` (elk spoor en geluid krijgt een plek in de motor; een
+  nieuwe spoorsoort weigert de compiler tot `playedAs` in nativeSpec.ts hem
+  kent) en `pnpm verify:parity` (rekent een proefproject via de export én via
+  de motor, offline, en vergelijkt; moet onder -50 dB blijven, haalt nu -125).
+  `ONLY=<spoor>` vergelijkt één spoor. Beide draaien in CI.
+- **Setup > Audio** (`EngineSettings.tsx`): in de app de motor (driver, met
+  ASIO voorop op Windows; interface; samplerate; buffer), per computer bewaard
+  in `ohmydaw-engine-config` en gebruikt door `ensureEngine`. In de browser de
+  oude browserinstellingen. De eigen motor staat in de app standaard aan.
+- **Windows-formaat**: WASAPI neemt alleen het eigen formaat van een apparaat
+  aan; `open_streams` probeert dat eerst, dan de rest, en zo nodig de
+  samplerate van de ingang (FM9 van Jasper gaf eerst AUDCLNT_E_UNSUPPORTED_FORMAT).
 - **Remote-adressen** in `src-tauri/capabilities/default.json`: de app mag de
   motor en de updater alleen aanroepen vanaf de adressen die daar staan. Na de
   hernoeming stonden alleen de makemusic-adressen erin, dus 0.3.0 kan vanaf

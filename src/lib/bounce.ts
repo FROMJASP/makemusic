@@ -102,6 +102,9 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   return ctx.startRendering();
 }
 
+/** De hele mix als AudioBuffer, zonder er een bestand van te maken (voor de vergelijking met de motor). */
+export const renderMix = (o: BounceOptions) => render(o);
+
 /** Hoe hard het hardste monster is, in dB. Boven nul vervormt het. */
 export function peakDb(buffer: AudioBuffer): number {
   let peak = 0;
@@ -168,4 +171,43 @@ export function saveFile(file: Blob, name: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/**
+ * Eén spoor offline uitgerekend vóór zijn fader en pan: de regions of de drums,
+ * door de inserts van het spoor. Of de akkoordbegeleiding (`__chords`). Voor de
+ * eigen motor van de app: die speelt dit af en doet fader, pan, dempen en solo
+ * zelf, zodat het precies klinkt als hier en in de browser.
+ */
+export async function renderStem(song: SongData, takes: Take[], id: string, sampleRate: number, tail = 2): Promise<AudioBuffer> {
+  const bpm = song.bpm ?? 92;
+  const barDur = barSec(bpm);
+  const bars = flatBars(song);
+  const total = bars.length;
+  const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil((total * barDur + tail) * sampleRate)), sampleRate);
+  if (id === "__chords") {
+    const level = ctx.createGain();
+    level.gain.value = 0.9;
+    level.connect(ctx.destination);
+    for (let i = 0; i < total; i++) {
+      guideBar(ctx, bars[i], i * barDur, { beats: 4, beat: barDur / 4, metronome: false, chords: true, accent: false, chordsOut: level, clickOut: level });
+    }
+    return ctx.startRendering();
+  }
+  const tracks = tracksOf(song);
+  const tr = tracks.find((t) => t.id === id);
+  if (!tr) return ctx.startRendering();
+  const input = ctx.createGain();
+  const out = ctx.createGain();
+  connectChain(ctx, tr.inserts ?? [], input, out);
+  out.connect(ctx.destination);
+  if (tr.kind === "drums" && tr.drums) {
+    scheduleDrums(ctx, tr.drums, song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, bpm, now: 0 }, input);
+  } else {
+    for (const r of regionsOf(song, takes, tr.id, tracks[0].id)) {
+      const buffer = await decodedTake(r.takeId);
+      if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: 0, barDur, from: 0, to: total, now: 0 }, input);
+    }
+  }
+  return ctx.startRendering();
 }

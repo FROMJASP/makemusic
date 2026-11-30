@@ -52,7 +52,7 @@ export interface ArrangementSpec {
     volumeDb: number;
     pan: number;
     audible: boolean;
-    regions: { takeId: string; start: number; offset: number; length: number; fadeIn: number; fadeOut: number; gainDb: number }[];
+    regions: { takeId: string; start: number; offset: number; length: number; fadeIn: number; fadeOut: number; gainDb: number; raw?: boolean }[];
   }[];
   masterDb: number;
   clickDb: number;

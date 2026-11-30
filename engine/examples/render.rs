@@ -1,0 +1,52 @@
+//! Een arrangement offline door de motor halen, zonder geluidskaart, voor de
+//! vergelijking met de browser (scripts/parity.mjs).
+//!
+//! cargo run -p ohmydaw-engine --example render -- <map>
+//!
+//! In de map: meta.json ({ sampleRate, frames, samples: [{ id, channels }] }),
+//! spec.json (het arrangement) en per sample <nummer>-<kanaal>.f32 (32-bit
+//! float, little-endian). Schrijft engine-0.f32 en engine-1.f32 (links, rechts).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use ohmydaw_engine::arrange::{Arrangement, ArrangementSpec, Sample};
+use ohmydaw_engine::playback::{Controls, Player, NONE};
+use ohmydaw_engine::tempo::TempoMap;
+
+fn floats(path: &std::path::Path) -> Vec<f32> {
+    let b = std::fs::read(path).expect("sample lezen");
+    b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+}
+
+fn main() {
+    let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("map"));
+    let meta: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("meta.json")).unwrap()).unwrap();
+    let spec: ArrangementSpec = serde_json::from_slice(&std::fs::read(dir.join("spec.json")).unwrap()).unwrap();
+    let sr = meta["sampleRate"].as_u64().unwrap() as u32;
+    let frames = meta["frames"].as_u64().unwrap() as usize;
+    let mut samples = HashMap::new();
+    for (i, s) in meta["samples"].as_array().unwrap().iter().enumerate() {
+        let n = s["channels"].as_u64().unwrap() as usize;
+        let channels = (0..n).map(|c| floats(&dir.join(format!("{i}-{c}.f32")))).collect();
+        samples.insert(s["id"].as_str().unwrap().to_string(), Arc::new(Sample { channels }));
+    }
+    let arr = Arrangement::build(&spec, &samples, sr);
+    let map = TempoMap::new(120.0, 4, 4);
+    let mut p = Player::new(sr, 512);
+    p.restart(0);
+    let ctl = Controls { click_on: false, loop_start: 0, loop_end: NONE, end: NONE, stopping: false };
+    let (mut l, mut r) = (vec![0f32; frames], vec![0f32; frames]);
+    let mut f = 0;
+    while f < frames {
+        // Rare buffergroottes, zoals een echte kaart.
+        let n = 437.min(frames - f);
+        p.render(&arr, &map, ctl, f as u64, &mut l[f..f + n], &mut r[f..f + n]);
+        f += n;
+    }
+    for (i, ch) in [l, r].iter().enumerate() {
+        let bytes: Vec<u8> = ch.iter().flat_map(|v| v.to_le_bytes()).collect();
+        std::fs::write(dir.join(format!("engine-{i}.f32")), bytes).unwrap();
+    }
+    println!("{frames} monsters op {sr} Hz");
+}

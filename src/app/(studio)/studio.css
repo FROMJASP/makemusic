@@ -696,3 +696,14 @@ body:has(.studio)::after { display: none; }
 .studio .samples .sctl .b { height: 22px; min-width: 26px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; }
 .studio .samples .sctl input[type="range"] { flex: 1; min-width: 0; accent-color: var(--green); }
 .studio .status .native { padding: 0 8px; border-radius: 3px; background: #14301c; color: var(--green); font-weight: 600; cursor: help; }
+
+/* Setup > Audio in de app: de motor (EngineSettings.tsx) */
+.studio .engset { width: min(520px, 90vw); display: grid; gap: 12px; font-size: 12px; }
+.studio .engset .rows { display: grid; gap: 8px; }
+.studio .engset label { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 10px; }
+.studio .engset label span { color: var(--ink3); }
+.studio .engset select { height: 24px; background: #1d1d1f; color: var(--ink); border: 1px solid #111; border-radius: 3px; font: inherit; padding: 0 6px; }
+.studio .engset .hint, .studio .engset .muted { color: var(--ink3); margin: 0; line-height: 1.45; }
+.studio .engset .err { color: var(--red); margin: 0; line-height: 1.45; }
+.studio .engset .now { display: grid; gap: 3px; padding: 9px 10px; background: var(--well); border: 1px solid #111; border-radius: 4px; }
+.studio .engset .now b { color: var(--green); font-weight: 600; }

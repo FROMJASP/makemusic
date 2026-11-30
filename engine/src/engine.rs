@@ -676,10 +676,9 @@ where
             let playing = shared.playing.load(Ordering::Acquire);
             if seek != NONE {
                 shared.frame.store(seek, Ordering::Release);
-                player.restart();
             }
             if playing && (!was_playing || seek != NONE) {
-                player.restart();
+                player.restart(shared.frame.load(Ordering::Acquire));
                 let c = shared.count_in.swap(0, Ordering::AcqRel);
                 if c > 0 {
                     player.count_in(c);

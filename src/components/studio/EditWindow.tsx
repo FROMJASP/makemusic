@@ -36,7 +36,8 @@ import { Meter } from "./Meter";
 import { MixWindow, StripSpec } from "./MixWindow";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { localBackend, serverBackend } from "@/lib/projectStore";
-import { enginePeakSource, ensureEngine, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
+import { enginePeakSource, ensureEngine, stemsFor, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
+import { buildSpec } from "@/lib/nativeSpec";
 import { engine, type ArrangementSpec, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { RegionClip } from "./RegionClip";
@@ -689,32 +690,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
   }
 
-  /** Wat de motor moet spelen, uit de huidige stand van het project. */
-  function nativeSpec(skip: ReadonlySet<string> = new Set()): ArrangementSpec {
-    const barDur = 240 / bpm;
-    return {
-      tracks: tracks
-        .filter((tr) => tr.kind !== "drums" && !skip.has(tr.id))
-        .map((tr) => ({
-          id: tr.id,
-          volumeDb: tr.volumeDb ?? 0,
-          pan: tr.pan ?? 0,
-          audible: audible(tr.id),
-          regions: regionsOf(data, takes, tr.id, firstTrackId).map((r) => ({
-            takeId: r.takeId,
-            start: r.start * barDur,
-            offset: r.offset,
-            length: r.length,
-            fadeIn: r.fadeIn,
-            fadeOut: r.fadeOut,
-            gainDb: r.gainDb ?? 0,
-          })),
-        })),
-      masterDb: data.mix?.masterDb ?? 0,
-      clickDb: data.mix?.click?.volumeDb ?? 0,
-      clickPan: data.mix?.click?.pan ?? 0,
-      clickAudible: audible("__click"),
-    };
+  /**
+   * Wat de motor moet spelen, uit de huidige stand van het project. Drums,
+   * sporen met effecten en de begeleiding worden eerst uitgerekend (stems);
+   * het geluid van takes gaat mee als de motor het nog niet heeft.
+   */
+  async function nativeSpec(sr: number, skip: ReadonlySet<string> = new Set()): Promise<ArrangementSpec> {
+    const stems = await stemsFor(data, takes, sr, skip);
+    const spec = buildSpec({ song: data, takes, audible, skip, stems });
+    const stemIds = new Set(Object.values(stems).flatMap((x) => (x ? [x.sampleId] : [])));
+    await syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)).filter((id) => !stemIds.has(id)), sr);
+    return spec;
   }
 
   /**
@@ -731,8 +717,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const barDur = 240 / bpm;
     try {
       sr = (await ensureEngine(forRecording)).sampleRate;
-      const spec = nativeSpec(skip);
-      await syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)), sr);
+      const spec = await nativeSpec(sr, skip);
       await engine.setTempo([{ startBar: 0, bpm, num: 4, den: 4 }]);
       await engine.setClick(click && (!clickRecOnly || forRecording));
       await engine.setArrangement(spec);
@@ -1668,11 +1653,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     nativeSpecRef.current = nativeSpec;
   });
   const regionPlan = JSON.stringify(data.regions ?? null);
+  const drumPlan = JSON.stringify([data.drumClips ?? null, tracks.map((t) => t.drums ?? null), bars.map((b) => b.chord)]);
   useEffect(() => {
-    if (!nativeRun.current) return;
-    const spec = nativeSpecRef.current();
-    void syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)), nativeRun.current.sr).then(() => engine.setArrangement(spec));
-  }, [mixPlan, regionPlan]);
+    const run = nativeRun.current;
+    if (!run) return;
+    const skip = new Set(recordingRef.current ? armedRef.current.map((a) => a.id) : []);
+    void nativeSpecRef.current(run.sr, skip).then((spec) => {
+      if (nativeRun.current === run) void engine.setArrangement(spec);
+    });
+  }, [mixPlan, regionPlan, drumPlan]);
   useEffect(() => {
     const plan = JSON.parse(mixPlan) as { ch: [string, number, number][]; master: number; inserts: Record<string, Effect[]>; masterInserts: Effect[] };
     void getMixer().then((m) => {

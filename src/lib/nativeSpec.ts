@@ -1,0 +1,156 @@
+// Wat de eigen motor van de app moet spelen, uit een project. Los van het
+// scherm en van de motor, zodat het na te rekenen is (scripts/verify-native.ts):
+// elk geluid dat de browser laat horen moet hier een plek krijgen.
+//
+// - Een audiospoor zonder effecten: zijn regions, die de motor zelf afspeelt
+//   (fades en volume live, zonder iets uit te rekenen).
+// - Een drumspoor, een audiospoor met effecten en de akkoordbegeleiding: als
+//   "stem", vooraf uitgerekend met dezelfde code als de export, vóór fader en
+//   pan. De motor speelt die af als één region.
+// - De klik rekent de motor zelf.
+// Nog niet: effecten op de master.
+
+import type { Take } from "@/db/schema";
+import type { ArrangementSpec } from "@/lib/engine";
+import { regionsOf } from "@/lib/regions";
+import { tracksOf, type SongData, type TrackSpec } from "@/lib/song";
+
+/** Een vooraf uitgerekend spoor zoals de motor het kent. */
+export interface Stem {
+  sampleId: string;
+  /** Waar het geluid begint, in seconden (stilte ervoor is weggelaten). */
+  start: number;
+  length: number;
+}
+
+/**
+ * Hoe de motor een soort spoor speelt. Komt er een soort bij in song.ts, dan
+ * weigert de compiler tot hier staat hoe die klinkt: zo kan er geen spoor
+ * stilletjes ontbreken in de motor.
+ */
+function playedAs(kind: NonNullable<TrackSpec["kind"]>): "regions" | "stem" {
+  switch (kind) {
+    case "audio":
+      return "regions";
+    case "drums":
+      return "stem";
+    default: {
+      const nieuw: never = kind;
+      throw new Error(`geen motorweg voor spoorsoort ${String(nieuw)}`);
+    }
+  }
+}
+
+/** Of de browser dit spoor in stereo bij zijn pan aflevert, ook als links en rechts gelijk zijn. */
+export const stemIsStereo = (song: SongData, id: string) => tracksOf(song).find((t) => t.id === id)?.kind === "drums";
+
+/** Of een spoor als stem moet: alles wat de motor niet zelf uit regions kan spelen. */
+export const needsStem = (tr: TrackSpec) => playedAs(tr.kind ?? "audio") === "stem" || (tr.inserts?.length ?? 0) > 0;
+
+/** Een vingerafdruk van alles wat het geluid van een stem bepaalt. */
+export function stemKey(song: SongData, takes: Take[], id: string): string {
+  const bpm = song.bpm ?? 92;
+  if (id === "__chords") return hash(JSON.stringify(["chords", bpm, song.sections.map((s) => s.bars.map((b) => b.chord))]));
+  const tracks = tracksOf(song);
+  const tr = tracks.find((t) => t.id === id);
+  if (!tr) return hash(id);
+  const sound =
+    tr.kind === "drums"
+      ? [tr.drums, song.drumClips?.[tr.id] ?? []]
+      : [regionsOf(song, takes, tr.id, tracks[0].id), takes.filter((t) => t.trackId === tr.id || !t.trackId).map((t) => t.id)];
+  return hash(JSON.stringify(["track", bpm, tr.kind ?? "audio", tr.inserts ?? [], sound, song.sections.map((s) => s.bars.length)]));
+}
+
+function hash(s: string): string {
+  // FNV-1a, twee keer met een ander begin: genoeg om wijzigingen te zien.
+  let a = 0x811c9dc5;
+  let b = 0x01000193;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ c, 0x811c9dc5) >>> 0;
+  }
+  return `stem-${a.toString(16)}${b.toString(16)}`;
+}
+
+export interface SpecInput {
+  song: SongData;
+  takes: Take[];
+  audible: (id: string) => boolean;
+  /** Sporen die nu niet meespelen (de sporen waarop je opneemt). */
+  skip?: ReadonlySet<string>;
+  /** De uitgerekende stems, per id (een spoor-id of `__chords`). */
+  stems: Record<string, Stem | null>;
+}
+
+/** Welke stems er voor dit project nodig zijn. */
+export function stemsNeeded(song: SongData, skip: ReadonlySet<string> = new Set()): string[] {
+  return [...tracksOf(song).filter((t) => needsStem(t) && !skip.has(t.id)).map((t) => t.id), "__chords"];
+}
+
+export function buildSpec({ song, takes, audible, skip = new Set(), stems }: SpecInput): ArrangementSpec {
+  const barDur = 240 / (song.bpm ?? 92);
+  const tracks = tracksOf(song);
+  const stemTrack = (id: string, volumeDb: number, pan: number) => {
+    const st = stems[id];
+    return {
+      id,
+      volumeDb,
+      pan,
+      audible: audible(id),
+      regions: st ? [{ takeId: st.sampleId, start: st.start, offset: 0, length: st.length, fadeIn: 0, fadeOut: 0, gainDb: 0, raw: true }] : [],
+    };
+  };
+  return {
+    tracks: [
+      ...tracks
+        .filter((tr) => !skip.has(tr.id))
+        .map((tr) =>
+          needsStem(tr)
+            ? stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0)
+            : {
+                id: tr.id,
+                volumeDb: tr.volumeDb ?? 0,
+                pan: tr.pan ?? 0,
+                audible: audible(tr.id),
+                regions: regionsOf(song, takes, tr.id, tracks[0].id).map((r) => ({
+                  takeId: r.takeId,
+                  start: r.start * barDur,
+                  offset: r.offset,
+                  length: r.length,
+                  fadeIn: r.fadeIn,
+                  fadeOut: r.fadeOut,
+                  gainDb: r.gainDb ?? 0,
+                })),
+              },
+        ),
+      stemTrack("__chords", song.mix?.chords?.volumeDb ?? 0, song.mix?.chords?.pan ?? 0),
+    ],
+    masterDb: song.mix?.masterDb ?? 0,
+    clickDb: song.mix?.click?.volumeDb ?? 0,
+    clickPan: song.mix?.click?.pan ?? 0,
+    clickAudible: audible("__click"),
+  };
+}
+
+/**
+ * Een uitgerekend spoor klaarmaken voor de motor: alleen het stuk waar geluid
+ * zit, en mono als links en rechts gelijk zijn (dan geldt de pan-wet voor mono,
+ * net als in de browser). Null als het helemaal stil is.
+ */
+export function trimStem(l: Float32Array, r: Float32Array, sampleRate: number, sampleId: string, stereo = false): { stem: Stem; channels: Float32Array[] } | null {
+  let first = -1;
+  let last = -1;
+  // Drums komen in de browser altijd in stereo bij de pan van het spoor (elke klank heeft zijn eigen pan).
+  let mono = !stereo;
+  for (let i = 0; i < l.length; i++) {
+    if (Math.abs(l[i]) > 1e-6 || Math.abs(r[i]) > 1e-6) {
+      if (first < 0) first = i;
+      last = i;
+    }
+    if (mono && Math.abs(l[i] - r[i]) > 1e-7) mono = false;
+  }
+  if (first < 0) return null;
+  const channels = mono ? [l.slice(first, last + 1)] : [l.slice(first, last + 1), r.slice(first, last + 1)];
+  return { stem: { sampleId, start: first / sampleRate, length: (last - first + 1) / sampleRate }, channels };
+}

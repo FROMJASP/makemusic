@@ -1,0 +1,103 @@
+"use client";
+
+// Een vast proefproject, uitgerekend zoals de browser het laat horen (de
+// export), plus alles wat de motor nodig heeft om hetzelfde te spelen. Het
+// script scripts/parity.mjs haalt dit op, laat de motor het offline spelen en
+// vergelijkt het geluid. Zo vallen verschillen op zonder dat iemand luistert.
+
+import { useEffect, useState } from "react";
+import type { Take } from "@/db/schema";
+import { renderMix, renderStem } from "@/lib/bounce";
+import { defaultKit } from "@/lib/drums";
+import { newEffect } from "@/lib/effects";
+import { buildSpec, stemIsStereo, stemsNeeded, trimStem, type Stem } from "@/lib/nativeSpec";
+import { bars, type SongData } from "@/lib/song";
+import { putTake } from "@/lib/takeStore";
+import { encodeWav } from "@/lib/wav";
+
+const SR = 48000;
+
+function tone(seconds: number, channels: number, freq: number) {
+  const n = Math.round(seconds * SR);
+  const data = Array.from({ length: channels }, (_, c) => {
+    const a = new Float32Array(n);
+    // Een toon met boventonen en een langzaam verloop, links en rechts anders.
+    for (let i = 0; i < n; i++) {
+      const t = i / SR;
+      a[i] = 0.3 * Math.sin(2 * Math.PI * freq * (1 + c * 0.01) * t) + 0.1 * Math.sin(2 * Math.PI * freq * 3 * t) * Math.cos(t * (2 + c));
+    }
+    return a;
+  });
+  return { numberOfChannels: channels, length: n, sampleRate: SR, getChannelData: (c: number) => data[c] };
+}
+
+const b64 = (a: Float32Array) => {
+  const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  let s = "";
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+export function ParityRunner() {
+  const [state, setState] = useState("rekenen…");
+  useEffect(() => {
+    void (async () => {
+      const t1 = tone(5, 1, 220);
+      const t2 = tone(6, 2, 330);
+      await putTake("parity-t1", new Blob([encodeWav(t1, 24, false) as Uint8Array<ArrayBuffer>], { type: "audio/wav" }));
+      await putTake("parity-t2", new Blob([encodeWav(t2, 24, false) as Uint8Array<ArrayBuffer>], { type: "audio/wav" }));
+      const take = (id: string, trackId: string, ms: number): Take => ({
+        id, songId: "parity", name: id, storage: "local", file: "", mime: "audio/wav", durationMs: ms, offsetMs: 0,
+        startBar: 0, barCount: 2, bpm: 120, lap: 0, trackId, createdAt: new Date(0),
+      });
+      const takes = [take("parity-t1", "gtr", 5000), take("parity-t2", "voc", 6000)];
+      const kit = defaultKit("Beat");
+      const song: SongData = {
+        key: { tonic: "C", mode: "major" },
+        bpm: 120,
+        sections: [{ id: "a", name: "A", bars: bars(6) }],
+        tracks: [
+          { id: "gtr", name: "Guitar", channel: 0, armed: false, volumeDb: -3, pan: -0.4 },
+          { id: "voc", name: "Vocal", channel: 1, armed: false, pan: 0.3, inserts: [newEffect("eq"), newEffect("delay")] },
+          { id: "drm", name: "Drums", channel: 0, armed: false, kind: "drums", drums: kit, volumeDb: -6, pan: 0.2 },
+        ],
+        regions: {
+          gtr: [{ id: "r1", takeId: "parity-t1", start: 0.5, offset: 0.25, length: 3, fadeIn: 0.1, fadeOut: 0.2, gainDb: -2 }],
+          voc: [{ id: "r2", takeId: "parity-t2", start: 2, offset: 0, length: 4, fadeIn: 0, fadeOut: 0.5 }],
+        },
+        drumClips: { drm: [{ id: "c1", patternId: kit.patterns[0].id, start: 0, bars: 4 }] },
+        mix: { masterDb: -1, chords: { volumeDb: -8, pan: -0.1 } },
+      };
+      ["C", "Am", "F", "G"].forEach((c, i) => (song.sections[0].bars[i].chord = c));
+      // ?only=<spoor> rekent één spoor (of __chords) uit, om een verschil te vinden.
+      const only = new URLSearchParams(location.search).get("only");
+      const audible = (id: string) => id !== "__click" && (!only || id === only);
+
+      // Zoals de browser het laat horen.
+      const mix = await renderMix({ song, takes, from: 0, to: 6, sampleRate: SR, bits: 24, chords: !only || only === "__chords", click: false, accent: false, audible, tail: 2 });
+
+      // Wat de motor krijgt.
+      const stems: Record<string, Stem | null> = {};
+      const samples: { id: string; channels: string[] }[] = [];
+      for (const id of stemsNeeded(song)) {
+        const buf = await renderStem(song, takes, id, SR);
+        const t = trimStem(buf.getChannelData(0), buf.getChannelData(1), SR, `stem-${id}`, stemIsStereo(song, id));
+        stems[id] = t?.stem ?? null;
+        if (t) samples.push({ id: t.stem.sampleId, channels: t.channels.map(b64) });
+      }
+      for (const [id, src] of [["parity-t1", t1], ["parity-t2", t2]] as const) {
+        samples.push({ id, channels: Array.from({ length: src.numberOfChannels }, (_, c) => b64(src.getChannelData(c))) });
+      }
+      const spec = buildSpec({ song, takes, audible, stems });
+      (window as unknown as { __parity: unknown }).__parity = {
+        sampleRate: SR,
+        frames: mix.length,
+        mix: [b64(mix.getChannelData(0)), b64(mix.getChannelData(1))],
+        spec,
+        samples,
+      };
+      setState("klaar");
+    })().catch((e) => setState(`fout: ${e instanceof Error ? e.message : String(e)}`));
+  }, []);
+  return <pre id="parity">{state}</pre>;
+}

@@ -29,6 +29,8 @@ jobs:
         run: pnpm lint
       - name: Music theory (checked against hand-written truth)
         run: pnpm verify:theory
+      - name: The native engine plays everything the browser plays
+        run: pnpm verify:native
 
   engine:
     name: Audio engine tests
@@ -39,3 +41,29 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p ohmydaw-engine
+
+  parity:
+    name: Native engine sounds the same as the browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: cargo build -q -p ohmydaw-engine --example render
+      # De vergelijkingspagina heeft geen database nodig.
+      - name: Dev server
+        run: |
+          pnpm dev > dev.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf http://localhost:4027/dev/parity >/dev/null && break; sleep 2; done
+      - name: Compare
+        run: pnpm verify:parity
+      - if: failure()
+        run: tail -50 dev.log

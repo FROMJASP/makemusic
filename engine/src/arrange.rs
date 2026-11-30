@@ -43,6 +43,10 @@ pub struct RegionSpec {
     pub fade_out: f64,
     #[serde(default)]
     pub gain_db: f64,
+    /// Al uitgerekend geluid (een stem): niet afronden aan de randen, anders
+    /// verliest de eerste klap van een drumspoor zijn aanslag.
+    #[serde(default)]
+    pub raw: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -76,6 +80,7 @@ pub struct RegionPlan {
     fade_in: f64,
     fade_out: f64,
     gain: f32,
+    raw: bool,
 }
 
 pub struct TrackPlan {
@@ -124,23 +129,58 @@ pub fn pan_stereo(pan: f32, l: f32, r: f32) -> (f32, f32) {
 }
 
 impl RegionPlan {
-    /// De versterking `t` monsters na het begin van de region: fades, volume en afronding.
-    fn envelope(&self, t: f64, edge: f64) -> f32 {
+    /// Het volume door de fades heen, zonder afronding: `env` van scheduleRegion.
+    fn env(&self, t: f64) -> f64 {
         let len = self.length as f64;
-        if t < 0.0 || t >= len {
-            return 0.0;
-        }
-        let mut g = 1.0f64;
+        let mut v = 1.0f64;
         if self.fade_in > 0.0 && t < self.fade_in {
-            g = g.min(t / self.fade_in);
+            v = v.min(t / self.fade_in);
         }
         if self.fade_out > 0.0 && t > len - self.fade_out {
-            g = g.min(((len - t) / self.fade_out).max(0.0));
+            v = v.min(((len - t) / self.fade_out).max(0.0));
         }
-        if edge > 0.0 {
-            g = g.min((t + 1.0) / edge).min((len - t) / edge);
+        v
+    }
+
+    /// De versterking `t` monsters na het begin van de region, als het afspelen
+    /// `t0` monsters na het begin instapte (0 als hij vanaf zijn begin klinkt).
+    /// Precies zoals scheduleRegion in de browser: rechte lijnen door vaste
+    /// punten. Van nul naar het volume in `edge` monsters, de knikken van de
+    /// fades, en in `edge` monsters terug naar nul aan het eind.
+    fn envelope(&self, t: f64, t0: f64, edge: f64) -> f32 {
+        let len = self.length as f64;
+        if t < t0 || t >= len {
+            return 0.0;
         }
-        g as f32 * self.gain
+        if self.raw {
+            return self.gain;
+        }
+        let mut pts = [(0f64, 0f64); 6];
+        let mut n = 0;
+        let mut push = |x: f64, y: f64| {
+            pts[n] = (x, y);
+            n += 1;
+        };
+        push(t0, 0.0);
+        push(t0 + edge, self.env(t0));
+        let (a, b) = (self.fade_in, len - self.fade_out);
+        for p in [a.min(b), a.max(b)] {
+            if p > t0 + edge && p < len - edge {
+                push(p, self.env(p));
+            }
+        }
+        push(len - edge, self.env(len - edge));
+        push(len, 0.0);
+        let pts = &pts[..n];
+        let mut v = 0.0;
+        for w in pts.windows(2) {
+            let ((x0, y0), (x1, y1)) = (w[0], w[1]);
+            if t >= x0 && t <= x1 {
+                v = if x1 > x0 { y0 + (y1 - y0) * (t - x0) / (x1 - x0) } else { y1 };
+                break;
+            }
+        }
+        v as f32 * self.gain
     }
 }
 
@@ -179,6 +219,7 @@ impl Arrangement {
                             fade_in: r.fade_in.max(0.0) * sr,
                             fade_out: r.fade_out.max(0.0) * sr,
                             gain: db_to_gain(r.gain_db),
+                            raw: r.raw,
                         })
                     })
                     .collect(),
@@ -196,13 +237,16 @@ impl Arrangement {
 
     /// Het geluid van één spoor vanaf monster `from` op de tijdbalk, vóór fader
     /// en pan: mono regions in `mono`, stereo regions in `left` en `right`.
-    /// Alle drie worden eerst leeggemaakt en zijn even lang.
-    pub fn render_track(&self, track: usize, from: u64, mono: &mut [f32], left: &mut [f32], right: &mut [f32]) -> (bool, bool) {
+    /// Alle drie worden eerst leeggemaakt en zijn even lang. `entry` is waar het
+    /// afspelen begon (of de lus opnieuw begon): een region die daar al klonk
+    /// komt in een paar milliseconden op, net als in de browser, tegen een tik.
+    pub fn render_track(&self, track: usize, from: u64, entry: u64, mono: &mut [f32], left: &mut [f32], right: &mut [f32]) -> (bool, bool) {
         mono.fill(0.0);
         left.fill(0.0);
         right.fill(0.0);
         let n = mono.len() as i64;
         let from = from as i64;
+        let entry = entry as i64;
         let (mut has_mono, mut has_stereo) = (false, false);
         let Some(t) = self.tracks.get(track) else { return (false, false) };
         for r in &t.regions {
@@ -217,7 +261,13 @@ impl Arrangement {
                 let i = (at - from) as usize;
                 let into = at - r.start;
                 let src = (r.offset + into) as usize;
-                let g = r.envelope(into as f64, self.edge);
+                // Waar het afspelen in deze region instapte.
+                let t0 = (entry - r.start).max(0) as f64;
+                let mut g = r.envelope(into as f64, t0, self.edge);
+                // Een stem die al klonk: kort laten opkomen tegen een tik.
+                if r.raw && r.start < entry && self.edge > 0.0 {
+                    g *= ((at - entry) as f64 / self.edge).min(1.0) as f32;
+                }
                 if stereo {
                     left[i] += chans[0][src] * g;
                     right[i] += chans[1][src] * g;
@@ -268,7 +318,7 @@ impl Mixdown {
     }
 
     /// Telt alle sporen op bij `out_l` en `out_r`, vanaf monster `from`, zonder master.
-    pub fn mix(&mut self, arr: &Arrangement, from: u64, out_l: &mut [f32], out_r: &mut [f32]) {
+    pub fn mix(&mut self, arr: &Arrangement, from: u64, entry: u64, out_l: &mut [f32], out_r: &mut [f32]) {
         let n = out_l.len();
         self.ensure(n);
         for (ti, t) in arr.tracks.iter().enumerate().take(MAX_TRACKS) {
@@ -280,7 +330,7 @@ impl Mixdown {
             let prev = if self.last[ti][0].is_nan() { target } else { self.last[ti] };
             self.last[ti] = target;
             let (mono, left, right) = (&mut self.mono[..n], &mut self.left[..n], &mut self.right[..n]);
-            let (has_mono, has_stereo) = arr.render_track(ti, from, mono, left, right);
+            let (has_mono, has_stereo) = arr.render_track(ti, from, entry, mono, left, right);
             if !has_mono && !has_stereo {
                 continue;
             }
@@ -365,7 +415,7 @@ mod tests {
     }
 
     fn region(start: f64, offset: f64, length: f64) -> RegionSpec {
-        RegionSpec { take_id: "t".into(), start, offset, length, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0 }
+        RegionSpec { take_id: "t".into(), start, offset, length, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false }
     }
 
     #[test]
@@ -374,7 +424,7 @@ mod tests {
         // Begint op 0,1 s (monster 100), vanaf 0,01 s in het bestand (monster 10), 0,05 s lang.
         let a = one(region(0.1, 0.01, 0.05), &samples);
         let (mut m, mut l, mut r) = (vec![0.0; 200], vec![0.0; 200], vec![0.0; 200]);
-        a.render_track(0, 0, &mut m, &mut l, &mut r);
+        a.render_track(0, 0, 0, &mut m, &mut l, &mut r);
         assert_eq!(m[99], 0.0);
         assert_eq!(m[100], 10.0);
         assert_eq!(m[149], 59.0);
@@ -391,12 +441,38 @@ mod tests {
         spec.fade_out = 0.2;
         let a = one(spec, &samples);
         let (mut m, mut l, mut r) = (vec![0.0; 1000], vec![0.0; 1000], vec![0.0; 1000]);
-        a.render_track(0, 0, &mut m, &mut l, &mut r);
+        a.render_track(0, 0, 0, &mut m, &mut l, &mut r);
         // Met de hand: halverwege de fade in 0,5; midden 1; halverwege de fade out 0,5.
         assert!(close(m[50], 0.5));
         assert!(close(m[500], 1.0));
         assert!(close(m[900], 0.5));
         assert!(close(m[0], 0.0));
+    }
+
+    #[test]
+    fn fade_in_begint_na_de_afronding_zoals_in_de_browser() {
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 2000]] }))]);
+        let mut spec = region(0.0, 0.0, 1.0);
+        spec.fade_in = 0.104;
+        let mut a = one(spec, &samples);
+        a.edge = 4.0;
+        let (mut m, mut l, mut r) = (vec![0.0; 1000], vec![0.0; 1000], vec![0.0; 1000]);
+        a.render_track(0, 0, 0, &mut m, &mut l, &mut r);
+        // Punten: (0, 0), (4, env(0) = 0), (104, 1). Op monster 54 dus 50/100 = 0,5.
+        assert!(close(m[4], 0.0));
+        assert!(close(m[54], 0.5));
+        assert!(close(m[104], 1.0));
+    }
+
+    #[test]
+    fn instappen_midden_in_een_region() {
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 2000]] }))]);
+        let mut a = one(region(0.0, 0.0, 1.0), &samples);
+        a.edge = 4.0;
+        let (mut m, mut l, mut r) = (vec![0.0; 10], vec![0.0; 10], vec![0.0; 10]);
+        // Afspelen begint op monster 500: daar van 0 naar vol in 4 monsters.
+        a.render_track(0, 500, 500, &mut m, &mut l, &mut r);
+        assert!(close(m[0], 0.0) && close(m[2], 0.5) && close(m[4], 1.0));
     }
 
     #[test]
@@ -406,7 +482,7 @@ mod tests {
         spec.gain_db = -6.020_6;
         let a = one(spec, &samples);
         let (mut m, mut l, mut r) = (vec![0.0; 100], vec![0.0; 100], vec![0.0; 100]);
-        a.render_track(0, 0, &mut m, &mut l, &mut r);
+        a.render_track(0, 0, 0, &mut m, &mut l, &mut r);
         assert!(close(m[50], 0.5));
     }
 
@@ -416,7 +492,7 @@ mod tests {
         // Vraagt 0,5 s vanaf 0,08 s, maar het bestand is maar 0,1 s.
         let a = one(region(0.0, 0.08, 0.5), &samples);
         let (mut m, mut l, mut r) = (vec![0.0; 100], vec![0.0; 100], vec![0.0; 100]);
-        a.render_track(0, 0, &mut m, &mut l, &mut r);
+        a.render_track(0, 0, 0, &mut m, &mut l, &mut r);
         assert_eq!(m[19], 99.0);
         assert_eq!(m[20], 0.0);
     }
@@ -427,11 +503,25 @@ mod tests {
         let mut a = one(region(0.0, 0.0, 0.1), &samples);
         a.edge = 4.0;
         let (mut m, mut l, mut r) = (vec![0.0; 100], vec![0.0; 100], vec![0.0; 100]);
-        a.render_track(0, 0, &mut m, &mut l, &mut r);
-        // Eerste monster 1/4, vierde vol; laatste monster 1/4.
-        assert!(close(m[0], 0.25));
-        assert!(close(m[3], 1.0));
+        a.render_track(0, 0, 0, &mut m, &mut l, &mut r);
+        // Met de hand, zoals de browser: van 0 op monster 0 naar vol op monster 4,
+        // en van vol op monster 96 naar 0 op monster 100.
+        assert!(close(m[0], 0.0));
+        assert!(close(m[1], 0.25));
+        assert!(close(m[4], 1.0));
         assert!(close(m[99], 0.25));
+    }
+
+    #[test]
+    fn een_stem_wordt_niet_afgerond() {
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 1000]] }))]);
+        let mut spec = region(0.0, 0.0, 0.1);
+        spec.raw = true;
+        let mut a = one(spec, &samples);
+        a.edge = 4.0;
+        let (mut m, mut l, mut r) = (vec![0.0; 100], vec![0.0; 100], vec![0.0; 100]);
+        a.render_track(0, 0, 0, &mut m, &mut l, &mut r);
+        assert_eq!((m[0], m[99]), (1.0, 1.0));
     }
 
     #[test]
@@ -448,7 +538,7 @@ mod tests {
                     volume_db: 0.0,
                     pan: 0.6,
                     audible: true,
-                    regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 2.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0 }],
+                    regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 2.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false }],
                 },
             ],
             master_db: 0.0,
@@ -459,14 +549,14 @@ mod tests {
         let a = Arrangement::build(&spec, &samples, SR);
         let total = 3000;
         let (mut wl, mut wr) = (vec![0.0; total], vec![0.0; total]);
-        Mixdown::new(total).mix(&a, 0, &mut wl, &mut wr);
+        Mixdown::new(total).mix(&a, 0, 0, &mut wl, &mut wr);
         for chunk in [128usize, 97] {
             let mut md = Mixdown::new(chunk);
             let (mut pl, mut pr) = (vec![0.0; total], vec![0.0; total]);
             let mut f = 0;
             while f < total {
                 let n = chunk.min(total - f);
-                md.mix(&a, f as u64, &mut pl[f..f + n], &mut pr[f..f + n]);
+                md.mix(&a, f as u64, 0, &mut pl[f..f + n], &mut pr[f..f + n]);
                 f += n;
             }
             assert_eq!(pl, wl, "links, buffer van {chunk}");
@@ -486,7 +576,7 @@ mod tests {
         };
         let a = Arrangement::build(&spec, &samples, SR);
         let (mut l, mut r) = (vec![0.0; 1000], vec![0.0; 1000]);
-        Mixdown::new(1000).mix(&a, 0, &mut l, &mut r);
+        Mixdown::new(1000).mix(&a, 0, 0, &mut l, &mut r);
         assert!(l.iter().chain(r.iter()).all(|v| *v == 0.0));
     }
 }
