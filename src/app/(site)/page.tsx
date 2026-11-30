@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Brand } from "@/components/Brand";
+import { OmdMeter } from "@/components/site/OmdMeter";
 import { CONTRIBUTING_URL, DISCORD_URL, SOURCE_URL } from "@/lib/links";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
@@ -53,14 +54,15 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         <Link href="/" className="brand"><Brand className="brand-in" /></Link>
         <nav>
           <a href="#features" className="hide-sm">{s.navFeatures}</a>
-          <a href="#download" className="hide-sm">{s.navDownload}</a>
           <a href={DISCORD_URL} className="hide-sm">Discord</a>
           <a href={primary?.href ?? "#download"} className="btn">{s.downloadAll}</a>
         </nav>
       </header>
 
       <section className="hero">
-        <p className="kicker">{s.kicker}</p>
+        <div className="meter">
+          <OmdMeter className="omd" />
+        </div>
         <h1>{s.title}</h1>
         <p className="lead">{s.lead}</p>
         <div className="ctas">
@@ -76,15 +78,15 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
 
       <section id="features" className="wrap">
         <h2>{s.featuresTitle}</h2>
-        <div className="cards">
+        <ul className="rows">
           {s.features.map((f) => (
-            <article key={f.t} className="card">
-              <span className={`tag ${f.s}`}>{statusLabel[f.s]}</span>
+            <li key={f.t}>
               <h3>{f.t}</h3>
               <p>{f.d}</p>
-            </article>
+              <span className={`state ${f.s}`}>{statusLabel[f.s]}</span>
+            </li>
           ))}
-        </div>
+        </ul>
       </section>
 
       <section className="band">
@@ -96,7 +98,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
           <ol className="steps">
             {s.journey.map((j, i) => (
               <li key={i}>
-                <span className="n">{i + 1}</span>
+                <span className="n">{String(i + 1).padStart(2, "0")}</span>
                 <h3>{j.t}</h3>
                 <p>{j.d}</p>
               </li>

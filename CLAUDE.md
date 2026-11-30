@@ -241,6 +241,11 @@ nooit een tweede.
 
 ## Site en app
 
+- **Voorpagina** (30-11-2026, Jasper vond de oude "AI slop"): korrel en vignet zoals sf-browser
+  (`--korrel` in `site.css`), het OMD-logo groot in het midden als levende
+  meter (`src/components/site/OmdMeter.tsx`: canvas, elke kolom een band van
+  een zelf gerekende groove, piek blijft hangen, stil bij reduced motion).
+  Geen kaartjes: rijen met lijnen die uitvloeien. De site verandert nog veel.
 - `/` is de landingspagina (`src/app/(site)`, stijl `site.css`), met downloads
   en schermafdrukken van de studio (`public/studio-edit.jpg`, `studio-mix.jpg`,
   gemaakt met headless Chromium op het demostuk). De app begint op `/studio`.
