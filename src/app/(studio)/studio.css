@@ -1102,3 +1102,29 @@ body.panel-dragging, body.panel-dragging * { cursor: var(--cur-grabbing) !import
 .studio .vcursor.blink { animation: vblink 1s steps(2) infinite; }
 @keyframes vblink { 50% { opacity: 0; } }
 .studio .vplayhead { position: absolute; left: 0; right: 0; top: 0; height: 1px; background: #fff; box-shadow: 0 0 6px rgba(255,255,255,.7); z-index: 5; pointer-events: none; }
+
+/* Volume en meter in één balk in de spoorkop. */
+.studio .trk > .hd { grid-template-columns: 6px minmax(108px, max-content) 74px 128px auto; }
+.studio .trk .mfader { grid-column: 4; grid-row: 1; }
+.studio .trk .mslider.pan { width: 128px; }
+.studio .trk .hd > .mfader { grid-column: 4; grid-row: 1; }
+.studio .mfader {
+  position: relative; height: 22px; border-radius: 3px; background: #0b0b0c; border: 1px solid #000;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.6); cursor: ew-resize; touch-action: none; overflow: hidden;
+}
+.studio .mfader .lanes { position: absolute; inset: 3px 3px; display: flex; flex-direction: column; gap: 2px; }
+.studio .mfader .lane { position: relative; flex: 1; border-radius: 1px; overflow: hidden; background: #141416; }
+.studio .mfader .lane .fill { position: absolute; inset: 0; background: linear-gradient(to right, #2fbf5a 0%, #4fd36a 52%, #c8e24a 66%, #f5c542 74%, #ff8a3c 80%, #ff4b3e 86%); }
+.studio .mfader .lane .cover { position: absolute; inset: 0; background: #141416; transform-origin: right; transform: scaleX(1); will-change: transform; }
+.studio .mfader .lane .peak { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #f2f2f2; opacity: 0; }
+.studio .mfader .zero { position: absolute; top: 2px; bottom: 2px; width: 1px; background: rgba(255,255,255,.35); pointer-events: none; }
+.studio .mfader .clip { position: absolute; right: 0; top: 0; bottom: 0; width: 3px; background: #3a1412; }
+.studio .mfader .clip.on { background: #ff4b3e; box-shadow: 0 0 6px #ff4b3e; }
+.studio .mfader .knob {
+  position: absolute; top: 0; bottom: 0; width: 5px; margin-left: -2.5px; border-radius: 2px; pointer-events: none;
+  background: linear-gradient(180deg, #fafafa, #c9c9cc); box-shadow: 0 0 0 1px #000, 0 1px 3px rgba(0,0,0,.6);
+}
+.studio .mfader .val { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); font-size: 10.5px; font-weight: 700; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; pointer-events: none; }
+.studio .mfader:hover { border-color: #3a3a3e; }
+.studio .trk > .hd.compact { grid-template-columns: 6px minmax(80px, 1fr) auto 128px; }
+.studio .trk > .hd.compact .mfader { grid-column: 4; grid-row: 1; height: 20px; }

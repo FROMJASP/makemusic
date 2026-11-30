@@ -29,6 +29,7 @@ export const DEVLOG: DevlogEntry[] = [
       "Grab a panel by its header (Tracks, Inspector or the side panel tabs) and drag it: it follows your mouse and the other panels slide aside to make room.",
       "Meters that move like a real console: instant attack, a steady fall, a peak line that holds for a moment and a clip light you can click away.",
       "Narrower, tidier track headers on a two-row grid, and tracks down to 24 pixels high (the header folds into one row).",
+      "Volume and meter in one bar in every track header: the level runs through it and the handle on it is the fader, like Logic and Ableton.",
       "Bigger insert slots in the track headers.",
       "Vertical edit (View > Vertical edit): tracks side by side at the top with their faders and meters, and time running down the screen with the playhead moving along.",
       "Menus and windows always open inside the screen, wherever your panels are.",

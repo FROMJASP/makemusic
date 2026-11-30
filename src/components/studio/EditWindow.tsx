@@ -39,6 +39,7 @@ import { ColorPicker } from "./ColorPicker";
 import { DropZone, LayoutBar, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
 import { layoutNow, pullLayout, setLayout, togglePanel, TRACK_PARTS, type PanelId, type TrackPart } from "@/lib/layout";
 import { MiniSlider } from "./MiniSlider";
+import { MeterFader } from "./MeterFader";
 
 /** Elders (mixer, inspector) staan alle knoppen er altijd. */
 const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: true, solo: true, mute: true };
@@ -2881,12 +2882,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             {/* klik en akkoordbegeleiding: echte sporen die je kunt dempen */}
             <PseudoTrack name={s.clickTrack} color="#8c8c8c" info={s.click} width={width} grid={gridBg} tl={tlProps}
               height={pseudoH("__click")} resizer={pseudoResizer("__click")}
+              db={data.mix?.click?.volumeDb ?? 0} onDb={(v) => setMix("click", (x) => void (x.volumeDb = v))} dbHint={s.volHint}
               muted={!click} soloed={!!solo.__click}
               onMute={() => setClick((c) => !c)}
               onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))}
               meter={strips[0].meter} />
             <PseudoTrack name={s.chordTrack} color="#d0b070" info={s.instrument} width={width} grid={gridBg}
               height={pseudoH("__chords")} resizer={pseudoResizer("__chords")}
+              db={data.mix?.chords?.volumeDb ?? 0} onDb={(v) => setMix("chords", (x) => void (x.volumeDb = v))} dbHint={s.volHint}
               tl={{
                 ...tlProps,
                 onDoubleClick: (e: React.MouseEvent<HTMLElement>) => openChordEditor(barFromEvent(e)),
@@ -3055,14 +3058,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                       )}
                     </div>
                     )}
-                    {(parts.volume || parts.pan) && (
+                    {(parts.volume || parts.pan || parts.meter) && (
                       <div className="volcol num">
-                        {parts.volume && <MiniSlider kind="vol" value={tr.volumeDb ?? 0} title={s.volHint} onChange={(v) => updateTrack(tr.id, (x) => void (x.volumeDb = v))} />}
+                        {(parts.volume || parts.meter) && (
+                          <MeterFader
+                            db={tr.volumeDb ?? 0}
+                            meter={parts.meter}
+                            sources={trackMeter(tr)}
+                            title={s.volHint}
+                            onChange={(v) => updateTrack(tr.id, (x) => void (x.volumeDb = v))}
+                          />
+                        )}
                         {parts.pan && <MiniSlider kind="pan" value={tr.pan ?? 0} title={s.panHint2} onChange={(v) => updateTrack(tr.id, (x) => void (x.pan = v))} />}
                       </div>
                     )}
                     {parts.inserts && <TrackInserts {...insertProps(tr.id)} s={s} />}
-                    {parts.meter && <Meter sources={trackMeter(tr)} />}
                   </div>
                   <div
                     className={`tl ${dropLane === tr.id ? "drop" : ""}`}
@@ -3535,12 +3545,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 }
 
 function PseudoTrack({
-  name, color, info, width, grid, tl, muted, soloed, onMute, onSolo, meter, children, height, resizer,
+  db, onDb, dbHint, name, color, info, width, grid, tl, muted, soloed, onMute, onSolo, meter, children, height, resizer,
 }: {
   name: string; color: string; info: string; width: number; grid: string;
   tl: Record<string, unknown>; muted: boolean; soloed: boolean;
   onMute: () => void; onSolo: () => void; meter: () => (AnalyserNode | null)[]; children?: React.ReactNode;
   height: number; resizer: React.ReactNode;
+  db: number; onDb(db: number): void; dbHint: string;
 }) {
   return (
     <div className="lane trk">
@@ -3555,7 +3566,7 @@ function PseudoTrack({
           </div>
         </div>
         <div className="info"><span className="slot">{info}</span></div>
-        <Meter sources={meter} />
+        <MeterFader db={db} onChange={onDb} sources={meter} title={dbHint} />
       </div>
       <div className="tl" style={{ width, height }} {...tl}>
         <div className="grid" style={{ background: grid }} />

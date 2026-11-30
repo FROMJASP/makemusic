@@ -194,7 +194,8 @@ nooit een tweede.
   scrollTop. Regions aanklikken, verplaatsen, rechtsklikmenu; bijsnijden en fades nog
   alleen liggend.
 - **Spoorkop** is een CSS-raster (rij 1 naam, takes, volume; rij 2 knoppen, ingang,
-  pan); onder 50 px één rij (`.hd.compact`), sporen vanaf 24 px. **Meters**
+  pan); onder 50 px één rij (`.hd.compact`), sporen vanaf 24 px. Volume en meter zijn
+  één liggende balk (`MeterFader.tsx`, schaal -60 tot +12 dB voor allebei). **Meters**
   (`Meter.tsx`): direct omhoog, 24 dB/s omlaag, pieklijn 1,5 s, cliplampje.
 - **Panelen slepen** (`usePanelDrag`, `useSlidePanels`): spook volgt de muis, de
   voorlopige indeling wordt meteen getekend en panelen glijden (FLIP).
