@@ -203,7 +203,9 @@ nooit een tweede.
   zijn met geluid, het moet een gewone ruler zijn"): geen Chord guide-spoor, geen
   begeleiding bij afspelen (`chordGuide = false`), niet in de motor (`stemsNeeded`,
   `buildSpec`) en niet in de export. De Chords-liniaal blijft. Liniaalnamen zijn weg;
-  rechtsklik op een liniaal kiest welke je ziet. Click heeft een eigen kleur
+  rechtsklik op een liniaal kiest welke je ziet; elke liniaal mag uit (ook Bars|Beats),
+  minstens één blijft. De lusbalk zit op de bovenste tijdliniaal (`loopRuler`). De
+  master staat in de kop van de bovenste liniaal (`masterHeadEl`, `.ruler.first`). Click heeft een eigen kleur
   (`mix.click.color`).
 - **Spoorkop**: panknop (`Knob`) en een staande `MeterFader` die meegroeit; laag spoor
   (< 50 px) een liggende balk zonder pan.

@@ -345,7 +345,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [loopRange, setLoopRange] = useState<{ from: number; to: number } | null>(saved0.loopRange ?? null);
   const [loopDrag, setLoopDrag] = useState<{ start: number; to: number; moved: boolean } | null>(null);
   /** Welke linialen te zien zijn. */
-  const [rulers, setRulers] = useState({ minsec: true, key: true, chords: true, markers: true, ...(saved0.rulers ?? {}) });
+  const [rulers, setRulers] = useState({ bars: true, minsec: true, key: true, chords: true, markers: true, ...(saved0.rulers ?? {}) });
   /** Het raster in maten: 1, een kwart, een achtste, of uit (0). */
   const GRIDS = [1, 0.25, 0.125, 0];
   const [grid, setGrid] = useState<number>(saved0.grid ?? 1);
@@ -1910,13 +1910,33 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   };
 
   /** Rechtermuisknop op de naam van een liniaal: welke linialen te zien zijn. */
+  // De lusbalk zit op de bovenste tijdliniaal die aan staat (niet op Chords, die heeft eigen klikken).
+  const loopRuler = rulers.bars ? "bars" : rulers.minsec ? "minsec" : rulers.key ? "key" : rulers.markers ? "markers" : null;
+  /** De bovenste liniaal die aan staat: daar komt de master in de kop. */
+  const firstRuler = (["bars", "minsec", "key", "chords", "markers"] as const).find((k) => rulers[k]) ?? "bars";
+  const rulerCount = Object.values(rulers).filter(Boolean).length;
+  const loopBand = () => (loopDrag?.moved || loopRange) && (() => {
+                  const r = loopDrag?.moved ? { from: Math.min(loopDrag.start, loopDrag.to), to: Math.max(loopDrag.start, loopDrag.to) + 1 } : loopRange!;
+                  return (
+                    <div
+                      className={`loopbar ${loop ? "on" : ""}`}
+                      style={{ left: r.from * barW, width: (r.to - r.from) * barW }}
+                      title={s.loopBarHint}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => { e.stopPropagation(); setLoop((v) => !v); }}
+                      onContextMenu={(e) => ctx.open(e, [{ label: s.loopClear, onClick: () => { setLoopRange(null); setLoop(false); } }])}
+                    />
+                  );
+  })();
   const rulerItems = (): MenuItem[] => [
       { kind: "title", label: s.rulersTitle },
-      { label: s.barsBeats, checked: true, disabled: true, onClick: () => {} },
-      { label: s.minSec, checked: rulers.minsec, onClick: () => setRulers((r) => ({ ...r, minsec: !r.minsec })) },
-      { label: s.keyRuler, checked: rulers.key, onClick: () => setRulers((r) => ({ ...r, key: !r.key })) },
-      { label: s.chords, checked: rulers.chords, onClick: () => setRulers((r) => ({ ...r, chords: !r.chords })) },
-      { label: s.markers, checked: rulers.markers, onClick: () => setRulers((r) => ({ ...r, markers: !r.markers })) },
+      // Elke liniaal mag uit, zolang er één over blijft.
+      ...(["bars", "minsec", "key", "chords", "markers"] as const).map((k) => ({
+        label: { bars: s.barsBeats, minsec: s.minSec, key: s.keyRuler, chords: s.chords, markers: s.markers }[k],
+        checked: rulers[k],
+        disabled: rulers[k] && Object.values(rulers).filter(Boolean).length === 1,
+        onClick: () => setRulers((r) => ({ ...r, [k]: !r[k] })),
+      })),
     ];
   const rulerMenu = (e: React.MouseEvent) => ctx.open(e, rulerItems());
 
@@ -2209,6 +2229,28 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...insertProps("__master"),
     },
   ];
+
+  /**
+   * De master in de ruimte boven de spoorkoppen (zo hoog als de linialen samen),
+   * onderaan vastgezet boven het eerste spoor. Laag: één rij met de balk voor volume
+   * en meter; hoger: een staande fader met de meter erin, en de inserts als die aan staan.
+   */
+  const masterH = rulerCount * 18;
+  const masterTall = masterH >= 50;
+  const masterHeadEl = (
+    <div className={`masterhd ${masterTall ? "tall" : ""}`} style={{ height: masterH }} onContextMenu={(e) => e.stopPropagation()}>
+      <span className="cb" style={{ background: "#e4e4e4" }} />
+      <div className="name"><span className="nm">{s.master}</span></div>
+      {masterTall && parts.inserts && <TrackInserts {...insertProps("__master")} s={s} />}
+      <MeterFader
+        vertical={masterTall}
+        db={data.mix?.masterDb ?? 0}
+        sources={() => (native ? engineMasterSources() : (mixerNow()?.masterMeters ?? [null, null]))}
+        title={s.volHint}
+        onChange={(v) => update((d) => void (d.mix = { ...(d.mix ?? {}), masterDb: v }))}
+      />
+    </div>
+  );
 
   // ---------------------------------------------------------------- los Mix-venster
   // Het losse venster (tweede scherm) krijgt de stand van de stroken en de meters,
@@ -2780,30 +2822,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             />
           ) : (
           <div style={{ position: "relative", minWidth: "max-content" }}>
-            <div className="lane ruler">
-              <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint} />
+            {rulers.bars && <div className={`lane ruler ${firstRuler === "bars" ? "first" : ""}`}>
+              <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{firstRuler === "bars" && masterHeadEl}</div>
               <div className="tl num" style={{ width }} title={`${s.barsBeats}. ${s.loopHint}`} onContextMenu={rulerMenu} {...loopProps}>
                 {Array.from({ length: shown }, (_, i) => (
                   <span key={i} className={`t ${i >= total ? "past" : ""}`} style={{ left: i * barW }}>{(barW >= 36 || i % 2 === 0) ? i + 1 : ""}</span>
                 ))}
-                {(loopDrag?.moved || loopRange) && (() => {
-                  const r = loopDrag?.moved ? { from: Math.min(loopDrag.start, loopDrag.to), to: Math.max(loopDrag.start, loopDrag.to) + 1 } : loopRange!;
-                  return (
-                    <div
-                      className={`loopbar ${loop ? "on" : ""}`}
-                      style={{ left: r.from * barW, width: (r.to - r.from) * barW }}
-                      title={s.loopBarHint}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => { e.stopPropagation(); setLoop((v) => !v); }}
-                      onContextMenu={(e) => ctx.open(e, [{ label: s.loopClear, onClick: () => { setLoopRange(null); setLoop(false); } }])}
-                    />
-                  );
-                })()}
+                {loopRuler === "bars" && loopBand()}
               </div>
-            </div>
-            {rulers.minsec && <div className="lane ruler">
-              <div className="hd" onContextMenu={rulerMenu} />
-              <div className="tl num" style={{ width }} title={s.minSec} onContextMenu={rulerMenu} {...tlProps}>
+            </div>}
+            {rulers.minsec && <div className={`lane ruler ${firstRuler === "minsec" ? "first" : ""}`}>
+              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "minsec" && masterHeadEl}</div>
+              <div className="tl num" style={{ width }} title={s.minSec} onContextMenu={rulerMenu} {...(loopRuler === "minsec" ? loopProps : tlProps)}>
+                {loopRuler === "minsec" && loopBand()}
                 {secondsLabel.map((sec) => (
                   <span key={sec} className="t" style={{ left: ((sec * bpm) / 240) * barW }}>
                     {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, "0")}
@@ -2811,9 +2842,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 ))}
               </div>
             </div>}
-            {rulers.key && <div className="lane ruler">
-              <div className="hd" onContextMenu={rulerMenu} />
-              <div className="tl" style={{ width }} title={s.keyRuler} onContextMenu={rulerMenu} {...tlProps}>
+            {rulers.key && <div className={`lane ruler ${firstRuler === "key" ? "first" : ""}`}>
+              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "key" && masterHeadEl}</div>
+              <div className="tl" style={{ width }} title={s.keyRuler} onContextMenu={rulerMenu} {...(loopRuler === "key" ? loopProps : tlProps)}>
+                {loopRuler === "key" && loopBand()}
                 {sections
                   .filter((x, i) => i === 0 || x.key.tonic !== sections[i - 1].key.tonic || x.key.mode !== sections[i - 1].key.mode)
                   .map((x) => {
@@ -2827,8 +2859,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                   })}
               </div>
             </div>}
-            {rulers.chords && <div className="lane ruler">
-              <div className="hd" onContextMenu={rulerMenu} />
+            {rulers.chords && <div className={`lane ruler ${firstRuler === "chords" ? "first" : ""}`}>
+              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "chords" && masterHeadEl}</div>
               <div
                 className="tl" style={{ width }} {...tlProps} title={s.chordEditHint}
                 onDoubleClick={(e) => openChordEditor(barFromEvent(e))}
@@ -2868,9 +2900,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 })}
               </div>
             </div>}
-            {rulers.markers && <div className="lane ruler">
-              <div className="hd" onContextMenu={rulerMenu} />
-              <div className="tl" style={{ width }} title={s.markers} onContextMenu={rulerMenu} {...tlProps}>
+            {rulers.markers && <div className={`lane ruler ${firstRuler === "markers" ? "first" : ""}`}>
+              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "markers" && masterHeadEl}</div>
+              <div className="tl" style={{ width }} title={s.markers} onContextMenu={rulerMenu} {...(loopRuler === "markers" ? loopProps : tlProps)}>
+                {loopRuler === "markers" && loopBand()}
                 {sections.map((x) => (
                   <span key={x.from} className="mk" style={{ left: x.from * barW + 2, background: x.color }}>
                     {x.name}

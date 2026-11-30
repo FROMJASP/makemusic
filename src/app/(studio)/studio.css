@@ -1169,3 +1169,19 @@ body.panel-dragging, body.panel-dragging * { cursor: var(--cur-grabbing) !import
 .studio .clip.dc[data-zone="start"] { cursor: var(--cur-trimstart); }
 .studio .clip.dc[data-zone="len"] { cursor: var(--cur-trimend); }
 .studio .lane.take .tl .clip { cursor: var(--cur-comp); }
+
+/* De master boven de spoorkoppen: zo hoog als de linialen samen, over hun koppen heen. */
+.studio .lane.ruler.first > .hd { z-index: 7; padding: 0; overflow: visible; }
+.studio .masterhd {
+  position: absolute; left: 0; right: 0; top: 0; z-index: 2; display: grid; align-items: center; column-gap: 6px;
+  grid-template-columns: 6px minmax(80px, 1fr) 128px; padding: 0 8px 0 0; background: #36363a; border-bottom: 1px solid #111;
+}
+.studio .masterhd .cb { align-self: stretch; width: 6px; }
+.studio .masterhd .name { height: 20px; background: #1d1d1f; border: 1px solid #111; border-radius: 3px; padding: 0 6px; display: flex; align-items: center; font-weight: 700; font-size: 12px; overflow: hidden; }
+.studio .masterhd .mfader { height: 16px; }
+.studio .masterhd.tall { grid-template-columns: 6px minmax(80px, 1fr) auto 30px; align-items: start; padding: 6px 8px 6px 0; }
+.studio .masterhd.tall .cb { margin: -6px 0; }
+.studio .masterhd.tall .name { height: 22px; }
+.studio .masterhd.tall .tins { grid-column: 3; grid-row: 1; }
+.studio .masterhd.tall .mfader.v { grid-column: 4; grid-row: 1; height: calc(100% + 0px); align-self: stretch; }
+.studio .masterhd.tall { grid-template-rows: 1fr; }
