@@ -358,6 +358,7 @@ impl Engine {
                 volume_db: 20.0 * (gain.max(1e-6) as f64).log10(),
                 pan: 0.0,
                 audible: gain > 0.0,
+                invert: false,
             })
             .into_iter()
             .collect();

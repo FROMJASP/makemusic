@@ -12,6 +12,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-11-30",
+    version: "0.11.0",
+    title: "Phase, faders in the track headers, your own buttons",
+    items: [
+      "Phase invert (Ø) on every track: for two mics on one source, or a bass DI with its amp. It works for playback, monitoring and export.",
+      "Drag the volume and pan of a track right in its track header. Shift for fine, double-click to reset.",
+      "Choose which buttons and fields every track header shows, in View > Customize layout.",
+      "Bigger buttons on the tracks.",
+    ],
+  },
+  {
+    date: "2026-11-30",
     version: "0.10.2",
     title: "Make OhMyDAW yours",
     items: [

@@ -19,12 +19,13 @@ export interface RemoteStrip {
   monitoring?: boolean;
   muted: boolean;
   soloed: boolean;
+  phase?: boolean;
 }
 
 export type MixAction =
   | { kind: "db" | "pan"; id: string; value: number }
   | { kind: "rename"; id: string; value: string }
-  | { kind: "mute" | "solo" | "arm" | "monitor"; id: string }
+  | { kind: "mute" | "solo" | "arm" | "monitor" | "phase"; id: string }
   | { kind: "openInsert"; id: string; value: string }
   | { kind: "cmd"; cmd: string };
 

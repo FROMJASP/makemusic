@@ -129,10 +129,11 @@ export class Mixer {
   }
 
   /** Fader en pan zetten. Een kort glijden, anders tikt het bij elke stap. */
-  set(id: string, db: number, pan: number) {
+  set(id: string, db: number, pan: number, invert = false) {
     const ch = this.channel(id);
     const now = this.ctx.currentTime;
-    ch.fader.gain.setTargetAtTime(toGain(db), now, 0.015);
+    // Fase omgedraaid: de fader maal min een (een GainNode mag negatief).
+    ch.fader.gain.setTargetAtTime(toGain(db) * (invert ? -1 : 1), now, 0.015);
     ch.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.015);
   }
 

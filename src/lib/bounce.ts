@@ -46,10 +46,10 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   connectChain(ctx, o.song.mix?.masterInserts ?? [], masterIn, master);
   master.connect(ctx.destination);
 
-  const channel = (db: number | undefined, pan: number | undefined, inserts: Effect[] = []) => {
+  const channel = (db: number | undefined, pan: number | undefined, inserts: Effect[] = [], invert = false) => {
     const input = ctx.createGain();
     const g = ctx.createGain();
-    g.gain.value = gainOf(db);
+    g.gain.value = gainOf(db) * (invert ? -1 : 1);
     connectChain(ctx, inserts, input, g);
     const p = ctx.createStereoPanner();
     p.pan.value = Math.max(-1, Math.min(1, pan ?? 0));
@@ -63,7 +63,7 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   const first = tracks[0].id;
   for (const tr of tracks) {
     if (!wants(tr.id)) continue;
-    const ch = channel(tr.volumeDb, tr.pan, tr.inserts);
+    const ch = channel(tr.volumeDb, tr.pan, tr.inserts, !!tr.phase);
     if (tr.kind === "drums" && tr.drums) {
       scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, bpm, now: 0 }, ch);
       continue;

@@ -908,3 +908,22 @@ html[data-chrome="mac"] .studio .appbar { padding-left: 80px; }
 .studio .trk .tins .slot.fx.on.bypass { opacity: .45; }
 .studio .trk .tins .slot.fx.add { background: #1d1d1f; color: var(--ink3); text-align: center; }
 .studio .trk .tins .slot.fx.add:hover { color: var(--ink); background: #2a2a2d; }
+
+/* Spoorkop: grotere knoppen, Ø, en volume en pan als schuifjes. */
+.studio .trk .btns .b { width: 27px; height: 23px; font-size: 12px; }
+.studio .b.phase { font-weight: 700; }
+.studio .b.phase.on { background: linear-gradient(180deg, #c9a4ff, #9a6fe8); color: #1c0f33; }
+.studio .trk .vol { width: 92px; gap: 5px; padding-top: 1px; }
+.studio .mslider {
+  position: relative; height: 21px; border-radius: 3px; background: #1d1d1f; border: 1px solid #111; overflow: hidden;
+  cursor: ew-resize; touch-action: none;
+}
+.studio .mslider .fill { position: absolute; top: 0; bottom: 0; left: 0; background: color-mix(in srgb, var(--lcd) 26%, #1d1d1f); }
+.studio .mslider.pan .fill { background: color-mix(in srgb, var(--amber) 30%, #1d1d1f); }
+.studio .mslider.pan::after { content: ""; position: absolute; left: 50%; top: 3px; bottom: 3px; width: 1px; background: #4a4a4e; }
+.studio .mslider .zero { position: absolute; top: 3px; bottom: 3px; width: 1px; background: rgba(255,255,255,.28); }
+.studio .mslider .lbl { position: relative; display: flex; justify-content: space-between; padding: 0 6px; line-height: 19px; font-size: 10.5px; color: var(--ink3); pointer-events: none; }
+.studio .mslider .lbl b { color: var(--ink); font-weight: 600; }
+.studio .mslider:hover { border-color: #3a3a3e; }
+.studio .laybar .parts .b { min-width: 26px; }
+.studio .mixer .row .b.phase { width: 25px; }

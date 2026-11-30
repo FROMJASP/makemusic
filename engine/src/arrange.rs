@@ -57,6 +57,9 @@ pub struct TrackSpec {
     pub pan: f64,
     /// Niet gedempt, of gesoloed als er iets gesoloed is.
     pub audible: bool,
+    /// Fase omgedraaid (Ø): het signaal maal min een, na de fader.
+    #[serde(default)]
+    pub invert: bool,
     pub regions: Vec<RegionSpec>,
 }
 
@@ -197,7 +200,7 @@ impl Arrangement {
             .tracks
             .iter()
             .map(|t| TrackPlan {
-                gain: if t.audible { db_to_gain(t.volume_db) } else { 0.0 },
+                gain: if !t.audible { 0.0 } else if t.invert { -db_to_gain(t.volume_db) } else { db_to_gain(t.volume_db) },
                 pan: t.pan as f32,
                 regions: t
                     .regions
@@ -406,13 +409,33 @@ mod tests {
         assert!(close(l, 0.75) && close(r, 0.0));
     }
 
+    #[test]
+    fn fase_omgedraaid_is_min_de_fader() {
+        let samples = HashMap::from([("t".to_string(), ramp(10))]);
+        let mut spec = ArrangementSpec {
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: true, regions: vec![region(0.0, 0.0, 0.01)] }],
+            master_db: 0.0,
+            click_db: 0.0,
+            click_pan: 0.0,
+            click_audible: true,
+        };
+        // -6 dB is 0,50119 (met de hand: 10^(-6/20)); omgedraaid wordt dat -0,50119.
+        assert!(close(Arrangement::build(&spec, &samples, SR).tracks[0].gain, -0.501_187_2));
+        spec.tracks[0].invert = false;
+        assert!(close(Arrangement::build(&spec, &samples, SR).tracks[0].gain, 0.501_187_2));
+        // Gedempt blijft stil, ook omgedraaid.
+        spec.tracks[0].invert = true;
+        spec.tracks[0].audible = false;
+        assert_eq!(Arrangement::build(&spec, &samples, SR).tracks[0].gain, 0.0);
+    }
+
     fn ramp(frames: usize) -> Arc<Sample> {
         Arc::new(Sample { channels: vec![(0..frames).map(|i| i as f32).collect()] })
     }
 
     fn one(region: RegionSpec, samples: &HashMap<String, Arc<Sample>>) -> Arrangement {
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: true, regions: vec![region] }],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, regions: vec![region] }],
             master_db: 0.0,
             click_db: 0.0,
             click_pan: 0.0,
@@ -541,12 +564,13 @@ mod tests {
         ]);
         let spec = ArrangementSpec {
             tracks: vec![
-                TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, regions: vec![region(0.2, 0.0, 1.5)] },
+                TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, regions: vec![region(0.2, 0.0, 1.5)] },
                 TrackSpec {
                     id: "b".into(),
                     volume_db: 0.0,
                     pan: 0.6,
                     audible: true,
+                    invert: false,
                     regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 2.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false }],
                 },
             ],
@@ -577,7 +601,7 @@ mod tests {
     fn gedempt_spoor_is_stil() {
         let samples = HashMap::from([("t".to_string(), ramp(1000))]);
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: false, regions: vec![region(0.0, 0.0, 1.0)] }],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: false, invert: false, regions: vec![region(0.0, 0.0, 1.0)] }],
             master_db: 0.0,
             click_db: 0.0,
             click_pan: 0.0,

@@ -50,7 +50,7 @@ export interface EngineStatus {
 
 /** Wat de motor afspeelt: alles in seconden op de tijdbalk (zie engine/src/arrange.rs). */
 /** Een spoor waarnaar je meeluistert: ingang (vanaf 0), rechts voor stereo, fader, pan. */
-export type MonitorSpec = { channel: number; right: number | null; volumeDb: number; pan: number; audible: boolean };
+export type MonitorSpec = { channel: number; right: number | null; volumeDb: number; pan: number; audible: boolean; invert?: boolean };
 
 export interface ArrangementSpec {
   tracks: {
@@ -58,6 +58,8 @@ export interface ArrangementSpec {
     volumeDb: number;
     pan: number;
     audible: boolean;
+    /** Fase omgedraaid; oudere motoren negeren dit. */
+    invert?: boolean;
     regions: { takeId: string; start: number; offset: number; length: number; fadeIn: number; fadeOut: number; gainDb: number; raw?: boolean }[];
   }[];
   masterDb: number;

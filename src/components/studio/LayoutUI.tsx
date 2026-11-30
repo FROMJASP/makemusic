@@ -9,7 +9,11 @@ import type { StudioDict } from "@/i18n/studio";
 import {
   ACCENTS, cleanLayout, defaultLayout, exportLayout, hidden, importLayout, layoutNow, LAYOUT_TEMPLATES, movePanel,
   setLayout, subscribeLayout, togglePanel, type Accent, type Layout, type LayoutTemplate, type PanelId,
+  TRACK_PARTS, type TrackPart,
 } from "@/lib/layout";
+
+/** Knoppen die in de spoorkop een teken zijn, staan hier ook zo; de rest met hun naam. */
+const PART_ICON: Partial<Record<TrackPart, string>> = { rec: "●", monitor: "I", solo: "S", mute: "M", phase: "Ø", lanes: "▸" };
 import { announceMenu, onOtherMenu } from "@/lib/menus";
 
 const SERVER = defaultLayout();
@@ -61,9 +65,13 @@ export function ViewMenu({ s, onCustomize, hk }: { s: StudioDict; onCustomize():
             <span className="chk">{l.headers === "right" ? "✓" : ""}</span>
             {s.layHeadersRight}
           </button>
-          <button onClick={() => setLayout({ ...l, trackInserts: !l.trackInserts })}>
-            <span className="chk">{l.trackInserts ? "✓" : ""}</span>
+          <button onClick={() => setLayout({ ...l, parts: { ...l.parts, inserts: !l.parts.inserts } })}>
+            <span className="chk">{l.parts.inserts ? "✓" : ""}</span>
             {s.layTrackInserts}
+          </button>
+          <button onClick={onCustomize}>
+            <span className="chk" />
+            {s.layTrackParts}…
           </button>
           <hr />
           <button {...cz.props} onClick={onCustomize}>
@@ -112,6 +120,14 @@ function LayoutControls({ s, l }: { s: StudioDict; l: Layout }) {
             <button key={a} className={l.accent === a ? "on" : ""} style={{ background: ACCENT_SWATCH[a] }} title={s.accentNames[a]} onClick={() => setLayout({ ...l, accent: a })} />
           ))}
         </span>
+      </span>
+      <span className="lc parts">
+        <span>{s.layTrackParts}</span>
+        {TRACK_PARTS.map((k) => (
+          <button key={k} className={`b ${l.parts[k] ? "on" : ""}`} title={s.partNames[k]} onClick={() => setLayout({ ...l, parts: { ...l.parts, [k]: !l.parts[k] } })}>
+            {PART_ICON[k] ?? s.partNames[k]}
+          </button>
+        ))}
       </span>
       <span className="lc files">
         <button

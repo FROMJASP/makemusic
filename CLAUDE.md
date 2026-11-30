@@ -166,6 +166,13 @@ nooit een tweede.
   (`Layout.trackInserts`, `TrackInserts` in EditWindow, `.edit.with-ins`).
 - **Tekst op een kleur** via `inkOn` (`src/lib/ink.ts`): nooit vast wit of zwart op een
   spoorkleur. Geselecteerd: donkere naambalk met de spoorkleur als tekst.
+- **Fase (Ø)** per spoor (`TrackSpec.phase`): de fader maal min een in de mixer
+  (`Mixer.set`), de export (`channel` in bounce.ts), de motor (`invert` in arrange.rs,
+  vanaf 0.11.0) en het meeluisteren (`MonitorSpec.invert`). Het proefproject van
+  `verify:parity` heeft een omgedraaid spoor.
+- **Spoorkop naar keuze** (`Layout.parts`, `TRACK_PARTS`): opnemen, I, S, M, Ø, takebanen,
+  ingang, takes, volume en pan (`MiniSlider.tsx`, slepen, dubbelklik terug), inserts,
+  meter. In de mixer en inspector staan altijd alle knoppen.
 - **Devlog** op `/devlog` (`src/content/devlog.ts`): zet elke nieuwe feature erbij,
   in het Engels, voor muzikanten geschreven.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,

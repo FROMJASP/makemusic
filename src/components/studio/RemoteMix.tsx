@@ -119,6 +119,9 @@ export function RemoteMix({ lang }: { lang: Lang }) {
           <div className="row">
             <button className={`b solo ${st.soloed ? "on" : ""}`} onClick={() => act({ kind: "solo", id: st.id })}>S</button>
             <button className={`b mute ${st.muted ? "on" : ""}`} onClick={() => act({ kind: "mute", id: st.id })}>M</button>
+            {(st.kind === "track" || st.kind === "drums") && (
+              <button className={`b phase ${st.phase ? "on" : ""}`} title={s.phaseHint} onClick={() => act({ kind: "phase", id: st.id })}>Ø</button>
+            )}
           </div>
         </>
       ),

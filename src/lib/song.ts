@@ -43,6 +43,8 @@ export interface TrackSpec {
   volumeDb?: number;
   /** Panorama van -1 (links) tot 1 (rechts). */
   pan?: number;
+  /** Fase omgedraaid (Ø): het signaal maal min een, ook bij meeluisteren en in de export. */
+  phase?: boolean;
   /** De effecten in de inserts, van boven naar beneden. */
   inserts?: Effect[];
   /** Takes die je niet meer wilt zien maar niet weggooit (hun id's). */

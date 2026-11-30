@@ -195,7 +195,7 @@ mod tests {
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![(0..5000).map(|i| i as f32).collect()] }))]);
         let spec = ArrangementSpec {
             // Helemaal links, zodat links precies het bestand is (pan_mono(-1) = (1, 0)).
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false }] }],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false }] }],
             master_db: 0.0,
             click_db: 0.0,
             click_pan: 0.0,
@@ -246,7 +246,7 @@ mod tests {
     fn opkomen_midden_in_een_region_en_uitfaden_bij_stoppen() {
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 5000]] }))]);
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false }] }],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false }] }],
             master_db: 0.0,
             click_db: 0.0,
             click_pan: 0.0,
@@ -321,7 +321,7 @@ mod tests {
     fn vanaf_het_begin_van_een_region_klinkt_hij_meteen() {
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 5000]] }))]);
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, regions: vec![RegionSpec { take_id: "t".into(), start: 0.01, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true }] }],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, regions: vec![RegionSpec { take_id: "t".into(), start: 0.01, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true }] }],
             master_db: 0.0,
             click_db: 0.0,
             click_pan: 0.0,
@@ -342,7 +342,7 @@ mod tests {
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![0.5; 5000]] }))]);
         let spec = ArrangementSpec {
             // Fader -6,0206 dB (de helft), helemaal links: links 0,5 * 0,5 = 0,25, rechts niets.
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: -6.020_6, pan: -1.0, audible: true, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true }] }],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: -6.020_6, pan: -1.0, audible: true, invert: false, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true }] }],
             master_db: -6.020_6,
             click_db: 0.0,
             click_pan: 0.0,

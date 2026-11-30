@@ -58,7 +58,7 @@ export function ParityRunner() {
         sections: [{ id: "a", name: "A", bars: bars(6) }],
         tracks: [
           { id: "gtr", name: "Guitar", channel: 0, armed: false, volumeDb: -3, pan: -0.4 },
-          { id: "voc", name: "Vocal", channel: 1, armed: false, pan: 0.3, inserts: [newEffect("eq"), newEffect("delay")] },
+          { id: "voc", name: "Vocal", channel: 1, armed: false, pan: 0.3, phase: true, inserts: [newEffect("eq"), newEffect("delay")] },
           { id: "drm", name: "Drums", channel: 0, armed: false, kind: "drums", drums: kit, volumeDb: -6, pan: 0.2 },
         ],
         regions: {

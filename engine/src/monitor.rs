@@ -30,6 +30,9 @@ pub struct MonitorSpec {
     /// Vals als het spoor gedempt is (of een ander solo staat).
     #[serde(default = "yes")]
     pub audible: bool,
+    /// Fase omgedraaid, zoals het spoor.
+    #[serde(default)]
+    pub invert: bool,
 }
 
 fn yes() -> bool {
@@ -42,7 +45,7 @@ pub fn coeffs(spec: &MonitorSpec, master_db: f64) -> [f32; 4] {
     if !spec.audible {
         return [0.0; 4];
     }
-    let g = db_to_gain(spec.volume_db) * db_to_gain(master_db);
+    let g = db_to_gain(spec.volume_db) * db_to_gain(master_db) * if spec.invert { -1.0 } else { 1.0 };
     let p = spec.pan.clamp(-1.0, 1.0);
     if spec.right.is_none() {
         let (l, r) = pan_mono(p);
@@ -136,7 +139,7 @@ mod tests {
     use crate::arrange::pan_stereo;
 
     fn spec(channel: u16, right: Option<u16>, volume_db: f64, pan: f32) -> MonitorSpec {
-        MonitorSpec { channel, right, volume_db, pan, audible: true }
+        MonitorSpec { channel, right, volume_db, pan, audible: true, invert: false }
     }
 
     #[test]
@@ -168,6 +171,16 @@ mod tests {
         // links: 0,5 * 10^(-6/20) = 0,25059; rechts: 1,0 * 10^(-12/20) = 0,25119
         assert!((l - 0.25059).abs() < 1e-4, "{l}");
         assert!((r - 0.25119).abs() < 1e-4, "{r}");
+    }
+
+    #[test]
+    fn fase_omgedraaid_meeluisteren() {
+        let m = Monitors::new();
+        let mut a = spec(0, None, 0.0, 0.0);
+        a.invert = true;
+        m.set(&[a], 0.0);
+        let (l, r) = m.mix(&[1.0]);
+        assert!((l + 0.70711).abs() < 1e-4 && (r + 0.70711).abs() < 1e-4, "{l} {r}");
     }
 
     #[test]

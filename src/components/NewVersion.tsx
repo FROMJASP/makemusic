@@ -92,7 +92,7 @@ export function NewVersion() {
       role="status"
       style={{
         position: "fixed", left: "50%", top: 34, transform: "translateX(-50%)", zIndex: 1000, display: "flex", alignItems: "center", gap: 12,
-        padding: "7px 8px 7px 14px", background: "#1f2a3d", color: "#e8eefc", border: "1px solid #3d6fd1", borderRadius: 6,
+        padding: "7px 8px 7px 14px", background: "#202022", color: "#ececee", border: "1px solid #3a3a3e", borderRadius: 6,
         boxShadow: "0 8px 24px rgba(0,0,0,.45)", font: "500 13px/1.3 system-ui, sans-serif",
       }}
     >
@@ -102,7 +102,7 @@ export function NewVersion() {
         disabled={waiting && !stuck}
         style={{
           padding: "5px 12px", borderRadius: 4, cursor: "var(--cur-pointer)", font: "600 12.5px/1.2 system-ui, sans-serif",
-          border: "1px solid #000", color: "#fff", background: "linear-gradient(180deg,#4a7be0,#2f5cc0)",
+          border: "1px solid #000", color: "var(--acc-ink)", background: "linear-gradient(180deg,var(--acc-hi),var(--acc-lo))",
         }}
       >
         {stuck ? t.anyway : t.reload}

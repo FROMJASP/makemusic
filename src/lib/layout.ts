@@ -9,6 +9,14 @@ export type PanelId = (typeof PANELS)[number];
 export const ACCENTS = ["neutral", "blue", "green", "orange", "purple"] as const;
 export type Accent = (typeof ACCENTS)[number];
 
+/** Wat er in een spoorkop van het Edit-venster staat; elk deel aan of uit. */
+export const TRACK_PARTS = ["rec", "monitor", "solo", "mute", "phase", "lanes", "input", "takeCount", "volume", "pan", "inserts", "meter"] as const;
+export type TrackPart = (typeof TRACK_PARTS)[number];
+export const DEFAULT_PARTS: Record<TrackPart, boolean> = {
+  rec: true, monitor: true, solo: true, mute: true, phase: true, lanes: true,
+  input: true, takeCount: true, volume: true, pan: true, inserts: false, meter: true,
+};
+
 export interface Layout {
   v: 1;
   /** Van buiten naar binnen: links het eerste paneel helemaal links. */
@@ -16,16 +24,16 @@ export interface Layout {
   /** Van binnen naar buiten: rechts het laatste paneel helemaal rechts. */
   right: PanelId[];
   headers: "left" | "right";
-  /** De inserts ook in de spoorkoppen van het Edit-venster, zoals in Pro Tools. */
-  trackInserts?: boolean;
+  /** Wat er in een spoorkop staat (de inserts erbij is zoals Pro Tools). */
+  parts: Record<TrackPart, boolean>;
   accent: Accent;
   updatedAt: number;
 }
 
 export type LayoutTemplate = "default" | "protools" | "logic" | "ableton";
 
-const T = (left: PanelId[], right: PanelId[], headers: "left" | "right"): Omit<Layout, "accent" | "updatedAt" | "v"> => ({ left, right, headers });
-export const LAYOUT_TEMPLATES: Record<LayoutTemplate, { name: string; parts: Omit<Layout, "accent" | "updatedAt" | "v"> }> = {
+const T = (left: PanelId[], right: PanelId[], headers: "left" | "right"): Omit<Layout, "accent" | "updatedAt" | "v" | "parts"> => ({ left, right, headers });
+export const LAYOUT_TEMPLATES: Record<LayoutTemplate, { name: string; parts: Omit<Layout, "accent" | "updatedAt" | "v" | "parts"> }> = {
   default: { name: "OhMyDAW", parts: T(["inspector", "tracks"], ["panel"], "left") },
   // Pro Tools: de Tracks-lijst links, geen inspector, rechts niets.
   protools: { name: "Pro Tools", parts: T(["tracks"], [], "left") },
@@ -36,7 +44,7 @@ export const LAYOUT_TEMPLATES: Record<LayoutTemplate, { name: string; parts: Omi
 };
 
 export function defaultLayout(): Layout {
-  return { v: 1, ...LAYOUT_TEMPLATES.default.parts, accent: "neutral", updatedAt: 0 };
+  return { v: 1, ...LAYOUT_TEMPLATES.default.parts, parts: { ...DEFAULT_PARTS }, accent: "neutral", updatedAt: 0 };
 }
 
 /** Alleen wat klopt; de rest uit de standaard. Zo kan een bestand of oude versie niets stukmaken. */
@@ -54,7 +62,14 @@ export function cleanLayout(x: unknown): Layout {
     left,
     right,
     headers: o.headers === "right" ? "right" : "left",
-    trackInserts: o.trackInserts === true,
+    parts: Object.fromEntries(
+      TRACK_PARTS.map((k) => {
+        const v = (o.parts as Partial<Record<TrackPart, unknown>> | undefined)?.[k];
+        // Een indeling van voor de onderdelen had alleen "inserts in de spoorkoppen".
+        const old = k === "inserts" && (o as { trackInserts?: unknown }).trackInserts === true;
+        return [k, typeof v === "boolean" ? v : old || DEFAULT_PARTS[k]];
+      }),
+    ) as Record<TrackPart, boolean>,
     accent: (ACCENTS as readonly string[]).includes(o.accent as string) ? (o.accent as Accent) : d.accent,
     updatedAt: typeof o.updatedAt === "number" ? o.updatedAt : 0,
   };

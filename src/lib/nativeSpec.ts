@@ -91,13 +91,14 @@ export function stemsNeeded(song: SongData, skip: ReadonlySet<string> = new Set(
 export function buildSpec({ song, takes, audible, skip = new Set(), stems }: SpecInput): ArrangementSpec {
   const barDur = 240 / (song.bpm ?? 92);
   const tracks = tracksOf(song);
-  const stemTrack = (id: string, volumeDb: number, pan: number) => {
+  const stemTrack = (id: string, volumeDb: number, pan: number, invert = false) => {
     const st = stems[id];
     return {
       id,
       volumeDb,
       pan,
       audible: audible(id),
+      invert,
       regions: st ? [{ takeId: st.sampleId, start: st.start, offset: 0, length: st.length, fadeIn: 0, fadeOut: 0, gainDb: 0, raw: true }] : [],
     };
   };
@@ -107,12 +108,13 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems }: Spe
         .filter((tr) => !skip.has(tr.id))
         .map((tr) =>
           needsStem(tr)
-            ? stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0)
+            ? stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase)
             : {
                 id: tr.id,
                 volumeDb: tr.volumeDb ?? 0,
                 pan: tr.pan ?? 0,
                 audible: audible(tr.id),
+                invert: !!tr.phase,
                 regions: regionsOf(song, takes, tr.id, tracks[0].id).map((r) => ({
                   takeId: r.takeId,
                   start: r.start * barDur,

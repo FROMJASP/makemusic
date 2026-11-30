@@ -31,12 +31,16 @@ import { CompTransport, forgetTake, peaksFor, playRegions, playTake, takeIsHere,
 import { barSeconds, compWithoutTake, CompPick, formatBbt, formatLength, formatMinSec, trackOfTake } from "@/lib/timeline";
 import { useAudioSettings } from "@/lib/audioSettings";
 import { useRecorder, Recording } from "@/lib/useRecorder";
-import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
+import { formatDb, getMixer, mixerNow } from "@/lib/mixer";
 import { Meter } from "./Meter";
 import { Inspector, MixWindow, StripSpec } from "./MixWindow";
 import { ColorPicker } from "./ColorPicker";
 import { DropZone, LayoutBar, PanelOverlay, useLayout, ViewMenu } from "./LayoutUI";
-import { layoutNow, pullLayout, setLayout, togglePanel, type PanelId } from "@/lib/layout";
+import { layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type TrackPart } from "@/lib/layout";
+import { MiniSlider } from "./MiniSlider";
+
+/** Elders (mixer, inspector) staan alle knoppen er altijd. */
+const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: true, solo: true, mute: true };
 import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { localBackend, serverBackend } from "@/lib/projectStore";
@@ -272,6 +276,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const layout = useLayout();
   const shownPanel = (p: PanelId) => layout.left.includes(p) || layout.right.includes(p);
   const inspector = shownPanel("inspector");
+  const parts = layout.parts;
   const [customizing, setCustomizing] = useState(false);
   /** Links van buiten naar binnen (0, 1, ...), dan de tijdlijn (50), dan rechts (60, ...). */
   const panelOrder = (p: PanelId) => (layout.left.includes(p) ? layout.left.indexOf(p) : 60 + layout.right.indexOf(p));
@@ -634,6 +639,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             volumeDb: tr.volumeDb ?? 0,
             pan: tr.pan ?? 0,
             audible: monAnySolo ? !!solo[tr.id] : !mute[tr.id],
+            invert: !!tr.phase,
           })),
       ])
     : "";
@@ -1826,10 +1832,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // doorgezet. Gedempt is een fader op niets, zodat het meteen stil is.
   const mixPlan = JSON.stringify({
     ch: [
-      ...tracks.map((tr) => [tr.id, tr.volumeDb ?? 0, tr.pan ?? 0]),
-      ["__click", data.mix?.click?.volumeDb ?? 0, data.mix?.click?.pan ?? 0],
-      ["__chords", data.mix?.chords?.volumeDb ?? 0, data.mix?.chords?.pan ?? 0],
-    ].map(([id, db, pan]) => [id, audible(id as string) ? db : -100, pan]),
+      ...tracks.map((tr) => [tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase]),
+      ["__click", data.mix?.click?.volumeDb ?? 0, data.mix?.click?.pan ?? 0, false],
+      ["__chords", data.mix?.chords?.volumeDb ?? 0, data.mix?.chords?.pan ?? 0, false],
+    ].map(([id, db, pan, inv]) => [id, audible(id as string) ? db : -100, pan, inv]),
     master: data.mix?.masterDb ?? 0,
     inserts: Object.fromEntries(tracks.map((tr) => [tr.id, tr.inserts ?? []])),
     masterInserts: data.mix?.masterInserts ?? [],
@@ -1850,9 +1856,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
   }, [mixPlan, regionPlan, drumPlan]);
   useEffect(() => {
-    const plan = JSON.parse(mixPlan) as { ch: [string, number, number][]; master: number; inserts: Record<string, Effect[]>; masterInserts: Effect[] };
+    const plan = JSON.parse(mixPlan) as { ch: [string, number, number, boolean][]; master: number; inserts: Record<string, Effect[]>; masterInserts: Effect[] };
     void getMixer().then((m) => {
-      for (const [id, db, pan] of plan.ch) m.set(id, db, pan);
+      for (const [id, db, pan, inv] of plan.ch) m.set(id, db, pan, inv);
       for (const [id, list] of Object.entries(plan.inserts)) m.setInserts(id, list);
       m.setMasterInserts(plan.masterInserts);
       m.setMaster(plan.master);
@@ -1922,26 +1928,34 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     return [mixerNow()?.meter(tr.id) ?? null];
   };
 
-  const recButtons = (tr: TrackSpec) => (
+  const recButtons = (tr: TrackSpec, p: Partial<Record<TrackPart, boolean>> = ALL_PARTS) => (
     <>
-      <button
+      {p.rec && <button
         className={`b rec ${tr.armed ? (recording ? "on" : "on blink") : ""}`}
         {...(tr.id === selected ? hot.hk("armTrack") : {})}
         title={s.recArm}
         disabled={recording}
         onClick={(e) => { e.stopPropagation(); updateTrack(tr.id, (x) => void (x.armed = !x.armed)); }}
-      >●</button>
-      <button
+      >●</button>}
+      {p.monitor && <button
         className={`b inp ${monitoring.has(tr.id) ? "on" : ""}`}
         title={lat !== null ? `${s.inputMonitor}. ${s.monitorLag(Math.round(lat))}` : s.inputMonitor}
         onClick={(e) => { e.stopPropagation(); toggleMonitor(tr.id); }}
-      >I</button>
+      >I</button>}
     </>
   );
-  const soloMute = (id: string) => (
+  /** Ø: de fase van het spoor omdraaien (twee microfoons op één bron, een bas DI plus versterker). */
+  const phaseButton = (tr: TrackSpec) => (
+    <button
+      className={`b phase ${tr.phase ? "on" : ""}`}
+      title={s.phaseHint}
+      onClick={(e) => { e.stopPropagation(); updateTrack(tr.id, (x) => void (x.phase ? delete x.phase : (x.phase = true))); }}
+    >Ø</button>
+  );
+  const soloMute = (id: string, p: Partial<Record<TrackPart, boolean>> = ALL_PARTS) => (
     <>
-      <button className={`b solo ${solo[id] ? "on" : ""}`} {...(id === selected ? hot.hk("soloTrack") : {})} onClick={() => setSolo((m) => ({ ...m, [id]: !m[id] }))}>S</button>
-      {id === "__click" ? (
+      {p.solo && <button className={`b solo ${solo[id] ? "on" : ""}`} {...(id === selected ? hot.hk("soloTrack") : {})} onClick={() => setSolo((m) => ({ ...m, [id]: !m[id] }))}>S</button>}
+      {!p.mute ? null : id === "__click" ? (
         <button className={`b mute ${click ? "" : "on"}`} onClick={() => setClick((c) => !c)}>M</button>
       ) : (
         <button className={`b mute ${mute[id] ? "on" : ""}`} {...(id === selected ? hot.hk("muteTrack") : {})} onClick={() => setMute((m) => ({ ...m, [id]: !m[id] }))}>M</button>
@@ -1998,7 +2012,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       buttons: (
         <>
           {tr.kind !== "drums" && <div className="row">{recButtons(tr)}</div>}
-          <div className="row">{soloMute(tr.id)}</div>
+          <div className="row">{soloMute(tr.id)}{phaseButton(tr)}</div>
         </>
       ),
     })),
@@ -2022,7 +2036,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       kind: tr.kind === "drums" ? "drums" : "track", output: s.master,
       input: tr.kind === "drums" ? undefined : s.input(tr.channel + 1, !!tr.stereo),
       inserts: insertsOf(tr.id).map((x) => ({ id: x.id, type: x.type, bypass: x.bypass })),
-      armed: !!tr.armed, monitoring: monitoring.has(tr.id), muted: !!mute[tr.id], soloed: !!solo[tr.id],
+      armed: !!tr.armed, monitoring: monitoring.has(tr.id), muted: !!mute[tr.id], soloed: !!solo[tr.id], phase: !!tr.phase,
     })),
     {
       id: "__master", name: s.master, color: "#e4e4e4", db: data.mix?.masterDb ?? 0, pan: null, kind: "master", output: s.out, muted: false, soloed: false,
@@ -2046,6 +2060,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       } else if (a.kind === "arm") {
         if (!recordingRef.current) updateTrack(a.id, (x) => void (x.armed = !x.armed));
       } else if (a.kind === "monitor") toggleMonitor(a.id);
+      else if (a.kind === "phase") updateTrack(a.id, (x) => void (x.phase ? delete x.phase : (x.phase = true)));
       else if (a.kind === "openInsert") setOpenFx({ strip: a.id, id: a.value });
       else if (a.kind === "cmd") cmdRun.current[a.cmd as CommandId]?.(new KeyboardEvent("keydown"));
     };
@@ -2496,7 +2511,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         )}
 
         {/* tijdlijn */}
-        <div className={`edit ${layout.headers === "right" ? "hdr-right" : ""} ${layout.trackInserts ? "with-ins" : ""}`} ref={editRef} style={{ order: 50 }}>
+        <div className={`edit ${layout.headers === "right" ? "hdr-right" : ""} ${layout.parts.inserts ? "with-ins" : ""}`} ref={editRef} style={{ order: 50 }}>
           <div style={{ position: "relative", minWidth: "max-content" }}>
             <div className="lane ruler">
               <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{s.barsBeats}</div>
@@ -2667,8 +2682,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                         </div>
                       )}
                       <div className="btns">
-                        {tr.kind !== "drums" && recButtons(tr)}
-                        {soloMute(tr.id)}
+                        {tr.kind !== "drums" && recButtons(tr, parts)}
+                        {soloMute(tr.id, parts)}
+                        {parts.phase && phaseButton(tr)}
                         {tr.kind === "drums" ? (
                           <button
                             className={`b grid ${drumEditor === tr.id ? "on" : ""}`}
@@ -2677,7 +2693,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                           >
                             <svg className="ico" viewBox="0 0 12 12">{[0, 4, 8].flatMap((y) => [0, 4, 8].map((x) => <rect key={`${x}${y}`} x={x} y={y} width="3" height="3" fill="currentColor" />))}</svg>
                           </button>
-                        ) : (
+                        ) : parts.lanes && (
                         <button
                           className={`b lanes ${openTakes[tr.id] ? "on" : ""}`}
                           title={s.showTakes}
@@ -2689,6 +2705,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                         )}
                       </div>
                     </div>
+                    {(parts.input || parts.takeCount) && (
                     <div className="info">
                       {tr.kind === "drums" ? (
                         <>
@@ -2697,8 +2714,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                         </>
                       ) : (
                         <>
-                          {inputSelect(tr)}
-                          <button
+                          {parts.input && inputSelect(tr)}
+                          {parts.takeCount && <button
                             className={`slot takesbtn ${openTakes[tr.id] ? "on" : ""}`}
                             disabled={!own.length}
                             title={s.showTakes}
@@ -2706,16 +2723,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                           >
                             {s.takes(own.length)}
                             {(tr.hiddenTakes?.length ?? 0) > 0 && <small> · {s.hiddenCount(tr.hiddenTakes!.length)}</small>}
-                          </button>
+                          </button>}
                         </>
                       )}
                     </div>
-                    <div className="vol num">
-                      <span>vol <b>{formatDb(tr.volumeDb ?? 0)}</b></span>
-                      <span>pan <b>{formatPan(tr.pan ?? 0)}</b></span>
-                    </div>
-                    {layout.trackInserts && <TrackInserts {...insertProps(tr.id)} s={s} />}
-                    <Meter sources={trackMeter(tr)} />
+                    )}
+                    {(parts.volume || parts.pan) && (
+                      <div className="vol num">
+                        {parts.volume && <MiniSlider kind="vol" value={tr.volumeDb ?? 0} title={s.volHint} onChange={(v) => updateTrack(tr.id, (x) => void (x.volumeDb = v))} />}
+                        {parts.pan && <MiniSlider kind="pan" value={tr.pan ?? 0} title={s.panHint2} onChange={(v) => updateTrack(tr.id, (x) => void (x.pan = v))} />}
+                      </div>
+                    )}
+                    {parts.inserts && <TrackInserts {...insertProps(tr.id)} s={s} />}
+                    {parts.meter && <Meter sources={trackMeter(tr)} />}
                   </div>
                   <div
                     className={`tl ${dropLane === tr.id ? "drop" : ""}`}

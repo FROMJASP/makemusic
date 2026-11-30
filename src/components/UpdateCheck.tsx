@@ -144,8 +144,8 @@ export function UpdateNotice() {
 function btn(primary: boolean): React.CSSProperties {
   return {
     padding: "5px 12px", borderRadius: 4, cursor: "var(--cur-pointer)", font: "600 12.5px/1.2 system-ui, sans-serif",
-    border: "1px solid #000", color: primary ? "#fff" : "#e8e8e8",
-    background: primary ? "linear-gradient(180deg,#4a7be0,#2f5cc0)" : "linear-gradient(180deg,#5a5a5d,#444447)",
+    border: "1px solid #000", color: primary ? "var(--acc-ink)" : "#e8e8e8",
+    background: primary ? "linear-gradient(180deg,var(--acc-hi),var(--acc-lo))" : "linear-gradient(180deg,#5a5a5d,#444447)",
   };
 }
 
