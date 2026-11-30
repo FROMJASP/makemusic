@@ -227,6 +227,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       armTrack: "Shift+R", muteTrack: "Shift+M", soloTrack: "Shift+S", taller: "Mod+Up", shorter: "Mod+Down",
       zoomIn: ["Mod+]", "Mod+Shift+="], zoomOut: ["Mod+[", "Mod+-"], hotkeys: "Mod+/",
       split: "Mod+E", gridCycle: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
+      toggleTracks: "Mod+Alt+T", inspector: "Mod+Alt+I", togglePanel: "Mod+Alt+P",
     },
   },
   protools: {
@@ -239,6 +240,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       // Met Commands Keyboard Focus aan (zoals de meeste Pro Tools-gebruikers werken): T en R zoomen,
       // B is Separate, F is Fades. B en F typen in deze set dus geen akkoord.
       zoomIn: ["Mod+]", "T"], zoomOut: ["Mod+[", "R"], split: ["Mod+E", "B"], importAudio: "Mod+Shift+I", crossfade: ["Mod+F", "F"], bounce: "Mod+Alt+B",
+      toggleTracks: "Mod+Alt+T", inspector: "Mod+Alt+I", togglePanel: "Mod+Alt+P",
     },
   },
   logic: {
@@ -246,7 +248,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
     bindings: {
       ...COMMON,
       play: "Space", toStart: "Enter", record: "R", loop: "C", click: "K", countIn: "Shift+K",
-      toggleEditMix: "X", newMono: "Mod+Alt+N", inspector: "I",
+      toggleEditMix: "X", newMono: "Mod+Alt+N", inspector: "I", togglePanel: "Y", toggleTracks: "Mod+Alt+T",
       muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
       zoomIn: "Mod+Right", zoomOut: "Mod+Left", split: "Mod+T", importAudio: "Mod+Shift+I", bounce: "Mod+B",
     },
@@ -258,6 +260,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       play: "Space", toStart: "Home", record: "F9", loop: "Mod+L",
       toggleEditMix: "Tab", newMono: "Mod+T", renameTrack: "Mod+R",
       taller: "Alt+=", shorter: "Alt+-", zoomIn: "=", zoomOut: "-", split: "Mod+E", bounce: "Mod+Shift+R",
+      togglePanel: "Mod+Alt+B", inspector: "Mod+Alt+I", toggleTracks: "Mod+Alt+T",
     },
   },
   cubase: {
@@ -293,7 +296,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 2;
+export const TEMPLATE_REV = 3;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

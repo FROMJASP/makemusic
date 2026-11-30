@@ -417,3 +417,12 @@ input[type="radio"] {
 
 .triad-cell { fill: transparent; cursor: var(--cur-pointer); }
 .triad-cell:hover { fill: color-mix(in srgb, var(--sage) 35%, transparent); }
+
+/* Gereedschap op een region (Smart Tool), voor elke muisset hetzelfde. */
+:root {
+  --cur-fadein: url("/cursors/tools/fadein.svg") 4 26, crosshair;
+  --cur-fadeout: url("/cursors/tools/fadeout.svg") 28 26, crosshair;
+  --cur-gain: url("/cursors/tools/gain.svg") 16 16, ns-resize;
+  --cur-trimstart: url("/cursors/tools/trimstart.svg") 8 16, w-resize;
+  --cur-trimend: url("/cursors/tools/trimend.svg") 24 16, e-resize;
+}

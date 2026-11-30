@@ -21,6 +21,9 @@ export const DEVLOG: DevlogEntry[] = [
       "Hide the track list or the side panel with the small arrow in their header; a thin edge brings them back.",
       "Click and Chord guide can be made taller or shorter like every track.",
       "Wider faders in the mixer.",
+      "Smart tool on regions, like Pro Tools: the pointer shows what you can do. Top corners fade, top middle sets the region volume, the upper half selects time, the lower half moves, the edges trim.",
+      "Double-click a group to fold or unfold it.",
+      "Hotkeys to show or hide the track list, inspector and side panel (set your own under Setup > Hotkeys).",
     ],
   },
   {

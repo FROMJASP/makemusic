@@ -33,7 +33,19 @@ def fader(accent):
 SETS = {
     "ohmydaw": {"default": arrow(GREEN, "in"), "pointer": arrow(GREEN, "out"), "grab": hand(False, GREEN), "grabbing": hand(True, GREEN), "text": TEXT},
 }
+# Gereedschap op een region (Smart Tool): los van de gekozen set, want het systeem
+# heeft geen muis voor een fade of clipvolume.
+TOOLS = {
+    "fadein": f'<path d="M4 26 L26 6 L26 26 Z" fill="{INK}" stroke="{INK}" stroke-width="3" stroke-linejoin="round"/><path d="M4 26 L26 6 L26 26 Z" fill="{PAPER}"/><path d="M4 26 L26 6" stroke="{GREEN}" stroke-width="2"/>',
+    "fadeout": f'<path d="M6 6 L28 26 L6 26 Z" fill="{INK}" stroke="{INK}" stroke-width="3" stroke-linejoin="round"/><path d="M6 6 L28 26 L6 26 Z" fill="{PAPER}"/><path d="M6 6 L28 26" stroke="{GREEN}" stroke-width="2"/>',
+    "gain": f'<path d="M16 3 L22 10 H18 V22 H22 L16 29 L10 22 H14 V10 H10 Z" fill="{PAPER}" stroke="{INK}" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 16 H28" stroke="{INK}" stroke-width="3.4"/><path d="M4 16 H28" stroke="{YELLOW}" stroke-width="1.6"/>',
+    "trimstart": f'<path d="M12 4 H8 V28 H12" fill="none" stroke="{INK}" stroke-width="5"/><path d="M12 4 H8 V28 H12" fill="none" stroke="{PAPER}" stroke-width="2.2"/><path d="M14 16 H27 M23 12 L27 16 L23 20" fill="none" stroke="{INK}" stroke-width="4"/><path d="M14 16 H27 M23 12 L27 16 L23 20" fill="none" stroke="{PAPER}" stroke-width="1.8"/>',
+    "trimend": f'<path d="M20 4 H24 V28 H20" fill="none" stroke="{INK}" stroke-width="5"/><path d="M20 4 H24 V28 H20" fill="none" stroke="{PAPER}" stroke-width="2.2"/><path d="M18 16 H5 M9 12 L5 16 L9 20" fill="none" stroke="{INK}" stroke-width="4"/><path d="M18 16 H5 M9 12 L5 16 L9 20" fill="none" stroke="{PAPER}" stroke-width="1.8"/>',
+}
 root = os.path.join(os.path.dirname(__file__), "..", "public", "cursors")
+os.makedirs(os.path.join(root, "tools"), exist_ok=True)
+for name, body in TOOLS.items():
+    open(os.path.join(root, "tools", f"{name}.svg"), "w").write(svg(body))
 for name, kinds in SETS.items():
     os.makedirs(os.path.join(root, name), exist_ok=True)
     for kind, body in kinds.items():

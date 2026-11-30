@@ -14,6 +14,22 @@ import { barSec, Region, regionEnd, setFades, setGain, snap, takeSeconds, trimEn
 import { dbToFader, faderToDb, formatDb } from "@/lib/mixer";
 
 export type Mode = "move" | "trimStart" | "trimEnd" | "fadeIn" | "fadeOut" | "gain";
+/** Waar de muis op een region staat, zoals de Smart Tool van Pro Tools. */
+export type Zone = Mode | "select";
+
+/**
+ * De zone onder de muis. Boven in de hoeken een fade, boven in het midden het
+ * volume, aan de randen bijsnijden, in de bovenste helft een tijdselectie, in de
+ * onderste helft verplaatsen. Met de hand uitgerekend in verify:theory.
+ */
+export function zoneAt(x: number, y: number, w: number, h: number): Zone {
+  const corner = Math.min(16, w * 0.25);
+  const top = Math.max(14, h * 0.25);
+  if (y < top) return x < corner ? "fadeIn" : x > w - corner ? "fadeOut" : "gain";
+  if (x < 7) return "trimStart";
+  if (x > w - 7) return "trimEnd";
+  return y < top + (h - top) / 2 ? "select" : "move";
+}
 
 export function RegionClip({
   region, take, color, barW, bpm, h, grid, selected, rev, hint, missingLabel, locateLabel,
@@ -93,8 +109,14 @@ export function RegionClip({
 
   function down(mode: Mode) {
     return (e: React.PointerEvent<HTMLElement>) => {
-      e.stopPropagation();
       if (e.button !== 0) return;
+      const el = e.currentTarget.closest(".rg") as HTMLElement;
+      const b = el.getBoundingClientRect();
+      const zone = mode === "move" ? zoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height) : mode;
+      // Bovenste helft: een tijdselectie, zoals de tijdlijn zelf (die krijgt de klik).
+      if (zone === "select") return;
+      mode = zone;
+      e.stopPropagation();
       e.currentTarget.setPointerCapture(e.pointerId);
       const box = (e.currentTarget.closest(".rg") as HTMLElement).getBoundingClientRect();
       setDrag({ mode, x: e.clientX, y: e.clientY, h: box.height - 12, orig: region, cur: region, moved: false });
@@ -136,6 +158,14 @@ export function RegionClip({
   const fo = (r.fadeOut / s) * barW;
   const missing = !take || !here;
   const handlers = (mode: Mode) => ({ onPointerDown: down(mode), onPointerMove: moveTo, onPointerUp: up });
+  // De muis volgt de zone, ook zonder te klikken.
+  const [zone, setZone] = useState<Zone>("move");
+  const hover = (e: React.PointerEvent<HTMLElement>) => {
+    if (drag) return;
+    const b = e.currentTarget.getBoundingClientRect();
+    const z = zoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height);
+    if (z !== zone) setZone(z);
+  };
   // De volumelijn: bovenaan is +12 dB, zoals de fader.
   const gainY = 12 + (1 - dbToFader(r.gainDb ?? 0)) * Math.max(0, h - 4 - 12);
 
@@ -144,7 +174,9 @@ export function RegionClip({
       className={`clip rg ${selected ? "selected" : ""} ${missing ? "away" : ""} ${drag ? "dragging" : ""}`}
       style={{ left, width, background: `color-mix(in srgb, ${color} 62%, #262628)` }}
       title={missing ? `${take?.name ?? ""}: ${missingLabel}` : `${take?.name ?? ""}. ${hint}`}
+      data-zone={drag ? drag.mode : zone}
       {...handlers("move")}
+      onPointerMove={(e) => (drag ? moveTo(e) : hover(e))}
       onContextMenu={onMenu}
     >
       <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{take?.name ?? ""}</span>
@@ -164,15 +196,14 @@ export function RegionClip({
         </button>
       ) : null}
       {!missing && (
-        <span className={`gain ${drag?.mode === "gain" ? "on" : ""}`} style={{ top: gainY - 3 }} {...handlers("gain")}>
+        <span className={`gain ${drag?.mode === "gain" || zone === "gain" ? "on" : ""}`} style={{ top: gainY - 3 }}>
           <i />
           {(drag?.mode === "gain" || (r.gainDb ?? 0) !== 0) && <b className="num">{formatDb(r.gainDb ?? 0)} dB</b>}
         </span>
       )}
-      <span className="edge l" {...handlers("trimStart")} />
-      <span className="edge r" {...handlers("trimEnd")} />
-      <span className="fh l" style={{ left: Math.max(0, fi - 4) }} {...handlers("fadeIn")} />
-      <span className="fh r" style={{ right: Math.max(0, fo - 4) }} {...handlers("fadeOut")} />
+      {/* de zones zijn alleen beeld: de klik bepaalt zelf wat hij doet (zoneAt) */}
+      <span className={`edge l ${zone === "trimStart" ? "on" : ""}`} />
+      <span className={`edge r ${zone === "trimEnd" ? "on" : ""}`} />
     </div>
   );
 }

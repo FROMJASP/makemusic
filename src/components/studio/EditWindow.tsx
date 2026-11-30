@@ -2795,6 +2795,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                   <div
                     className="hd"
                     style={{ height: heightOf(tr) }}
+                    onDoubleClick={(e) => {
+                      // Dubbelklik op een lege plek van een groepskop klapt de groep in of uit.
+                      if (!isGroup || (e.target as Element).closest("button, input, select, .mslider, .name")) return;
+                      updateTrack(tr.id, (x) => void (x.collapsed ? delete x.collapsed : (x.collapsed = true)));
+                    }}
                     onContextMenu={(e) => {
                       // Knoppen en velden hebben hun eigen menu; dit is voor de rest van de kop.
                       if ((e.target as Element).closest("button, input, select, .mslider")) return;

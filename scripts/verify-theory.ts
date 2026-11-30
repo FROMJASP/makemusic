@@ -5,6 +5,7 @@
  * Draaien met: pnpm verify:theory
  */
 
+import { zoneAt } from "../src/components/studio/RegionClip";
 import { parseChord, analyzeChord, noteName, parseNote, chordTones, chordSpelling, Key, diatonicSymbols } from "../src/lib/theory";
 import { fretboardNotes, cagedBoxes, stringRow, STRING_NAMES_TOP_DOWN, TUNING } from "../src/lib/caged";
 import { voicingsFor, voicingNotes } from "../src/lib/chords";
@@ -664,6 +665,16 @@ check("pan midden", formatPan(0), "0");
   );
   // makemusic zelf laat A tot G vrij voor het typen van akkoorden.
   check("makemusic: A tot G vrij", Object.values(TEMPLATES.makemusic.bindings).flat().filter((c) => reservedFor(c)).length, 0);
+  // Smart Tool op een region van 200 bij 80: de bovenband is 20 hoog (een kwart),
+  // de hoeken 16 breed; de rest boven de helft van wat overblijft (20 + 30 = 50) is selecteren.
+  check("zone: hoek linksboven is fade in", zoneAt(5, 5, 200, 80), "fadeIn");
+  check("zone: hoek rechtsboven is fade out", zoneAt(195, 5, 200, 80), "fadeOut");
+  check("zone: midden boven is volume", zoneAt(100, 5, 200, 80), "gain");
+  check("zone: linkerrand is bijsnijden", zoneAt(3, 40, 200, 80), "trimStart");
+  check("zone: rechterrand is bijsnijden", zoneAt(197, 40, 200, 80), "trimEnd");
+  check("zone: bovenste helft is selecteren", zoneAt(100, 30, 200, 80), "select");
+  check("zone: onderste helft is verplaatsen", zoneAt(100, 60, 200, 80), "move");
+  check("zone: een lage region heeft toch een bovenband van 14", zoneAt(100, 10, 200, 30), "gain");
   // Tap tempo, met de hand uitgerekend: om de 500 ms is 120 bpm, om de 652 ms
   // is 60000/652 = 92,02 en dus 92; na een gat van drie seconden telt alleen
   // wat erna kwam.

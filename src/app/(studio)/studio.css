@@ -983,3 +983,15 @@ html[data-chrome="mac"] .studio .appbar { padding-left: 80px; }
 .studio .mixer .fader .cap { left: 1px; width: 34px; height: 20px; }
 .studio .mixer .fader .cap::after { top: 9px; left: 4px; right: 4px; }
 .studio .mixer .meter.tall .bar { width: 8px; }
+
+/* Smart Tool: de muis laat zien wat een klik op deze plek van de region doet. */
+.studio .clip.rg[data-zone="move"] { cursor: var(--cur-grab); }
+.studio .clip.rg.dragging[data-zone="move"] { cursor: var(--cur-grabbing); }
+.studio .clip.rg[data-zone="select"] { cursor: var(--cur-text); }
+.studio .clip.rg[data-zone="fadeIn"] { cursor: var(--cur-fadein); }
+.studio .clip.rg[data-zone="fadeOut"] { cursor: var(--cur-fadeout); }
+.studio .clip.rg[data-zone="gain"] { cursor: var(--cur-gain); }
+.studio .clip.rg[data-zone="trimStart"] { cursor: var(--cur-trimstart); }
+.studio .clip.rg[data-zone="trimEnd"] { cursor: var(--cur-trimend); }
+.studio .clip.rg .edge, .studio .clip.rg .gain { pointer-events: none; }
+.studio .clip.rg .edge.on { background: rgba(255, 255, 255, .22); }

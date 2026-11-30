@@ -205,9 +205,11 @@ nooit een tweede.
 - **Regions** (`src/lib/regions.ts`, `studio/RegionClip.tsx`): een stuk uit een
   take op een plek (`start` in maten, `offset` en `length` in seconden, fades,
   eigen gain), per spoor in `SongData.regions`. Oudere stukken zonder regions
-  krijgen ze uit de keuze per maat (`regionsOf`). Slim gereedschap: midden
-  slepen verplaatst, rand slepen snijdt bij, bovenhoek slepen is een fade, Alt
-  is los van het raster. Mod+E knipt op de cursor, Delete gooit de geselecteerde
+  krijgen ze uit de keuze per maat (`regionsOf`). Smart Tool (`zoneAt`, in
+  `verify:theory`): bovenhoeken fade, midden boven volume, bovenste helft tijd
+  selecteren (de klik gaat door naar de tijdlijn), onderste helft verplaatsen,
+  randen bijsnijden; de muis volgt de zone (`public/cursors/tools`). Alt is los
+  van het raster. Mod+E knipt op de cursor, Delete gooit de geselecteerde
   region weg. Wat eronder ligt wordt bijgesneden (`place`). Afspelen via
   `playRegions` in `comp.ts`. Het rekenwerk staat in `verify:theory`.
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
