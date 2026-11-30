@@ -420,6 +420,11 @@ nooit een tweede.
 - **Opnemen vanaf de playhead** (native): precies op de cursor of de selectie, niet
   op de maatgrens. Aftellen en **pre-roll** (Record-menu, 0/1/2 maten) staan
   verborgen in de take; de region naar links uitrekken laat ze zien.
+- **Opnamestand** (`StudioState.recMode`, Record-menu): `takes` (standaard) of `replace`:
+  dan worden takes die klonken en nu helemaal onder de nieuwe liggen verborgen
+  (`hiddenTakes`), nooit weggegooid (`placeFresh`).
+- **Meter van een scherp spoor**: ingang bij stilstand en opnemen, afspelen tijdens
+  afspelen; meeluisteren toont altijd de ingang (`trackMeter`).
 - **Meters in de native stand** komen uit de motor (`track_peaks`,
   `master_peaks` in de status; `engineTrackSources`). Een stereospoor heeft
   twee balken (L, R), ook bij scherpstellen en meeluisteren.

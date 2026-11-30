@@ -308,6 +308,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [autoArm, setAutoArm] = useState(saved0.autoArm ?? true);
   /** Maten die al meespelen (en opgenomen worden, verborgen) voor het begin van de opname. */
   const [preRoll, setPreRoll] = useState(saved0.preRoll ?? 0);
+  /** Opnemen als nieuwe take (de oude blijven in de takebanen) of over wat er lag heen. */
+  const [recMode, setRecMode] = useState<"takes" | "replace">(saved0.recMode ?? "takes");
+  const recModeRef = useRef(recMode);
+  useEffect(() => {
+    recModeRef.current = recMode;
+  }, [recMode]);
   /** Waar de playhead nu is, in maten; om na stoppen door te kunnen gaan. */
   const lastPos = useRef<number | null>(null);
   const ctx = useContextMenu();
@@ -1060,6 +1066,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const first = tracksOf(d)[0].id;
       const songBpm = d.bpm ?? 92;
       const regs = { ...(d.regions ?? {}) };
+      // Wat er voor deze opname klonk, per spoor: alleen dat kan "overschreven" worden.
+      const before = new Map<string, Set<string>>();
+      for (const row of fresh) {
+        const tid = trackOfTake(row, first);
+        if (!before.has(tid)) before.set(tid, new Set((regs[tid] ?? regionsOf(d, all, tid, first)).map((r) => r.takeId)));
+      }
       for (const row of fresh) {
         const tid = trackOfTake(row, first);
         const list = regs[tid] ?? regionsOf(d, all, tid, first);
@@ -1068,6 +1080,23 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         regs[tid] = place(list, { id: crypto.randomUUID(), takeId: row.id, start: at ?? row.startBar, offset, length, fadeIn: 0, fadeOut: 0 }, songBpm);
       }
       d.regions = regs;
+      // Vervangen: wat nergens meer klinkt (niet in de regions en niet in een andere
+      // comp) gaat uit beeld. Verborgen, niet weggegooid: "Show hidden" haalt het terug.
+      if (recModeRef.current === "replace") {
+        for (const tid of new Set(fresh.map((row) => trackOfTake(row, first)))) {
+          const used = new Set([
+            ...(regs[tid] ?? []).map((r) => r.takeId),
+            ...(d.comps?.[tid]?.sets ?? []).flatMap((c) => c.regions.map((r) => r.takeId)),
+          ]);
+          // Wat klonk en nu nergens meer, plus eerdere rondes van deze lus die eronder verdwenen.
+          const was = before.get(tid) ?? new Set<string>();
+          const gone = all
+            .filter((t) => trackOfTake(t, first) === tid && !used.has(t.id) && (was.has(t.id) || fresh.some((f) => f.id === t.id)))
+            .map((t) => t.id);
+          const tr = tracksOf(d).find((t) => t.id === tid);
+          if (tr && gone.length) tr.hiddenTakes = [...new Set([...(tr.hiddenTakes ?? []), ...gone])];
+        }
+      }
     });
   }
 
@@ -1899,7 +1928,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, preRoll, drumFloat, export: exportOpts,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, preRoll, recMode, drumFloat, export: exportOpts,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -2019,7 +2048,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const trackMeter = (tr: TrackSpec) => (): (AnalyserNode | null)[] => {
     const ch = tr.channel;
     const st = !!tr.stereo;
-    if ((tr.kind ?? "audio") === "audio" && (tr.armed || monitoring.has(tr.id))) {
+    // Ingang zien: bij meeluisteren, of scherp en niet aan het afspelen (of juist aan het
+    // opnemen). Speelt een scherp spoor gewoon af, dan zie je wat er klinkt, zoals in Pro Tools.
+    const showInput = monitoring.has(tr.id) || (tr.armed && (!playing || recording));
+    if ((tr.kind ?? "audio") === "audio" && showInput) {
       if (native && engineInputs) return st ? [enginePeakSource(ch), enginePeakSource(ch + 1)] : [enginePeakSource(ch)];
       if (rec.open) return st ? [rec.analyserFor(ch), rec.analyserFor(ch + 1)] : [rec.analyserFor(ch)];
     }
@@ -2410,6 +2442,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               ctx.open(e, [
                 { kind: "title", label: s.recordSettings },
                 { label: s.autoArm, checked: autoArm, onClick: () => setAutoArm((v) => !v) },
+                { kind: "sep" },
+                { label: s.recModeTakes, checked: recMode === "takes", onClick: () => setRecMode("takes") },
+                { label: s.recModeReplace, checked: recMode === "replace", onClick: () => setRecMode("replace") },
                 { kind: "sep" },
                 ...(native
                   ? [0, 1, 2].map((n) => ({ label: s.preRollN(n), checked: preRoll === n, onClick: () => setPreRoll(n) }))
