@@ -470,7 +470,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const transport = useRef<Transport | null>(null);
   const comps = useRef<CompTransport[]>([]);
   /** Afspelen via de motor van de desktop-app: aan, en wat er nu loopt. */
-  const [native, nativeAvailable, setNative] = useNativePlayback();
+  const [native, nativeAvailable, setNative, nativeState] = useNativePlayback();
   const nativeRun = useRef<{ sr: number; barDur: number; from: number; looping: boolean; unwatch: () => void } | null>(null);
   /** Wat de motor teruggaf bij het stoppen: de opname, als die liep. */
   const nativeStopped = useRef<Promise<EngineRecording | null> | null>(null);
@@ -1914,7 +1914,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                       { kind: "sep" as const },
                       { label: s.nativeEngine, checked: native, hint: s.nativeEngineHint, onClick: () => { stop(); setNative(!native); } },
                     ]
-                  : []),
+                  : nativeState === "update"
+                    ? [
+                        { kind: "sep" as const },
+                        { label: s.nativeNeedsUpdate, disabled: true, onClick: () => {} },
+                      ]
+                    : []),
               ])
             }
           >

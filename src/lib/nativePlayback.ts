@@ -28,10 +28,48 @@ const subscribe = (fn: () => void) => {
   return () => void listeners.delete(fn);
 };
 
-/** Of de studio via de motor afspeelt. Alleen in de desktop-app; in de browser altijd nee. */
-export function useNativePlayback(): [boolean, boolean, (on: boolean) => void] {
+/**
+ * Het scherm komt altijd nieuw van de server, de motor zit in de app. Een
+ * oudere app kent de commando's van de eigen motor niet; dan zeggen we dat hij
+ * bijgewerkt moet worden in plaats van een fout te geven.
+ */
+export const NATIVE_MIN_VERSION = "0.5.0";
+let appVersion: string | null | undefined; // undefined = nog niet gevraagd, null = onbekend
+
+function newer(a: string, b: string): boolean {
+  const pa = a.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  const pb = b.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0);
+  return true;
+}
+
+function askVersion() {
+  if (appVersion !== undefined || !hasEngine()) return;
+  appVersion = null;
+  void import("@tauri-apps/api/app")
+    .then((m) => m.getVersion())
+    .then((v) => {
+      appVersion = v;
+      listeners.forEach((fn) => fn());
+    })
+    .catch(() => {});
+}
+
+/** "ok", "update" (app te oud of te oud om het te zeggen), of "none" (geen app). */
+function support(): "ok" | "update" | "none" {
+  if (!hasEngine()) return "none";
+  askVersion();
+  return appVersion && newer(appVersion, NATIVE_MIN_VERSION) ? "ok" : "update";
+}
+
+/**
+ * Of de studio via de motor afspeelt. Alleen in een desktop-app die nieuw
+ * genoeg is; in de browser altijd nee. Geeft [aan, beschikbaar, zetten, stand].
+ */
+export function useNativePlayback(): [boolean, boolean, (on: boolean) => void, "ok" | "update" | "none"] {
   const on = useSyncExternalStore(subscribe, snapshot, () => false);
-  const available = useSyncExternalStore(subscribe, hasEngine, () => false);
+  const state = useSyncExternalStore(subscribe, support, () => "none" as const);
+  const available = state === "ok";
   const set = useCallback((v: boolean) => {
     wanted = v;
     try {
@@ -41,7 +79,7 @@ export function useNativePlayback(): [boolean, boolean, (on: boolean) => void] {
     }
     listeners.forEach((fn) => fn());
   }, []);
-  return [on && available, available, set];
+  return [on && available, available, set, state];
 }
 
 /**
