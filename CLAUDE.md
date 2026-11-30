@@ -199,6 +199,14 @@ nooit een tweede.
   (`Meter.tsx`): direct omhoog, 24 dB/s omlaag, pieklijn 1,5 s, cliplampje.
 - **Panelen slepen** (`usePanelDrag`, `useSlidePanels`): spook volgt de muis, de
   voorlopige indeling wordt meteen getekend en panelen glijden (FLIP).
+- **Akkoorden klinken niet meer** (Jasper, 30-11-2026: "de chord guide moet geen track
+  zijn met geluid, het moet een gewone ruler zijn"): geen Chord guide-spoor, geen
+  begeleiding bij afspelen (`chordGuide = false`), niet in de motor (`stemsNeeded`,
+  `buildSpec`) en niet in de export. De Chords-liniaal blijft. Liniaalnamen zijn weg;
+  rechtsklik op een liniaal kiest welke je ziet. Click heeft een eigen kleur
+  (`mix.click.color`).
+- **Spoorkop**: panknop (`Knob`) en een staande `MeterFader` die meegroeit; laag spoor
+  (< 50 px) een liggende balk zonder pan.
 - **Devlog** op `/devlog` (`src/content/devlog.ts`): zet elke nieuwe feature erbij,
   in het Engels, voor muzikanten geschreven.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,

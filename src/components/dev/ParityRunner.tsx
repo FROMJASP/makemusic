@@ -75,7 +75,7 @@ export function ParityRunner() {
       const audible = (id: string) => id !== "__click" && (!only || id === only);
 
       // Zoals de browser het laat horen.
-      const mix = await renderMix({ song, takes, from: 0, to: 6, sampleRate: SR, bits: 24, chords: !only || only === "__chords", click: false, accent: false, audible, tail: 2 });
+      const mix = await renderMix({ song, takes, from: 0, to: 6, sampleRate: SR, bits: 24, chords: false, click: false, accent: false, audible, tail: 2 });
 
       // Wat de motor krijgt.
       const stems: Record<string, Stem | null> = {};

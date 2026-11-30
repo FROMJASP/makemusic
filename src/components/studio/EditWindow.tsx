@@ -31,14 +31,13 @@ import { CompTransport, forgetTake, peaksFor, playRegions, playTake, takeIsHere,
 import { barSeconds, compWithoutTake, CompPick, formatBbt, formatLength, formatMinSec, trackOfTake } from "@/lib/timeline";
 import { useAudioSettings } from "@/lib/audioSettings";
 import { useRecorder, Recording } from "@/lib/useRecorder";
-import { formatDb, getMixer, mixerNow } from "@/lib/mixer";
+import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
 import { Meter } from "./Meter";
-import { Fader, Inspector, MixWindow, StripSpec } from "./MixWindow";
+import { Fader, Inspector, Knob, MixWindow, StripSpec } from "./MixWindow";
 import { VerticalEdit } from "./VerticalEdit";
 import { ColorPicker } from "./ColorPicker";
 import { DropZone, LayoutBar, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
 import { layoutNow, pullLayout, setLayout, togglePanel, TRACK_PARTS, type PanelId, type TrackPart } from "@/lib/layout";
-import { MiniSlider } from "./MiniSlider";
 import { MeterFader } from "./MeterFader";
 
 /** Elders (mixer, inspector) staan alle knoppen er altijd. */
@@ -351,7 +350,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const GRIDS = [1, 0.25, 0.125, 0];
   const [grid, setGrid] = useState<number>(saved0.grid ?? 1);
   const [selRegion, setSelRegion] = useState<{ trackId: string; id: string } | null>(null);
-  const chordGuide = true; // dempen gaat via de M van het begeleidingsspoor
+  // De akkoorden zijn een liniaal, geen geluid: geen begeleiding bij afspelen (Jasper, 30-11-2026).
+  const chordGuide = false;
   const [mute, setMute] = useState<Record<string, boolean>>(() => {
     const m = { ...(saved0.mute ?? {}) };
     delete m.__click; // dat is Click zelf geworden
@@ -1373,6 +1373,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           label: `${d.symbol}  ${d.numeral}`, checked: !many && d.symbol === name,
           onClick: () => setChords(r.from, Array.from({ length: r.to - r.from }, () => d.symbol)),
         })),
+        { kind: "sep" },
+        ...rulerItems(),
       ],
       has ? () => clearChords(bar) : undefined,
     );
@@ -1574,7 +1576,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const { file, name, peak } = await bounce(
         {
           song: data, takes, from: range.from, to: range.to, sampleRate: exportOpts.rate, bits: exportOpts.bits,
-          chords: exportOpts.chords, click: exportOpts.click, accent: clickAccent, audible, tail: 2,
+          chords: false, click: exportOpts.click, accent: clickAccent, audible, tail: 2,
         },
         title,
         exportOpts.stems,
@@ -1908,15 +1910,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   };
 
   /** Rechtermuisknop op de naam van een liniaal: welke linialen te zien zijn. */
-  const rulerMenu = (e: React.MouseEvent) =>
-    ctx.open(e, [
+  const rulerItems = (): MenuItem[] => [
       { kind: "title", label: s.rulersTitle },
       { label: s.barsBeats, checked: true, disabled: true, onClick: () => {} },
       { label: s.minSec, checked: rulers.minsec, onClick: () => setRulers((r) => ({ ...r, minsec: !r.minsec })) },
       { label: s.keyRuler, checked: rulers.key, onClick: () => setRulers((r) => ({ ...r, key: !r.key })) },
       { label: s.chords, checked: rulers.chords, onClick: () => setRulers((r) => ({ ...r, chords: !r.chords })) },
       { label: s.markers, checked: rulers.markers, onClick: () => setRulers((r) => ({ ...r, markers: !r.markers })) },
-    ]);
+    ];
+  const rulerMenu = (e: React.MouseEvent) => ctx.open(e, rulerItems());
 
   // ---------------------------------------------------------------- inhoud
   // Het raster loopt door tot de rechterrand van het venster (en een maat verder),
@@ -2146,7 +2148,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           onClick={() => setMute((m) => ({ ...m, [id]: !m[id] }))}
           onContextMenu={(e) => { e.stopPropagation(); ctx.open(e, [
             { label: s.mute, checked: !!mute[id], onClick: () => setMute((m) => ({ ...m, [id]: !m[id] })) },
-            { label: s.muteOthers, onClick: () => setMute(Object.fromEntries([...tracks.map((t) => t.id), "__chords"].filter((x) => x !== id).map((x) => [x, true]))) },
+            { label: s.muteOthers, onClick: () => setMute(Object.fromEntries([...tracks.map((t) => t.id)].filter((x) => x !== id).map((x) => [x, true]))) },
             { label: s.unmuteAll, onClick: () => setMute({}) },
           ]); }}
         >M</button>
@@ -2176,20 +2178,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   const strips: StripSpec[] = [
     {
-      id: "__click", name: s.clickTrack, color: "#8c8c8c", output: s.master,
+      id: "__click", name: s.clickTrack, color: data.mix?.click?.color ?? "#8c8c8c", output: s.master,
       db: data.mix?.click?.volumeDb ?? 0, pan: data.mix?.click?.pan ?? 0,
       onDb: (db) => setMix("click", (x) => void (x.volumeDb = db)),
       onPan: (pan) => setMix("click", (x) => void (x.pan = pan)),
       meter: () => [mixerNow()?.meter("__click") ?? null],
       buttons: <div className="row">{soloMute("__click")}</div>,
-    },
-    {
-      id: "__chords", name: s.chordTrack, color: "#d0b070", output: s.master,
-      db: data.mix?.chords?.volumeDb ?? 0, pan: data.mix?.chords?.pan ?? 0,
-      onDb: (db) => setMix("chords", (x) => void (x.volumeDb = db)),
-      onPan: (pan) => setMix("chords", (x) => void (x.pan = pan)),
-      meter: () => (native ? engineTrackSources("__chords", false) : [mixerNow()?.meter("__chords") ?? null]),
-      buttons: <div className="row">{soloMute("__chords")}</div>,
     },
     ...mixOrder.map(({ tr, i }): StripSpec => ({
       id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], output: outputName(tr),
@@ -2221,7 +2215,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // en stuurt terug wat je daar doet. Het project blijft hier.
   const remoteStrips: RemoteStrip[] = [
     { id: "__click", name: s.clickTrack, color: "#8c8c8c", db: data.mix?.click?.volumeDb ?? 0, pan: data.mix?.click?.pan ?? 0, kind: "click", output: s.master, muted: !click, soloed: !!solo.__click },
-    { id: "__chords", name: s.chordTrack, color: "#d0b070", db: data.mix?.chords?.volumeDb ?? 0, pan: data.mix?.chords?.pan ?? 0, kind: "chords", output: s.master, muted: !!mute.__chords, soloed: !!solo.__chords },
     ...mixOrder.map(({ tr, i }): RemoteStrip => ({
       id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], db: tr.volumeDb ?? 0, pan: tr.pan ?? 0,
       kind: tr.kind === "drums" ? "drums" : tr.kind === "group" ? "group" : "track", output: outputName(tr),
@@ -2678,8 +2671,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             </span>
           </div>
           <div className="list" style={{ flex: 1 }}>
-            <div><i style={{ background: "#8c8c8c" }} />{s.clickTrack}</div>
-            <div><i style={{ background: "#d0b070" }} />{s.chordTrack}</div>
+            <div>
+              <i
+                className="pick"
+                style={{ background: data.mix?.click?.color ?? "#8c8c8c" }}
+                title={s.trackColor}
+                onClick={(e) => { e.stopPropagation(); setColorPick({ id: "__click", x: e.clientX, y: e.clientY }); }}
+              />
+              {s.clickTrack}
+            </div>
             {ordered.map(({ tr, i, depth, hidden }) => hidden ? null : (
               <div key={tr.id} className={`${selected === tr.id ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "grp" : ""}`} onClick={() => setSelected(tr.id)} title={s.renameHint}>
                 <i
@@ -2781,8 +2781,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           ) : (
           <div style={{ position: "relative", minWidth: "max-content" }}>
             <div className="lane ruler">
-              <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{s.barsBeats}</div>
-              <div className="tl num" style={{ width }} title={s.loopHint} {...loopProps}>
+              <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint} />
+              <div className="tl num" style={{ width }} title={`${s.barsBeats}. ${s.loopHint}`} onContextMenu={rulerMenu} {...loopProps}>
                 {Array.from({ length: shown }, (_, i) => (
                   <span key={i} className={`t ${i >= total ? "past" : ""}`} style={{ left: i * barW }}>{(barW >= 36 || i % 2 === 0) ? i + 1 : ""}</span>
                 ))}
@@ -2802,8 +2802,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               </div>
             </div>
             {rulers.minsec && <div className="lane ruler">
-              <div className="hd" onContextMenu={rulerMenu}>{s.minSec}</div>
-              <div className="tl num" style={{ width }} {...tlProps}>
+              <div className="hd" onContextMenu={rulerMenu} />
+              <div className="tl num" style={{ width }} title={s.minSec} onContextMenu={rulerMenu} {...tlProps}>
                 {secondsLabel.map((sec) => (
                   <span key={sec} className="t" style={{ left: ((sec * bpm) / 240) * barW }}>
                     {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, "0")}
@@ -2812,8 +2812,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               </div>
             </div>}
             {rulers.key && <div className="lane ruler">
-              <div className="hd" onContextMenu={rulerMenu}>{s.keyRuler}</div>
-              <div className="tl" style={{ width }} {...tlProps}>
+              <div className="hd" onContextMenu={rulerMenu} />
+              <div className="tl" style={{ width }} title={s.keyRuler} onContextMenu={rulerMenu} {...tlProps}>
                 {sections
                   .filter((x, i) => i === 0 || x.key.tonic !== sections[i - 1].key.tonic || x.key.mode !== sections[i - 1].key.mode)
                   .map((x) => {
@@ -2828,7 +2828,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               </div>
             </div>}
             {rulers.chords && <div className="lane ruler">
-              <div className="hd" onContextMenu={rulerMenu}>{s.chords}</div>
+              <div className="hd" onContextMenu={rulerMenu} />
               <div
                 className="tl" style={{ width }} {...tlProps} title={s.chordEditHint}
                 onDoubleClick={(e) => openChordEditor(barFromEvent(e))}
@@ -2869,8 +2869,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               </div>
             </div>}
             {rulers.markers && <div className="lane ruler">
-              <div className="hd" onContextMenu={rulerMenu}>{s.markers}</div>
-              <div className="tl" style={{ width }} {...tlProps}>
+              <div className="hd" onContextMenu={rulerMenu} />
+              <div className="tl" style={{ width }} title={s.markers} onContextMenu={rulerMenu} {...tlProps}>
                 {sections.map((x) => (
                   <span key={x.from} className="mk" style={{ left: x.from * barW + 2, background: x.color }}>
                     {x.name}
@@ -2880,31 +2880,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             </div>}
 
             {/* klik en akkoordbegeleiding: echte sporen die je kunt dempen */}
-            <PseudoTrack name={s.clickTrack} color="#8c8c8c" info={s.click} width={width} grid={gridBg} tl={tlProps}
+            <PseudoTrack name={s.clickTrack} color={data.mix?.click?.color ?? "#8c8c8c"}
+              onColor={(e) => setColorPick({ id: "__click", x: e.clientX, y: e.clientY })} info={s.click} width={width} grid={gridBg} tl={tlProps}
               height={pseudoH("__click")} resizer={pseudoResizer("__click")}
               db={data.mix?.click?.volumeDb ?? 0} onDb={(v) => setMix("click", (x) => void (x.volumeDb = v))} dbHint={s.volHint}
               muted={!click} soloed={!!solo.__click}
               onMute={() => setClick((c) => !c)}
               onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))}
               meter={strips[0].meter} />
-            <PseudoTrack name={s.chordTrack} color="#d0b070" info={s.instrument} width={width} grid={gridBg}
-              height={pseudoH("__chords")} resizer={pseudoResizer("__chords")}
-              db={data.mix?.chords?.volumeDb ?? 0} onDb={(v) => setMix("chords", (x) => void (x.volumeDb = v))} dbHint={s.volHint}
-              tl={{
-                ...tlProps,
-                onDoubleClick: (e: React.MouseEvent<HTMLElement>) => openChordEditor(barFromEvent(e)),
-                onContextMenu: (e: React.MouseEvent<HTMLElement>) => chordMenu(e, barFromEvent(e)),
-              }}
-              muted={!!mute.__chords} soloed={!!solo.__chords}
-              onMute={() => setMute((m) => ({ ...m, __chords: !m.__chords }))}
-              onSolo={() => setSolo((m) => ({ ...m, __chords: !m.__chords }))}
-              meter={strips[1].meter}>
-              {bars.map((b, i) => b.chord.trim() ? (
-                <div key={i} className="clip" style={{ left: i * barW + 1, width: barW - 2, background: "color-mix(in srgb,#d0b070 55%,#262628)" }}>
-                  <span className="cn" style={{ background: "#d0b070" }}>{b.chord}</span>
-                </div>
-              ) : null)}
-            </PseudoTrack>
+
 
             {ordered.filter((o) => !o.hidden).map(({ tr, i, depth }) => {
               const color = tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length];
@@ -3060,8 +3044,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                     )}
                     {(parts.volume || parts.pan || parts.meter) && (
                       <div className="volcol num">
+                        {parts.pan && heightOf(tr) >= 50 && (
+                          <div className="tpan" title={s.panHint2}>
+                            <Knob value={tr.pan ?? 0} title={s.panHint2} onChange={(v) => updateTrack(tr.id, (x) => void (x.pan = v))} />
+                            <span className="pv">{formatPan(tr.pan ?? 0)}</span>
+                          </div>
+                        )}
                         {(parts.volume || parts.meter) && (
                           <MeterFader
+                            vertical={heightOf(tr) >= 50}
                             db={tr.volumeDb ?? 0}
                             meter={parts.meter}
                             sources={trackMeter(tr)}
@@ -3069,7 +3060,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                             onChange={(v) => updateTrack(tr.id, (x) => void (x.volumeDb = v))}
                           />
                         )}
-                        {parts.pan && <MiniSlider kind="pan" value={tr.pan ?? 0} title={s.panHint2} onChange={(v) => updateTrack(tr.id, (x) => void (x.pan = v))} />}
                       </div>
                     )}
                     {parts.inserts && <TrackInserts {...insertProps(tr.id)} s={s} />}
@@ -3470,12 +3460,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <ColorPicker
           x={colorPick.x}
           y={colorPick.y}
-          value={tracks.find((t) => t.id === colorPick.id)?.color}
+          value={colorPick.id === "__click" ? data.mix?.click?.color : tracks.find((t) => t.id === colorPick.id)?.color}
           labels={{ custom: s.colorCustom, reset: s.colorReset }}
-          onPick={(c) => updateTrack(colorPick.id, (x) => {
-            if (c) x.color = c;
-            else delete x.color;
-          })}
+          onPick={(c) =>
+            colorPick.id === "__click"
+              ? setMix("click", (x) => void (c ? ((x as { color?: string }).color = c) : delete (x as { color?: string }).color))
+              : updateTrack(colorPick.id, (x) => {
+                  if (c) x.color = c;
+                  else delete x.color;
+                })
+          }
           onClose={() => setColorPick(null)}
         />
       )}
@@ -3513,7 +3507,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               <div className="row">
                 <span className="k">{s.exportInclude}</span>
                 <span className="opts">
-                  <label><input type="checkbox" checked={exportOpts.chords} onChange={(e) => setExportOpts((o) => ({ ...o, chords: e.target.checked }))} /> {s.exportChords}</label>
                   <label><input type="checkbox" checked={exportOpts.click} onChange={(e) => setExportOpts((o) => ({ ...o, click: e.target.checked }))} /> {s.exportClick}</label>
                 </span>
               </div>
@@ -3545,19 +3538,20 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 }
 
 function PseudoTrack({
-  db, onDb, dbHint, name, color, info, width, grid, tl, muted, soloed, onMute, onSolo, meter, children, height, resizer,
+  onColor, db, onDb, dbHint, name, color, info, width, grid, tl, muted, soloed, onMute, onSolo, meter, children, height, resizer,
 }: {
   name: string; color: string; info: string; width: number; grid: string;
   tl: Record<string, unknown>; muted: boolean; soloed: boolean;
   onMute: () => void; onSolo: () => void; meter: () => (AnalyserNode | null)[]; children?: React.ReactNode;
   height: number; resizer: React.ReactNode;
   db: number; onDb(db: number): void; dbHint: string;
+  onColor?: (e: React.MouseEvent) => void;
 }) {
   return (
     <div className="lane trk">
       <div className={`hd ${height < 50 ? "compact" : ""}`} style={{ height }}>
         {resizer}
-        <span className="cb" style={{ background: color }} />
+        <span className={`cb ${onColor ? "pick" : ""}`} style={{ background: color }} onClick={(e) => { if (!onColor) return; e.stopPropagation(); onColor(e); }} />
         <div className="nmcol">
           <div className="name">{name}</div>
           <div className="btns">
@@ -3566,7 +3560,7 @@ function PseudoTrack({
           </div>
         </div>
         <div className="info"><span className="slot">{info}</span></div>
-        <MeterFader db={db} onChange={onDb} sources={meter} title={dbHint} />
+        <MeterFader db={db} onChange={onDb} sources={meter} title={dbHint} vertical={height >= 50} />
       </div>
       <div className="tl" style={{ width, height }} {...tl}>
         <div className="grid" style={{ background: grid }} />

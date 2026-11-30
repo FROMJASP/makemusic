@@ -49,9 +49,9 @@ const muted = new Set(["voc"]);
 const spec = buildSpec({ song, takes, audible: (id) => !muted.has(id), stems });
 
 // 1. Elk spoor, plus de begeleiding, in de volgorde van het project.
-check("alle sporen en de begeleiding", spec.tracks.map((t) => t.id), ["gtr", "voc", "drm", "__chords"]);
+check("alle sporen (de akkoorden zijn een liniaal, geen geluid)", spec.tracks.map((t) => t.id), ["gtr", "voc", "drm"]);
 // 2. Welke sporen als stem: drums, een spoor met effecten, de begeleiding.
-check("stems nodig", stemsNeeded(song), ["voc", "drm", "__chords"]);
+check("stems nodig", stemsNeeded(song), ["voc", "drm"]);
 check("gitaar zonder effecten is geen stem", needsStem(song.tracks![0]), false);
 // 3. Een audiospoor zonder effecten: regions in seconden. Start 1,5 maat = 3 s.
 check("gitaar-region", spec.tracks[0].regions, [{ takeId: "t1", start: 3, offset: 0.25, length: 3, fadeIn: 0.1, fadeOut: 0.2, gainDb: -2 }]);
@@ -59,14 +59,13 @@ check("gitaar fader en pan", [spec.tracks[0].volumeDb, spec.tracks[0].pan, spec.
 // 4. Stems: één region op de plek waar het geluid begint.
 check("drums als stem", spec.tracks[2].regions, [{ takeId: "S-drm", start: 0.5, offset: 0, length: 10, fadeIn: 0, fadeOut: 0, gainDb: 0, raw: true }]);
 check("drums fader en pan", [spec.tracks[2].volumeDb, spec.tracks[2].pan], [-6, 0.2]);
-check("begeleiding fader en pan", [spec.tracks[3].volumeDb, spec.tracks[3].pan], [-8, -0.1]);
 // 5. Dempen telt.
 check("gedempt spoor", spec.tracks[1].audible, false);
 // 6. Master en klik.
 check("master en klik", [spec.masterDb, spec.clickDb, spec.clickPan, spec.clickAudible], [-1, -4, 0.5, true]);
 // 7. Bij opnemen speelt het spoor waarop je speelt niet mee.
 const rec = buildSpec({ song, takes, audible: () => true, stems, skip: new Set(["gtr"]) });
-check("opnemen: zonder het scherpe spoor", rec.tracks.map((t) => t.id), ["voc", "drm", "__chords"]);
+check("opnemen: zonder het scherpe spoor", rec.tracks.map((t) => t.id), ["voc", "drm"]);
 // 8. De vingerafdruk van een stem verandert als het geluid verandert, en anders niet.
 const k1 = stemKey(song, takes, "drm");
 const changed = structuredClone(song);
@@ -76,9 +75,8 @@ check("ander patroon, andere afdruk", stemKey(changed, takes, "drm") !== k1, tru
 const louder = structuredClone(song);
 louder.tracks![2].volumeDb = 0;
 check("fader telt niet mee in de afdruk", stemKey(louder, takes, "drm"), k1);
-const chords = structuredClone(song);
-chords.sections[0].bars[1].chord = "G";
-check("ander akkoord, andere begeleiding", stemKey(chords, takes, "__chords") !== stemKey(song, takes, "__chords"), true);
+// De akkoorden klinken niet meer (een liniaal): nergens een begeleidingsspoor.
+check("geen begeleiding in de motor", spec.tracks.some((t) => t.id === "__chords"), false);
 
 // 8b. Groepen. Gitaar en drums in groep "g" zonder effecten: de groep is een bus
 // in de motor, de leden spelen erin. Met een effect op de groep wordt de groep één
@@ -101,7 +99,7 @@ check("groep zonder effecten is geen stem", stemsNeeded(grouped).includes("g"), 
 const fx: SongData = { ...grouped, tracks: grouped.tracks!.map((t) => (t.id === "g" ? { ...t, inserts: [newEffect("comp")] } : t)) };
 const fstems = Object.fromEntries(stemsNeeded(fx).map((id) => [id, { sampleId: `S-${id}`, start: 0, length: 10 }]));
 const fspec = buildSpec({ song: fx, takes, audible: () => true, stems: fstems });
-check("groep met effect: één stem, de leden niet los", [stemsNeeded(fx).sort(), fspec.tracks.map((t) => t.id)], [["__chords", "g", "voc"], ["voc", "g", "__chords"]]);
+check("groep met effect: één stem, de leden niet los", [stemsNeeded(fx).sort(), fspec.tracks.map((t) => t.id)], [["g", "voc"], ["voc", "g"]]);
 check("de stem van de groep is stereo en geen bus", [fspec.tracks[1].isBus, fspec.tracks[1].regions[0]?.raw], [undefined, true]);
 check("leden van de groepsstem: wat te horen is en niet opgenomen wordt", stemMembers(fx, "g", (id) => id !== "drm", new Set()), ["gtr"]);
 check("een lid dempen geeft een andere groepsstem", stemKey(fx, takes, "g", ["gtr", "drm"]) !== stemKey(fx, takes, "g", ["gtr"]), true);

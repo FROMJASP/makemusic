@@ -1128,3 +1128,32 @@ body.panel-dragging, body.panel-dragging * { cursor: var(--cur-grabbing) !import
 .studio .mfader:hover { border-color: #3a3a3e; }
 .studio .trk > .hd.compact { grid-template-columns: 6px minmax(80px, 1fr) auto 128px; }
 .studio .trk > .hd.compact .mfader { grid-column: 4; grid-row: 1; height: 20px; }
+
+/* Spoorkop: rechts een panknop en een staande fader met de meter erin, die meegroeit
+   met de hoogte van het spoor. Laag spoor (compact): de liggende balk, zonder pan. */
+.studio .trk > .hd { grid-template-columns: 6px minmax(108px, max-content) 74px auto 34px 30px; grid-template-rows: 22px 22px 1fr; }
+.studio .trk .tins { grid-column: 4; grid-row: 1 / 3; }
+.studio .trk .tpan { grid-column: 5; grid-row: 1 / 3; display: flex; flex-direction: column; align-items: center; gap: 1px; padding-top: 1px; }
+.studio .trk .tpan .knob { width: 30px; height: 30px; cursor: ns-resize; touch-action: none; }
+.studio .trk .tpan .pv { font-size: 9.5px; color: var(--ink3); line-height: 1; }
+.studio .trk .hd > .volcol > .mfader.v, .studio .trk .hd > .mfader.v { grid-column: 6; grid-row: 1 / -1; align-self: stretch; height: auto; min-height: 44px; }
+.studio .mfader.v { width: 30px; cursor: ns-resize; }
+.studio .mfader.v .lanes { inset: 3px; flex-direction: row; }
+.studio .mfader.v .lane .fill { background: linear-gradient(to top, #2fbf5a 0%, #4fd36a 52%, #c8e24a 66%, #f5c542 74%, #ff8a3c 80%, #ff4b3e 86%); }
+.studio .mfader.v .lane .cover { transform-origin: top; }
+.studio .mfader.v .lane .peak { left: 0; right: 0; top: auto; width: auto; height: 2px; margin: 0 0 -1px 0; }
+.studio .mfader.v .zero { left: 2px; right: 2px; top: auto; bottom: 0; width: auto; height: 1px; }
+.studio .mfader.v .clip { left: 0; right: 0; top: 0; bottom: auto; width: auto; height: 3px; }
+.studio .mfader.v .knob { left: 0; right: 0; top: auto; width: auto; height: 6px; margin: 0 0 -3px 0; }
+.studio .mfader.v .val {
+  right: auto; left: 50%; top: auto; bottom: calc(100% + 4px); transform: translateX(-50%); opacity: 0; transition: opacity .12s;
+  background: #111; padding: 1px 5px; border-radius: 3px; text-shadow: none; z-index: 2; position: absolute;
+}
+.studio .mfader.v { overflow: visible; }
+.studio .mfader.v:hover .val, .studio .mfader.v:active .val { opacity: 1; }
+/* Pseudo-sporen (Click, Chord guide): de fader in de laatste kolom. */
+.studio .trk .hd > .mfader { grid-column: 6; }
+.studio .trk .hd > .mfader:not(.v) { grid-column: 4 / 7; grid-row: 1; }
+.studio .trk > .hd.compact { grid-template-columns: 6px minmax(80px, 1fr) auto 128px; grid-template-rows: 1fr; }
+.studio .trk > .hd.compact .mfader, .studio .trk > .hd.compact > .mfader { grid-column: 4; grid-row: 1; height: 20px; }
+.studio .trk > .hd.compact .tpan { display: none; }

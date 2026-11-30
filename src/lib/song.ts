@@ -120,7 +120,7 @@ export interface SongData {
    * De sporen dragen hun eigen fader en pan (`volumeDb`, `pan`).
    */
   mix?: {
-    click?: { volumeDb?: number; pan?: number };
+    click?: { volumeDb?: number; pan?: number; color?: string };
     chords?: { volumeDb?: number; pan?: number };
     masterDb?: number;
     /** De effecten op de master, bijvoorbeeld een limiter. */

@@ -125,7 +125,8 @@ export interface SpecInput {
 
 /** Welke stems er voor dit project nodig zijn. */
 export function stemsNeeded(song: SongData, skip: ReadonlySet<string> = new Set()): string[] {
-  return [...tracksOf(song).filter((t) => needsStem(t) && !skip.has(t.id) && !inStemGroup(song, t)).map((t) => t.id), "__chords"];
+  // De akkoorden zijn een liniaal, geen geluid (Jasper, 30-11-2026): geen begeleidingsstem meer.
+  return tracksOf(song).filter((t) => needsStem(t) && !skip.has(t.id) && !inStemGroup(song, t)).map((t) => t.id);
 }
 
 export function buildSpec({ song, takes, audible, skip = new Set(), stems }: SpecInput): ArrangementSpec {
@@ -169,7 +170,6 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems }: Spe
                 })),
               },
         ),
-      stemTrack("__chords", song.mix?.chords?.volumeDb ?? 0, song.mix?.chords?.pan ?? 0),
     ],
     masterDb: song.mix?.masterDb ?? 0,
     clickDb: song.mix?.click?.volumeDb ?? 0,

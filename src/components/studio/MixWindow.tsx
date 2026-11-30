@@ -198,7 +198,7 @@ function store(db: number): number {
 }
 
 /** De panknop. Omhoog slepen is naar rechts; Alt-klik of dubbelklik zet hem in het midden. */
-function Knob({ value, onChange, title }: { value: number; onChange(v: number): void; title: string }) {
+export function Knob({ value, onChange, title }: { value: number; onChange(v: number): void; title: string }) {
   const drag = useRef<{ y: number; v: number } | null>(null);
   const angle = value * 135;
   return (

@@ -29,8 +29,10 @@ export function mfDb(pos: number): number {
 const store = (db: number) => (db <= -100 ? -100 : Math.round(db * 10) / 10);
 
 export function MeterFader({
-  db, onChange, sources, meter = true, title,
+  db, onChange, sources, meter = true, title, vertical = false,
 }: {
+  /** Staand (een fader van onder naar boven), anders liggend. */
+  vertical?: boolean;
   db: number;
   onChange(db: number): void;
   sources: () => (AnalyserNode | null)[];
@@ -43,8 +45,10 @@ export function MeterFader({
   const clip = useRef<HTMLSpanElement>(null);
   const src = useRef(sources);
   const drag = useRef<{ x: number; p: number; w: number } | null>(null);
+  const vert = useRef(vertical);
   useEffect(() => {
     src.current = sources;
+    vert.current = vertical;
   });
   const lanes = meter ? Math.max(1, sources().length) : 0;
 
@@ -78,10 +82,11 @@ export function MeterFader({
         }
         if (d >= 0) clip.current?.classList.add("on");
         const c = covers.current[i];
-        if (c) c.style.transform = `scaleX(${1 - mfPos(level[i])})`;
+        if (c) c.style.transform = vert.current ? `scaleY(${1 - mfPos(level[i])})` : `scaleX(${1 - mfPos(level[i])})`;
         const pk = peaks.current[i];
         if (pk) {
-          pk.style.left = `${mfPos(peak[i]) * 100}%`;
+          if (vert.current) pk.style.bottom = `${mfPos(peak[i]) * 100}%`;
+          else pk.style.left = `${mfPos(peak[i]) * 100}%`;
           pk.style.opacity = peak[i] > FLOOR + 1 ? "1" : "0";
         }
       });
@@ -93,7 +98,7 @@ export function MeterFader({
   const p = mfPos(db);
   return (
     <div
-      className="mfader"
+      className={`mfader ${vertical ? "v" : ""}`}
       title={title}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => {
@@ -107,15 +112,17 @@ export function MeterFader({
         e.currentTarget.setPointerCapture(e.pointerId);
         const r = e.currentTarget.getBoundingClientRect();
         // Naast het greepje klikken springt erheen; op het greepje pak je het vast.
-        const at = (e.clientX - r.left) / r.width;
-        const start = Math.abs(at - p) * r.width > 8 ? at : p;
+        const len = vertical ? r.height : r.width;
+        const at = vertical ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
+        const start = Math.abs(at - p) * len > 8 ? at : p;
         if (start !== p) onChange(store(mfDb(start)));
-        drag.current = { x: e.clientX, p: start, w: r.width };
+        drag.current = { x: vertical ? -e.clientY : e.clientX, p: start, w: len };
       }}
       onPointerMove={(e) => {
         const d = drag.current;
         if (!d) return;
-        onChange(store(mfDb(d.p + ((e.clientX - d.x) / d.w) * (e.shiftKey ? 0.2 : 1))));
+        const now = vertical ? -e.clientY : e.clientX;
+        onChange(store(mfDb(d.p + ((now - d.x) / d.w) * (e.shiftKey ? 0.2 : 1))));
       }}
       onPointerUp={() => void (drag.current = null)}
     >
@@ -128,9 +135,9 @@ export function MeterFader({
           </span>
         ))}
       </span>
-      <span className="zero" style={{ left: `${mfPos(0) * 100}%` }} />
+      <span className="zero" style={vertical ? { bottom: `${mfPos(0) * 100}%` } : { left: `${mfPos(0) * 100}%` }} />
       <span className="clip" ref={clip} onClick={(e) => { e.stopPropagation(); e.currentTarget.classList.remove("on"); }} />
-      <span className="knob" style={{ left: `${p * 100}%` }} />
+      <span className="knob" style={vertical ? { bottom: `${p * 100}%` } : { left: `${p * 100}%` }} />
       <span className="val num">{formatDb(db)}</span>
     </div>
   );
