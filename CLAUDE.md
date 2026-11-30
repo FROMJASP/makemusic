@@ -137,9 +137,8 @@ nooit een tweede.
 - **Scrollen**: boven de clips (`.tl`) scrolt het wiel horizontaal, boven de
   sporenkoppen verticaal; Shift en zijwaarts vegen blijven gewoon, Ctrl/Cmd zoomt.
 - **Click is de M van het clickspoor**: één schakelaar (`click`), geen `mute.__click` meer.
-- **Inspector** (`Inspector` in `MixWindow.tsx`, `StudioState.inspector`): links in
-  het Edit-venster de strook van het gekozen spoor en de master, zoals in Logic.
-  Knop in de sporenlijst, commando `inspector` (Logic: I).
+- **Inspector** (`Inspector` in `MixWindow.tsx`): de strook van het gekozen spoor en
+  de master, zoals in Logic; een paneel van de indeling. Commando `inspector` (Logic: I).
 - **Los Mix-venster** (tweede scherm, vanaf 0.10.0): knop naast Edit|Mix opent
   `/studio/mixer?song=` (`RemoteMix.tsx`) als Tauri-venster `mix` (in de browser een
   popup). `src/lib/mixLink.ts`: Tauri-events of BroadcastChannel. Het hoofdvenster
@@ -153,6 +152,17 @@ nooit een tweede.
   (`ColorPicker.tsx`, `TrackSpec.color`).
 - **Fader en pan**: dubbelklik of Alt-klik zet terug op 0 dB of het midden.
 - **Rasterlijnen** volgen Grid: maatstrepen plus zachtere lijnen per tel of 1/8.
+- **Indeling** (`src/lib/layout.ts`, `LayoutUI.tsx`, 30-11-2026): panelen `inspector`,
+  `tracks`, `panel` links of rechts of verborgen (CSS `order`, geen JSX verplaatsen),
+  spoorkoppen links of rechts (`.edit.hdr-right`, `--hdl` is waar de tijdlijn begint:
+  gebruik die, niet `--hd`, voor posities), accentkleur (`data-accent` op html, de
+  `--acc-*`/`--sel*`-variabelen; nooit meer een vaste blauwe kleur). Menu View en
+  View > Customize layout (slepen of pijltjes), templates OhMyDAW/Pro Tools/Logic/
+  Ableton. Per computer in `ohmydaw-layout`, met een account in `users.prefs`
+  (`/api/prefs`, migratie `drizzle/0005_prefs.sql`, op prod en dev gedraaid),
+  exporteren en importeren als json. Hoort bij de persoon, niet bij het project.
+- **Devlog** op `/devlog` (`src/content/devlog.ts`): zet elke nieuwe feature erbij,
+  in het Engels, voor muzikanten geschreven.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,
   slepen omhoog of omlaag (Shift fijn), pijltjes (Shift tien). Decimalen mogen.
 - **Transportmenu's** (rechtermuisknop): Play kiest of stoppen teruggaat naar de

@@ -1,0 +1,166 @@
+// De indeling van de studio: welke panelen je ziet, links of rechts, de
+// spoorkoppen links (Pro Tools) of rechts (Ableton), en de accentkleur. Hoort bij
+// de persoon, niet bij een project: per computer bewaard, met een account ook op
+// de server (zodat je op een andere computer je eigen indeling hebt), en als
+// bestand te exporteren en importeren.
+
+export const PANELS = ["inspector", "tracks", "panel"] as const;
+export type PanelId = (typeof PANELS)[number];
+export const ACCENTS = ["neutral", "blue", "green", "orange", "purple"] as const;
+export type Accent = (typeof ACCENTS)[number];
+
+export interface Layout {
+  v: 1;
+  /** Van buiten naar binnen: links het eerste paneel helemaal links. */
+  left: PanelId[];
+  /** Van binnen naar buiten: rechts het laatste paneel helemaal rechts. */
+  right: PanelId[];
+  headers: "left" | "right";
+  accent: Accent;
+  updatedAt: number;
+}
+
+export type LayoutTemplate = "default" | "protools" | "logic" | "ableton";
+
+const T = (left: PanelId[], right: PanelId[], headers: "left" | "right"): Omit<Layout, "accent" | "updatedAt" | "v"> => ({ left, right, headers });
+export const LAYOUT_TEMPLATES: Record<LayoutTemplate, { name: string; parts: Omit<Layout, "accent" | "updatedAt" | "v"> }> = {
+  default: { name: "OhMyDAW", parts: T(["inspector", "tracks"], ["panel"], "left") },
+  // Pro Tools: de Tracks-lijst links, geen inspector, rechts niets.
+  protools: { name: "Pro Tools", parts: T(["tracks"], [], "left") },
+  // Logic: de inspector links, rechts de bibliotheek en browsers.
+  logic: { name: "Logic Pro", parts: T(["inspector"], ["panel"], "left") },
+  // Ableton: de browser links, de spoorkoppen rechts van de clips.
+  ableton: { name: "Ableton Live", parts: T(["panel"], [], "right") },
+};
+
+export function defaultLayout(): Layout {
+  return { v: 1, ...LAYOUT_TEMPLATES.default.parts, accent: "neutral", updatedAt: 0 };
+}
+
+/** Alleen wat klopt; de rest uit de standaard. Zo kan een bestand of oude versie niets stukmaken. */
+export function cleanLayout(x: unknown): Layout {
+  const d = defaultLayout();
+  if (!x || typeof x !== "object") return d;
+  const o = x as Partial<Layout>;
+  const seen = new Set<PanelId>();
+  const list = (a: unknown) =>
+    (Array.isArray(a) ? a : []).filter((p): p is PanelId => (PANELS as readonly string[]).includes(p) && !seen.has(p) && !!seen.add(p));
+  const left = list(o.left);
+  const right = list(o.right);
+  return {
+    v: 1,
+    left,
+    right,
+    headers: o.headers === "right" ? "right" : "left",
+    accent: (ACCENTS as readonly string[]).includes(o.accent as string) ? (o.accent as Accent) : d.accent,
+    updatedAt: typeof o.updatedAt === "number" ? o.updatedAt : 0,
+  };
+}
+
+export function hidden(l: Layout): PanelId[] {
+  return PANELS.filter((p) => !l.left.includes(p) && !l.right.includes(p));
+}
+
+/** Een paneel ergens neerzetten: aan een kant op plek `index`, of weg (side null). */
+export function movePanel(l: Layout, p: PanelId, side: "left" | "right" | null, index?: number): Layout {
+  const left = l.left.filter((x) => x !== p);
+  const right = l.right.filter((x) => x !== p);
+  if (side === "left") left.splice(index ?? left.length, 0, p);
+  if (side === "right") right.splice(index ?? right.length, 0, p);
+  return { ...l, left, right };
+}
+
+/** Een paneel tonen of verbergen; tonen zet het terug aan de kant van de standaard. */
+export function togglePanel(l: Layout, p: PanelId): Layout {
+  if (l.left.includes(p) || l.right.includes(p)) return movePanel(l, p, null);
+  const home = LAYOUT_TEMPLATES.default.parts.right.includes(p) ? "right" : "left";
+  return movePanel(l, p, home, home === "left" ? 0 : undefined);
+}
+
+// ---------------------------------------------------------------- bewaren
+
+const KEY = "ohmydaw-layout";
+let cache: Layout | null = null;
+let raw: string | null = null;
+const listeners = new Set<() => void>();
+
+export function layoutNow(): Layout {
+  if (cache) return cache;
+  try {
+    raw = localStorage.getItem(KEY);
+    cache = cleanLayout(raw ? JSON.parse(raw) : null);
+  } catch {
+    cache = defaultLayout();
+  }
+  return cache;
+}
+
+export function subscribeLayout(l: () => void) {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+}
+
+let pushTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Een nieuwe indeling: hier bewaren, de accentkleur zetten, en met een account naar de server. */
+export function setLayout(next: Layout, opts: { fromServer?: boolean } = {}) {
+  const l = cleanLayout({ ...next, updatedAt: opts.fromServer ? next.updatedAt : Date.now() });
+  cache = l;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(l));
+  } catch {}
+  applyAccent(l.accent);
+  listeners.forEach((f) => f());
+  if (!opts.fromServer) {
+    if (pushTimer) clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => void pushLayout(l), 800);
+  }
+}
+
+export function applyAccent(a: Accent) {
+  if (typeof document === "undefined") return;
+  if (a === "neutral") delete document.documentElement.dataset.accent;
+  else document.documentElement.dataset.accent = a;
+}
+
+/** Voor in <head>: de accentkleur zetten voor de eerste tekening. */
+export const ACCENT_SCRIPT = `try{var l=JSON.parse(localStorage.getItem(${JSON.stringify(KEY)})||"null");if(l&&${JSON.stringify(ACCENTS.slice(1))}.indexOf(l.accent)>=0)document.documentElement.dataset.accent=l.accent}catch(e){}`;
+
+// ---------------------------------------------------------------- account
+
+/** Naar de server, als er iemand ingelogd is (anders weigert die stil). */
+async function pushLayout(l: Layout) {
+  try {
+    await fetch("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ layout: l }) });
+  } catch {}
+}
+
+/** Bij het openen met een account: de indeling van de server, als die nieuwer is. */
+export async function pullLayout() {
+  try {
+    const r = await fetch("/api/prefs");
+    if (!r.ok) return;
+    const j = (await r.json()) as { layout?: unknown };
+    if (!j.layout) {
+      // Nog niets op de server: wat hier staat gaat erheen.
+      const here = layoutNow();
+      if (here.updatedAt > 0) void pushLayout(here);
+      return;
+    }
+    const server = cleanLayout(j.layout);
+    if (server.updatedAt > layoutNow().updatedAt) setLayout(server, { fromServer: true });
+    else if (server.updatedAt < layoutNow().updatedAt) void pushLayout(layoutNow());
+  } catch {}
+}
+
+// ---------------------------------------------------------------- bestand
+
+export function exportLayout(l: Layout): Blob {
+  return new Blob([JSON.stringify({ ohmydaw: "layout", ...l }, null, 2)], { type: "application/json" });
+}
+
+export async function importLayout(file: File): Promise<Layout> {
+  const j = JSON.parse(await file.text()) as Record<string, unknown>;
+  if (j.ohmydaw !== "layout") throw new Error("not a layout file");
+  return cleanLayout(j);
+}

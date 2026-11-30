@@ -1,0 +1,75 @@
+// De devlog: wat er nieuw is, voor wie OhMyDAW gebruikt. Nieuwste bovenaan.
+// Schrijf het voor muzikanten, niet voor programmeurs; zet bij een nieuwe feature
+// hier een regel bij.
+
+export interface DevlogEntry {
+  date: string; // JJJJ-MM-DD
+  version?: string;
+  title: string;
+  items: string[];
+}
+
+export const DEVLOG: DevlogEntry[] = [
+  {
+    date: "2026-11-30",
+    version: "0.10.2",
+    title: "Make OhMyDAW yours",
+    items: [
+      "Customize the layout: show or hide the track list, the inspector and the side panel, and put each of them on the left or the right. Drag them in View > Customize layout.",
+      "Track headers on the left like Pro Tools, or on the right like Ableton. Start from a Pro Tools, Logic or Ableton layout and change what you like.",
+      "Pick an accent color for buttons and selections. The default is a calm neutral.",
+      "Your layout follows your account to every computer, and you can export it to a file and import it anywhere, also offline.",
+      "Recording starts exactly at the playhead. What you play during the count-in (and an optional pre-roll) is kept, hidden before the region: drag its left edge out to get that intro back.",
+      "Fixed: a take could land seconds too late and miss its start.",
+      "Selected regions no longer get a white outline, and clips stay under the track headers when you scroll.",
+      "Slightly larger track headers and buttons.",
+    ],
+  },
+  {
+    date: "2026-11-30",
+    version: "0.10.0",
+    title: "A second screen for the mixer",
+    items: [
+      "Open the Mix window in its own window and put it on another screen. Faders, pan, solo, mute, arm and meters stay in sync, and the transport keys work from there too.",
+      "Give every track its own color.",
+      "Double-click a fader to reset it to 0 dB, or a pan knob to center it.",
+      "Grid lines follow the grid: beats or eighths between the bar lines.",
+      "The mouse wheel scrolls through time over the clips and through tracks over the track headers.",
+      "The inspector: the channel strip of the selected track on the left of the Edit window, like Logic.",
+      "Selections follow the grid, or are free with the grid off. A box at the top shows the start, end and length of what you selected.",
+      "Click and the click track's mute are one switch.",
+    ],
+  },
+  {
+    date: "2026-11-30",
+    version: "0.9.0",
+    title: "Hear every track you record",
+    items: [
+      "Input monitoring on as many tracks as you like at once, each with its own fader, pan and mute, through the native engine.",
+      "Pro Tools hotkeys: T and R zoom, B separates, F fades. Your own hotkey sets get new template keys automatically.",
+      "Choose your mouse pointer under Setup > Preferences.",
+    ],
+  },
+  {
+    date: "2026-11-30",
+    version: "0.8.0",
+    title: "Takes, comps and one title bar",
+    items: [
+      "Open a track's takes below it and comp them by dragging over bars, like in Logic. Hide takes you don't need without deleting them.",
+      "Several comps per track, to try out different versions.",
+      "Turn rulers on and off, drag a loop in the ruler, and see when Click or Count In only work while recording.",
+      "One bar at the top of the window instead of two.",
+    ],
+  },
+  {
+    date: "2026-11-30",
+    version: "0.5.0",
+    title: "Our own audio engine",
+    items: [
+      "Playback and recording run on OhMyDAW's own engine, written in Rust, straight to your audio interface: ASIO on Windows, Core Audio on Mac, ALSA and JACK on Linux.",
+      "Drums, the chord guide and effects play through the engine too, and every sound is checked automatically against the export.",
+      "No account needed: your projects stay on your computer. Sign in to keep them in your account as well.",
+      "A sample browser for your own folders: listen, then drag a sample onto a track.",
+    ],
+  },
+];

@@ -18,6 +18,7 @@ const TEXT = {
     intro: "OhMyDAW is a free, open-source DAW made by Jasper Hartsuijker in the Netherlands. This page says what we keep about you and why. We keep as little as we can.",
     sections: [
       ["Your account", "Your email address, your name if you give one, and your password as a salted scrypt hash (never the password itself). If you sign in with Google or Discord, we keep which account that is (its id) and the email address it gives us. We use this only to sign you in."],
+      ["Your layout", "With an account we also keep how you arranged the studio (which panels you show and where, and your accent color), so it follows you to other computers."],
       ["Without an account", "You don't need an account. Without one, your projects stay in OhMyDAW on this computer and we keep nothing about them."],
       ["Your projects", "With an account, your songs live on our server: titles, chords, tracks, regions, drum patterns, the mix and how you left the studio. Of your recordings we only keep the details (length, tempo, where they sit). The sound itself stays in your browser on the computer you recorded on and is never uploaded."],
       ["Your sample folders", "Folders you add under Files are read on your computer only. We never see their names or contents; a sample is copied into your project, on your computer, when you put it on a track."],
@@ -36,6 +37,7 @@ const TEXT = {
     intro: "OhMyDAW is een gratis DAW met open broncode, gemaakt door Jasper Hartsuijker in Nederland. Hier staat wat we van je bewaren en waarom. Zo weinig mogelijk.",
     sections: [
       ["Je account", "Je e-mailadres, je naam als je die opgeeft, en je wachtwoord als scrypt-hash met zout (nooit het wachtwoord zelf). Log je in met Google of Discord, dan bewaren we welk account dat is (het id) en het e-mailadres dat we krijgen. Alleen om je in te laten loggen."],
+      ["Je indeling", "Met een account bewaren we ook hoe je de studio hebt ingedeeld (welke panelen je toont en waar, en je accentkleur), zodat die meegaat naar andere computers."],
       ["Je projecten", "Je stukken staan op onze server: titels, akkoorden, sporen, regions, drumpatronen, de mix en hoe je de studio achterliet. Van je opnames bewaren we alleen de gegevens (lengte, tempo, waar ze staan). Het geluid zelf blijft in je browser op de computer waarop je opnam en gaat nooit naar ons."],
       ["Nieuw wachtwoord", "Vraag je een nieuw wachtwoord aan, dan bewaren we een hash van de link die we mailen, een uur lang, zodat hij één keer werkt."],
       ["Cookies", "mm_session houdt je ingelogd (een willekeurig token; wij bewaren alleen een hash). mm_oauth bestaat tien minuten terwijl je met Google of Discord inlogt. Geen volgen, geen reclame, geen analysecookies."],

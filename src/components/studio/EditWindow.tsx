@@ -35,6 +35,8 @@ import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
 import { Meter } from "./Meter";
 import { Inspector, MixWindow, StripSpec } from "./MixWindow";
 import { ColorPicker } from "./ColorPicker";
+import { DropZone, LayoutBar, PanelOverlay, useLayout, ViewMenu } from "./LayoutUI";
+import { layoutNow, pullLayout, setLayout, togglePanel, type PanelId } from "@/lib/layout";
 import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { localBackend, serverBackend } from "@/lib/projectStore";
@@ -266,7 +268,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const selNow = sel;
   const [selected, setSelected] = useState(saved0.selected && tracks.some((t) => t.id === saved0.selected) ? saved0.selected : firstTrackId);
   // Click en de M van het clickspoor zijn één schakelaar: Click uit is het spoor gedempt.
-  const [inspector, setInspector] = useState(saved0.inspector ?? true);
+  // De indeling hoort bij jou, niet bij het project (src/lib/layout.ts).
+  const layout = useLayout();
+  const shownPanel = (p: PanelId) => layout.left.includes(p) || layout.right.includes(p);
+  const inspector = shownPanel("inspector");
+  const [customizing, setCustomizing] = useState(false);
+  /** Links van buiten naar binnen (0, 1, ...), dan de tijdlijn (50), dan rechts (60, ...). */
+  const panelOrder = (p: PanelId) => (layout.left.includes(p) ? layout.left.indexOf(p) : 60 + layout.right.indexOf(p));
+  const panelAt = (p: PanelId) => (layout.left.includes(p) ? "at-left" : "at-right");
+  // Met een account: de indeling van de server, als die nieuwer is.
+  useEffect(() => {
+    if (account) void pullLayout();
+  }, [account]);
   // Het Mix-venster in een eigen venster (zie "los Mix-venster" verderop).
   const [detached, setDetached] = useState(false);
   const detachedRef = useRef(false);
@@ -355,7 +368,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }
       e.preventDefault();
       const box = el.getBoundingClientRect();
-      const hd = parseFloat(getComputedStyle(el).getPropertyValue("--hd")) || 330;
+      // Waar de tijdlijn begint: na de spoorkoppen, of meteen als die rechts staan.
+      const hd = parseFloat(getComputedStyle(el).getPropertyValue("--hdl")) || 0;
       const x = e.clientX - box.left - hd + el.scrollLeft;
       setBarW((w) => {
         const next = Math.max(24, Math.min(240, w * Math.exp(-e.deltaY * 0.0025)));
@@ -470,8 +484,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Zoals in Pro Tools: van heel klein tot heel groot. Slepen aan de onderrand,
   // of Ctrl/Cmd + pijl omhoog/omlaag voor het geselecteerde spoor.
   // Kleiner dan 46 past de kop niet meer: dan vallen de naam en de knoppen weg.
-  const HEIGHTS = [46, 72, 110, 160, 240];
-  const DEFAULT_H = 46;
+  const HEIGHTS = [56, 80, 120, 170, 250];
+  const DEFAULT_H = 56;
   /** Tijdens het slepen alleen hier, pas bij loslaten in het stuk. */
   const [dragH, setDragH] = useState<{ id: string; h: number } | null>(null);
   const resizing = useRef<{ id: string; y: number; h: number } | null>(null);
@@ -1539,7 +1553,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       toggleEditMix: () => (detachedRef.current ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView((v) => (v === "edit" ? "mix" : "edit"))),
       showEdit: () => setView("edit"),
       showMix: () => (detachedRef.current ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView("mix")),
-      inspector: () => setInspector((v) => !v),
+      inspector: () => setLayout(togglePanel(layoutNow(), "inspector")),
+      toggleTracks: () => setLayout(togglePanel(layoutNow(), "tracks")),
+      togglePanel: () => setLayout(togglePanel(layoutNow(), "panel")),
+      customizeLayout: () => setCustomizing((v) => !v),
       newMono: () => !recording && addTrack(false),
       newStereo: () => !recording && addTrack(true),
       renameTrack: () => selTrack() && view === "edit" && setRenaming({ id: selected, at: "head" }),
@@ -1780,7 +1797,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, inspector, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, preRoll, drumFloat, export: exportOpts,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, preRoll, drumFloat, export: exportOpts,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -2115,6 +2132,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <Brand />
         <StudioMenus lang={lang} account={account}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
+          <ViewMenu s={s} onCustomize={() => setCustomizing(true)} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
         </StudioMenus>
         {meta === "title" ? (
           <input
@@ -2396,12 +2414,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       {view === "mix" ? (
         <MixWindow strips={strips} s={s} />
       ) : (
-      <div className="main">
+      <>
+      {customizing && <LayoutBar s={s} account={!!account} onDone={() => setCustomizing(false)} />}
+      <div className={`main ${customizing ? "customizing" : ""}`}>
+        {customizing && <DropZone side="left" s={s} />}
+        {customizing && <DropZone side="right" s={s} />}
         {inspector && (
-          <Inspector strips={strips} selected={selected} s={s} />
+          <div className={`lpanel inspw ${panelAt("inspector")}`} style={{ order: panelOrder("inspector") }}>
+            {customizing && <PanelOverlay p="inspector" s={s} />}
+            <Inspector strips={strips} selected={selected} s={s} />
+          </div>
         )}
         {/* lijst met sporen */}
-        <div className="side">
+        {shownPanel("tracks") && (
+        <div className={`side lpanel ${panelAt("tracks")}`} style={{ order: panelOrder("tracks") }}>
+          {customizing && <PanelOverlay p="tracks" s={s} />}
           <div className="ph">
             {s.tracks}
             <span className="addw">
@@ -2409,7 +2436,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 className={`b dark insp ${inspector ? "on" : ""}`}
                 {...hot.hk("inspector")}
                 title={s.cmds.inspector}
-                onClick={() => setInspector((v) => !v)}
+                onClick={() => setLayout(togglePanel(layout, "inspector"))}
               >
                 <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><rect x="1" y="1.5" width="10" height="9" rx="1" fill="none" stroke="currentColor" /><rect x="1" y="1.5" width="3.5" height="9" fill="currentColor" /></svg>
               </button>
@@ -2466,8 +2493,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           </div>
         </div>
 
+        )}
+
         {/* tijdlijn */}
-        <div className="edit" ref={editRef}>
+        <div className={`edit ${layout.headers === "right" ? "hdr-right" : ""}`} ref={editRef} style={{ order: 50 }}>
           <div style={{ position: "relative", minWidth: "max-content" }}>
             <div className="lane ruler">
               <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{s.barsBeats}</div>
@@ -2944,15 +2973,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               );
             })}
 
-            {shown > total && <div className="songend" style={{ left: `calc(var(--hd) + ${total * barW}px)` }} />}
-            {sel && <div className="selr" style={{ left: `calc(var(--hd) + ${sel.from * barW}px)`, width: (sel.to - sel.from) * barW }} />}
-            <div className={`cursor ${playing ? "blink" : ""}`} style={{ left: `calc(var(--hd) + ${cursor * barW}px)` }} />
-            <div className="playhead" ref={headRef} style={{ left: "var(--hd)", opacity: playing ? 1 : 0 }} />
+            {shown > total && <div className="songend" style={{ left: `calc(var(--hdl) + ${total * barW}px)` }} />}
+            {sel && <div className="selr" style={{ left: `calc(var(--hdl) + ${sel.from * barW}px)`, width: (sel.to - sel.from) * barW }} />}
+            <div className={`cursor ${playing ? "blink" : ""}`} style={{ left: `calc(var(--hdl) + ${cursor * barW}px)` }} />
+            <div className="playhead" ref={headRef} style={{ left: "var(--hdl)", opacity: playing ? 1 : 0 }} />
           </div>
         </div>
 
         {/* theorie */}
-        <div className="dock">
+        {shownPanel("panel") && (
+        <div className={`dock lpanel ${panelAt("panel")}`} style={{ order: panelOrder("panel") }}>
+          {customizing && <PanelOverlay p="panel" s={s} />}
           <div className="dtab">
             {challenge && <button className={tab === "challenge" ? "on" : ""} onClick={() => setTab("challenge")}>{s.challengeTab}</button>}
             <button className={tab === "theory" ? "on" : ""} onClick={() => setTab("theory")}>{s.theory}</button>
@@ -2972,7 +3003,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           {tab === "files" && <SampleBrowser s={s} onAdd={(f) => !recording && void importFiles([f], selected, cursor)} />}
           {tab === "challenge" && challenge && <ChallengePanel title={challenge.title} brief={challenge.brief} results={results} s={s} />}
         </div>
+        )}
       </div>
+      </>
       )}
 
       <input

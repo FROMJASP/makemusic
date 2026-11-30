@@ -6,6 +6,7 @@ import { LangProvider } from "@/i18n/client";
 import { UpdateNotice } from "@/components/UpdateCheck";
 import { NewVersion } from "@/components/NewVersion";
 import { CURSOR_SCRIPT } from "@/lib/cursor";
+import { ACCENT_SCRIPT } from "@/lib/layout";
 
 const fraunces = Fraunces({
   subsets: ["latin"],
@@ -29,7 +30,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={lang} className={`${fraunces.variable} ${nunito.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: CURSOR_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: CURSOR_SCRIPT + ACCENT_SCRIPT }} />
       </head>
       <body>
         <LangProvider lang={lang}>

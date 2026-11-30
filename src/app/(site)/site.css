@@ -151,3 +151,16 @@ html:has(.site) { scrollbar-color: #3a3a3e #0b0b0c; background: #0b0b0c; }
 .site .legal h2 { font-size: 17px; margin-bottom: 4px; }
 .site .legal .upd { color: #9a9aa0; font-size: 13px; }
 .site .legal .links { margin-top: 12px; color: #9a9aa0; }
+
+/* Devlog: per versie een rij, datum links. */
+.site .top.solid { position: sticky; background: rgba(11, 11, 12, .82); backdrop-filter: blur(10px); }
+.site .devlog { padding-top: 64px; padding-bottom: 96px; max-width: 860px; }
+.site .devlog h1 { font-size: clamp(32px, 5vw, 48px); font-weight: 700; }
+.site .devlog .lead { margin: 12px 0 0; max-width: 560px; }
+.site .devlog .entries { list-style: none; margin: 48px 0 32px; padding: 0; }
+.site .devlog .entries > li { display: grid; grid-template-columns: 150px 1fr; gap: 24px; padding: 28px 0; background: var(--rule) top / 100% 1px no-repeat; }
+.site .devlog .meta { display: flex; flex-direction: column; gap: 6px; color: var(--ink3); font-size: 13px; }
+.site .devlog .ver { align-self: flex-start; font: 600 12px/1 ui-monospace, "SF Mono", Menlo, monospace; color: var(--green); letter-spacing: .06em; }
+.site .devlog h2 { font-size: 20px; font-weight: 600; margin-bottom: 10px; }
+.site .devlog ul { margin: 0; padding-left: 18px; color: var(--ink2); display: grid; gap: 6px; }
+@media (max-width: 760px) { .site .devlog .entries > li { grid-template-columns: 1fr; gap: 8px; } }

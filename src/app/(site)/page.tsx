@@ -54,6 +54,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         <Link href="/" className="brand"><Brand className="brand-in" /></Link>
         <nav>
           <a href="#features" className="hide-sm">{s.navFeatures}</a>
+          <Link href="/devlog" className="hide-sm">Devlog</Link>
           <a href={DISCORD_URL} className="hide-sm">Discord</a>
           <a href={primary?.href ?? "#download"} className="btn">{s.downloadAll}</a>
         </nav>
@@ -170,7 +171,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
       <footer className="wrap foot">
         <span>{s.footer}</span>
         <span>
-          <a href={DISCORD_URL}>Discord</a> · <a href={CONTRIBUTING_URL}>{s.contribute}</a> · <Link href="/privacy">Privacy</Link> · <a href={SOURCE_URL}>{s.source}</a>
+          <Link href="/devlog">Devlog</Link> · <a href={DISCORD_URL}>Discord</a> · <a href={CONTRIBUTING_URL}>{s.contribute}</a> · <Link href="/privacy">Privacy</Link> · <a href={SOURCE_URL}>{s.source}</a>
         </span>
       </footer>
     </div>
