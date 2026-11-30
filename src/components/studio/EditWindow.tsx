@@ -9,6 +9,7 @@
 // elders in de app: zestig keer per seconde de staat verzetten laat alles
 // hertekenen.
 
+import { askConfirm } from "./Dialog";
 import { Brand } from "@/components/Brand";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song, Take } from "@/db/schema";
@@ -602,9 +603,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (selected === groupId) setSelected(tracks.find((t) => t.group === groupId)?.id ?? tracks[0]?.id ?? "");
   }
 
-  function deleteTrack(id: string, name: string) {
+  async function deleteTrack(id: string, name: string) {
     if (tracksOf(data).filter((t) => t.kind !== "group").length <= 1 && tracks.find((t) => t.id === id)?.kind !== "group") return;
-    if (!window.confirm(s.deleteTrackAsk(name))) return;
+    if (!(await askConfirm(s.deleteTrackAsk(name), { danger: true, ok: s.askDelete, cancel: s.askCancel }))) return;
     update((d) => {
       d.tracks = tracksOf(d).filter((t) => t.id !== id);
       for (const t of d.tracks) if (t.group === id) delete t.group;
@@ -1433,7 +1434,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
 
   async function removeTake(take: Take) {
-    if (!window.confirm(s.deleteTakeAsk(take.name))) return;
+    if (!(await askConfirm(s.deleteTakeAsk(take.name), { danger: true, ok: s.askDelete, cancel: s.askCancel }))) return;
     if (auditioning === take.id) {
       audition.current?.stop();
       setAuditioning(null);
@@ -1535,7 +1536,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
     const want = takeSeconds(take);
     if (ask && want > 0 && Math.abs(seconds - want) > 0.5) {
-      if (!window.confirm(s.durationDiffers(`${seconds.toFixed(1)} s`, `${want.toFixed(1)} s`))) return false;
+      if (!(await askConfirm(s.durationDiffers(`${seconds.toFixed(1)} s`, `${want.toFixed(1)} s`), { ok: s.askUseAnyway, cancel: s.askCancel }))) return false;
     }
     await putTake(take.id, file);
     forgetTake(take.id);
@@ -3279,7 +3280,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                           className="b"
                           title={s.deleteComp}
                           disabled={recording || cs.sets.length < 2}
-                          onClick={() => window.confirm(s.deleteCompAsk(cs.sets[cs.active].name)) && editComps(tr.id, (d, cur) => deleteComp(d, tr.id, cur, cs.active))}
+                          onClick={async () => (await askConfirm(s.deleteCompAsk(cs.sets[cs.active].name), { danger: true, ok: s.askDelete, cancel: s.askCancel })) && editComps(tr.id, (d, cur) => deleteComp(d, tr.id, cur, cs.active))}
                         >×</button>
                       </div>
                       <div className="tl" style={{ width }}>

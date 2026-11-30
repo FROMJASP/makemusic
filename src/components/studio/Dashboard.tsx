@@ -5,6 +5,7 @@
 // met een knop terug. Challenges staan er voorlopig niet in (Jasper, 30-11-2026);
 // projecten die er al een hebben houden hun Challenge-paneel.
 
+import { askConfirm } from "./Dialog";
 import { Brand } from "@/components/Brand";
 import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
@@ -211,8 +212,8 @@ export function Dashboard({ lang, projects: serverProjects, account }: { lang: L
                       <button
                         className="b dark"
                         title={s.deleteProject}
-                        onClick={() => {
-                          if (!window.confirm(s.deleteProjectAsk(p.title))) return;
+                        onClick={async () => {
+                          if (!(await askConfirm(s.deleteProjectAsk(p.title), { danger: true, ok: s.askDelete, cancel: s.askCancel }))) return;
                           if (p.local) void deleteLocalProject(p.id).then(loadLocal);
                           else void deleteProject(p.id);
                         }}

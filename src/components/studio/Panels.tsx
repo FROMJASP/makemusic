@@ -4,6 +4,7 @@
 // toonsoort), Song (delen, maten, tekst) en Challenge (de eisen, afgevinkt).
 // Alles wat hier over muziek staat komt uit de gecontroleerde theoriecode.
 
+import { askConfirm } from "./Dialog";
 import { useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import type { SongData, Section } from "@/lib/song";
@@ -100,8 +101,8 @@ export function SongPanel({ data, update, s, onBarsChanged }: {
               className="b dark"
               title={s.deleteSection}
               disabled={data.sections.length === 1}
-              onClick={() => {
-                if (!window.confirm(s.deleteSectionAsk(sec.name))) return;
+              onClick={async () => {
+                if (!(await askConfirm(s.deleteSectionAsk(sec.name), { danger: true, ok: s.askDelete, cancel: s.askCancel }))) return;
                 update((d) => void d.sections.splice(i, 1));
                 onBarsChanged?.();
               }}

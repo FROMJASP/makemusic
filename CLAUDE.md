@@ -209,6 +209,9 @@ nooit een tweede.
   (`mix.click.color`).
 - **Spoorkop**: panknop (`Knob`) en een staande `MeterFader` die meegroeit; laag spoor
   (< 50 px) een liggende balk zonder pan.
+- **Nooit browser-UI** (Jasper, 30-11-2026: "dat mag nooit gebeuren onthoud dit"): geen
+  `window.confirm/alert/prompt`. Vragen via `askConfirm` (`studio/Dialog.tsx`,
+  `DialogHost` in `HotkeysProvider`), weggooien met een rode knop, Enter en Esc.
 - **Devlog** op `/devlog` (`src/content/devlog.ts`): zet elke nieuwe feature erbij,
   in het Engels, voor muzikanten geschreven.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,

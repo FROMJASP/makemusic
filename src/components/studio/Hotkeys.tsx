@@ -6,6 +6,7 @@
 // Sets staan op deze computer (localStorage), zodat iedereen die hier werkt een
 // eigen set kan kiezen. Het rekenwerk staat in src/lib/hotkeys.ts.
 
+import { askConfirm, DialogHost } from "./Dialog";
 import { installKeepInView } from "@/lib/keepInView";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
@@ -309,6 +310,7 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
   return (
     <Ctx.Provider value={api}>
       {children}
+      <DialogHost />
       {(mapping || listening) && (
         <MapBar
           s={s}
@@ -399,8 +401,8 @@ export function HotkeysPanel({ s }: { s: StudioDict }) {
           onBlur={(e) => e.target.value.trim() && api.renameSet(api.active.id, e.target.value.trim())}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
-        <button className="b dark" title={s.hkResetHint(TEMPLATES[api.active.template].name)} onClick={() => window.confirm(s.hkResetAsk) && api.resetSet(api.active.id)}>{s.hkReset}</button>
-        <button className="b dark" disabled={api.sets.length < 2} onClick={() => window.confirm(s.hkDeleteAsk(api.active.name)) && api.deleteSet(api.active.id)}>{s.hkDelete}</button>
+        <button className="b dark" title={s.hkResetHint(TEMPLATES[api.active.template].name)} onClick={async () => (await askConfirm(s.hkResetAsk, { ok: s.hkReset, cancel: s.askCancel })) && api.resetSet(api.active.id)}>{s.hkReset}</button>
+        <button className="b dark" disabled={api.sets.length < 2} onClick={async () => (await askConfirm(s.hkDeleteAsk(api.active.name), { danger: true, ok: s.askDelete, cancel: s.askCancel })) && api.deleteSet(api.active.id)}>{s.hkDelete}</button>
       </div>
       <div className="sets">
         <span>{s.hkNewFrom}</span>

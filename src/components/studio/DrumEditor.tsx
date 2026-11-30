@@ -9,6 +9,7 @@
 // kan los zweven (en groter); tijdens het afspelen van het stuk loopt de
 // playhead mee over de stappen.
 
+import { askConfirm } from "./Dialog";
 import { useEffect, useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import type { TrackSpec } from "@/lib/song";
@@ -296,8 +297,8 @@ export function DrumEditor({
           className="b dark"
           title={s.deletePattern}
           disabled={kit.patterns.length < 2}
-          onClick={() => {
-            if (!window.confirm(s.deletePatternAsk(pattern.name))) return;
+          onClick={async () => {
+            if (!(await askConfirm(s.deletePatternAsk(pattern.name), { danger: true, ok: s.askDelete, cancel: s.askCancel }))) return;
             const rest = kit.patterns.filter((p) => p.id !== pattern.id);
             onKit((k) => ({ ...k, patterns: k.patterns.filter((p) => p.id !== pattern.id) }));
             onPattern(rest[0].id);
