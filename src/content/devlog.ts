@@ -18,7 +18,10 @@ export const DEVLOG: DevlogEntry[] = [
       "Phase invert (Ø) on every track: for two mics on one source, or a bass DI with its amp. It works for playback, monitoring and export.",
       "Drag the volume and pan of a track right in its track header. Shift for fine, double-click to reset.",
       "Choose which buttons and fields every track header shows, in View > Customize layout.",
-      "Bigger buttons on the tracks.",
+      "Bigger buttons on the tracks, lined up on one grid.",
+      "Right-click a track button for more: solo safe, solo only this track, mute all others, record safe, arm all, monitor only this track.",
+      "Right-click an empty spot in a track header to choose what every track header shows, or to flip the phase of that track.",
+      "The take count opens the take lanes itself, with a small arrow when a track has several takes.",
     ],
   },
   {

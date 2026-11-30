@@ -172,7 +172,10 @@ nooit een tweede.
   `verify:parity` heeft een omgedraaid spoor.
 - **Spoorkop naar keuze** (`Layout.parts`, `TRACK_PARTS`): opnemen, I, S, M, Ø, takebanen,
   ingang, takes, volume en pan (`MiniSlider.tsx`, slepen, dubbelklik terug), inserts,
-  meter. In de mixer en inspector staan altijd alle knoppen.
+  meter (Ø en takebanen standaard uit; het takes-vak klapt open). In de mixer en
+  inspector staan altijd alle knoppen. Rechtsklik op een knop: solo safe
+  (`SongData.soloSafe`), exclusief solo, record safe (`TrackSpec.recSafe`), enz.;
+  rechtsklik op een lege plek in de kop: wat de koppen tonen.
 - **Devlog** op `/devlog` (`src/content/devlog.ts`): zet elke nieuwe feature erbij,
   in het Engels, voor muzikanten geschreven.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,

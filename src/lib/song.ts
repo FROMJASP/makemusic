@@ -28,6 +28,8 @@ export interface TrackSpec {
   channel: number;
   /** Scherpgesteld: dit spoor neemt mee als je op opnemen drukt. */
   armed: boolean;
+  /** Record safe: dit spoor kan niet scherp gezet worden (een goede take beschermen). */
+  recSafe?: boolean;
   /**
    * Twee kanalen tegelijk opnemen in plaats van één. Uit is de gewone stand:
    * een gitaar komt op één kanaal binnen en hoort niet als stereo op schijf.
@@ -104,6 +106,8 @@ export interface SongData {
    * Per spoor meerdere comps om tussen te kiezen (zie src/lib/comps.ts). De
    * actieve comp staat altijd in `regions`; hier staan de andere bewaard.
    */
+  /** Solo safe: deze sporen (of __click, __chords) blijven klinken als een ander solo staat. */
+  soloSafe?: string[];
   comps?: Record<string, { active: number; sets: { name: string; regions: Region[] }[] }>;
   /** Per drumspoor de patroonblokken op de tijdlijn. */
   drumClips?: Record<string, DrumClip[]>;

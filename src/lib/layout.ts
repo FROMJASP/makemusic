@@ -13,12 +13,14 @@ export type Accent = (typeof ACCENTS)[number];
 export const TRACK_PARTS = ["rec", "monitor", "solo", "mute", "phase", "lanes", "input", "takeCount", "volume", "pan", "inserts", "meter"] as const;
 export type TrackPart = (typeof TRACK_PARTS)[number];
 export const DEFAULT_PARTS: Record<TrackPart, boolean> = {
-  rec: true, monitor: true, solo: true, mute: true, phase: true, lanes: true,
+  rec: true, monitor: true, solo: true, mute: true, phase: false, lanes: false,
   input: true, takeCount: true, volume: true, pan: true, inserts: false, meter: true,
 };
 
 export interface Layout {
   v: 1;
+  /** 2: Ø en de takebanen-knop staan standaard uit (het takes-vak heeft zelf een pijltje). */
+  rev?: number;
   /** Van buiten naar binnen: links het eerste paneel helemaal links. */
   left: PanelId[];
   /** Van binnen naar buiten: rechts het laatste paneel helemaal rechts. */
@@ -44,7 +46,7 @@ export const LAYOUT_TEMPLATES: Record<LayoutTemplate, { name: string; parts: Omi
 };
 
 export function defaultLayout(): Layout {
-  return { v: 1, ...LAYOUT_TEMPLATES.default.parts, parts: { ...DEFAULT_PARTS }, accent: "neutral", updatedAt: 0 };
+  return { v: 1, rev: 2, ...LAYOUT_TEMPLATES.default.parts, parts: { ...DEFAULT_PARTS }, accent: "neutral", updatedAt: 0 };
 }
 
 /** Alleen wat klopt; de rest uit de standaard. Zo kan een bestand of oude versie niets stukmaken. */
@@ -59,6 +61,7 @@ export function cleanLayout(x: unknown): Layout {
   const right = list(o.right);
   return {
     v: 1,
+    rev: 2,
     left,
     right,
     headers: o.headers === "right" ? "right" : "left",
@@ -67,7 +70,9 @@ export function cleanLayout(x: unknown): Layout {
         const v = (o.parts as Partial<Record<TrackPart, unknown>> | undefined)?.[k];
         // Een indeling van voor de onderdelen had alleen "inserts in de spoorkoppen".
         const old = k === "inserts" && (o as { trackInserts?: unknown }).trackInserts === true;
-        return [k, typeof v === "boolean" ? v : old || DEFAULT_PARTS[k]];
+        // Van voor rev 2 stonden Ø en de takebanen-knop standaard aan; die gaan terug naar de nieuwe standaard.
+        const stale = (o.rev ?? 1) < 2 && (k === "phase" || k === "lanes");
+        return [k, typeof v === "boolean" && !stale ? v : old || DEFAULT_PARTS[k]];
       }),
     ) as Record<TrackPart, boolean>,
     accent: (ACCENTS as readonly string[]).includes(o.accent as string) ? (o.accent as Accent) : d.accent,

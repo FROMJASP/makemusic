@@ -36,7 +36,7 @@ import { Meter } from "./Meter";
 import { Inspector, MixWindow, StripSpec } from "./MixWindow";
 import { ColorPicker } from "./ColorPicker";
 import { DropZone, LayoutBar, PanelOverlay, useLayout, ViewMenu } from "./LayoutUI";
-import { layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type TrackPart } from "@/lib/layout";
+import { layoutNow, pullLayout, setLayout, togglePanel, TRACK_PARTS, type PanelId, type TrackPart } from "@/lib/layout";
 import { MiniSlider } from "./MiniSlider";
 
 /** Elders (mixer, inspector) staan alle knoppen er altijd. */
@@ -638,7 +638,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             right: tr.stereo ? tr.channel + 1 : null,
             volumeDb: tr.volumeDb ?? 0,
             pan: tr.pan ?? 0,
-            audible: monAnySolo ? !!solo[tr.id] : !mute[tr.id],
+            audible: monAnySolo ? !!solo[tr.id] || (!!data.soloSafe?.includes(tr.id) && !mute[tr.id]) : !mute[tr.id],
             invert: !!tr.phase,
           })),
       ])
@@ -663,7 +663,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   // ---------------------------------------------------------------- afspelen
   const anySolo = Object.values(solo).some(Boolean);
-  const audible = (id: string) => (anySolo ? !!solo[id] : !mute[id]);
+  // Solo safe: blijft klinken als een ander solo staat (tenzij het zelf gedempt is).
+  const audible = (id: string) => (anySolo ? !!solo[id] || (!!data.soloSafe?.includes(id) && !(id === "__click" ? !click : mute[id])) : !mute[id]);
 
   function stopComps() {
     comps.current.forEach((c) => c.stop());
@@ -1931,16 +1932,28 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const recButtons = (tr: TrackSpec, p: Partial<Record<TrackPart, boolean>> = ALL_PARTS) => (
     <>
       {p.rec && <button
-        className={`b rec ${tr.armed ? (recording ? "on" : "on blink") : ""}`}
+        className={`b rec ${tr.armed ? (recording ? "on" : "on blink") : ""} ${tr.recSafe ? "safe" : ""}`}
         {...(tr.id === selected ? hot.hk("armTrack") : {})}
-        title={s.recArm}
-        disabled={recording}
+        title={tr.recSafe ? s.recSafeOn : `${s.recArm}. ${s.rightClickHint}`}
+        disabled={recording || tr.recSafe}
         onClick={(e) => { e.stopPropagation(); updateTrack(tr.id, (x) => void (x.armed = !x.armed)); }}
+        onContextMenu={(e) => { e.stopPropagation(); ctx.open(e, [
+          { label: s.recArm, checked: tr.armed, disabled: recording || tr.recSafe, onClick: () => updateTrack(tr.id, (x) => void (x.armed = !x.armed)) },
+          { label: s.recSafe, checked: !!tr.recSafe, onClick: () => updateTrack(tr.id, (x) => { if (x.recSafe) delete x.recSafe; else { x.recSafe = true; x.armed = false; } }) },
+          { kind: "sep" },
+          { label: s.armAll, disabled: recording, onClick: () => update((d) => { for (const t of tracksOf(d)) if (!t.recSafe && t.kind !== "drums") t.armed = true; }) },
+          { label: s.disarmAll, disabled: recording, onClick: () => update((d) => { for (const t of tracksOf(d)) t.armed = false; }) },
+        ]); }}
       >●</button>}
       {p.monitor && <button
         className={`b inp ${monitoring.has(tr.id) ? "on" : ""}`}
         title={lat !== null ? `${s.inputMonitor}. ${s.monitorLag(Math.round(lat))}` : s.inputMonitor}
         onClick={(e) => { e.stopPropagation(); toggleMonitor(tr.id); }}
+        onContextMenu={(e) => { e.stopPropagation(); ctx.open(e, [
+          { label: s.inputMonitor, checked: monitoring.has(tr.id), onClick: () => toggleMonitor(tr.id) },
+          { label: s.monitorOnly, onClick: () => setMonitoring(new Set([tr.id])) },
+          { label: s.monitorNone, disabled: !monitoring.size, onClick: () => setMonitoring(new Set()) },
+        ]); }}
       >I</button>}
     </>
   );
@@ -1952,13 +1965,39 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       onClick={(e) => { e.stopPropagation(); updateTrack(tr.id, (x) => void (x.phase ? delete x.phase : (x.phase = true))); }}
     >Ø</button>
   );
+  const anySoloNow = Object.values(solo).some(Boolean);
   const soloMute = (id: string, p: Partial<Record<TrackPart, boolean>> = ALL_PARTS) => (
     <>
-      {p.solo && <button className={`b solo ${solo[id] ? "on" : ""}`} {...(id === selected ? hot.hk("soloTrack") : {})} onClick={() => setSolo((m) => ({ ...m, [id]: !m[id] }))}>S</button>}
+      {p.solo && <button
+        className={`b solo ${solo[id] ? "on" : ""} ${data.soloSafe?.includes(id) ? "safe" : ""}`}
+        {...(id === selected ? hot.hk("soloTrack") : {})}
+        title={data.soloSafe?.includes(id) ? s.soloSafeOn : `Solo. ${s.rightClickHint}`}
+        onClick={() => setSolo((m) => ({ ...m, [id]: !m[id] }))}
+        onContextMenu={(e) => { e.stopPropagation(); ctx.open(e, [
+          { label: "Solo", checked: !!solo[id], onClick: () => setSolo((m) => ({ ...m, [id]: !m[id] })) },
+          { label: s.soloExclusive, onClick: () => setSolo({ [id]: true }) },
+          { label: s.soloClear, disabled: !anySoloNow, onClick: () => setSolo({}) },
+          { kind: "sep" },
+          { label: s.soloSafe, checked: !!data.soloSafe?.includes(id), hint: s.soloSafeHint, onClick: () => update((d) => {
+            const list = new Set(d.soloSafe ?? []);
+            if (list.has(id)) list.delete(id); else list.add(id);
+            d.soloSafe = [...list];
+          }) },
+        ]); }}
+      >S</button>}
       {!p.mute ? null : id === "__click" ? (
         <button className={`b mute ${click ? "" : "on"}`} onClick={() => setClick((c) => !c)}>M</button>
       ) : (
-        <button className={`b mute ${mute[id] ? "on" : ""}`} {...(id === selected ? hot.hk("muteTrack") : {})} onClick={() => setMute((m) => ({ ...m, [id]: !m[id] }))}>M</button>
+        <button
+          className={`b mute ${mute[id] ? "on" : ""}`}
+          {...(id === selected ? hot.hk("muteTrack") : {})}
+          onClick={() => setMute((m) => ({ ...m, [id]: !m[id] }))}
+          onContextMenu={(e) => { e.stopPropagation(); ctx.open(e, [
+            { label: s.mute, checked: !!mute[id], onClick: () => setMute((m) => ({ ...m, [id]: !m[id] })) },
+            { label: s.muteOthers, onClick: () => setMute(Object.fromEntries([...tracks.map((t) => t.id), "__chords"].filter((x) => x !== id).map((x) => [x, true]))) },
+            { label: s.unmuteAll, onClick: () => setMute({}) },
+          ]); }}
+        >M</button>
       )}
     </>
   );
@@ -2645,7 +2684,29 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               return (
                 <Fragment key={tr.id}>
                 <div className={`lane trk ${selected === tr.id ? "sel" : ""}`} onClick={() => setSelected(tr.id)}>
-                  <div className="hd" style={{ height: heightOf(tr) }}>
+                  <div
+                    className="hd"
+                    style={{ height: heightOf(tr) }}
+                    onContextMenu={(e) => {
+                      // Knoppen en velden hebben hun eigen menu; dit is voor de rest van de kop.
+                      if ((e.target as Element).closest("button, input, select, .mslider")) return;
+                      ctx.open(e, [
+                        { kind: "title", label: `${s.trackMenuTitle.toUpperCase()}: ${tr.name}` },
+                        { label: s.partNames.phase, checked: !!tr.phase, onClick: () => updateTrack(tr.id, (x) => void (x.phase ? delete x.phase : (x.phase = true))) },
+                        ...(tr.kind !== "drums" ? [{ label: s.recSafe, checked: !!tr.recSafe, onClick: () => updateTrack(tr.id, (x) => { if (x.recSafe) delete x.recSafe; else { x.recSafe = true; x.armed = false; } }) }] : []),
+                        { label: s.soloSafe, checked: !!data.soloSafe?.includes(tr.id), onClick: () => update((d) => {
+                          const list = new Set(d.soloSafe ?? []);
+                          if (list.has(tr.id)) list.delete(tr.id); else list.add(tr.id);
+                          d.soloSafe = [...list];
+                        }) },
+                        { kind: "sep" },
+                        { kind: "title", label: s.showInHeaders.toUpperCase() },
+                        ...TRACK_PARTS.map((k) => ({ label: s.partNames[k], checked: parts[k], onClick: () => setLayout({ ...layoutNow(), parts: { ...layoutNow().parts, [k]: !parts[k] } }) })),
+                        { kind: "sep" },
+                        { label: `${s.layCustomize}…`, onClick: () => setCustomizing(true) },
+                      ]);
+                    }}
+                  >
                     {resizer(tr)}
                     <span
                       className="cb pick"
@@ -2721,8 +2782,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                             title={s.showTakes}
                             onClick={(e) => { e.stopPropagation(); setOpenTakes((m) => ({ ...m, [tr.id]: !m[tr.id] })); }}
                           >
-                            {s.takes(own.length)}
-                            {(tr.hiddenTakes?.length ?? 0) > 0 && <small> · {s.hiddenCount(tr.hiddenTakes!.length)}</small>}
+                            <span className="tk">
+                              {s.takes(own.length)}
+                              {(tr.hiddenTakes?.length ?? 0) > 0 && <small> · {s.hiddenCount(tr.hiddenTakes!.length)}</small>}
+                            </span>
+                            {own.length > 1 && (
+                              <svg className="chev" viewBox="0 0 10 10" aria-hidden><path d={openTakes[tr.id] ? "M1.5 3.5h7L5 7.5z" : "M3.5 1.5v7L7.5 5z"} fill="currentColor" /></svg>
+                            )}
                           </button>}
                         </>
                       )}
