@@ -1,4 +1,4 @@
-//! De draaiende motor: een uitgang (klik, meeluisteren, later sporen) en een
+//! De draaiende motor: een uitgang (sporen, klik, meeluisteren) en een
 //! ingang (meters, meeluisteren, opnemen).
 //!
 //! Regels voor de audiothreads (de twee callbacks):
@@ -14,9 +14,10 @@ use std::io::BufWriter;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwap;
 use cpal::traits::{DeviceTrait, StreamTrait};
@@ -24,7 +25,8 @@ use cpal::{FromSample, SampleFormat, SizedSample};
 use serde::{Deserialize, Serialize};
 
 use crate::align::{transport_frame_at, OutputClock};
-use crate::click::ClickRenderer;
+use crate::arrange::{Arrangement, ArrangementSpec, Sample};
+use crate::playback::{Controls, Player};
 use crate::devices;
 use crate::tempo::{Position, TempoMap};
 
@@ -68,6 +70,8 @@ pub struct Status {
     pub input_latency_ms: Option<f64>,
     /// Keren dat er iets niet op tijd was (buffer te klein of computer te druk).
     pub dropouts: u64,
+    /// Hoe vaak een lus rond is gegaan sinds het afspelen begon.
+    pub laps: u64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -99,6 +103,16 @@ struct Shared {
     out_latency_ns: AtomicU64,
     in_latency_ns: AtomicU64,
     dropouts: AtomicU64,
+    /// Wat er klinkt. Wordt alleen vervangen, nooit gewijzigd.
+    arrangement: ArcSwap<Arrangement>,
+    /// Een lus van monster tot monster (NONE = geen lus).
+    loop_start: AtomicU64,
+    loop_end: AtomicU64,
+    /// Waar het afspelen ophoudt zonder lus (NONE = doorspelen).
+    end_frame: AtomicU64,
+    /// Stoppen met een korte uitfade in de audiothread, tegen een tik.
+    stop_request: AtomicBool,
+    laps: AtomicU64,
 }
 
 struct WavJob {
@@ -121,6 +135,11 @@ pub struct Engine {
     thread: Option<JoinHandle<()>>,
     writer_thread: Option<JoinHandle<()>>,
     writer_stop: Arc<AtomicBool>,
+    /// Het geluid van de takes, op de samplerate van de motor.
+    samples: Mutex<HashMap<String, Arc<Sample>>>,
+    /// Vervangen arrangementen blijven hier even bestaan, zodat de audiothread
+    /// nooit degene is die ze opruimt (dat zou geheugen vrijgeven in de callback).
+    retired: Mutex<Vec<(Instant, Arc<Arrangement>)>>,
 }
 
 fn f32_bits(v: f32) -> u32 {
@@ -190,6 +209,8 @@ impl Engine {
             thread: Some(thread),
             writer_thread: Some(writer_thread),
             writer_stop,
+            samples: Mutex::new(HashMap::new()),
+            retired: Mutex::new(vec![]),
         })
     }
 
@@ -198,14 +219,78 @@ impl Engine {
     }
 
     pub fn play(&self) {
+        self.shared.stop_request.store(false, Ordering::Release);
         self.shared.playing.store(true, Ordering::Release);
     }
 
-    /// Stopt het afspelen. Loopt er een opname, dan wordt die ook afgemaakt;
-    /// anders blijft de recorder draaien en verdwijnt je spel.
+    /// Afspelen vanaf `start`, tot `end` of in een lus. Alles in monsters op de tijdbalk.
+    pub fn play_range(&self, start: u64, end: Option<u64>, looped: Option<(u64, u64)>) {
+        let s = &self.shared;
+        s.stop_request.store(false, Ordering::Release);
+        s.playing.store(false, Ordering::Release);
+        match looped {
+            Some((a, b)) if b > a => {
+                s.loop_start.store(a, Ordering::Release);
+                s.loop_end.store(b, Ordering::Release);
+            }
+            _ => {
+                s.loop_end.store(NONE, Ordering::Release);
+            }
+        }
+        s.end_frame.store(end.unwrap_or(NONE), Ordering::Release);
+        s.laps.store(0, Ordering::Release);
+        s.seek_to.store(start, Ordering::Release);
+        s.playing.store(true, Ordering::Release);
+    }
+
+    /// Stopt het afspelen, met een uitfade van een paar milliseconden. Loopt er
+    /// een opname, dan wordt die ook afgemaakt; anders blijft de recorder draaien
+    /// en verdwijnt je spel.
     pub fn stop(&self) -> Option<Recording> {
-        self.shared.playing.store(false, Ordering::Release);
+        if self.shared.playing.load(Ordering::Acquire) {
+            self.shared.stop_request.store(true, Ordering::Release);
+            // De uitfade duurt 4 ms plus hoogstens een buffer.
+            let until = Instant::now() + Duration::from_millis(250);
+            while self.shared.playing.load(Ordering::Acquire) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            self.shared.playing.store(false, Ordering::Release);
+        }
         self.record_stop().ok().flatten()
+    }
+
+    /// Het geluid van een take, al op de samplerate van de motor, per kanaal.
+    pub fn load_sample(&self, id: String, channels: Vec<Vec<f32>>) -> Result<(), String> {
+        if channels.is_empty() || channels.iter().any(|c| c.len() != channels[0].len()) {
+            return Err("kanalen van ongelijke lengte".into());
+        }
+        self.samples.lock().unwrap().insert(id, Arc::new(Sample { channels }));
+        Ok(())
+    }
+
+    /// Welke van deze takes de motor nog niet heeft.
+    pub fn missing_samples(&self, ids: &[String]) -> Vec<String> {
+        let have = self.samples.lock().unwrap();
+        ids.iter().filter(|id| !have.contains_key(*id)).cloned().collect()
+    }
+
+    /// Takes die het project niet meer gebruikt uit het geheugen halen.
+    pub fn keep_samples(&self, ids: &[String]) {
+        self.samples.lock().unwrap().retain(|k, _| ids.contains(k));
+    }
+
+    /// Een nieuw arrangement: wat er klinkt en hoe het gemengd wordt. Mag
+    /// tijdens het afspelen; de fader glijdt naar zijn nieuwe stand.
+    pub fn set_arrangement(&self, spec: &ArrangementSpec) {
+        let arr = {
+            let samples = self.samples.lock().unwrap();
+            Arc::new(Arrangement::build(spec, &samples, self.info.sample_rate))
+        };
+        let old = self.shared.arrangement.swap(arr);
+        let mut retired = self.retired.lock().unwrap();
+        let now = Instant::now();
+        retired.retain(|(at, _)| now.duration_since(*at) < Duration::from_secs(2));
+        retired.push((now, old));
     }
 
     pub fn seek(&self, frame: u64) {
@@ -302,6 +387,7 @@ impl Engine {
             output_latency_ms: ns(&s.out_latency_ns),
             input_latency_ms: ns(&s.in_latency_ns),
             dropouts: s.dropouts.load(Ordering::Acquire),
+            laps: s.laps.load(Ordering::Acquire),
         }
     }
 }
@@ -405,6 +491,12 @@ fn open_streams(cfg: &EngineConfig) -> Result<Opened, String> {
         out_latency_ns: AtomicU64::new(0),
         in_latency_ns: AtomicU64::new(0),
         dropouts: AtomicU64::new(0),
+        arrangement: ArcSwap::from_pointee(Arrangement::empty()),
+        loop_start: AtomicU64::new(0),
+        loop_end: AtomicU64::new(NONE),
+        end_frame: AtomicU64::new(NONE),
+        stop_request: AtomicBool::new(false),
+        laps: AtomicU64::new(0),
     });
 
     // Meeluisteren: ingang naar uitgang, kort gehouden.
@@ -463,8 +555,11 @@ where
     T: SizedSample + FromSample<f32>,
 {
     let channels = config.channels as usize;
-    let mut click = ClickRenderer::new(config.sample_rate);
     let mut mix: Vec<f32> = vec![0.0; 8192 * channels];
+    let mut left: Vec<f32> = vec![0.0; 8192];
+    let mut right: Vec<f32> = vec![0.0; 8192];
+    let mut player = Player::new(config.sample_rate, 8192);
+    let mut was_playing = false;
     dev.build_output_stream::<T, _, _>(
         *config,
         move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
@@ -473,8 +568,15 @@ where
                 // Alleen als de kaart ineens een grotere buffer vraagt.
                 mix.resize(data.len(), 0.0);
             }
+            if left.len() < frames {
+                left.resize(frames, 0.0);
+                right.resize(frames, 0.0);
+            }
             let buf = &mut mix[..data.len()];
             buf.fill(0.0);
+            let (l, r) = (&mut left[..frames], &mut right[..frames]);
+            l.fill(0.0);
+            r.fill(0.0);
 
             let ts = info.timestamp();
             if let Some(lat) = ts.playback.checked_duration_since(ts.callback) {
@@ -484,19 +586,43 @@ where
             let seek = shared.seek_to.swap(NONE, Ordering::AcqRel);
             if seek != NONE {
                 shared.frame.store(seek, Ordering::Release);
-                click.reset();
+                player.restart();
             }
             let start = shared.frame.load(Ordering::Acquire);
             let playing = shared.playing.load(Ordering::Acquire);
             shared.clock.write(ts.playback.as_nanos() as u64, start);
+            if playing && !was_playing {
+                player.restart();
+            }
+            was_playing = playing;
 
             if playing {
-                if shared.click_on.load(Ordering::Acquire) {
-                    click.render(&shared.tempo.load(), start, buf, channels);
+                let ctl = Controls {
+                    click_on: shared.click_on.load(Ordering::Acquire),
+                    loop_start: shared.loop_start.load(Ordering::Acquire),
+                    loop_end: shared.loop_end.load(Ordering::Acquire),
+                    end: shared.end_frame.load(Ordering::Acquire),
+                    stopping: shared.stop_request.load(Ordering::Acquire),
+                };
+                let o = player.render(&shared.arrangement.load(), &shared.tempo.load(), ctl, start, l, r);
+                shared.frame.store(o.pos, Ordering::Release);
+                if o.laps > 0 {
+                    shared.laps.fetch_add(o.laps, Ordering::AcqRel);
                 }
-                shared.frame.store(start + frames as u64, Ordering::Release);
-            } else {
-                click.reset();
+                if o.stopped {
+                    shared.playing.store(false, Ordering::Release);
+                    shared.stop_request.store(false, Ordering::Release);
+                    was_playing = false;
+                }
+            }
+
+            for i in 0..frames {
+                if channels == 1 {
+                    buf[i] = (l[i] + r[i]) * 0.5;
+                } else {
+                    buf[i * channels] = l[i];
+                    buf[i * channels + 1] = r[i];
+                }
             }
 
             // Meeluisteren: wat er ligt, maar nooit meer dan twee buffers achter.

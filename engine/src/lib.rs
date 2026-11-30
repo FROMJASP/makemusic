@@ -4,9 +4,11 @@
 //! het met gewone tests te controleren is zonder dat er iets klinkt.
 
 pub mod align;
+pub mod arrange;
 pub mod click;
 pub mod devices;
 pub mod engine;
+pub mod playback;
 pub mod tempo;
 
 pub use engine::{Engine, EngineConfig, Recording, RunningInfo, Status};

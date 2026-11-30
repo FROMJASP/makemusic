@@ -1,0 +1,224 @@
+//! Eén buffer afspelen: sporen, klik, lus, het eind van het bereik en de in-
+//! en uitfade bij starten en stoppen. Los van de geluidskaart, zodat het met
+//! gewone tests na te rekenen is; de callback in engine.rs roept dit aan.
+//! Alloceert niets zolang de buffer niet groter is dan bij het maken.
+
+use crate::arrange::{pan_mono, Arrangement, Mixdown};
+use crate::click::ClickRenderer;
+use crate::tempo::TempoMap;
+
+pub const NONE: u64 = u64::MAX;
+
+/// Wat de bediening wil, gelezen aan het begin van de buffer.
+#[derive(Clone, Copy, Debug)]
+pub struct Controls {
+    pub click_on: bool,
+    pub loop_start: u64,
+    /// NONE = geen lus.
+    pub loop_end: u64,
+    /// NONE = doorspelen.
+    pub end: u64,
+    pub stopping: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Outcome {
+    /// Waar de volgende buffer begint.
+    pub pos: u64,
+    /// Het afspelen is klaar (eind bereikt, of uitgefade na stoppen).
+    pub stopped: bool,
+    /// Hoe vaak de lus in deze buffer rond ging.
+    pub laps: u64,
+}
+
+pub struct Player {
+    click: ClickRenderer,
+    mixdown: Mixdown,
+    tick: Vec<f32>,
+    fade: f32,
+    fade_step: f32,
+}
+
+impl Player {
+    pub fn new(sample_rate: u32, max_frames: usize) -> Player {
+        Player {
+            click: ClickRenderer::new(sample_rate),
+            mixdown: Mixdown::new(max_frames),
+            tick: vec![0.0; max_frames],
+            fade: 0.0,
+            // 4 ms
+            fade_step: 1.0 / (0.004 * sample_rate as f32),
+        }
+    }
+
+    /// Opnieuw beginnen (starten of springen): klik opnieuw zoeken, infaden.
+    pub fn restart(&mut self) {
+        self.click.reset();
+        self.fade = 0.0;
+    }
+
+    /// Rekent `l` en `r` (al leeg) vanaf monster `start` op de tijdbalk.
+    pub fn render(&mut self, arr: &Arrangement, map: &TempoMap, ctl: Controls, start: u64, l: &mut [f32], r: &mut [f32]) -> Outcome {
+        let frames = l.len();
+        if self.tick.len() < frames {
+            self.tick.resize(frames, 0.0);
+        }
+        let (cl, cr) = pan_mono(arr.click_pan);
+        let mut pos = start;
+        let mut done = 0usize;
+        let mut finished = false;
+        let mut laps = 0;
+        while done < frames {
+            let mut seg = frames - done;
+            if ctl.loop_end != NONE && pos < ctl.loop_end {
+                seg = seg.min((ctl.loop_end - pos) as usize);
+            } else if ctl.end != NONE {
+                if pos >= ctl.end {
+                    finished = true;
+                    break;
+                }
+                seg = seg.min((ctl.end - pos) as usize);
+            }
+            let t = &mut self.tick[..seg];
+            t.fill(0.0);
+            if ctl.click_on {
+                self.click.render(map, pos, t, 1);
+            }
+            self.mixdown.mix(arr, pos, &mut l[done..done + seg], &mut r[done..done + seg]);
+            for i in 0..seg {
+                let c = t[i] * arr.click_gain;
+                l[done + i] += c * cl;
+                r[done + i] += c * cr;
+            }
+            done += seg;
+            pos += seg as u64;
+            if ctl.loop_end != NONE && pos >= ctl.loop_end {
+                pos = ctl.loop_start;
+                self.click.reset();
+                laps += 1;
+            }
+        }
+        for i in 0..frames {
+            self.fade = if ctl.stopping || i >= done { (self.fade - self.fade_step).max(0.0) } else { (self.fade + self.fade_step).min(1.0) };
+            let g = arr.master * self.fade;
+            l[i] *= g;
+            r[i] *= g;
+        }
+        let stopped = finished || (ctl.stopping && self.fade <= 0.0);
+        if stopped {
+            self.click.reset();
+        }
+        Outcome { pos, stopped, laps }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::arrange::{ArrangementSpec, RegionSpec, Sample, TrackSpec};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    const SR: u32 = 1000;
+
+    /// Een spoor met een oplopende rij: elk monster zegt waar in het bestand het vandaan komt.
+    fn arrangement() -> Arrangement {
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![(0..5000).map(|i| i as f32).collect()] }))]);
+        let spec = ArrangementSpec {
+            // Helemaal links, zodat links precies het bestand is (pan_mono(-1) = (1, 0)).
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0 }] }],
+            master_db: 0.0,
+            click_db: 0.0,
+            click_pan: 0.0,
+            click_audible: false,
+        };
+        Arrangement::build(&spec, &samples, SR)
+    }
+
+    fn ctl() -> Controls {
+        Controls { click_on: false, loop_start: 0, loop_end: NONE, end: NONE, stopping: false }
+    }
+
+    #[test]
+    fn lus_springt_op_het_monster_terug() {
+        let arr = arrangement();
+        let map = TempoMap::new(120.0, 4, 4);
+        let mut p = Player::new(SR, 512);
+        p.fade = 1.0;
+        let c = Controls { loop_start: 1000, loop_end: 1100, ..ctl() };
+        let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
+        let o = p.render(&arr, &map, c, 1000, &mut l, &mut r);
+        // Met de hand: 100 monsters 1000..1099, dan weer 1000..1099, dan 1000..1055.
+        assert_eq!(o, Outcome { pos: 1056, stopped: false, laps: 2 });
+        assert_eq!(l[0], 1000.0);
+        assert_eq!(l[99], 1099.0);
+        assert_eq!(l[100], 1000.0);
+        assert_eq!(l[255], 1055.0);
+    }
+
+    #[test]
+    fn stopt_aan_het_eind_van_het_bereik() {
+        let arr = arrangement();
+        let map = TempoMap::new(120.0, 4, 4);
+        let mut p = Player::new(SR, 512);
+        p.fade = 1.0;
+        let c = Controls { end: 2050, ..ctl() };
+        let (mut l, mut r) = (vec![0.0; 128], vec![0.0; 128]);
+        let o = p.render(&arr, &map, c, 2000, &mut l, &mut r);
+        assert_eq!(o.pos, 2050);
+        assert!(o.stopped);
+        assert_eq!(l[49], 2049.0);
+        // Na het eind niets meer van het bestand; hooguit de uitfade van nul.
+        assert!(l[50..].iter().all(|v| *v == 0.0));
+    }
+
+    #[test]
+    fn infaden_bij_het_starten_en_uitfaden_bij_stoppen() {
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 5000]] }))]);
+        let spec = ArrangementSpec {
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0 }] }],
+            master_db: 0.0,
+            click_db: 0.0,
+            click_pan: 0.0,
+            click_audible: false,
+        };
+        let arr = Arrangement::build(&spec, &samples, SR);
+        let map = TempoMap::new(120.0, 4, 4);
+        let mut p = Player::new(SR, 64);
+        p.restart();
+        let (mut l, mut r) = (vec![0.0; 16], vec![0.0; 16]);
+        // Midden in de region beginnen: 4 ms is 4 monsters bij 1000 Hz.
+        p.render(&arr, &map, ctl(), 1000, &mut l, &mut r);
+        assert_eq!(&l[..5], &[0.25, 0.5, 0.75, 1.0, 1.0]);
+        // Stoppen: in 4 monsters naar nul, en dan klaar.
+        let (mut l, mut r) = (vec![0.0; 16], vec![0.0; 16]);
+        let o = p.render(&arr, &map, Controls { stopping: true, ..ctl() }, 1016, &mut l, &mut r);
+        assert_eq!(&l[..5], &[0.75, 0.5, 0.25, 0.0, 0.0]);
+        assert!(o.stopped);
+    }
+
+    #[test]
+    fn lus_in_stukjes_is_hetzelfde_als_in_een_keer() {
+        let arr = arrangement();
+        let map = TempoMap::new(97.0, 4, 4);
+        let c = Controls { click_on: true, loop_start: 300, loop_end: 1700, ..ctl() };
+        let total = 6000;
+        let mut whole = Player::new(SR, total);
+        whole.fade = 1.0;
+        let (mut wl, mut wr) = (vec![0.0; total], vec![0.0; total]);
+        whole.render(&arr, &map, c, 300, &mut wl, &mut wr);
+        for chunk in [128usize, 97] {
+            let mut p = Player::new(SR, chunk);
+            p.fade = 1.0;
+            let (mut pl, mut pr) = (vec![0.0; total], vec![0.0; total]);
+            let (mut f, mut pos) = (0, 300);
+            while f < total {
+                let n = chunk.min(total - f);
+                pos = p.render(&arr, &map, c, pos, &mut pl[f..f + n], &mut pr[f..f + n]).pos;
+                f += n;
+            }
+            assert_eq!(pl, wl, "links, buffer van {chunk}");
+            assert_eq!(pr, wr, "rechts, buffer van {chunk}");
+        }
+    }
+}

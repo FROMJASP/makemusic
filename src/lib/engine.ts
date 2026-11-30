@@ -42,6 +42,22 @@ export interface EngineStatus {
   outputLatencyMs: number | null;
   inputLatencyMs: number | null;
   dropouts: number;
+  laps: number;
+}
+
+/** Wat de motor afspeelt: alles in seconden op de tijdbalk (zie engine/src/arrange.rs). */
+export interface ArrangementSpec {
+  tracks: {
+    id: string;
+    volumeDb: number;
+    pan: number;
+    audible: boolean;
+    regions: { takeId: string; start: number; offset: number; length: number; fadeIn: number; fadeOut: number; gainDb: number }[];
+  }[];
+  masterDb: number;
+  clickDb: number;
+  clickPan: number;
+  clickAudible: boolean;
 }
 
 export interface Recording {
@@ -65,9 +81,9 @@ export function hasEngine(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-async function call<T>(cmd: string, args?: InvokeArgs): Promise<T> {
+async function call<T>(cmd: string, args?: InvokeArgs, headers?: Record<string, string>): Promise<T> {
   const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<T>(cmd, args);
+  return invoke<T>(cmd, args, headers ? { headers } : undefined);
 }
 
 // Rust gebruikt snake_case in de tempokaart; hier vertaald.
@@ -90,4 +106,14 @@ export const engine = {
   recordStart: (channels: number[]) => call<string>("engine_record_start", { channels }),
   position: (frame: number) => call<EngineStatus["position"]>("engine_position", { frame }),
   recordStop: () => call<Recording | null>("engine_record_stop"),
+  /** Aanzetten als hij uit staat; anders blijft hij zoals hij is. */
+  ensure: (config: EngineConfig) => call<RunningInfo>("engine_ensure", { config }),
+  /** Per kanaal na elkaar, 32-bit float, al op de samplerate van de motor. */
+  loadSample: (takeId: string, channels: number, pcm: Uint8Array) =>
+    call<void>("engine_load_sample", pcm, { "x-take": takeId, "x-channels": String(channels) }),
+  missingSamples: (ids: string[]) => call<string[]>("engine_missing_samples", { ids }),
+  keepSamples: (ids: string[]) => call<void>("engine_keep_samples", { ids }),
+  setArrangement: (spec: ArrangementSpec) => call<void>("engine_set_arrangement", { spec }),
+  playRange: (start: number, end: number | null, loop: [number, number] | null) =>
+    call<void>("engine_play_range", { start, end, loopStart: loop?.[0] ?? null, loopEnd: loop?.[1] ?? null }),
 };

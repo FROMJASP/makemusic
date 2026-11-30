@@ -36,6 +36,8 @@ import { Meter } from "./Meter";
 import { MixWindow, StripSpec } from "./MixWindow";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { localBackend, serverBackend } from "@/lib/projectStore";
+import { ensureEngine, syncTakes, useNativePlayback } from "@/lib/nativePlayback";
+import { engine, type ArrangementSpec } from "@/lib/engine";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { RegionClip } from "./RegionClip";
 import { bounce, saveFile } from "@/lib/bounce";
@@ -467,6 +469,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const headRef = useRef<HTMLDivElement>(null);
   const transport = useRef<Transport | null>(null);
   const comps = useRef<CompTransport[]>([]);
+  /** Afspelen via de motor van de desktop-app: aan, en wat er nu loopt. */
+  const [native, nativeAvailable, setNative] = useNativePlayback();
+  const nativeRun = useRef<{ sr: number; barDur: number; from: number; looping: boolean } | null>(null);
 
   const showPos = useCallback(
     (pos: number) => {
@@ -544,6 +549,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     lastPos.current = null;
     transport.current?.stop();
     transport.current = null;
+    if (nativeRun.current) {
+      nativeRun.current = null;
+      void engine.stop();
+    }
     stopComps();
     setPlaying(false);
     // Doorgaan waar je stopte, of terug naar waar je de cursor had gezet.
@@ -565,6 +574,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const length = to - from;
     if (length <= 0) return false;
     const looping = loop && !!sel;
+    // Opnemen loopt nog via de browser; gewoon afspelen kan via de motor.
+    if (native && !forRecording) return runNative(looping ? from : begin, from, to, looping);
     loopingRef.current = looping;
     rangeRef.current = { from, count: length };
     const skip = new Set(forRecording ? armedRef.current.map((a) => a.id) : []);
@@ -638,9 +649,85 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
   }
 
+  /** Wat de motor moet spelen, uit de huidige stand van het project. */
+  function nativeSpec(): ArrangementSpec {
+    const barDur = 240 / bpm;
+    return {
+      tracks: tracks
+        .filter((tr) => tr.kind !== "drums")
+        .map((tr) => ({
+          id: tr.id,
+          volumeDb: tr.volumeDb ?? 0,
+          pan: tr.pan ?? 0,
+          audible: audible(tr.id),
+          regions: regionsOf(data, takes, tr.id, firstTrackId).map((r) => ({
+            takeId: r.takeId,
+            start: r.start * barDur,
+            offset: r.offset,
+            length: r.length,
+            fadeIn: r.fadeIn,
+            fadeOut: r.fadeOut,
+            gainDb: r.gainDb ?? 0,
+          })),
+        })),
+      masterDb: data.mix?.masterDb ?? 0,
+      clickDb: data.mix?.click?.volumeDb ?? 0,
+      clickPan: data.mix?.click?.pan ?? 0,
+      clickAudible: audible("__click"),
+    };
+  }
+
+  /** Afspelen via de motor: alles in monsters op de tijdbalk, de playhead uit zijn status. */
+  async function runNative(begin: number, from: number, to: number, looping: boolean) {
+    setPlaying(true);
+    try {
+      const sr = await ensureEngine();
+      const barDur = 240 / bpm;
+      const spec = nativeSpec();
+      await syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)), sr);
+      await engine.setTempo([{ startBar: 0, bpm, num: 4, den: 4 }]);
+      await engine.setClick(click && !clickRecOnly);
+      await engine.setArrangement(spec);
+      const f = (bar: number) => Math.round(bar * barDur * sr);
+      nativeRun.current = { sr, barDur, from, looping };
+      await engine.playRange(f(begin), looping ? null : f(to), looping ? [f(from), f(to)] : null);
+    } catch (e) {
+      nativeRun.current = null;
+      setPlaying(false);
+      setNotice(`${s.nativeFailed}: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+    const tick = () => {
+      const run = nativeRun.current;
+      if (!run) return;
+      void engine.status().then((st) => {
+        if (nativeRun.current !== run) return;
+        if (!st.playing) {
+          // Het eind van het bereik.
+          nativeRun.current = null;
+          setPlaying(false);
+          lastPos.current = null;
+          drumFollow.current?.(null);
+          showPos(cursor);
+          return;
+        }
+        // Wat de motor nu rekent klinkt pas na de vertraging van de uitgang.
+        const heard = Math.max(0, st.frame / run.sr - (st.outputLatencyMs ?? 0) / 1000) / run.barDur;
+        const at = run.looping ? Math.max(run.from, heard) : heard;
+        lastPos.current = at;
+        showPos(at);
+        drumFollow.current?.(at);
+        if (follow) keepInView(at);
+        requestAnimationFrame(tick);
+      });
+    };
+    requestAnimationFrame(tick);
+    return true;
+  }
+
   function play() {
     if (recordingRef.current) return void stopRecording();
-    if (transport.current) return stop();
+    if (transport.current || nativeRun.current) return stop();
     void run(false);
   }
 
@@ -649,6 +736,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Click aan of uit terwijl het speelt: meteen horen, niet pas bij de volgende start.
   useEffect(() => {
     transport.current?.setMetronome(click && (!clickRecOnly || recording));
+    if (nativeRun.current) void engine.setClick(click && !clickRecOnly);
   }, [click, clickRecOnly, recording]);
   const armedRef = useRef<Armed[]>([]);
   /** De ronde die nu loopt. Min één: we tellen nog af, of de eerste knip moet nog komen. */
@@ -1418,6 +1506,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     inserts: Object.fromEntries(tracks.map((tr) => [tr.id, tr.inserts ?? []])),
     masterInserts: data.mix?.masterInserts ?? [],
   });
+  // Speelt de motor, dan krijgt hij elke wijziging in de mix of de regions meteen mee.
+  const nativeSpecRef = useRef(nativeSpec);
+  useEffect(() => {
+    nativeSpecRef.current = nativeSpec;
+  });
+  const regionPlan = JSON.stringify(data.regions ?? null);
+  useEffect(() => {
+    if (!nativeRun.current) return;
+    const spec = nativeSpecRef.current();
+    void syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)), nativeRun.current.sr).then(() => engine.setArrangement(spec));
+  }, [mixPlan, regionPlan]);
   useEffect(() => {
     const plan = JSON.parse(mixPlan) as { ch: [string, number, number][]; master: number; inserts: Record<string, Effect[]>; masterInserts: Effect[] };
     void getMixer().then((m) => {
@@ -1652,6 +1751,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 { label: s.playContinue, checked: playFrom === "continue", onClick: () => setPlayFrom("continue") },
                 { kind: "sep" },
                 { label: s.followPlayhead, checked: follow, onClick: () => setFollow((v) => !v) },
+                ...(nativeAvailable
+                  ? [
+                      { kind: "sep" as const },
+                      { label: s.nativeEngine, checked: native, hint: s.nativeEngineHint, onClick: () => { stop(); setNative(!native); } },
+                    ]
+                  : []),
               ])
             }
           >
@@ -2429,6 +2534,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             {s.missingCount(missing.length)} · {s.locate}
           </button>
         )}
+        {native && <span className="native" title={s.nativeLimits}>{s.nativeOn}</span>}
         <span className="r">{pending ? s.saving : (local ? s.savedHere : s.saved)(savedAt.toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "short", timeStyle: "short" }))}</span>
       </div>
     </div>

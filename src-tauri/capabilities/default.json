@@ -7,6 +7,9 @@
   ],
   "remote": {
     "urls": [
+      "https://ohmydaw.com",
+      "https://dev.ohmydaw.com",
+      "https://mini.ohmydaw.com",
       "https://makemusic.iam-studios.com",
       "https://dev.makemusic.iam-studios.com",
       "https://mini.makemusic.iam-studios.com"

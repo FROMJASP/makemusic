@@ -695,3 +695,4 @@ body:has(.studio)::after { display: none; }
 .studio .samples .sctl { display: flex; align-items: center; gap: 4px; }
 .studio .samples .sctl .b { height: 22px; min-width: 26px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; }
 .studio .samples .sctl input[type="range"] { flex: 1; min-width: 0; accent-color: var(--green); }
+.studio .status .native { padding: 0 8px; border-radius: 3px; background: #14301c; color: var(--green); font-weight: 600; cursor: help; }

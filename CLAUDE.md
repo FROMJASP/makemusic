@@ -278,6 +278,22 @@ nooit een tweede.
   (tempo, maatsoort, klik, uitlijning) heeft tests: `pnpm test:engine`.
   `cargo run -p makemusic-engine --example probe` start hem stil (klik uit) en
   meldt wat je kaart als vertraging opgeeft.
+- **Afspelen via de motor** (30-11-2026, stap 1 van de overstap naar Rust; Jasper:
+  "begin maar met stap 1"). Het geluid gaat in de app stap voor stap van Web
+  Audio naar de motor; het scherm blijft webtechniek. `engine/src/arrange.rs`
+  rekent regions (fades, gain, 4 ms randen), fader en pan (wet van een
+  StereoPannerNode) precies als `scheduleRegion` en de mixer van de webkant;
+  `playback.rs` doet per buffer lus, eind van het bereik, klik en in/uitfade.
+  Beide met tests, ook "in stukjes is hetzelfde als in een keer". Het scherm
+  pakt takes uit op de samplerate van de motor en geeft ze als ruwe bytes door
+  (`src/lib/nativePlayback.ts`, `engine_load_sample`). Aan/uit: rechtermuisknop
+  op Play, "Native audio engine (beta)", alleen in de app. Nog niet in de
+  motor: drums, akkoordbegeleiding, inserts, opnemen, export, meters per spoor.
+  Proefrit zonder geluid: `cargo run -p ohmydaw-engine --example playback`.
+- **Remote-adressen** in `src-tauri/capabilities/default.json`: de app mag de
+  motor en de updater alleen aanroepen vanaf de adressen die daar staan. Na de
+  hernoeming stonden alleen de makemusic-adressen erin, dus 0.3.0 kan vanaf
+  ohmydaw.com zichzelf niet bijwerken (opnieuw downloaden).
 - **De app-schil** (`src-tauri/`) zet de motor om in commando's; de webkant
   praat ermee via `src/lib/engine.ts`. Het tabblad Motor verschijnt alleen in
   de app.

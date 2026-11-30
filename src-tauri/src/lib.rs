@@ -5,9 +5,11 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use ohmydaw_engine::arrange::ArrangementSpec;
 use ohmydaw_engine::devices::{self, DeviceInfo};
 use ohmydaw_engine::tempo::TempoMap;
 use ohmydaw_engine::{Engine, EngineConfig, Recording, RunningInfo, Status};
+use tauri::ipc::{InvokeBody, Request};
 use tauri::{Manager, State};
 
 #[derive(Default)]
@@ -33,6 +35,73 @@ fn engine_start(audio: State<Audio>, config: EngineConfig) -> Result<RunningInfo
     let info = engine.info().clone();
     *guard = Some(engine);
     Ok(info)
+}
+
+/// De motor aanzetten als hij nog uit staat; staat hij al aan (bijvoorbeeld
+/// vanuit het Motor-paneel met een ingang), dan blijft hij zoals hij is.
+#[tauri::command]
+fn engine_ensure(audio: State<Audio>, config: EngineConfig) -> Result<RunningInfo, String> {
+    let mut guard = audio.0.lock().map_err(|_| "motor op slot".to_string())?;
+    if let Some(e) = guard.as_ref() {
+        return Ok(e.info().clone());
+    }
+    let engine = Engine::start(config)?;
+    let info = engine.info().clone();
+    *guard = Some(engine);
+    Ok(info)
+}
+
+/// Het geluid van een take, als ruwe bytes: per kanaal na elkaar, 32-bit float
+/// little-endian, al op de samplerate van de motor. De take en het aantal
+/// kanalen staan in de headers `x-take` en `x-channels`.
+#[tauri::command]
+fn engine_load_sample(audio: State<Audio>, request: Request) -> Result<(), String> {
+    let InvokeBody::Raw(bytes) = request.body() else { return Err("verwacht ruwe bytes".into()) };
+    let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let id = header("x-take").ok_or("x-take ontbreekt")?;
+    let channels: usize = header("x-channels").and_then(|v| v.parse().ok()).filter(|n| (1..=8).contains(n)).ok_or("x-channels klopt niet")?;
+    if bytes.len() % (4 * channels) != 0 {
+        return Err("lengte past niet bij het aantal kanalen".into());
+    }
+    let frames = bytes.len() / 4 / channels;
+    let data: Vec<Vec<f32>> = (0..channels)
+        .map(|c| {
+            bytes[c * frames * 4..(c + 1) * frames * 4]
+                .chunks_exact(4)
+                .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .collect()
+        })
+        .collect();
+    with(&audio, |e| e.load_sample(id, data))
+}
+
+#[tauri::command]
+fn engine_missing_samples(audio: State<Audio>, ids: Vec<String>) -> Result<Vec<String>, String> {
+    with(&audio, |e| Ok(e.missing_samples(&ids)))
+}
+
+#[tauri::command]
+fn engine_keep_samples(audio: State<Audio>, ids: Vec<String>) -> Result<(), String> {
+    with(&audio, |e| {
+        e.keep_samples(&ids);
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn engine_set_arrangement(audio: State<Audio>, spec: ArrangementSpec) -> Result<(), String> {
+    with(&audio, |e| {
+        e.set_arrangement(&spec);
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn engine_play_range(audio: State<Audio>, start: u64, end: Option<u64>, loop_start: Option<u64>, loop_end: Option<u64>) -> Result<(), String> {
+    with(&audio, |e| {
+        e.play_range(start, end, loop_start.zip(loop_end));
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -132,6 +201,12 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             engine_devices,
             engine_start,
+            engine_ensure,
+            engine_load_sample,
+            engine_missing_samples,
+            engine_keep_samples,
+            engine_set_arrangement,
+            engine_play_range,
             engine_shutdown,
             engine_status,
             engine_play,
