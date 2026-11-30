@@ -124,6 +124,19 @@ fn engine_set_monitor_pair(audio: State<Audio>, channel: Option<u16>, right: Opt
     })
 }
 
+/// Ruwe opnames blijven 14 dagen staan, ook als er takes uit geknipt zijn: ging
+/// er bij het knippen iets mis, dan is je spel nog terug te halen.
+fn prune_recordings(dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let limit = std::time::Duration::from_secs(14 * 24 * 3600);
+    for e in entries.flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > limit);
+        if old && e.path().extension().is_some_and(|x| x == "wav") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 /// Alleen opnames uit de eigen map van de app; het scherm kiest geen paden op je schijf.
 fn take_path(app: &tauri::AppHandle, path: &str) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("takes");
@@ -230,6 +243,7 @@ fn engine_set_extra_latency(audio: State<Audio>, frames: i64) -> Result<(), Stri
 fn engine_record_start(app: tauri::AppHandle, audio: State<Audio>, channels: Vec<u16>) -> Result<String, String> {
     let dir: PathBuf = app.path().app_data_dir().map_err(|e| e.to_string())?.join("takes");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    prune_recordings(&dir);
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())

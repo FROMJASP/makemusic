@@ -137,6 +137,8 @@ export interface StudioState {
   countInRecOnly?: boolean;
   /** Na stoppen terug naar de cursor ("cursor") of doorgaan waar je stopte ("continue"). */
   playFrom?: "cursor" | "continue";
+  /** Klikken in de tijdlijn terwijl het speelt: daarheen springen, of alleen de cursor zetten. */
+  clickWhilePlaying?: "jump" | "cursor";
   /** Het beeld schuift mee met de playhead. */
   follow?: boolean;
   /** Staat er niets scherp, dan neemt het geselecteerde spoor op. */

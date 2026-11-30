@@ -65,6 +65,10 @@ pub struct Status {
     pub recording: bool,
     /// Hoogste uitslag per ingangskanaal sinds de vorige keer, 0 tot 1.
     pub peaks: Vec<f32>,
+    /// Per spoor van het arrangement (in die volgorde) links en rechts, na fader en pan.
+    pub track_peaks: Vec<[f32; 2]>,
+    /// De master, links en rechts.
+    pub master_peaks: [f32; 2],
     /// Wat de driver opgeeft, in milliseconden.
     pub output_latency_ms: Option<f64>,
     pub input_latency_ms: Option<f64>,
@@ -84,6 +88,16 @@ pub struct Recording {
     /// Monster op de tijdbalk waar de eerste opgenomen sample hoort. Kan een
     /// fractie zijn; het scherm rondt af bij het tekenen.
     pub start_frame: f64,
+    /// Hoe dat begin bepaald is: "clock" (tijdstempels van de driver) of
+    /// "position" (de positie van de afspeelkop, als de tijdstempels niet kloppen).
+    pub aligned_by: String,
+    /// Beide schattingen, om te zien hoe ver ze uiteen lagen.
+    pub start_clock: Option<f64>,
+    pub start_position: f64,
+    /// Hoeveel monsters er hadden moeten binnenkomen (zolang de uitgang liep)
+    /// en hoeveel er verloren gingen omdat de schrijver niet bijhield.
+    pub frames_expected: u64,
+    pub frames_lost: u64,
 }
 
 struct Shared {
@@ -99,6 +113,17 @@ struct Shared {
     peaks: Vec<AtomicU32>,
     recording: AtomicBool,
     record_start: AtomicU64, // f64 als bits, NONE = nog niet bepaald
+    /// Hetzelfde begin, maar uit de positie van de afspeelkop (f64 als bits).
+    record_start_pos: AtomicU64,
+    /// Monsters die de uitgang speelde terwijl er opgenomen werd.
+    rec_expected: AtomicU64,
+    /// Monsters die niet in de ringbuffer pasten.
+    rec_lost: AtomicU64,
+    /// Nog af te tellen monsters, zoals de uitgang het laatst zag.
+    counting_left: AtomicU64,
+    /// Meters van het afspelen: per spoor links en rechts, en de master (f32 als bits).
+    track_peaks: Vec<AtomicU32>,
+    master_peaks: [AtomicU32; 2],
     extra_latency_frames: AtomicI64,
     out_latency_ns: AtomicU64,
     in_latency_ns: AtomicU64,
@@ -233,7 +258,8 @@ impl Engine {
     pub fn play_range(&self, start: u64, end: Option<u64>, looped: Option<(u64, u64)>, count_in: u64) {
         let s = &self.shared;
         s.stop_request.store(false, Ordering::Release);
-        s.playing.store(false, Ordering::Release);
+        // Niet eerst stoppen: dan springt hij tijdens het spelen zonder gat, en
+        // ziet het scherm nooit even "speelt niet" (dat zou het eind betekenen).
         match looped {
             Some((a, b)) if b > a => {
                 s.loop_start.store(a, Ordering::Release);
@@ -359,6 +385,9 @@ impl Engine {
         *self.writer.job.lock().unwrap() = Some(WavJob { writer, path, channels, frames: 0 });
         self.writer.carry.lock().unwrap().clear();
         self.shared.record_start.store(NONE, Ordering::Release);
+        self.shared.record_start_pos.store(NONE, Ordering::Release);
+        self.shared.rec_expected.store(0, Ordering::Release);
+        self.shared.rec_lost.store(0, Ordering::Release);
         self.shared.recording.store(true, Ordering::Release);
         Ok(())
     }
@@ -371,12 +400,27 @@ impl Engine {
         std::thread::sleep(Duration::from_millis(60));
         let Some(job) = self.writer.job.lock().unwrap().take() else { return Ok(None) };
         let start = self.shared.record_start.load(Ordering::Acquire);
+        let pos = self.shared.record_start_pos.load(Ordering::Acquire);
+        let start_position = if pos == NONE { 0.0 } else { f64::from_bits(pos) };
+        let start_clock = if start == NONE { None } else { Some(f64::from_bits(start)) };
+        // De tijdstempels van de driver zijn het nauwkeurigst, maar niet elke
+        // driver geeft ze goed. Liggen ze meer dan een kwart seconde van de
+        // positie af, dan klopt er iets niet en geldt de positie.
+        let (start_frame, aligned_by) = match start_clock {
+            Some(c) if (c - start_position).abs() < self.info.sample_rate as f64 * 0.25 => (c, "clock"),
+            _ => (start_position, "position"),
+        };
         let rec = Recording {
             path: job.path.to_string_lossy().into_owned(),
             frames: job.frames,
             sample_rate: self.info.sample_rate,
             channels: job.channels.clone(),
-            start_frame: if start == NONE { 0.0 } else { f64::from_bits(start) },
+            start_frame,
+            aligned_by: aligned_by.into(),
+            start_clock,
+            start_position,
+            frames_expected: self.shared.rec_expected.load(Ordering::Acquire),
+            frames_lost: self.shared.rec_lost.load(Ordering::Acquire) / self.info.input_channels.max(1) as u64,
         };
         job.writer.finalize().map_err(|e| e.to_string())?;
         Ok(Some(rec))
@@ -396,6 +440,10 @@ impl Engine {
             .take(self.info.input_channels as usize)
             .map(|p| f32::from_bits(p.swap(0, Ordering::AcqRel)))
             .collect();
+        let n = self.shared.arrangement.load().tracks.len();
+        let take = |a: &AtomicU32| f32::from_bits(a.swap(0, Ordering::AcqRel));
+        let track_peaks = (0..n).map(|i| [take(&s.track_peaks[i * 2]), take(&s.track_peaks[i * 2 + 1])]).collect();
+        let master_peaks = [take(&s.master_peaks[0]), take(&s.master_peaks[1])];
         let ns = |a: &AtomicU64| match a.load(Ordering::Acquire) {
             0 => None,
             v => Some(v as f64 / 1e6),
@@ -406,6 +454,8 @@ impl Engine {
             position: s.tempo.load().position_at(frame as f64 / s.sample_rate as f64),
             recording: s.recording.load(Ordering::Acquire),
             peaks,
+            track_peaks,
+            master_peaks,
             output_latency_ms: ns(&s.out_latency_ns),
             input_latency_ms: ns(&s.in_latency_ns),
             dropouts: s.dropouts.load(Ordering::Acquire),
@@ -552,6 +602,12 @@ fn open_at(
         peaks: (0..MAX_CHANNELS).map(|_| AtomicU32::new(0)).collect(),
         recording: AtomicBool::new(false),
         record_start: AtomicU64::new(NONE),
+        record_start_pos: AtomicU64::new(NONE),
+        rec_expected: AtomicU64::new(0),
+        rec_lost: AtomicU64::new(0),
+        counting_left: AtomicU64::new(0),
+        track_peaks: (0..crate::arrange::MAX_TRACKS * 2).map(|_| AtomicU32::new(0)).collect(),
+        master_peaks: [AtomicU32::new(0), AtomicU32::new(0)],
         extra_latency_frames: AtomicI64::new(0),
         out_latency_ns: AtomicU64::new(0),
         in_latency_ns: AtomicU64::new(0),
@@ -687,6 +743,10 @@ where
             was_playing = playing;
             let start = shared.frame.load(Ordering::Acquire);
             // De klok: het eerste monster van de tijdbalk klinkt pas na wat er nog af te tellen is.
+            shared.counting_left.store(player.counting_left(), Ordering::Release);
+            if playing && shared.recording.load(Ordering::Acquire) {
+                shared.rec_expected.fetch_add(frames as u64, Ordering::AcqRel);
+            }
             let wait_ns = player.counting_left() as f64 * 1e9 / sample_rate as f64;
             shared.clock.write(ts.playback.as_nanos() as u64 + wait_ns as u64, start);
 
@@ -698,7 +758,18 @@ where
                     end: shared.end_frame.load(Ordering::Acquire),
                     stopping: shared.stop_request.load(Ordering::Acquire),
                 };
-                let o = player.render(&shared.arrangement.load(), &shared.tempo.load(), ctl, start, l, r);
+                let arr = shared.arrangement.load();
+                let o = player.render(&arr, &shared.tempo.load(), ctl, start, l, r);
+                // Meters: positieve floats sorteren als hun bits, dus fetch_max werkt.
+                player.take_peaks(arr.tracks.len(), |i, pl, pr| {
+                    if i == usize::MAX {
+                        shared.master_peaks[0].fetch_max(pl.to_bits(), Ordering::Relaxed);
+                        shared.master_peaks[1].fetch_max(pr.to_bits(), Ordering::Relaxed);
+                    } else {
+                        shared.track_peaks[i * 2].fetch_max(pl.to_bits(), Ordering::Relaxed);
+                        shared.track_peaks[i * 2 + 1].fetch_max(pr.to_bits(), Ordering::Relaxed);
+                    }
+                });
                 shared.frame.store(o.pos, Ordering::Release);
                 if o.laps > 0 {
                     shared.laps.fetch_add(o.laps, Ordering::AcqRel);
@@ -807,9 +878,17 @@ where
             }
 
             if shared.recording.load(Ordering::Acquire) && shared.playing.load(Ordering::Acquire) {
-                if shared.record_start.load(Ordering::Acquire) == NONE {
+                if shared.record_start_pos.load(Ordering::Acquire) == NONE {
+                    let extra = shared.extra_latency_frames.load(Ordering::Acquire) as f64;
+                    // Uit de positie: waar de uitgang nu rekent, min wat er nog af te
+                    // tellen is, min de vertraging van uitgang en ingang. Grover dan de
+                    // tijdstempels, maar altijd in de goede orde van grootte.
+                    let out_lat = shared.out_latency_ns.load(Ordering::Relaxed) as f64 * sample_rate as f64 / 1e9;
+                    let in_lat = shared.in_latency_ns.load(Ordering::Relaxed) as f64 * sample_rate as f64 / 1e9;
+                    let now = shared.frame.load(Ordering::Acquire) as f64 - shared.counting_left.load(Ordering::Acquire) as f64;
+                    let at = now - out_lat - in_lat - extra;
+                    shared.record_start_pos.store(at.to_bits(), Ordering::Release);
                     if let Some((pns, pframe)) = shared.clock.read() {
-                        let extra = shared.extra_latency_frames.load(Ordering::Acquire) as f64;
                         let at = transport_frame_at(ts.capture.as_nanos() as u64, pns, pframe, sample_rate) - extra;
                         shared.record_start.store(at.to_bits(), Ordering::Release);
                     }
@@ -822,6 +901,7 @@ where
                     unsafe { chunk.commit_all() };
                 } else {
                     shared.dropouts.fetch_add(1, Ordering::Relaxed);
+                    shared.rec_lost.fetch_add(buf.len() as u64, Ordering::Relaxed);
                 }
             }
         },

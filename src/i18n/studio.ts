@@ -301,6 +301,10 @@ const en = {
   nativeOn: "Native engine",
   nativeLimits: "Playback and recording go through the native engine, straight to your audio interface. Effects on the master bus are not in it yet.",
   nativeFailed: "The native engine did not start",
+  saveFailed: "Not saved yet, trying again…",
+  clickWhilePlaying: "Click while playing",
+  clickJump: "Jump there and keep playing",
+  clickSetCursor: "Only set the cursor (next play starts there)",
   audioSetup: "Audio…",
   audioTitle: "Audio",
   appOnlyTitle: "OhMyDAW is a desktop app",
@@ -326,6 +330,10 @@ const en = {
   engineNoAsio: "No ASIO driver found. For the lowest latency, install the ASIO driver of your audio interface; without one OhMyDAW uses Windows audio.",
   engineAsioPick: "Pick your interface. With ASIO, input and output are the same device.",
   engineUseAsio: "Your computer has an ASIO driver. Choose ASIO as the driver for the lowest latency.",
+  recShort: (got: number, want: number, lost: number) =>
+    `The input delivered ${got.toFixed(1)} of ${want.toFixed(1)} s${lost > 0 ? ` (${lost.toFixed(1)} s dropped)` : ""}. Try a larger buffer under Setup > Audio, or ASIO.`,
+  recByPosition: (ms: number | null) =>
+    `The driver's timestamps were off${ms === null ? "" : ` by ${ms} ms`}; the take was aligned by the playhead instead. Check its timing.`,
   nativeNeedsUpdate: "Native engine: update OhMyDAW to 0.5.0",
   localMissing: "This project is not on this computer",
   localMissingHint: "Projects without an account live in the browser where you made them.",
@@ -683,6 +691,10 @@ const nl: StudioDict = {
   nativeOn: "Eigen motor",
   nativeLimits: "Audiosporen, de mix en de klik spelen via de eigen motor. Drums, de akkoordbegeleiding en effecten zitten er nog niet in, die hoor je in deze stand niet. Opnemen gaat nog via de browser.",
   nativeFailed: "De eigen motor startte niet",
+  saveFailed: "Nog niet opgeslagen, opnieuw proberen…",
+  clickWhilePlaying: "Klikken tijdens afspelen",
+  clickJump: "Daarheen springen en doorspelen",
+  clickSetCursor: "Alleen de cursor zetten (volgende keer begint hij daar)",
   audioSetup: "Audio…",
   audioTitle: "Audio",
   appOnlyTitle: "OhMyDAW is een desktop-app",
@@ -708,6 +720,10 @@ const nl: StudioDict = {
   engineNoAsio: "Geen ASIO-driver gevonden. Voor de kleinste vertraging installeer je de ASIO-driver van je interface; zonder gebruikt OhMyDAW het geluid van Windows.",
   engineAsioPick: "Kies je interface. Met ASIO zijn in- en uitgang hetzelfde apparaat.",
   engineUseAsio: "Je computer heeft een ASIO-driver. Kies ASIO als driver voor de kleinste vertraging.",
+  recShort: (got: number, want: number, lost: number) =>
+    `De ingang leverde ${got.toFixed(1)} van ${want.toFixed(1)} s${lost > 0 ? ` (${lost.toFixed(1)} s weggevallen)` : ""}. Probeer een grotere buffer onder Setup > Audio, of ASIO.`,
+  recByPosition: (ms: number | null) =>
+    `De tijdstempels van de driver klopten niet${ms === null ? "" : ` (${ms} ms ernaast)`}; de take is op de afspeelkop uitgelijnd. Controleer de timing.`,
   nativeNeedsUpdate: "Eigen motor: werk OhMyDAW bij naar 0.5.0",
   localMissing: "Dit project staat niet op deze computer",
   localMissingHint: "Projecten zonder account staan in de browser waarin je ze maakte.",

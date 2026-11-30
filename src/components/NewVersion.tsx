@@ -11,8 +11,20 @@ import { useEffect, useState } from "react";
 import { useT } from "@/i18n/client";
 
 const TEXT = {
-  nl: { ready: "Er staat een nieuwe versie van OhMyDAW klaar.", reload: "Herladen", saving: "Eerst opslaan" },
-  en: { ready: "A new version of OhMyDAW is ready.", reload: "Reload", saving: "Saving first" },
+  nl: {
+    ready: "Er staat een nieuwe versie van OhMyDAW klaar.",
+    reload: "Bijwerken",
+    saving: "Je project wordt opgeslagen, daarna werkt hij bij…",
+    stuck: "Opslaan lukt nu niet. Toch bijwerken? Je laatste wijzigingen kunnen dan weg zijn.",
+    anyway: "Toch bijwerken",
+  },
+  en: {
+    ready: "A new version of OhMyDAW is ready.",
+    reload: "Update",
+    saving: "Saving your project, then updating…",
+    stuck: "Saving doesn't work right now. Update anyway? Your latest changes may be lost.",
+    anyway: "Update anyway",
+  },
 };
 
 declare global {
@@ -36,6 +48,7 @@ export function NewVersion() {
   const t = TEXT[lang];
   const [ready, setReady] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [stuck, setStuck] = useState(false);
 
   useEffect(() => {
     let start: string | null = null;
@@ -63,10 +76,12 @@ export function NewVersion() {
 
   function reload() {
     setWaiting(true);
-    // Hooguit tien seconden wachten op het opslaan; daarna toch, want dan hangt er iets.
-    const until = Date.now() + 10_000;
+    // Wachten tot je project opgeslagen is. Lukt dat na twintig seconden nog
+    // niet, dan niet stilletjes herladen (dan was je werk weg), maar vragen.
+    const until = Date.now() + 20_000;
     const go = () => {
       if (window.__makemusicSaving && Date.now() < until) return void window.setTimeout(go, 150);
+      if (window.__makemusicSaving) return setStuck(true);
       window.location.reload();
     };
     go();
@@ -81,16 +96,16 @@ export function NewVersion() {
         boxShadow: "0 8px 24px rgba(0,0,0,.45)", font: "500 13px/1.3 system-ui, sans-serif",
       }}
     >
-      <span>{t.ready}</span>
+      <span>{stuck ? t.stuck : waiting ? t.saving : t.ready}</span>
       <button
-        onClick={reload}
-        disabled={waiting}
+        onClick={stuck ? () => window.location.reload() : reload}
+        disabled={waiting && !stuck}
         style={{
           padding: "5px 12px", borderRadius: 4, cursor: "pointer", font: "600 12.5px/1.2 system-ui, sans-serif",
           border: "1px solid #000", color: "#fff", background: "linear-gradient(180deg,#4a7be0,#2f5cc0)",
         }}
       >
-        {waiting ? t.saving : t.reload}
+        {stuck ? t.anyway : t.reload}
       </button>
     </div>
   );

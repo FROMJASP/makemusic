@@ -9,7 +9,7 @@
 // en één keer doorgegeven; daarna heeft de motor het in zijn geheugen.
 
 import { useCallback, useSyncExternalStore } from "react";
-import { engine, hasEngine, type EngineStatus, type RunningInfo } from "@/lib/engine";
+import { engine, hasEngine, type ArrangementSpec, type EngineStatus, type RunningInfo } from "@/lib/engine";
 import { getTake } from "@/lib/takeStore";
 import type { Take } from "@/db/schema";
 import type { SongData } from "@/lib/song";
@@ -176,6 +176,17 @@ export async function syncTakes(ids: string[], sampleRate: number): Promise<void
  */
 let latest: EngineStatus | null = null;
 const held: number[] = [];
+/** Meters van het afspelen: per spoor-id links en rechts, en de master. */
+const trackHeld = new Map<string, [number, number]>();
+let masterHeld: [number, number] = [0, 0];
+/** De volgorde van de sporen in het arrangement dat de motor nu heeft. */
+let trackOrder: string[] = [];
+
+/** Het arrangement naar de motor, en onthouden welk spoor op welke plek staat (voor de meters). */
+export function setEngineArrangement(spec: ArrangementSpec): Promise<void> {
+  trackOrder = spec.tracks.map((t) => t.id);
+  return engine.setArrangement(spec);
+}
 let readers = 0;
 let raf = 0;
 let busy = false;
@@ -190,6 +201,9 @@ function poll() {
     .then((st) => {
       latest = st;
       st.peaks.forEach((p, i) => (held[i] = p));
+      trackHeld.clear();
+      (st.trackPeaks ?? []).forEach((p, i) => trackOrder[i] && trackHeld.set(trackOrder[i], p));
+      masterHeld = st.masterPeaks ?? [0, 0];
       statusListeners.forEach((fn) => fn(st));
     })
     .catch(() => {})
@@ -262,4 +276,23 @@ export async function stemsFor(song: SongData, takes: Take[], sampleRate: number
   const out: Record<string, Stem | null> = {};
   await Promise.all(ids.map(async (id) => (out[id] = await stemFor(song, takes, id, sampleRate))));
   return out;
+}
+
+const shim = (read: () => number) =>
+  ({
+    fftSize: 32,
+    getFloatTimeDomainData(buf: Float32Array) {
+      buf.fill(read());
+    },
+  }) as unknown as AnalyserNode;
+
+/** Meterbronnen van een spoor tijdens het afspelen via de motor: twee voor stereo (L, R), anders één. */
+export function engineTrackSources(id: string, stereo: boolean): AnalyserNode[] {
+  const side = (i: 0 | 1) => () => trackHeld.get(id)?.[i] ?? 0;
+  return stereo ? [shim(side(0)), shim(side(1))] : [shim(() => Math.max(...(trackHeld.get(id) ?? [0, 0])))];
+}
+
+/** De master van de motor, links en rechts. */
+export function engineMasterSources(): AnalyserNode[] {
+  return [shim(() => masterHeld[0]), shim(() => masterHeld[1])];
 }

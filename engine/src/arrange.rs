@@ -294,6 +294,9 @@ pub struct Mixdown {
     right: Vec<f32>,
     /// Per spoor de versterking van de vorige buffer (fader maal pan), links en rechts.
     last: Vec<[f32; 4]>,
+    /// Per spoor de hoogste uitslag na fader en pan, links en rechts, sinds de
+    /// meters het laatst gelezen werden.
+    pub peaks: Vec<[f32; 2]>,
 }
 
 pub const MAX_TRACKS: usize = 512;
@@ -305,6 +308,7 @@ impl Mixdown {
             left: vec![0.0; max_frames],
             right: vec![0.0; max_frames],
             last: vec![[f32::NAN; 4]; MAX_TRACKS],
+            peaks: vec![[0.0; 2]; MAX_TRACKS],
         }
     }
 
@@ -340,8 +344,13 @@ impl Mixdown {
                 let mr = prev[1] + (target[1] - prev[1]) * k;
                 let g = prev[2] + (target[2] - prev[2]) * k;
                 let (l, r) = (left[i] * g, right[i] * g);
-                out_l[i] += mono[i] * ml + l * sl_l + r * sr_l;
-                out_r[i] += mono[i] * mr + l * sl_r + r * sr_r;
+                let ol = mono[i] * ml + l * sl_l + r * sr_l;
+                let or = mono[i] * mr + l * sl_r + r * sr_r;
+                out_l[i] += ol;
+                out_r[i] += or;
+                let pk = &mut self.peaks[ti];
+                pk[0] = pk[0].max(ol.abs());
+                pk[1] = pk[1].max(or.abs());
             }
         }
     }

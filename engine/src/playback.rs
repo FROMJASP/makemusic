@@ -47,6 +47,8 @@ pub struct Player {
     fade_step: f32,
     /// Waar het afspelen begon of de lus opnieuw begon.
     entry: u64,
+    /// De hoogste uitslag van de master, links en rechts.
+    pub master_peaks: [f32; 2],
 }
 
 impl Player {
@@ -60,6 +62,7 @@ impl Player {
             tick: vec![0.0; max_frames],
             fade: 1.0,
             entry: 0,
+            master_peaks: [0.0; 2],
             // 4 ms
             fade_step: 1.0 / (0.004 * sample_rate as f32),
         }
@@ -72,6 +75,19 @@ impl Player {
         self.click.reset();
         self.fade = 1.0;
         self.entry = at;
+    }
+
+    /// De meters per spoor en van de master doorgeven via `put(index, links, rechts)`
+    /// (de master als index `usize::MAX`) en weer op nul zetten.
+    pub fn take_peaks(&mut self, tracks: usize, mut put: impl FnMut(usize, f32, f32)) {
+        for (i, p) in self.mixdown.peaks.iter_mut().enumerate().take(tracks) {
+            if p[0] > 0.0 || p[1] > 0.0 {
+                put(i, p[0], p[1]);
+                *p = [0.0; 2];
+            }
+        }
+        put(usize::MAX, self.master_peaks[0], self.master_peaks[1]);
+        self.master_peaks = [0.0; 2];
     }
 
     /// Hoeveel er nog af te tellen is.
@@ -150,6 +166,8 @@ impl Player {
             let g = arr.master * self.fade;
             l[i] *= g;
             r[i] *= g;
+            self.master_peaks[0] = self.master_peaks[0].max(l[i].abs());
+            self.master_peaks[1] = self.master_peaks[1].max(r[i].abs());
         }
         let stopped = finished || (ctl.stopping && self.fade <= 0.0);
         if stopped {
@@ -317,6 +335,33 @@ mod tests {
         p.render(&arr, &map, ctl(), 0, &mut l, &mut r);
         // Een stem die op monster 10 begint: daar meteen vol, geen opkomen.
         assert_eq!(&l[9..12], &[0.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn meters_per_spoor_en_master() {
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![0.5; 5000]] }))]);
+        let spec = ArrangementSpec {
+            // Fader -6,0206 dB (de helft), helemaal links: links 0,5 * 0,5 = 0,25, rechts niets.
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: -6.020_6, pan: -1.0, audible: true, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true }] }],
+            master_db: -6.020_6,
+            click_db: 0.0,
+            click_pan: 0.0,
+            click_audible: false,
+        };
+        let arr = Arrangement::build(&spec, &samples, SR);
+        let map = TempoMap::new(120.0, 4, 4);
+        let mut p = Player::new(SR, 64);
+        p.restart(0);
+        let (mut l, mut r) = (vec![0.0; 32], vec![0.0; 32]);
+        p.render(&arr, &map, ctl(), 100, &mut l, &mut r);
+        let mut got = vec![];
+        p.take_peaks(1, |i, a, b| got.push((i, (a * 1e4).round() / 1e4, b)));
+        // Spoor: 0,25 links. Master: daarna nog eens de helft, 0,125 links.
+        assert_eq!(got, vec![(0, 0.25, 0.0), (usize::MAX, 0.125, 0.0)]);
+        // Daarna staan ze weer op nul.
+        let mut again = vec![];
+        p.take_peaks(1, |i, a, b| again.push((i, a, b)));
+        assert_eq!(again, vec![(usize::MAX, 0.0, 0.0)]);
     }
 
     #[test]

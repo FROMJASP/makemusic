@@ -7,7 +7,6 @@
 
 import type { Song, Take } from "@/db/schema";
 import type { SongData } from "@/lib/song";
-import { upsertSong } from "@/app/actions";
 import { removeTake, runIn } from "@/lib/takeStore";
 
 /** Wat een nieuwe opname of een geïmporteerd bestand bij zich heeft. */
@@ -36,8 +35,13 @@ export interface ProjectBackend {
 
 export const serverBackend: ProjectBackend = {
   local: false,
-  async save(id, challengeId, title, data) {
-    await upsertSong(id, challengeId, title, data);
+  async save(id, _challengeId, title, data) {
+    const res = await fetch(`/api/songs/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, data }),
+    });
+    if (!res.ok) throw new Error(`opslaan: ${res.status}`);
   },
   async listTakes(songId) {
     const res = await fetch(`/api/takes?songId=${songId}`);

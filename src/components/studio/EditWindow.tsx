@@ -36,7 +36,7 @@ import { Meter } from "./Meter";
 import { MixWindow, StripSpec } from "./MixWindow";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { localBackend, serverBackend } from "@/lib/projectStore";
-import { enginePeakSource, ensureEngine, stemsFor, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
+import { engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, stemsFor, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
 import { buildSpec } from "@/lib/nativeSpec";
 import { engine, type ArrangementSpec, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, type Account } from "./StudioMenus";
@@ -163,17 +163,29 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }
     });
   }
+  // Mislukt opslaan (geen verbinding, server even weg) wordt herhaald en staat
+  // in de statusbalk; het blijft nooit stil hangen.
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!dirty.current) return;
     const timer = setTimeout(() => {
       dirty.current = false;
-      void store.save(song.id, song.challengeId, title.trim() || s.untitled, data).then(() => {
-        setPending(false);
-        setSavedAt(new Date());
-      });
+      void store
+        .save(song.id, song.challengeId, title.trim() || s.untitled, data)
+        .then(() => {
+          setPending(false);
+          setSaveFailed(false);
+          setSavedAt(new Date());
+        })
+        .catch(() => {
+          dirty.current = true;
+          setSaveFailed(true);
+          window.setTimeout(() => setRetry((n) => n + 1), 3000);
+        });
     }, 700);
     return () => clearTimeout(timer);
-  }, [data, title, song.id, song.challengeId, s.untitled, store]);
+  }, [data, title, song.id, song.challengeId, s.untitled, store, retry]);
 
   /**
    * De regions van een spoor wijzigen. Heeft het spoor ze nog niet (een ouder
@@ -246,6 +258,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [sel, setSel] = useState<{ from: number; to: number } | null>(
     saved0.sel !== undefined ? saved0.sel : data.loop ? { from: data.loop.from, to: data.loop.to + 1 } : null,
   );
+  const selNow = sel;
   const [selected, setSelected] = useState(saved0.selected && tracks.some((t) => t.id === saved0.selected) ? saved0.selected : firstTrackId);
   const [click, setClick] = useState(saved0.click ?? true);
   const [countIn, setCountIn] = useState(saved0.countIn ?? false);
@@ -254,6 +267,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [countInBars, setCountInBars] = useState(saved0.countInBars ?? 1);
   const [countInRecOnly, setCountInRecOnly] = useState(saved0.countInRecOnly ?? false);
   const [playFrom, setPlayFrom] = useState<"cursor" | "continue">(saved0.playFrom ?? "cursor");
+  const [clickWhilePlaying, setClickWhilePlaying] = useState<"jump" | "cursor">(saved0.clickWhilePlaying ?? "jump");
+  /** De cursor is tijdens het afspelen verzet: stoppen laat hem dan staan. */
+  const cursorMoved = useRef(false);
   const [follow, setFollow] = useState(saved0.follow ?? true);
   const [autoArm, setAutoArm] = useState(saved0.autoArm ?? true);
   /** Waar de playhead nu is, in maten; om na stoppen door te kunnen gaan. */
@@ -594,8 +610,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
     stopComps();
     setPlaying(false);
-    // Doorgaan waar je stopte, of terug naar waar je de cursor had gezet.
-    if (playFrom === "continue" && at !== null && !sel) setCursor(Math.max(0, Math.min(total - 0.001, at)));
+    // Doorgaan waar je stopte, of terug naar waar je de cursor had gezet. Heb je
+    // tijdens het spelen een nieuwe plek aangeklikt, dan geldt die.
+    const moved = cursorMoved.current;
+    cursorMoved.current = false;
+    if (!moved && playFrom === "continue" && at !== null && !sel) setCursor(Math.max(0, Math.min(total - 0.001, at)));
     else showPos(cursor);
   }
 
@@ -604,9 +623,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * staat). Bij opnemen loopt hetzelfde: je hoort de klik, de akkoorden en de
    * andere sporen, alleen niet de sporen waarop je nu speelt.
    */
-  async function run(forRecording: boolean) {
-    // Zonder selectie begin je precies op de cursor, ook midden in een maat.
-    const begin = sel ? sel.from : Math.max(0, Math.min(total - 0.001, cursor));
+  async function run(forRecording: boolean, at?: number) {
+    // Zonder selectie begin je precies op de cursor, ook midden in een maat. Met
+    // `at` (een klik tijdens het spelen) vanaf daar, zonder selectie.
+    const sel = at === undefined ? selNow : null;
+    const begin = at !== undefined ? Math.max(0, Math.min(total - 0.001, at)) : sel ? sel.from : Math.max(0, Math.min(total - 0.001, cursor));
     const from = Math.floor(begin);
     const offset = begin - from;
     const to = sel ? sel.to : total;
@@ -720,7 +741,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const spec = await nativeSpec(sr, skip);
       await engine.setTempo([{ startBar: 0, bpm, num: 4, den: 4 }]);
       await engine.setClick(click && (!clickRecOnly || forRecording));
-      await engine.setArrangement(spec);
+      await setEngineArrangement(spec);
       if (forRecording && nativeRec.current) Object.assign(nativeRec.current, { from, to, looping, sr, barDur });
       const f = (bar: number) => Math.round(bar * barDur * sr);
       nativeRun.current = { sr, barDur, from, looping, unwatch: () => {} };
@@ -1004,8 +1025,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         fresh.push(row);
       }
     }
-    void engine.discardRecording(r.path).catch(() => {});
+    // Het ruwe bestand blijft 14 dagen staan (de app ruimt het daarna op), zodat
+    // je spel niet weg is als er bij het knippen iets misging.
     if (fresh.length) placeFresh(fresh);
+    // Zeggen als de ingang niet alles aanleverde of de tijdstempels niet klopten.
+    const got = r.frames / sr;
+    const want = r.framesExpected / sr;
+    if (r.framesLost > 0 || got < want * 0.95) setNotice(s.recShort(got, want, r.framesLost / sr));
+    else if (r.alignedBy === "position") setNotice(s.recByPosition(r.startClock === null ? null : Math.round(((r.startClock - r.startPosition) / sr) * 1000)));
     await refreshTakes();
   }
 
@@ -1558,9 +1585,31 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   };
   const onDown = (e: React.PointerEvent<HTMLElement>) => {
     if (recordingRef.current) return;
-    if (playing) stop();
-    e.currentTarget.setPointerCapture(e.pointerId);
     const raw = barAt(e);
+    // Klikken terwijl het speelt stopt het geluid niet: springen, of alleen de cursor zetten.
+    if (playing) {
+      const at = Math.min(total, snap(raw, e.altKey ? 0 : grid));
+      setSel(null);
+      setSelRegion(null);
+      setSelClip(null);
+      setCursor(at);
+      cursorMoved.current = true;
+      if (clickWhilePlaying === "jump") {
+        const r = nativeRun.current;
+        if (r) {
+          // De motor springt zelf, zonder stop: geen gat in het geluid.
+          const f = (bar: number) => Math.round(bar * r.barDur * r.sr);
+          r.from = Math.floor(at);
+          r.looping = false;
+          void engine.playRange(f(at), f(total), null, 0);
+        } else {
+          stop();
+          void run(false, at);
+        }
+      }
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
     const b = Math.floor(raw);
     drag.current = { start: b, moved: false };
     // De cursor op het raster (of vrij met Alt), zodat je ook midden in een maat kunt knippen.
@@ -1610,7 +1659,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, follow, autoArm, drumFloat, export: exportOpts,
+    zoom: barW, cursor, sel, click, countIn, loop, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, drumFloat, export: exportOpts,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -1659,7 +1708,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (!run) return;
     const skip = new Set(recordingRef.current ? armedRef.current.map((a) => a.id) : []);
     void nativeSpecRef.current(run.sr, skip).then((spec) => {
-      if (nativeRun.current === run) void engine.setArrangement(spec);
+      if (nativeRun.current === run) void setEngineArrangement(spec);
     });
   }, [mixPlan, regionPlan, drumPlan]);
   useEffect(() => {
@@ -1720,11 +1769,20 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
 
   /** De meter van een spoor: de ingang als hij scherpstaat of je meeluistert, anders wat hij afspeelt. */
-  const trackMeter = (tr: TrackSpec) => () => [
-    native && engineInputs && (tr.armed || monitoring.has(tr.id))
-      ? enginePeakSource(tr.channel, tr.stereo ? tr.channel + 1 : undefined)
-      : rec.open && (tr.armed || monitoring.has(tr.id)) ? rec.analyserFor(tr.channel) : (mixerNow()?.meter(tr.id) ?? null),
-  ];
+  /**
+   * De meter van een spoor: wat er binnenkomt als hij scherp staat of je
+   * meeluistert, anders wat hij afspeelt. Een stereospoor heeft twee balken (L, R).
+   */
+  const trackMeter = (tr: TrackSpec) => (): (AnalyserNode | null)[] => {
+    const ch = tr.channel;
+    const st = !!tr.stereo;
+    if (tr.armed || monitoring.has(tr.id)) {
+      if (native && engineInputs) return st ? [enginePeakSource(ch), enginePeakSource(ch + 1)] : [enginePeakSource(ch)];
+      if (rec.open) return st ? [rec.analyserFor(ch), rec.analyserFor(ch + 1)] : [rec.analyserFor(ch)];
+    }
+    if (native) return engineTrackSources(tr.id, st || tr.kind === "drums");
+    return [mixerNow()?.meter(tr.id) ?? null];
+  };
 
   const recButtons = (tr: TrackSpec) => (
     <>
@@ -1783,7 +1841,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       db: data.mix?.chords?.volumeDb ?? 0, pan: data.mix?.chords?.pan ?? 0,
       onDb: (db) => setMix("chords", (x) => void (x.volumeDb = db)),
       onPan: (pan) => setMix("chords", (x) => void (x.pan = pan)),
-      meter: () => [mixerNow()?.meter("__chords") ?? null],
+      meter: () => (native ? engineTrackSources("__chords", false) : [mixerNow()?.meter("__chords") ?? null]),
       buttons: <div className="row">{soloMute("__chords")}</div>,
     },
     ...tracks.map((tr, i): StripSpec => ({
@@ -1806,7 +1864,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       id: "__master", name: s.master, color: "#e4e4e4", output: s.out, master: true,
       db: data.mix?.masterDb ?? 0, pan: null,
       onDb: (db) => update((d) => void (d.mix = { ...(d.mix ?? {}), masterDb: db })),
-      meter: () => mixerNow()?.masterMeters ?? [null, null],
+      meter: () => (native ? engineMasterSources() : (mixerNow()?.masterMeters ?? [null, null])),
       ...insertProps("__master"),
     },
   ];
@@ -1896,6 +1954,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 { kind: "title", label: s.playSettings },
                 { label: s.playFromCursor, checked: playFrom === "cursor", onClick: () => setPlayFrom("cursor") },
                 { label: s.playContinue, checked: playFrom === "continue", onClick: () => setPlayFrom("continue") },
+                { kind: "sep" },
+                { kind: "title", label: s.clickWhilePlaying },
+                { label: s.clickJump, checked: clickWhilePlaying === "jump", onClick: () => setClickWhilePlaying("jump") },
+                { label: s.clickSetCursor, checked: clickWhilePlaying === "cursor", onClick: () => setClickWhilePlaying("cursor") },
                 { kind: "sep" },
                 { label: s.followPlayhead, checked: follow, onClick: () => setFollow((v) => !v) },
                 ...(nativeAvailable
@@ -2504,7 +2566,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
             {shown > total && <div className="songend" style={{ left: `calc(var(--hd) + ${total * barW}px)` }} />}
             {sel && <div className="selr" style={{ left: `calc(var(--hd) + ${sel.from * barW}px)`, width: (sel.to - sel.from) * barW }} />}
-            <div className="cursor" style={{ left: `calc(var(--hd) + ${cursor * barW}px)` }} />
+            <div className={`cursor ${playing ? "blink" : ""}`} style={{ left: `calc(var(--hd) + ${cursor * barW}px)` }} />
             <div className="playhead" ref={headRef} style={{ left: "var(--hd)", opacity: playing ? 1 : 0 }} />
           </div>
         </div>
@@ -2687,6 +2749,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           </button>
         )}
         {native && <span className="native" title={s.nativeLimits}>{s.nativeOn}</span>}
+        {saveFailed && <span className="err">{s.saveFailed}</span>}
         <span className="r">{pending ? s.saving : (local ? s.savedHere : s.saved)(savedAt.toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "short", timeStyle: "short" }))}</span>
       </div>
     </div>

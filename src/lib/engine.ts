@@ -39,6 +39,9 @@ export interface EngineStatus {
   position: { bar: number; beat: number; fraction: number };
   recording: boolean;
   peaks: number[];
+  /** Per spoor van het arrangement (in die volgorde) links en rechts, na fader en pan. */
+  trackPeaks: [number, number][];
+  masterPeaks: [number, number];
   outputLatencyMs: number | null;
   inputLatencyMs: number | null;
   dropouts: number;
@@ -67,6 +70,13 @@ export interface Recording {
   channels: number[];
   /** Monster op de tijdbalk waar de opname begint, al gecorrigeerd voor vertraging. */
   startFrame: number;
+  /** "clock": tijdstempels van de driver; "position": de positie van de afspeelkop. */
+  alignedBy: "clock" | "position";
+  startClock: number | null;
+  startPosition: number;
+  /** Hoeveel er had moeten binnenkomen, en hoeveel er verloren ging. */
+  framesExpected: number;
+  framesLost: number;
 }
 
 /** Tempo in kwartnoten per minuut, maten vanaf nul. */

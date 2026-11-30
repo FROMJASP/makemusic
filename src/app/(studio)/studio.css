@@ -713,3 +713,7 @@ body:has(.studio)::after { display: none; }
 .studio.appgate .box { display: grid; gap: 14px; justify-items: center; text-align: center; max-width: 440px; padding: 32px; }
 .studio.appgate h1 { margin: 6px 0 0; font-size: 22px; color: var(--ink); }
 .studio.appgate p { margin: 0; color: var(--ink2); line-height: 1.5; }
+
+/* De cursor knippert terwijl het speelt: daar begin je de volgende keer */
+.studio .cursor.blink { animation: cursorblink 1s steps(2, start) infinite; }
+@keyframes cursorblink { to { visibility: hidden; } }

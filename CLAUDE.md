@@ -331,6 +331,24 @@ nooit een tweede.
 - **Windows-formaat**: WASAPI neemt alleen het eigen formaat van een apparaat
   aan; `open_streams` probeert dat eerst, dan de rest, en zo nodig de
   samplerate van de ingang (FM9 van Jasper gaf eerst AUDCLNT_E_UNSUPPORTED_FORMAT).
+- **Opnemen via de motor bepaalt het begin op twee manieren** (30-11-2026, na
+  een take van Jasper die op Windows halverwege ophield): tijdstempels van de
+  driver (`start_clock`) en de positie van de afspeelkop (`start_position`).
+  Meer dan 0,25 s uit elkaar: de positie geldt (`aligned_by`). De motor telt
+  ook wat er had moeten binnenkomen (`frames_expected`) en wat wegviel; het
+  scherm meldt een tekort in de statusbalk. Ruwe opnames blijven 14 dagen in
+  de map `takes` van de app (`prune_recordings`), ook na het knippen.
+- **Opslaan gaat via `PUT /api/songs/[id]`**, geen server action: een venster
+  van voor een deploy kon zijn action niet meer vinden, opslaan bleef hangen en
+  het herladen na 10 s gooide wijzigingen weg. Mislukt opslaan wordt herhaald
+  en staat in de statusbalk; de update-melding herlaadt alleen na opslaan en
+  vraagt het anders.
+- **Meters in de native stand** komen uit de motor (`track_peaks`,
+  `master_peaks` in de status; `engineTrackSources`). Een stereospoor heeft
+  twee balken (L, R), ook bij scherpstellen en meeluisteren.
+- **Klikken tijdens het afspelen** stopt het geluid niet (`clickWhilePlaying`
+  in de Play-menu): daarheen springen (standaard; de motor springt zonder stop)
+  of alleen de cursor zetten (knippert, volgende play begint daar).
 - **Remote-adressen** in `src-tauri/capabilities/default.json`: de app mag de
   motor en de updater alleen aanroepen vanaf de adressen die daar staan. Na de
   hernoeming stonden alleen de makemusic-adressen erin, dus 0.3.0 kan vanaf
