@@ -32,9 +32,6 @@ def fader(accent):
             f'<path d="M8 16h16" stroke="{INK}" stroke-width="3"/><path d="M9.3 16h13.4" stroke="{accent}" stroke-width="1.4"/>')
 SETS = {
     "ohmydaw": {"default": arrow(GREEN, "in"), "pointer": arrow(GREEN, "out"), "grab": hand(False, GREEN), "grabbing": hand(True, GREEN), "text": TEXT},
-    "big": {"default": arrow(GREEN, "in"), "pointer": arrow(GREEN, "out"), "grab": hand(False, GREEN), "grabbing": hand(True, GREEN), "text": TEXT},
-    "precision": {"default": cross(False), "pointer": cross(True), "grab": hand(False, YELLOW), "grabbing": hand(True, YELLOW), "text": TEXT},
-    "fader": {"default": fader(PAPER), "pointer": fader(GREEN), "grab": fader(YELLOW), "grabbing": fader(RED), "text": TEXT},
 }
 root = os.path.join(os.path.dirname(__file__), "..", "public", "cursors")
 for name, kinds in SETS.items():

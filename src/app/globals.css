@@ -358,27 +358,6 @@ html[data-cursor="ohmydaw"] {
   --cur-grabbing: url("/cursors/ohmydaw/grabbing.svg") 16 16, grabbing;
   --cur-text: url("/cursors/ohmydaw/text.svg") 16 16, text;
 }
-html[data-cursor="big"] {
-  --cur-default: url("/cursors/big/default.svg") 4.5 3.0, default;
-  --cur-pointer: url("/cursors/big/pointer.svg") 4.5 3.0, pointer;
-  --cur-grab: url("/cursors/big/grab.svg") 24.0 24.0, grab;
-  --cur-grabbing: url("/cursors/big/grabbing.svg") 24.0 24.0, grabbing;
-  --cur-text: url("/cursors/big/text.svg") 24.0 24.0, text;
-}
-html[data-cursor="precision"] {
-  --cur-default: url("/cursors/precision/default.svg") 16 16, default;
-  --cur-pointer: url("/cursors/precision/pointer.svg") 16 16, pointer;
-  --cur-grab: url("/cursors/precision/grab.svg") 16 16, grab;
-  --cur-grabbing: url("/cursors/precision/grabbing.svg") 16 16, grabbing;
-  --cur-text: url("/cursors/precision/text.svg") 16 16, text;
-}
-html[data-cursor="fader"] {
-  --cur-default: url("/cursors/fader/default.svg") 16 16, default;
-  --cur-pointer: url("/cursors/fader/pointer.svg") 16 16, pointer;
-  --cur-grab: url("/cursors/fader/grab.svg") 16 16, grab;
-  --cur-grabbing: url("/cursors/fader/grabbing.svg") 16 16, grabbing;
-  --cur-text: url("/cursors/fader/text.svg") 16 16, text;
-}
 
 body { cursor: var(--cur-default); }
 a,

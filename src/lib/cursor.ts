@@ -2,7 +2,7 @@
 // Preferences > For nerds een paar eigen sets. Per computer bewaard; het
 // inlinescript in de root-layout zet hem al voor de eerste tekening.
 
-export const CURSORS = ["system", "ohmydaw", "big", "precision", "fader"] as const;
+export const CURSORS = ["system", "ohmydaw"] as const;
 export type CursorSet = (typeof CURSORS)[number];
 
 const KEY = "ohmydaw-cursor";

@@ -388,7 +388,8 @@ nooit een tweede.
   (`TrackSpec.hiddenTakes`, oogje), "Show n hidden" toont ze doorgestreept.
   Rekenwerk in `verify:native`.
 - **Muis** (30-11-2026, Jasper: "kan je de muis ook normaal maken"): standaard die van
-  het systeem. Setup > Preferences > For nerds kiest een set (`src/lib/cursor.ts`,
+  het systeem. Setup > Preferences > For nerds kiest System of OhMyDAW (Jasper: "system en
+  ohmydaw als muis is voldoende") (`src/lib/cursor.ts`,
   `CursorPicker.tsx`, per computer in `ohmydaw-cursor`, `data-cursor` op html,
   al gezet door een inlinescript in de root-layout). Plaatjes uit
   `brand/cursors.py` naar `public/cursors/<set>/`. Elke CSS-regel gebruikt
