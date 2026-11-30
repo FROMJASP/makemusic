@@ -181,7 +181,7 @@ select {
   border-radius: 8px 6px 9px 7px / 7px 9px 6px 8px;
   background: var(--parch-lit);
   padding: 1px 6px 2px;
-  cursor: pointer;
+  cursor: var(--cur-pointer);
   font-weight: 700;
   font-size: 12px;
 }
@@ -337,45 +337,74 @@ select:focus { outline: none; border-color: var(--sage-deep); }
 /* --- Aanwijzer ----------------------------------------------------------- */
 
 /*
-  Een aanwijzer die bij de app hoort. Wijzen doe je met de ganzenveer uit het
-  logo, met een donkere punt zodat je precies ziet waar je bent. Valt er iets te
-  klikken, dan wordt het een plectrum; bij slepen kleurt dat groen.
+  Standaard de gewone muis van je systeem. Onder Setup > Preferences > For nerds
+  kies je een andere set (`src/lib/cursor.ts`, `data-cursor` op html); de
+  plaatjes rekent brand/cursors.py uit naar public/cursors. Elke regel in de
+  app gebruikt var(--cur-*), zodat een set overal geldt. Randen en slepen voor
+  formaat (ew-resize, ns-resize) blijven die van het systeem: die moet je
+  herkennen.
 */
-body {
-  cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2230%22%20height%3D%2230%22%20viewBox%3D%220%200%2030%2030%22%3E%3Cpath%20d%3D%22M4%203%20C11%204.5%2017%208.5%2021.5%2015%20C23.5%2018%2024.5%2021%2024.5%2023%20C21.5%2022.5%2018%2021.5%2014.5%2018.5%20C9.5%2014%206%208.5%204%203%20Z%22%20fill%3D%22%238fae5f%22%20stroke%3D%22%23241f18%22%20stroke-width%3D%221.7%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M7.5%206.5%20C11%209%2014.5%2012.5%2017.5%2016.5%22%20fill%3D%22none%22%20stroke%3D%22%23241f18%22%20stroke-width%3D%221.2%22%20opacity%3D%220.45%22%2F%3E%3Cpath%20d%3D%22M4%203%20L9.5%209%22%20fill%3D%22none%22%20stroke%3D%22%23f5efe0%22%20stroke-width%3D%221.1%22%20opacity%3D%220.6%22%2F%3E%3Cpath%20d%3D%22M3.2%202.2%20L7.4%206.6%20L4.6%207.4%20Z%22%20fill%3D%22%23241f18%22%20stroke%3D%22%23f5efe0%22%20stroke-width%3D%221.1%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E") 3 2, auto;
+:root {
+  --cur-default: default;
+  --cur-pointer: pointer;
+  --cur-grab: grab;
+  --cur-grabbing: grabbing;
+  --cur-text: text;
+}
+html[data-cursor="ohmydaw"] {
+  --cur-default: url("/cursors/ohmydaw/default.svg") 3 2, default;
+  --cur-pointer: url("/cursors/ohmydaw/pointer.svg") 3 2, pointer;
+  --cur-grab: url("/cursors/ohmydaw/grab.svg") 16 16, grab;
+  --cur-grabbing: url("/cursors/ohmydaw/grabbing.svg") 16 16, grabbing;
+  --cur-text: url("/cursors/ohmydaw/text.svg") 16 16, text;
+}
+html[data-cursor="big"] {
+  --cur-default: url("/cursors/big/default.svg") 4.5 3.0, default;
+  --cur-pointer: url("/cursors/big/pointer.svg") 4.5 3.0, pointer;
+  --cur-grab: url("/cursors/big/grab.svg") 24.0 24.0, grab;
+  --cur-grabbing: url("/cursors/big/grabbing.svg") 24.0 24.0, grabbing;
+  --cur-text: url("/cursors/big/text.svg") 24.0 24.0, text;
+}
+html[data-cursor="precision"] {
+  --cur-default: url("/cursors/precision/default.svg") 16 16, default;
+  --cur-pointer: url("/cursors/precision/pointer.svg") 16 16, pointer;
+  --cur-grab: url("/cursors/precision/grab.svg") 16 16, grab;
+  --cur-grabbing: url("/cursors/precision/grabbing.svg") 16 16, grabbing;
+  --cur-text: url("/cursors/precision/text.svg") 16 16, text;
+}
+html[data-cursor="fader"] {
+  --cur-default: url("/cursors/fader/default.svg") 16 16, default;
+  --cur-pointer: url("/cursors/fader/pointer.svg") 16 16, pointer;
+  --cur-grab: url("/cursors/fader/grab.svg") 16 16, grab;
+  --cur-grabbing: url("/cursors/fader/grabbing.svg") 16 16, grabbing;
+  --cur-text: url("/cursors/fader/text.svg") 16 16, text;
 }
 
+body { cursor: var(--cur-default); }
 a,
 button,
 select,
 summary,
 label,
-[role="button"],
-.slot,
-.tab,
-.chip {
-  cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2230%22%20height%3D%2230%22%20viewBox%3D%220%200%2030%2030%22%3E%3Cpath%20d%3D%22M4.4%204.4%20C13.2%204.6%2021.4%208.4%2025%2013.4%20C27.4%2016.8%2025.6%2023%2021%2025%20C16.4%2027%209.4%2022.2%206.2%2014.4%20C5%2011.4%204.5%207.6%204.4%204.4%20Z%22%20fill%3D%22%23d9a93c%22%20stroke%3D%22%23241f18%22%20stroke-width%3D%222%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M9.6%208.6%20C14.4%209.6%2019.4%2012.4%2022.4%2016%22%20fill%3D%22none%22%20stroke%3D%22%23f5efe0%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20opacity%3D%220.55%22%2F%3E%3C%2Fsvg%3E") 5 4, pointer;
+[role="button"] {
+  cursor: var(--cur-pointer);
 }
-
 [draggable="true"],
 .cursor-grab {
-  cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2230%22%20height%3D%2230%22%20viewBox%3D%220%200%2030%2030%22%3E%3Cpath%20d%3D%22M4.4%204.4%20C13.2%204.6%2021.4%208.4%2025%2013.4%20C27.4%2016.8%2025.6%2023%2021%2025%20C16.4%2027%209.4%2022.2%206.2%2014.4%20C5%2011.4%204.5%207.6%204.4%204.4%20Z%22%20fill%3D%22%23d9a93c%22%20stroke%3D%22%23241f18%22%20stroke-width%3D%222%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M9.6%208.6%20C14.4%209.6%2019.4%2012.4%2022.4%2016%22%20fill%3D%22none%22%20stroke%3D%22%23f5efe0%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20opacity%3D%220.55%22%2F%3E%3C%2Fsvg%3E") 5 4, grab;
+  cursor: var(--cur-grab);
 }
-
 [draggable="true"]:active,
-.cursor-grab:active,
-.active\:cursor-grabbing:active {
-  cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2230%22%20height%3D%2230%22%20viewBox%3D%220%200%2030%2030%22%3E%3Cpath%20d%3D%22M4.4%204.4%20C13.2%204.6%2021.4%208.4%2025%2013.4%20C27.4%2016.8%2025.6%2023%2021%2025%20C16.4%2027%209.4%2022.2%206.2%2014.4%20C5%2011.4%204.5%207.6%204.4%204.4%20Z%22%20fill%3D%22%238fae5f%22%20stroke%3D%22%23241f18%22%20stroke-width%3D%222%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M9.6%208.6%20C14.4%209.6%2019.4%2012.4%2022.4%2016%22%20fill%3D%22none%22%20stroke%3D%22%23f5efe0%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20opacity%3D%220.55%22%2F%3E%3C%2Fsvg%3E") 5 4, grabbing;
+.cursor-grab:active {
+  cursor: var(--cur-grabbing);
 }
-
-/* In tekstvelden wil je gewoon zien waar je typt. */
 input,
 textarea {
-  cursor: text;
+  cursor: var(--cur-text);
 }
-
-.cursor-help {
-  cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2230%22%20height%3D%2230%22%20viewBox%3D%220%200%2030%2030%22%3E%3Cpath%20d%3D%22M4.4%204.4%20C13.2%204.6%2021.4%208.4%2025%2013.4%20C27.4%2016.8%2025.6%2023%2021%2025%20C16.4%2027%209.4%2022.2%206.2%2014.4%20C5%2011.4%204.5%207.6%204.4%204.4%20Z%22%20fill%3D%22%23d9a93c%22%20stroke%3D%22%23241f18%22%20stroke-width%3D%222%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M9.6%208.6%20C14.4%209.6%2019.4%2012.4%2022.4%2016%22%20fill%3D%22none%22%20stroke%3D%22%23f5efe0%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20opacity%3D%220.55%22%2F%3E%3C%2Fsvg%3E") 5 4, help;
+input[type="range"],
+input[type="checkbox"],
+input[type="radio"] {
+  cursor: var(--cur-pointer);
 }
 
 /* --- Stemapparaat ------------------------------------------------------- */
@@ -391,5 +420,5 @@ textarea {
 
 /* --- Triad-trainer ------------------------------------------------------ */
 
-.triad-cell { fill: transparent; cursor: pointer; }
+.triad-cell { fill: transparent; cursor: var(--cur-pointer); }
 .triad-cell:hover { fill: color-mix(in srgb, var(--sage) 35%, transparent); }

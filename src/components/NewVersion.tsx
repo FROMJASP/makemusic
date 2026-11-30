@@ -101,7 +101,7 @@ export function NewVersion() {
         onClick={stuck ? () => window.location.reload() : reload}
         disabled={waiting && !stuck}
         style={{
-          padding: "5px 12px", borderRadius: 4, cursor: "pointer", font: "600 12.5px/1.2 system-ui, sans-serif",
+          padding: "5px 12px", borderRadius: 4, cursor: "var(--cur-pointer)", font: "600 12.5px/1.2 system-ui, sans-serif",
           border: "1px solid #000", color: "#fff", background: "linear-gradient(180deg,#4a7be0,#2f5cc0)",
         }}
       >

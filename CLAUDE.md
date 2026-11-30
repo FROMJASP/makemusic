@@ -366,6 +366,12 @@ nooit een tweede.
   hernoemen (dubbelklik), weggooien. Takes verbergen zonder weggooien
   (`TrackSpec.hiddenTakes`, oogje), "Show n hidden" toont ze doorgestreept.
   Rekenwerk in `verify:native`.
+- **Muis** (30-11-2026, Jasper: "kan je de muis ook normaal maken"): standaard die van
+  het systeem. Setup > Preferences > For nerds kiest een set (`src/lib/cursor.ts`,
+  `CursorPicker.tsx`, per computer in `ohmydaw-cursor`, `data-cursor` op html,
+  al gezet door een inlinescript in de root-layout). Plaatjes uit
+  `brand/cursors.py` naar `public/cursors/<set>/`. Elke CSS-regel gebruikt
+  `var(--cur-*)`; schrijf nooit meer `cursor: pointer` kaal. De ganzenveer is weg.
 - **Linialen** aan en uit met de rechtermuisknop op hun naam
   (`StudioState.rulers`); Bars|Beats blijft altijd.
 - **Lusbalk (cycle)** in Bars|Beats: slepen zet `loopRange` en Loop aan, klik

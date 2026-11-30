@@ -18,6 +18,7 @@ import { EngineSettings } from "./EngineSettings";
 import { hasEngine } from "@/lib/engine";
 import { AudioSettings } from "@/components/AudioSettings";
 import { UpdateSettings } from "@/components/UpdateCheck";
+import { CursorPicker } from "./CursorPicker";
 import { HotkeysPanel, useHotkeys } from "./Hotkeys";
 import { comboOf, type CommandId } from "@/lib/hotkeys";
 
@@ -173,6 +174,7 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
               {win === "prefs" && (
                 <div className="prefs">
                   <UpdateSettings />
+                  <CursorPicker s={s} />
                   <p className="src">
                     OhMyDAW · <a href={SOURCE_URL}>{s.sourceCode}</a> · <a href={DISCORD_URL}>Discord</a> · AGPL-3.0
                   </p>

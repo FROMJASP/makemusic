@@ -5,6 +5,7 @@ import { getDict } from "@/i18n/server";
 import { LangProvider } from "@/i18n/client";
 import { UpdateNotice } from "@/components/UpdateCheck";
 import { NewVersion } from "@/components/NewVersion";
+import { CURSOR_SCRIPT } from "@/lib/cursor";
 
 const fraunces = Fraunces({
   subsets: ["latin"],
@@ -26,7 +27,10 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const { lang } = await getDict();
   return (
-    <html lang={lang} className={`${fraunces.variable} ${nunito.variable}`}>
+    <html lang={lang} className={`${fraunces.variable} ${nunito.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: CURSOR_SCRIPT }} />
+      </head>
       <body>
         <LangProvider lang={lang}>
           {children}
