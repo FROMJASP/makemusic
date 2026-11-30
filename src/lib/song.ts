@@ -120,8 +120,8 @@ export interface SongData {
    * De sporen dragen hun eigen fader en pan (`volumeDb`, `pan`).
    */
   mix?: {
-    click?: { volumeDb?: number; pan?: number; height?: number };
-    chords?: { volumeDb?: number; pan?: number; height?: number };
+    click?: { volumeDb?: number; pan?: number };
+    chords?: { volumeDb?: number; pan?: number };
     masterDb?: number;
     /** De effecten op de master, bijvoorbeeld een limiter. */
     masterInserts?: Effect[];
@@ -144,6 +144,8 @@ export interface StudioState {
   rulers?: { minsec?: boolean; key?: boolean; chords?: boolean; markers?: boolean };
   /** De kanaalstrook van het gekozen spoor links in het Edit-venster, zoals de inspector van Logic. */
   inspector?: boolean;
+  /** Hoogte van het klik- en akkoordspoor (`__click`, `__chords`). */
+  pseudoHeights?: Record<string, number>;
   mute?: Record<string, boolean>;
   solo?: Record<string, boolean>;
   view?: "edit" | "mix";

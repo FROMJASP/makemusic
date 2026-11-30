@@ -504,27 +504,41 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const DEFAULT_H = 56;
   /** Tijdens het slepen alleen hier, pas bij loslaten in het stuk. */
   const [dragH, setDragH] = useState<{ id: string; h: number } | null>(null);
-  const resizing = useRef<{ id: string; y: number; h: number } | null>(null);
+  const [resizing, setResizing] = useState<{ id: string; y: number; h: number } | null>(null);
   const heightOf = (tr: TrackSpec) => (dragH?.id === tr.id ? dragH.h : (tr.height ?? DEFAULT_H));
   function setHeight(id: string, h: number) {
     const v = Math.max(HEIGHTS[0], Math.min(320, Math.round(h)));
-    // Het klik- en het akkoordspoor bewaren hun hoogte bij hun mix.
-    if (id === "__click" || id === "__chords") {
-      const part = id === "__click" ? "click" : "chords";
-      update((d) => {
-        d.mix = { ...(d.mix ?? {}) };
-        const x = { ...(d.mix[part] ?? {}) };
-        if (v <= DEFAULT_H) delete x.height;
-        else x.height = v;
-        d.mix[part] = x;
-      });
-      return;
-    }
     updateTrack(id, (x) => void (v <= DEFAULT_H ? delete x.height : (x.height = v)));
   }
-  /** Hoogte van het klik- of akkoordspoor. */
-  const pseudoH = (id: "__click" | "__chords") =>
-    dragH?.id === id ? dragH.h : (data.mix?.[id === "__click" ? "click" : "chords"]?.height ?? DEFAULT_H);
+  /** Hoogte van het klik- en akkoordspoor: studiostand, net als de zoom. */
+  const [pseudoHeights, setPseudoHeights] = useState<Record<string, number>>(saved0.pseudoHeights ?? {});
+  const pseudoH = (id: "__click" | "__chords") => (dragH?.id === id ? dragH.h : (pseudoHeights[id] ?? DEFAULT_H));
+  /** De greep onderaan het klik- of akkoordspoor; alleen state, geen projectdata. */
+  const pseudoResizer = (id: "__click" | "__chords") => (
+    <div
+      className="resize"
+      title={s.resizeHint}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        setPseudoHeights((m) => { const n = { ...m }; delete n[id]; return n; });
+      }}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setResizing({ id, y: e.clientY, h: pseudoHeights[id] ?? DEFAULT_H });
+      }}
+      onPointerMove={(e) => {
+        if (!resizing || resizing.id !== id) return;
+        setDragH({ id, h: Math.max(HEIGHTS[0], Math.min(320, resizing.h + e.clientY - resizing.y)) });
+      }}
+      onPointerUp={() => {
+        if (dragH?.id === id) setPseudoHeights((m) => ({ ...m, [id]: Math.round(dragH.h) }));
+        setResizing(null);
+        setDragH(null);
+      }}
+    />
+  );
   function stepHeight(dir: 1 | -1) {
     const tr = tracks.find((t) => t.id === selected);
     if (!tr) return;
@@ -541,16 +555,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       onPointerDown={(e) => {
         e.stopPropagation();
         e.currentTarget.setPointerCapture(e.pointerId);
-        resizing.current = { id: tr.id, y: e.clientY, h: tr.height ?? DEFAULT_H };
+        setResizing({ id: tr.id, y: e.clientY, h: tr.height ?? DEFAULT_H });
       }}
       onPointerMove={(e) => {
-        const r = resizing.current;
-        if (!r) return;
+        const r = resizing;
+        if (!r || r.id !== tr.id) return;
         setDragH({ id: r.id, h: Math.max(HEIGHTS[0], Math.min(320, r.h + e.clientY - r.y)) });
       }}
       onPointerUp={() => {
-        const r = resizing.current;
-        resizing.current = null;
+        const r = resizing;
+        setResizing(null);
         if (r && dragH?.id === r.id) setHeight(r.id, dragH.h);
         setDragH(null);
       }}
@@ -1885,7 +1899,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, preRoll, drumFloat, export: exportOpts,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, preRoll, drumFloat, export: exportOpts,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -2743,13 +2757,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
             {/* klik en akkoordbegeleiding: echte sporen die je kunt dempen */}
             <PseudoTrack name={s.clickTrack} color="#8c8c8c" info={s.click} width={width} grid={gridBg} tl={tlProps}
-              height={pseudoH("__click")} resizer={resizer({ id: "__click", height: data.mix?.click?.height })}
+              height={pseudoH("__click")} resizer={pseudoResizer("__click")}
               muted={!click} soloed={!!solo.__click}
               onMute={() => setClick((c) => !c)}
               onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))}
               meter={strips[0].meter} />
             <PseudoTrack name={s.chordTrack} color="#d0b070" info={s.instrument} width={width} grid={gridBg}
-              height={pseudoH("__chords")} resizer={resizer({ id: "__chords", height: data.mix?.chords?.height })}
+              height={pseudoH("__chords")} resizer={pseudoResizer("__chords")}
               tl={{
                 ...tlProps,
                 onDoubleClick: (e: React.MouseEvent<HTMLElement>) => openChordEditor(barFromEvent(e)),
