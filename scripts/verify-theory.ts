@@ -17,7 +17,7 @@ import { stepTime, hitsInRange, grooveHits, GROOVES, defaultKit } from "../src/l
 import { renderDrum, DRUM_SOUNDS } from "../src/lib/drumSynth";
 import { crc32, zipStore } from "../src/lib/zip";
 import { crossfade, setGain, place, split as splitRegion, trimStart, trimEnd, move as moveRegion, setFades, snap, fadeGainAt, regionsOf, regionEnd } from "../src/lib/regions";
-import { comboOf, formatCombo, conflictOf, assign, removeKey, normalize, reservedFor, tapBpm, templateBindings, TEMPLATES } from "../src/lib/hotkeys";
+import { comboOf, formatCombo, conflictOf, assign, removeKey, normalize, reservedFor, tapBpm, templateBindings, TEMPLATES, withNewTemplateKeys } from "../src/lib/hotkeys";
 import { faderToDb, dbToFader, formatDb, formatPan } from "../src/lib/mixer";
 import { formatBbt, formatMinSec, formatLength, compForTrack, compWithPicks, compWithoutTake } from "../src/lib/timeline";
 import { renderPluck } from "../src/lib/pluckSynth";
@@ -652,6 +652,16 @@ check("pan midden", formatPan(0), "0");
     const combos = Object.values(t.bindings).flat();
     check(`${id}: elke toets één keer`, new Set(combos).size, combos.length);
   }
+  // Pro Tools met Commands Keyboard Focus: T zoomt in, R uit, B knipt, F fades.
+  check("Pro Tools: T zoomt in", templateBindings("protools", true).zoomIn, ["Mod+]", "T"]);
+  check("Pro Tools: R zoomt uit", templateBindings("protools", true).zoomOut, ["Mod+[", "R"]);
+  check("Pro Tools: B knipt", templateBindings("protools", true).split, ["Mod+E", "B"]);
+  // Een oude set krijgt nieuwe templatetoetsen, maar niets wat hij al anders gebruikt.
+  check(
+    "nieuwe templatetoetsen erbij",
+    withNewTemplateKeys({ zoomIn: ["Mod+]"], play: ["R"] }, { zoomIn: ["Mod+]", "T"], zoomOut: ["Mod+[", "R"] }),
+    { zoomIn: ["Mod+]", "T"], play: ["R"], zoomOut: ["Mod+["] },
+  );
   // makemusic zelf laat A tot G vrij voor het typen van akkoorden.
   check("makemusic: A tot G vrij", Object.values(TEMPLATES.makemusic.bindings).flat().filter((c) => reservedFor(c)).length, 0);
   // Tap tempo, met de hand uitgerekend: om de 500 ms is 120 bpm, om de 652 ms

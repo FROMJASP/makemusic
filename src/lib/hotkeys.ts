@@ -232,7 +232,9 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       play: "Space", toStart: "Enter", record: ["F12", "Mod+Space"], loop: "Mod+Shift+L", click: "Num7", countIn: "Num8",
       toggleEditMix: "Mod+=", newMono: "Mod+Shift+N",
       armTrack: "Shift+R", muteTrack: "Shift+M", soloTrack: "Shift+S", taller: "Ctrl+Up", shorter: "Ctrl+Down",
-      zoomIn: "Mod+]", zoomOut: "Mod+[", split: "Mod+E", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
+      // Met Commands Keyboard Focus aan (zoals de meeste Pro Tools-gebruikers werken): T en R zoomen,
+      // B is Separate, F is Fades. B en F typen in deze set dus geen akkoord.
+      zoomIn: ["Mod+]", "T"], zoomOut: ["Mod+[", "R"], split: ["Mod+E", "B"], importAudio: "Mod+Shift+I", crossfade: ["Mod+F", "F"], bounce: "Mod+Alt+B",
     },
   },
   logic: {
@@ -282,6 +284,26 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
 export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }> = Object.fromEntries(
   Object.entries(RAW).map(([id, t]) => [id, { name: t.name, bindings: normalize(t.bindings as Record<string, string | string[]>) }]),
 ) as Record<TemplateId, { name: string; bindings: Bindings }>;
+
+/**
+ * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
+ * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
+ */
+export const TEMPLATE_REV = 2;
+
+/**
+ * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen
+ * een toets die de set nog nergens gebruikt, zodat eigen keuzes blijven staan.
+ */
+export function withNewTemplateKeys(set: Bindings, template: Bindings): Bindings {
+  const out: Bindings = { ...set };
+  for (const [cmd, combos] of Object.entries(template) as [CommandId, string[]][]) {
+    for (const combo of combos) {
+      if (conflictOf(out, combo) === null) out[cmd] = [...(out[cmd] ?? []), combo];
+    }
+  }
+  return out;
+}
 
 // ---------------------------------------------------------------- tap tempo
 

@@ -21,6 +21,8 @@ import {
   reservedFor,
   TemplateId,
   templateBindings,
+  TEMPLATE_REV,
+  withNewTemplateKeys,
   TEMPLATES,
 } from "@/lib/hotkeys";
 import { STUDIO, type StudioDict } from "@/i18n/studio";
@@ -37,13 +39,15 @@ export interface HotkeySet {
 interface Stored {
   active: string;
   sets: HotkeySet[];
+  /** De TEMPLATE_REV waarmee de sets voor het laatst zijn aangevuld. */
+  rev?: number;
 }
 
 const KEY = "makemusic-hotkeys-v1";
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
 
 function fresh(mac: boolean): Stored {
-  return { active: "default", sets: [{ id: "default", name: "OhMyDAW", template: "makemusic", bindings: templateBindings("makemusic", mac) }] };
+  return { active: "default", rev: TEMPLATE_REV, sets: [{ id: "default", name: "OhMyDAW", template: "makemusic", bindings: templateBindings("makemusic", mac) }] };
 }
 
 let cache: Stored | null = null;
@@ -53,9 +57,19 @@ function read(): Stored {
   try {
     const raw = localStorage.getItem(KEY);
     const parsed = raw ? (JSON.parse(raw) as Stored) : null;
-    cache = parsed?.sets?.length
-      ? { ...parsed, sets: parsed.sets.map((x) => ({ ...x, bindings: normalize(x.bindings as Record<string, string | string[]>) })) }
-      : fresh(isMac());
+    if (parsed?.sets?.length) {
+      const old = (parsed.rev ?? 1) < TEMPLATE_REV;
+      cache = {
+        ...parsed,
+        rev: TEMPLATE_REV,
+        sets: parsed.sets.map((x) => {
+          const b = normalize(x.bindings as Record<string, string | string[]>);
+          // Een set van voor de laatste ronde krijgt de nieuwe toetsen van zijn template erbij.
+          return { ...x, bindings: old ? withNewTemplateKeys(b, templateBindings(x.template, isMac())) : b };
+        }),
+      };
+      if (old) localStorage.setItem(KEY, JSON.stringify(cache));
+    } else cache = fresh(isMac());
   } catch {
     cache = fresh(isMac());
   }
@@ -272,7 +286,7 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
       createSet: (name, template) =>
         update((st) => {
           const id = crypto.randomUUID();
-          return { active: id, sets: [...st.sets, { id, name, template, bindings: templateBindings(template, mac) }] };
+          return { ...st, active: id, sets: [...st.sets, { id, name, template, bindings: templateBindings(template, mac) }] };
         }),
       renameSet: (id, name) => update((st) => ({ ...st, sets: st.sets.map((x) => (x.id === id ? { ...x, name } : x)) })),
       deleteSet: (id) =>
