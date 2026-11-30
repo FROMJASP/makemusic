@@ -3,13 +3,13 @@ import { accountOf, currentUser } from "@/lib/auth";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
 import { getLang } from "@/i18n/server";
-import { CHALLENGES, inStudio } from "@/content/challenges";
+import { CHALLENGES } from "@/content/challenges";
 import { Dashboard } from "@/components/studio/Dashboard";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Het Dashboard: waar de app opent. Nieuw project, recente projecten, challenges.
+ * Projects: waar de app opent. Nieuw project en je projecten.
  * Zonder account kan het ook; dan staan je projecten op deze computer en haalt
  * het Dashboard ze daar zelf op.
  */
@@ -39,8 +39,5 @@ export default async function DashboardPage() {
     takes: r.takes,
     updatedAt: r.updatedAt.toISOString(),
   }));
-  const challenges = CHALLENGES.filter(inStudio)
-    .sort((a, b) => a.order - b.order)
-    .map((c) => ({ id: c.id, keySlots: c.keySlots, majorOnly: !!c.majorOnly, ...c.text[lang] }));
-  return <Dashboard lang={lang} projects={projects} challenges={challenges} account={user ? await accountOf(user) : null} />;
+  return <Dashboard lang={lang} projects={projects} account={user ? await accountOf(user) : null} />;
 }

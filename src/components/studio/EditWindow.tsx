@@ -39,6 +39,7 @@ import { localBackend, serverBackend } from "@/lib/projectStore";
 import { engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, stemsFor, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
 import { buildSpec, takeSegments } from "@/lib/nativeSpec";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
+import { rememberProject } from "@/lib/lastProject";
 import { engine, type ArrangementSpec, type MonitorSpec, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
@@ -650,16 +651,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     // `at` (een klik tijdens het spelen) vanaf daar, zonder selectie.
     // Met Loop aan en een lus in de liniaal speelt (en neemt) hij die lus.
     const sel = at === undefined ? (loop && loopRange ? loopRange : selNow) : null;
-    const begin = at !== undefined ? Math.max(0, Math.min(total - 0.001, at)) : sel ? sel.from : Math.max(0, Math.min(total - 0.001, cursor));
+    // Opnemen gaat op hele maten (takes liggen op maatgrenzen); afspelen precies over de selectie.
+    const selFrom = sel ? (forRecording ? Math.floor(sel.from) : sel.from) : 0;
+    const begin = at !== undefined ? Math.max(0, Math.min(total - 0.001, at)) : sel ? selFrom : Math.max(0, Math.min(total - 0.001, cursor));
     const from = Math.floor(begin);
     const offset = begin - from;
-    const to = sel ? sel.to : total;
+    const exactTo = sel ? Math.min(total, forRecording ? Math.ceil(sel.to - 1e-9) : sel.to) : total;
+    const to = Math.ceil(exactTo - 1e-9);
     const length = to - from;
     if (length <= 0) return false;
     const looping = loop && !!sel;
     if (native) {
       const counting = countIn && (!countInRecOnly || forRecording) ? countInBars : 0;
-      return runNative(looping ? from : begin, from, to, looping, forRecording, counting);
+      return runNative(begin, looping ? selFrom : from, exactTo, looping, forRecording, counting);
     }
     loopingRef.current = looping;
     rangeRef.current = { from, count: length };
@@ -1085,7 +1089,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** De maten waar een akkoordkeuze op slaat: de selectie, anders de cursormaat. */
   function chordTarget() {
     const at = Math.min(total - 1, Math.floor(cursor));
-    return sel ? { from: sel.from, to: Math.min(total, sel.to) } : { from: at, to: at + 1 };
+    return sel ? { from: Math.floor(sel.from), to: Math.min(total, Math.ceil(sel.to - 1e-9)) } : { from: at, to: at + 1 };
   }
 
   function putChord(symbol: string) {
@@ -1133,7 +1137,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    */
   function chordRange(bar: number) {
     const b = Math.max(0, Math.min(total - 1, bar));
-    return sel && b >= sel.from && b < sel.to ? { from: sel.from, to: Math.min(total, sel.to) } : { from: b, to: b + 1 };
+    return sel && b + 1 > sel.from && b < sel.to ? { from: Math.floor(sel.from), to: Math.min(total, Math.ceil(sel.to - 1e-9)) } : { from: b, to: b + 1 };
   }
   function clearChords(bar: number) {
     const r = chordRange(bar);
@@ -1521,7 +1525,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       },
       paste: () => {
         if (view !== "edit" || recordingRef.current || !chordClip.current.length) return;
-        const start = sel ? sel.from : Math.min(total - 1, Math.floor(cursor));
+        const start = sel ? Math.floor(sel.from) : Math.min(total - 1, Math.floor(cursor));
         setChords(start, chordClip.current.slice(0, total - start));
       },
       split: () => view === "edit" && !recordingRef.current && splitAtCursor(),
@@ -1596,7 +1600,27 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   for (let c = 0; c < inputCount; c++) inputChoices.push({ value: `${c}`, label: s.input(c + 1, false) });
   for (let c = 0; c + 1 < inputCount; c += 2) inputChoices.push({ value: `${c}s`, label: s.input(c + 1, true) });
 
+  /** Wat er nu geselecteerd is, voor het vak bovenin: region, drumblok of selectie. */
+  const picked = (() => {
+    if (selRegion) {
+      const r = regionsOf(data, takes, selRegion.trackId, firstTrackId).find((x) => x.id === selRegion.id);
+      if (r) return { what: s.regionLabel, from: r.start, to: regionEnd(r, bpm) };
+    }
+    if (selClip) {
+      const c = (data.drumClips?.[selClip.trackId] ?? []).find((x) => x.id === selClip.id);
+      if (c) return { what: s.clipLabel, from: c.start, to: c.start + c.bars };
+    }
+    if (sel) return { what: s.selectionLabel, from: sel.from, to: sel.to };
+    return null;
+  })();
+
+  // Projects onthoudt welk project je open had, zodat je er met één klik terug bent.
+  useEffect(() => {
+    rememberProject({ id: song.id, href: window.location.pathname, title: title.trim() || s.untitled });
+  }, [song.id, title, s.untitled]);
+
   // ---------------------------------------------------------------- selecteren
+  // In maten, op het raster (of vrij als het raster uit staat of met Alt).
   const drag = useRef<{ start: number; moved: boolean } | null>(null);
   const barAt = (e: React.PointerEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -1629,8 +1653,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
-    const b = Math.floor(raw);
-    drag.current = { start: b, moved: false };
+    drag.current = { start: Math.min(total, snap(raw, e.altKey ? 0 : grid)), moved: false };
     // De cursor op het raster (of vrij met Alt), zodat je ook midden in een maat kunt knippen.
     setCursor(Math.min(total, snap(raw, e.altKey ? 0 : grid)));
     setSel(null);
@@ -1639,11 +1662,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   };
   const onMove = (e: React.PointerEvent<HTMLElement>) => {
     if (!drag.current) return;
-    const b = Math.floor(barAt(e));
-    if (b === drag.current.start && !drag.current.moved) return;
-    drag.current.moved = true;
+    const b = Math.min(total, snap(barAt(e), e.altKey ? 0 : grid));
     const a = drag.current.start;
-    setSel({ from: Math.min(a, b), to: Math.max(a, b) + 1 });
+    if (Math.abs(b - a) < 1e-6) {
+      if (drag.current.moved) setSel(null);
+      return;
+    }
+    drag.current.moved = true;
+    setSel({ from: Math.min(a, b), to: Math.max(a, b) });
     setCursor(Math.min(a, b));
   };
   const onUp = () => {
@@ -1732,7 +1758,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         ...prev,
         studio: next,
         // De lus ook in de oude vorm, maat tot en met maat.
-        loop: next.loop && next.sel ? { from: next.sel.from, to: next.sel.to - 1 } : null,
+        loop: next.loop && next.sel ? { from: Math.floor(next.sel.from), to: Math.ceil(next.sel.to - 1e-9) - 1 } : null,
       }));
     }, 400);
     return () => clearTimeout(timer);
@@ -1988,13 +2014,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           <span className="k">{s.sub}</span>
           <span className="sub num" ref={subRef} />
         </div>
-        <div className="lcdbox mini num">
+        {/* Wat er geselecteerd is: een region, een drumblok of een stuk tijd. De plek zelf staat al links. */}
+        <div className={`lcdbox mini selbox num ${picked ? "" : "off"}`} title={picked ? undefined : s.nothingSelected}>
+          <span className="what">{picked ? picked.what : s.selectionLabel}</span>
           <span className="k">{s.start}</span>
-          <span className="v">{formatBbt(sel ? sel.from : cursor)}</span>
+          <span className="v">{picked ? formatBbt(picked.from) : "-"}</span>
           <span className="k">{s.end}</span>
-          <span className="v">{formatBbt(sel ? sel.to : cursor)}</span>
+          <span className="v">{picked ? formatBbt(picked.to) : "-"}</span>
           <span className="k">{s.length}</span>
-          <span className="v">{formatLength(sel ? sel.to - sel.from : 0)}</span>
+          <span className="v len">
+            {picked ? formatLength(picked.to - picked.from) : "-"}
+            {picked && <small>{((picked.to - picked.from) * (240 / bpm)).toFixed(2)} s</small>}
+          </span>
         </div>
         <div className="transport">
           <button className="b" {...hot.hk("toStart")} title={s.toStart} onClick={() => keys.current.stop()}>
@@ -2729,7 +2760,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           </div>
           {tab === "theory" && (
             <Theory bar={bars[curBar]} barIndex={curBar} section={curSection?.name} s={s}
-              onPick={putChord} targetBars={sel ? Math.min(total, sel.to) - sel.from : 1} />
+              onPick={putChord} targetBars={sel ? Math.min(total, Math.ceil(sel.to - 1e-9)) - Math.floor(sel.from) : 1} />
           )}
           {tab === "key" && <KeyPanel keyAt={bars[curBar]?.key ?? data.key} s={s} />}
           {tab === "song" && (
@@ -2851,7 +2882,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 <span className="opts">
                   <label><input type="radio" checked={exportRange === "all"} onChange={() => setExportRange("all")} /> {s.exportWhole(songEnd())}</label>
                   {sel && (
-                    <label><input type="radio" checked={exportRange === "sel"} onChange={() => setExportRange("sel")} /> {s.exportSel(sel.from + 1, sel.to)}</label>
+                    <label><input type="radio" checked={exportRange === "sel"} onChange={() => setExportRange("sel")} /> {s.exportSel(formatBbt(sel.from), formatBbt(sel.to))}</label>
                   )}
                 </span>
               </div>

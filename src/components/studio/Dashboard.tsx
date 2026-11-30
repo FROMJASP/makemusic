@@ -1,13 +1,15 @@
 "use client";
 
-// Het Dashboard van de studio, zoals het venster waarmee Pro Tools opent: links
-// een nieuw project, rechts je recente projecten, en daaronder de challenges.
-// Een challenge is gewoon een project met eisen erbij; die staan daarna in het
-// Challenge-paneel van de studio.
+// Projects: het venster waarmee de app opent, zoals in Pro Tools: links een nieuw
+// project, rechts je projecten. Het project dat je net open had staat bovenaan,
+// met een knop terug. Challenges staan er voorlopig niet in (Jasper, 30-11-2026);
+// projecten die er al een hebben houden hun Challenge-paneel.
 
 import { Brand } from "@/components/Brand";
 import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+
+const noSubscribe = () => () => {};
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Lang } from "@/i18n/dict";
@@ -21,6 +23,7 @@ import { allLocalTakes, createLocalProject, deleteLocalProject, localProjects, l
 import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
 import { useHotkeys } from "./Hotkeys";
+import { lastProjectRaw, parseLastProject } from "@/lib/lastProject";
 
 export interface ProjectRow {
   id: string;
@@ -43,7 +46,7 @@ export interface ChallengeRow {
   majorOnly: boolean;
 }
 
-export function Dashboard({ lang, projects: serverProjects, challenges, account }: { lang: Lang; projects: ProjectRow[]; challenges: ChallengeRow[]; account: Account | null }) {
+export function Dashboard({ lang, projects: serverProjects, account }: { lang: Lang; projects: ProjectRow[]; account: Account | null }) {
   const s = STUDIO[lang];
   const router = useRouter();
   const hot = useHotkeys();
@@ -72,6 +75,7 @@ export function Dashboard({ lang, projects: serverProjects, challenges, account 
     });
   }, [lang]);
   useEffect(loadLocal, [loadLocal]);
+  const last = parseLastProject(useSyncExternalStore(noSubscribe, lastProjectRaw, () => null));
   // Net overgenomen staat een project even in beide lijsten; de server wint.
   const projects = [...localRows.filter((l) => !serverProjects.some((p) => p.id === l.id)), ...serverProjects].sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt));
   const href = (p: ProjectRow) => (p.local ? `/studio/local/${p.id}` : `/studio/${p.id}`);
@@ -102,6 +106,8 @@ export function Dashboard({ lang, projects: serverProjects, challenges, account 
     router.refresh();
   }
 
+  // Alleen als dat project er nog is.
+  const open = last && projects.some((p) => p.id === last.id) ? last : null;
   const shown = projects.filter((p) => p.title.toLowerCase().includes(filter.trim().toLowerCase()));
   const date = (iso: string) =>
     new Date(iso).toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
@@ -147,33 +153,18 @@ export function Dashboard({ lang, projects: serverProjects, challenges, account 
             <button className="b on big" type="submit">{s.create}</button>
           </form>
 
-          <h2 className="gap">{s.challenges}</h2>
-          <p className="hint">{s.challengesHint}</p>
-          <div className="challenges">
-            {challenges.map((c) => (
-              <form key={c.id} action={account ? createProject : undefined} onSubmit={createHere} className="challenge">
-                <input type="hidden" name="challenge" value={c.id} />
-                <input type="hidden" name="template" value="verse-chorus" />
-                <div className="ct">
-                  <b>{c.title}</b>
-                  <span>{c.brief}</span>
-                </div>
-                <div className="cf">
-                  <select name="key" defaultValue="C-major" title={c.keySlots === 2 ? s.fromKey : s.key}>{options(c.majorOnly)}</select>
-                  {c.keySlots === 2 && (
-                    <>
-                      <span className="arrow">→</span>
-                      <select name="key2" defaultValue="D-major" title={s.toKey}>{keyOptions}</select>
-                    </>
-                  )}
-                  <button className="b" type="submit">{s.begin}</button>
-                </div>
-              </form>
-            ))}
-          </div>
         </section>
 
         <section className="pane recent">
+          {open && (
+            <Link className="backto" href={open.href}>
+              <span className="arr">←</span>
+              <span>
+                <small>{s.backTo}</small>
+                <b>{open.title}</b>
+              </span>
+            </Link>
+          )}
           <div className="rh">
             <h2>{s.recent}</h2>
             <input className="search" placeholder={s.search} value={filter} onChange={(e) => setFilter(e.target.value)} />
@@ -204,9 +195,10 @@ export function Dashboard({ lang, projects: serverProjects, challenges, account 
               </thead>
               <tbody>
                 {shown.map((p) => (
-                  <tr key={p.id} onDoubleClick={() => router.push(href(p))}>
+                  <tr key={p.id} className={open?.id === p.id ? "open" : ""} onDoubleClick={() => router.push(href(p))}>
                     <td>
                       <Link href={href(p)}>{p.title}</Link>
+                      {open?.id === p.id && <small className="isopen">{s.lastOpen}</small>}
                       {p.challenge && <small>{p.challenge}</small>}
                       {p.local && account && <small className="here">{s.onThisComputer}</small>}
                     </td>

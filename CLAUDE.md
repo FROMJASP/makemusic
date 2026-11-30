@@ -100,8 +100,9 @@ nooit een tweede.
 
 ## De studio is de app
 
-- `/studio` is het **Dashboard** (`src/components/studio/Dashboard.tsx`): nieuw
-  project, recente projecten, challenges. Projecten maken en weggooien in
+- `/studio` is **Projects** (`src/components/studio/Dashboard.tsx`, heette Dashboard): nieuw
+  project en je projecten; bovenaan "Back to" het laatst open project
+  (`src/lib/lastProject.ts`). Challenges staan er voorlopig niet in (30-11-2026). Projecten maken en weggooien in
   `src/app/(studio)/studio/actions.ts`. Een project zonder challenge heeft
   `challengeId` `free` (`FREE_PROJECT`).
 - `/studio/[id]` is het Edit-venster (`src/components/studio/EditWindow.tsx`,
@@ -129,6 +130,10 @@ nooit een tweede.
   wat een commando doet staat in `cmdRun` in `EditWindow.tsx` (vensters in
   `StudioMenus.tsx`). A tot G typen een akkoord, behalve als de set zo'n letter
   aan een commando gaf. Edit en Mix: wisselen, of elk een eigen toets.
+- **Selectie** volgt het raster; raster uit of Alt is vrij (ook midden in een tel).
+  Akkoorden, opnemen en de oude `loop` ronden af op hele maten. Het vak naast de
+  tellers toont wat geselecteerd is (selectie, region, drumblok) met begin, eind
+  en lengte; zonder selectie streepjes, de plek staat al links.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,
   slepen omhoog of omlaag (Shift fijn), pijltjes (Shift tien). Decimalen mogen.
 - **Transportmenu's** (rechtermuisknop): Play kiest of stoppen teruggaat naar de
