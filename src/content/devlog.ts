@@ -26,6 +26,8 @@ export const DEVLOG: DevlogEntry[] = [
       "Hotkeys to show or hide the track list, inspector and side panel (set your own under Setup > Hotkeys).",
       "Choose how you record (right-click the record button): a new take each time, or replace what was there. Replaced takes are hidden, never deleted.",
       "An armed track shows what plays back during playback, and its input while stopped or recording.",
+      "Grab a panel by its header (Tracks, Inspector or the side panel tabs) and drag it to another spot.",
+      "Menus and windows always open inside the screen, wherever your panels are.",
     ],
   },
   {

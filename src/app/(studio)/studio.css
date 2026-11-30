@@ -995,3 +995,11 @@ html[data-chrome="mac"] .studio .appbar { padding-left: 80px; }
 .studio .clip.rg[data-zone="trimEnd"] { cursor: var(--cur-trimend); }
 .studio .clip.rg .edge, .studio .clip.rg .gain { pointer-events: none; }
 .studio .clip.rg .edge.on { background: rgba(255, 255, 255, .22); }
+
+/* Panelen aan hun kop verslepen. */
+.studio .lpanel.inspw { flex-direction: column; }
+.studio .lpanel.inspw > .mixer.inspector { flex: 1; min-height: 0; }
+.studio .ph.insph { justify-content: space-between; border-right: 1px solid #111; }
+.studio .ph.insph .hidep { width: 20px; height: 18px; padding: 0; }
+.studio .side > .ph[draggable="true"], .studio .ph.insph, .studio .dtab[draggable="true"] { cursor: var(--cur-grab); }
+.studio .main.customizing .layzone.inner { width: 26px; }

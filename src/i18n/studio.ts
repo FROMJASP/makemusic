@@ -13,6 +13,7 @@ const en = {
   start: "Start",
   end: "End",
   length: "Length",
+  dragPanelHint: "Drag to move this panel to the left or right",
   recModeTakes: "New take each time (keep the others in the take lanes)",
   recModeReplace: "Replace what was there (older takes are hidden, not deleted)",
   hidePanel: (name: string) => `Hide the ${name.toLowerCase()} (click its edge or use View to bring it back)`,
@@ -535,6 +536,7 @@ export type StudioDict = typeof en;
 
 const nl: StudioDict = {
   ...en,
+  dragPanelHint: "Sleep om dit paneel naar links of rechts te verplaatsen",
   recModeTakes: "Elke keer een nieuwe take (de andere blijven in de takebanen)",
   recModeReplace: "Over wat er lag heen (oudere takes worden verborgen, niet weggegooid)",
   hidePanel: (name: string) => `${name} verbergen (klik op de rand of gebruik Beeld om het terug te halen)`,

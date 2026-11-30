@@ -212,13 +212,13 @@ export function PanelOverlay({ p, s }: { p: PanelId; s: StudioDict }) {
   );
 }
 
-/** Een plek om een gesleept paneel los te laten: helemaal links of rechts. */
-export function DropZone({ side, s }: { side: "left" | "right"; s: StudioDict }) {
+/** Een plek om een gesleept paneel los te laten: buiten aan een kant, of binnen naast de tijdlijn. */
+export function DropZone({ side, inner = false, s }: { side: "left" | "right"; inner?: boolean; s: StudioDict }) {
   const [over, setOver] = useState(false);
   return (
     <div
-      className={`layzone ${side} ${over ? "over" : ""}`}
-      style={{ order: side === "left" ? -1 : 999 }}
+      className={`layzone ${side} ${inner ? "inner" : ""} ${over ? "over" : ""}`}
+      style={{ order: side === "left" ? (inner ? 49 : -1) : inner ? 51 : 999 }}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes("text/ohmydaw-panel")) return;
         e.preventDefault();
@@ -231,12 +231,33 @@ export function DropZone({ side, s }: { side: "left" | "right"; s: StudioDict })
         if (!p) return;
         e.preventDefault();
         const l = layoutNow();
-        setLayout(movePanel(l, p, side, side === "left" ? 0 : undefined));
+        // Buiten links is plek 0, binnen links het eind; binnen rechts plek 0, buiten rechts het eind.
+        const outer = !inner;
+        setLayout(movePanel(l, p, side, side === "left" ? (outer ? 0 : undefined) : outer ? undefined : 0));
       }}
     >
       <span>{side === "left" ? s.layDropLeft : s.layDropRight}</span>
     </div>
   );
+}
+
+/** Een paneel oppakken aan zijn kop: zet de plekken om los te laten aan. */
+export function panelDragProps(p: PanelId, onDragging: (on: boolean) => void) {
+  return {
+    draggable: true,
+    onDragStart: (e: React.DragEvent<HTMLElement>) => {
+      // Knoppen in de kop slepen niets mee.
+      if ((e.target as Element).closest?.("button, input, select")) {
+        e.preventDefault();
+        return;
+      }
+      e.dataTransfer.setData("text/ohmydaw-panel", p);
+      e.dataTransfer.effectAllowed = "move";
+      // Na deze tekening pas de plekken tonen, anders breekt de browser het slepen af.
+      requestAnimationFrame(() => onDragging(true));
+    },
+    onDragEnd: () => onDragging(false),
+  };
 }
 
 /** Preferences > Layout. */

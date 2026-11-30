@@ -184,6 +184,10 @@ nooit een tweede.
   Solo: een lid klinkt bij solo op zijn groep, een groep bij solo op een lid. Een groep
   zit nooit in een groep. Schermvolgorde via `ordered`, mixer via `mixOrder` (groep na
   de leden). `verify:native` en het proefproject van `verify:parity` hebben een groep.
+- **Panelen slepen aan hun kop** (`panelDragProps`): tijdens het slepen vier plekken
+  (buiten en binnen, links en rechts, `DropZone inner`). **Altijd binnen beeld**:
+  `installKeepInView` (in `HotkeysProvider`) schuift `.drop`, `.ctxmenu`, `.colorpick`,
+  `.win`, `.fxwin` terug binnen het venster zodra ze verschijnen.
 - **Devlog** op `/devlog` (`src/content/devlog.ts`): zet elke nieuwe feature erbij,
   in het Engels, voor muzikanten geschreven.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,

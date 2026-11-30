@@ -35,7 +35,7 @@ import { formatDb, getMixer, mixerNow } from "@/lib/mixer";
 import { Meter } from "./Meter";
 import { Inspector, MixWindow, StripSpec } from "./MixWindow";
 import { ColorPicker } from "./ColorPicker";
-import { DropZone, LayoutBar, PanelOverlay, PanelRail, useLayout, ViewMenu } from "./LayoutUI";
+import { DropZone, LayoutBar, PanelOverlay, PanelRail, panelDragProps, useLayout, ViewMenu } from "./LayoutUI";
 import { layoutNow, pullLayout, setLayout, togglePanel, TRACK_PARTS, type PanelId, type TrackPart } from "@/lib/layout";
 import { MiniSlider } from "./MiniSlider";
 
@@ -278,6 +278,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const inspector = shownPanel("inspector");
   const parts = layout.parts;
   const [customizing, setCustomizing] = useState(false);
+  /** Er wordt een paneel aan zijn kop gesleept: dan de plekken om los te laten tonen. */
+  const [panelDragging, setPanelDragging] = useState(false);
   /** Links van buiten naar binnen (0, 1, ...), dan de tijdlijn (50), dan rechts (60, ...). */
   const panelOrder = (p: PanelId) => (layout.left.includes(p) ? layout.left.indexOf(p) : 60 + layout.right.indexOf(p));
   const panelAt = (p: PanelId) => (layout.left.includes(p) ? "at-left" : "at-right");
@@ -2603,14 +2605,24 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ) : (
       <>
       {customizing && <LayoutBar s={s} account={!!account} onDone={() => setCustomizing(false)} />}
-      <div className={`main ${customizing ? "customizing" : ""}`}>
-        {customizing && <DropZone side="left" s={s} />}
-        {customizing && <DropZone side="right" s={s} />}
+      <div className={`main ${customizing || panelDragging ? "customizing" : ""}`} onDrop={() => setPanelDragging(false)}>
+        {(customizing || panelDragging) && (
+          <>
+            <DropZone side="left" s={s} />
+            <DropZone side="left" inner s={s} />
+            <DropZone side="right" inner s={s} />
+            <DropZone side="right" s={s} />
+          </>
+        )}
         {!customizing && <PanelRail side="left" s={s} />}
         {!customizing && <PanelRail side="right" s={s} />}
         {inspector && (
           <div className={`lpanel inspw ${panelAt("inspector")}`} style={{ order: panelOrder("inspector") }}>
             {customizing && <PanelOverlay p="inspector" s={s} />}
+            <div className="ph insph" {...panelDragProps("inspector", setPanelDragging)} title={s.dragPanelHint}>
+              {s.layInspectorShort.toUpperCase()}
+              <button className="b dark hidep" title={s.hidePanel(s.layInspector)} onClick={() => setLayout(togglePanel(layout, "inspector"))}>×</button>
+            </div>
             <Inspector strips={strips} selected={selected} s={s} />
           </div>
         )}
@@ -2618,7 +2630,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         {shownPanel("tracks") && (
         <div className={`side lpanel ${panelAt("tracks")}`} style={{ order: panelOrder("tracks") }}>
           {customizing && <PanelOverlay p="tracks" s={s} />}
-          <div className="ph">
+          <div className="ph" {...panelDragProps("tracks", setPanelDragging)} title={s.dragPanelHint}>
             {s.tracks}
             <span className="addw">
               <button
@@ -3244,7 +3256,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         {shownPanel("panel") && (
         <div className={`dock lpanel ${panelAt("panel")}`} style={{ order: panelOrder("panel") }}>
           {customizing && <PanelOverlay p="panel" s={s} />}
-          <div className="dtab">
+          <div className="dtab" {...panelDragProps("panel", setPanelDragging)} title={s.dragPanelHint}>
             {challenge && <button className={tab === "challenge" ? "on" : ""} onClick={() => setTab("challenge")}>{s.challengeTab}</button>}
             <button className={tab === "theory" ? "on" : ""} onClick={() => setTab("theory")}>{s.theory}</button>
             <button className={tab === "key" ? "on" : ""} onClick={() => setTab("key")}>{s.keyTab}</button>

@@ -6,6 +6,7 @@
 // Sets staan op deze computer (localStorage), zodat iedereen die hier werkt een
 // eigen set kan kiezen. Het rekenwerk staat in src/lib/hotkeys.ts.
 
+import { installKeepInView } from "@/lib/keepInView";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   assign,
@@ -138,6 +139,8 @@ export function useHotkeys(): HotkeysApi {
 
 export function HotkeysProvider({ lang, children }: { lang: Lang; children: React.ReactNode }) {
   const s = STUDIO[lang];
+  // Menu's en vensters altijd binnen beeld, waar de panelen ook staan.
+  useEffect(() => installKeepInView(), []);
   const store = useSyncExternalStore(subscribe, read, () => SERVER);
   const mac = useSyncExternalStore(subscribe, isMac, () => false);
   const active = store.sets.find((x) => x.id === store.active) ?? store.sets[0];
