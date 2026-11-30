@@ -176,6 +176,14 @@ nooit een tweede.
   inspector staan altijd alle knoppen. Rechtsklik op een knop: solo safe
   (`SongData.soloSafe`), exclusief solo, record safe (`TrackSpec.recSafe`), enz.;
   rechtsklik op een lege plek in de kop: wat de koppen tonen.
+- **Groepen** (30-11-2026, 0.12.0): `TrackSpec.kind: "group"` is een bus; leden hebben
+  `group: <id>`. Mixer: `Mixer.route` naar de ingang van de groep; export: het kanaal
+  van een lid gaat naar dat van zijn groep (`bounce.ts`); motor: `is_bus`/`bus` in
+  arrange.rs (busbuffers in `Mixdown`, groep na de leden). Een groep mét inserts is
+  één stem van al zijn leden (`isStemGroup`, `stemMembers`, `renderStem(..., members)`).
+  Solo: een lid klinkt bij solo op zijn groep, een groep bij solo op een lid. Een groep
+  zit nooit in een groep. Schermvolgorde via `ordered`, mixer via `mixOrder` (groep na
+  de leden). `verify:native` en het proefproject van `verify:parity` hebben een groep.
 - **Devlog** op `/devlog` (`src/content/devlog.ts`): zet elke nieuwe feature erbij,
   in het Engels, voor muzikanten geschreven.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,

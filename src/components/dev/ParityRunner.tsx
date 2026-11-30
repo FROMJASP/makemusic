@@ -57,9 +57,10 @@ export function ParityRunner() {
         bpm: 120,
         sections: [{ id: "a", name: "A", bars: bars(6) }],
         tracks: [
-          { id: "gtr", name: "Guitar", channel: 0, armed: false, volumeDb: -3, pan: -0.4 },
+          { id: "gtr", name: "Guitar", channel: 0, armed: false, volumeDb: -3, pan: -0.4, group: "bus" },
           { id: "voc", name: "Vocal", channel: 1, armed: false, pan: 0.3, phase: true, inserts: [newEffect("eq"), newEffect("delay")] },
-          { id: "drm", name: "Drums", channel: 0, armed: false, kind: "drums", drums: kit, volumeDb: -6, pan: 0.2 },
+          { id: "drm", name: "Drums", channel: 0, armed: false, kind: "drums", drums: kit, volumeDb: -6, pan: 0.2, group: "bus" },
+          { id: "bus", name: "Band", channel: 0, armed: false, kind: "group", volumeDb: -2, pan: 0.15 },
         ],
         regions: {
           gtr: [{ id: "r1", takeId: "parity-t1", start: 0.5, offset: 0.25, length: 3, fadeIn: 0.1, fadeOut: 0.2, gainDb: -2 }],

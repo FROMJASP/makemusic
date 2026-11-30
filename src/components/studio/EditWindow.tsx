@@ -461,8 +461,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * Een spoor erbij, mono of stereo, zoals bij New Track in Pro Tools. Het krijgt
    * de eerste ingang die nog vrij is; een stereospoor een vrij paar (1-2, 3-4).
    */
-  function addTrack(stereo: boolean, kind: "audio" | "drums" = "audio") {
+  function addTrack(stereo: boolean, kind: "audio" | "drums" | "group" = "audio", members: string[] = []) {
     setAddMenu(false);
+    if (kind === "group") {
+      const id = crypto.randomUUID();
+      update((d) => {
+        const list = tracksOf(d);
+        const n = list.filter((t) => t.kind === "group").length + 1;
+        for (const t of list) if (members.includes(t.id)) t.group = id;
+        d.tracks = [...list, { id, name: `${s.groupWord} ${n}`, channel: 0, armed: false, kind: "group" }];
+      });
+      setSelected(id);
+      return;
+    }
     if (kind === "drums") {
       const id = crypto.randomUUID();
       const kit = defaultKit(`${s.patternWord} 1`);
@@ -531,9 +542,26 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     />
   );
 
+  /** Een spoor in een groep zetten, of eruit (null). */
+  function setGroup(id: string, group: string | null) {
+    updateTrack(id, (x) => void (group ? (x.group = group) : delete x.group));
+  }
+  /** Een groep opheffen: de leden blijven, en spelen weer op de master. */
+  function ungroup(groupId: string) {
+    update((d) => {
+      d.tracks = tracksOf(d).filter((t) => t.id !== groupId);
+      for (const t of d.tracks) if (t.group === groupId) delete t.group;
+    });
+    if (selected === groupId) setSelected(tracks.find((t) => t.group === groupId)?.id ?? tracks[0]?.id ?? "");
+  }
+
   function deleteTrack(id: string, name: string) {
-    if (tracksOf(data).length <= 1 || !window.confirm(s.deleteTrackAsk(name))) return;
-    update((d) => void (d.tracks = tracksOf(d).filter((t) => t.id !== id)));
+    if (tracksOf(data).filter((t) => t.kind !== "group").length <= 1 && tracks.find((t) => t.id === id)?.kind !== "group") return;
+    if (!window.confirm(s.deleteTrackAsk(name))) return;
+    update((d) => {
+      d.tracks = tracksOf(d).filter((t) => t.id !== id);
+      for (const t of d.tracks) if (t.group === id) delete t.group;
+    });
     if (selected === id) setSelected(tracks.find((t) => t.id !== id)?.id ?? "");
   }
 
@@ -605,7 +633,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     };
   }, [engineInputKey, s.nativeFailed]);
 
-  const gainKey = tracks.map((tr) => `${tr.channel}:${tr.gainDb ?? 0}`).join(",");
+  const gainKey = tracks.filter((tr) => (tr.kind ?? "audio") === "audio").map((tr) => `${tr.channel}:${tr.gainDb ?? 0}`).join(",");
   const setGain = rec.setGain;
   useEffect(() => {
     for (const pair of gainKey.split(",")) {
@@ -615,7 +643,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
   }, [gainKey, setGain, native, engineInputs]);
 
-  const monitorKey = tracks.map((tr) => `${tr.channel}:${monitoring.has(tr.id) ? 1 : 0}`).join(",");
+  const monitorKey = tracks.filter((tr) => (tr.kind ?? "audio") === "audio").map((tr) => `${tr.channel}:${monitoring.has(tr.id) ? 1 : 0}`).join(",");
   const setMonitor = rec.setMonitor;
   const inputOpen = rec.open;
   useEffect(() => {
@@ -636,9 +664,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           .map((tr) => ({
             channel: tr.channel,
             right: tr.stereo ? tr.channel + 1 : null,
-            volumeDb: tr.volumeDb ?? 0,
+            // Door de fader van zijn groep, en stil als die groep gedempt is.
+            volumeDb: (tr.volumeDb ?? 0) + (tracks.find((g) => g.id === tr.group && g.kind === "group")?.volumeDb ?? 0),
             pan: tr.pan ?? 0,
-            audible: monAnySolo ? !!solo[tr.id] || (!!data.soloSafe?.includes(tr.id) && !mute[tr.id]) : !mute[tr.id],
+            audible:
+              (monAnySolo ? !!solo[tr.id] || (!!data.soloSafe?.includes(tr.id) && !mute[tr.id]) : !mute[tr.id]) &&
+              !(tr.group && tracks.some((g) => g.id === tr.group && g.kind === "group") && !monAnySolo && mute[tr.group]),
             invert: !!tr.phase,
           })),
       ])
@@ -664,7 +695,42 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // ---------------------------------------------------------------- afspelen
   const anySolo = Object.values(solo).some(Boolean);
   // Solo safe: blijft klinken als een ander solo staat (tenzij het zelf gedempt is).
-  const audible = (id: string) => (anySolo ? !!solo[id] || (!!data.soloSafe?.includes(id) && !(id === "__click" ? !click : mute[id])) : !mute[id]);
+  // Groepen: een lid klinkt mee als zijn groep solo staat, en een groep klinkt als
+  // een van zijn leden solo staat (anders hoor je dat lid niet). Een gedempte groep
+  // dempt zijn leden via zijn eigen fader.
+  const groupIdOf = (id: string) => {
+    const g = tracks.find((t) => t.id === id)?.group;
+    return g && tracks.some((t) => t.id === g && t.kind === "group") ? g : null;
+  };
+  const audible = (id: string) => {
+    if (!anySolo) return !mute[id];
+    if (solo[id]) return true;
+    const g = groupIdOf(id);
+    if (g && solo[g]) return !mute[id];
+    if (tracks.some((t) => t.group === id && solo[t.id])) return !mute[id];
+    return !!data.soloSafe?.includes(id) && !(id === "__click" ? !click : mute[id]);
+  };
+  /** Waar een spoor heen gaat: zijn groep, of de master. */
+  const outputName = (tr: TrackSpec) => {
+    const g = groupIdOf(tr.id);
+    return g ? (tracks.find((t) => t.id === g)?.name ?? s.master) : s.master;
+  };
+  /** De sporen zoals het scherm ze toont: een groep met zijn leden eronder (ingeklapt: verborgen). */
+  const ordered: { tr: TrackSpec; i: number; depth: 0 | 1; hidden: boolean }[] = tracks
+    .map((tr, i) => ({ tr, i }))
+    .filter(({ tr }) => !groupIdOf(tr.id))
+    .flatMap(({ tr, i }) => [
+      { tr, i, depth: 0 as const, hidden: false },
+      ...(tr.kind === "group"
+        ? tracks
+            .map((m, j) => ({ tr: m, i: j, depth: 1 as const, hidden: !!tr.collapsed }))
+            .filter(({ tr: m }) => m.group === tr.id && m.kind !== "group")
+        : []),
+    ]);
+  /** In de mixer staat een groep na zijn leden, zoals een aux in Pro Tools. */
+  const mixOrder = ordered
+    .filter((o) => o.depth === 0)
+    .flatMap((o) => (o.tr.kind === "group" ? [...ordered.filter((m) => m.depth === 1 && m.tr.group === o.tr.id), o] : [o]));
 
   function stopComps() {
     comps.current.forEach((c) => c.stop());
@@ -798,7 +864,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * het geluid van takes gaat mee als de motor het nog niet heeft.
    */
   async function nativeSpec(sr: number, skip: ReadonlySet<string> = new Set()): Promise<ArrangementSpec> {
-    const stems = await stemsFor(data, takes, sr, skip);
+    const stems = await stemsFor(data, takes, sr, skip, audible);
     const spec = buildSpec({ song: data, takes, audible, skip, stems });
     const stemIds = new Set(Object.values(stems).flatMap((x) => (x ? [x.sampleId] : [])));
     await syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)).filter((id) => !stemIds.has(id)), sr);
@@ -1839,6 +1905,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ].map(([id, db, pan, inv]) => [id, audible(id as string) ? db : -100, pan, inv]),
     master: data.mix?.masterDb ?? 0,
     inserts: Object.fromEntries(tracks.map((tr) => [tr.id, tr.inserts ?? []])),
+    // Een lid van een groep gaat naar de ingang van die groep, de rest naar de master.
+    routes: Object.fromEntries(tracks.map((tr) => [tr.id, groupIdOf(tr.id)])),
     masterInserts: data.mix?.masterInserts ?? [],
   });
   // Speelt de motor, dan krijgt hij elke wijziging in de mix of de regions meteen mee.
@@ -1857,8 +1925,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
   }, [mixPlan, regionPlan, drumPlan]);
   useEffect(() => {
-    const plan = JSON.parse(mixPlan) as { ch: [string, number, number, boolean][]; master: number; inserts: Record<string, Effect[]>; masterInserts: Effect[] };
+    const plan = JSON.parse(mixPlan) as { ch: [string, number, number, boolean][]; master: number; inserts: Record<string, Effect[]>; masterInserts: Effect[]; routes: Record<string, string | null> };
     void getMixer().then((m) => {
+      for (const [id, to] of Object.entries(plan.routes)) m.route(id, to);
       for (const [id, db, pan, inv] of plan.ch) m.set(id, db, pan, inv);
       for (const [id, list] of Object.entries(plan.inserts)) m.setInserts(id, list);
       m.setMasterInserts(plan.masterInserts);
@@ -1921,11 +1990,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const trackMeter = (tr: TrackSpec) => (): (AnalyserNode | null)[] => {
     const ch = tr.channel;
     const st = !!tr.stereo;
-    if (tr.armed || monitoring.has(tr.id)) {
+    if ((tr.kind ?? "audio") === "audio" && (tr.armed || monitoring.has(tr.id))) {
       if (native && engineInputs) return st ? [enginePeakSource(ch), enginePeakSource(ch + 1)] : [enginePeakSource(ch)];
       if (rec.open) return st ? [rec.analyserFor(ch), rec.analyserFor(ch + 1)] : [rec.analyserFor(ch)];
     }
-    if (native) return engineTrackSources(tr.id, st || tr.kind === "drums");
+    if (native) return engineTrackSources(tr.id, st || tr.kind === "drums" || tr.kind === "group");
     return [mixerNow()?.meter(tr.id) ?? null];
   };
 
@@ -2039,18 +2108,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       meter: () => (native ? engineTrackSources("__chords", false) : [mixerNow()?.meter("__chords") ?? null]),
       buttons: <div className="row">{soloMute("__chords")}</div>,
     },
-    ...tracks.map((tr, i): StripSpec => ({
-      id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], output: s.master,
+    ...mixOrder.map(({ tr, i }): StripSpec => ({
+      id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], output: outputName(tr),
       db: tr.volumeDb ?? 0, pan: tr.pan ?? 0,
       onDb: (db) => updateTrack(tr.id, (x) => void (x.volumeDb = db)),
       onPan: (pan) => updateTrack(tr.id, (x) => void (x.pan = pan)),
       meter: trackMeter(tr),
       ...insertProps(tr.id),
       onRename: (name) => updateTrack(tr.id, (x) => void (x.name = name)),
-      input: tr.kind === "drums" ? undefined : inputSelect(tr),
+      input: (tr.kind ?? "audio") === "audio" ? inputSelect(tr) : undefined,
       buttons: (
         <>
-          {tr.kind !== "drums" && <div className="row">{recButtons(tr)}</div>}
+          {(tr.kind ?? "audio") === "audio" && <div className="row">{recButtons(tr)}</div>}
           <div className="row">{soloMute(tr.id)}{phaseButton(tr)}</div>
         </>
       ),
@@ -2070,10 +2139,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const remoteStrips: RemoteStrip[] = [
     { id: "__click", name: s.clickTrack, color: "#8c8c8c", db: data.mix?.click?.volumeDb ?? 0, pan: data.mix?.click?.pan ?? 0, kind: "click", output: s.master, muted: !click, soloed: !!solo.__click },
     { id: "__chords", name: s.chordTrack, color: "#d0b070", db: data.mix?.chords?.volumeDb ?? 0, pan: data.mix?.chords?.pan ?? 0, kind: "chords", output: s.master, muted: !!mute.__chords, soloed: !!solo.__chords },
-    ...tracks.map((tr, i): RemoteStrip => ({
+    ...mixOrder.map(({ tr, i }): RemoteStrip => ({
       id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], db: tr.volumeDb ?? 0, pan: tr.pan ?? 0,
-      kind: tr.kind === "drums" ? "drums" : "track", output: s.master,
-      input: tr.kind === "drums" ? undefined : s.input(tr.channel + 1, !!tr.stereo),
+      kind: tr.kind === "drums" ? "drums" : tr.kind === "group" ? "group" : "track", output: outputName(tr),
+      input: (tr.kind ?? "audio") === "audio" ? s.input(tr.channel + 1, !!tr.stereo) : undefined,
       inserts: insertsOf(tr.id).map((x) => ({ id: x.id, type: x.type, bypass: x.bypass })),
       armed: !!tr.armed, monitoring: monitoring.has(tr.id), muted: !!mute[tr.id], soloed: !!solo[tr.id], phase: !!tr.phase,
     })),
@@ -2500,6 +2569,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                   <button {...hot.hk("newMono")} onClick={() => addTrack(false)}>{s.monoTrack}<kbd>{hot.label("newMono")}</kbd></button>
                   <button {...hot.hk("newStereo")} onClick={() => addTrack(true)}>{s.stereoTrack}<kbd>{hot.label("newStereo")}</kbd></button>
                   <button onClick={() => addTrack(false, "drums")}>{s.drumTrack}</button>
+                  <button onClick={() => addTrack(false, "group")}>{s.groupTrack}</button>
                   <button {...hot.hk("importAudio")} onClick={() => askImport()}>{s.importAudioMenu}<kbd>{hot.label("importAudio")}</kbd></button>
                 </span>
               )}
@@ -2508,8 +2578,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           <div className="list" style={{ flex: 1 }}>
             <div><i style={{ background: "#8c8c8c" }} />{s.clickTrack}</div>
             <div><i style={{ background: "#d0b070" }} />{s.chordTrack}</div>
-            {tracks.map((tr, i) => (
-              <div key={tr.id} className={selected === tr.id ? "s" : ""} onClick={() => setSelected(tr.id)} title={s.renameHint}>
+            {ordered.map(({ tr, i, depth, hidden }) => hidden ? null : (
+              <div key={tr.id} className={`${selected === tr.id ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "grp" : ""}`} onClick={() => setSelected(tr.id)} title={s.renameHint}>
                 <i
                   className="pick"
                   style={{ background: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }}
@@ -2674,8 +2744,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               ) : null)}
             </PseudoTrack>
 
-            {tracks.map((tr, i) => {
+            {ordered.filter((o) => !o.hidden).map(({ tr, i, depth }) => {
               const color = tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length];
+              const isGroup = tr.kind === "group";
+              const groupColor = depth ? (() => { const g = tracks.find((t) => t.id === tr.group); return g ? g.color ?? TRACK_COLORS[tracks.indexOf(g) % TRACK_COLORS.length] : color; })() : null;
               const own = takes.filter((tk) => trackOfTake(tk, firstTrackId) === tr.id);
               const regs = regionsOf(data, takes, tr.id, firstTrackId);
               // De comps van dit spoor en hoeveel takes er verborgen zijn.
@@ -2683,7 +2755,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               const hiddenN = own.filter((tk) => tr.hiddenTakes?.includes(tk.id)).length;
               return (
                 <Fragment key={tr.id}>
-                <div className={`lane trk ${selected === tr.id ? "sel" : ""}`} onClick={() => setSelected(tr.id)}>
+                <div className={`lane trk ${selected === tr.id ? "sel" : ""} ${isGroup ? "grp" : ""} ${depth ? "member" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : undefined} onClick={() => setSelected(tr.id)}>
                   <div
                     className="hd"
                     style={{ height: heightOf(tr) }}
@@ -2693,12 +2765,24 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                       ctx.open(e, [
                         { kind: "title", label: `${s.trackMenuTitle.toUpperCase()}: ${tr.name}` },
                         { label: s.partNames.phase, checked: !!tr.phase, onClick: () => updateTrack(tr.id, (x) => void (x.phase ? delete x.phase : (x.phase = true))) },
-                        ...(tr.kind !== "drums" ? [{ label: s.recSafe, checked: !!tr.recSafe, onClick: () => updateTrack(tr.id, (x) => { if (x.recSafe) delete x.recSafe; else { x.recSafe = true; x.armed = false; } }) }] : []),
+                        ...((tr.kind ?? "audio") === "audio" ? [{ label: s.recSafe, checked: !!tr.recSafe, onClick: () => updateTrack(tr.id, (x) => { if (x.recSafe) delete x.recSafe; else { x.recSafe = true; x.armed = false; } }) }] : []),
                         { label: s.soloSafe, checked: !!data.soloSafe?.includes(tr.id), onClick: () => update((d) => {
                           const list = new Set(d.soloSafe ?? []);
                           if (list.has(tr.id)) list.delete(tr.id); else list.add(tr.id);
                           d.soloSafe = [...list];
                         }) },
+                        ...(isGroup
+                          ? ([
+                              { kind: "sep" },
+                              { label: s.ungroup, hint: s.ungroupHint, onClick: () => ungroup(tr.id) },
+                            ] as MenuItem[])
+                          : ([
+                              { kind: "sep" },
+                              { kind: "title", label: s.groupTitle.toUpperCase() },
+                              { label: s.noGroup, checked: !groupIdOf(tr.id), onClick: () => setGroup(tr.id, null) },
+                              ...tracks.filter((g) => g.kind === "group").map((g) => ({ label: g.name, checked: groupIdOf(tr.id) === g.id, onClick: () => setGroup(tr.id, g.id) })),
+                              { label: s.newGroupWith, onClick: () => addTrack(false, "group", [tr.id]) },
+                            ] as MenuItem[])),
                         { kind: "sep" },
                         { kind: "title", label: s.showInHeaders.toUpperCase() },
                         ...TRACK_PARTS.map((k) => ({ label: s.partNames[k], checked: parts[k], onClick: () => setLayout({ ...layoutNow(), parts: { ...layoutNow().parts, [k]: !parts[k] } }) })),
@@ -2743,10 +2827,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                         </div>
                       )}
                       <div className="btns">
-                        {tr.kind !== "drums" && recButtons(tr, parts)}
+                        {(tr.kind ?? "audio") === "audio" && recButtons(tr, parts)}
                         {soloMute(tr.id, parts)}
                         {parts.phase && phaseButton(tr)}
-                        {tr.kind === "drums" ? (
+                        {isGroup ? (
+                          <button
+                            className={`b lanes ${tr.collapsed ? "" : "on"}`}
+                            title={tr.collapsed ? s.groupExpand : s.groupCollapse}
+                            onClick={(e) => { e.stopPropagation(); updateTrack(tr.id, (x) => void (x.collapsed ? delete x.collapsed : (x.collapsed = true))); }}
+                          >
+                            <svg className="ico" viewBox="0 0 10 10"><path d={tr.collapsed ? "M3 1v8l5-4z" : "M1 3h8L5 8z"} fill="currentColor" /></svg>
+                          </button>
+                        ) : tr.kind === "drums" ? (
                           <button
                             className={`b grid ${drumEditor === tr.id ? "on" : ""}`}
                             title={s.editPattern}
@@ -2768,7 +2860,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                     </div>
                     {(parts.input || parts.takeCount) && (
                     <div className="info">
-                      {tr.kind === "drums" ? (
+                      {isGroup ? (
+                        <>
+                          <span className="slot">{s.groupWord}</span>
+                          <span className="slot">{s.groupMembers(tracks.filter((t) => t.group === tr.id && t.kind !== "group").length)}</span>
+                        </>
+                      ) : tr.kind === "drums" ? (
                         <>
                           <span className="slot">{s.drumTrack}</span>
                           <span className="slot">{s.drumsInfo((data.drumClips?.[tr.id] ?? []).length)}</span>

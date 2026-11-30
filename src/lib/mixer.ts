@@ -68,6 +68,8 @@ export function formatPan(pan: number): string {
 const toGain = (db: number) => (Number.isFinite(db) && db > -100 ? Math.pow(10, db / 20) : 0);
 
 interface Channel {
+  /** Waar de pan heen gaat: de master, of de ingang van een groep. */
+  to?: string | null;
   input: GainNode;
   fader: GainNode;
   panner: StereoPannerNode;
@@ -116,6 +118,24 @@ export class Mixer {
       this.channels.set(id, ch);
     }
     return ch;
+  }
+
+  /**
+   * Een kanaal naar een groep sturen (de ingang van dat kanaal) of terug naar de
+   * master (null). Alleen opnieuw verbinden als het echt verandert.
+   */
+  route(id: string, to: string | null) {
+    const ch = this.channel(id);
+    const cur = ch.to ?? null;
+    if (cur === to) return;
+    const target = to === null ? this.masterIn : this.channel(to).input;
+    try {
+      ch.panner.disconnect(cur === null ? this.masterIn : this.channel(cur).input);
+    } catch {
+      // Was niet verbonden: niets los te maken.
+    }
+    ch.panner.connect(target);
+    ch.to = to;
   }
 
   /** Waar afspelen voor dit kanaal heen moet. */

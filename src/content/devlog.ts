@@ -12,6 +12,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-11-30",
+    version: "0.12.0",
+    title: "Groups",
+    items: [
+      "Group tracks: put all your drum mics (or backing vocals, or guitars) in one group with its own fader, pan, mute, solo, phase and inserts. Add one with + > Group track, or right-click a track > New group with this track.",
+      "Members play into their group and the group plays to the master, in the Edit window, the Mix window, the native engine and the export. Fold a group to hide its tracks.",
+      "Soloing a group plays all its tracks; soloing a track keeps its group open.",
+    ],
+  },
+  {
+    date: "2026-11-30",
     version: "0.11.0",
     title: "Phase, faders in the track headers, your own buttons",
     items: [

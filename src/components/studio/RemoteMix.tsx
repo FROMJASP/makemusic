@@ -102,7 +102,7 @@ export function RemoteMix({ lang }: { lang: Lang }) {
     output: st.output,
     onDb: (value) => act({ kind: "db", id: st.id, value }),
     onPan: st.pan === null ? undefined : (value) => act({ kind: "pan", id: st.id, value }),
-    onRename: st.kind === "track" || st.kind === "drums" ? (value) => act({ kind: "rename", id: st.id, value }) : undefined,
+    onRename: st.kind === "track" || st.kind === "drums" || st.kind === "group" ? (value) => act({ kind: "rename", id: st.id, value }) : undefined,
     meter: () => (meters.current[st.id] ?? [0]).map((_, i) => peakSource(st.id, i)),
     input: st.input ? <span className="slot">{st.input}</span> : undefined,
     inserts: st.inserts as Effect[] | undefined,
@@ -119,7 +119,7 @@ export function RemoteMix({ lang }: { lang: Lang }) {
           <div className="row">
             <button className={`b solo ${st.soloed ? "on" : ""}`} onClick={() => act({ kind: "solo", id: st.id })}>S</button>
             <button className={`b mute ${st.muted ? "on" : ""}`} onClick={() => act({ kind: "mute", id: st.id })}>M</button>
-            {(st.kind === "track" || st.kind === "drums") && (
+            {(st.kind === "track" || st.kind === "drums" || st.kind === "group") && (
               <button className={`b phase ${st.phase ? "on" : ""}`} title={s.phaseHint} onClick={() => act({ kind: "phase", id: st.id })}>Ø</button>
             )}
           </div>

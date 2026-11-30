@@ -951,3 +951,14 @@ html[data-chrome="mac"] .studio .appbar { padding-left: 80px; }
 .studio { --hd: 420px; }
 .studio .edit.with-ins { --hd: 600px; }
 .studio .trk .hd > .meter { align-self: stretch; }
+
+/* Groepen: het groepsspoor iets anders, de leden ingesprongen met een lijn in de kleur van de groep. */
+.studio .lane.trk.grp > .hd { background: #3a3a40; }
+.studio .lane.trk.grp.sel > .hd { background: var(--seltrk); }
+.studio .lane.trk.grp > .tl { background: repeating-linear-gradient(135deg, #2a2a2e 0 8px, #27272a 8px 16px); }
+.studio .lane.trk.grp .name { font-weight: 700; }
+.studio .lane.trk.member > .hd { padding-left: 18px; }
+.studio .lane.trk.member > .hd::before { content: ""; position: absolute; left: 7px; top: 0; bottom: 0; width: 2px; background: var(--gc, #666); opacity: .8; }
+.studio .lane.trk.member .cb { margin-left: 0; }
+.studio .list div.grp { font-weight: 700; color: var(--ink); }
+.studio .list div.member { padding-left: 24px; }

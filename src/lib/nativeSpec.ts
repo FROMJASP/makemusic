@@ -28,12 +28,15 @@ export interface Stem {
  * weigert de compiler tot hier staat hoe die klinkt: zo kan er geen spoor
  * stilletjes ontbreken in de motor.
  */
-function playedAs(kind: NonNullable<TrackSpec["kind"]>): "regions" | "stem" {
+function playedAs(kind: NonNullable<TrackSpec["kind"]>): "regions" | "stem" | "bus" {
   switch (kind) {
     case "audio":
       return "regions";
     case "drums":
       return "stem";
+    case "group":
+      // Een bus in de motor; met effecten als stem van al zijn leden (zie isStemGroup).
+      return "bus";
     default: {
       const nieuw: never = kind;
       throw new Error(`geen motorweg voor spoorsoort ${String(nieuw)}`);
@@ -42,18 +45,55 @@ function playedAs(kind: NonNullable<TrackSpec["kind"]>): "regions" | "stem" {
 }
 
 /** Of de browser dit spoor in stereo bij zijn pan aflevert, ook als links en rechts gelijk zijn. */
-export const stemIsStereo = (song: SongData, id: string) => tracksOf(song).find((t) => t.id === id)?.kind === "drums";
+export const stemIsStereo = (song: SongData, id: string) => {
+  const k = tracksOf(song).find((t) => t.id === id)?.kind;
+  return k === "drums" || k === "group";
+};
+
+/** De groep van een spoor, als die bestaat (een groep zit nooit in een groep). */
+export function groupOf(song: SongData, tr: TrackSpec): TrackSpec | null {
+  if (!tr.group || tr.kind === "group") return null;
+  return tracksOf(song).find((t) => t.id === tr.group && t.kind === "group") ?? null;
+}
+
+/** Een groep met effecten rekent de motor vooraf uit: alle leden door de inserts van de groep. */
+export const isStemGroup = (tr: TrackSpec) => tr.kind === "group" && (tr.inserts?.length ?? 0) > 0;
+
+/** Of een spoor in zo'n groep zit: dan klinkt het via de stem van de groep, niet los. */
+export const inStemGroup = (song: SongData, tr: TrackSpec) => {
+  const g = groupOf(song, tr);
+  return !!g && isStemGroup(g);
+};
 
 /** Of een spoor als stem moet: alles wat de motor niet zelf uit regions kan spelen. */
-export const needsStem = (tr: TrackSpec) => playedAs(tr.kind ?? "audio") === "stem" || (tr.inserts?.length ?? 0) > 0;
+export const needsStem = (tr: TrackSpec) => {
+  const how = playedAs(tr.kind ?? "audio");
+  if (how === "bus") return isStemGroup(tr);
+  return how === "stem" || (tr.inserts?.length ?? 0) > 0;
+};
+
+/** De leden die in de stem van een groep meeklinken: wat te horen is en niet opgenomen wordt. */
+export function stemMembers(song: SongData, groupId: string, audible: (id: string) => boolean, skip: ReadonlySet<string> = new Set()): string[] {
+  return tracksOf(song)
+    .filter((t) => t.group === groupId && t.kind !== "group" && !skip.has(t.id) && audible(t.id))
+    .map((t) => t.id);
+}
 
 /** Een vingerafdruk van alles wat het geluid van een stem bepaalt. */
-export function stemKey(song: SongData, takes: Take[], id: string): string {
+export function stemKey(song: SongData, takes: Take[], id: string, members: string[] = []): string {
   const bpm = song.bpm ?? 92;
   if (id === "__chords") return hash(JSON.stringify(["chords", bpm, song.sections.map((s) => s.bars.map((b) => b.chord))]));
   const tracks = tracksOf(song);
   const tr = tracks.find((t) => t.id === id);
   if (!tr) return hash(id);
+  if (tr.kind === "group") {
+    // Wat de groep laat horen: elk lid zoals het klinkt, met zijn fader, pan en fase.
+    const parts = members.map((m) => {
+      const mt = tracks.find((t) => t.id === m);
+      return [stemKey(song, takes, m), mt?.volumeDb ?? 0, mt?.pan ?? 0, !!mt?.phase];
+    });
+    return hash(JSON.stringify(["group", bpm, tr.inserts ?? [], parts]));
+  }
   const sound =
     tr.kind === "drums"
       ? [tr.drums, song.drumClips?.[tr.id] ?? []]
@@ -85,7 +125,7 @@ export interface SpecInput {
 
 /** Welke stems er voor dit project nodig zijn. */
 export function stemsNeeded(song: SongData, skip: ReadonlySet<string> = new Set()): string[] {
-  return [...tracksOf(song).filter((t) => needsStem(t) && !skip.has(t.id)).map((t) => t.id), "__chords"];
+  return [...tracksOf(song).filter((t) => needsStem(t) && !skip.has(t.id) && !inStemGroup(song, t)).map((t) => t.id), "__chords"];
 }
 
 export function buildSpec({ song, takes, audible, skip = new Set(), stems }: SpecInput): ArrangementSpec {
@@ -105,16 +145,19 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems }: Spe
   return {
     tracks: [
       ...tracks
-        .filter((tr) => !skip.has(tr.id))
+        .filter((tr) => !skip.has(tr.id) && !inStemGroup(song, tr))
         .map((tr) =>
           needsStem(tr)
-            ? stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase)
-            : {
+            ? { ...stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase), bus: groupOf(song, tr)?.id }
+            : tr.kind === "group"
+              ? { id: tr.id, volumeDb: tr.volumeDb ?? 0, pan: tr.pan ?? 0, audible: audible(tr.id), invert: !!tr.phase, isBus: true, regions: [] }
+              : {
                 id: tr.id,
                 volumeDb: tr.volumeDb ?? 0,
                 pan: tr.pan ?? 0,
                 audible: audible(tr.id),
                 invert: !!tr.phase,
+                bus: groupOf(song, tr)?.id,
                 regions: regionsOf(song, takes, tr.id, tracks[0].id).map((r) => ({
                   takeId: r.takeId,
                   start: r.start * barDur,

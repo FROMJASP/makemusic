@@ -46,7 +46,7 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   connectChain(ctx, o.song.mix?.masterInserts ?? [], masterIn, master);
   master.connect(ctx.destination);
 
-  const channel = (db: number | undefined, pan: number | undefined, inserts: Effect[] = [], invert = false) => {
+  const channel = (db: number | undefined, pan: number | undefined, inserts: Effect[] = [], invert = false, dest: AudioNode = masterIn) => {
     const input = ctx.createGain();
     const g = ctx.createGain();
     g.gain.value = gainOf(db) * (invert ? -1 : 1);
@@ -54,16 +54,30 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
     const p = ctx.createStereoPanner();
     p.pan.value = Math.max(-1, Math.min(1, pan ?? 0));
     g.connect(p);
-    p.connect(masterIn);
+    p.connect(dest);
     return input;
   };
-  const wants = (id: string) => (only ? only === id : o.audible(id));
-
   const tracks = tracksOf(o.song);
   const first = tracks[0].id;
+  // Groepen: een kanaal waar hun leden in spelen, en dat naar de master gaat.
+  const groupOfTrack = (id: string) => {
+    const g = tracks.find((t) => t.id === id)?.group;
+    return g && tracks.some((t) => t.id === g && t.kind === "group") ? g : null;
+  };
+  // Een stem van een groep is al zijn leden; een stem van een lid gaat ook door zijn groep.
+  const wants = (id: string) => {
+    if (!only) return o.audible(id) && (!groupOfTrack(id) || o.audible(groupOfTrack(id)!));
+    return only === id || groupOfTrack(id) === only || groupOfTrack(only) === id;
+  };
+  const groupIn = new Map<string, AudioNode>();
+  for (const g of tracks) {
+    if (g.kind !== "group" || !wants(g.id)) continue;
+    groupIn.set(g.id, channel(g.volumeDb, g.pan, g.inserts, !!g.phase));
+  }
   for (const tr of tracks) {
-    if (!wants(tr.id)) continue;
-    const ch = channel(tr.volumeDb, tr.pan, tr.inserts, !!tr.phase);
+    if (tr.kind === "group" || !wants(tr.id)) continue;
+    const g = groupOfTrack(tr.id);
+    const ch = channel(tr.volumeDb, tr.pan, tr.inserts, !!tr.phase, (g && groupIn.get(g)) || masterIn);
     if (tr.kind === "drums" && tr.drums) {
       scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, bpm, now: 0 }, ch);
       continue;
@@ -142,13 +156,13 @@ export async function bounce(
   // Alleen sporen waar in dit bereik iets op staat; een lege stem is ruis in je map.
   const bpm = o.song.bpm ?? 92;
   const tracks = tracksOf(o.song);
-  const parts: { id: string; name: string }[] = tracks
-    .filter((t) =>
-      t.kind === "drums"
+  const hasSound = (t: (typeof tracks)[number]): boolean =>
+    t.kind === "group"
+      ? tracks.some((m) => m.group === t.id && m.kind !== "group" && hasSound(m))
+      : t.kind === "drums"
         ? (o.song.drumClips?.[t.id] ?? []).some((c) => c.start < o.to && c.start + c.bars > o.from)
-        : regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && r.start + r.length / barSec(bpm) > o.from),
-    )
-    .map((t) => ({ id: t.id, name: t.name }));
+        : regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && r.start + r.length / barSec(bpm) > o.from);
+  const parts: { id: string; name: string }[] = tracks.filter(hasSound).map((t) => ({ id: t.id, name: t.name }));
   if (o.chords) parts.push({ id: "__chords", name: names.chords });
   if (o.click) parts.push({ id: "__click", name: names.click });
   let n = 1;
@@ -179,7 +193,7 @@ export function saveFile(file: Blob, name: string) {
  * eigen motor van de app: die speelt dit af en doet fader, pan, dempen en solo
  * zelf, zodat het precies klinkt als hier en in de browser.
  */
-export async function renderStem(song: SongData, takes: Take[], id: string, sampleRate: number, tail = 2): Promise<AudioBuffer> {
+export async function renderStem(song: SongData, takes: Take[], id: string, sampleRate: number, tail = 2, members: string[] = []): Promise<AudioBuffer> {
   const bpm = song.bpm ?? 92;
   const barDur = barSec(bpm);
   const bars = flatBars(song);
@@ -201,6 +215,29 @@ export async function renderStem(song: SongData, takes: Take[], id: string, samp
   const out = ctx.createGain();
   connectChain(ctx, tr.inserts ?? [], input, out);
   out.connect(ctx.destination);
+  if (tr.kind === "group") {
+    // Een groep met effecten: elk lid door zijn eigen inserts, fader, fase en pan,
+    // samen door de inserts van de groep, vóór de groepsfader (die doet de motor).
+    for (const m of tracks.filter((t) => members.includes(t.id))) {
+      const min = ctx.createGain();
+      const g = ctx.createGain();
+      g.gain.value = gainOf(m.volumeDb) * (m.phase ? -1 : 1);
+      connectChain(ctx, m.inserts ?? [], min, g);
+      const p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, m.pan ?? 0));
+      g.connect(p);
+      p.connect(input);
+      if (m.kind === "drums" && m.drums) {
+        scheduleDrums(ctx, m.drums, song.drumClips?.[m.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, bpm, now: 0 }, min);
+      } else {
+        for (const r of regionsOf(song, takes, m.id, tracks[0].id)) {
+          const buffer = await decodedTake(r.takeId);
+          if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: 0, barDur, from: 0, to: total, now: 0 }, min);
+        }
+      }
+    }
+    return ctx.startRendering();
+  }
   if (tr.kind === "drums" && tr.drums) {
     scheduleDrums(ctx, tr.drums, song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, bpm, now: 0 }, input);
   } else {

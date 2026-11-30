@@ -12,9 +12,9 @@ import { useCallback, useSyncExternalStore } from "react";
 import { engine, hasEngine, type ArrangementSpec, type EngineStatus, type RunningInfo } from "@/lib/engine";
 import { getTake } from "@/lib/takeStore";
 import type { Take } from "@/db/schema";
-import type { SongData } from "@/lib/song";
+import { tracksOf, type SongData } from "@/lib/song";
 import { renderStem } from "@/lib/bounce";
-import { stemIsStereo, stemKey, stemsNeeded, trimStem, type Stem } from "@/lib/nativeSpec";
+import { stemIsStereo, stemKey, stemMembers, stemsNeeded, trimStem, type Stem } from "@/lib/nativeSpec";
 
 const KEY = "ohmydaw-native-playback";
 const listeners = new Set<() => void>();
@@ -247,12 +247,12 @@ const stems = new Map<string, Promise<Stem | null>>();
  * de akkoordbegeleiding): offline uitrekenen met de code van de export en naar
  * de motor sturen. Eén keer per versie van dat spoor; daarna uit de kast.
  */
-export function stemFor(song: SongData, takes: Take[], id: string, sampleRate: number): Promise<Stem | null> {
-  const key = `${stemKey(song, takes, id)}@${sampleRate}`;
+export function stemFor(song: SongData, takes: Take[], id: string, sampleRate: number, members: string[] = []): Promise<Stem | null> {
+  const key = `${stemKey(song, takes, id, members)}@${sampleRate}`;
   let p = stems.get(key);
   if (!p) {
     p = (async () => {
-      const buf = await renderStem(song, takes, id, sampleRate);
+      const buf = await renderStem(song, takes, id, sampleRate, 2, members);
       const t = trimStem(buf.getChannelData(0), buf.getChannelData(1), sampleRate, key, stemIsStereo(song, id));
       if (!t) return null;
       const n = t.channels[0].length;
@@ -267,14 +267,16 @@ export function stemFor(song: SongData, takes: Take[], id: string, sampleRate: n
 }
 
 /** Alle stems die een project nodig heeft, uitgerekend en bij de motor. */
-export async function stemsFor(song: SongData, takes: Take[], sampleRate: number, skip?: ReadonlySet<string>): Promise<Record<string, Stem | null>> {
+export async function stemsFor(song: SongData, takes: Take[], sampleRate: number, skip?: ReadonlySet<string>, audible: (id: string) => boolean = () => true): Promise<Record<string, Stem | null>> {
   const ids = stemsNeeded(song, skip);
+  // Bij een groep met effecten: welke leden erin meeklinken (demp en solo).
+  const membersOf = (id: string) => (tracksOf(song).find((t) => t.id === id)?.kind === "group" ? stemMembers(song, id, audible, skip) : []);
   // De motor kan na een herstart zijn geheugen kwijt zijn: wat hij mist opnieuw.
-  const known = ids.map((id) => `${stemKey(song, takes, id)}@${sampleRate}`);
+  const known = ids.map((id) => `${stemKey(song, takes, id, membersOf(id))}@${sampleRate}`);
   const missing = new Set(await engine.missingSamples(known));
   for (const k of known) if (missing.has(k) && stems.has(k)) stems.delete(k);
   const out: Record<string, Stem | null> = {};
-  await Promise.all(ids.map(async (id) => (out[id] = await stemFor(song, takes, id, sampleRate))));
+  await Promise.all(ids.map(async (id) => (out[id] = await stemFor(song, takes, id, sampleRate, membersOf(id)))));
   return out;
 }
 

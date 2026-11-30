@@ -51,8 +51,12 @@ export interface TrackSpec {
   inserts?: Effect[];
   /** Takes die je niet meer wilt zien maar niet weggooit (hun id's). */
   hiddenTakes?: string[];
-  /** Een geluidsspoor (standaard) of een drumspoor met een sequencer. */
-  kind?: "audio" | "drums";
+  /** Een geluidsspoor (standaard), een drumspoor met een sequencer, of een groep (een bus voor andere sporen). */
+  kind?: "audio" | "drums" | "group";
+  /** Het id van de groep waar dit spoor in speelt (in plaats van de master). */
+  group?: string;
+  /** Bij een groep: de leden ingeklapt in het Edit-venster. */
+  collapsed?: boolean;
   /** Bij een drumspoor: de pads en de patronen. */
   drums?: DrumKit;
   /** Hoogte van het spoor in de studio, in pixels. Zonder: de standaard. */

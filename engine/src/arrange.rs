@@ -60,6 +60,13 @@ pub struct TrackSpec {
     /// Fase omgedraaid (Ø): het signaal maal min een, na de fader.
     #[serde(default)]
     pub invert: bool,
+    /// Een groepsspoor: geen eigen regions, maar de som van zijn leden door
+    /// zijn fader en pan (een bus). Leden wijzen ernaar met `bus`.
+    #[serde(default)]
+    pub is_bus: bool,
+    /// Het id van de groep (bus) waar dit spoor in speelt, in plaats van de master.
+    #[serde(default)]
+    pub bus: Option<String>,
     pub regions: Vec<RegionSpec>,
 }
 
@@ -90,6 +97,10 @@ pub struct TrackPlan {
     pub gain: f32,
     pub pan: f32,
     regions: Vec<RegionPlan>,
+    /// Bij een groep: welke busbuffer (0 tot MAX_BUSES).
+    pub bus_slot: Option<usize>,
+    /// Bij een lid: de busbuffer van zijn groep.
+    pub to_bus: Option<usize>,
 }
 
 /// Het arrangement zoals de audiothread het leest. Wordt nooit gewijzigd, alleen vervangen.
@@ -196,10 +207,20 @@ impl Arrangement {
     /// niet is, wordt overgeslagen.
     pub fn build(spec: &ArrangementSpec, samples: &HashMap<String, Arc<Sample>>, sample_rate: u32) -> Arrangement {
         let sr = sample_rate as f64;
+        // Elke groep een eigen busbuffer; een lid speelt daarin, als die groep bestaat.
+        let mut slots: HashMap<&str, usize> = HashMap::new();
+        for t in &spec.tracks {
+            if t.is_bus && slots.len() < MAX_BUSES {
+                let n = slots.len();
+                slots.insert(t.id.as_str(), n);
+            }
+        }
         let tracks = spec
             .tracks
             .iter()
             .map(|t| TrackPlan {
+                bus_slot: if t.is_bus { slots.get(t.id.as_str()).copied() } else { None },
+                to_bus: if t.is_bus { None } else { t.bus.as_deref().and_then(|b| slots.get(b).copied()) },
                 gain: if !t.audible { 0.0 } else if t.invert { -db_to_gain(t.volume_db) } else { db_to_gain(t.volume_db) },
                 pan: t.pan as f32,
                 regions: t
@@ -295,6 +316,9 @@ pub struct Mixdown {
     mono: Vec<f32>,
     left: Vec<f32>,
     right: Vec<f32>,
+    /// Per groep links en rechts: wat de leden erin spelen, vóór de groepsfader.
+    bus_l: Vec<Vec<f32>>,
+    bus_r: Vec<Vec<f32>>,
     /// Per spoor de versterking van de vorige buffer (fader maal pan), links en rechts.
     last: Vec<[f32; 4]>,
     /// Per spoor de hoogste uitslag na fader en pan, links en rechts, sinds de
@@ -303,6 +327,8 @@ pub struct Mixdown {
 }
 
 pub const MAX_TRACKS: usize = 512;
+/** Zoveel groepen kan een arrangement hebben. */
+pub const MAX_BUSES: usize = 64;
 
 impl Mixdown {
     pub fn new(max_frames: usize) -> Mixdown {
@@ -310,6 +336,8 @@ impl Mixdown {
             mono: vec![0.0; max_frames],
             left: vec![0.0; max_frames],
             right: vec![0.0; max_frames],
+            bus_l: vec![vec![0.0; max_frames]; MAX_BUSES],
+            bus_r: vec![vec![0.0; max_frames]; MAX_BUSES],
             last: vec![[f32::NAN; 4]; MAX_TRACKS],
             peaks: vec![[0.0; 2]; MAX_TRACKS],
         }
@@ -321,14 +349,28 @@ impl Mixdown {
             self.mono.resize(frames, 0.0);
             self.left.resize(frames, 0.0);
             self.right.resize(frames, 0.0);
+            for b in self.bus_l.iter_mut().chain(self.bus_r.iter_mut()) {
+                b.resize(frames, 0.0);
+            }
         }
     }
 
     /// Telt alle sporen op bij `out_l` en `out_r`, vanaf monster `from`, zonder master.
+    /// Eerst de sporen (een lid van een groep in de bus van die groep), dan elke
+    /// groep door zijn fader en pan, zoals een StereoPannerNode op een stereobus.
     pub fn mix(&mut self, arr: &Arrangement, from: u64, entry: u64, out_l: &mut [f32], out_r: &mut [f32]) {
         let n = out_l.len();
         self.ensure(n);
+        for t in &arr.tracks {
+            if let Some(b) = t.bus_slot {
+                self.bus_l[b][..n].fill(0.0);
+                self.bus_r[b][..n].fill(0.0);
+            }
+        }
         for (ti, t) in arr.tracks.iter().enumerate().take(MAX_TRACKS) {
+            if t.bus_slot.is_some() {
+                continue;
+            }
             let (pm_l, pm_r) = pan_mono(t.pan);
             // Stereo: versterking van links naar links en rechts, en van rechts.
             let (sl_l, sl_r) = pan_stereo(t.pan, 1.0, 0.0);
@@ -341,6 +383,10 @@ impl Mixdown {
             if !has_mono && !has_stereo {
                 continue;
             }
+            let (dl, dr): (&mut [f32], &mut [f32]) = match t.to_bus {
+                Some(b) => (&mut self.bus_l[b][..n], &mut self.bus_r[b][..n]),
+                None => (&mut out_l[..], &mut out_r[..]),
+            };
             for i in 0..n {
                 let k = (i + 1) as f32 / n as f32;
                 let ml = prev[0] + (target[0] - prev[0]) * k;
@@ -349,6 +395,28 @@ impl Mixdown {
                 let (l, r) = (left[i] * g, right[i] * g);
                 let ol = mono[i] * ml + l * sl_l + r * sr_l;
                 let or = mono[i] * mr + l * sl_r + r * sr_r;
+                dl[i] += ol;
+                dr[i] += or;
+                let pk = &mut self.peaks[ti];
+                pk[0] = pk[0].max(ol.abs());
+                pk[1] = pk[1].max(or.abs());
+            }
+        }
+        // De groepen: hun bus door fader en pan naar de master.
+        for (ti, t) in arr.tracks.iter().enumerate().take(MAX_TRACKS) {
+            let Some(b) = t.bus_slot else { continue };
+            let (sl_l, sl_r) = pan_stereo(t.pan, 1.0, 0.0);
+            let (sr_l, sr_r) = pan_stereo(t.pan, 0.0, 1.0);
+            let target = [t.gain, 0.0, 0.0, 0.0];
+            let prev = if self.last[ti][0].is_nan() { target } else { self.last[ti] };
+            self.last[ti] = target;
+            let (bl, br) = (&self.bus_l[b][..n], &self.bus_r[b][..n]);
+            for i in 0..n {
+                let k = (i + 1) as f32 / n as f32;
+                let g = prev[0] + (target[0] - prev[0]) * k;
+                let (l, r) = (bl[i] * g, br[i] * g);
+                let ol = l * sl_l + r * sr_l;
+                let or = l * sl_r + r * sr_r;
                 out_l[i] += ol;
                 out_r[i] += or;
                 let pk = &mut self.peaks[ti];
@@ -413,7 +481,7 @@ mod tests {
     fn fase_omgedraaid_is_min_de_fader() {
         let samples = HashMap::from([("t".to_string(), ramp(10))]);
         let mut spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: true, regions: vec![region(0.0, 0.0, 0.01)] }],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: true, is_bus: false, bus: None, regions: vec![region(0.0, 0.0, 0.01)] }],
             master_db: 0.0,
             click_db: 0.0,
             click_pan: 0.0,
@@ -429,13 +497,51 @@ mod tests {
         assert_eq!(Arrangement::build(&spec, &samples, SR).tracks[0].gain, 0.0);
     }
 
+    #[test]
+    fn een_groep_is_de_som_van_zijn_leden_door_zijn_fader() {
+        let samples = HashMap::from([("t".to_string(), ramp(100))]);
+        let lid = |id: &str, bus: Option<&str>| TrackSpec {
+            id: id.into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, is_bus: false,
+            bus: bus.map(String::from), regions: vec![region(0.0, 0.0, 0.05)],
+        };
+        let groep = TrackSpec { id: "g".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: false, is_bus: true, bus: None, regions: vec![] };
+        let spec = |tracks: Vec<TrackSpec>| ArrangementSpec { tracks, master_db: 0.0, click_db: 0.0, click_pan: 0.0, click_audible: false };
+        let mix = |a: &Arrangement| {
+            let mut m = Mixdown::new(64);
+            let (mut l, mut r) = (vec![0.0; 50], vec![0.0; 50]);
+            m.mix(a, 0, 0, &mut l, &mut r);
+            (l, r, m.peaks[2])
+        };
+        let mut a = Arrangement::build(&spec(vec![lid("a", Some("g")), lid("b", Some("g")), groep]), &samples, SR);
+        a.edge = 0.0;
+        let (l, r, groep_piek) = mix(&a);
+        // Twee leden in het midden (cos 45° = 0,70711) door -6 dB (0,50119): monster 40
+        // wordt 2 * 40 * 0,70711 * 0,50119 = 28,350, links en rechts.
+        assert!((l[40] - 28.350).abs() < 0.01 && (r[40] - 28.350).abs() < 0.01, "{} {}", l[40], r[40]);
+        assert!((groep_piek[0] - 2.0 * 49.0 * 0.707_106_8 * 0.501_187_2).abs() < 0.01, "{:?}", groep_piek);
+        // Gedempte groep: niets van de leden.
+        let mut stil = spec(vec![lid("a", Some("g")), TrackSpec { audible: false, ..groep_kopie() }]);
+        stil.tracks[1].id = "g".into();
+        let mut a = Arrangement::build(&stil, &samples, SR);
+        a.edge = 0.0;
+        assert!(mix(&a).0.iter().all(|v| *v == 0.0));
+        // Een lid van een groep die er niet is speelt gewoon op de master.
+        let mut a = Arrangement::build(&spec(vec![lid("a", Some("weg"))]), &samples, SR);
+        a.edge = 0.0;
+        assert!((mix(&a).0[40] - 40.0 * 0.707_106_8).abs() < 0.01);
+    }
+
+    fn groep_kopie() -> TrackSpec {
+        TrackSpec { id: "g".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: false, is_bus: true, bus: None, regions: vec![] }
+    }
+
     fn ramp(frames: usize) -> Arc<Sample> {
         Arc::new(Sample { channels: vec![(0..frames).map(|i| i as f32).collect()] })
     }
 
     fn one(region: RegionSpec, samples: &HashMap<String, Arc<Sample>>) -> Arrangement {
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, regions: vec![region] }],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, is_bus: false, bus: None, regions: vec![region] }],
             master_db: 0.0,
             click_db: 0.0,
             click_pan: 0.0,
@@ -564,13 +670,15 @@ mod tests {
         ]);
         let spec = ArrangementSpec {
             tracks: vec![
-                TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, regions: vec![region(0.2, 0.0, 1.5)] },
+                TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, regions: vec![region(0.2, 0.0, 1.5)] },
                 TrackSpec {
                     id: "b".into(),
                     volume_db: 0.0,
                     pan: 0.6,
                     audible: true,
                     invert: false,
+                    is_bus: false,
+                    bus: None,
                     regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 2.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false }],
                 },
             ],
@@ -601,7 +709,7 @@ mod tests {
     fn gedempt_spoor_is_stil() {
         let samples = HashMap::from([("t".to_string(), ramp(1000))]);
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: false, invert: false, regions: vec![region(0.0, 0.0, 1.0)] }],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: false, invert: false, is_bus: false, bus: None, regions: vec![region(0.0, 0.0, 1.0)] }],
             master_db: 0.0,
             click_db: 0.0,
             click_pan: 0.0,

@@ -6,7 +6,7 @@
 // pnpm verify:native
 
 import type { Take } from "../src/db/schema";
-import { buildSpec, needsStem, stemsNeeded, stemKey, takeSegments } from "../src/lib/nativeSpec";
+import { buildSpec, needsStem, stemMembers, stemsNeeded, stemKey, takeSegments } from "../src/lib/nativeSpec";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "../src/lib/comps";
 import { defaultKit } from "../src/lib/drums";
 import { bars, type SongData } from "../src/lib/song";
@@ -79,6 +79,33 @@ check("fader telt niet mee in de afdruk", stemKey(louder, takes, "drm"), k1);
 const chords = structuredClone(song);
 chords.sections[0].bars[1].chord = "G";
 check("ander akkoord, andere begeleiding", stemKey(chords, takes, "__chords") !== stemKey(song, takes, "__chords"), true);
+
+// 8b. Groepen. Gitaar en drums in groep "g" zonder effecten: de groep is een bus
+// in de motor, de leden spelen erin. Met een effect op de groep wordt de groep één
+// stem van al zijn leden, en spelen de leden niet meer los.
+const grouped: SongData = {
+  ...song,
+  tracks: [
+    { ...song.tracks![0], group: "g" },
+    song.tracks![1],
+    { ...song.tracks![2], group: "g" },
+    { id: "g", name: "Band", channel: 0, armed: false, kind: "group", volumeDb: -2, pan: 0.1 },
+  ],
+};
+const gstems = Object.fromEntries(stemsNeeded(grouped).map((id) => [id, { sampleId: `S-${id}`, start: 0, length: 10 }]));
+const gspec = buildSpec({ song: grouped, takes, audible: () => true, stems: gstems });
+const gt = (id: string) => gspec.tracks.find((t) => t.id === id);
+check("groep zonder effecten: een bus", [gt("g")?.isBus, gt("g")?.regions.length, gt("g")?.volumeDb, gt("g")?.pan], [true, 0, -2, 0.1]);
+check("leden spelen in de bus", [gt("gtr")?.bus, gt("drm")?.bus, gt("voc")?.bus], ["g", "g", undefined]);
+check("groep zonder effecten is geen stem", stemsNeeded(grouped).includes("g"), false);
+const fx: SongData = { ...grouped, tracks: grouped.tracks!.map((t) => (t.id === "g" ? { ...t, inserts: [newEffect("comp")] } : t)) };
+const fstems = Object.fromEntries(stemsNeeded(fx).map((id) => [id, { sampleId: `S-${id}`, start: 0, length: 10 }]));
+const fspec = buildSpec({ song: fx, takes, audible: () => true, stems: fstems });
+check("groep met effect: één stem, de leden niet los", [stemsNeeded(fx).sort(), fspec.tracks.map((t) => t.id)], [["__chords", "g", "voc"], ["voc", "g", "__chords"]]);
+check("de stem van de groep is stereo en geen bus", [fspec.tracks[1].isBus, fspec.tracks[1].regions[0]?.raw], [undefined, true]);
+check("leden van de groepsstem: wat te horen is en niet opgenomen wordt", stemMembers(fx, "g", (id) => id !== "drm", new Set()), ["gtr"]);
+check("een lid dempen geeft een andere groepsstem", stemKey(fx, takes, "g", ["gtr", "drm"]) !== stemKey(fx, takes, "g", ["gtr"]), true);
+check("een fader van een lid geeft een andere groepsstem", stemKey(fx, takes, "g", ["gtr"]) !== stemKey({ ...fx, tracks: fx.tracks!.map((t) => (t.id === "gtr" ? { ...t, volumeDb: -10 } : t)) }, takes, "g", ["gtr"]), true);
 
 // 9. Een opname in takes. 1000 Hz en 120 bpm: een maat is 2000 monsters.
 // Opname van maat 2 tot 6 (monsters 4000 tot 12000).

@@ -11,7 +11,7 @@ export interface RemoteStrip {
   color: string;
   db: number;
   pan: number | null;
-  kind: "click" | "chords" | "track" | "drums" | "master";
+  kind: "click" | "chords" | "track" | "drums" | "group" | "master";
   output: string;
   input?: string;
   inserts?: { id: string; type: string; bypass?: boolean }[];

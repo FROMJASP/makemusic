@@ -60,6 +60,10 @@ export interface ArrangementSpec {
     audible: boolean;
     /** Fase omgedraaid; oudere motoren negeren dit. */
     invert?: boolean;
+    /** Een groep: de som van zijn leden door fader en pan (vanaf 0.12.0). */
+    isBus?: boolean;
+    /** De groep waar dit spoor in speelt. */
+    bus?: string;
     regions: { takeId: string; start: number; offset: number; length: number; fadeIn: number; fadeOut: number; gainDb: number; raw?: boolean }[];
   }[];
   masterDb: number;

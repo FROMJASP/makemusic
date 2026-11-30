@@ -23,6 +23,8 @@ fn main() {
             pan: 0.0,
             audible: true,
             invert: false,
+            is_bus: false,
+            bus: None,
             regions: vec![RegionSpec { take_id: "t".into(), start: 0.5, offset: 0.0, length: 2.0, fade_in: 0.1, fade_out: 0.1, gain_db: 0.0, raw: false }],
         }],
         master_db: -100.0, // stil
