@@ -7,6 +7,7 @@
 
 import type { Take } from "../src/db/schema";
 import { buildSpec, needsStem, stemsNeeded, stemKey, takeSegments } from "../src/lib/nativeSpec";
+import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "../src/lib/comps";
 import { defaultKit } from "../src/lib/drums";
 import { bars, type SongData } from "../src/lib/song";
 import { newEffect } from "../src/lib/effects";
@@ -100,6 +101,29 @@ check("lus: een take per ronde", takeSegments({ ...base, to: 4, looping: true, s
   { fileFrom: 1000, fileTo: 5000, offsetMs: 0, barCount: 2, lap: 1 },
   { fileFrom: 5000, fileTo: 9000, offsetMs: 0, barCount: 2, lap: 2 },
 ]);
+
+// 10. Meerdere comps per spoor.
+{
+  const r = (id: string, start: number) => ({ id, takeId: "t1", start, offset: 0, length: 2, fadeIn: 0, fadeOut: 0 });
+  const s0: SongData = { ...song, regions: { gtr: [r("a", 0)] }, comps: undefined };
+  check("zonder comps: één comp met wat er nu is", compsOf(s0, "gtr", [r("a", 0)]), { active: 0, sets: [{ name: "Comp 1", regions: [r("a", 0)] }] });
+  // Nieuwe comp: kopie wordt actief; de oude blijft bewaard.
+  const s1 = newComp(s0, "gtr", s0.regions!.gtr);
+  check("nieuwe comp actief", [s1.comps!.gtr.active, s1.comps!.gtr.sets.map((x) => x.name)], [1, ["Comp 1", "Comp 2"]]);
+  check("nieuwe comp is een kopie", s1.regions!.gtr.map((x) => x.start), [0]);
+  // In comp 2 de region verplaatsen, dan terug naar comp 1: die is onveranderd.
+  const moved = { ...s1, regions: { gtr: [r("a-c2", 4)] } };
+  const back = switchComp(moved, "gtr", moved.regions.gtr, 0);
+  check("terug naar comp 1", back.regions!.gtr.map((x) => x.start), [0]);
+  check("comp 2 bewaard met zijn wijziging", back.comps!.gtr.sets[1].regions.map((x) => x.start), [4]);
+  check("hernoemen", renameComp(back, "gtr", back.regions!.gtr, 1, " Koor ").comps!.gtr.sets[1].name, "Koor");
+  // De actieve weggooien: de vorige wordt actief.
+  const again = switchComp(back, "gtr", back.regions!.gtr, 1);
+  const del = deleteComp(again, "gtr", again.regions!.gtr, 1);
+  check("actieve comp weg, vorige actief", [del.comps!.gtr.active, del.regions!.gtr.map((x) => x.start)], [0, [0]]);
+  check("laatste comp blijft", deleteComp(s0, "gtr", s0.regions!.gtr, 0), s0);
+  check("verbergen en tonen", [toggleHidden(undefined, "x"), toggleHidden(["x", "y"], "x")], [["x"], ["y"]]);
+}
 
 if (failures) {
   console.log(`\n${failures} controle(s) fout.`);

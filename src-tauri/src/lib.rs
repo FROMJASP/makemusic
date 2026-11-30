@@ -271,6 +271,17 @@ pub fn run() {
         // Herstarten na het bijwerken.
         .plugin(tauri_plugin_process::init())
         .manage(Audio::default())
+        // Eén balk bovenin: op Windows en Linux tekent het scherm zelf de
+        // titelbalk met de vensterknoppen; op de Mac zweven de drie bolletjes
+        // over de balk van het scherm (titleBarStyle Overlay in tauri.conf.json).
+        .setup(|app| {
+            #[cfg(not(target_os = "macos"))]
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_decorations(false);
+            }
+            let _ = app;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             engine_devices,
             engine_start,

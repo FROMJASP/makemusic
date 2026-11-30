@@ -45,6 +45,8 @@ export interface TrackSpec {
   pan?: number;
   /** De effecten in de inserts, van boven naar beneden. */
   inserts?: Effect[];
+  /** Takes die je niet meer wilt zien maar niet weggooit (hun id's). */
+  hiddenTakes?: string[];
   /** Een geluidsspoor (standaard) of een drumspoor met een sequencer. */
   kind?: "audio" | "drums";
   /** Bij een drumspoor: de pads en de patronen. */
@@ -96,6 +98,11 @@ export interface SongData {
    * deze lijst worden ze gemaakt uit de keuze per maat (`compByTrack`).
    */
   regions?: Record<string, Region[]>;
+  /**
+   * Per spoor meerdere comps om tussen te kiezen (zie src/lib/comps.ts). De
+   * actieve comp staat altijd in `regions`; hier staan de andere bewaard.
+   */
+  comps?: Record<string, { active: number; sets: { name: string; regions: Region[] }[] }>;
   /** Per drumspoor de patroonblokken op de tijdlijn. */
   drumClips?: Record<string, DrumClip[]>;
   /**
@@ -121,6 +128,10 @@ export interface StudioState {
   click?: boolean;
   countIn?: boolean;
   loop?: boolean;
+  /** De lus (cycle) in de Bars|Beats-liniaal, los van de selectie. In maten, `to` telt niet mee. */
+  loopRange?: { from: number; to: number } | null;
+  /** Welke linialen te zien zijn (Bars|Beats altijd). */
+  rulers?: { minsec?: boolean; key?: boolean; chords?: boolean; markers?: boolean };
   mute?: Record<string, boolean>;
   solo?: Record<string, boolean>;
   view?: "edit" | "mix";

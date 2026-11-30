@@ -717,3 +717,33 @@ body:has(.studio)::after { display: none; }
 /* De cursor knippert terwijl het speelt: daar begin je de volgende keer */
 .studio .cursor.blink { animation: cursorblink 1s steps(2, start) infinite; }
 @keyframes cursorblink { to { visibility: hidden; } }
+
+/* Click en Count In die alleen bij opnemen gelden */
+.studio .b.reconly { position: relative; }
+.studio .b .recbadge { margin-left: 5px; padding: 0 3px; border-radius: 2px; background: var(--red); color: #fff; font-size: 8.5px; font-weight: 700; letter-spacing: .04em; vertical-align: 1px; }
+
+/* De lus in de Bars|Beats-liniaal (cycle) */
+.studio .ruler .tl .loopbar { position: absolute; top: 1px; bottom: 1px; background: rgba(140,140,140,.28); border: 1px solid #777; border-radius: 2px; cursor: pointer; z-index: 1; }
+.studio .ruler .tl .loopbar.on { background: rgba(240,168,60,.35); border-color: var(--amber); }
+
+/* Takes openklappen, comps en verborgen takes */
+.studio .info .takesbtn { all: unset; cursor: pointer; padding: 0 6px; border-radius: 3px; }
+.studio .info .takesbtn:hover:not(:disabled) { background: var(--hi); color: var(--ink); }
+.studio .info .takesbtn.on { background: var(--selbg); color: #fff; }
+.studio .info .takesbtn:disabled { cursor: default; opacity: .6; }
+.studio .compbar > .hd { gap: 4px; background: #2a2a2d; }
+.studio .compbar .compsel, .studio .compbar .rn { flex: 1; min-width: 0; height: 20px; margin-left: 14px; background: #1d1d1f; color: var(--ink); border: 1px solid #111; border-radius: 3px; font: inherit; font-size: 11px; padding: 0 4px; }
+.studio .compbar > .tl { display: flex; align-items: center; padding-left: 8px; background: #1b1b1d; }
+.studio .compbar .showhidden { height: 20px; padding: 0 8px; font-size: 10.5px; }
+.studio .take.hidden > .tl { opacity: .45; }
+.studio .take.hidden .tname { text-decoration: line-through; }
+
+/* Eigen titelbalk in de desktop-app (WindowChrome.tsx) */
+.studio .appbar .winbtns { display: flex; align-self: stretch; margin-right: -10px; margin-left: auto; }
+.studio .appbar .views + .winbtns { margin-left: 6px; }
+.studio .appbar .winbtns button { all: unset; width: 44px; display: flex; align-items: center; justify-content: center; color: var(--ink2); cursor: default; }
+.studio .appbar .winbtns button:hover { background: rgba(255, 255, 255, 0.1); color: var(--ink); }
+.studio .appbar .winbtns button.close:hover { background: #c42b1c; color: #fff; }
+.studio .appbar .winbtns svg { width: 10px; height: 10px; }
+/* Mac: ruimte voor de drie bolletjes die over de balk zweven */
+html[data-chrome="mac"] .studio .appbar { padding-left: 80px; }

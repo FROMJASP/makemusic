@@ -38,8 +38,10 @@ import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeS
 import { localBackend, serverBackend } from "@/lib/projectStore";
 import { engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, stemsFor, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
 import { buildSpec, takeSegments } from "@/lib/nativeSpec";
+import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
 import { engine, type ArrangementSpec, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, type Account } from "./StudioMenus";
+import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
 import { bounce, saveFile } from "@/lib/bounce";
 import { DrumEditor, type FloatBox } from "./DrumEditor";
@@ -289,6 +291,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [exporting, setExporting] = useState(false);
 
   const [loop, setLoop] = useState(saved0.loop ?? !!data.loop);
+  /** De lus in de liniaal (cycle), los van de selectie. */
+  const [loopRange, setLoopRange] = useState<{ from: number; to: number } | null>(saved0.loopRange ?? null);
+  const [loopDrag, setLoopDrag] = useState<{ start: number; to: number; moved: boolean } | null>(null);
+  /** Welke linialen te zien zijn. */
+  const [rulers, setRulers] = useState({ minsec: true, key: true, chords: true, markers: true, ...(saved0.rulers ?? {}) });
   /** Het raster in maten: 1, een kwart, een achtste, of uit (0). */
   const GRIDS = [1, 0.25, 0.125, 0];
   const [grid, setGrid] = useState<number>(saved0.grid ?? 1);
@@ -626,7 +633,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   async function run(forRecording: boolean, at?: number) {
     // Zonder selectie begin je precies op de cursor, ook midden in een maat. Met
     // `at` (een klik tijdens het spelen) vanaf daar, zonder selectie.
-    const sel = at === undefined ? selNow : null;
+    // Met Loop aan en een lus in de liniaal speelt (en neemt) hij die lus.
+    const sel = at === undefined ? (loop && loopRange ? loopRange : selNow) : null;
     const begin = at !== undefined ? Math.max(0, Math.min(total - 0.001, at)) : sel ? sel.from : Math.max(0, Math.min(total - 0.001, cursor));
     const from = Math.floor(begin);
     const offset = begin - from;
@@ -1159,6 +1167,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Elk spoor klapt open in een baan per take, zoals de playlists in Pro Tools.
   // Klik of sleep over de maten van een take: die maten klinken dan uit die take.
   const [openTakes, setOpenTakes] = useState<Record<string, boolean>>(saved0.openTakes ?? {});
+  /** Per spoor: ook de verborgen takes tonen (alleen nu, niet bewaard). */
+  const [showHidden, setShowHidden] = useState<Record<string, boolean>>({});
+  const [renamingComp, setRenamingComp] = useState<string | null>(null);
+  const compName = (n: number) => s.compName(n);
+  /** Iets doen met de comps van een spoor; de huidige regions gaan mee. */
+  function editComps(trackId: string, fn: (d: SongData, current: Region[]) => SongData) {
+    update((d) => {
+      const current = regionsOf(d, takes, trackId, tracksOf(d)[0].id);
+      Object.assign(d, fn(d, current));
+    });
+  }
   const [picking, setPicking] = useState<CompPick | null>(null);
   const [auditioning, setAuditioning] = useState<string | null>(null);
   const audition = useRef<CompTransport | null>(null);
@@ -1617,6 +1636,42 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   };
   const tlProps = { onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp };
 
+  // De Bars|Beats-liniaal: slepen zet de lus (en zet Loop aan), een klik zet de cursor.
+  const loopProps = {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (recordingRef.current) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const b = Math.min(total - 1, Math.floor(barAt(e)));
+      setLoopDrag({ start: b, to: b, moved: false });
+      onDown(e);
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      if (!loopDrag) return;
+      const b = Math.max(0, Math.min(total - 1, Math.floor(barAt(e))));
+      if (b !== loopDrag.to || loopDrag.moved) setLoopDrag({ ...loopDrag, to: b, moved: loopDrag.moved || b !== loopDrag.start });
+    },
+    onPointerUp: () => {
+      if (loopDrag?.moved) {
+        setLoopRange({ from: Math.min(loopDrag.start, loopDrag.to), to: Math.max(loopDrag.start, loopDrag.to) + 1 });
+        setLoop(true);
+        setSel(null);
+      }
+      setLoopDrag(null);
+      onUp();
+    },
+  };
+
+  /** Rechtermuisknop op de naam van een liniaal: welke linialen te zien zijn. */
+  const rulerMenu = (e: React.MouseEvent) =>
+    ctx.open(e, [
+      { kind: "title", label: s.rulersTitle },
+      { label: s.barsBeats, checked: true, disabled: true, onClick: () => {} },
+      { label: s.minSec, checked: rulers.minsec, onClick: () => setRulers((r) => ({ ...r, minsec: !r.minsec })) },
+      { label: s.keyRuler, checked: rulers.key, onClick: () => setRulers((r) => ({ ...r, key: !r.key })) },
+      { label: s.chords, checked: rulers.chords, onClick: () => setRulers((r) => ({ ...r, chords: !r.chords })) },
+      { label: s.markers, checked: rulers.markers, onClick: () => setRulers((r) => ({ ...r, markers: !r.markers })) },
+    ]);
+
   // ---------------------------------------------------------------- inhoud
   // Het raster loopt door tot de rechterrand van het venster (en een maat verder),
   // ook voorbij het eind van het stuk; dat stuk is iets donkerder.
@@ -1644,7 +1699,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, drumFloat, export: exportOpts,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, drumFloat, export: exportOpts,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -1856,7 +1911,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   return (
     <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
-      <div className="appbar">
+      <div className="appbar" data-tauri-drag-region>
         <Brand />
         <StudioMenus lang={lang} account={account}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
@@ -1883,6 +1938,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           <button className={`b dark ${view === "mix" ? "on" : ""}`} {...hot.hk("showMix")} onClick={() => setView("mix")}>{s.mix}</button>
           <button className="b dark swap" {...hot.hk("toggleEditMix")} title={s.cmds.toggleEditMix} onClick={() => setView((v) => (v === "edit" ? "mix" : "edit"))}>⇄</button>
         </span>
+        <WindowChrome />
       </div>
 
       {/* gereedschapsbalk */}
@@ -2049,9 +2105,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <div className="col">
           <div className="row">
             <button
-              className={`b ${click ? "on" : ""}`}
+              className={`b ${click ? "on" : ""} ${click && clickRecOnly ? "reconly" : ""}`}
               {...hot.hk("click")}
-              title={s.rightClickHint}
+              title={click && clickRecOnly ? `${s.onlyRecording}. ${s.rightClickHint}` : s.rightClickHint}
               onClick={() => setClick((v) => !v)}
               onContextMenu={(e) =>
                 ctx.open(e, [
@@ -2079,11 +2135,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                   },
                 ])
               }
-            >{s.click}</button>
+            >{s.click}{click && clickRecOnly && <small className="recbadge">REC</small>}</button>
             <button
-              className={`b ${countIn ? "on" : ""}`}
+              className={`b ${countIn ? "on" : ""} ${countIn && countInRecOnly ? "reconly" : ""}`}
               {...hot.hk("countIn")}
-              title={s.rightClickHint}
+              title={countIn && countInRecOnly ? `${s.onlyRecording}. ${s.rightClickHint}` : s.rightClickHint}
               onClick={() => setCountIn((v) => !v)}
               onContextMenu={(e) =>
                 ctx.open(e, [
@@ -2095,7 +2151,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                   { label: s.onlyRecording, checked: countInRecOnly, onClick: () => setCountInRecOnly((v) => !v) },
                 ])
               }
-            >{countIn && countInBars > 1 ? `${s.countIn} ${countInBars}` : s.countIn}</button>
+            >
+              {countIn && countInBars > 1 ? `${s.countIn} ${countInBars}` : s.countIn}
+              {countIn && countInRecOnly && <small className="recbadge">REC</small>}
+            </button>
             <button
               className={`b tap ${tapMode ? "on" : ""}`}
               {...hot.hk("tapTempo")}
@@ -2171,15 +2230,28 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <div className="edit" ref={editRef}>
           <div style={{ position: "relative", minWidth: "max-content" }}>
             <div className="lane ruler">
-              <div className="hd">{s.barsBeats}</div>
-              <div className="tl num" style={{ width }} {...tlProps}>
+              <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{s.barsBeats}</div>
+              <div className="tl num" style={{ width }} title={s.loopHint} {...loopProps}>
                 {Array.from({ length: shown }, (_, i) => (
                   <span key={i} className={`t ${i >= total ? "past" : ""}`} style={{ left: i * barW }}>{(barW >= 36 || i % 2 === 0) ? i + 1 : ""}</span>
                 ))}
+                {(loopDrag?.moved || loopRange) && (() => {
+                  const r = loopDrag?.moved ? { from: Math.min(loopDrag.start, loopDrag.to), to: Math.max(loopDrag.start, loopDrag.to) + 1 } : loopRange!;
+                  return (
+                    <div
+                      className={`loopbar ${loop ? "on" : ""}`}
+                      style={{ left: r.from * barW, width: (r.to - r.from) * barW }}
+                      title={s.loopBarHint}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => { e.stopPropagation(); setLoop((v) => !v); }}
+                      onContextMenu={(e) => ctx.open(e, [{ label: s.loopClear, onClick: () => { setLoopRange(null); setLoop(false); } }])}
+                    />
+                  );
+                })()}
               </div>
             </div>
-            <div className="lane ruler">
-              <div className="hd">{s.minSec}</div>
+            {rulers.minsec && <div className="lane ruler">
+              <div className="hd" onContextMenu={rulerMenu}>{s.minSec}</div>
               <div className="tl num" style={{ width }} {...tlProps}>
                 {secondsLabel.map((sec) => (
                   <span key={sec} className="t" style={{ left: ((sec * bpm) / 240) * barW }}>
@@ -2187,9 +2259,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                   </span>
                 ))}
               </div>
-            </div>
-            <div className="lane ruler">
-              <div className="hd">{s.keyRuler}</div>
+            </div>}
+            {rulers.key && <div className="lane ruler">
+              <div className="hd" onContextMenu={rulerMenu}>{s.keyRuler}</div>
               <div className="tl" style={{ width }} {...tlProps}>
                 {sections
                   .filter((x, i) => i === 0 || x.key.tonic !== sections[i - 1].key.tonic || x.key.mode !== sections[i - 1].key.mode)
@@ -2203,9 +2275,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                     );
                   })}
               </div>
-            </div>
-            <div className="lane ruler">
-              <div className="hd">{s.chords}</div>
+            </div>}
+            {rulers.chords && <div className="lane ruler">
+              <div className="hd" onContextMenu={rulerMenu}>{s.chords}</div>
               <div
                 className="tl" style={{ width }} {...tlProps} title={s.chordEditHint}
                 onDoubleClick={(e) => openChordEditor(barFromEvent(e))}
@@ -2244,9 +2316,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                   );
                 })}
               </div>
-            </div>
-            <div className="lane ruler">
-              <div className="hd">{s.markers}</div>
+            </div>}
+            {rulers.markers && <div className="lane ruler">
+              <div className="hd" onContextMenu={rulerMenu}>{s.markers}</div>
               <div className="tl" style={{ width }} {...tlProps}>
                 {sections.map((x) => (
                   <span key={x.from} className="mk" style={{ left: x.from * barW + 2, background: x.color }}>
@@ -2254,7 +2326,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                   </span>
                 ))}
               </div>
-            </div>
+            </div>}
 
             {/* klik en akkoordbegeleiding: echte sporen die je kunt dempen */}
             <PseudoTrack name={s.clickTrack} color="#8c8c8c" info={s.click} width={width} grid={gridBg} tl={tlProps}
@@ -2283,6 +2355,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               const color = tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length];
               const own = takes.filter((tk) => trackOfTake(tk, firstTrackId) === tr.id);
               const regs = regionsOf(data, takes, tr.id, firstTrackId);
+              // De comps van dit spoor en hoeveel takes er verborgen zijn.
+              const cs = compsOf(data, tr.id, regs, compName);
+              const hiddenN = own.filter((tk) => tr.hiddenTakes?.includes(tk.id)).length;
               return (
                 <Fragment key={tr.id}>
                 <div className={`lane trk ${selected === tr.id ? "sel" : ""}`} onClick={() => setSelected(tr.id)}>
@@ -2346,7 +2421,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                       ) : (
                         <>
                           {inputSelect(tr)}
-                          <span className="slot">{s.takes(own.length)}</span>
+                          <button
+                            className={`slot takesbtn ${openTakes[tr.id] ? "on" : ""}`}
+                            disabled={!own.length}
+                            title={s.showTakes}
+                            onClick={(e) => { e.stopPropagation(); setOpenTakes((m) => ({ ...m, [tr.id]: !m[tr.id] })); }}
+                          >
+                            {s.takes(own.length)}
+                            {(tr.hiddenTakes?.length ?? 0) > 0 && <small> · {s.hiddenCount(tr.hiddenTakes!.length)}</small>}
+                          </button>
                         </>
                       )}
                     </div>
@@ -2496,7 +2579,61 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                     <canvas className="livewave" ref={(el) => void liveCanvas.current.set(tr.id, el)} style={{ width }} />
                   </div>
                 </div>
-                {openTakes[tr.id] && [...own].reverse().map((tk) => {
+                {openTakes[tr.id] && (
+                    <div className="lane trk take compbar">
+                      <div className="hd">
+                        <span className="cb" style={{ background: color, opacity: 0.45 }} />
+                        {renamingComp === tr.id ? (
+                          <input
+                            className="rn"
+                            autoFocus
+                            defaultValue={cs.sets[cs.active].name}
+                            maxLength={40}
+                            onFocus={(e) => e.target.select()}
+                            onBlur={(e) => {
+                              setRenamingComp(null);
+                              editComps(tr.id, (d, cur) => renameComp(d, tr.id, cur, cs.active, e.target.value));
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") e.currentTarget.blur();
+                              if (e.key === "Escape") setRenamingComp(null);
+                            }}
+                          />
+                        ) : (
+                          <select
+                            className="compsel"
+                            value={cs.active}
+                            title={s.compHint}
+                            disabled={recording}
+                            onDoubleClick={() => setRenamingComp(tr.id)}
+                            onChange={(e) => editComps(tr.id, (d, cur) => switchComp(d, tr.id, cur, Number(e.target.value)))}
+                          >
+                            {cs.sets.map((x, i) => (
+                              <option key={i} value={i}>{x.name}</option>
+                            ))}
+                          </select>
+                        )}
+                        <button className="b" title={s.newComp} disabled={recording} onClick={() => editComps(tr.id, (d, cur) => newComp(d, tr.id, cur, compName))}>+</button>
+                        <button className="b" title={s.renameComp} onClick={() => setRenamingComp(tr.id)}>
+                          <svg className="ico" viewBox="0 0 12 12"><path d="M2 10l1-3 5-5 2 2-5 5zM7 3l2 2" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
+                        </button>
+                        <button
+                          className="b"
+                          title={s.deleteComp}
+                          disabled={recording || cs.sets.length < 2}
+                          onClick={() => window.confirm(s.deleteCompAsk(cs.sets[cs.active].name)) && editComps(tr.id, (d, cur) => deleteComp(d, tr.id, cur, cs.active))}
+                        >×</button>
+                      </div>
+                      <div className="tl" style={{ width }}>
+                        {hiddenN > 0 && (
+                          <button className={`b dark showhidden ${showHidden[tr.id] ? "on" : ""}`} onClick={() => setShowHidden((m) => ({ ...m, [tr.id]: !m[tr.id] }))}>
+                            {showHidden[tr.id] ? s.hideHidden : s.showHidden(hiddenN)}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                )}
+                {openTakes[tr.id] && [...own].reverse().filter((tk) => showHidden[tr.id] || !tr.hiddenTakes?.includes(tk.id)).map((tk) => {
                   const r = takeRange(tk);
                   const pv = picking && picking.takeId === tk.id ? picking : null;
                   // Een maat is in gebruik als een region uit deze take hem op het spoor laat klinken.
@@ -2508,10 +2645,20 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                     return Math.max(r.from, Math.min(r.to, r.from + Math.floor((e.clientX - box.left) / barW)));
                   };
                   return (
-                    <div key={tk.id} className="lane trk take">
+                    <div key={tk.id} className={`lane trk take ${tr.hiddenTakes?.includes(tk.id) ? "hidden" : ""}`}>
                       <div className="hd">
                         <span className="cb" style={{ background: color, opacity: 0.45 }} />
                         <div className="tname">{tk.name}</div>
+                        <button
+                          className="b"
+                          title={tr.hiddenTakes?.includes(tk.id) ? s.unhideTake : s.hideTake}
+                          onClick={() => updateTrack(tr.id, (x) => void (x.hiddenTakes = toggleHidden(x.hiddenTakes, tk.id)))}
+                        >
+                          <svg className="ico" viewBox="0 0 12 12">
+                            <path d="M1 6s2-3.5 5-3.5S11 6 11 6 9 9.5 6 9.5 1 6 1 6z" fill="none" stroke="currentColor" strokeWidth="1.1" />
+                            {tr.hiddenTakes?.includes(tk.id) ? <path d="M2 10L10 2" stroke="currentColor" strokeWidth="1.2" /> : <circle cx="6" cy="6" r="1.6" fill="currentColor" />}
+                          </svg>
+                        </button>
                         <button className={`b ${auditioning === tk.id ? "on" : ""}`} title={s.listenTake} onClick={() => void listen(tk.id)}>
                           <svg className="ico" viewBox="0 0 12 12">{auditioning === tk.id ? <rect x="3" y="3" width="6" height="6" fill="currentColor" /> : <path d="M3 1.5v9l7-4.5z" fill="currentColor" />}</svg>
                         </button>

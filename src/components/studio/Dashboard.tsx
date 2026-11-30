@@ -19,6 +19,7 @@ import { CHALLENGES } from "@/content/challenges";
 import { projectFromForm } from "@/lib/newProject";
 import { allLocalTakes, createLocalProject, deleteLocalProject, localProjects, localTakes, type LocalProject } from "@/lib/projectStore";
 import { StudioMenus, type Account } from "./StudioMenus";
+import { WindowChrome } from "./WindowChrome";
 import { useHotkeys } from "./Hotkeys";
 
 export interface ProjectRow {
@@ -113,10 +114,11 @@ export function Dashboard({ lang, projects: serverProjects, challenges, account 
 
   return (
     <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
-      <div className="appbar">
+      <div className="appbar" data-tauri-drag-region>
         <Brand />
         <StudioMenus lang={lang} account={account} />
-        <span className="ttl">{s.dashboard}</span>
+        <span className="ttl" data-tauri-drag-region>{s.dashboard}</span>
+        <WindowChrome />
       </div>
 
       <div className="dash">

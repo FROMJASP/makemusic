@@ -349,6 +349,24 @@ nooit een tweede.
 - **Klikken tijdens het afspelen** stopt het geluid niet (`clickWhilePlaying`
   in de Play-menu): daarheen springen (standaard; de motor springt zonder stop)
   of alleen de cursor zetten (knippert, volgende play begint daar).
+- **Takes en comps** (30-11-2026): "N takes" in de spoorkop klapt de takes
+  open. Bovenaan een comp-balk: meerdere comps per spoor (`src/lib/comps.ts`,
+  `SongData.comps`; de actieve staat in `regions`), nieuw als kopie, wisselen,
+  hernoemen (dubbelklik), weggooien. Takes verbergen zonder weggooien
+  (`TrackSpec.hiddenTakes`, oogje), "Show n hidden" toont ze doorgestreept.
+  Rekenwerk in `verify:native`.
+- **Linialen** aan en uit met de rechtermuisknop op hun naam
+  (`StudioState.rulers`); Bars|Beats blijft altijd.
+- **Lusbalk (cycle)** in Bars|Beats: slepen zet `loopRange` en Loop aan, klik
+  op de balk zet de lus aan of uit, rechts klikken haalt hem weg. Met Loop aan
+  speelt en neemt de studio de lus, los van de selectie; opnemen in een lus
+  geeft per ronde een take.
+- **Click en Count In** tonen een rood REC-label als ze alleen bij opnemen
+  gelden.
+- **Eén balk bovenin in de app** (vanaf 0.8.0): Windows en Linux zonder rand
+  van het systeem (`set_decorations(false)` in setup), de appbalk is sleepbaar
+  (`data-tauri-drag-region`) met eigen knoppen (`WindowChrome.tsx`); Mac met
+  `titleBarStyle: Overlay`, de bolletjes zweven links over de balk.
 - **Remote-adressen** in `src-tauri/capabilities/default.json`: de app mag de
   motor en de updater alleen aanroepen vanaf de adressen die daar staan. Na de
   hernoeming stonden alleen de makemusic-adressen erin, dus 0.3.0 kan vanaf
