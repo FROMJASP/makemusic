@@ -455,7 +455,8 @@ body:has(.studio)::after { display: none; }
 .studio .clip.rg { cursor: var(--cur-grab); touch-action: none; }
 .studio .clip.rg.dragging { cursor: var(--cur-grabbing); z-index: 4; box-shadow: 0 0 0 1px #fff8; }
 .studio .clip.rg.selected, .studio .clip.dc.selected { filter: brightness(1.22) saturate(1.08); z-index: 3; }
-.studio .clip.rg.selected .cn, .studio .clip.dc.selected .cn { background: rgba(12, 12, 14, .82); color: #fff; }
+/* Geselecteerd: een donkere naambalk met de naam in de kleur van het spoor (een lichte kleur gaat iets naar wit). */
+.studio .clip.rg.selected .cn, .studio .clip.dc.selected .cn { background: #141416 !important; color: color-mix(in srgb, var(--tc, #fff) 75%, #fff) !important; }
 .studio .clip.rg .edge { position: absolute; top: 12px; bottom: 0; width: 7px; z-index: 3; cursor: ew-resize; }
 .studio .clip.rg .edge.l { left: 0; }
 .studio .clip.rg .edge.r { right: 0; }
@@ -784,7 +785,6 @@ html[data-chrome="mac"] .studio .appbar { padding-left: 80px; }
 .studio .mixer.inspector { flex: none; overflow: hidden; border-right: 1px solid #111; }
 .studio .mixer.inspector .strip.master { margin-left: 0; border-left: 1px solid #141415; }
 .studio .side .ph .insp { width: 20px; padding: 0; display: inline-grid; place-items: center; margin-right: 3px; }
-.studio .side .ph .insp.on { color: var(--acc-text); }
 
 /* Kleur van een spoor: klik op het kleurvakje. */
 .studio .pick { cursor: var(--cur-pointer); }
@@ -807,7 +807,6 @@ html[data-chrome="mac"] .studio .appbar { padding-left: 80px; }
 .studio.remotemix .appbar { position: relative; }
 .studio .remotewait { flex: 1; display: grid; place-items: center; color: var(--ink3); font-size: 13px; }
 .studio .appbar .detach { margin-left: 2px; }
-.studio .appbar .detach.on { color: var(--acc-text); }
 
 /* Indeling: panelen links of rechts (order), spoorkoppen links of rechts. */
 .studio .lpanel { position: relative; }
@@ -862,3 +861,50 @@ html[data-chrome="mac"] .studio .appbar { padding-left: 80px; }
 
 /* Preferences > Indeling. */
 .studio .win .prefs .layprefs .lcs { display: grid; gap: 8px; margin-bottom: 10px; }
+.studio .appbar .drop.viewdrop { min-width: 300px; }
+.studio .appbar .drop.viewdrop button { white-space: nowrap; display: flex; align-items: center; }
+.studio .appbar .drop.viewdrop kbd { margin-left: auto; padding-left: 16px; }
+
+/* Menu's: meer lucht. Elke regel: vinkje (vaste kolom), tekst, sneltoets rechts. */
+.studio .appbar .drop, .studio .side .ph .drop { padding: 6px; min-width: 220px; border-radius: 6px; gap: 1px; box-shadow: 0 14px 36px rgba(0,0,0,.55); }
+.studio .appbar .drop { top: 26px; }
+.studio .appbar .drop button, .studio .appbar .drop .as-btn, .studio .side .ph .drop button {
+  padding: 7px 12px; border-radius: 4px; font-size: 12.5px; line-height: 1.3; white-space: nowrap; align-items: center; gap: 0;
+}
+.studio .appbar .drop .chk { width: 22px; flex: none; font-size: 12px; }
+.studio .appbar .drop kbd, .studio .side .ph .drop kbd { padding-left: 28px; font-size: 11.5px; }
+.studio .appbar .drop hr { margin: 6px 4px; border-top-color: #3a3a3d; }
+.studio .appbar .drop .who { padding: 7px 12px; }
+.studio .appbar .drop.viewdrop { min-width: 320px; }
+.ctxmenu { padding: 6px; min-width: 240px; border-radius: 6px; font-size: 12.5px; }
+.ctxmenu .ttl { padding: 7px 12px 5px; }
+.ctxmenu hr { margin: 6px 4px; }
+.ctxmenu button { grid-template-columns: 18px 1fr auto; gap: 8px; padding: 7px 12px 7px 8px; border-radius: 4px; }
+.ctxmenu kbd { padding-left: 24px; }
+.ctxmenu .custom { padding: 6px 12px 8px; }
+
+/* Mixer: grotere inserts, ingang en knoppen. */
+.studio .mixer .strip { width: 104px; }
+.studio .mixer .strip.master { width: 116px; }
+.studio .mixer .labels { width: 80px; font-size: 10px; }
+.studio .mixer .sec { padding: 5px 6px; gap: 3px; }
+.studio .mixer .sec.ins { height: 118px; }
+.studio .mixer .sec.io { height: 52px; }
+.studio .mixer .sec.pn { height: 64px; }
+.studio .mixer .sec.bt { height: 60px; gap: 4px; }
+.studio .mixer .slot { height: 19px; line-height: 17px; font-size: 11px; padding: 0 6px; border-radius: 3px; }
+.studio .mixer select.slot { font-size: 11px; }
+.studio .mixer .row { gap: 3px; }
+.studio .mixer .row .b { width: 25px; height: 21px; font-size: 11px; }
+.studio .mixer .lcd { font-size: 11px; line-height: 16px; }
+.studio .mixer .plate { height: 26px; font-size: 12px; }
+.studio .mixer .slot.fx { height: 19px; line-height: 17px; font-size: 11px; padding: 0 6px; border-radius: 3px; }
+
+/* Inserts in de spoorkoppen (View > Inserts in track headers): twee kolommen, zoals Pro Tools. */
+.studio .edit.with-ins { --hd: 540px; }
+.studio .trk .tins { width: 170px; flex: none; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 14px; gap: 2px 3px; align-content: start; padding-top: 1px; }
+.studio .trk .tins .slot.fx { all: unset; box-sizing: border-box; height: 14px; border-radius: 2px; padding: 0 5px; font-size: 10px; line-height: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: var(--cur-pointer); border: 1px solid #111; }
+.studio .trk .tins .slot.fx.on { background: linear-gradient(180deg, var(--acc-hi), var(--acc-lo)); color: var(--acc-ink); font-weight: 600; }
+.studio .trk .tins .slot.fx.on.bypass { opacity: .45; }
+.studio .trk .tins .slot.fx.add { background: #1d1d1f; color: var(--ink3); text-align: center; }
+.studio .trk .tins .slot.fx.add:hover { color: var(--ink); background: #2a2a2d; }

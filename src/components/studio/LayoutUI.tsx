@@ -10,6 +10,7 @@ import {
   ACCENTS, cleanLayout, defaultLayout, exportLayout, hidden, importLayout, layoutNow, LAYOUT_TEMPLATES, movePanel,
   setLayout, subscribeLayout, togglePanel, type Accent, type Layout, type LayoutTemplate, type PanelId,
 } from "@/lib/layout";
+import { announceMenu, onOtherMenu } from "@/lib/menus";
 
 const SERVER = defaultLayout();
 export function useLayout(): Layout {
@@ -27,8 +28,10 @@ export function ViewMenu({ s, onCustomize, hk }: { s: StudioDict; onCustomize():
   const l = useLayout();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => onOtherMenu("view", () => setOpen(false)), []);
   useEffect(() => {
     if (!open) return;
+    announceMenu("view");
     const down = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
     window.addEventListener("pointerdown", down, true);
     return () => window.removeEventListener("pointerdown", down, true);
@@ -49,7 +52,7 @@ export function ViewMenu({ s, onCustomize, hk }: { s: StudioDict; onCustomize():
     <span className="mw" ref={ref}>
       <button className={`m ${open ? "on" : ""}`} onClick={() => setOpen((v) => !v)}>{s.viewMenu}</button>
       {open && (
-        <span className="drop" onClick={() => setOpen(false)}>
+        <span className="drop viewdrop" onClick={() => setOpen(false)}>
           {item("tracks", "toggleTracks")}
           {item("inspector", "inspector")}
           {item("panel", "togglePanel")}
@@ -57,6 +60,10 @@ export function ViewMenu({ s, onCustomize, hk }: { s: StudioDict; onCustomize():
           <button onClick={() => setLayout({ ...l, headers: l.headers === "right" ? "left" : "right" })}>
             <span className="chk">{l.headers === "right" ? "✓" : ""}</span>
             {s.layHeadersRight}
+          </button>
+          <button onClick={() => setLayout({ ...l, trackInserts: !l.trackInserts })}>
+            <span className="chk">{l.trackInserts ? "✓" : ""}</span>
+            {s.layTrackInserts}
           </button>
           <hr />
           <button {...cz.props} onClick={onCustomize}>

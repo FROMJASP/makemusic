@@ -22,7 +22,9 @@ export const DEVLOG: DevlogEntry[] = [
       "Recording starts exactly at the playhead. What you play during the count-in (and an optional pre-roll) is kept, hidden before the region: drag its left edge out to get that intro back.",
       "Fixed: a take could land seconds too late and miss its start.",
       "Selected regions no longer get a white outline, and clips stay under the track headers when you scroll.",
-      "Slightly larger track headers and buttons.",
+      "Slightly larger track headers and buttons, bigger inserts in the mixer, and roomier menus.",
+      "Show the inserts in the track headers of the Edit window, like Pro Tools (View > Inserts in track headers).",
+      "Track names stay readable on every track color.",
     ],
   },
   {

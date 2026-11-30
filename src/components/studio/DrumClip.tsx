@@ -4,6 +4,7 @@
 // over de lengte van het blok. Slepen verplaatst, de rechterrand slepen maakt
 // het blok langer of korter, dubbelklik opent het patroon in de sequencer.
 
+import { inkOn } from "@/lib/ink";
 import { useState } from "react";
 import { patternBars, snapBars, type DrumClip, type Pad, type Pattern } from "@/lib/drums";
 
@@ -67,7 +68,7 @@ export function DrumClipView({
       }}
       onContextMenu={onMenu}
     >
-      <span className="cn" style={{ background: color }}>{pattern?.name ?? "?"}</span>
+      <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{pattern?.name ?? "?"}</span>
       {pattern && (
         <svg className="dots" viewBox={`0 0 ${reps * pattern.steps} ${rows}`} preserveAspectRatio="none" style={{ width: reps * len * barW }}>
           {Array.from({ length: reps }, (_, r) =>

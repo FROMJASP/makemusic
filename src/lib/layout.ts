@@ -16,6 +16,8 @@ export interface Layout {
   /** Van binnen naar buiten: rechts het laatste paneel helemaal rechts. */
   right: PanelId[];
   headers: "left" | "right";
+  /** De inserts ook in de spoorkoppen van het Edit-venster, zoals in Pro Tools. */
+  trackInserts?: boolean;
   accent: Accent;
   updatedAt: number;
 }
@@ -52,6 +54,7 @@ export function cleanLayout(x: unknown): Layout {
     left,
     right,
     headers: o.headers === "right" ? "right" : "left",
+    trackInserts: o.trackInserts === true,
     accent: (ACCENTS as readonly string[]).includes(o.accent as string) ? (o.accent as Accent) : d.accent,
     updatedAt: typeof o.updatedAt === "number" ? o.updatedAt : 0,
   };

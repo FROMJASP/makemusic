@@ -161,6 +161,11 @@ nooit een tweede.
   Ableton. Per computer in `ohmydaw-layout`, met een account in `users.prefs`
   (`/api/prefs`, migratie `drizzle/0005_prefs.sql`, op prod en dev gedraaid),
   exporteren en importeren als json. Hoort bij de persoon, niet bij het project.
+- **Menu's**: één tegelijk open (`data-menu` en `src/lib/menus.ts`); ruime regels
+  (vinkje in een vaste kolom, sneltoets rechts). Spoorkoppen kunnen de inserts tonen
+  (`Layout.trackInserts`, `TrackInserts` in EditWindow, `.edit.with-ins`).
+- **Tekst op een kleur** via `inkOn` (`src/lib/ink.ts`): nooit vast wit of zwart op een
+  spoorkleur. Geselecteerd: donkere naambalk met de spoorkleur als tekst.
 - **Devlog** op `/devlog` (`src/content/devlog.ts`): zet elke nieuwe feature erbij,
   in het Engels, voor muzikanten geschreven.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,

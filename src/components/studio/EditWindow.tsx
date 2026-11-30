@@ -2496,7 +2496,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         )}
 
         {/* tijdlijn */}
-        <div className={`edit ${layout.headers === "right" ? "hdr-right" : ""}`} ref={editRef} style={{ order: 50 }}>
+        <div className={`edit ${layout.headers === "right" ? "hdr-right" : ""} ${layout.trackInserts ? "with-ins" : ""}`} ref={editRef} style={{ order: 50 }}>
           <div style={{ position: "relative", minWidth: "max-content" }}>
             <div className="lane ruler">
               <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{s.barsBeats}</div>
@@ -2714,6 +2714,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                       <span>vol <b>{formatDb(tr.volumeDb ?? 0)}</b></span>
                       <span>pan <b>{formatPan(tr.pan ?? 0)}</b></span>
                     </div>
+                    {layout.trackInserts && <TrackInserts {...insertProps(tr.id)} s={s} />}
                     <Meter sources={trackMeter(tr)} />
                   </div>
                   <div
@@ -3608,5 +3609,32 @@ function TempoField({ bpm, disabled, editing, title, onEdit, onSet }: {
     >
       {shown.toFixed(2)}
     </button>
+  );
+}
+
+/**
+ * De inserts in een spoorkop, zoals in Pro Tools: de effecten van het spoor als
+ * vakjes (klik opent, rechts klikken voor het menu), en een + voor het volgende.
+ */
+function TrackInserts({ inserts = [], onAddInsert, onOpenInsert, onInsertMenu, s }: {
+  inserts?: Effect[]; onAddInsert(e: React.MouseEvent): void; onOpenInsert(id: string): void; onInsertMenu(id: string, e: React.MouseEvent): void; s: StudioDict;
+}) {
+  return (
+    <div className="tins" onClick={(e) => e.stopPropagation()}>
+      {inserts.map((fx) => (
+        <button
+          key={fx.id}
+          className={`slot fx on ${fx.bypass ? "bypass" : ""}`}
+          title={`${s.fxNames[fx.type]}${fx.bypass ? ` (${s.fxBypass})` : ""}`}
+          onClick={() => onOpenInsert(fx.id)}
+          onContextMenu={(e) => onInsertMenu(fx.id, e)}
+        >
+          {s.fxNames[fx.type]}
+        </button>
+      ))}
+      {inserts.length < 5 && (
+        <button className="slot fx add" title={s.fxAdd} onClick={(e) => onAddInsert(e)}>+</button>
+      )}
+    </div>
   );
 }

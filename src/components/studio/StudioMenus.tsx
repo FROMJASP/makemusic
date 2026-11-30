@@ -20,6 +20,7 @@ import { AudioSettings } from "@/components/AudioSettings";
 import { UpdateSettings } from "@/components/UpdateCheck";
 import { CursorPicker } from "./CursorPicker";
 import { LayoutPrefs } from "./LayoutUI";
+import { announceMenu, onOtherMenu } from "@/lib/menus";
 import { HotkeysPanel, useHotkeys } from "./Hotkeys";
 import { comboOf, type CommandId } from "@/lib/hotkeys";
 
@@ -39,6 +40,12 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
   const [win, setWin] = useState<WindowId | null>(null);
   const bar = useRef<HTMLSpanElement>(null);
   const hot = useHotkeys();
+
+  // Eén menu tegelijk: ging een ander menu (View) open, dan gaat dit dicht.
+  useEffect(() => onOtherMenu("studio", () => setMenu(null)), []);
+  useEffect(() => {
+    if (menu) announceMenu("studio");
+  }, [menu]);
 
   // Vensters openen vanuit een sneltoets of van elders in de studio.
   useEffect(() => {
@@ -81,8 +88,10 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
   // Een open menu gaat dicht bij een klik ernaast; een venster bij Esc.
   useEffect(() => {
     if (!menu) return;
+    // Alleen een klik in dit menu zelf houdt het open; een ander menu aanklikken sluit het.
     const close = (e: PointerEvent) => {
-      if (!bar.current?.contains(e.target as Node)) setMenu(null);
+      const own = (e.target as Element | null)?.closest?.("[data-menu]")?.getAttribute("data-menu");
+      if (own !== menu) setMenu(null);
     };
     window.addEventListener("pointerdown", close);
     return () => window.removeEventListener("pointerdown", close);
@@ -106,18 +115,18 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
         <Link className="m" href="/studio">{s.dashboard}</Link>
         {children}
         <span className="mw">
-          <button className={`m ${menu === "tools" ? "on" : ""}`} onClick={() => setMenu(menu === "tools" ? null : "tools")}>{s.tools}</button>
+          <button data-menu="tools" className={`m ${menu === "tools" ? "on" : ""}`} onClick={() => setMenu(menu === "tools" ? null : "tools")}>{s.tools}</button>
           {menu === "tools" && (
-            <span className="drop">
+            <span className="drop" data-menu="tools">
               <button {...hot.hk("tuner")} onClick={() => open("tuner")}>{s.tuner}<kbd>{hot.label("tuner")}</kbd></button>
               <button {...hot.hk("triads")} onClick={() => open("triads")}>{s.triadTrainer}<kbd>{hot.label("triads")}</kbd></button>
             </span>
           )}
         </span>
         <span className="mw">
-          <button className={`m ${menu === "setup" ? "on" : ""}`} onClick={() => setMenu(menu === "setup" ? null : "setup")}>{s.setup}</button>
+          <button data-menu="setup" className={`m ${menu === "setup" ? "on" : ""}`} onClick={() => setMenu(menu === "setup" ? null : "setup")}>{s.setup}</button>
           {menu === "setup" && (
-            <span className="drop">
+            <span className="drop" data-menu="setup">
               <button onClick={() => open("engine")}>{s.audioSetup}</button>
               <button {...hot.hk("hotkeys")} onClick={() => open("hotkeys")}>{s.cmds.hotkeys}<kbd>{hot.label("hotkeys")}</kbd></button>
               <button {...hot.hk("preferences")} onClick={() => open("prefs")}>{s.preferences}<kbd>{hot.label("preferences")}</kbd></button>

@@ -6,6 +6,7 @@
 // nieuwe stand; bij loslaten gaat hij in één keer het stuk in (en is het één
 // stap om terug te draaien). Alt houdt hem los van het raster.
 
+import { inkOn } from "@/lib/ink";
 import { useEffect, useRef, useState } from "react";
 import type { Take } from "@/db/schema";
 import { peaksFor, takeIsHere } from "@/lib/comp";
@@ -146,7 +147,7 @@ export function RegionClip({
       {...handlers("move")}
       onContextMenu={onMenu}
     >
-      <span className="cn" style={{ background: color }}>{take?.name ?? ""}</span>
+      <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{take?.name ?? ""}</span>
       <canvas ref={canvas} />
       {/* de fades: een lijn van stil naar vol, met de stilte erboven donker */}
       {(fi > 0 || fo > 0) && (
