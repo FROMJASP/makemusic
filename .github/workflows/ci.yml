@@ -44,7 +44,8 @@ jobs:
 
   parity:
     name: Native engine sounds the same as the browser
-    runs-on: ubuntu-latest
+    # Vast op 24.04: Playwright ondersteunt Chromium nog niet op nieuwere Ubuntu.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
