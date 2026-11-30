@@ -30,22 +30,36 @@ export function EngineSettings({ s }: { s: StudioDict }) {
       .catch(() => {});
   }, []);
 
-  // De vertraging zoals de driver hem opgeeft, buiten React om.
+  // De vertraging zoals de driver hem opgeeft, buiten React om. De driver
+  // wiebelt per buffer een paar tiende milliseconde; we tonen de mediaan van de
+  // laatste seconde, twee keer per seconde, in hele milliseconden.
   useEffect(() => {
     if (!info) return;
+    const outs: number[] = [];
+    const ins: number[] = [];
+    let shown = 0;
+    const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
     return watchEngine((st) => {
+      if (st.outputLatencyMs !== null) outs.push(st.outputLatencyMs);
+      if (st.inputLatencyMs !== null) ins.push(st.inputLatencyMs);
+      if (outs.length > 60) outs.shift();
+      if (ins.length > 60) ins.shift();
+      const now = performance.now();
       const el = latEl.current;
-      if (!el) return;
-      const out = st.outputLatencyMs;
-      const inp = st.inputLatencyMs;
-      el.textContent = out === null ? "" : `${s.engineOut} ${out.toFixed(1)} ms${inp === null ? "" : ` · ${s.engineIn} ${inp.toFixed(1)} ms · ${s.engineRoundTrip} ${(out + inp).toFixed(1)} ms`}`;
+      if (!el || !outs.length || now - shown < 500) return;
+      shown = now;
+      const out = Math.round(median(outs));
+      const inp = ins.length ? Math.round(median(ins)) : null;
+      el.textContent = `${s.engineOut} ${out} ms${inp === null ? "" : ` · ${s.engineIn} ${inp} ms · ${s.engineRoundTrip} ${out + inp} ms`}`;
     });
   }, [info, s]);
 
   const list = devices ?? [];
   const hosts = [...new Set(list.map((d) => d.host))];
-  // ASIO voorop: dat is op Windows de weg naar de kleinste vertraging.
-  const host = choice.host && hosts.includes(choice.host) ? choice.host : hosts.includes("Asio") ? "Asio" : (hosts[0] ?? null);
+  // De driver waar de motor nu echt op draait, als we dat weten.
+  const runningHost = info ? list.find((d) => d.name === info.outputName && d.outputChannels > 0)?.host : undefined;
+  // Getoond: wat je koos, anders waar hij op draait, anders ASIO (de kleinste vertraging op Windows).
+  const host = choice.host && hosts.includes(choice.host) ? choice.host : (runningHost ?? (hosts.includes("Asio") ? "Asio" : (hosts[0] ?? null)));
   const ofHost = list.filter((d) => d.host === host);
   const single = host === "Asio"; // één driver tegelijk: in en uit zijn hetzelfde apparaat
   const inputs = ofHost.filter((d) => d.inputChannels > 0);
@@ -78,7 +92,12 @@ export function EngineSettings({ s }: { s: StudioDict }) {
     setBusy(false);
   }
 
-  const pickHost = (h: string) => apply({ host: h, inputDevice: null, outputDevice: null, sampleRate: null, bufferFrames: choice.bufferFrames });
+  const pickHost = (h: string) => {
+    // ASIO met maar één interface: die meteen kiezen.
+    const only = h === "Asio" ? list.filter((d) => d.host === "Asio") : [];
+    const dev = only.length === 1 ? only[0].id : null;
+    void apply({ host: h, inputDevice: dev, outputDevice: dev, sampleRate: null, bufferFrames: choice.bufferFrames });
+  };
   const ms = (frames: number, rate: number) => ((frames / rate) * 1000).toFixed(1);
 
   return (
@@ -88,7 +107,7 @@ export function EngineSettings({ s }: { s: StudioDict }) {
         <div className="rows">
           <label>
             <span>{s.engineDriver}</span>
-            <select value={host ?? ""} disabled={busy} onChange={(e) => void pickHost(e.target.value)}>
+            <select value={host ?? ""} disabled={busy} onChange={(e) => pickHost(e.target.value)}>
               {hosts.map((h) => (
                 <option key={h} value={h}>{hostName(h)}</option>
               ))}
@@ -154,11 +173,12 @@ export function EngineSettings({ s }: { s: StudioDict }) {
       )}
       {hosts.length > 0 && !hosts.includes("Asio") && hosts.includes("Wasapi") && <p className="hint">{s.engineNoAsio}</p>}
       {host === "Asio" && !choice.inputDevice && <p className="hint">{s.engineAsioPick}</p>}
+      {host !== "Asio" && hosts.includes("Asio") && <p className="hint">{s.engineUseAsio}</p>}
       {busy && <p className="muted">{s.engineStarting}</p>}
       {error && <p className="err">{error}</p>}
       {info && !busy && (
         <div className="now num">
-          <b>{info.outputName}</b>
+          <b>{info.outputName}{runningHost ? ` · ${hostName(runningHost)}` : ""}</b>
           <span>
             {(info.sampleRate / 1000).toLocaleString("en", { maximumFractionDigits: 1 })} kHz
             {info.bufferFrames ? ` · ${info.bufferFrames} ${s.engineSamples} (${ms(info.bufferFrames, info.sampleRate)} ms)` : ""}
