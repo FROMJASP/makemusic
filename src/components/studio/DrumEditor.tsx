@@ -9,6 +9,7 @@
 // kan los zweven (en groter); tijdens het afspelen van het stuk loopt de
 // playhead mee over de stappen.
 
+import { Select } from "./Select";
 import { askConfirm } from "./Dialog";
 import { useEffect, useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
@@ -278,11 +279,11 @@ export function DrumEditor({
         }}
       >
         <span className="ttl">{track.name}</span>
-        <select value={pattern.id} onChange={(e) => onPattern(e.target.value)} title={s.patternWord}>
+        <Select value={pattern.id} onChange={(e) => onPattern(e.target.value)} title={s.patternWord}>
           {kit.patterns.map((p) => (
             <option key={p.id} value={p.id}>{p.name}</option>
           ))}
-        </select>
+        </Select>
         <input
           key={pattern.id}
           className="pname"
@@ -324,7 +325,7 @@ export function DrumEditor({
             <button key={n} className={`b dark ${pattern.swingOn === n ? "on" : ""}`} title={s.swingOnHint} onClick={() => editPattern((p) => ({ ...p, swingOn: n }))}>1/{n}</button>
           ))}
         </span>
-        <select
+        <Select
           value=""
           title={s.grooveHint}
           onChange={(e) => {
@@ -337,7 +338,7 @@ export function DrumEditor({
           {(Object.keys(GROOVES) as GrooveId[]).map((g) => (
             <option key={g} value={g}>{s.grooves[g]}</option>
           ))}
-        </select>
+        </Select>
         <button className="b dark" title={s.clearPattern} onClick={() => editPattern((p) => ({ ...p, hits: emptyHits(kit.pads, p.steps) }))}>{s.clear}</button>
         <span className="sp" />
         <button className={`b ${previewing ? "on" : ""}`} onClick={() => setPreviewing((v) => !v)}>

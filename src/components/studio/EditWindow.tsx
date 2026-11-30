@@ -9,6 +9,7 @@
 // elders in de app: zestig keer per seconde de staat verzetten laat alles
 // hertekenen.
 
+import { Select } from "./Select";
 import { askConfirm } from "./Dialog";
 import { Brand } from "@/components/Brand";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -2177,7 +2178,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     </>
   );
   const inputSelect = (tr: TrackSpec) => (
-    <select
+    <Select
       className="slot inp num"
       title={s.inputPick}
       disabled={recording}
@@ -2194,7 +2195,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       {inputChoices.map((c) => (
         <option key={c.value} value={c.value}>{c.label}</option>
       ))}
-    </select>
+    </Select>
   );
 
   const strips: StripSpec[] = [
@@ -2574,11 +2575,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         </div>
         {meta === "key" && (
           <div className="keypop">
-            <select autoFocus value={keyId(data.key)} onChange={(e) => changeKey(e.target.value)}>
+            <Select autoFocus value={keyId(data.key)} onChange={(e) => changeKey(e.target.value)}>
               {ALL_KEYS.map((k) => (
                 <option key={keyId(k)} value={keyId(k)}>{keyName(k, s)}</option>
               ))}
-            </select>
+            </Select>
             <label>
               <input type="checkbox" checked={transposeToo} onChange={(e) => setTransposeToo(e.target.checked)} />
               {s.transpose}
@@ -3259,7 +3260,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                             }}
                           />
                         ) : (
-                          <select
+                          <Select
                             className="compsel"
                             value={cs.active}
                             title={s.compHint}
@@ -3270,7 +3271,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                             {cs.sets.map((x, i) => (
                               <option key={i} value={i}>{x.name}</option>
                             ))}
-                          </select>
+                          </Select>
                         )}
                         <button className="b" title={s.newComp} disabled={recording} onClick={() => editComps(tr.id, (d, cur) => newComp(d, tr.id, cur, compName))}>+</button>
                         <button className="b" title={s.renameComp} onClick={() => setRenamingComp(tr.id)}>

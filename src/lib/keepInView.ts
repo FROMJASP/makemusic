@@ -2,7 +2,7 @@
 // buiten beeld, waar de panelen ook staan: zodra er zo'n element verschijnt (of
 // het venster kleiner wordt) schuift het terug tot binnen de randen.
 
-const SELECTOR = ".drop, .ctxmenu, .colorpick, .win, .fxwin, .chedit";
+const SELECTOR = ".drop, .ctxmenu, .colorpick, .win, .fxwin, .chedit, .selmenu";
 const MARGIN = 8;
 
 function fit(el: HTMLElement) {

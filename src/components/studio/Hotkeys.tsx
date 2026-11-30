@@ -6,6 +6,7 @@
 // Sets staan op deze computer (localStorage), zodat iedereen die hier werkt een
 // eigen set kan kiezen. Het rekenwerk staat in src/lib/hotkeys.ts.
 
+import { Select } from "./Select";
 import { askConfirm, DialogHost } from "./Dialog";
 import { installKeepInView } from "@/lib/keepInView";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -342,11 +343,11 @@ function MapBar({ s, api, pending, notice, onAccept, onCancel }: {
   return (
     <div className="mapbar" data-hk-ui>
       <span className="mtag">{s.hkMapping}</span>
-      <select value={api.active.id} onChange={(e) => api.setActive(e.target.value)} title={s.hkSet}>
+      <Select value={api.active.id} onChange={(e) => api.setActive(e.target.value)} title={s.hkSet}>
         {api.sets.map((x) => (
           <option key={x.id} value={x.id}>{x.name}</option>
         ))}
-      </select>
+      </Select>
       {pending ? (
         <span className="msg warn">
           {pending.taken && <>{s.hkTaken(key, s.cmds[pending.taken])} </>}
@@ -387,11 +388,11 @@ export function HotkeysPanel({ s }: { s: StudioDict }) {
       <div className="sets">
         <label>
           <span>{s.hkSet}</span>
-          <select value={api.active.id} onChange={(e) => api.setActive(e.target.value)}>
+          <Select value={api.active.id} onChange={(e) => api.setActive(e.target.value)}>
             {api.sets.map((x) => (
               <option key={x.id} value={x.id}>{x.name}</option>
             ))}
-          </select>
+          </Select>
         </label>
         <input
           key={api.active.id}
@@ -406,11 +407,11 @@ export function HotkeysPanel({ s }: { s: StudioDict }) {
       </div>
       <div className="sets">
         <span>{s.hkNewFrom}</span>
-        <select value={template} onChange={(e) => setTemplate(e.target.value as TemplateId)}>
+        <Select value={template} onChange={(e) => setTemplate(e.target.value as TemplateId)}>
           {(Object.keys(TEMPLATES) as TemplateId[]).map((t) => (
             <option key={t} value={t}>{TEMPLATES[t].name}</option>
           ))}
-        </select>
+        </Select>
         <button className="b" onClick={() => api.createSet(TEMPLATES[template].name, template)}>{s.hkCreate}</button>
         <span className="hint">{s.hkTemplateNote}</span>
       </div>

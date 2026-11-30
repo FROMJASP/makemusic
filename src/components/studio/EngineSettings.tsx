@@ -4,6 +4,7 @@
 // de motor gebruikt, zoals de Playback Engine van Pro Tools. Een wijziging
 // geldt meteen (de motor start opnieuw) en wordt per computer onthouden.
 
+import { Select } from "./Select";
 import { useEffect, useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import { engine, type DeviceInfo, type RunningInfo } from "@/lib/engine";
@@ -107,16 +108,16 @@ export function EngineSettings({ s }: { s: StudioDict }) {
         <div className="rows">
           <label>
             <span>{s.engineDriver}</span>
-            <select value={host ?? ""} disabled={busy} onChange={(e) => pickHost(e.target.value)}>
+            <Select value={host ?? ""} disabled={busy} onChange={(e) => pickHost(e.target.value)}>
               {hosts.map((h) => (
                 <option key={h} value={h}>{hostName(h)}</option>
               ))}
-            </select>
+            </Select>
           </label>
           {single ? (
             <label>
               <span>{s.engineInterface}</span>
-              <select
+              <Select
                 value={choice.inputDevice ?? ""}
                 disabled={busy}
                 onChange={(e) => void apply({ ...choice, host, inputDevice: e.target.value || null, outputDevice: e.target.value || null, sampleRate: null })}
@@ -125,49 +126,49 @@ export function EngineSettings({ s }: { s: StudioDict }) {
                 {ofHost.map((d) => (
                   <option key={d.id} value={d.id}>{d.name}</option>
                 ))}
-              </select>
+              </Select>
             </label>
           ) : (
             <>
               <label>
                 <span>{s.engineInput}</span>
-                <select value={choice.inputDevice ?? ""} disabled={busy} onChange={(e) => void apply({ ...choice, host, inputDevice: e.target.value || null, sampleRate: null })}>
+                <Select value={choice.inputDevice ?? ""} disabled={busy} onChange={(e) => void apply({ ...choice, host, inputDevice: e.target.value || null, sampleRate: null })}>
                   <option value="">{s.engineSystemDefault}</option>
                   {inputs.map((d) => (
                     <option key={d.id} value={d.id}>{d.name} ({d.inputChannels} in)</option>
                   ))}
-                </select>
+                </Select>
               </label>
               <label>
                 <span>{s.engineOutput}</span>
-                <select value={choice.outputDevice ?? ""} disabled={busy} onChange={(e) => void apply({ ...choice, host, outputDevice: e.target.value || null, sampleRate: null })}>
+                <Select value={choice.outputDevice ?? ""} disabled={busy} onChange={(e) => void apply({ ...choice, host, outputDevice: e.target.value || null, sampleRate: null })}>
                   <option value="">{s.engineSystemDefault}</option>
                   {outputs.map((d) => (
                     <option key={d.id} value={d.id}>{d.name} ({d.outputChannels} out)</option>
                   ))}
-                </select>
+                </Select>
               </label>
             </>
           )}
           <label>
             <span>{s.engineRate}</span>
-            <select value={choice.sampleRate ?? ""} disabled={busy} onChange={(e) => void apply({ ...choice, host, sampleRate: Number(e.target.value) || null })}>
+            <Select value={choice.sampleRate ?? ""} disabled={busy} onChange={(e) => void apply({ ...choice, host, sampleRate: Number(e.target.value) || null })}>
               <option value="">{s.engineDeviceDefault}</option>
               {rates.map((r) => (
                 <option key={r} value={r}>{(r / 1000).toLocaleString("en", { maximumFractionDigits: 1 })} kHz</option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             <span>{s.engineBuffer}</span>
-            <select value={choice.bufferFrames ?? ""} disabled={busy} onChange={(e) => void apply({ ...choice, host, bufferFrames: Number(e.target.value) || null })}>
+            <Select value={choice.bufferFrames ?? ""} disabled={busy} onChange={(e) => void apply({ ...choice, host, bufferFrames: Number(e.target.value) || null })}>
               <option value="">{s.engineDeviceDefault}</option>
               {buffers.map((b) => (
                 <option key={b} value={b}>
                   {b} {s.engineSamples}{info ? ` (${ms(b, info.sampleRate)} ms)` : ""}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         </div>
       )}

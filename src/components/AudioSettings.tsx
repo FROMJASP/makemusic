@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@/components/studio/Select";
 import Link from "next/link";
 import { useRecorder } from "@/lib/useRecorder";
 import { LevelMeter } from "./LevelMeter";
@@ -20,7 +21,7 @@ export function AudioSettings() {
       <div className="space-y-3">
         <label className="block">
           <span className="label">{t.input}</span>
-          <select
+          <Select
             value={rec.deviceId}
             onChange={(e) => rec.setDeviceId(e.target.value)}
             className="mt-1 block w-full text-[13px]"
@@ -31,12 +32,12 @@ export function AudioSettings() {
                 {d.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
 
         <label className="block">
           <span className="label">{t.output}</span>
-          <select
+          <Select
             value={rec.outputDeviceId}
             onChange={(e) => rec.setOutputDeviceId(e.target.value)}
             className="mt-1 block w-full text-[13px]"
@@ -47,7 +48,7 @@ export function AudioSettings() {
                 {d.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
 
         <div className="flex items-center gap-3 pt-1">

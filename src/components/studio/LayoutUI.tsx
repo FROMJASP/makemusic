@@ -4,6 +4,7 @@
 // spoorkoppen rechts), de aanpas-stand (panelen slepen of verzetten, templates,
 // accentkleur, exporteren en importeren) en hetzelfde in Preferences.
 
+import { Select } from "./Select";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import {
@@ -97,7 +98,7 @@ function LayoutControls({ s, l }: { s: StudioDict; l: Layout }) {
     <>
       <label className="lc">
         <span>{s.layTemplate}</span>
-        <select
+        <Select
           value=""
           onChange={(e) => {
             const t = e.target.value as LayoutTemplate;
@@ -108,7 +109,7 @@ function LayoutControls({ s, l }: { s: StudioDict; l: Layout }) {
           {(Object.keys(LAYOUT_TEMPLATES) as LayoutTemplate[]).map((t) => (
             <option key={t} value={t}>{LAYOUT_TEMPLATES[t].name}</option>
           ))}
-        </select>
+        </Select>
       </label>
       <span className="lc">
         <span>{s.layHeaders}</span>

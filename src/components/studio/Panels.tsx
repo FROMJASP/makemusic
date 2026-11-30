@@ -4,6 +4,7 @@
 // toonsoort), Song (delen, maten, tekst) en Challenge (de eisen, afgevinkt).
 // Alles wat hier over muziek staat komt uit de gecontroleerde theoriecode.
 
+import { Select } from "./Select";
 import { askConfirm } from "./Dialog";
 import { useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
@@ -65,11 +66,11 @@ export function KeyPanel({ keyAt, s }: { keyAt: Key; s: StudioDict }) {
       </div>
       <div className="grp">
         <div className="h">{s.otherKeys}</div>
-        <select className="field" value={other || keyId(keyAt)} onChange={(e) => setOther(e.target.value === keyId(keyAt) ? "" : e.target.value)}>
+        <Select className="field" value={other || keyId(keyAt)} onChange={(e) => setOther(e.target.value === keyId(keyAt) ? "" : e.target.value)}>
           {ALL_KEYS.map((k) => (
             <option key={keyId(k)} value={keyId(k)}>{name(k, s)}</option>
           ))}
-        </select>
+        </Select>
       </div>
     </div>
   );
@@ -112,7 +113,7 @@ export function SongPanel({ data, update, s, onBarsChanged }: {
             <span className="muted num">{sec.bars.length} {s.barsCol.toLowerCase()}</span>
             <button className="b dark" title={s.removeBar} disabled={sec.bars.length <= 1} onClick={() => { edit(i, (x) => void x.bars.pop()); onBarsChanged?.(); }}>−</button>
             <button className="b dark" title={s.addBar} onClick={() => edit(i, (x) => void x.bars.push(...emptyBars(1)))}>+</button>
-            <select
+            <Select
               className="field"
               title={s.sectionKey}
               value={sec.key ? keyId(sec.key) : ""}
@@ -122,7 +123,7 @@ export function SongPanel({ data, update, s, onBarsChanged }: {
               {ALL_KEYS.map((k) => (
                 <option key={keyId(k)} value={keyId(k)}>{name(k, s)}</option>
               ))}
-            </select>
+            </Select>
           </div>
           <textarea
             className="field lyrics"

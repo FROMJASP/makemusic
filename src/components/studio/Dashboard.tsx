@@ -5,6 +5,7 @@
 // met een knop terug. Challenges staan er voorlopig niet in (Jasper, 30-11-2026);
 // projecten die er al een hebben houden hun Challenge-paneel.
 
+import { Select } from "./Select";
 import { askConfirm } from "./Dialog";
 import { Brand } from "@/components/Brand";
 import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
@@ -138,7 +139,7 @@ export function Dashboard({ lang, projects: serverProjects, account }: { lang: L
             </label>
             <label>
               <span>{s.key}</span>
-              <select name="key" defaultValue="C-major">{keyOptions}</select>
+              <Select name="key" defaultValue="C-major">{keyOptions}</Select>
             </label>
             <label>
               <span>{s.tempo}</span>
@@ -146,10 +147,10 @@ export function Dashboard({ lang, projects: serverProjects, account }: { lang: L
             </label>
             <label>
               <span>{s.layout}</span>
-              <select name="template" defaultValue="verse-chorus">
+              <Select name="template" defaultValue="verse-chorus">
                 <option value="verse-chorus">{s.layoutVerseChorus}</option>
                 <option value="empty">{s.layoutEmpty}</option>
-              </select>
+              </Select>
             </label>
             <button className="b on big" type="submit">{s.create}</button>
           </form>
