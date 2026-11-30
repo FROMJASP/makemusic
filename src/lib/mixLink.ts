@@ -1,0 +1,93 @@
+// Het Mix-venster in een eigen venster (voor een tweede scherm). Het hoofdvenster
+// blijft de baas over het project: het stuurt de stand van de stroken en de
+// meters, het losse venster stuurt terug wat je doet. In de app via Tauri-events
+// (die bereiken elk venster), in de browser via een BroadcastChannel.
+
+import { hasEngine } from "./engine";
+
+export interface RemoteStrip {
+  id: string;
+  name: string;
+  color: string;
+  db: number;
+  pan: number | null;
+  kind: "click" | "chords" | "track" | "drums" | "master";
+  output: string;
+  input?: string;
+  inserts?: { id: string; type: string; bypass?: boolean }[];
+  armed?: boolean;
+  monitoring?: boolean;
+  muted: boolean;
+  soloed: boolean;
+}
+
+export type MixAction =
+  | { kind: "db" | "pan"; id: string; value: number }
+  | { kind: "rename"; id: string; value: string }
+  | { kind: "mute" | "solo" | "arm" | "monitor"; id: string }
+  | { kind: "openInsert"; id: string; value: string }
+  | { kind: "cmd"; cmd: string };
+
+export type MixMsg =
+  | { t: "hello"; song: string }
+  | { t: "bye"; song: string }
+  | { t: "state"; song: string; title: string; strips: RemoteStrip[]; recording: boolean }
+  | { t: "meters"; song: string; m: Record<string, number[]> }
+  | { t: "action"; song: string; a: MixAction };
+
+const EVENT = "ohmydaw-mix";
+const me = Math.random().toString(36).slice(2);
+
+export interface MixLink {
+  send(msg: MixMsg): void;
+  close(): void;
+}
+
+/** Luisteren en sturen; berichten van dit venster zelf komen niet terug. */
+export function openMixLink(onMsg: (msg: MixMsg) => void): MixLink {
+  let closed = false;
+  if (hasEngine()) {
+    let unlisten: (() => void) | null = null;
+    const ready = import("@tauri-apps/api/event").then(async ({ listen, emit }) => {
+      const u = await listen<{ from: string; msg: MixMsg }>(EVENT, (e) => {
+        if (e.payload.from !== me) onMsg(e.payload.msg);
+      });
+      if (closed) u();
+      else unlisten = u;
+      return emit;
+    });
+    return {
+      send: (msg) => void ready.then((emit) => emit(EVENT, { from: me, msg })).catch(() => {}),
+      close: () => {
+        closed = true;
+        unlisten?.();
+      },
+    };
+  }
+  const ch = new BroadcastChannel(EVENT);
+  ch.onmessage = (e) => onMsg(e.data as MixMsg);
+  return {
+    send: (msg) => ch.postMessage(msg),
+    close: () => ch.close(),
+  };
+}
+
+/** Het losse venster openen (of naar voren halen). */
+export async function openMixWindow(song: string, title: string): Promise<void> {
+  const url = `${window.location.origin}/studio/mixer?song=${encodeURIComponent(song)}`;
+  if (!hasEngine()) {
+    window.open(url, `ohmydaw-mix-${song}`, "popup,width=1180,height=720");
+    return;
+  }
+  const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+  const existing = await WebviewWindow.getByLabel("mix");
+  if (existing) {
+    await existing.setFocus();
+    return;
+  }
+  const w = new WebviewWindow("mix", { url, title, width: 1180, height: 720, minWidth: 480, minHeight: 360 });
+  await new Promise<void>((resolve, reject) => {
+    void w.once("tauri://created", () => resolve());
+    void w.once("tauri://error", (e) => reject(new Error(String(e.payload))));
+  });
+}

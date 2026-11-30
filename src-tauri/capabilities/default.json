@@ -1,9 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Het hoofdvenster mag de geluidsmotor aansturen en zichzelf bijwerken, ook als de pagina van onze eigen servers komt.",
+  "description": "Het hoofdvenster en het losse Mix-venster mogen de geluidsmotor aansturen en zichzelf bijwerken, ook als de pagina van onze eigen servers komt.",
   "windows": [
-    "main"
+    "main",
+    "mix"
   ],
   "remote": {
     "urls": [
@@ -25,6 +26,10 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
     "core:window:allow-is-maximized",
-    "core:window:allow-is-decorated"
+    "core:window:allow-is-decorated",
+    "core:webview:allow-create-webview-window",
+    "core:window:allow-set-focus",
+    "core:window:allow-get-all-windows",
+    "core:window:allow-set-title"
   ]
 }

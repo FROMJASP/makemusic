@@ -1,0 +1,114 @@
+"use client";
+
+// Het losse Mix-venster. Het tekent de stroken die het hoofdvenster stuurt en
+// stuurt terug wat je doet; zelf bewaart het niets. Sneltoetsen (afspelen,
+// opnemen) gaan naar het hoofdvenster, zodat je ook vanaf dit scherm bedient.
+
+import { useEffect, useRef, useState } from "react";
+import type { Lang } from "@/i18n/dict";
+import { STUDIO } from "@/i18n/studio";
+import { comboOf } from "@/lib/hotkeys";
+import { openMixLink, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
+import type { Effect } from "@/lib/effects";
+import { MixWindow, type StripSpec } from "./MixWindow";
+import { useHotkeys } from "./Hotkeys";
+
+export function RemoteMix({ lang }: { lang: Lang }) {
+  const s = STUDIO[lang];
+  const hot = useHotkeys();
+  const [song] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("song") ?? ""));
+  const [state, setState] = useState<{ title: string; strips: RemoteStrip[]; recording: boolean } | null>(null);
+  const meters = useRef<Record<string, number[]>>({});
+  const link = useRef<MixLink | null>(null);
+
+  useEffect(() => {
+    if (!song) return;
+    const l = openMixLink((msg) => {
+      if (!("song" in msg) || msg.song !== song) return;
+      if (msg.t === "state") setState({ title: msg.title, strips: msg.strips, recording: msg.recording });
+      if (msg.t === "meters") meters.current = msg.m;
+    });
+    link.current = l;
+    l.send({ t: "hello", song });
+    // Ging het hoofdvenster net opnieuw open, dan vraagt het zelf niet: blijf af en toe groeten tot er stand is.
+    const again = setInterval(() => l.send({ t: "hello", song }), 1500);
+    const bye = () => l.send({ t: "bye", song });
+    window.addEventListener("beforeunload", bye);
+    return () => {
+      clearInterval(again);
+      bye();
+      window.removeEventListener("beforeunload", bye);
+      l.close();
+    };
+  }, [song]);
+
+  // Groeten stoppen zodra er stand is.
+  useEffect(() => {
+    if (state) document.title = `${s.mix}: ${state.title}`;
+  }, [state, s.mix]);
+
+  const act = (a: MixAction) => link.current?.send({ t: "action", song, a });
+
+  // Sneltoetsen naar het hoofdvenster.
+  const hotRef = useRef(hot);
+  useEffect(() => {
+    hotRef.current = hot;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      const combo = comboOf(e, hotRef.current.mac);
+      const cmd = combo ? hotRef.current.commandFor(combo) : null;
+      if (!cmd || e.repeat) return;
+      e.preventDefault();
+      link.current?.send({ t: "action", song, a: { kind: "cmd", cmd } });
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [song]);
+
+  const peakSource = (id: string, i: number) =>
+    ({ fftSize: 32, getFloatTimeDomainData: (buf: Float32Array) => buf.fill(meters.current[id]?.[i] ?? 0) }) as unknown as AnalyserNode;
+
+  const strips: StripSpec[] = (state?.strips ?? []).map((st) => ({
+    id: st.id,
+    name: st.name,
+    color: st.color,
+    db: st.db,
+    pan: st.pan,
+    master: st.kind === "master",
+    output: st.output,
+    onDb: (value) => act({ kind: "db", id: st.id, value }),
+    onPan: st.pan === null ? undefined : (value) => act({ kind: "pan", id: st.id, value }),
+    onRename: st.kind === "track" || st.kind === "drums" ? (value) => act({ kind: "rename", id: st.id, value }) : undefined,
+    meter: () => (meters.current[st.id] ?? [0]).map((_, i) => peakSource(st.id, i)),
+    input: st.input ? <span className="slot">{st.input}</span> : undefined,
+    inserts: st.inserts as Effect[] | undefined,
+    onOpenInsert: (fx) => act({ kind: "openInsert", id: st.id, value: fx }),
+    buttons:
+      st.kind === "master" ? undefined : (
+        <>
+          {st.kind === "track" && (
+            <div className="row">
+              <button className={`b rec ${st.armed ? (state?.recording ? "on" : "on blink") : ""}`} disabled={state?.recording} title={s.recArm} onClick={() => act({ kind: "arm", id: st.id })}>●</button>
+              <button className={`b inp ${st.monitoring ? "on" : ""}`} title={s.inputMonitor} onClick={() => act({ kind: "monitor", id: st.id })}>I</button>
+            </div>
+          )}
+          <div className="row">
+            <button className={`b solo ${st.soloed ? "on" : ""}`} onClick={() => act({ kind: "solo", id: st.id })}>S</button>
+            <button className={`b mute ${st.muted ? "on" : ""}`} onClick={() => act({ kind: "mute", id: st.id })}>M</button>
+          </div>
+        </>
+      ),
+  }));
+
+  return (
+    <div className="studio remotemix">
+      <div className="appbar" data-tauri-drag-region>
+        <span className="ttl" data-tauri-drag-region>{state ? `${s.mix}: ${state.title}` : s.mix}</span>
+      </div>
+      {state ? <MixWindow strips={strips} s={s} /> : <div className="remotewait">{s.mixWaiting}</div>}
+    </div>
+  );
+}

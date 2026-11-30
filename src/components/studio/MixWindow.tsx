@@ -80,7 +80,7 @@ function Strip({ st, s }: { st: StripSpec; s: StudioDict }) {
           if (!st.inserts) return <span key={x} className="slot off" />;
           if (!fx) {
             // Alleen het eerste lege vakje neemt een nieuw effect; zo blijft de volgorde dicht.
-            const next = i === st.inserts.length;
+            const next = i === st.inserts.length && !!st.onAddInsert;
             return (
               <button key={x} className={`slot fx ${next ? "add" : "off"}`} disabled={!next} title={next ? s.fxAdd : undefined} onClick={(e) => st.onAddInsert?.(e)}>
                 {next ? "+" : ""}
@@ -157,7 +157,7 @@ function Strip({ st, s }: { st: StripSpec; s: StudioDict }) {
 
 /**
  * De fader. Slepen schuift, met Shift fijner; Alt-klik (Option op de Mac) zet
- * hem op 0 dB, zoals in elke DAW.
+ * hem op 0 dB, net als dubbelklikken, zoals in elke DAW.
  */
 function Fader({ db, onChange, title }: { db: number; onChange(db: number): void; title: string }) {
   const drag = useRef<{ y: number; p: number; h: number } | null>(null);
@@ -166,6 +166,7 @@ function Fader({ db, onChange, title }: { db: number; onChange(db: number): void
     <div
       className="fader"
       title={title}
+      onDoubleClick={() => onChange(0)}
       onPointerDown={(e) => {
         if (e.altKey) return onChange(0);
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -196,7 +197,7 @@ function store(db: number): number {
   return Math.round(db * 10) / 10;
 }
 
-/** De panknop. Omhoog slepen is naar rechts; Alt-klik zet hem in het midden. */
+/** De panknop. Omhoog slepen is naar rechts; Alt-klik of dubbelklik zet hem in het midden. */
 function Knob({ value, onChange, title }: { value: number; onChange(v: number): void; title: string }) {
   const drag = useRef<{ y: number; v: number } | null>(null);
   const angle = value * 135;
@@ -210,6 +211,7 @@ function Knob({ value, onChange, title }: { value: number; onChange(v: number): 
       aria-valuemin={-100}
       aria-valuemax={100}
       aria-valuenow={Math.round(value * 100)}
+      onDoubleClick={() => onChange(0)}
       onPointerDown={(e) => {
         if (e.altKey) return onChange(0);
         e.currentTarget.setPointerCapture(e.pointerId);

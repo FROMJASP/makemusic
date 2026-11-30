@@ -140,6 +140,16 @@ nooit een tweede.
 - **Inspector** (`Inspector` in `MixWindow.tsx`, `StudioState.inspector`): links in
   het Edit-venster de strook van het gekozen spoor en de master, zoals in Logic.
   Knop in de sporenlijst, commando `inspector` (Logic: I).
+- **Los Mix-venster** (tweede scherm, vanaf 0.10.0): knop naast Edit|Mix opent
+  `/studio/mixer?song=` (`RemoteMix.tsx`) als Tauri-venster `mix` (in de browser een
+  popup). `src/lib/mixLink.ts`: Tauri-events of BroadcastChannel. Het hoofdvenster
+  is de baas: stuurt `state` (stroken) en `meters` (25/s), krijgt `action` terug
+  (fader, pan, mute, solo, arm, I, hernoemen, insert openen, sneltoetsen).
+  Effecten toevoegen en openen gebeurt nog in het hoofdvenster.
+- **Kleur per spoor**: klik op het kleurvakje in de sporenlijst of de spoorkop
+  (`ColorPicker.tsx`, `TrackSpec.color`).
+- **Fader en pan**: dubbelklik of Alt-klik zet terug op 0 dB of het midden.
+- **Rasterlijnen** volgen Grid: maatstrepen plus zachtere lijnen per tel of 1/8.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,
   slepen omhoog of omlaag (Shift fijn), pijltjes (Shift tien). Decimalen mogen.
 - **Transportmenu's** (rechtermuisknop): Play kiest of stoppen teruggaat naar de

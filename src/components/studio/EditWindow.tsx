@@ -34,6 +34,8 @@ import { useRecorder, Recording } from "@/lib/useRecorder";
 import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
 import { Meter } from "./Meter";
 import { Inspector, MixWindow, StripSpec } from "./MixWindow";
+import { ColorPicker } from "./ColorPicker";
+import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { localBackend, serverBackend } from "@/lib/projectStore";
 import { engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, stemsFor, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
@@ -265,6 +267,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [selected, setSelected] = useState(saved0.selected && tracks.some((t) => t.id === saved0.selected) ? saved0.selected : firstTrackId);
   // Click en de M van het clickspoor zijn één schakelaar: Click uit is het spoor gedempt.
   const [inspector, setInspector] = useState(saved0.inspector ?? true);
+  /** Het kleurenpalet voor een spoor, bij de muis. */
+  const [colorPick, setColorPick] = useState<{ id: string; x: number; y: number } | null>(null);
   const [click, setClick] = useState((saved0.click ?? true) && !saved0.mute?.__click);
   const [countIn, setCountIn] = useState(saved0.countIn ?? false);
   const [clickAccent, setClickAccent] = useState(saved0.clickAccent ?? true);
@@ -1749,7 +1753,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const curBar = Math.min(total - 1, Math.floor(cursor));
   const curSection = sections.find((x) => curBar >= x.from && curBar < x.from + x.len);
   const secondsLabel = Array.from({ length: Math.floor((shown * 240) / bpm / 5) + 1 }, (_, i) => i * 5);
-  const gridBg = `repeating-linear-gradient(90deg, transparent 0 ${barW - 1}px, rgba(255,255,255,.07) ${barW - 1}px ${barW}px)`;
+  // Maatstrepen, en daartussen de lijnen van het raster (zachter), zolang die niet te dicht op elkaar staan.
+  const subW = grid > 0 && grid < 1 ? grid * barW : 0;
+  const gridBg = [
+    `repeating-linear-gradient(90deg, transparent 0 ${barW - 1}px, rgba(255,255,255,.09) ${barW - 1}px ${barW}px)`,
+    ...(subW >= 5 ? [`repeating-linear-gradient(90deg, transparent 0 ${subW - 1}px, rgba(255,255,255,.035) ${subW - 1}px ${subW}px)`] : []),
+  ].join(", ");
   const lat = settings.latencyMs;
 
   // ---------------------------------------------------------------- studiostand bewaren
@@ -1971,6 +1980,96 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     },
   ];
 
+  // ---------------------------------------------------------------- los Mix-venster
+  // Het losse venster (tweede scherm) krijgt de stand van de stroken en de meters,
+  // en stuurt terug wat je daar doet. Het project blijft hier.
+  const remoteStrips: RemoteStrip[] = [
+    { id: "__click", name: s.clickTrack, color: "#8c8c8c", db: data.mix?.click?.volumeDb ?? 0, pan: data.mix?.click?.pan ?? 0, kind: "click", output: s.master, muted: !click, soloed: !!solo.__click },
+    { id: "__chords", name: s.chordTrack, color: "#d0b070", db: data.mix?.chords?.volumeDb ?? 0, pan: data.mix?.chords?.pan ?? 0, kind: "chords", output: s.master, muted: !!mute.__chords, soloed: !!solo.__chords },
+    ...tracks.map((tr, i): RemoteStrip => ({
+      id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], db: tr.volumeDb ?? 0, pan: tr.pan ?? 0,
+      kind: tr.kind === "drums" ? "drums" : "track", output: s.master,
+      input: tr.kind === "drums" ? undefined : s.input(tr.channel + 1, !!tr.stereo),
+      inserts: insertsOf(tr.id).map((x) => ({ id: x.id, type: x.type, bypass: x.bypass })),
+      armed: !!tr.armed, monitoring: monitoring.has(tr.id), muted: !!mute[tr.id], soloed: !!solo[tr.id],
+    })),
+    {
+      id: "__master", name: s.master, color: "#e4e4e4", db: data.mix?.masterDb ?? 0, pan: null, kind: "master", output: s.out, muted: false, soloed: false,
+      inserts: insertsOf("__master").map((x) => ({ id: x.id, type: x.type, bypass: x.bypass })),
+    },
+  ];
+  const remoteKey = JSON.stringify([title, recording, remoteStrips]);
+  const remoteAct = useRef<(a: MixAction) => void>(() => {});
+  const stripsRef = useRef<StripSpec[]>([]);
+  useEffect(() => {
+    stripsRef.current = strips;
+    remoteAct.current = (a) => {
+      const st = stripsRef.current.find((x) => "id" in a && x.id === a.id);
+      if (a.kind === "db") st?.onDb(a.value);
+      else if (a.kind === "pan") st?.onPan?.(a.value);
+      else if (a.kind === "rename") st?.onRename?.(a.value);
+      else if (a.kind === "solo") setSolo((m) => ({ ...m, [a.id]: !m[a.id] }));
+      else if (a.kind === "mute") {
+        if (a.id === "__click") setClick((c) => !c);
+        else setMute((m) => ({ ...m, [a.id]: !m[a.id] }));
+      } else if (a.kind === "arm") {
+        if (!recordingRef.current) updateTrack(a.id, (x) => void (x.armed = !x.armed));
+      } else if (a.kind === "monitor") toggleMonitor(a.id);
+      else if (a.kind === "openInsert") setOpenFx({ strip: a.id, id: a.value });
+      else if (a.kind === "cmd") cmdRun.current[a.cmd as CommandId]?.(new KeyboardEvent("keydown"));
+    };
+  });
+  const [detached, setDetached] = useState(false);
+  const mixLink = useRef<MixLink | null>(null);
+  const remoteKeyRef = useRef(remoteKey);
+  useEffect(() => {
+    const l = openMixLink((msg) => {
+      if (!("song" in msg) || msg.song !== song.id) return;
+      if (msg.t === "hello") {
+        setDetached(true);
+        const [t, rec, list] = JSON.parse(remoteKeyRef.current) as [string, boolean, RemoteStrip[]];
+        l.send({ t: "state", song: song.id, title: t, recording: rec, strips: list });
+      } else if (msg.t === "bye") setDetached(false);
+      else if (msg.t === "action") remoteAct.current(msg.a);
+    });
+    mixLink.current = l;
+    return () => l.close();
+  }, [song.id]);
+  useEffect(() => {
+    remoteKeyRef.current = remoteKey;
+    if (!detached) return;
+    const [t, rec, list] = JSON.parse(remoteKey) as [string, boolean, RemoteStrip[]];
+    mixLink.current?.send({ t: "state", song: song.id, title: t, recording: rec, strips: list });
+  }, [remoteKey, detached, song.id]);
+  // De meters, 25 keer per seconde: de hoogste uitslag per kanaal.
+  useEffect(() => {
+    if (!detached) return;
+    let buf = new Float32Array(32);
+    const id = setInterval(() => {
+      const m: Record<string, number[]> = {};
+      for (const st of stripsRef.current) {
+        m[st.id] = st.meter().map((node) => {
+          if (!node) return 0;
+          if (buf.length !== node.fftSize) buf = new Float32Array(node.fftSize);
+          node.getFloatTimeDomainData(buf);
+          let p = 0;
+          for (const v of buf) p = Math.max(p, Math.abs(v));
+          return Math.round(p * 1000) / 1000;
+        });
+      }
+      mixLink.current?.send({ t: "meters", song: song.id, m });
+    }, 40);
+    return () => clearInterval(id);
+  }, [detached, song.id]);
+  async function detachMix() {
+    try {
+      await openMixWindow(song.id, `${s.mix}: ${title}`);
+      if (view === "mix") setView("edit");
+    } catch {
+      setNotice(s.mixDetachOld);
+    }
+  }
+
   return (
     <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
       <div className="appbar" data-tauri-drag-region>
@@ -1999,6 +2098,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           <button className={`b dark ${view === "edit" ? "on" : ""}`} {...hot.hk("showEdit")} onClick={() => setView("edit")}>{s.edit}</button>
           <button className={`b dark ${view === "mix" ? "on" : ""}`} {...hot.hk("showMix")} onClick={() => setView("mix")}>{s.mix}</button>
           <button className="b dark swap" {...hot.hk("toggleEditMix")} title={s.cmds.toggleEditMix} onClick={() => setView((v) => (v === "edit" ? "mix" : "edit"))}>⇄</button>
+          <button className={`b dark detach ${detached ? "on" : ""}`} title={detached ? s.mixDetached : s.mixDetach} onClick={() => void detachMix()}>
+            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><rect x="1" y="3.5" width="7.5" height="7.5" rx="1" fill="none" stroke="currentColor" /><path d="M5 1h6v6M11 1 6 6" fill="none" stroke="currentColor" /></svg>
+          </button>
         </span>
         <WindowChrome />
       </div>
@@ -2275,7 +2377,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <div><i style={{ background: "#d0b070" }} />{s.chordTrack}</div>
             {tracks.map((tr, i) => (
               <div key={tr.id} className={selected === tr.id ? "s" : ""} onClick={() => setSelected(tr.id)} title={s.renameHint}>
-                <i style={{ background: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }} />
+                <i
+                  className="pick"
+                  style={{ background: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }}
+                  title={s.trackColor}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setColorPick({ id: tr.id, x: e.clientX, y: e.clientY });
+                  }}
+                />
                 {renaming?.id === tr.id && renaming.at === "side" ? (
                   <input
                     className="rn"
@@ -2441,7 +2551,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 <div className={`lane trk ${selected === tr.id ? "sel" : ""}`} onClick={() => setSelected(tr.id)}>
                   <div className="hd" style={{ height: heightOf(tr) }}>
                     {resizer(tr)}
-                    <span className="cb" style={{ background: color }} />
+                    <span
+                      className="cb pick"
+                      style={{ background: color }}
+                      title={s.trackColor}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setColorPick({ id: tr.id, x: e.clientX, y: e.clientY });
+                      }}
+                    />
                     <div className="nmcol">
                       {renaming?.id === tr.id && renaming.at === "head" ? (
                         <input
@@ -2901,6 +3019,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         />
       )}
       <ContextMenu menu={ctx.menu} onClose={ctx.close} />
+      {colorPick && (
+        <ColorPicker
+          x={colorPick.x}
+          y={colorPick.y}
+          value={tracks.find((t) => t.id === colorPick.id)?.color}
+          labels={{ custom: s.colorCustom, reset: s.colorReset }}
+          onPick={(c) => updateTrack(colorPick.id, (x) => {
+            if (c) x.color = c;
+            else delete x.color;
+          })}
+          onClose={() => setColorPick(null)}
+        />
+      )}
       {showExport && (
         <div className="win-overlay" onPointerDown={(e) => e.target === e.currentTarget && !exporting && setShowExport(false)}>
           <div className="win" role="dialog" aria-label={s.exportTitle} style={{ width: "min(520px, 100%)" }}>
