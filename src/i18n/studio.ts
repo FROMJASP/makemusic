@@ -13,6 +13,7 @@ const en = {
   start: "Start",
   end: "End",
   length: "Length",
+  layVertical: "Vertical edit (tracks across, time runs down)",
   dragPanelHint: "Drag to move this panel to the left or right",
   recModeTakes: "New take each time (keep the others in the take lanes)",
   recModeReplace: "Replace what was there (older takes are hidden, not deleted)",
@@ -536,6 +537,7 @@ export type StudioDict = typeof en;
 
 const nl: StudioDict = {
   ...en,
+  layVertical: "Staand bewerken (sporen naast elkaar, de tijd loopt naar beneden)",
   dragPanelHint: "Sleep om dit paneel naar links of rechts te verplaatsen",
   recModeTakes: "Elke keer een nieuwe take (de andere blijven in de takebanen)",
   recModeReplace: "Over wat er lag heen (oudere takes worden verborgen, niet weggegooid)",

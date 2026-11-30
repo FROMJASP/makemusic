@@ -65,6 +65,10 @@ export function ViewMenu({ s, onCustomize, hk }: { s: StudioDict; onCustomize():
             <span className="chk">{l.headers === "right" ? "✓" : ""}</span>
             {s.layHeadersRight}
           </button>
+          <button onClick={() => setLayout({ ...l, vertical: !l.vertical })}>
+            <span className="chk">{l.vertical ? "✓" : ""}</span>
+            {s.layVertical}
+          </button>
           <button onClick={() => setLayout({ ...l, parts: { ...l.parts, inserts: !l.parts.inserts } })}>
             <span className="chk">{l.parts.inserts ? "✓" : ""}</span>
             {s.layTrackInserts}

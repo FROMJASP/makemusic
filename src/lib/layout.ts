@@ -26,6 +26,8 @@ export interface Layout {
   /** Van binnen naar buiten: rechts het laatste paneel helemaal rechts. */
   right: PanelId[];
   headers: "left" | "right";
+  /** Het Edit-venster staand: sporen naast elkaar bovenaan, de tijd naar beneden. */
+  vertical?: boolean;
   /** Wat er in een spoorkop staat (de inserts erbij is zoals Pro Tools). */
   parts: Record<TrackPart, boolean>;
   accent: Accent;
@@ -65,6 +67,7 @@ export function cleanLayout(x: unknown): Layout {
     left,
     right,
     headers: o.headers === "right" ? "right" : "left",
+    vertical: o.vertical === true,
     parts: Object.fromEntries(
       TRACK_PARTS.map((k) => {
         const v = (o.parts as Partial<Record<TrackPart, unknown>> | undefined)?.[k];

@@ -188,6 +188,16 @@ nooit een tweede.
   (buiten en binnen, links en rechts, `DropZone inner`). **Altijd binnen beeld**:
   `installKeepInView` (in `HotkeysProvider`) schuift `.drop`, `.ctxmenu`, `.colorpick`,
   `.win`, `.fxwin` terug binnen het venster zodra ze verschijnen.
+- **Staand bewerken** (`Layout.vertical`, `VerticalEdit.tsx`): sporen als kolommen
+  bovenaan (naam, knoppen, `Fader`, meter), tijd naar beneden (`barW` is dan de hoogte
+  per maat), playhead via `vheadRef` (translateY in `showPos`), meeschuiven via
+  scrollTop. Regions aanklikken, verplaatsen, rechtsklikmenu; bijsnijden en fades nog
+  alleen liggend.
+- **Spoorkop** is een CSS-raster (rij 1 naam, takes, volume; rij 2 knoppen, ingang,
+  pan); onder 50 px één rij (`.hd.compact`), sporen vanaf 24 px. **Meters**
+  (`Meter.tsx`): direct omhoog, 24 dB/s omlaag, pieklijn 1,5 s, cliplampje.
+- **Panelen slepen** (`usePanelDrag`, `useSlidePanels`): spook volgt de muis, de
+  voorlopige indeling wordt meteen getekend en panelen glijden (FLIP).
 - **Devlog** op `/devlog` (`src/content/devlog.ts`): zet elke nieuwe feature erbij,
   in het Engels, voor muzikanten geschreven.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,

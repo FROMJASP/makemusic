@@ -159,7 +159,7 @@ function Strip({ st, s }: { st: StripSpec; s: StudioDict }) {
  * De fader. Slepen schuift, met Shift fijner; Alt-klik (Option op de Mac) zet
  * hem op 0 dB, net als dubbelklikken, zoals in elke DAW.
  */
-function Fader({ db, onChange, title }: { db: number; onChange(db: number): void; title: string }) {
+export function Fader({ db, onChange, title }: { db: number; onChange(db: number): void; title: string }) {
   const drag = useRef<{ y: number; p: number; h: number } | null>(null);
   const p = dbToFader(db);
   return (

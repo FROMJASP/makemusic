@@ -33,7 +33,8 @@ import { useAudioSettings } from "@/lib/audioSettings";
 import { useRecorder, Recording } from "@/lib/useRecorder";
 import { formatDb, getMixer, mixerNow } from "@/lib/mixer";
 import { Meter } from "./Meter";
-import { Inspector, MixWindow, StripSpec } from "./MixWindow";
+import { Fader, Inspector, MixWindow, StripSpec } from "./MixWindow";
+import { VerticalEdit } from "./VerticalEdit";
 import { ColorPicker } from "./ColorPicker";
 import { DropZone, LayoutBar, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
 import { layoutNow, pullLayout, setLayout, togglePanel, TRACK_PARTS, type PanelId, type TrackPart } from "@/lib/layout";
@@ -278,6 +279,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const panelDrag = usePanelDrag(s);
   const layout = panelDrag.preview ?? layoutSaved;
   useSlidePanels(`${layout.left.join()}|${layout.right.join()}`);
+  const layoutRef = useRef(layout);
+  useEffect(() => {
+    layoutRef.current = layout;
+  });
   const shownPanel = (p: PanelId) => layout.left.includes(p) || layout.right.includes(p);
   const inspector = shownPanel("inspector");
   const parts = layout.parts;
@@ -609,6 +614,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const mainRef = useRef<HTMLSpanElement>(null);
   const subRef = useRef<HTMLSpanElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
+  /** De playhead in de staande Edit-stand: een lijn die naar beneden loopt. */
+  const vheadRef = useRef<HTMLDivElement>(null);
   const transport = useRef<Transport | null>(null);
   const comps = useRef<CompTransport[]>([]);
   /** Afspelen via de motor van de desktop-app: aan, en wat er nu loopt. */
@@ -626,6 +633,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       if (mainRef.current) mainRef.current.textContent = formatBbt(pos);
       if (subRef.current) subRef.current.textContent = formatMinSec(pos, bpm);
       if (headRef.current) headRef.current.style.transform = `translateX(${pos * barW}px)`;
+      if (vheadRef.current) vheadRef.current.style.transform = `translateY(${pos * barW}px)`;
     },
     [barW, bpm],
   );
@@ -635,6 +643,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const el = editRef.current;
     if (!el || !viewW) return;
     const x = at * barW;
+    if (layoutRef.current.vertical) {
+      // Staand: de tijd loopt naar beneden, dus een pagina omlaag.
+      const head = 150;
+      const viewH = el.clientHeight - head;
+      if (x > el.scrollTop + viewH - 24 || x < el.scrollTop) el.scrollTop = Math.max(0, x - 24);
+      return;
+    }
     if (x > el.scrollLeft + viewW - 24 || x < el.scrollLeft) el.scrollLeft = Math.max(0, x - 24);
   }
 
@@ -2706,7 +2721,63 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         )}
 
         {/* tijdlijn */}
-        <div className={`edit ${layout.headers === "right" ? "hdr-right" : ""} ${layout.parts.inserts ? "with-ins" : ""}`} ref={editRef} style={{ order: 50 }}>
+        <div className={`edit ${layout.headers === "right" ? "hdr-right" : ""} ${layout.parts.inserts ? "with-ins" : ""} ${layout.vertical ? "vertical" : ""}`} ref={editRef} style={{ order: 50 }}>
+          {layout.vertical ? (
+            <VerticalEdit
+              columns={ordered.filter((o) => !o.hidden).map(({ tr, i, depth }) => ({
+                tr,
+                depth,
+                color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length],
+                regions: tr.kind === "group" || tr.kind === "drums" ? [] : regionsOf(data, takes, tr.id, firstTrackId),
+                drums: tr.kind === "drums" ? (data.drumClips?.[tr.id] ?? []) : [],
+              }))}
+              takes={takes}
+              barH={barW}
+              shown={Math.max(total + 4, shown)}
+              total={total}
+              bpm={bpm}
+              grid={grid}
+              cursor={cursor}
+              sel={sel}
+              selRegion={selRegion}
+              sections={data.sections.map((sec, k) => ({ name: sec.name, start: data.sections.slice(0, k).reduce((n, x) => n + x.bars.length, 0) }))}
+              headRef={vheadRef}
+              playing={playing}
+              renderHead={(c) => (
+                <>
+                  <div className="name"><span className="nm">{c.tr.name}</span></div>
+                  <div className="btns">
+                    {(c.tr.kind ?? "audio") === "audio" && recButtons(c.tr)}
+                    {soloMute(c.tr.id)}
+                  </div>
+                  <div className="mixer vmix">
+                    <Fader db={c.tr.volumeDb ?? 0} title={s.faderHint} onChange={(v) => updateTrack(c.tr.id, (x) => void (x.volumeDb = v))} />
+                    <Meter sources={trackMeter(c.tr)} className="tall" />
+                  </div>
+                </>
+              )}
+              onCursor={(at) => {
+                if (playing) stop();
+                setSelRegion(null);
+                setCursor(at);
+              }}
+              onSel={setSel}
+              onSelectRegion={(tid, r) => {
+                setSelected(tid);
+                setSelRegion({ trackId: tid, id: r.id });
+                setSel(null);
+              }}
+              onMoveRegion={(tid, next) => {
+                setSelRegion({ trackId: tid, id: next.id });
+                editRegions(tid, (l, d) => place(l.filter((x) => x.id !== next.id), next, d.bpm ?? 92));
+              }}
+              onRegionMenu={(e, tid, r) => {
+                setSelected(tid);
+                setSelRegion({ trackId: tid, id: r.id });
+                ctx.open(e, regionMenu(tid, r));
+              }}
+            />
+          ) : (
           <div style={{ position: "relative", minWidth: "max-content" }}>
             <div className="lane ruler">
               <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{s.barsBeats}</div>
@@ -3255,6 +3326,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <div className={`cursor ${playing ? "blink" : ""}`} style={{ left: `calc(var(--hdl) + ${cursor * barW}px)` }} />
             <div className="playhead" ref={headRef} style={{ left: "var(--hdl)", opacity: playing ? 1 : 0 }} />
           </div>
+          )}
         </div>
 
         {/* theorie */}
