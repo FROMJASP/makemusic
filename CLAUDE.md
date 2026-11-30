@@ -343,6 +343,11 @@ nooit een tweede.
   het herladen na 10 s gooide wijzigingen weg. Mislukt opslaan wordt herhaald
   en staat in de statusbalk; de update-melding herlaadt alleen na opslaan en
   vraagt het anders.
+- **Meeluisteren via de motor** (`engine/src/monitor.rs`): elk spoor met I aan
+  tegelijk, met zijn fader, pan en demp/solo en de master erover. De ingangsthread
+  mengt naar een stereopaar (vaste plekken met atomics, `MAX_MONITORS` 64); de
+  pan-wetten zijn die van `arrange.rs`, nagerekend in de tests. Apps van voor
+  0.9.0 kennen alleen `engine_set_monitor_pair` (het eerste spoor).
 - **Meters in de native stand** komen uit de motor (`track_peaks`,
   `master_peaks` in de status; `engineTrackSources`). Een stereospoor heeft
   twee balken (L, R), ook bij scherpstellen en meeluisteren.

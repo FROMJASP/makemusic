@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::align::{transport_frame_at, OutputClock};
 use crate::arrange::{Arrangement, ArrangementSpec, Sample};
+use crate::monitor::{MonitorSpec, Monitors};
 use crate::playback::{Controls, Player};
 use crate::devices;
 use crate::tempo::{Position, TempoMap};
@@ -104,8 +105,8 @@ struct Shared {
     sample_rate: u32,
     playing: AtomicBool,
     click_on: AtomicBool,
-    monitor_channel: AtomicU32, // u32::MAX = uit
-    monitor_gain: AtomicU32,    // f32 als bits
+    /// Waarnaar je meeluistert: elk spoor met fader, pan en master.
+    monitors: Monitors,
     frame: AtomicU64,
     seek_to: AtomicU64,
     tempo: ArcSwap<TempoMap>,
@@ -140,8 +141,6 @@ struct Shared {
     laps: AtomicU64,
     /// Af te tellen monsters bij de volgende start (0 = niet aftellen).
     count_in: AtomicU64,
-    /// Tweede kanaal om mee te luisteren, voor een stereospoor (u32::MAX = mono).
-    monitor_channel2: AtomicU32,
     /// Versterking per ingangskanaal (f32 als bits), vóór meter, meeluisteren en opname.
     input_gain: Vec<AtomicU32>,
 }
@@ -347,13 +346,23 @@ impl Engine {
 
     /// Meeluisteren naar een kanaal, of een paar voor links en rechts.
     pub fn set_monitor_pair(&self, channel: Option<u16>, right: Option<u16>, gain: f32) {
-        self.shared.monitor_gain.store(f32_bits(gain), Ordering::Release);
-        self.shared
-            .monitor_channel2
-            .store(right.map(u32::from).unwrap_or(u32::MAX), Ordering::Release);
-        self.shared
-            .monitor_channel
-            .store(channel.map(u32::from).unwrap_or(u32::MAX), Ordering::Release);
+        let list: Vec<MonitorSpec> = channel
+            .map(|c| MonitorSpec {
+                channel: c,
+                right,
+                volume_db: 20.0 * (gain.max(1e-6) as f64).log10(),
+                pan: 0.0,
+                audible: gain > 0.0,
+            })
+            .into_iter()
+            .collect();
+        self.shared.monitors.set(&list, 0.0);
+    }
+
+    /// Meeluisteren naar alle sporen in de lijst tegelijk, elk met fader en pan,
+    /// en de master erover. Een lege lijst zet het uit.
+    pub fn set_monitors(&self, list: &[MonitorSpec], master_db: f64) {
+        self.shared.monitors.set(list, master_db);
     }
 
     /// Versterking van een ingangskanaal in decibel; geldt voor meter, meeluisteren en opname.
@@ -593,8 +602,7 @@ fn open_at(
         sample_rate,
         playing: AtomicBool::new(false),
         click_on: AtomicBool::new(true),
-        monitor_channel: AtomicU32::new(u32::MAX),
-        monitor_gain: AtomicU32::new(f32_bits(1.0)),
+        monitors: Monitors::new(),
         frame: AtomicU64::new(0),
         seek_to: AtomicU64::new(NONE),
         tempo: ArcSwap::from_pointee(TempoMap::new(120.0, 4, 4)),
@@ -619,7 +627,6 @@ fn open_at(
         stop_request: AtomicBool::new(false),
         laps: AtomicU64::new(0),
         count_in: AtomicU64::new(0),
-        monitor_channel2: AtomicU32::new(u32::MAX),
         input_gain: (0..MAX_CHANNELS).map(|_| AtomicU32::new(f32_bits(1.0))).collect(),
     });
 
@@ -791,7 +798,6 @@ where
             }
 
             // Meeluisteren: wat er ligt, maar nooit meer dan twee buffers achter.
-            let gain = f32::from_bits(shared.monitor_gain.load(Ordering::Relaxed));
             let mut avail = monitor.slots();
             while avail > frames * 4 {
                 let _ = monitor.pop();
@@ -800,10 +806,10 @@ where
             }
             // Steeds een paar: links en rechts.
             avail -= avail % 2;
-            if shared.monitor_channel.load(Ordering::Acquire) != u32::MAX {
+            if shared.monitors.active() {
                 for i in 0..frames.min(avail / 2) {
-                    let vl = monitor.pop().unwrap_or(0.0) * gain;
-                    let vr = monitor.pop().unwrap_or(0.0) * gain;
+                    let vl = monitor.pop().unwrap_or(0.0);
+                    let vr = monitor.pop().unwrap_or(0.0);
                     if channels == 1 {
                         buf[i] += (vl + vr) * 0.5;
                     } else {
@@ -864,16 +870,14 @@ where
                 shared.peaks[ch].fetch_max(peak.to_bits(), Ordering::Relaxed);
             }
 
-            let mon = shared.monitor_channel.load(Ordering::Acquire);
-            if (mon as usize) < channels {
-                let right = shared.monitor_channel2.load(Ordering::Acquire);
-                let right = if (right as usize) < channels { right as usize } else { mon as usize };
+            if shared.monitors.active() {
                 for frame in buf.chunks_exact(channels) {
                     if monitor.slots() < 2 {
                         break;
                     }
-                    let _ = monitor.push(frame[mon as usize]);
-                    let _ = monitor.push(frame[right]);
+                    let (l, r) = shared.monitors.mix(frame);
+                    let _ = monitor.push(l);
+                    let _ = monitor.push(r);
                 }
             }
 

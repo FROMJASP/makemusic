@@ -39,7 +39,7 @@ import { localBackend, serverBackend } from "@/lib/projectStore";
 import { engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, stemsFor, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
 import { buildSpec, takeSegments } from "@/lib/nativeSpec";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
-import { engine, type ArrangementSpec, type Recording as EngineRecording } from "@/lib/engine";
+import { engine, type ArrangementSpec, type MonitorSpec, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
@@ -576,15 +576,30 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setMonitor(Number(channel), on === "1");
     }
   }, [monitorKey, inputOpen, setMonitor, native]);
-  // Eigen motor: meeluisteren naar het eerste spoor dat aan staat, mono of als paar.
-  const engineMonitor = native ? (tracks.find((tr) => monitoring.has(tr.id)) ?? null) : null;
-  const engineMonitorKey = engineMonitor ? `${engineMonitor.channel}:${engineMonitor.stereo ? 1 : 0}` : "";
+  // Eigen motor: meeluisteren naar elk spoor dat aan staat, met zijn fader, pan en
+  // demp, en de master erover. Oudere apps (voor 0.9.0) kennen alleen het eerste spoor.
+  const monAnySolo = Object.values(solo).some(Boolean);
+  const engineMonitorKey = native
+    ? JSON.stringify([
+        data.mix?.masterDb ?? 0,
+        tracks
+          .filter((tr) => monitoring.has(tr.id))
+          .map((tr) => ({
+            channel: tr.channel,
+            right: tr.stereo ? tr.channel + 1 : null,
+            volumeDb: tr.volumeDb ?? 0,
+            pan: tr.pan ?? 0,
+            audible: monAnySolo ? !!solo[tr.id] : !mute[tr.id],
+          })),
+      ])
+    : "";
   useEffect(() => {
-    if (!native || !engineInputs) return;
-    const [ch, st] = engineMonitorKey.split(":");
-    void engine
-      .setMonitorPair(engineMonitorKey ? Number(ch) : null, engineMonitorKey && st === "1" ? Number(ch) + 1 : null, 1)
-      .catch(() => {});
+    if (!native || !engineInputs || !engineMonitorKey) return;
+    const [masterDb, list] = JSON.parse(engineMonitorKey) as [number, MonitorSpec[]];
+    void engine.setMonitors(list, masterDb).catch(() => {
+      const first = list[0];
+      void engine.setMonitorPair(first ? first.channel : null, first?.right ?? null, 1).catch(() => {});
+    });
   }, [engineMonitorKey, native, engineInputs]);
 
   function toggleMonitor(id: string) {

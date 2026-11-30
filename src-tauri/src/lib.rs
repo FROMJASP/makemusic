@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 use ohmydaw_engine::arrange::ArrangementSpec;
 use ohmydaw_engine::devices::{self, DeviceInfo};
+use ohmydaw_engine::monitor::MonitorSpec;
 use ohmydaw_engine::tempo::TempoMap;
 use ohmydaw_engine::{Engine, EngineConfig, Recording, RunningInfo, Status};
 use tauri::ipc::{InvokeBody, Request};
@@ -120,6 +121,15 @@ fn engine_set_input_gain(audio: State<Audio>, channel: u16, db: f32) -> Result<(
 fn engine_set_monitor_pair(audio: State<Audio>, channel: Option<u16>, right: Option<u16>, gain: f32) -> Result<(), String> {
     with(&audio, |e| {
         e.set_monitor_pair(channel, right, gain);
+        Ok(())
+    })
+}
+
+/// Meeluisteren naar alle sporen in de lijst, elk met fader en pan.
+#[tauri::command]
+fn engine_set_monitors(audio: State<Audio>, list: Vec<MonitorSpec>, master_db: f64) -> Result<(), String> {
+    with(&audio, |e| {
+        e.set_monitors(&list, master_db);
         Ok(())
     })
 }
@@ -293,6 +303,7 @@ pub fn run() {
             engine_play_range,
             engine_set_input_gain,
             engine_set_monitor_pair,
+            engine_set_monitors,
             engine_take_from_recording,
             engine_discard_recording,
             engine_shutdown,

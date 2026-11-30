@@ -49,6 +49,9 @@ export interface EngineStatus {
 }
 
 /** Wat de motor afspeelt: alles in seconden op de tijdbalk (zie engine/src/arrange.rs). */
+/** Een spoor waarnaar je meeluistert: ingang (vanaf 0), rechts voor stereo, fader, pan. */
+export type MonitorSpec = { channel: number; right: number | null; volumeDb: number; pan: number; audible: boolean };
+
 export interface ArrangementSpec {
   tracks: {
     id: string;
@@ -129,6 +132,8 @@ export const engine = {
   setInputGain: (channel: number, db: number) => call<void>("engine_set_input_gain", { channel, db }),
   setMonitorPair: (channel: number | null, right: number | null, gain: number) =>
     call<void>("engine_set_monitor_pair", { channel, right, gain }),
+  /** Meeluisteren naar alle sporen tegelijk (vanaf 0.9.0); een lege lijst zet het uit. */
+  setMonitors: (list: MonitorSpec[], masterDb: number) => call<void>("engine_set_monitors", { list, masterDb }),
   /** Een take uit een opname; de motor houdt het geluid meteen onder `take`. Geeft een wav terug. */
   takeFromRecording: (path: string, channels: number[], from: number, to: number, take: string) =>
     call<ArrayBuffer>("engine_take_from_recording", { path, channels, from, to, take }),

@@ -8,6 +8,7 @@ pub mod arrange;
 pub mod click;
 pub mod devices;
 pub mod engine;
+pub mod monitor;
 pub mod playback;
 pub mod tempo;
 
