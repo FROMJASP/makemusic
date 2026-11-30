@@ -186,7 +186,7 @@ function Fader({ db, onChange, title }: { db: number; onChange(db: number): void
       onPointerUp={() => void (drag.current = null)}
     >
       <span className="groove" />
-      <span className="cap" style={{ bottom: `calc(${p * 100}% - 9px)` }} />
+      <span className="cap" style={{ bottom: `calc(${p * 100}% - 10px)` }} />
     </div>
   );
 }

@@ -18,6 +18,9 @@ export const DEVLOG: DevlogEntry[] = [
       "Group tracks: put all your drum mics (or backing vocals, or guitars) in one group with its own fader, pan, mute, solo, phase and inserts. Add one with + > Group track, or right-click a track > New group with this track.",
       "Members play into their group and the group plays to the master, in the Edit window, the Mix window, the native engine and the export. Fold a group to hide its tracks.",
       "Soloing a group plays all its tracks; soloing a track keeps its group open.",
+      "Hide the track list or the side panel with the small arrow in their header; a thin edge brings them back.",
+      "Click and Chord guide can be made taller or shorter like every track.",
+      "Wider faders in the mixer.",
     ],
   },
   {

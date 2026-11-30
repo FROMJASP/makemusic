@@ -356,7 +356,7 @@ body:has(.studio)::after { display: none; }
 /* spoorhoogte en stereo */
 .studio .trk > .hd { position: sticky; left: 0; overflow: hidden; }
 .studio .trk .resize { position: absolute; left: 0; right: 0; bottom: -3px; height: 6px; z-index: 3; cursor: ns-resize; }
-.studio .trk .resize:hover { background: rgba(61, 111, 209, .55); }
+.studio .trk .resize:hover { background: color-mix(in srgb, var(--sel) 55%, transparent); }
 .studio .trk .name .st { margin-left: auto; padding: 0 3px; border-radius: 2px; background: #3a3a3c; color: var(--ink2); font-size: 9px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .studio .side .ph .addw { position: relative; }
 .studio .side .ph .drop { position: absolute; top: 20px; right: 0; z-index: 50; min-width: 130px; display: flex; flex-direction: column; padding: 4px;
@@ -962,3 +962,24 @@ html[data-chrome="mac"] .studio .appbar { padding-left: 80px; }
 .studio .lane.trk.member .cb { margin-left: 0; }
 .studio .list div.grp { font-weight: 700; color: var(--ink); }
 .studio .list div.member { padding-left: 24px; }
+
+/* Panelen verbergen: een knopje in hun kop, en een rand om ze terug te halen. */
+.studio .side .ph .hidep { width: 20px; padding: 0; margin-left: 3px; }
+.studio .dtab .hidep { margin-left: auto; width: 26px; display: grid; place-items: center; color: var(--ink3); }
+.studio .dtab .hidep:hover { color: var(--ink); }
+.studio .prail { flex: none; width: 22px; display: flex; flex-direction: column; gap: 2px; padding: 4px 2px; background: #252527; }
+.studio .prail.left { border-right: 1px solid #111; }
+.studio .prail.right { border-left: 1px solid #111; }
+.studio .prail button { all: unset; cursor: var(--cur-pointer); border-radius: 3px; padding: 10px 0; display: grid; place-items: center; color: var(--ink3); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.studio .prail button:hover { background: #333336; color: var(--ink); }
+.studio .prail button span { writing-mode: vertical-rl; transform: rotate(180deg); }
+.studio .prail.right button span { transform: none; }
+
+/* Mixer: bredere faders. */
+.studio .mixer .strip { width: 116px; }
+.studio .mixer .strip.master { width: 128px; }
+.studio .mixer .fader { width: 36px; }
+.studio .mixer .fader .groove { left: 16px; width: 5px; }
+.studio .mixer .fader .cap { left: 1px; width: 34px; height: 20px; }
+.studio .mixer .fader .cap::after { top: 9px; left: 4px; right: 4px; }
+.studio .mixer .meter.tall .bar { width: 8px; }

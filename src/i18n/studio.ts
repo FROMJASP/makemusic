@@ -13,6 +13,10 @@ const en = {
   start: "Start",
   end: "End",
   length: "Length",
+  hidePanel: (name: string) => `Hide the ${name.toLowerCase()} (click its edge or use View to bring it back)`,
+  showPanel: (name: string) => `Show the ${name.toLowerCase()}`,
+  layInspectorShort: "Inspector",
+  layPanelShort: "Panel",
   groupWord: "Group",
   groupTrack: "Group track",
   groupMembers: (n: number) => `${n} track${n === 1 ? "" : "s"}`,
@@ -529,6 +533,10 @@ export type StudioDict = typeof en;
 
 const nl: StudioDict = {
   ...en,
+  hidePanel: (name: string) => `${name} verbergen (klik op de rand of gebruik Beeld om het terug te halen)`,
+  showPanel: (name: string) => `${name} tonen`,
+  layInspectorShort: "Inspector",
+  layPanelShort: "Paneel",
   groupWord: "Groep",
   groupTrack: "Groepsspoor",
   groupMembers: (n: number) => `${n} ${n === 1 ? "spoor" : "sporen"}`,

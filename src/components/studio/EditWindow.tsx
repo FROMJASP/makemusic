@@ -35,7 +35,7 @@ import { formatDb, getMixer, mixerNow } from "@/lib/mixer";
 import { Meter } from "./Meter";
 import { Inspector, MixWindow, StripSpec } from "./MixWindow";
 import { ColorPicker } from "./ColorPicker";
-import { DropZone, LayoutBar, PanelOverlay, useLayout, ViewMenu } from "./LayoutUI";
+import { DropZone, LayoutBar, PanelOverlay, PanelRail, useLayout, ViewMenu } from "./LayoutUI";
 import { layoutNow, pullLayout, setLayout, togglePanel, TRACK_PARTS, type PanelId, type TrackPart } from "@/lib/layout";
 import { MiniSlider } from "./MiniSlider";
 
@@ -508,8 +508,23 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const heightOf = (tr: TrackSpec) => (dragH?.id === tr.id ? dragH.h : (tr.height ?? DEFAULT_H));
   function setHeight(id: string, h: number) {
     const v = Math.max(HEIGHTS[0], Math.min(320, Math.round(h)));
+    // Het klik- en het akkoordspoor bewaren hun hoogte bij hun mix.
+    if (id === "__click" || id === "__chords") {
+      const part = id === "__click" ? "click" : "chords";
+      update((d) => {
+        d.mix = { ...(d.mix ?? {}) };
+        const x = { ...(d.mix[part] ?? {}) };
+        if (v <= DEFAULT_H) delete x.height;
+        else x.height = v;
+        d.mix[part] = x;
+      });
+      return;
+    }
     updateTrack(id, (x) => void (v <= DEFAULT_H ? delete x.height : (x.height = v)));
   }
+  /** Hoogte van het klik- of akkoordspoor. */
+  const pseudoH = (id: "__click" | "__chords") =>
+    dragH?.id === id ? dragH.h : (data.mix?.[id === "__click" ? "click" : "chords"]?.height ?? DEFAULT_H);
   function stepHeight(dir: 1 | -1) {
     const tr = tracks.find((t) => t.id === selected);
     if (!tr) return;
@@ -517,7 +532,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const next = dir > 0 ? HEIGHTS.find((x) => x > h) : [...HEIGHTS].reverse().find((x) => x < h);
     if (next) setHeight(tr.id, next);
   }
-  const resizer = (tr: TrackSpec) => (
+  const resizer = (tr: { id: string; height?: number }) => (
     <div
       className="resize"
       title={s.resizeHint}
@@ -2542,6 +2557,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       <div className={`main ${customizing ? "customizing" : ""}`}>
         {customizing && <DropZone side="left" s={s} />}
         {customizing && <DropZone side="right" s={s} />}
+        {!customizing && <PanelRail side="left" s={s} />}
+        {!customizing && <PanelRail side="right" s={s} />}
         {inspector && (
           <div className={`lpanel inspw ${panelAt("inspector")}`} style={{ order: panelOrder("inspector") }}>
             {customizing && <PanelOverlay p="inspector" s={s} />}
@@ -2564,6 +2581,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><rect x="1" y="1.5" width="10" height="9" rx="1" fill="none" stroke="currentColor" /><rect x="1" y="1.5" width="3.5" height="9" fill="currentColor" /></svg>
               </button>
               <button className="b dark add" title={s.addTrack} disabled={recording} onClick={() => setAddMenu((v) => !v)}>+</button>
+              <button className="b dark hidep" title={s.hidePanel(s.layTracks)} onClick={() => setLayout(togglePanel(layout, "tracks"))}>
+                <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d={panelAt("tracks") === "at-left" ? "M6.5 1.5 3 5l3.5 3.5" : "M3.5 1.5 7 5 3.5 8.5"} fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+              </button>
               {addMenu && (
                 <span className="drop">
                   <button {...hot.hk("newMono")} onClick={() => addTrack(false)}>{s.monoTrack}<kbd>{hot.label("newMono")}</kbd></button>
@@ -2723,11 +2743,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
             {/* klik en akkoordbegeleiding: echte sporen die je kunt dempen */}
             <PseudoTrack name={s.clickTrack} color="#8c8c8c" info={s.click} width={width} grid={gridBg} tl={tlProps}
+              height={pseudoH("__click")} resizer={resizer({ id: "__click", height: data.mix?.click?.height })}
               muted={!click} soloed={!!solo.__click}
               onMute={() => setClick((c) => !c)}
               onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))}
               meter={strips[0].meter} />
             <PseudoTrack name={s.chordTrack} color="#d0b070" info={s.instrument} width={width} grid={gridBg}
+              height={pseudoH("__chords")} resizer={resizer({ id: "__chords", height: data.mix?.chords?.height })}
               tl={{
                 ...tlProps,
                 onDoubleClick: (e: React.MouseEvent<HTMLElement>) => openChordEditor(barFromEvent(e)),
@@ -3174,6 +3196,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <button className={tab === "key" ? "on" : ""} onClick={() => setTab("key")}>{s.keyTab}</button>
             <button className={tab === "song" ? "on" : ""} onClick={() => setTab("song")}>{s.songTab}</button>
             <button className={tab === "files" ? "on" : ""} onClick={() => setTab("files")}>{s.filesTab}</button>
+            <button className="hidep" title={s.hidePanel(s.layPanel)} onClick={() => setLayout(togglePanel(layout, "panel"))}>
+              <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d={panelAt("panel") === "at-right" ? "M3.5 1.5 7 5 3.5 8.5" : "M6.5 1.5 3 5l3.5 3.5"} fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+            </button>
           </div>
           {tab === "theory" && (
             <Theory bar={bars[curBar]} barIndex={curBar} section={curSection?.name} s={s}
@@ -3367,15 +3392,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 }
 
 function PseudoTrack({
-  name, color, info, width, grid, tl, muted, soloed, onMute, onSolo, meter, children,
+  name, color, info, width, grid, tl, muted, soloed, onMute, onSolo, meter, children, height, resizer,
 }: {
   name: string; color: string; info: string; width: number; grid: string;
   tl: Record<string, unknown>; muted: boolean; soloed: boolean;
   onMute: () => void; onSolo: () => void; meter: () => (AnalyserNode | null)[]; children?: React.ReactNode;
+  height: number; resizer: React.ReactNode;
 }) {
   return (
     <div className="lane trk">
-      <div className="hd">
+      <div className="hd" style={{ height }}>
+        {resizer}
         <span className="cb" style={{ background: color }} />
         <div className="nmcol">
           <div className="name">{name}</div>
@@ -3387,7 +3414,7 @@ function PseudoTrack({
         <div className="info"><span className="slot">{info}</span></div>
         <Meter sources={meter} />
       </div>
-      <div className="tl" style={{ width }} {...tl}>
+      <div className="tl" style={{ width, height }} {...tl}>
         <div className="grid" style={{ background: grid }} />
         {children}
       </div>

@@ -252,3 +252,23 @@ export function LayoutPrefs({ s, onCustomize }: { s: StudioDict; onCustomize?: (
     </section>
   );
 }
+
+/**
+ * Een smalle rand waar een verborgen paneel zit: klik en het is terug. Zo raak je
+ * een paneel nooit kwijt, ook als je het View-menu niet kent.
+ */
+export function PanelRail({ side, s }: { side: "left" | "right"; s: StudioDict }) {
+  const l = useLayout();
+  const home = (p: PanelId) => (LAYOUT_TEMPLATES.default.parts.right.includes(p) ? "right" : "left");
+  const off = hidden(l).filter((p) => home(p) === side);
+  if (!off.length) return null;
+  return (
+    <div className={`prail ${side}`} style={{ order: side === "left" ? -1 : 999 }}>
+      {off.map((p) => (
+        <button key={p} title={s.showPanel(panelName(p, s))} onClick={() => setLayout(togglePanel(l, p))}>
+          <span>{p === "tracks" ? s.tracks : p === "inspector" ? s.layInspectorShort : s.layPanelShort}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
