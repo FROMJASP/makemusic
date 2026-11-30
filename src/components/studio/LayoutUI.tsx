@@ -293,18 +293,23 @@ export function usePanelDrag(s: StudioDict) {
     const y0 = e.clientY;
     let on = false;
     const main = (e.currentTarget as HTMLElement).closest(".main") as HTMLElement | null;
+    // Waar alles stond toen je begon: de panelen schuiven tijdens het slepen, dus
+    // meten aan wat er nu staat laat de plek heen en weer springen.
+    const at = new Map<string, DOMRect>();
+    main?.querySelectorAll<HTMLElement>("[data-panel]").forEach((el) => at.set(el.dataset.panel!, el.getBoundingClientRect()));
+    const editBox = main?.querySelector<HTMLElement>(".edit")?.getBoundingClientRect();
+    const mid = editBox ? editBox.left + editBox.width / 2 : window.innerWidth / 2;
     const target = (x: number): Layout => {
       const l = layoutNow();
-      if (!main) return l;
-      const edit = main.querySelector<HTMLElement>(".edit")?.getBoundingClientRect();
-      const mid = edit ? edit.left + edit.width / 2 : window.innerWidth / 2;
+      const edge = 90;
+      // Tegen de rand van het venster: altijd helemaal buiten.
+      if (x > window.innerWidth - edge) return movePanel(l, p, "right");
+      if (x < edge) return movePanel(l, p, "left", 0);
       const side = x < mid ? "left" : "right";
-      // De plek tussen de andere panelen aan die kant, op hun midden.
       const others = (side === "left" ? l.left : l.right).filter((q) => q !== p);
       let index = others.length;
       for (let i = 0; i < others.length; i++) {
-        const el = main.querySelector<HTMLElement>(`[data-panel="${others[i]}"]`);
-        const r = el?.getBoundingClientRect();
+        const r = at.get(others[i]);
         if (r && x < r.left + r.width / 2) {
           index = i;
           break;
