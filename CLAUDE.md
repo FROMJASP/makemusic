@@ -244,7 +244,8 @@ nooit een tweede.
 - **Voorpagina** (30-11-2026, Jasper vond de oude "AI slop"): korrel en vignet zoals sf-browser
   (`--korrel` in `site.css`), het OMD-logo groot in het midden als levende
   meter (`src/components/site/OmdMeter.tsx`: canvas, elke kolom een band van
-  een zelf gerekende groove, piek blijft hangen, stil bij reduced motion).
+  drie kanalen als faders: O drums, M bas en keys, D zang, met een opbouw per
+  acht maten; de piek als rij over de letter; stil bij reduced motion).
   Geen kaartjes: rijen met lijnen die uitvloeien. De site verandert nog veel.
 - `/` is de landingspagina (`src/app/(site)`, stijl `site.css`), met downloads
   en schermafdrukken van de studio (`public/studio-edit.jpg`, `studio-mix.jpg`,
