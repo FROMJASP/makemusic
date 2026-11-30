@@ -2,6 +2,7 @@ import { Inter } from "next/font/google";
 import "./studio.css";
 import { getLang } from "@/i18n/server";
 import { HotkeysProvider } from "@/components/studio/Hotkeys";
+import { AppOnly } from "@/components/studio/AppOnly";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
@@ -10,7 +11,9 @@ export default async function StudioLayout({ children }: { children: React.React
   const lang = await getLang();
   return (
     <div className={inter.variable}>
-      <HotkeysProvider lang={lang}>{children}</HotkeysProvider>
+      <AppOnly lang={lang}>
+        <HotkeysProvider lang={lang}>{children}</HotkeysProvider>
+      </AppOnly>
     </div>
   );
 }

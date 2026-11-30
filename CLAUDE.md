@@ -301,6 +301,12 @@ nooit een tweede.
   knipt `saveNativeTakes` takes op maatgrenzen (per ronde in een lus) via
   `engine_take_from_recording`, dat het geluid meteen in de motor zet en een
   wav aan het scherm geeft voor IndexedDB. Daarna gaat het bestand weg.
+- **De browserversie is weg** (Jasper, 30-11-2026: "de browser versie kan nu
+  toch weg"). `AppOnly.tsx` in de studio-layout: een gewone browser op
+  ohmydaw.com krijgt een downloadscherm; de app (hasEngine) en dev, mini en
+  localhost krijgen de studio (ontwikkelen en de headless tests). De site
+  praat alleen nog over downloaden. Nog via webaudio in de app: meters tijdens
+  native afspelen, stemapparaat, voorluisteren van pads, takes en samples.
 - **De browserstudio krijgt geen nieuwe geluidsfuncties meer** (Jasper,
   30-11-2026, "ja" op het voorstel): alles nieuw gaat in de motor. De site wordt
   de plek voor downloaden; de studio in de browser gaat weg zodra de motor alles

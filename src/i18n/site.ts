@@ -9,11 +9,11 @@ const nl = {
   kicker: "Opnemen · bewerken · mixen · gratis",
   title: "Een complete DAW. Gratis.",
   lead:
-    "Neem op, knip, comp, programmeer drums, mix met effecten en exporteer, met de indeling die je kent van Pro Tools. Op Windows, Mac en Linux, of gewoon in je browser.",
+    "Neem op, knip, comp, programmeer drums, mix met effecten en exporteer, met de indeling die je kent van Pro Tools. Met een eigen geluidsmotor voor Windows, Mac en Linux.",
   downloadFor: (os: string) => `Download voor ${os}`,
   downloadAll: "Download",
   tryBrowser: "Open in je browser",
-  free: "Gratis en open source · Windows, Mac, Linux en browser",
+  free: "Gratis en open source · Windows, Mac en Linux",
 
 
   statusWorks: "Werkt al",
@@ -81,11 +81,11 @@ const nl = {
   truthTitle: "Gratis en van iedereen",
   truthBody:
     "OhMyDAW is open source onder de AGPL. Geen abonnement, geen advertenties. Je opnames blijven op je eigen computer; alleen je projectgegevens staan op de server. Wil je iets verbeteren of toevoegen? De code staat open en bijdragen zijn welkom.",
-  truthChecks: ["geen abonnement", "open source (AGPL-3.0)", "opnames blijven bij jou", "browser, Windows, Mac en Linux"],
+  truthChecks: ["geen abonnement", "open source (AGPL-3.0)", "opnames blijven bij jou", "Windows, Mac en Linux"],
 
   downloadTitle: "Download OhMyDAW",
   downloadIntro: "Dezelfde studio in een eigen venster, die zichzelf bijwerkt. Opnemen zonder hoorbare vertraging komt er binnenkort bij.",
-  downloadSoon: "De eerste versie staat er bijna. Kom snel terug, of probeer het intussen in je browser.",
+  downloadSoon: "De eerste versie staat er bijna. Kom snel terug.",
   notYet: "Nog niet beschikbaar",
   version: (v: string, pre: boolean) => `Versie ${v}${pre ? " (proefversie)" : ""}`,
   windows: "Windows",
@@ -119,11 +119,11 @@ const en: SiteDict = {
   kicker: "Record · edit · mix · free",
   title: "A complete DAW. Free.",
   lead:
-    "Record, cut, comp, program drums, mix with effects and export, in the layout you know from Pro Tools. On Windows, Mac and Linux, or right in your browser.",
+    "Record, cut, comp, program drums, mix with effects and export, in the layout you know from Pro Tools. With its own audio engine for Windows, Mac and Linux.",
   downloadFor: (os: string) => `Download for ${os}`,
   downloadAll: "Download",
   tryBrowser: "Open in your browser",
-  free: "Free and open source · Windows, Mac, Linux and browser",
+  free: "Free and open source · Windows, Mac and Linux",
 
 
   statusWorks: "Works today",
@@ -178,8 +178,8 @@ const en: SiteDict = {
     },
     {
       t: "Low latency",
-      d: "The desktop app talks straight to your audio interface (ASIO too), so you hear yourself without audible delay.",
-      s: "soon",
+      d: "Its own audio engine talks straight to your audio interface: ASIO on Windows, Core Audio on Mac, ALSA and JACK on Linux, with the buffer size you choose.",
+      s: "works",
     },
     {
       t: "Piano roll and MIDI",
@@ -190,12 +190,12 @@ const en: SiteDict = {
 
   truthTitle: "Free, and everyone's",
   truthBody:
-    "OhMyDAW is open source under the AGPL. No subscription, no ads. Your recordings stay on your own computer; only your project data lives on the server. Want to improve or add something? The code is open and contributions are welcome.",
-  truthChecks: ["no subscription", "open source (AGPL-3.0)", "recordings stay with you", "browser, Windows, Mac and Linux"],
+    "OhMyDAW is open source under the AGPL. No subscription, no ads. Your recordings stay on your own computer, and you don't need an account. Want to improve or add something? The code is open and contributions are welcome.",
+  truthChecks: ["no subscription", "open source (AGPL-3.0)", "recordings stay with you", "Windows, Mac and Linux"],
 
   downloadTitle: "Download OhMyDAW",
-  downloadIntro: "The same studio in its own window, and it updates itself. Recording without audible delay is coming soon.",
-  downloadSoon: "The first version is almost here. Check back soon, or try it in your browser meanwhile.",
+  downloadIntro: "A native audio engine that talks straight to your interface, and it updates itself.",
+  downloadSoon: "The first version is almost here. Check back soon.",
   notYet: "Not available yet",
   version: (v: string, pre: boolean) => `Version ${v}${pre ? " (preview)" : ""}`,
   windows: "Windows",

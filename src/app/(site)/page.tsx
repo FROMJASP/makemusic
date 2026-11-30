@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "OhMyDAW: a complete, free DAW",
   description:
-    "Record, edit, mix and export. On Windows, Mac, Linux and in your browser. Free and open source.",
+    "Record, edit, mix and export, with its own audio engine for Windows, Mac and Linux. Free and open source.",
 };
 
 type Os = "windows" | "mac" | "linux" | null;
@@ -55,7 +55,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
           <a href="#features" className="hide-sm">{s.navFeatures}</a>
           <a href="#download" className="hide-sm">{s.navDownload}</a>
           <a href={DISCORD_URL} className="hide-sm">Discord</a>
-          <Link href="/studio" className="btn">{s.openApp}</Link>
+          <a href={primary?.href ?? "#download"} className="btn">{s.downloadAll}</a>
         </nav>
       </header>
 
@@ -65,7 +65,6 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         <p className="lead">{s.lead}</p>
         <div className="ctas">
           <a href={primary?.href ?? "#download"} className="btn primary">{primary?.label ?? s.downloadAll}</a>
-          <Link href="/studio" className="btn">{s.tryBrowser}</Link>
         </div>
         <p className="small">{s.free}</p>
       </section>

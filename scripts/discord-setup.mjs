@@ -101,7 +101,7 @@ await ensure("🍿｜off-topic", T.text, { parent_id: catCommunity.id, position:
 
 await ensure("❓｜help", T.text, { parent_id: catApp.id, position: 0, topic: `Stuck in OhMyDAW? Ask here. ${SITE}` });
 await ensure("💡｜feedback-and-ideas", T.text, { parent_id: catApp.id, position: 1, topic: "What should OhMyDAW do next? What feels wrong?" });
-await ensure("🐞｜bug-reports", T.text, { parent_id: catApp.id, position: 2, topic: "Something broken? Tell us what you did, what happened, and your browser or OS. Screenshots help." });
+await ensure("🐞｜bug-reports", T.text, { parent_id: catApp.id, position: 2, topic: "Something broken? Tell us what you did, what happened, and your OS. Screenshots help." });
 const contrib = await ensure("💻｜contributing", T.text, { parent_id: catApp.id, position: 4, topic: "Building OhMyDAW together: code, sounds, translations. Start with CONTRIBUTING.md: https://github.com/FROMJASP/ohmydaw/blob/dev/CONTRIBUTING.md" });
 const github = await ensure("🔧｜github", T.text, { parent_id: catApp.id, position: 5, topic: "New issues, pull requests and releases from GitHub.", permission_overwrites: readOnly });
 await ensure("🧪｜testing", T.text, {
@@ -117,7 +117,7 @@ await ensure("site-activity", T.text, { parent_id: catStaff.id, position: 1, top
 
 // ------------------------------------------------------------------ server
 await api("PATCH", `/guilds/${G}`, {
-  description: "OhMyDAW: a complete, free and open-source DAW for Windows, Mac, Linux and the browser. Record, edit, mix and export.",
+  description: "OhMyDAW: a complete, free and open-source DAW for Windows, Mac and Linux. Record, edit, mix and export.",
   system_channel_id: general.id,
   rules_channel_id: rules.id,
   verification_level: 1,
@@ -139,7 +139,7 @@ async function pin(ch, content) {
 await pin(welcome, [
   "# Welcome to OhMyDAW 🎛️",
   "",
-  "OhMyDAW is a complete, free and open-source DAW for Windows, Mac, Linux and the browser. Record, edit, comp, program drums, mix with effects and export, in the layout you know from Pro Tools.",
+  "OhMyDAW is a complete, free and open-source DAW for Windows, Mac and Linux. Record, edit, comp, program drums, mix with effects and export, in the layout you know from Pro Tools.",
   "",
   `🌐 **Open the studio:** ${SITE}`,
   "💻 **Source code:** <https://github.com/FROMJASP/ohmydaw>",

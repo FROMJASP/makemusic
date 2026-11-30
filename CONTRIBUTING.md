@@ -1,7 +1,7 @@
 # Contributing to OhMyDAW
 
-Thanks for wanting to help. OhMyDAW is a complete DAW for Windows, Mac,
-Linux and the browser: record, edit, mix and export. Bug fixes, features, sounds,
+Thanks for wanting to help. OhMyDAW is a complete DAW for Windows, Mac and
+Linux: record, edit, mix and export. Bug fixes, features, sounds,
 translations and docs are all welcome.
 
 **Talk first for anything big.** Open an issue or ask in `💬｜general` on

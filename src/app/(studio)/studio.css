@@ -707,3 +707,9 @@ body:has(.studio)::after { display: none; }
 .studio .engset .err { color: var(--red); margin: 0; line-height: 1.45; }
 .studio .engset .now { display: grid; gap: 3px; padding: 9px 10px; background: var(--well); border: 1px solid #111; border-radius: 4px; }
 .studio .engset .now b { color: var(--green); font-weight: 600; }
+
+/* Een gewone browser op ohmydaw.com: de studio is een app (AppOnly.tsx) */
+.studio.appgate { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+.studio.appgate .box { display: grid; gap: 14px; justify-items: center; text-align: center; max-width: 440px; padding: 32px; }
+.studio.appgate h1 { margin: 6px 0 0; font-size: 22px; color: var(--ink); }
+.studio.appgate p { margin: 0; color: var(--ink2); line-height: 1.5; }
