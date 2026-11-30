@@ -137,7 +137,8 @@ export function OmdMeter({ className }: { className?: string }) {
             ctx.globalAlpha = on ? 1 : isPeak ? 0.85 : 0.13;
             ctx.fillStyle = ROW[r];
             ctx.shadowColor = ROW[r];
-            ctx.shadowBlur = on || isPeak ? cell * 0.9 : 0;
+            // Een zachte rand van licht, geen neon: de ledjes zelf doen het werk.
+            ctx.shadowBlur = on || isPeak ? cell * 0.22 : 0;
             ctx.beginPath();
             ctx.roundRect(x, y, sw, sh, sh * 0.3);
             ctx.fill();
