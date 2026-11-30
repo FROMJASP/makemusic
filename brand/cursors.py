@@ -41,6 +41,8 @@ TOOLS = {
     "gain": f'<path d="M16 3 L22 10 H18 V22 H22 L16 29 L10 22 H14 V10 H10 Z" fill="{PAPER}" stroke="{INK}" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 16 H28" stroke="{INK}" stroke-width="3.4"/><path d="M4 16 H28" stroke="{YELLOW}" stroke-width="1.6"/>',
     "trimstart": f'<path d="M12 4 H8 V28 H12" fill="none" stroke="{INK}" stroke-width="5"/><path d="M12 4 H8 V28 H12" fill="none" stroke="{PAPER}" stroke-width="2.2"/><path d="M14 16 H27 M23 12 L27 16 L23 20" fill="none" stroke="{INK}" stroke-width="4"/><path d="M14 16 H27 M23 12 L27 16 L23 20" fill="none" stroke="{PAPER}" stroke-width="1.8"/>',
     "trimend": f'<path d="M20 4 H24 V28 H20" fill="none" stroke="{INK}" stroke-width="5"/><path d="M20 4 H24 V28 H20" fill="none" stroke="{PAPER}" stroke-width="2.2"/><path d="M18 16 H5 M9 12 L5 16 L9 20" fill="none" stroke="{INK}" stroke-width="4"/><path d="M18 16 H5 M9 12 L5 16 L9 20" fill="none" stroke="{PAPER}" stroke-width="1.8"/>',
+    # Comp: een markeerstift, je kleurt maten van een take in je comp.
+    "comp": f'<path d="M6 26 L4 28 L4 24 L18 10 L22 14 L8 28 Z" fill="{INK}" stroke="{INK}" stroke-width="2.6" stroke-linejoin="round"/><path d="M6 26 L4 28 L4 24 L18 10 L22 14 L8 28 Z" fill="{PAPER}"/><path d="M18 10 L21 7 L25 11 L22 14 Z" fill="{YELLOW}" stroke="{INK}" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 28 H14" stroke="{YELLOW}" stroke-width="2.2"/>',
 }
 root = os.path.join(os.path.dirname(__file__), "..", "public", "cursors")
 os.makedirs(os.path.join(root, "tools"), exist_ok=True)

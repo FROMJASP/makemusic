@@ -32,6 +32,7 @@ export const DEVLOG: DevlogEntry[] = [
       "Every track header has a pan knob and a vertical fader with the meter running through it, growing with the track height. Low tracks get a horizontal bar.",
       "The chords are a ruler now, not a track with sound. Right-click any ruler to choose which rulers you see; the ruler names are gone.",
       "Give the click track its own color.",
+      "The smart pointer works on drum clips too (move, select time, set the start or the length) and on take lanes (a marker: drag to put those bars in your comp).",
       "Bigger insert slots in the track headers.",
       "Vertical edit (View > Vertical edit): tracks side by side at the top with their faders and meters, and time running down the screen with the playhead moving along.",
       "Menus and windows always open inside the screen, wherever your panels are.",

@@ -232,7 +232,8 @@ nooit een tweede.
   `verify:theory`): bovenhoeken fade, midden boven volume, bovenste helft tijd
   selecteren (de klik gaat door naar de tijdlijn), onderste helft verplaatsen,
   randen bijsnijden; de muis volgt de zone (`public/cursors/tools`). Alt is los
-  van het raster. Mod+E knipt op de cursor, Delete gooit de geselecteerde
+  van het raster. Drumblokken: `clipZoneAt` (naambalk en onder verplaatsen, boven
+  selecteren, linkerrand begin, rechterrand lengte); takebanen: de comp-stift. Mod+E knipt op de cursor, Delete gooit de geselecteerde
   region weg. Wat eronder ligt wordt bijgesneden (`place`). Afspelen via
   `playRegions` in `comp.ts`. Het rekenwerk staat in `verify:theory`.
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een

@@ -6,6 +6,19 @@
 
 import { inkOn } from "@/lib/ink";
 import { useState } from "react";
+
+export type ClipZone = "move" | "start" | "len" | "select";
+/**
+ * Waar de muis op een drumblok staat. De naambalk en de onderste helft
+ * verplaatsen, de bovenste helft selecteert tijd, de randen zetten begin en
+ * lengte. Geen fades of volume: een patroon heeft die niet.
+ */
+export function clipZoneAt(x: number, y: number, w: number, h: number): ClipZone {
+  if (x < 7) return "start";
+  if (x > w - 7) return "len";
+  if (y < 13) return "move";
+  return y < 13 + (h - 13) / 2 ? "select" : "move";
+}
 import { patternBars, snapBars, type DrumClip, type Pad, type Pattern } from "@/lib/drums";
 
 export function DrumClipView({
@@ -24,24 +37,44 @@ export function DrumClipView({
   onOpen(): void;
   onMenu(e: React.MouseEvent): void;
 }) {
-  const [drag, setDrag] = useState<{ mode: "move" | "len"; x: number; orig: DrumClip; cur: DrumClip; moved: boolean } | null>(null);
+  const [drag, setDrag] = useState<{ mode: "move" | "len" | "start"; x: number; orig: DrumClip; cur: DrumClip; moved: boolean } | null>(null);
+  const [zone, setZone] = useState<ClipZone>("move");
   const c = drag?.cur ?? clip;
   const len = pattern ? patternBars(pattern) : 1;
   const reps = Math.min(64, Math.ceil(c.bars / len));
 
-  const down = (mode: "move" | "len") => (e: React.PointerEvent<HTMLElement>) => {
-    e.stopPropagation();
+  const down = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
+    const b = e.currentTarget.getBoundingClientRect();
+    const z = clipZoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height);
+    // Bovenste helft: een tijdselectie, de tijdlijn krijgt de klik.
+    if (z === "select") return;
+    const mode = z;
+    e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     setDrag({ mode, x: e.clientX, orig: clip, cur: clip, moved: false });
   };
   const move = (e: React.PointerEvent<HTMLElement>) => {
-    if (!drag) return;
+    if (!drag) {
+      const b = e.currentTarget.getBoundingClientRect();
+      const z = clipZoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height);
+      if (z !== zone) setZone(z);
+      return;
+    }
     const dx = (e.clientX - drag.x) / barW;
     // Drumblokken liggen standaard op hele maten; een fijner raster mag ook, Alt is vrij.
     const g = e.altKey ? 0 : grid || 1;
     const o = drag.orig;
-    const cur = drag.mode === "move" ? { ...o, start: snapBars(o.start + dx, g) } : { ...o, bars: Math.max(0.25, snapBars(o.bars + dx, g)) };
+    const end = o.start + o.bars;
+    const cur =
+      drag.mode === "move"
+        ? { ...o, start: snapBars(o.start + dx, g) }
+        : drag.mode === "start"
+          ? (() => {
+              const st = Math.min(end - 0.25, snapBars(o.start + dx, g));
+              return { ...o, start: st, bars: end - st };
+            })()
+          : { ...o, bars: Math.max(0.25, snapBars(o.bars + dx, g)) };
     setDrag({ ...drag, cur, moved: drag.moved || Math.abs(e.clientX - drag.x) > 2 });
   };
   const up = (e: React.PointerEvent<HTMLElement>) => {
@@ -57,9 +90,10 @@ export function DrumClipView({
   return (
     <div
       className={`clip dc ${selected ? "selected" : ""} ${drag ? "dragging" : ""}`}
+      data-zone={drag ? drag.mode : zone}
       style={{ left: c.start * barW, width: Math.max(4, c.bars * barW - 1), background: `color-mix(in srgb, ${color} 55%, #262628)` }}
       title={`${pattern?.name ?? ""}. ${hint}`}
-      onPointerDown={down("move")}
+      onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
       onDoubleClick={(e) => {
@@ -83,7 +117,8 @@ export function DrumClipView({
           ))}
         </svg>
       )}
-      <span className="edge r" onPointerDown={down("len")} onPointerMove={move} onPointerUp={up} />
+      <span className={`edge l ${zone === "start" ? "on" : ""}`} />
+      <span className={`edge r ${zone === "len" ? "on" : ""}`} />
     </div>
   );
 }

@@ -6,6 +6,7 @@
  */
 
 import { zoneAt } from "../src/components/studio/RegionClip";
+import { clipZoneAt } from "../src/components/studio/DrumClip";
 import { parseChord, analyzeChord, noteName, parseNote, chordTones, chordSpelling, Key, diatonicSymbols } from "../src/lib/theory";
 import { fretboardNotes, cagedBoxes, stringRow, STRING_NAMES_TOP_DOWN, TUNING } from "../src/lib/caged";
 import { voicingsFor, voicingNotes } from "../src/lib/chords";
@@ -675,6 +676,12 @@ check("pan midden", formatPan(0), "0");
   check("zone: bovenste helft is selecteren", zoneAt(100, 30, 200, 80), "select");
   check("zone: onderste helft is verplaatsen", zoneAt(100, 60, 200, 80), "move");
   check("zone: een lage region heeft toch een bovenband van 14", zoneAt(100, 10, 200, 30), "gain");
+  // Drumblok van 200 bij 60: naambalk 13 hoog, daaronder de helft van 47 (tot 36,5) selecteren.
+  check("drumblok: linkerrand is het begin", clipZoneAt(3, 30, 200, 60), "start");
+  check("drumblok: rechterrand is de lengte", clipZoneAt(197, 30, 200, 60), "len");
+  check("drumblok: naambalk verplaatst", clipZoneAt(100, 6, 200, 60), "move");
+  check("drumblok: bovenste helft selecteert", clipZoneAt(100, 30, 200, 60), "select");
+  check("drumblok: onderste helft verplaatst", clipZoneAt(100, 50, 200, 60), "move");
   // Tap tempo, met de hand uitgerekend: om de 500 ms is 120 bpm, om de 652 ms
   // is 60000/652 = 92,02 en dus 92; na een gat van drie seconden telt alleen
   // wat erna kwam.

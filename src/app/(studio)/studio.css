@@ -1157,3 +1157,15 @@ body.panel-dragging, body.panel-dragging * { cursor: var(--cur-grabbing) !import
 .studio .trk > .hd.compact { grid-template-columns: 6px minmax(80px, 1fr) auto 128px; grid-template-rows: 1fr; }
 .studio .trk > .hd.compact .mfader, .studio .trk > .hd.compact > .mfader { grid-column: 4; grid-row: 1; height: 20px; }
 .studio .trk > .hd.compact .tpan { display: none; }
+
+/* Smart Tool op drumblokken en takebanen. */
+.studio .clip.dc .edge { position: absolute; top: 12px; bottom: 0; width: 7px; z-index: 3; pointer-events: none; }
+.studio .clip.dc .edge.l { left: 0; }
+.studio .clip.dc .edge.r { right: 0; cursor: inherit; }
+.studio .clip.dc .edge.on, .studio .clip.dc .edge.r:hover { background: rgba(255, 255, 255, .22); }
+.studio .clip.dc[data-zone="move"] { cursor: var(--cur-grab); }
+.studio .clip.dc.dragging[data-zone="move"] { cursor: var(--cur-grabbing); }
+.studio .clip.dc[data-zone="select"] { cursor: var(--cur-text); }
+.studio .clip.dc[data-zone="start"] { cursor: var(--cur-trimstart); }
+.studio .clip.dc[data-zone="len"] { cursor: var(--cur-trimend); }
+.studio .lane.take .tl .clip { cursor: var(--cur-comp); }

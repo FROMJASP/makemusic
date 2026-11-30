@@ -426,3 +426,4 @@ input[type="radio"] {
   --cur-trimstart: url("/cursors/tools/trimstart.svg") 8 16, w-resize;
   --cur-trimend: url("/cursors/tools/trimend.svg") 24 16, e-resize;
 }
+:root { --cur-comp: url("/cursors/tools/comp.svg") 4 28, crosshair; }
