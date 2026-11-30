@@ -133,6 +133,35 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
   const [pending, setPending] = useState<Pending | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Knoppen houden na een klik geen focus. Anders drukt de spatie (play en
+  // stop) ook de knop in die je het laatst aanklikte: na een klik op opnemen
+  // begon de volgende spatie zo een nieuwe opname.
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      const b = (e.target as HTMLElement | null)?.closest?.("button");
+      if (!b || !b.closest(".studio")) return;
+      // Een open tekstveld eerst afsluiten, zodat wat je typte vastgelegd wordt.
+      const el = document.activeElement as HTMLElement | null;
+      if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) el.blur();
+      e.preventDefault();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const el = document.activeElement as HTMLElement | null;
+      if ((e.key === " " || e.key === "Enter") && el?.tagName === "BUTTON" && el.closest(".studio") && !el.closest(".win-overlay")) {
+        if (e.key === " ") {
+          e.preventDefault();
+          el.blur();
+        }
+      }
+    };
+    window.addEventListener("mousedown", onDown, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, []);
+
   const update = useCallback(
     (fn: (st: Stored) => Stored) => write(fn(read())),
     [],

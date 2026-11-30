@@ -6,7 +6,7 @@
 // pnpm verify:native
 
 import type { Take } from "../src/db/schema";
-import { buildSpec, needsStem, stemsNeeded, stemKey } from "../src/lib/nativeSpec";
+import { buildSpec, needsStem, stemsNeeded, stemKey, takeSegments } from "../src/lib/nativeSpec";
 import { defaultKit } from "../src/lib/drums";
 import { bars, type SongData } from "../src/lib/song";
 import { newEffect } from "../src/lib/effects";
@@ -78,6 +78,28 @@ check("fader telt niet mee in de afdruk", stemKey(louder, takes, "drm"), k1);
 const chords = structuredClone(song);
 chords.sections[0].bars[1].chord = "G";
 check("ander akkoord, andere begeleiding", stemKey(chords, takes, "__chords") !== stemKey(song, takes, "__chords"), true);
+
+// 9. Een opname in takes. 1000 Hz en 120 bpm: een maat is 2000 monsters.
+// Opname van maat 2 tot 6 (monsters 4000 tot 12000).
+const base = { sampleRate: 1000, barFrames: 2000, from: 2, to: 6, looping: false };
+// Opname begon 1500 monsters voor maat 2 (aftellen), 9000 monsters lang: tot monster 11500.
+check("hele opname, region vanaf de maatgrens", takeSegments({ ...base, startFrame: 2500, frames: 9000 }), [
+  { fileFrom: 0, fileTo: 9000, offsetMs: 1500, barCount: 4, lap: 0 },
+]);
+// Gestopt midden in maat 4: 4000 tot 7000 is 1,5 maat, naar boven 2 (niets valt weg).
+check("gestopt midden in een maat", takeSegments({ ...base, startFrame: 4000, frames: 3000 })[0].barCount, 2);
+// Opname begon 200 monsters na de maatgrens: 200 monsters stilte ervoor.
+check("begon na de maatgrens", takeSegments({ ...base, startFrame: 4200, frames: 5000 }), [
+  { fileFrom: -200, fileTo: 5000, offsetMs: 0, barCount: 3, lap: 0 },
+]);
+// Alleen afgeteld: niets.
+check("alleen afgeteld", takeSegments({ ...base, startFrame: 0, frames: 3990 }), []);
+// Lus van maat 2 tot 4 (4000 monsters), opname vanaf 3000, 9000 lang: tot 12000 op een doorlopende tijdlijn.
+// Ronde 1: 4000-8000 (bestand 1000-5000), ronde 2: 8000-12000 (bestand 5000-9000).
+check("lus: een take per ronde", takeSegments({ ...base, to: 4, looping: true, startFrame: 3000, frames: 9000 }), [
+  { fileFrom: 1000, fileTo: 5000, offsetMs: 0, barCount: 2, lap: 1 },
+  { fileFrom: 5000, fileTo: 9000, offsetMs: 0, barCount: 2, lap: 2 },
+]);
 
 if (failures) {
   console.log(`\n${failures} controle(s) fout.`);

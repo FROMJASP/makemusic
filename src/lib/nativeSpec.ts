@@ -154,3 +154,54 @@ export function trimStem(l: Float32Array, r: Float32Array, sampleRate: number, s
   const channels = mono ? [l.slice(first, last + 1)] : [l.slice(first, last + 1), r.slice(first, last + 1)];
   return { stem: { sampleId, start: first / sampleRate, length: (last - first + 1) / sampleRate }, channels };
 }
+
+/** Een stuk van een opname dat een take wordt. */
+export interface TakeSegment {
+  /** Van tot welk monster van het opnamebestand (voor nul: stilte ervoor). */
+  fileFrom: number;
+  fileTo: number;
+  /** Waar in de take de region begint (de maatgrens). */
+  offsetMs: number;
+  /** Hoeveel maten de region beslaat (naar boven afgerond, niets valt weg). */
+  barCount: number;
+  /** De ronde in een lus (vanaf 1), of 0 zonder lus. */
+  lap: number;
+}
+
+/**
+ * Een opname van de motor in takes: monster k van het bestand hoort op monster
+ * `startFrame + k` van de tijdbalk. In een lus elke ronde een take, precies op
+ * de maatgrenzen. Zonder lus de hele opname in één take, zoals elke DAW: de
+ * region toont het bereik vanaf de maatgrens, maar er gaat niets verloren, ook
+ * niet als het begin verkeerd ingeschat is.
+ */
+export function takeSegments(o: { sampleRate: number; barFrames: number; from: number; to: number; looping: boolean; startFrame: number; frames: number }): TakeSegment[] {
+  const { sampleRate: sr, barFrames: barF, startFrame: S } = o;
+  const A = Math.round(o.from * barF);
+  const B = Math.round(o.to * barF);
+  const U = S + o.frames;
+  const most = o.to - o.from;
+  const bars = (frames: number) => Math.max(1, Math.min(most, Math.ceil(frames / barF - 1e-6)));
+  const out: TakeSegment[] = [];
+  if (o.looping) {
+    const L = B - A;
+    for (let n = 0; L > 0 && A + n * L < U; n++) {
+      const a = A + n * L;
+      const b = Math.min(A + (n + 1) * L, U);
+      if (b - a > 0.25 * sr) out.push({ fileFrom: Math.round(a - S), fileTo: Math.round(b - S), offsetMs: 0, barCount: bars(b - a), lap: n + 1 });
+    }
+    return out;
+  }
+  const end = Math.min(B, U);
+  if (end - A > 0.05 * sr) {
+    out.push({
+      // Begon de opname pas na de maatgrens, dan stilte ervoor.
+      fileFrom: Math.min(0, Math.round(A - S)),
+      fileTo: o.frames,
+      offsetMs: (Math.max(0, A - S) / sr) * 1000,
+      barCount: bars(end - A),
+      lap: 0,
+    });
+  }
+  return out;
+}

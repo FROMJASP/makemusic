@@ -37,7 +37,7 @@ import { MixWindow, StripSpec } from "./MixWindow";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { localBackend, serverBackend } from "@/lib/projectStore";
 import { engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, stemsFor, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
-import { buildSpec } from "@/lib/nativeSpec";
+import { buildSpec, takeSegments } from "@/lib/nativeSpec";
 import { engine, type ArrangementSpec, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { RegionClip } from "./RegionClip";
@@ -984,22 +984,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const { sr, barDur } = info;
     if (!sr) return;
     const barF = barDur * sr;
-    const A = Math.round(info.from * barF);
-    const B = Math.round(info.to * barF);
     const S = r.startFrame;
-    const U = S + r.frames;
-    const segs: { a: number; b: number; lap: number }[] = [];
-    if (info.looping) {
-      const L = B - A;
-      for (let n = 0; L > 0 && A + n * L < U; n++) {
-        const a = A + n * L;
-        const b = Math.min(A + (n + 1) * L, U);
-        if (b - a > 0.25 * sr) segs.push({ a, b, lap: n + 1 });
-      }
-    } else {
-      const b = Math.min(B, U);
-      if (b - A > 0.05 * sr) segs.push({ a: A, b, lap: 0 });
-    }
+    const segs = takeSegments({ sampleRate: sr, barFrames: barF, from: info.from, to: info.to, looping: info.looping, startFrame: S, frames: r.frames });
     const number = ++takeNoRef.current;
     const fresh: Take[] = [];
     for (const seg of segs) {
@@ -1010,17 +996,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           songId: song.id,
           trackId: a.id,
           name: info.looping ? s.takeLapName(number, seg.lap) : s.takeName(number),
-          durationMs: ((seg.b - seg.a) / sr) * 1000,
+          durationMs: ((seg.fileTo - seg.fileFrom) / sr) * 1000,
           startBar: info.from,
-          barCount: Math.max(1, Math.min(info.to - info.from, Math.round((seg.b - seg.a) / barF))),
+          barCount: seg.barCount,
           bpm,
           lap: seg.lap,
           mime: "audio/wav",
-          // Al uitgelijnd en op de maatgrens geknipt.
-          offsetMs: 0,
+          offsetMs: Math.round(seg.offsetMs),
         });
         if (!row) continue;
-        const wav = await engine.takeFromRecording(r.path, chans, Math.round(seg.a - S), Math.round(seg.b - S), row.id);
+        const wav = await engine.takeFromRecording(r.path, chans, seg.fileFrom, seg.fileTo, row.id);
         await putTake(row.id, new Blob([wav], { type: "audio/wav" }));
         fresh.push(row);
       }
