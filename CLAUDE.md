@@ -378,6 +378,13 @@ nooit een tweede.
   mengt naar een stereopaar (vaste plekken met atomics, `MAX_MONITORS` 64); de
   pan-wetten zijn die van `arrange.rs`, nagerekend in de tests. Apps van voor
   0.9.0 kennen alleen `engine_set_monitor_pair` (het eerste spoor).
+- **Opnemen begint pas als de uitgang de start zag** (`rolling` in engine.rs,
+  30-11-2026, 0.10.2): daarvoor las de ingang de oude plek zonder aftellen en
+  kwam een take seconden te laat (Jaspers take van 21:03 stond 3 s stilte plus
+  zijn spel te laat; klok en positie waren even fout en dus "eens").
+- **Opnemen vanaf de playhead** (native): precies op de cursor of de selectie, niet
+  op de maatgrens. Aftellen en **pre-roll** (Record-menu, 0/1/2 maten) staan
+  verborgen in de take; de region naar links uitrekken laat ze zien.
 - **Meters in de native stand** komen uit de motor (`track_peaks`,
   `master_peaks` in de status; `engineTrackSources`). Een stereospoor heeft
   twee balken (L, R), ook bij scherpstellen en meeluisteren.

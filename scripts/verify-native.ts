@@ -93,6 +93,12 @@ check("gestopt midden in een maat", takeSegments({ ...base, startFrame: 4000, fr
 check("begon na de maatgrens", takeSegments({ ...base, startFrame: 4200, frames: 5000 }), [
   { fileFrom: -200, fileTo: 5000, offsetMs: 0, barCount: 3, lap: 0 },
 ]);
+// Opnemen vanaf de playhead midden in maat 2 (2,5 is monster 5000), afgeteld vanaf
+// monster 1000: het aftellen blijft verborgen in de take (offset 4000 monsters = 4000 ms),
+// zodat je de region naar links kunt uitrekken. Gestopt op 10000: 5000 monsters is 2,5 maat, dus 3.
+check("vanaf de playhead midden in een maat", takeSegments({ ...base, from: 2.5, startFrame: 1000, frames: 9000 }), [
+  { fileFrom: 0, fileTo: 9000, offsetMs: 4000, barCount: 3, lap: 0 },
+]);
 // Alleen afgeteld: niets.
 check("alleen afgeteld", takeSegments({ ...base, startFrame: 0, frames: 3990 }), []);
 // Lus van maat 2 tot 4 (4000 monsters), opname vanaf 3000, 9000 lang: tot 12000 op een doorlopende tijdlijn.

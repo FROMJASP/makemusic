@@ -104,6 +104,9 @@ pub struct Recording {
 struct Shared {
     sample_rate: u32,
     playing: AtomicBool,
+    /// Waar: de uitgang heeft de laatste start (plek, aftellen, klok) verwerkt.
+    /// Tot dan weet de ingang niet waar een opname begint en neemt hij niets op.
+    rolling: AtomicBool,
     click_on: AtomicBool,
     /// Waarnaar je meeluistert: elk spoor met fader, pan en master.
     monitors: Monitors,
@@ -271,6 +274,8 @@ impl Engine {
         s.end_frame.store(end.unwrap_or(NONE), Ordering::Release);
         s.laps.store(0, Ordering::Release);
         s.count_in.store(count_in, Ordering::Release);
+        // Eerst niet "rollend": de ingang wacht tot de uitgang deze start heeft gezien.
+        s.rolling.store(false, Ordering::Release);
         s.seek_to.store(start, Ordering::Release);
         s.playing.store(true, Ordering::Release);
     }
@@ -601,6 +606,7 @@ fn open_at(
     let shared = Arc::new(Shared {
         sample_rate,
         playing: AtomicBool::new(false),
+        rolling: AtomicBool::new(false),
         click_on: AtomicBool::new(true),
         monitors: Monitors::new(),
         frame: AtomicU64::new(0),
@@ -756,6 +762,8 @@ where
             }
             let wait_ns = player.counting_left() as f64 * 1e9 / sample_rate as f64;
             shared.clock.write(ts.playback.as_nanos() as u64 + wait_ns as u64, start);
+            // Plek, aftellen en klok kloppen nu voor deze start: de ingang mag opnemen.
+            shared.rolling.store(playing, Ordering::Release);
 
             if playing {
                 let ctl = Controls {
@@ -881,7 +889,9 @@ where
                 }
             }
 
-            if shared.recording.load(Ordering::Acquire) && shared.playing.load(Ordering::Acquire) {
+            // Pas opnemen als de uitgang de start verwerkt heeft; daarvoor zijn plek en
+            // aftellen nog die van de vorige keer (een take kwam zo seconden te laat).
+            if shared.recording.load(Ordering::Acquire) && shared.playing.load(Ordering::Acquire) && shared.rolling.load(Ordering::Acquire) {
                 if shared.record_start_pos.load(Ordering::Acquire) == NONE {
                     let extra = shared.extra_latency_frames.load(Ordering::Acquire) as f64;
                     // Uit de positie: waar de uitgang nu rekent, min wat er nog af te

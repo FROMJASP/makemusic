@@ -288,6 +288,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const cursorMoved = useRef(false);
   const [follow, setFollow] = useState(saved0.follow ?? true);
   const [autoArm, setAutoArm] = useState(saved0.autoArm ?? true);
+  /** Maten die al meespelen (en opgenomen worden, verborgen) voor het begin van de opname. */
+  const [preRoll, setPreRoll] = useState(saved0.preRoll ?? 0);
   /** Waar de playhead nu is, in maten; om na stoppen door te kunnen gaan. */
   const lastPos = useRef<number | null>(null);
   const ctx = useContextMenu();
@@ -678,19 +680,23 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     // `at` (een klik tijdens het spelen) vanaf daar, zonder selectie.
     // Met Loop aan en een lus in de liniaal speelt (en neemt) hij die lus.
     const sel = at === undefined ? (loop && loopRange ? loopRange : selNow) : null;
-    // Opnemen gaat op hele maten (takes liggen op maatgrenzen); afspelen precies over de selectie.
-    const selFrom = sel ? (forRecording ? Math.floor(sel.from) : sel.from) : 0;
+    // Precies vanaf de playhead of de selectie, ook bij opnemen via de motor. Alleen de
+    // oude browseropname gaat nog op hele maten.
+    const exact = native || !forRecording;
+    const selFrom = sel ? (exact ? sel.from : Math.floor(sel.from)) : 0;
     const begin = at !== undefined ? Math.max(0, Math.min(total - 0.001, at)) : sel ? selFrom : Math.max(0, Math.min(total - 0.001, cursor));
     const from = Math.floor(begin);
     const offset = begin - from;
-    const exactTo = sel ? Math.min(total, forRecording ? Math.ceil(sel.to - 1e-9) : sel.to) : total;
+    const exactTo = sel ? Math.min(total, exact ? sel.to : Math.ceil(sel.to - 1e-9)) : total;
     const to = Math.ceil(exactTo - 1e-9);
     const length = to - from;
     if (length <= 0) return false;
     const looping = loop && !!sel;
     if (native) {
       const counting = countIn && (!countInRecOnly || forRecording) ? countInBars : 0;
-      return runNative(begin, looping ? selFrom : from, exactTo, looping, forRecording, counting);
+      // Pre-roll: het stuk speelt al eerder mee; wat je daar speelt staat verborgen in de take.
+      const pre = forRecording && !looping ? Math.min(begin, preRoll) : 0;
+      return runNative(begin - pre, looping ? selFrom : begin, exactTo, looping, forRecording, counting);
     }
     loopingRef.current = looping;
     rangeRef.current = { from, count: length };
@@ -931,7 +937,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
 
   /** Wat je net opnam klinkt meteen mee, op zijn eigen spoor: een region per verse take, bovenop wat er al lag. */
-  function placeFresh(fresh: Take[]) {
+  /** Verse takes als regions neerleggen; `at` is het precieze begin (in maten) als dat niet op een maatgrens ligt. */
+  function placeFresh(fresh: Take[], at?: number) {
     const all = [...takesRef.current, ...fresh];
     update((d) => {
       const first = tracksOf(d)[0].id;
@@ -942,7 +949,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         const list = regs[tid] ?? regionsOf(d, all, tid, first);
         const offset = row.offsetMs / 1000;
         const length = Math.min(row.barCount * barSecOf(songBpm), Math.max(MIN_LENGTH, row.durationMs / 1000 - offset));
-        regs[tid] = place(list, { id: crypto.randomUUID(), takeId: row.id, start: row.startBar, offset, length, fadeIn: 0, fadeOut: 0 }, songBpm);
+        regs[tid] = place(list, { id: crypto.randomUUID(), takeId: row.id, start: at ?? row.startBar, offset, length, fadeIn: 0, fadeOut: 0 }, songBpm);
       }
       d.regions = regs;
     });
@@ -1051,7 +1058,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           trackId: a.id,
           name: info.looping ? s.takeLapName(number, seg.lap) : s.takeName(number),
           durationMs: ((seg.fileTo - seg.fileFrom) / sr) * 1000,
-          startBar: info.from,
+          startBar: Math.floor(info.from),
           barCount: seg.barCount,
           bpm,
           lap: seg.lap,
@@ -1066,7 +1073,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
     // Het ruwe bestand blijft 14 dagen staan (de app ruimt het daarna op), zodat
     // je spel niet weg is als er bij het knippen iets misging.
-    if (fresh.length) placeFresh(fresh);
+    if (fresh.length) placeFresh(fresh, info.looping ? undefined : info.from);
     // Zeggen als de ingang niet alles aanleverde of de tijdstempels niet klopten.
     const got = r.frames / sr;
     const want = r.framesExpected / sr;
@@ -1773,7 +1780,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, inspector, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, drumFloat, export: exportOpts,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, inspector, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, preRoll, drumFloat, export: exportOpts,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -2234,6 +2241,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 { kind: "title", label: s.recordSettings },
                 { label: s.autoArm, checked: autoArm, onClick: () => setAutoArm((v) => !v) },
                 { kind: "sep" },
+                ...(native
+                  ? [0, 1, 2].map((n) => ({ label: s.preRollN(n), checked: preRoll === n, onClick: () => setPreRoll(n) }))
+                  : []),
+                ...(native ? [{ kind: "sep" as const }] : []),
                 { label: s.countIn, checked: countIn, onClick: () => setCountIn((v) => !v) },
                 ...[1, 2, 4].map((n) => ({ label: s.countInBarsN(n), checked: countInBars === n, onClick: () => setCountInBars(n) })),
                 { kind: "sep" as const },

@@ -156,6 +156,8 @@ export interface StudioState {
   follow?: boolean;
   /** Staat er niets scherp, dan neemt het geselecteerde spoor op. */
   autoArm?: boolean;
+  /** Maten pre-roll bij opnemen via de motor (0, 1 of 2). */
+  preRoll?: number;
   /** Het drumvenster los: plek en maat. */
   drumFloat?: { x: number; y: number; w: number; h: number } | null;
   /** Hoe je het laatst exporteerde: zo staat het de volgende keer weer klaar. */

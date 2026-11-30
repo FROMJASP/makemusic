@@ -13,6 +13,7 @@ const en = {
   start: "Start",
   end: "End",
   length: "Length",
+  preRollN: (n: number) => (n === 0 ? "No pre-roll" : `Pre-roll: ${n} bar${n > 1 ? "s" : ""} (recorded, hidden before the region)`),
   mixWaiting: "Open the project in the main window; this window follows it.",
   mixDetach: "Open the Mix window in its own window (for a second screen)",
   mixDock: "Bring the Mix window back into this window",
@@ -469,6 +470,7 @@ export type StudioDict = typeof en;
 
 const nl: StudioDict = {
   ...en,
+  preRollN: (n: number) => (n === 0 ? "Geen pre-roll" : `Pre-roll: ${n} ${n > 1 ? "maten" : "maat"} (opgenomen, verborgen voor de region)`),
   mixWaiting: "Open het project in het hoofdvenster; dit venster volgt het.",
   mixDetach: "Het Mix-venster in een eigen venster openen (voor een tweede scherm)",
   mixDock: "Het Mix-venster terughalen in dit venster",
