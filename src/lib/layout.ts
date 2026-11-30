@@ -26,6 +26,8 @@ export interface Layout {
   /** Van binnen naar buiten: rechts het laatste paneel helemaal rechts. */
   right: PanelId[];
   headers: "left" | "right";
+  /** Hoe faders hun meter tonen: piek, RMS, piek en RMS samen, of VU; en hoe lang de pieklijn blijft. */
+  meter?: { mode: MeterMode; hold: PeakHold };
   /** Het Edit-venster staand: sporen naast elkaar bovenaan, de tijd naar beneden. */
   vertical?: boolean;
   /** Wat er in een spoorkop staat (de inserts erbij is zoals Pro Tools). */
@@ -33,6 +35,9 @@ export interface Layout {
   accent: Accent;
   updatedAt: number;
 }
+
+export type MeterMode = "peak" | "rms" | "peakrms" | "vu";
+export type PeakHold = "off" | "short" | "long" | "infinite";
 
 export type LayoutTemplate = "default" | "protools" | "logic" | "ableton";
 
@@ -68,6 +73,10 @@ export function cleanLayout(x: unknown): Layout {
     right,
     headers: o.headers === "right" ? "right" : "left",
     vertical: o.vertical === true,
+    meter: {
+      mode: (["peak", "rms", "peakrms", "vu"] as const).includes(o.meter?.mode as MeterMode) ? (o.meter!.mode as MeterMode) : "peak",
+      hold: (["off", "short", "long", "infinite"] as const).includes(o.meter?.hold as PeakHold) ? (o.meter!.hold as PeakHold) : "short",
+    },
     parts: Object.fromEntries(
       TRACK_PARTS.map((k) => {
         const v = (o.parts as Partial<Record<TrackPart, unknown>> | undefined)?.[k];

@@ -1242,3 +1242,24 @@ body.panel-dragging, body.panel-dragging * { cursor: var(--cur-grabbing) !import
 .studio .rulers { position: sticky; top: 0; z-index: 9; min-width: max-content; background: #1f1f21; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
 .studio .fxwin .wt { cursor: var(--cur-grab); touch-action: none; }
 .studio .fxwin .wt:active { cursor: var(--cur-grabbing); }
+
+/* Fader: piek en RMS samen (de piek licht erboven), en de pcover verborgen bij de rest. */
+.studio .mfader .lane .pcover { position: absolute; inset: 0; background: #141416; transform-origin: right; transform: scaleX(1); opacity: .55; }
+.studio .mfader.v .lane .pcover { transform-origin: top; }
+.studio .mfader:not(.m-peakrms) .lane .pcover { display: none; }
+.studio .mfader.m-peakrms .lane .cover { opacity: .6; }
+
+/* Mixer: de fader met de meter erin, breder, over de hele hoogte. */
+.studio .mixer .sec.fd .mfader.v { width: 40px; height: auto; align-self: stretch; }
+.studio .mixer .sec.fd { gap: 6px; padding: 12px 6px 10px; justify-content: center; }
+.studio .mixer .scale span { transform: translateY(50%); }
+.studio .vcol-h .mixer.vmix .mfader.v { width: 34px; height: 90px; }
+
+/* Snelle namen voor een nieuwe groep, onder het naamveld. */
+.studio .trk .gpresets {
+  position: absolute; left: 14px; top: 32px; z-index: 40; width: 300px; padding: 8px; border-radius: 6px;
+  background: #2c2c2e; border: 1px solid #0c0c0d; box-shadow: 0 14px 36px rgba(0,0,0,.55); font-size: 11.5px; color: var(--ink3);
+}
+.studio .trk .gpresets > div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.studio .trk .gpresets .b { height: 22px; padding: 0 9px; }
+.studio .trk > .hd:has(.gpresets) { overflow: visible; z-index: 20; }

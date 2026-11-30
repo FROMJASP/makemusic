@@ -51,6 +51,7 @@ export const COMMANDS = [
   { id: "split", group: "edit" },
   { id: "crossfade", group: "edit" },
   { id: "gridCycle", group: "edit" },
+  { id: "groupTracks", group: "tracks" },
   { id: "importAudio", group: "tracks" },
   { id: "missingAudio", group: "tracks" },
   { id: "zoomIn", group: "edit" },
@@ -226,7 +227,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       toggleEditMix: ["Tab", "Mod+="], newMono: "Mod+Shift+N", renameTrack: "Mod+Shift+R",
       armTrack: "Shift+R", muteTrack: "Shift+M", soloTrack: "Shift+S", taller: "Mod+Up", shorter: "Mod+Down",
       zoomIn: ["Mod+]", "Mod+Shift+="], zoomOut: ["Mod+[", "Mod+-"], hotkeys: "Mod+/",
-      split: "Mod+E", gridCycle: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
+      split: "Mod+E", gridCycle: "Mod+Alt+G", groupTracks: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
       toggleTracks: "Mod+Alt+T", inspector: ["I", "Mod+Alt+I"], togglePanel: "Mod+Alt+P",
     },
   },
@@ -240,7 +241,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       // Met Commands Keyboard Focus aan (zoals de meeste Pro Tools-gebruikers werken): T en R zoomen,
       // B is Separate, F is Fades. B en F typen in deze set dus geen akkoord.
       zoomIn: ["Mod+]", "T"], zoomOut: ["Mod+[", "R"], split: ["Mod+E", "B"], importAudio: "Mod+Shift+I", crossfade: ["Mod+F", "F"], bounce: "Mod+Alt+B",
-      toggleTracks: "Mod+Alt+T", inspector: "Mod+Alt+I", togglePanel: "Mod+Alt+P",
+      toggleTracks: "Mod+Alt+T", inspector: "Mod+Alt+I", togglePanel: "Mod+Alt+P", groupTracks: "Mod+G",
     },
   },
   logic: {
@@ -296,7 +297,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 4;
+export const TEMPLATE_REV = 5;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

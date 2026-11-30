@@ -34,8 +34,7 @@ import { barSeconds, compWithoutTake, CompPick, formatBbt, formatLength, formatM
 import { useAudioSettings } from "@/lib/audioSettings";
 import { useRecorder, Recording } from "@/lib/useRecorder";
 import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
-import { Meter } from "./Meter";
-import { Fader, Inspector, Knob, MixWindow, StripSpec } from "./MixWindow";
+import { Inspector, Knob, MixWindow, StripSpec } from "./MixWindow";
 import { VerticalEdit } from "./VerticalEdit";
 import { ColorPicker } from "./ColorPicker";
 import { DropZone, LayoutBar, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
@@ -289,6 +288,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const inspector = shownPanel("inspector");
   const parts = layout.parts;
   const [customizing, setCustomizing] = useState(false);
+  /** Meer sporen tegelijk: Shift-klik voor een reeks, Ctrl/Cmd-klik om er een bij te doen of weg te halen. */
+  const [selTracks, setSelTracks] = useState<ReadonlySet<string>>(new Set());
 
   /** Links van buiten naar binnen (0, 1, ...), dan de tijdlijn (50), dan rechts (60, ...). */
   const panelOrder = (p: PanelId) => (layout.left.includes(p) ? layout.left.indexOf(p) : 60 + layout.right.indexOf(p));
@@ -493,6 +494,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         d.tracks = [...list, { id, name: `${s.groupWord} ${n}`, channel: 0, armed: false, kind: "group" }];
       });
       setSelected(id);
+      setSelTracks(new Set([id]));
+      // Meteen een naam geven: het veld staat open en geselecteerd, met snelle keuzes eronder.
+      setRenaming({ id, at: "head" });
       return;
     }
     if (kind === "drums") {
@@ -530,7 +534,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const heightOf = (tr: TrackSpec) => (dragH?.id === tr.id ? dragH.h : (tr.height ?? DEFAULT_H));
   function setHeight(id: string, h: number) {
     const v = Math.max(HEIGHTS[0], Math.min(320, Math.round(h)));
-    updateTrack(id, (x) => void (v <= DEFAULT_H ? delete x.height : (x.height = v)));
+    // Alleen precies de standaard weglaten; kleiner moet bewaard blijven (sprong anders terug naar 56).
+    updateTrack(id, (x) => void (v === DEFAULT_H ? delete x.height : (x.height = v)));
   }
   /** Hoogte van het klik- en akkoordspoor: studiostand, net als de zoom. */
   const [pseudoHeights, setPseudoHeights] = useState<Record<string, number>>(saved0.pseudoHeights ?? {});
@@ -788,6 +793,33 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             .filter(({ tr: m }) => m.group === tr.id && m.kind !== "group")
         : []),
     ]);
+  /** Welke sporen geselecteerd zijn: de reeks, of anders alleen het gekozen spoor. */
+  const chosen: ReadonlySet<string> = selTracks.has(selected) ? selTracks : new Set([selected]);
+  function selectTrack(id: string, e: React.MouseEvent) {
+    if (e.shiftKey && selected) {
+      const vis = ordered.filter((o) => !o.hidden).map((o) => o.tr.id);
+      const a = vis.indexOf(selected);
+      const b = vis.indexOf(id);
+      if (a >= 0 && b >= 0) setSelTracks(new Set(vis.slice(Math.min(a, b), Math.max(a, b) + 1)));
+      // Het anker blijft staan, zodat een volgende Shift-klik vanaf daar rekent.
+      return;
+    }
+    if (e.metaKey || e.ctrlKey) {
+      const next = new Set(chosen);
+      if (next.has(id) && next.size > 1) next.delete(id);
+      else next.add(id);
+      setSelTracks(next);
+      setSelected(next.has(id) ? id : [...next][0]);
+      return;
+    }
+    setSelTracks(new Set([id]));
+    setSelected(id);
+  }
+  /** Ctrl/Cmd+G: de geselecteerde sporen in een nieuwe groep (groepen zelf niet). */
+  function groupSelected() {
+    const members = tracks.filter((t) => chosen.has(t.id) && t.kind !== "group").map((t) => t.id);
+    if (members.length) addTrack(false, "group", members);
+  }
   /** In de mixer staat een groep na zijn leden, zoals een aux in Pro Tools. */
   const mixOrder = ordered
     .filter((o) => o.depth === 0)
@@ -1736,6 +1768,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       showEdit: () => setView("edit"),
       showMix: () => (detachedRef.current ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView("mix")),
       inspector: () => setLayout(togglePanel(layoutNow(), "inspector")),
+      groupTracks: () => groupSelected(),
       toggleTracks: () => setLayout(togglePanel(layoutNow(), "tracks")),
       togglePanel: () => setLayout(togglePanel(layoutNow(), "panel")),
       customizeLayout: () => setCustomizing((v) => !v),
@@ -2043,6 +2076,34 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   useEffect(() => {
     nativeSpecRef.current = nativeSpec;
   });
+  // Na een tijdje niets doen duurde de eerste Play even: de motor en het geluid
+  // worden dan pas klaargezet. Komt er na 15 s stilte weer beweging (muis, toets,
+  // venster terug), dan zet de app dat al vast klaar, zodat Play meteen begint.
+  useEffect(() => {
+    if (!native) return;
+    let last = Date.now();
+    let busy = false;
+    const wake = () => {
+      const now = Date.now();
+      const idle = now - last > 15_000;
+      last = now;
+      if (!idle || busy || nativeRun.current || recordingRef.current) return;
+      busy = true;
+      void ensureEngine(false)
+        .then((info) => nativeSpecRef.current(info.sampleRate))
+        .then((spec) => setEngineArrangement(spec))
+        .catch(() => {})
+        .finally(() => (busy = false));
+    };
+    window.addEventListener("pointermove", wake, { passive: true });
+    window.addEventListener("keydown", wake);
+    window.addEventListener("focus", wake);
+    return () => {
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("keydown", wake);
+      window.removeEventListener("focus", wake);
+    };
+  }, [native]);
   const regionPlan = JSON.stringify(data.regions ?? null);
   const drumPlan = JSON.stringify([data.drumClips ?? null, tracks.map((t) => t.drums ?? null), bars.map((b) => b.chord)]);
   useEffect(() => {
@@ -2499,11 +2560,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           <button className="b" {...hot.hk("toStart")} title={s.toStart} onClick={() => keys.current.stop()}>
             <svg className="ico" viewBox="0 0 12 12"><path d="M2 2v8M10 2 4 6l6 4z" fill="currentColor" /></svg>
           </button>
-          <button className="b" {...hot.hk("stop")} title={s.stop} onClick={() => (recordingRef.current ? void stopRecording() : stop())}>
-            <svg className="ico" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="currentColor" /></svg>
-          </button>
+          {/* Eén knop: afspelen, en tijdens afspelen of opnemen stoppen. */}
           <button
-            className={`b ${playing ? "on" : ""}`} {...hot.hk("play")} title={`${s.play}. ${s.rightClickHint}`} onClick={play}
+            className={`b play ${playing || recording ? "on" : ""}`} {...hot.hk("play")} title={`${playing || recording ? s.stop : s.play}. ${s.rightClickHint}`} onClick={play}
             onContextMenu={(e) =>
               ctx.open(e, [
                 { kind: "title", label: s.playSettings },
@@ -2529,7 +2588,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               ])
             }
           >
-            <svg className="ico" viewBox="0 0 12 12"><path d="M3 1.5v9l7-4.5z" fill={playing ? "#fff" : "#5fe08a"} /></svg>
+            {playing || recording ? (
+              <svg className="ico" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="currentColor" /></svg>
+            ) : (
+              <svg className="ico" viewBox="0 0 12 12"><path d="M3 1.5v9l7-4.5z" fill="#5fe08a" /></svg>
+            )}
           </button>
           <button
             className={`b rec ${recording ? "on" : ""}`} {...hot.hk("record")} title={`${s.record}. ${s.rightClickHint}`} onClick={toggleRecord}
@@ -2761,7 +2824,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               {s.clickTrack}
             </div>
             {ordered.map(({ tr, i, depth, hidden }) => hidden ? null : (
-              <div key={tr.id} className={`${selected === tr.id ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "grp" : ""}`} onClick={() => setSelected(tr.id)} title={s.renameHint}>
+              <div key={tr.id} className={`${chosen.has(tr.id) ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "grp" : ""}`} onClick={(e) => selectTrack(tr.id, e)} title={s.renameHint}>
                 <i
                   className="pick"
                   style={{ background: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }}
@@ -2832,8 +2895,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                     {soloMute(c.tr.id)}
                   </div>
                   <div className="mixer vmix">
-                    <Fader db={c.tr.volumeDb ?? 0} title={s.faderHint} onChange={(v) => updateTrack(c.tr.id, (x) => void (x.volumeDb = v))} />
-                    <Meter sources={trackMeter(c.tr)} className="tall" />
+                    <MeterFader vertical db={c.tr.volumeDb ?? 0} sources={trackMeter(c.tr)} title={s.faderHint} onChange={(v) => updateTrack(c.tr.id, (x) => void (x.volumeDb = v))} />
                   </div>
                 </>
               )}
@@ -2975,7 +3037,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               const hiddenN = own.filter((tk) => tr.hiddenTakes?.includes(tk.id)).length;
               return (
                 <Fragment key={tr.id}>
-                <div className={`lane trk ${selected === tr.id ? "sel" : ""} ${isGroup ? "grp" : ""} ${depth ? "member" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : undefined} onClick={() => setSelected(tr.id)}>
+                <div className={`lane trk ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? "grp" : ""} ${depth ? "member" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : undefined} onClick={(e) => selectTrack(tr.id, e)}>
                   <div
                     className={`hd ${heightOf(tr) < 50 ? "compact" : ""}`}
                     style={{ height: heightOf(tr) }}
@@ -3045,7 +3107,29 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                             if (e.key === "Escape") setRenaming(null);
                           }}
                         />
-                      ) : (
+                      ) : null}
+                      {renaming?.id === tr.id && renaming.at === "head" && isGroup && (
+                        <div className="gpresets" onClick={(e) => e.stopPropagation()}>
+                          <span>{s.groupNameHint}</span>
+                          <div>
+                            {s.groupPresets.map((name) => (
+                              <button
+                                key={name}
+                                className="b dark"
+                                // Meteen bij het indrukken: de studio haalt bij elke klik de focus uit
+                                // tekstvelden, en dan is het naamveld (en deze knop) al weg voor de klik.
+                                onPointerDown={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  updateTrack(tr.id, (x) => void (x.name = name));
+                                  setRenaming(null);
+                                }}
+                              >{name}</button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {renaming?.id === tr.id && renaming.at === "head" ? null : (
                         <div className="name" title={s.renameHint} {...(selected === tr.id ? hot.hk("renameTrack") : {})} onDoubleClick={(e) => { e.stopPropagation(); setRenaming({ id: tr.id, at: "head" }); }}>
                           <span className="nm">{tr.name}</span>
                           {tr.stereo && <span className="st" title={s.stereoTrack}>st</span>}

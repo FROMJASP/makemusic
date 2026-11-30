@@ -222,6 +222,18 @@ nooit een tweede.
 - **Linialen staan vast bovenaan** (`.rulers`, sticky), met de master erin.
 - **Mod+E** knipt een tijdselectie eruit op elk audiospoor (begin en eind), zonder
   selectie op de cursor. Rechtsklik op Grid: raster uit en terug.
+- **Fader = volume en meter in één** (Jasper: "volume bar en fader noem ik vanaf nu
+  gewoon fader"): `MeterFader` overal (spoorkop, mixer, staand bewerken).
+  Rechtsklik: Peak, RMS, Peak + RMS, VU (0 VU = -18 dBFS), piekhouder
+  (`Layout.meter`). De oude `Fader`/`Meter` alleen nog waar geen volume is.
+- **Klassenaam `sel` is van een geselecteerd spoor**; de keuzelijst heet `osel`
+  (een botsing liet sporen bij selecteren verspringen).
+- **Meer sporen selecteren** (`selTracks`, `chosen`): Shift-klik reeks, Ctrl/Cmd-klik
+  erbij; `groupTracks` (Mod+G; het raster ging naar Mod+Alt+G, TEMPLATE_REV 5) maakt
+  een groep en opent meteen het naamveld met snelle namen (`groupPresets`).
+- **Eén afspeelknop** (Play wordt Stop). **Effectvensters** te verslepen
+  (`useDragWindow`, plek per soort in `ohmydaw-window-pos`). **Motor voorverwarmen**
+  na 15 s stilte (pointermove/keydown/focus).
 - **Devlog** op `/devlog` (`src/content/devlog.ts`): zet elke nieuwe feature erbij,
   in het Engels, voor muzikanten geschreven.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,

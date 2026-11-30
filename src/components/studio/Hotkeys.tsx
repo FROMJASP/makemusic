@@ -67,6 +67,10 @@ function read(): Stored {
         rev: TEMPLATE_REV,
         sets: parsed.sets.map((x) => {
           const b = normalize(x.bindings as Record<string, string | string[]>);
+          // Ronde 5: in de OhMyDAW-set wordt Mod+G groeperen (zoals Pro Tools); het raster schuift naar Mod+Alt+G.
+          if ((parsed.rev ?? 1) < 5 && x.template === "makemusic" && b.gridCycle?.includes("Mod+G") && !b.groupTracks) {
+            b.gridCycle = [...b.gridCycle.filter((c) => c !== "Mod+G"), "Mod+Alt+G"];
+          }
           // Een set van voor de laatste ronde krijgt de nieuwe toetsen van zijn template erbij.
           return { ...x, bindings: old ? withNewTemplateKeys(b, templateBindings(x.template, isMac())) : b };
         }),

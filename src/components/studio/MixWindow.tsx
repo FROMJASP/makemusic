@@ -8,7 +8,7 @@
 import { useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import { dbToFader, faderToDb, formatDb, formatPan } from "@/lib/mixer";
-import { Meter } from "./Meter";
+import { MeterFader, mfPos } from "./MeterFader";
 import type { Effect } from "@/lib/effects";
 
 export interface StripSpec {
@@ -116,11 +116,11 @@ function Strip({ st, s }: { st: StripSpec; s: StudioDict }) {
       <div className="sec fd">
         <div className="scale num">
           {SCALE.map((d) => (
-            <span key={d} style={{ bottom: `${dbToFader(d) * 100}%` }}>{d > 0 ? `+${d}` : d}</span>
+            <span key={d} style={{ bottom: `calc(3px + ${mfPos(d)} * (100% - 6px))` }}>{d > 0 ? `+${d}` : d}</span>
           ))}
         </div>
-        <Fader db={st.db} onChange={st.onDb} title={s.faderHint} />
-        <Meter sources={st.meter} className="tall" />
+        {/* Fader en meter in één: het niveau loopt door de fader, het greepje is het volume. */}
+        <MeterFader vertical db={st.db} onChange={st.onDb} sources={st.meter} title={s.faderHint} />
       </div>
       <div className="lcd vol num">{formatDb(st.db)}</div>
       {renaming && st.onRename ? (

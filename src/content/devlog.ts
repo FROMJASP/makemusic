@@ -19,6 +19,12 @@ export const DEVLOG: DevlogEntry[] = [
       "Cmd/Ctrl+E with a time selection cuts it out as its own region on every track, like Separate in Pro Tools.",
       "The rulers and the master stay at the top while you scroll through your tracks.",
       "Right-click Grid to turn the grid off (and again to turn it back on). I shows or hides the inspector.",
+      "Select several tracks with Shift-click or Ctrl/Cmd-click and group them with Ctrl/Cmd+G. A new group asks for a name right away, with quick picks like Drums, Bass and Guitars.",
+      "The fader is volume and meter in one, in the track headers and the mixer. Right-click it for Peak, RMS, Peak + RMS or VU metering and how long the peak line holds.",
+      "One play button: it turns into stop while playing or recording.",
+      "Plug-in windows can be dragged anywhere and open where you left them.",
+      "Play starts right away after a while of not touching anything.",
+      "Fixed: selecting a track could make it jump in size, and small tracks jumped back to a bigger size.",
     ],
   },
   {
