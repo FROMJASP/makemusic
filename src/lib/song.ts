@@ -132,6 +132,8 @@ export interface StudioState {
   loopRange?: { from: number; to: number } | null;
   /** Welke linialen te zien zijn (Bars|Beats altijd). */
   rulers?: { minsec?: boolean; key?: boolean; chords?: boolean; markers?: boolean };
+  /** De kanaalstrook van het gekozen spoor links in het Edit-venster, zoals de inspector van Logic. */
+  inspector?: boolean;
   mute?: Record<string, boolean>;
   solo?: Record<string, boolean>;
   view?: "edit" | "mix";

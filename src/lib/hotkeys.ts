@@ -23,6 +23,7 @@ export const COMMANDS = [
   { id: "toggleEditMix", group: "windows" },
   { id: "showEdit", group: "windows" },
   { id: "showMix", group: "windows" },
+  { id: "inspector", group: "windows" },
   { id: "tuner", group: "windows" },
   { id: "triads", group: "windows" },
   { id: "preferences", group: "windows" },
@@ -242,7 +243,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
     bindings: {
       ...COMMON,
       play: "Space", toStart: "Enter", record: "R", loop: "C", click: "K", countIn: "Shift+K",
-      toggleEditMix: "X", newMono: "Mod+Alt+N",
+      toggleEditMix: "X", newMono: "Mod+Alt+N", inspector: "I",
       muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
       zoomIn: "Mod+Right", zoomOut: "Mod+Left", split: "Mod+T", importAudio: "Mod+Shift+I", bounce: "Mod+B",
     },

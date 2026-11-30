@@ -58,6 +58,18 @@ export function MixWindow({ strips, s }: { strips: StripSpec[]; s: StudioDict })
   );
 }
 
+/** De inspector links in het Edit-venster: de strook van het gekozen spoor en de master. */
+export function Inspector({ strips, selected, s }: { strips: StripSpec[]; selected: string; s: StudioDict }) {
+  const track = strips.find((x) => x.id === selected) ?? strips.find((x) => !x.master);
+  const master = strips.find((x) => x.master);
+  return (
+    <div className="mixer inspector">
+      {track && <Strip key={track.id} st={track} s={s} />}
+      {master && <Strip st={master} s={s} />}
+    </div>
+  );
+}
+
 function Strip({ st, s }: { st: StripSpec; s: StudioDict }) {
   const [renaming, setRenaming] = useState(false);
   return (

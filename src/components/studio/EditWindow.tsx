@@ -33,7 +33,7 @@ import { useAudioSettings } from "@/lib/audioSettings";
 import { useRecorder, Recording } from "@/lib/useRecorder";
 import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
 import { Meter } from "./Meter";
-import { MixWindow, StripSpec } from "./MixWindow";
+import { Inspector, MixWindow, StripSpec } from "./MixWindow";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { localBackend, serverBackend } from "@/lib/projectStore";
 import { engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, stemsFor, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
@@ -263,7 +263,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   );
   const selNow = sel;
   const [selected, setSelected] = useState(saved0.selected && tracks.some((t) => t.id === saved0.selected) ? saved0.selected : firstTrackId);
-  const [click, setClick] = useState(saved0.click ?? true);
+  // Click en de M van het clickspoor zijn één schakelaar: Click uit is het spoor gedempt.
+  const [inspector, setInspector] = useState(saved0.inspector ?? true);
+  const [click, setClick] = useState((saved0.click ?? true) && !saved0.mute?.__click);
   const [countIn, setCountIn] = useState(saved0.countIn ?? false);
   const [clickAccent, setClickAccent] = useState(saved0.clickAccent ?? true);
   const [clickRecOnly, setClickRecOnly] = useState(saved0.clickRecOnly ?? false);
@@ -302,7 +304,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [grid, setGrid] = useState<number>(saved0.grid ?? 1);
   const [selRegion, setSelRegion] = useState<{ trackId: string; id: string } | null>(null);
   const chordGuide = true; // dempen gaat via de M van het begeleidingsspoor
-  const [mute, setMute] = useState<Record<string, boolean>>(saved0.mute ?? {});
+  const [mute, setMute] = useState<Record<string, boolean>>(() => {
+    const m = { ...(saved0.mute ?? {}) };
+    delete m.__click; // dat is Click zelf geworden
+    return m;
+  });
   const [solo, setSolo] = useState<Record<string, boolean>>(saved0.solo ?? {});
   const [playing, setPlaying] = useState(false);
   /** Edit of Mix, zoals de twee hoofdvensters van Pro Tools. Cmd/Ctrl + = wisselt. */
@@ -323,7 +329,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
     ro.observe(el);
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
+      if (!e.ctrlKey && !e.metaKey) {
+        // Boven de clips scrolt het wiel door de tijd, boven de sporenkoppen door de
+        // sporen (zoals in Logic en Pro Tools). Een zijwaartse veeg op een trackpad
+        // en Shift (de browser maakt daar zelf horizontaal van) blijven zoals ze zijn.
+        const t = e.target as Element | null;
+        if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !t?.closest(".tl")) return;
+        e.preventDefault();
+        const px = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * el.clientWidth : e.deltaY;
+        el.scrollLeft += px;
+        return;
+      }
       e.preventDefault();
       const box = el.getBoundingClientRect();
       const hd = parseFloat(getComputedStyle(el).getPropertyValue("--hd")) || 330;
@@ -1505,6 +1521,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       toggleEditMix: () => setView((v) => (v === "edit" ? "mix" : "edit")),
       showEdit: () => setView("edit"),
       showMix: () => setView("mix"),
+      inspector: () => setInspector((v) => !v),
       newMono: () => !recording && addTrack(false),
       newStereo: () => !recording && addTrack(true),
       renameTrack: () => selTrack() && view === "edit" && setRenaming({ id: selected, at: "head" }),
@@ -1740,7 +1757,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, drumFloat, export: exportOpts,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, inspector, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, drumFloat, export: exportOpts,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -1884,7 +1901,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const soloMute = (id: string) => (
     <>
       <button className={`b solo ${solo[id] ? "on" : ""}`} {...(id === selected ? hot.hk("soloTrack") : {})} onClick={() => setSolo((m) => ({ ...m, [id]: !m[id] }))}>S</button>
-      <button className={`b mute ${mute[id] ? "on" : ""}`} {...(id === selected ? hot.hk("muteTrack") : {})} onClick={() => setMute((m) => ({ ...m, [id]: !m[id] }))}>M</button>
+      {id === "__click" ? (
+        <button className={`b mute ${click ? "" : "on"}`} onClick={() => setClick((c) => !c)}>M</button>
+      ) : (
+        <button className={`b mute ${mute[id] ? "on" : ""}`} {...(id === selected ? hot.hk("muteTrack") : {})} onClick={() => setMute((m) => ({ ...m, [id]: !m[id] }))}>M</button>
+      )}
     </>
   );
   const inputSelect = (tr: TrackSpec) => (
@@ -2222,11 +2243,22 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <MixWindow strips={strips} s={s} />
       ) : (
       <div className="main">
+        {inspector && (
+          <Inspector strips={strips} selected={selected} s={s} />
+        )}
         {/* lijst met sporen */}
         <div className="side">
           <div className="ph">
             {s.tracks}
             <span className="addw">
+              <button
+                className={`b dark insp ${inspector ? "on" : ""}`}
+                {...hot.hk("inspector")}
+                title={s.cmds.inspector}
+                onClick={() => setInspector((v) => !v)}
+              >
+                <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><rect x="1" y="1.5" width="10" height="9" rx="1" fill="none" stroke="currentColor" /><rect x="1" y="1.5" width="3.5" height="9" fill="currentColor" /></svg>
+              </button>
               <button className="b dark add" title={s.addTrack} disabled={recording} onClick={() => setAddMenu((v) => !v)}>+</button>
               {addMenu && (
                 <span className="drop">
@@ -2376,8 +2408,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
             {/* klik en akkoordbegeleiding: echte sporen die je kunt dempen */}
             <PseudoTrack name={s.clickTrack} color="#8c8c8c" info={s.click} width={width} grid={gridBg} tl={tlProps}
-              muted={!!mute.__click} soloed={!!solo.__click}
-              onMute={() => setMute((m) => ({ ...m, __click: !m.__click }))}
+              muted={!click} soloed={!!solo.__click}
+              onMute={() => setClick((c) => !c)}
               onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))}
               meter={strips[0].meter} />
             <PseudoTrack name={s.chordTrack} color="#d0b070" info={s.instrument} width={width} grid={gridBg}

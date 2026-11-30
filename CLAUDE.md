@@ -134,6 +134,12 @@ nooit een tweede.
   Akkoorden, opnemen en de oude `loop` ronden af op hele maten. Het vak naast de
   tellers toont wat geselecteerd is (selectie, region, drumblok) met begin, eind
   en lengte; zonder selectie streepjes, de plek staat al links.
+- **Scrollen**: boven de clips (`.tl`) scrolt het wiel horizontaal, boven de
+  sporenkoppen verticaal; Shift en zijwaarts vegen blijven gewoon, Ctrl/Cmd zoomt.
+- **Click is de M van het clickspoor**: één schakelaar (`click`), geen `mute.__click` meer.
+- **Inspector** (`Inspector` in `MixWindow.tsx`, `StudioState.inspector`): links in
+  het Edit-venster de strook van het gekozen spoor en de master, zoals in Logic.
+  Knop in de sporenlijst, commando `inspector` (Logic: I).
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,
   slepen omhoog of omlaag (Shift fijn), pijltjes (Shift tien). Decimalen mogen.
 - **Transportmenu's** (rechtermuisknop): Play kiest of stoppen teruggaat naar de
