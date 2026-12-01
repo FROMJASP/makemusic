@@ -319,7 +319,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [countInBars, setCountInBars] = useState(saved0.countInBars ?? 1);
   const [countInRecOnly, setCountInRecOnly] = useState(saved0.countInRecOnly ?? false);
   const [playFrom, setPlayFrom] = useState<"cursor" | "continue">(saved0.playFrom ?? "cursor");
-  const [clickWhilePlaying, setClickWhilePlaying] = useState<"jump" | "cursor">(saved0.clickWhilePlaying ?? "jump");
+  const [clickWhilePlaying, setClickWhilePlaying] = useState<"jump" | "cursor">(saved0.clickWhilePlaying ?? "cursor");
   /** De cursor is tijdens het afspelen verzet: stoppen laat hem dan staan. */
   const cursorMoved = useRef(false);
   const [follow, setFollow] = useState(saved0.follow ?? true);
@@ -2733,18 +2733,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                   {
                     kind: "custom",
                     render: () => (
-                      <label className="ctxslider">
-                        <span>{s.clickVolume}</span>
-                        <input
-                          type="range" min={0} max={1} step={0.005}
-                          defaultValue={dbToFader(data.mix?.click?.volumeDb ?? 0)}
-                          onChange={(ev) => {
-                            const db = faderToDb(Number(ev.target.value));
-                            setMix("click", (x) => void (x.volumeDb = Number.isFinite(db) ? Math.round(db * 10) / 10 : -100));
-                          }}
-                        />
-                        <span className="num">{formatDb(data.mix?.click?.volumeDb ?? 0)}</span>
-                      </label>
+                      <ClickVolume
+                        label={s.clickVolume}
+                        db={data.mix?.click?.volumeDb ?? 0}
+                        onChange={(db) => setMix("click", (x) => void (x.volumeDb = db))}
+                      />
                     ),
                   },
                 ])
@@ -4193,5 +4186,26 @@ function TrackInserts({ inserts = [], onAddInsert, onOpenInsert, onInsertMenu, s
         <button className="slot fx add" title={s.fxAdd} onClick={(e) => onAddInsert(e)}>+</button>
       )}
     </div>
+  );
+}
+
+/** Het volume van de klik in zijn menu: het getal loopt mee met de schuif. */
+function ClickVolume({ label, db, onChange }: { label: string; db: number; onChange(db: number): void }) {
+  const [cur, setCur] = useState(db);
+  return (
+    <label className="ctxslider">
+      <span>{label}</span>
+      <input
+        type="range" min={0} max={1} step={0.005}
+        value={dbToFader(cur)}
+        onChange={(ev) => {
+          const v = faderToDb(Number(ev.target.value));
+          const next = Number.isFinite(v) ? Math.round(v * 10) / 10 : -100;
+          setCur(next);
+          onChange(next);
+        }}
+      />
+      <span className="num">{formatDb(cur)}</span>
+    </label>
   );
 }

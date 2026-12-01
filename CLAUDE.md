@@ -526,8 +526,8 @@ nooit een tweede.
   `master_peaks` in de status; `engineTrackSources`). Een stereospoor heeft
   twee balken (L, R), ook bij scherpstellen en meeluisteren.
 - **Klikken tijdens het afspelen** stopt het geluid niet (`clickWhilePlaying`
-  in de Play-menu): daarheen springen (standaard; de motor springt zonder stop)
-  of alleen de cursor zetten (knippert, volgende play begint daar).
+  in de Play-menu): daarheen springen (de motor springt zonder stop) of alleen
+  de cursor zetten (standaard sinds 1-12-2026; knippert, volgende play begint daar).
 - **Takes en comps** (30-11-2026): "N takes" in de spoorkop klapt de takes
   open. Bovenaan een comp-balk: meerdere comps per spoor (`src/lib/comps.ts`,
   `SongData.comps`; de actieve staat in `regions`), nieuw als kopie, wisselen,
