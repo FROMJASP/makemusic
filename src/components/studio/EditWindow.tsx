@@ -3584,11 +3584,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                             <span className="pv">{formatPan(tr.pan ?? 0)}</span>
                           </div>
                         ),
-                        fader: (parts.volume || parts.meter) && (
+                        fader: parts.volume && (
                           <MeterFader
                             vertical={heightOf(tr) >= 50}
                             db={tr.volumeDb ?? 0}
-                            meter={parts.meter}
+                            inHeader
                             sources={trackMeter(tr)}
                             title={s.volHint}
                             onChange={(v) => updateTrack(tr.id, (x) => void (x.volumeDb = v))}

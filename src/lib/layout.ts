@@ -10,11 +10,11 @@ export const ACCENTS = ["neutral", "blue", "green", "orange", "purple"] as const
 export type Accent = (typeof ACCENTS)[number];
 
 /** Wat er in een spoorkop van het Edit-venster staat; elk deel aan of uit. */
-export const TRACK_PARTS = ["rec", "monitor", "solo", "mute", "phase", "lanes", "input", "takeCount", "volume", "pan", "inserts", "meter"] as const;
+export const TRACK_PARTS = ["rec", "monitor", "solo", "mute", "phase", "lanes", "input", "takeCount", "volume", "pan", "inserts"] as const;
 export type TrackPart = (typeof TRACK_PARTS)[number];
 export const DEFAULT_PARTS: Record<TrackPart, boolean> = {
   rec: true, monitor: true, solo: true, mute: true, phase: false, lanes: false,
-  input: true, takeCount: true, volume: true, pan: true, inserts: false, meter: true,
+  input: true, takeCount: true, volume: true, pan: true, inserts: false,
 };
 
 export interface Layout {
@@ -27,7 +27,8 @@ export interface Layout {
   right: PanelId[];
   headers: "left" | "right";
   /** Hoe faders hun meter tonen: piek, RMS, piek en RMS samen, of VU; en hoe lang de pieklijn blijft. */
-  meter?: { mode: MeterMode; hold: PeakHold };
+  /** `headers` false: de fader in de spoorkoppen zonder meter (in de mixer altijd met). */
+  meter?: { mode: MeterMode; hold: PeakHold; headers?: boolean };
   /** Het Edit-venster staand: sporen naast elkaar bovenaan, de tijd naar beneden. */
   vertical?: boolean;
   /** Golfvormen lineair of in dB (standaard dB, zachte stukken goed zichtbaar). */
@@ -85,6 +86,8 @@ export function cleanLayout(x: unknown): Layout {
     meter: {
       mode: (["peak", "rms", "peakrms", "vu"] as const).includes(o.meter?.mode as MeterMode) ? (o.meter!.mode as MeterMode) : "peak",
       hold: (["off", "short", "long", "infinite"] as const).includes(o.meter?.hold as PeakHold) ? (o.meter!.hold as PeakHold) : "short",
+      // Vroeger was de meter een los onderdeel van de spoorkop; stond die uit, dan nu hier.
+      headers: o.meter?.headers === false || (o.parts as Record<string, unknown> | undefined)?.meter === false ? false : true,
     },
     parts: Object.fromEntries(
       TRACK_PARTS.map((k) => {

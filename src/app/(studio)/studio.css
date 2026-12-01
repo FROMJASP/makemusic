@@ -1563,3 +1563,33 @@ body.capdragging, body.capdragging * { cursor: var(--cur-grabbing) !important; u
 .studio .lane.trk.ghost { opacity: .45; }
 .studio .lane.trk.ghost > .hd { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0 6px, transparent 6px 12px); }
 body.panning, body.panning * { cursor: var(--cur-grabbing, grabbing) !important; user-select: none; }
+
+/* Liggende fader, net als de staande: verchroomde kap over de hele hoogte, dunne gleuf,
+   de meter als dunne lijn onderin, het getal alleen bij aanwijzen (geen overlap). */
+.studio .mfader:not(.v) { --cap: 14px; --mw: 3px; }
+.studio .mfader:not(.v) .lanes { inset: auto calc(var(--cap) / 2) 2px calc(var(--cap) / 2); height: var(--mw); gap: 1px; }
+.studio .mfader:not(.v) .groove { left: calc(var(--cap) / 2 - 2px); right: calc(var(--cap) / 2 - 2px); height: 3px; top: calc((100% - var(--mw) - 2px) / 2 - 1.5px); }
+.studio .mfader.nometer:not(.v) .groove { top: calc(50% - 1.5px); }
+.studio .mfader:not(.v) .zero { top: 3px; bottom: calc(var(--mw) + 4px); }
+.studio .mfader:not(.v) .knob, .studio .mfader.nometer:not(.v) .knob {
+  top: 0; bottom: 0; width: var(--cap); border-radius: 2px;
+  left: calc(var(--p) * (100% - var(--cap)));
+  background: linear-gradient(90deg, #fbfbfc 0%, #e2e2e5 30%, #b9b9be 46%, #48484d 49%, #2c2c30 51%, #a9a9ae 54%, #dadadd 72%, #f4f4f6 100%);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.85), 0 2px 6px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.9);
+}
+.studio .mfader:not(.v) .knob::before { top: 2px; bottom: 2px; left: 2px; right: 2px; background: repeating-linear-gradient(90deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); -webkit-mask: linear-gradient(90deg, #000 0 34%, transparent 34% 66%, #000 66%); mask: linear-gradient(90deg, #000 0 34%, transparent 34% 66%, #000 66%); }
+.studio .mfader:not(.v) .knob::after { top: 0; bottom: 0; left: calc(50% - .5px); width: 1px; background: #0d0d0e; }
+.studio .mfader:not(.v) .val {
+  right: auto; left: 50%; top: auto; bottom: calc(100% + 4px); transform: translateX(-50%); opacity: 0; transition: opacity .12s;
+  background: #111; padding: 1px 5px; border-radius: 3px; text-shadow: none; z-index: 4;
+}
+.studio .mfader:not(.v):hover .val, .studio .mfader:not(.v):active .val { opacity: 1; }
+.studio .mfader:not(.v) .clip { top: auto; bottom: 2px; right: 1px; width: 3px; height: var(--mw); }
+.studio .hd.th .th-hfader > .mfader, .studio .hd.th .th-hfader > .thc-p > .mfader { height: 20px; }
+.studio .hd.th.s-xs .th-hfader > .mfader, .studio .hd.th.s-xs .th-hfader > .thc-p > .mfader { height: 16px; --cap: 12px; }
+
+/* Mix-venster: hogere faders. Pan met zijn waarde naast elkaar, minder lucht rond de fader. */
+.studio .mixer .sec.pn { height: 42px; flex-direction: row; gap: 8px; }
+.studio .mixer .sec.fd { padding: 6px 6px 6px; }
+.studio .mixer .sec.fd .mfader.v { --cap: 34px; }
+.studio .mixer .sec.fd { --cap: 34px; }

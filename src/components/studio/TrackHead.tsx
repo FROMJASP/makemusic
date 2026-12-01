@@ -32,7 +32,6 @@ export const PART_SIZES: Record<TrackPart, HeadSize[]> = {
   volume: ["xs", "s", "m", "l"],
   pan: ["m", "l"],
   inserts: ["m", "l"],
-  meter: ["xs", "s", "m", "l"],
 };
 
 export interface HeadSlots {

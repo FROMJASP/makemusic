@@ -88,7 +88,7 @@ export function HeaderCustomizer({ s, onClose }: { s: StudioDict; onClose(): voi
               </div>
             )),
             fader: part("volume", (
-              <MeterFader vertical={size === "m" || size === "l"} db={0} meter={parts.meter} sources={() => [null]} title={s.partNames.volume} onChange={() => {}} />
+              <MeterFader vertical={size === "m" || size === "l"} db={0} inHeader sources={() => [null]} title={s.partNames.volume} onChange={() => {}} />
             )),
             inserts: part("inserts", (
               <div className="tins">

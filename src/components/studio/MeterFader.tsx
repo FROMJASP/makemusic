@@ -38,7 +38,7 @@ const store = (db: number) => (db <= -100 ? -100 : Math.round(db * 10) / 10);
 const toDb = (v: number) => (v > 0 ? 20 * Math.log10(v) : FLOOR);
 
 export function MeterFader({
-  db, onChange, sources, meter = true, title, vertical = false,
+  db, onChange, sources, meter = true, title, vertical = false, inHeader = false,
 }: {
   db: number;
   onChange(db: number): void;
@@ -48,6 +48,8 @@ export function MeterFader({
   title: string;
   /** Staand (een fader van onder naar boven), anders liggend. */
   vertical?: boolean;
+  /** In een spoorkop: dan geldt "Meter in track headers" uit het rechtsklikmenu. */
+  inHeader?: boolean;
 }) {
   const layout = useLayout();
   const mode: MeterMode = layout.meter?.mode ?? "peak";
@@ -70,7 +72,8 @@ export function MeterFader({
     vert.current = vertical;
     cfg.current = { mode, hold };
   });
-  const lanes = meter ? Math.max(1, sources().length) : 0;
+  const headersMeter = layout.meter?.headers !== false;
+  const lanes = meter && (!inHeader || headersMeter) ? Math.max(1, sources().length) : 0;
 
   // Het scrollwiel boven de fader verzet hem (Shift fijner); de tijdlijn scrolt dan niet mee.
   const box = useRef<HTMLDivElement>(null);
@@ -159,9 +162,9 @@ export function MeterFader({
   }, [lanes]);
 
   const p = mfPos(db);
-  const setMeter = (next: Partial<{ mode: MeterMode; hold: PeakHold }>) => {
+  const setMeter = (next: Partial<{ mode: MeterMode; hold: PeakHold; headers: boolean }>) => {
     const l = layoutNow();
-    setLayout({ ...l, meter: { mode: l.meter?.mode ?? "peak", hold: l.meter?.hold ?? "short", ...next } });
+    setLayout({ ...l, meter: { mode: l.meter?.mode ?? "peak", hold: l.meter?.hold ?? "short", headers: l.meter?.headers !== false, ...next } });
     setMenu(null);
   };
   const item = (label: string, on: boolean, fn: () => void) => (
@@ -243,6 +246,7 @@ export function MeterFader({
             {item("4 s", hold === "long", () => setMeter({ hold: "long" }))}
             {item("Until clicked", hold === "infinite", () => setMeter({ hold: "infinite" }))}
             <hr />
+            {item("Meter in track headers", headersMeter, () => setMeter({ headers: !headersMeter }))}
             {item("Reset clip light", false, () => { setClipReset((n) => n + 1); setMenu(null); })}
             {item("Volume to 0 dB", false, () => { onChange(0); setMenu(null); })}
           </MeterMenu>,

@@ -275,6 +275,10 @@ nooit een tweede.
 - **Linialen staan vast bovenaan** (`.rulers`, sticky), met de master erin.
 - **Mod+E** knipt een tijdselectie eruit op elk audiospoor (begin en eind), zonder
   selectie op de cursor. Rechtsklik op Grid: raster uit en terug.
+- **Fader is één onderdeel** (1-12-2026): geen losse Volume en Meter meer in de spoorkop; de meter
+  in de spoorkoppen staat aan of uit via rechtsklik op een fader (`Layout.meter.headers`, prop
+  `inHeader`). Liggend dezelfde verchroomde kap, het getal alleen bij aanwijzen. Mixer: pan naast
+  zijn waarde, hogere faders (`--cap` 34px).
 - **Fader-ontwerp** (1-12-2026, naar Logic): dunne gleuf (`.groove`), verchroomde kap met ribbels
   en middenstreep, meter als smalle kolom ernaast. `--cap` (maat van de kap) en `--mw` (meterkolom)
   per plek in CSS; de kap loopt van rand tot rand (positie via `--p`, slepen rekent `--cap` mee),
