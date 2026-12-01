@@ -33,7 +33,7 @@ async function project(p, { tracks = 4, drums = true } = {}) {
   if (drums) await add(/Drum track/);
   for (let i = 1; i < tracks; i++) await add(/Mono track/);
   // De drum-editor die bij een nieuw drumspoor opent weer dicht.
-  await p.locator(".drumed .x, button[title*='Close' i]").first().click().catch(() => {});
+  await p.getByRole("button", { name: /^Close$/ }).last().click({ timeout: 1500 }).catch(() => {});
   await p.mouse.click(700, 500);
   await p.waitForTimeout(300);
 }
@@ -158,6 +158,54 @@ const SHOTS = {
       const last = await fs.nth(n - 2).boundingBox();
       return { x: m.x, y: m.y + m.height * 0.36, width: last.x + last.width + 70 - m.x, height: m.height * 0.64 };
     }),
+
+  // Voorpagina: de studio naar je hand zetten (panelen slepen, koppen rechts, breedte).
+  layout: async () => {
+    await clip(
+      "layout",
+      (p) => project(p, { tracks: 4 }),
+      async (p) => {
+        await p.waitForTimeout(700);
+        // Tracks naar rechts slepen aan zijn kop.
+        const ph = await p.locator(".side .ph .pt").boundingBox();
+        await glide(p, { x: 700, y: 400 }, { x: ph.x + 20, y: ph.y + 8 }, 500);
+        await p.mouse.down();
+        await glide(p, { x: ph.x + 20, y: ph.y + 8 }, { x: 1395, y: 300 }, 1300);
+        await p.waitForTimeout(200);
+        await p.mouse.up();
+        await p.waitForTimeout(900);
+        // De spoorkoppen rechts, via View.
+        const view = p.locator(".appbar button", { hasText: /^View$/ }).first();
+        const vb = await view.boundingBox();
+        await glide(p, { x: 1300, y: 300 }, { x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 }, 600);
+        await view.click();
+        await p.waitForTimeout(500);
+        const item = p.locator(".viewdrop button", { hasText: /headers on the right/i }).first();
+        const ib = await item.boundingBox();
+        await glide(p, { x: vb.x + 20, y: vb.y + 10 }, { x: ib.x + 60, y: ib.y + ib.height / 2 }, 500);
+        await item.click();
+        await p.waitForTimeout(1100);
+        // Het Tracks-paneel breder slepen.
+        const pr = await p.locator('[data-panel="tracks"] > .pres').boundingBox();
+        await glide(p, { x: ib.x + 60, y: ib.y + 10 }, { x: pr.x + 3, y: 420 }, 600);
+        await p.mouse.down();
+        await glide(p, { x: pr.x + 3, y: 420 }, { x: pr.x - 110, y: 420 }, 900);
+        await p.mouse.up();
+        await p.waitForTimeout(800);
+        // De inspector weg.
+        const x = p.locator('[data-panel="inspector"] .hidep, [data-panel="inspector"] button[title*="Hide" i]').first();
+        const xb = await x.boundingBox().catch(() => null);
+        if (xb) {
+          await glide(p, { x: pr.x - 110, y: 420 }, { x: xb.x + xb.width / 2, y: xb.y + xb.height / 2 }, 700);
+          await x.click();
+          await p.waitForTimeout(1200);
+        }
+        await p.mouse.move(900, 700);
+        await p.screenshot({ path: join(OUT, "layout.jpg"), type: "jpeg", quality: 82 });
+      },
+      { x: 0, y: 0, width: 1440, height: 860 },
+    );
+  },
 
   // 2026-12-01: Edit | Mix
   "edit-mix": () =>

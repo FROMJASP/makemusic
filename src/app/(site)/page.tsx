@@ -12,9 +12,9 @@ import { latestRelease, Platform, Release, RELEASES_PAGE } from "@/lib/releases"
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "OhMyDAW: a complete, free DAW",
+  title: "OhMyDAW: the DAW the way you want it",
   description:
-    "Record, edit, mix and export, with its own audio engine for Windows, Mac and Linux. Free and open source.",
+    "A DAW you set up completely your way, that follows you to any computer. Free, open source, no license. For Windows, Mac and Linux.",
 };
 
 type Os = "windows" | "mac" | "linux" | null;
@@ -47,8 +47,6 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
           ? { href: "#download", label: s.downloadFor(s.linux) }
           : null;
 
-  const statusLabel = { works: s.statusWorks, desktop: s.statusDesktop, soon: s.statusSoon };
-
   return (
     <div className="site">
       <header className="top">
@@ -74,48 +72,30 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
       </section>
 
       <div className="shot">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/studio-edit.jpg" alt="" width={2880} height={1520} />
+        {/* Hoe je de studio naar je hand zet; maken met scripts/devlog-media.mjs layout. */}
+        <video src="/devlog/layout.mp4" poster="/devlog/layout.jpg" aria-label={s.yoursTitle} autoPlay muted loop playsInline preload="metadata" />
       </div>
 
       <section id="features" className="wrap">
-        <h2>{s.featuresTitle}</h2>
+        <h2>{s.yoursTitle}</h2>
+        <p className="intro">{s.yoursIntro}</p>
         <ul className="rows">
-          {s.features.map((f) => (
+          {s.yours.map((f) => (
             <li key={f.t}>
               <h3>{f.t}</h3>
               <p>{f.d}</p>
-              <span className={`state ${f.s}`}>{statusLabel[f.s]}</span>
             </li>
           ))}
         </ul>
       </section>
 
-      <section className="band">
-        <div className="wrap">
-          <div className="head">
-            <h2>{s.journeyTitle}</h2>
-          </div>
-          <p className="intro">{s.journeyIntro}</p>
-          <ol className="steps">
-            {s.journey.map((j, i) => (
-              <li key={i}>
-                <span className="n">{String(i + 1).padStart(2, "0")}</span>
-                <h3>{j.t}</h3>
-                <p>{j.d}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
-
       <section className="wrap truth">
         <div>
-          <h2>{s.truthTitle}</h2>
-          <p>{s.truthBody}</p>
+          <h2>{s.freeTitle}</h2>
+          <p>{s.freeBody}</p>
         </div>
         <ul>
-          {s.truthChecks.map((c) => (
+          {s.freeChecks.map((c) => (
             <li key={c}>
               <svg width="16" height="16" viewBox="0 0 14 14" aria-hidden>
                 <path d="M2.5 7.5l3 3 6-7" fill="none" stroke="#4fd36a" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
@@ -126,10 +106,9 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         </ul>
       </section>
 
-      <div className="shot small-shot">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/studio-mix.jpg" alt="" width={2880} height={1520} loading="lazy" />
-      </div>
+      <p className="wrap devnote">
+        {s.devNote} <Link href="/devlog">devlog</Link>.
+      </p>
 
       <section id="download" className="band">
         <div className="wrap">

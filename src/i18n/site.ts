@@ -3,85 +3,33 @@
 import type { Lang } from "./dict";
 
 const nl = {
-  navFeatures: "Wat het doet",
+  navFeatures: "Maak hem van jou",
   navDownload: "Download",
   openApp: "Open de studio",
   kicker: "Opnemen · bewerken · mixen · gratis",
-  title: "Een complete DAW. Gratis.",
+  title: "De DAW zoals jij hem wil.",
   lead:
-    "Neem op, knip, comp, programmeer drums, mix met effecten en exporteer, met de indeling die je kent van Pro Tools. Met een eigen geluidsmotor voor Windows, Mac en Linux.",
+    "Zet elk paneel waar jij wil, kies wat een spoor laat zien en neem je eigen sneltoetsen mee. Je studio gaat met je mee naar elke computer, en hij is helemaal van jou: gratis, open source, zonder licentie.",
   downloadFor: (os: string) => `Download voor ${os}`,
   downloadAll: "Download",
   tryBrowser: "Open in je browser",
   free: "Gratis en open source · Windows, Mac en Linux",
 
 
-  statusWorks: "Werkt al",
-  statusDesktop: "In de desktop-app",
-  statusSoon: "Binnenkort",
+  yoursTitle: "Helemaal van jou",
+  yoursIntro: "Elke DAW dwingt je in zijn manier van werken. OhMyDAW past zich aan jou aan, en we maken dit elke week beter.",
+  yours: [
+    { t: "Zet alles waar jij het wil", d: "Sleep panelen naar links of rechts, verberg wat je niet gebruikt, zet de spoorkoppen rechts zoals in Ableton of bewerk staand. Elk paneel zo breed als jij wil." },
+    { t: "Jij kiest wat een spoor laat zien", d: "Opnemen, meeluisteren, ingang, takes, pan, inserts, meter: zet aan wat je nodig hebt. Je ziet meteen hoe een spoor eruitziet als het klein, middel of groot is." },
+    { t: "Je eigen sneltoetsen", d: "Begin met de toetsen van Pro Tools, Logic, Ableton, Cubase of REAPER en verander wat je wil. Klik op een knop en druk zijn nieuwe toets." },
+    { t: "Je indeling gaat met je mee", d: "Log in op een andere computer en je studio staat er precies zo. Of bewaar je indeling als bestand en deel hem." },
+  ] as { t: string; d: string }[],
 
-  journeyTitle: "Van idee tot mix",
-  journeyIntro: "Alles wat je nodig hebt om een nummer af te maken, in één venster.",
-  journey: [
-    { t: "Schrijf", d: "Akkoorden, tempo, toonsoort en delen. Een drumpatroon eronder en je hebt een basis." },
-    { t: "Neem op", d: "Meerdere sporen tegelijk vanaf je geluidskaart, in een lus met een take per ronde." },
-    { t: "Bewerk", d: "Knippen, fades, crossfades, per maat je beste take kiezen, volume per region." },
-    { t: "Mix en exporteer", d: "Faders, pan, EQ, compressor, reverb en delay, en een WAV of losse stems eruit." },
-  ],
-
-  featuresTitle: "Wat er in zit",
-  features: [
-    {
-      t: "Edit- en Mix-venster",
-      d: "Sporen, regions met fades en crossfades, takes en comping, een mixer met inserts. Wisselen met één toets, zoals in Pro Tools.",
-      s: "works",
-    },
-    {
-      t: "Opnemen",
-      d: "Vanaf elke geluidskaart, mono of stereo, met gemeten vertraging die automatisch wordt rechtgezet, en loop-opnemen met een take per ronde.",
-      s: "works",
-    },
-    {
-      t: "Drumsequencer",
-      d: "Een stappenraster zoals de channel rack van FL Studio, met eigen klanken, swing, velocity en grooves om mee te beginnen.",
-      s: "works",
-    },
-    {
-      t: "Effecten",
-      d: "EQ, compressor, reverb, delay en limiter op elk spoor en op de master. Wat je hoort is wat je exporteert.",
-      s: "works",
-    },
-    {
-      t: "Exporteren",
-      d: "Een mixdown in WAV, 16 of 24 bit, of alle sporen als losse stems in één zip.",
-      s: "works",
-    },
-    {
-      t: "Jouw sneltoetsen",
-      d: "Sets per persoon, met templates van Pro Tools, Logic, Ableton, Cubase en REAPER. Klik op een knop en kies zijn toets.",
-      s: "works",
-    },
-    {
-      t: "Akkoorden en toonsoort",
-      d: "Typ akkoorden in de tijdlijn, transponeer, en zie welke akkoorden bij je toonsoort horen. Handig, niet verplicht.",
-      s: "works",
-    },
-    {
-      t: "Lage vertraging",
-      d: "De desktop-app praat rechtstreeks met je geluidskaart (ook ASIO), zodat je jezelf zonder hoorbare vertraging hoort.",
-      s: "soon",
-    },
-    {
-      t: "Piano roll en MIDI",
-      d: "Instrumenten spelen en bewerken met een piano roll en je MIDI-keyboard.",
-      s: "soon",
-    },
-  ] as { t: string; d: string; s: "works" | "desktop" | "soon" }[],
-
-  truthTitle: "Gratis en van iedereen",
-  truthBody:
-    "OhMyDAW is open source onder de AGPL. Geen abonnement, geen advertenties. Je opnames blijven op je eigen computer; alleen je projectgegevens staan op de server. Wil je iets verbeteren of toevoegen? De code staat open en bijdragen zijn welkom.",
-  truthChecks: ["geen abonnement", "open source (AGPL-3.0)", "opnames blijven bij jou", "Windows, Mac en Linux"],
+  freeTitle: "Van jou, zonder licentie",
+  freeBody:
+    "Geen licentiecode, geen abonnement, geen dongle, geen account nodig. OhMyDAW is open source onder de AGPL: de code is van iedereen en blijft dat. Je projecten zijn gewone mappen op je eigen schijf, je opnames gewone WAV-bestanden.",
+  freeChecks: ["geen licentie of abonnement", "open source (AGPL-3.0)", "projecten en opnames op je eigen schijf", "Windows, Mac en Linux"],
+  devNote: "OhMyDAW is volop in ontwikkeling. Wat er nieuw is staat in de",
 
   downloadTitle: "Download OhMyDAW",
   downloadIntro: "Dezelfde studio in een eigen venster, die zichzelf bijwerkt. Opnemen zonder hoorbare vertraging komt er binnenkort bij.",
@@ -121,85 +69,33 @@ const nl = {
 export type SiteDict = typeof nl;
 
 const en: SiteDict = {
-  navFeatures: "What it does",
+  navFeatures: "Make it yours",
   navDownload: "Download",
   openApp: "Open the studio",
   kicker: "Record · edit · mix · free",
-  title: "A complete DAW. Free.",
+  title: "The DAW the way you want it.",
   lead:
-    "Record, cut, comp, program drums, mix with effects and export, in the layout you know from Pro Tools. With its own audio engine for Windows, Mac and Linux.",
+    "Put every panel where you want it, choose what each track shows and bring your own shortcuts. Your studio follows you to any computer, and it is completely yours: free, open source, no license.",
   downloadFor: (os: string) => `Download for ${os}`,
   downloadAll: "Download",
   tryBrowser: "Open in your browser",
   free: "Free and open source · Windows, Mac and Linux",
 
 
-  statusWorks: "Works today",
-  statusDesktop: "In the desktop app",
-  statusSoon: "Coming soon",
+  yoursTitle: "Completely yours",
+  yoursIntro: "Every DAW makes you work its way. OhMyDAW bends to yours, and we make this better every week.",
+  yours: [
+    { t: "Put everything where you want it", d: "Drag panels left or right, hide what you don't use, put the track headers on the right like Ableton or edit vertically. Make any panel as wide as you like." },
+    { t: "You choose what a track shows", d: "Record, monitor, input, takes, pan, inserts, meter: turn on what you need. You see right away how a track looks when it's small, medium or large." },
+    { t: "Your own shortcuts", d: "Start from the keys of Pro Tools, Logic, Ableton, Cubase or REAPER and change anything. Click a button and press its new key." },
+    { t: "Your setup travels with you", d: "Log in on another computer and your studio looks exactly the same. Or save your layout as a file and share it." },
+  ] as { t: string; d: string }[],
 
-  journeyTitle: "From idea to mix",
-  journeyIntro: "Everything you need to finish a song, in one window.",
-  journey: [
-    { t: "Write", d: "Chords, tempo, key and sections. Put a drum pattern under it and you have a foundation." },
-    { t: "Record", d: "Several tracks at once from your audio interface, in a loop with one take per pass." },
-    { t: "Edit", d: "Cut, fades, crossfades, pick your best take per bar, volume per region." },
-    { t: "Mix and export", d: "Faders, pan, EQ, compressor, reverb and delay, and out comes a WAV or separate stems." },
-  ],
-
-  featuresTitle: "What's inside",
-  features: [
-    {
-      t: "Edit and Mix windows",
-      d: "Tracks, regions with fades and crossfades, takes and comping, a mixer with inserts. Switch with one key, like in Pro Tools.",
-      s: "works",
-    },
-    {
-      t: "Recording",
-      d: "From any audio interface, mono or stereo, with measured latency corrected automatically, and loop recording with one take per pass.",
-      s: "works",
-    },
-    {
-      t: "Drum sequencer",
-      d: "A step grid like FL Studio's channel rack, with its own sounds, swing, velocity and grooves to start from.",
-      s: "works",
-    },
-    {
-      t: "Effects",
-      d: "EQ, compressor, reverb, delay and limiter on every track and on the master. What you hear is what you export.",
-      s: "works",
-    },
-    {
-      t: "Export",
-      d: "A mixdown as WAV, 16 or 24 bit, or every track as separate stems in one zip.",
-      s: "works",
-    },
-    {
-      t: "Your hotkeys",
-      d: "Sets per person, with templates from Pro Tools, Logic, Ableton, Cubase and REAPER. Click a button and pick its key.",
-      s: "works",
-    },
-    {
-      t: "Chords and key",
-      d: "Type chords into the timeline, transpose, and see which chords belong to your key. Handy, never in the way.",
-      s: "works",
-    },
-    {
-      t: "Low latency",
-      d: "Its own audio engine talks straight to your audio interface: ASIO on Windows, Core Audio on Mac, ALSA and JACK on Linux, with the buffer size you choose.",
-      s: "works",
-    },
-    {
-      t: "Piano roll and MIDI",
-      d: "Play and edit instruments with a piano roll and your MIDI keyboard.",
-      s: "soon",
-    },
-  ],
-
-  truthTitle: "Free, and everyone's",
-  truthBody:
-    "OhMyDAW is open source under the AGPL. No subscription, no ads. Your recordings stay on your own computer, and you don't need an account. Want to improve or add something? The code is open and contributions are welcome.",
-  truthChecks: ["no subscription", "open source (AGPL-3.0)", "recordings stay with you", "Windows, Mac and Linux"],
+  freeTitle: "Yours, without a license",
+  freeBody:
+    "No license key, no subscription, no dongle, no account needed. OhMyDAW is open source under the AGPL: the code belongs to everyone and stays that way. Your projects are plain folders on your own drive, your recordings plain WAV files.",
+  freeChecks: ["no license or subscription", "open source (AGPL-3.0)", "projects and recordings on your own drive", "Windows, Mac and Linux"],
+  devNote: "OhMyDAW is in active development. See what's new in the",
 
   downloadTitle: "Download OhMyDAW",
   downloadIntro: "A native audio engine that talks straight to your interface, and it updates itself.",

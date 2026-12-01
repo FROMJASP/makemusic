@@ -423,6 +423,12 @@ nooit een tweede.
   drie kanalen als faders: O drums, M bas en keys, D zang, met een opbouw per
   acht maten; de piek als rij over de letter; stil bij reduced motion).
   Geen kaartjes: rijen met lijnen die uitvloeien. De site verandert nog veel.
+- **Boodschap van de voorpagina** (Jasper, 1-12-2026): "The DAW the way you want it": de DAW
+  helemaal naar je hand zetten (indeling, spoorkoppen, sneltoetsen, je indeling op je account)
+  en hij is van jou zonder licentie. Geen lijst van alles wat erin zit en geen "van idee tot
+  mix" zolang we volop bouwen. Bovenaan een video (`public/devlog/layout.mp4`, maken met
+  `node scripts/devlog-media.mjs layout`); de rijen staan in `yours` in `src/i18n/site.ts`.
+  Werk die bij zodra het aanpassen beter wordt (een van de usp's).
 - `/` is de landingspagina (`src/app/(site)`, stijl `site.css`), met downloads
   en schermafdrukken van de studio (`public/studio-edit.jpg`, `studio-mix.jpg`,
   gemaakt met headless Chromium op het demostuk). De app begint op `/studio`.
