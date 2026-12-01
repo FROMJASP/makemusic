@@ -31,6 +31,11 @@ export interface Layout {
   meter?: { mode: MeterMode; hold: PeakHold; headers?: boolean };
   /** Het Edit-venster staand: sporen naast elkaar bovenaan, de tijd naar beneden. */
   vertical?: boolean;
+  /**
+   * Waar een verborgen paneel stond (kant en plek), zodat het daar terugkomt en zijn
+   * rand aan die kant staat, niet aan de kant van de standaard.
+   */
+  lastPlace?: Partial<Record<PanelId, { side: "left" | "right"; index: number }>>;
   /** De tijdliniaal (min:sec) onderaan het Edit-venster, zoals Ableton (standaard). */
   timeBottom?: boolean;
   /** Golfvormen lineair of in dB (standaard dB, zachte stukken goed zichtbaar). */
@@ -86,6 +91,11 @@ export function cleanLayout(x: unknown): Layout {
     vertical: o.vertical === true,
     waveform: o.waveform === "linear" ? "linear" : "db",
     timeBottom: o.timeBottom !== false,
+    lastPlace: Object.fromEntries(
+      Object.entries(o.lastPlace ?? {}).filter(
+        ([k, v]) => (PANELS as readonly string[]).includes(k) && v && (v.side === "left" || v.side === "right") && Number.isInteger(v.index),
+      ),
+    ),
     meter: {
       mode: (["peak", "rms", "peakrms", "vu"] as const).includes(o.meter?.mode as MeterMode) ? (o.meter!.mode as MeterMode) : "peak",
       hold: (["off", "short", "long", "infinite"] as const).includes(o.meter?.hold as PeakHold) ? (o.meter!.hold as PeakHold) : "short",
@@ -118,17 +128,33 @@ export function hidden(l: Layout): PanelId[] {
 
 /** Een paneel ergens neerzetten: aan een kant op plek `index`, of weg (side null). */
 export function movePanel(l: Layout, p: PanelId, side: "left" | "right" | null, index?: number): Layout {
+  // Verbergen: onthouden waar hij stond.
+  const was: { side: "left" | "right"; index: number } | null = l.left.includes(p)
+    ? { side: "left", index: l.left.indexOf(p) }
+    : l.right.includes(p)
+      ? { side: "right", index: l.right.indexOf(p) }
+      : null;
   const left = l.left.filter((x) => x !== p);
   const right = l.right.filter((x) => x !== p);
   if (side === "left") left.splice(index ?? left.length, 0, p);
   if (side === "right") right.splice(index ?? right.length, 0, p);
-  return { ...l, left, right };
+  const lastPlace = side === null && was ? { ...(l.lastPlace ?? {}), [p]: was } : l.lastPlace;
+  return { ...l, left, right, ...(lastPlace ? { lastPlace } : {}) };
 }
 
-/** Een paneel tonen of verbergen; tonen zet het terug aan de kant van de standaard. */
+/** Aan welke kant een (verborgen) paneel hoort: waar het laatst stond, anders de standaard. */
+export function sideOf(l: Layout, p: PanelId): "left" | "right" {
+  if (l.left.includes(p)) return "left";
+  if (l.right.includes(p)) return "right";
+  return l.lastPlace?.[p]?.side ?? (LAYOUT_TEMPLATES.default.parts.right.includes(p) ? "right" : "left");
+}
+
+/** Een paneel tonen of verbergen; tonen zet het terug waar het laatst stond. */
 export function togglePanel(l: Layout, p: PanelId): Layout {
   if (l.left.includes(p) || l.right.includes(p)) return movePanel(l, p, null);
-  const home = LAYOUT_TEMPLATES.default.parts.right.includes(p) ? "right" : "left";
+  const last = l.lastPlace?.[p];
+  if (last) return movePanel(l, p, last.side, Math.min(last.index, (last.side === "left" ? l.left : l.right).length));
+  const home = sideOf(l, p);
   return movePanel(l, p, home, home === "left" ? 0 : undefined);
 }
 

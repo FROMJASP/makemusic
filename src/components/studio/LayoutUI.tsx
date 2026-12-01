@@ -10,7 +10,7 @@ import type { StudioDict } from "@/i18n/studio";
 import {
   ACCENTS, cleanLayout, defaultLayout, exportLayout, hidden, importLayout, layoutNow, LAYOUT_TEMPLATES, movePanel,
   setLayout, subscribeLayout, togglePanel, type Accent, type Layout, type LayoutTemplate, type PanelId,
-  TRACK_PARTS, type TrackPart, PANEL_WIDTHS, type SizedPanel,
+  TRACK_PARTS, type TrackPart, PANEL_WIDTHS, type SizedPanel, sideOf,
 } from "@/lib/layout";
 
 /** Knoppen die in de spoorkop een teken zijn, staan hier ook zo; de rest met hun naam. */
@@ -276,8 +276,8 @@ export function PanelRail({ side, s, start }: {
   start?: (p: PanelId, fromRail: boolean) => (e: React.PointerEvent<HTMLElement>) => void;
 }) {
   const l = useLayout();
-  const home = (p: PanelId) => (LAYOUT_TEMPLATES.default.parts.right.includes(p) ? "right" : "left");
-  const off = hidden(l).filter((p) => home(p) === side);
+  // De rand van een verborgen paneel staat aan de kant waar het laatst stond.
+  const off = hidden(l).filter((p) => sideOf(l, p) === side);
   if (!off.length) return null;
   return (
     <div className={`prail ${side}`} style={{ order: side === "left" ? -1 : 999 }}>

@@ -1629,3 +1629,6 @@ body.panning, body.panning * { cursor: var(--cur-grabbing, grabbing) !important;
 /* De tijdliniaal onderaan (zoals Ableton): vast onder de master. */
 .studio .rulers.bottom { top: auto; bottom: 0; z-index: 9; box-shadow: 0 -2px 6px rgba(0,0,0,.35); border-top: 1px solid #0c0c0d; }
 .studio .edit.tbottom .lane.trk.masterlane { bottom: 19px; }
+/* "+ New track" alleen als je eroverheen gaat (Jasper, 2-12-2026); de plek blijft klikbaar. */
+.studio .lane.addrow .addtrk { opacity: 0; transition: opacity .15s; }
+.studio .lane.addrow:hover .addtrk, .studio .lane.addrow .addtrk:focus-visible { opacity: 1; }

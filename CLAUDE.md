@@ -301,7 +301,10 @@ nooit een tweede.
 - **Delete/Backspace op een spoor** (2-12-2026): na een klik in een spoorkop of de Tracks-lijst
   (`trackFocus`) verwijdert Delete de geselecteerde sporen; een klik in de tijdlijn zet dat uit.
   **Spoor toevoegen**: `openAddMenu` vanuit de rij "+ New track" onder de sporen (`.addrow`), de lege
-  plek eronder (`.lanefill`, dubbelklik of rechtsklik) en de strook `.addstrip` in de mixer.
+  plek eronder (`.lanefill`, dubbelklik of rechtsklik) en de strook `.addstrip` in de mixer. De knop
+  "+ New track" verschijnt pas bij aanwijzen.
+- **Verborgen paneel onthoudt zijn plek** (`Layout.lastPlace`, `sideOf`): de rand staat aan de kant
+  waar het laatst stond en tonen zet het daar terug.
   **Groepen** (rustig, Jasper: "teveel effect met kleur"): dunne lijn in de groepskleur op de kop,
   leden ingesprongen met een smalle lijn in `--gc`, `.glast` sluit af.
 - **Tijdliniaal onderaan** (2-12-2026, zoals Ableton, standaard): `Layout.timeBottom`, `minsecLaneEl()`
