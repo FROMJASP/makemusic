@@ -148,9 +148,7 @@ export function MeterFader({
         }
         const pk = peaks.current[i];
         if (pk) {
-          const at = `${mfPos(line[i]) * 100}%`;
-          if (vert.current) pk.style.bottom = at;
-          else pk.style.left = at;
+          pk.style.setProperty("--p", String(mfPos(line[i])));
           pk.style.opacity = h !== "off" && line[i] > FLOOR + 1 ? "1" : "0";
         }
         if (d >= 0) clip.current?.classList.add("on");
@@ -178,7 +176,7 @@ export function MeterFader({
     <>
       <div
         ref={box}
-        className={`mfader ${vertical ? "v" : ""} m-${mode}`}
+        className={`mfader ${vertical ? "v" : ""} m-${mode} ${lanes ? "" : "nometer"}`}
         title={title}
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => {
@@ -196,10 +194,13 @@ export function MeterFader({
           if (e.altKey) return onChange(0);
           e.currentTarget.setPointerCapture(e.pointerId);
           const r = e.currentTarget.getBoundingClientRect();
-          // Naast het greepje klikken springt erheen; op het greepje pak je het vast.
-          const len = vertical ? r.height : r.width;
-          const at = vertical ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
-          const start = Math.abs(at - p) * len > 8 ? at : p;
+          // De kap loopt van rand tot rand; zijn midden is de waarde. Naast de kap
+          // klikken springt erheen, op de kap pak je hem vast.
+          const cap = parseFloat(getComputedStyle(e.currentTarget).getPropertyValue("--cap")) || 0;
+          const len = Math.max(1, (vertical ? r.height : r.width) - cap);
+          const raw = vertical ? 1 - (e.clientY - r.top - cap / 2) / len : (e.clientX - r.left - cap / 2) / len;
+          const at = Math.max(0, Math.min(1, raw));
+          const start = Math.abs(at - p) * len > Math.max(6, cap / 2) ? at : p;
           if (start !== p) onChange(store(mfDb(start)));
           drag.current = { x: vertical ? -e.clientY : e.clientX, p: start, w: len };
         }}
@@ -221,9 +222,10 @@ export function MeterFader({
             </span>
           ))}
         </span>
-        <span className="zero" style={vertical ? { bottom: `${mfPos(0) * 100}%` } : { left: `${mfPos(0) * 100}%` }} />
+        <span className="groove" />
+        <span className="zero" style={{ ["--p" as string]: mfPos(0) }} />
         <span className="clip" ref={clip} onClick={(e) => { e.stopPropagation(); e.currentTarget.classList.remove("on"); }} />
-        <span className="knob" style={vertical ? { bottom: `${p * 100}%` } : { left: `${p * 100}%` }} />
+        <span className="knob" style={{ ["--p" as string]: p }} />
         <span className="val num">{formatDb(db)}</span>
       </div>
       {menu &&

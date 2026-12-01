@@ -116,7 +116,7 @@ function Strip({ st, s }: { st: StripSpec; s: StudioDict }) {
       <div className="sec fd">
         <div className="scale num">
           {SCALE.map((d) => (
-            <span key={d} style={{ bottom: `calc(3px + ${mfPos(d)} * (100% - 6px))` }}>{d > 0 ? `+${d}` : d}</span>
+            <span key={d} style={{ bottom: `calc(var(--cap) / 2 + ${mfPos(d)} * (100% - var(--cap)))` }}>{d > 0 ? `+${d}` : d}</span>
           ))}
         </div>
         {/* Fader en meter in één: het niveau loopt door de fader, het greepje is het volume. */}

@@ -7,6 +7,8 @@ export interface DevlogEntry {
   version?: string;
   title: string;
   items: string[];
+  /** Beeld bij de regel: plaatjes en korte stille video's (lus), uit public/devlog/. Maken met scripts/devlog-media.mjs. */
+  media?: { src: string; alt: string; caption?: string }[];
 }
 
 export const DEVLOG: DevlogEntry[] = [
@@ -34,6 +36,15 @@ export const DEVLOG: DevlogEntry[] = [
       "The Tracks list has a search field. Click a track in the list and the Edit window scrolls to it.",
       "Drag the edge of the Tracks list or the right-hand panel to make it wider or narrower; double-click for the default.",
       "Scroll over any fader to move it (Shift for fine steps). Groups show the regions of their tracks, also when the group is closed.",
+      "Faders look like faders now: a chrome cap on a thin slot, with the meter right next to it.",
+      "Edit and Mix are one switch at the top right. Want the Mix on a second screen? Right-click the switch, or View > Mix in its own window.",
+    ],
+    media: [
+      { src: "/devlog/tracks-reorder.mp4", alt: "Dragging tracks in the Tracks list; the tracks in the Edit window move along", caption: "Drag tracks in the list, the Edit window follows." },
+      { src: "/devlog/faders.jpg", alt: "The Mix window with chrome faders and meters", caption: "New faders in the Mix window." },
+      { src: "/devlog/track-headers.jpg", alt: "The Customize track headers window with a track at four sizes", caption: "Customize track headers: click a part to show or hide it." },
+      { src: "/devlog/master-bottom.jpg", alt: "The Edit window with the master track at the bottom", caption: "The master sits at the bottom of the Edit window." },
+      { src: "/devlog/edit-mix.jpg", alt: "The Edit and Mix switch with its right-click menu", caption: "Edit | Mix, with the Mix in its own window one right-click away." },
     ],
   },
   {

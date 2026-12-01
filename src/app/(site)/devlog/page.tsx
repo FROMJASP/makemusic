@@ -40,6 +40,21 @@ export default function Devlog() {
                     <li key={x}>{x}</li>
                   ))}
                 </ul>
+                {e.media && (
+                  <div className="media">
+                    {e.media.map((m) => (
+                      <figure key={m.src}>
+                        {/\.(mp4|webm)$/.test(m.src) ? (
+                          <video src={m.src} aria-label={m.alt} autoPlay muted loop playsInline preload="metadata" />
+                        ) : (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={m.src} alt={m.alt} loading="lazy" />
+                        )}
+                        {m.caption && <figcaption>{m.caption}</figcaption>}
+                      </figure>
+                    ))}
+                  </div>
+                )}
               </div>
             </li>
           ))}

@@ -272,6 +272,10 @@ nooit een tweede.
 - **Linialen staan vast bovenaan** (`.rulers`, sticky), met de master erin.
 - **Mod+E** knipt een tijdselectie eruit op elk audiospoor (begin en eind), zonder
   selectie op de cursor. Rechtsklik op Grid: raster uit en terug.
+- **Fader-ontwerp** (1-12-2026, naar Logic): dunne gleuf (`.groove`), verchroomde kap met ribbels
+  en middenstreep, meter als smalle kolom ernaast. `--cap` (maat van de kap) en `--mw` (meterkolom)
+  per plek in CSS; de kap loopt van rand tot rand (positie via `--p`, slepen rekent `--cap` mee),
+  de schaal in de mixer gebruikt dezelfde `--cap`.
 - **Fader = volume en meter in één** (Jasper: "volume bar en fader noem ik vanaf nu
   gewoon fader"): `MeterFader` overal (spoorkop, mixer, staand bewerken).
   Rechtsklik: Peak, RMS, Peak + RMS, VU (0 VU = -18 dBFS), piekhouder
@@ -289,6 +293,10 @@ nooit een tweede.
   na 15 s stilte (pointermove/keydown/focus).
 - **Devlog** op `/devlog` (`src/content/devlog.ts`): zet elke nieuwe feature erbij,
   in het Engels, voor muzikanten geschreven.
+  **Met beeld** (Jasper, 1-12-2026: zonder plaatjes "meer AI slop"): `media` per regel, plaatjes
+  en korte stille video's (mp4, lus) in `public/devlog/`, gemaakt met
+  `node scripts/devlog-media.mjs <naam>` (headless tegen :4027, het dev-knopje verborgen).
+  Voeg bij een nieuwe feature een opname toe aan `SHOTS` in dat script.
 - **Tempo bewerken** (`TempoField` in `EditWindow.tsx`): klik om te typen,
   slepen omhoog of omlaag (Shift fijn), pijltjes (Shift tien). Decimalen mogen.
 - **Transportmenu's** (rechtermuisknop): Play kiest of stoppen teruggaat naar de
