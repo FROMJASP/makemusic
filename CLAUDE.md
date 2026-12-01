@@ -8,7 +8,9 @@ en DAW. Logo: de letters OMD als ledmeter, gerekend in `brand/make.py`
 Repo `FROMJASP/ohmydaw`, desktop-id `com.ohmydaw.app`, crates `ohmydaw-engine`
 en `ohmydaw-desktop`. Opslagsleutels in de browser (`makemusic-*`, IndexedDB
 `makemusic`) blijven zo heten, anders raakt iemand zijn opnames kwijt. De map
-op de Mini en de launchd-naam heten nog makemusic.
+op de Mini heet sinds 1-12-2026 `~/Projects/ohmydaw` (`~/Projects/makemusic` is
+een symlink ernaar); de launchd-naam heet nog `makemusic-dev`, want de
+geheugenwacht in iam-platform kent hem zo.
 
 **Een volledige DAW**, in de stijl van Pro Tools, in de browser en als
 desktop-app. **Alleen Engels** (Jasper, 29-11-2026: "nederlands hoef je niet
@@ -22,7 +24,7 @@ mixen en exporteren. Geen figuurtjes of perkament (28-11-2026).
 
 ## Meteen weten
 
-- **Lokaal**: `~/Projects/makemusic`, branch `dev`, dev-server permanent op
+- **Lokaal**: `~/Projects/ohmydaw`, branch `dev`, dev-server permanent op
   `:4027` via launchd `com.iamstudios.makemusic-dev`. Live op
   <https://mini.ohmydaw.com> (Caddy, DNS en certificaat via Jaspers eigen
   Cloudflare; het token staat in `~/.secrets/cloudflare-jasper.env` en, kaal,
