@@ -1549,3 +1549,18 @@ body.capdragging, body.capdragging * { cursor: var(--cur-grabbing) !important; u
 .studio .dash .community .links .b { height: 26px; padding: 0 14px; display: inline-flex; align-items: center; text-decoration: none; }
 .studio .dash .community .links a:not(.b) { color: var(--ink2); }
 .studio .dash .community .links a:not(.b):hover { color: var(--ink); }
+
+/* Verborgen sporen: grijs in de lijst met een oogje; met H even zichtbaar, gedimd. */
+.studio .side .list > div .eye { all: unset; cursor: var(--cur-pointer); flex: none; width: 20px; height: 18px; display: grid; place-items: center; border-radius: 3px; color: var(--ink3); opacity: 0; }
+.studio .side .list > div:hover .eye, .studio .side .list > div .eye.off { opacity: 1; }
+.studio .side .list > div .eye:hover { color: var(--ink); background: rgba(255,255,255,.08); }
+.studio .side .list > div.hid { color: var(--ink3); }
+.studio .side .list > div.hid .tn { font-style: italic; opacity: .7; }
+.studio .side .list > div.hid .pick { opacity: .4; }
+.studio .side .list > div .del { margin-left: auto; }
+.studio .side .list > div .del + .eye { margin-left: 0; }
+.studio .side .list > div .tn + .eye { margin-left: auto; }
+.studio .side .ph .showhid { width: auto; height: 20px; padding: 0 8px; font-size: 11px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+.studio .lane.trk.ghost { opacity: .45; }
+.studio .lane.trk.ghost > .hd { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0 6px, transparent 6px 12px); }
+body.panning, body.panning * { cursor: var(--cur-grabbing, grabbing) !important; user-select: none; }

@@ -51,6 +51,8 @@ export interface TrackSpec {
   inserts?: Effect[];
   /** Takes die je niet meer wilt zien maar niet weggooit (hun id's). */
   hiddenTakes?: string[];
+  /** Verborgen in het Edit-venster (en de mixer); in de Tracks-lijst grijs, H laat hem even zien. */
+  hidden?: boolean;
   /** Een geluidsspoor (standaard), een drumspoor met een sequencer, of een groep (een bus voor andere sporen). */
   kind?: "audio" | "drums" | "group";
   /** Het id van de groep waar dit spoor in speelt (in plaats van de master). */
@@ -155,6 +157,8 @@ export interface StudioState {
   inspector?: boolean;
   /** Hoogte van het klik- en akkoordspoor (`__click`, `__chords`). */
   pseudoHeights?: Record<string, number>;
+  /** Verborgen vaste sporen: `__click`, `__master`. */
+  hiddenLanes?: string[];
   mute?: Record<string, boolean>;
   solo?: Record<string, boolean>;
   view?: "edit" | "mix";

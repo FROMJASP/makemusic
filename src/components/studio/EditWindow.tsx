@@ -290,6 +290,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Tijdens het verslepen van een paneel: de voorlopige indeling, zodat de rest al opzij schuift.
   /** Het venster "Customize track headers". */
   const [headCustom, setHeadCustom] = useState(false);
+  /** Verborgen sporen even tonen (H), zoals in Pro Tools; niet bewaard. */
+  const [revealHidden, setRevealHidden] = useState(false);
+  /** Verborgen vaste sporen (Click, Master), bewaard in de studiostand. */
+  const [hiddenLanes, setHiddenLanes] = useState<string[]>(saved0.hiddenLanes ?? []);
+  const laneHidden = (id: "__click" | "__master") => hiddenLanes.includes(id);
+  const toggleLane = (id: "__click" | "__master") => setHiddenLanes((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
   /** De melding over ontbrekende audio weggeklikt (tot het project opnieuw opent). */
   const [missingDismissed, setMissingDismissed] = useState(false);
   const panelDrag = usePanelDrag(s);
@@ -543,14 +549,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Vanaf 24 px: lager dan ~50 wordt de kop één rij (naam, knoppen, volume).
   const HEIGHTS = [24, 40, 56, 80, 120, 170, 250];
   const DEFAULT_H = 56;
+  /** Welke sporen geselecteerd zijn: de reeks, of anders alleen het gekozen spoor. */
+  const chosen: ReadonlySet<string> = selTracks.has(selected) ? selTracks : new Set([selected]);
   /** Tijdens het slepen alleen hier, pas bij loslaten in het stuk. */
   const [dragH, setDragH] = useState<{ id: string; h: number } | null>(null);
   const [resizing, setResizing] = useState<{ id: string; y: number; h: number } | null>(null);
-  const heightOf = (tr: TrackSpec) => (dragH?.id === tr.id ? dragH.h : (tr.height ?? DEFAULT_H));
+  /** Sleep je de hoogte van een geselecteerd spoor, dan gaan de andere geselecteerde mee. */
+  const heightOf = (tr: TrackSpec) =>
+    dragH && (dragH.id === tr.id || (chosen.has(dragH.id) && chosen.has(tr.id))) ? dragH.h : (tr.height ?? DEFAULT_H);
   function setHeight(id: string, h: number) {
     const v = Math.max(HEIGHTS[0], Math.min(320, Math.round(h)));
     // Alleen precies de standaard weglaten; kleiner moet bewaard blijven (sprong anders terug naar 56).
-    updateTrack(id, (x) => void (v === DEFAULT_H ? delete x.height : (x.height = v)));
+    const ids = chosen.has(id) ? [...chosen] : [id];
+    update((d) => {
+      for (const x of tracksOf(d)) if (ids.includes(x.id)) { if (v === DEFAULT_H) delete x.height; else x.height = v; }
+    });
   }
   /** Hoogte van het klik- en akkoordspoor: studiostand, net als de zoom. */
   const [pseudoHeights, setPseudoHeights] = useState<Record<string, number>>(saved0.pseudoHeights ?? {});
@@ -805,6 +818,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   };
   /** De sporen zoals het scherm ze toont: een groep met zijn leden eronder (ingeklapt: verborgen). */
   const ordered = orderOf(tracks);
+  /** Verborgen: het spoor zelf, of de groep waar het in zit. */
+  const isHiddenTrack = (tr: TrackSpec) => !!tr.hidden || (!!tr.group && !!tracks.find((g) => g.id === tr.group && g.kind === "group")?.hidden);
+  /** De sporen die het Edit-venster tekent. */
+  const editRows = ordered.filter((o) => !o.hidden && (revealHidden || !isHiddenTrack(o.tr)));
+  /** Sporen verbergen of tonen (de selectie, of één spoor). */
+  function setTracksHidden(ids: string[], hide: boolean) {
+    update((d) => {
+      for (const t of tracksOf(d)) if (ids.includes(t.id)) { if (hide) t.hidden = true; else delete t.hidden; }
+    });
+  }
 
   // ---------------------------------------------------------------- Tracks-lijst
   // Zoeken (naam, of een groep met een lid dat zo heet) en verslepen in volgorde.
@@ -871,13 +894,43 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   }
+  // Middelste muisknop (scrollwiel indrukken) en slepen: het beeld schuift mee, zoals in
+  // de meeste DAW's. Buiten React om, zodat het vloeiend blijft.
+  useEffect(() => {
+    const el = editRef.current;
+    if (!el) return;
+    const down = (e: PointerEvent) => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      const x0 = e.clientX, y0 = e.clientY, l0 = el.scrollLeft, t0 = el.scrollTop;
+      document.body.classList.add("panning");
+      const move = (ev: PointerEvent) => {
+        el.scrollLeft = l0 - (ev.clientX - x0);
+        el.scrollTop = t0 - (ev.clientY - y0);
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        document.body.classList.remove("panning");
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+    };
+    // Geen automatisch scrollen van de browser bij een middelste klik.
+    const aux = (e: MouseEvent) => e.button === 1 && e.preventDefault();
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("mousedown", aux);
+    return () => {
+      el.removeEventListener("pointerdown", down);
+      el.removeEventListener("mousedown", aux);
+    };
+  }, [layout.vertical]);
   /** Het spoor in het Edit-venster in beeld schuiven. */
   const revealTrack = (id: string) =>
     editRef.current?.querySelector(`[data-track="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   useFlip(listRef, "data-row", listRows.map((o) => o.tr.id).join(","), rowDrag?.on ? rowDrag.id : null);
-  useFlip(editRef, "data-track", ordered.filter((o) => !o.hidden).map((o) => o.tr.id).join(","));
-  /** Welke sporen geselecteerd zijn: de reeks, of anders alleen het gekozen spoor. */
-  const chosen: ReadonlySet<string> = selTracks.has(selected) ? selTracks : new Set([selected]);
+  useFlip(editRef, "data-track", editRows.map((o) => o.tr.id).join(","));
+
   function selectTrack(id: string, e: React.MouseEvent) {
     if (e.shiftKey && selected) {
       const vis = ordered.filter((o) => !o.hidden).map((o) => o.tr.id);
@@ -1941,6 +1994,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       toggleTracks: () => setLayout(togglePanel(layoutNow(), "tracks")),
       togglePanel: () => setLayout(togglePanel(layoutNow(), "panel")),
       customizeLayout: () => setCustomizing((v) => !v),
+      showHidden: () => setRevealHidden((v) => !v),
+      hideTrack: () => {
+        const ids = [...chosen].filter(Boolean);
+        if (!ids.length) return;
+        const all = tracks.filter((t) => ids.includes(t.id));
+        setTracksHidden(ids, !all.every((t) => t.hidden));
+      },
       newMono: () => !recording && addTrack(false),
       newStereo: () => !recording && addTrack(true),
       renameTrack: () => selTrack() && view === "edit" && setRenaming({ id: selected, at: "head" }),
@@ -2195,8 +2255,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Maatstrepen, en daartussen de lijnen van het raster (zachter), zolang die niet te dicht op elkaar staan.
   const subW = grid > 0 && grid < 1 ? grid * barW : 0;
   const gridBg = [
-    `repeating-linear-gradient(90deg, transparent 0 ${barW - 1}px, rgba(255,255,255,.09) ${barW - 1}px ${barW}px)`,
-    ...(subW >= 5 ? [`repeating-linear-gradient(90deg, transparent 0 ${subW - 1}px, rgba(255,255,255,.035) ${subW - 1}px ${subW}px)`] : []),
+    // Raster uit: alleen zachte maatstrepen. Raster aan: duidelijke lijnen op het raster.
+    `repeating-linear-gradient(90deg, transparent 0 ${barW - 1}px, rgba(255,255,255,${grid > 0 ? ".15" : ".05"}) ${barW - 1}px ${barW}px)`,
+    ...(grid > 1 ? [`repeating-linear-gradient(90deg, transparent 0 ${grid * barW - 1}px, rgba(255,255,255,.22) ${grid * barW - 1}px ${grid * barW}px)`] : []),
+    ...(subW >= 5 ? [`repeating-linear-gradient(90deg, transparent 0 ${subW - 1}px, rgba(255,255,255,.07) ${subW - 1}px ${subW}px)`] : []),
   ].join(", ");
   const lat = settings.latencyMs;
 
@@ -2205,7 +2267,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, preRoll, recMode, drumFloat, export: exportOpts,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, preRoll, recMode, drumFloat, export: exportOpts,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -2500,7 +2562,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // zijn bovenrand (dubbelklik terug), bewaard in de studiostand.
   const masterH = dragH?.id === "__master" ? dragH.h : (pseudoHeights.__master ?? DEFAULT_H);
   const masterLane = (
-    <div className="lane trk masterlane">
+    <div className={`lane trk masterlane ${laneHidden("__master") ? "ghost" : ""}`}>
       <div className={`hd th s-${headSize(masterH)}`} style={{ height: masterH }} onContextMenu={(e) => e.stopPropagation()}>
         <div
           className="resize top"
@@ -3005,6 +3067,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.6" /></svg>
                 {s.addShort}
               </button>
+              {(tracks.some((t) => t.hidden) || hiddenLanes.length > 0) && (
+                <button className={`b dark showhid ${revealHidden ? "on" : ""}`} {...hot.hk("showHidden")} title={s.showHiddenHint} onClick={() => setRevealHidden((v) => !v)}>
+                  {s.hiddenTracksCount(tracks.filter((t) => t.hidden).length + hiddenLanes.length)}
+                </button>
+              )}
               <button className="b dark hidep" title={s.hidePanel(s.layTracks)} onClick={() => setLayout(togglePanel(layout, "tracks"))}>×</button>
               {addMenu && (
                 <span className="drop">
@@ -3033,20 +3100,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             {trackQuery && <button className="clr" title={s.clearSearch} onClick={() => setTrackQuery("")}>×</button>}
           </label>
           <div className={`list ${rowDrag?.on ? "reordering" : ""}`} style={{ flex: 1 }} ref={listRef}>
-            <div style={{ display: trackQuery ? "none" : undefined }}>
+            <div className={laneHidden("__click") ? "hid" : ""} style={{ display: trackQuery ? "none" : undefined }}>
               <i
                 className="pick"
                 style={{ background: data.mix?.click?.color ?? "#8c8c8c" }}
                 title={s.trackColor}
                 onClick={(e) => { e.stopPropagation(); setColorPick({ id: "__click", x: e.clientX, y: e.clientY }); }}
               />
-              {s.clickTrack}
+              <span className="tn">{s.clickTrack}</span>
+              <Eye on={!laneHidden("__click")} title={laneHidden("__click") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__click")} />
             </div>
             {listRows.map(({ tr, depth }) => (
               <div
                 key={tr.id}
                 data-row={tr.id}
-                className={`${chosen.has(tr.id) ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "isgroup" : ""} ${rowDrag?.on && rowDrag.id === tr.id ? "dragging" : ""}`}
+                className={`${chosen.has(tr.id) ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "isgroup" : ""} ${isHiddenTrack(tr) ? "hid" : ""} ${rowDrag?.on && rowDrag.id === tr.id ? "dragging" : ""}`}
                 style={rowDrag?.on && rowDrag.id === tr.id ? { transform: `translateY(${rowDrag.dy}px)` } : undefined}
                 onClick={(e) => { if (rowDragged.current) return; selectTrack(tr.id, e); revealTrack(tr.id); }}
                 onPointerDown={(e) => startRowDrag(tr.id, e)}
@@ -3084,8 +3152,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 {tracks.length > 1 && !recording && (
                   <button className="del" title={s.deleteTrack} onClick={(e) => { e.stopPropagation(); deleteTrack(tr.id, tr.name); }}>×</button>
                 )}
+                <Eye on={!tr.hidden} title={tr.hidden ? s.eyeShow : s.eyeHide} onToggle={() => setTracksHidden(chosen.has(tr.id) ? [...chosen] : [tr.id], !tr.hidden)} />
               </div>
             ))}
+            <div className={laneHidden("__master") ? "hid" : ""} style={{ display: trackQuery ? "none" : undefined }}>
+              <i className="pick" style={{ background: "#e4e4e4" }} />
+              <span className="tn">{s.master}</span>
+              <Eye on={!laneHidden("__master")} title={laneHidden("__master") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__master")} />
+            </div>
+            {native && (
+              <div className={captureCfg.visible ? "" : "hid"} style={{ display: trackQuery ? "none" : undefined }}>
+                <i className="pick" style={{ background: "#d9534f" }} />
+                <span className="tn">{s.captureLane}</span>
+                <Eye on={captureCfg.visible} title={captureCfg.visible ? s.eyeHide : s.eyeShow} onToggle={() => setCapture({ visible: !captureCfg.visible })} />
+              </div>
+            )}
           </div>
         </div>
 
@@ -3095,7 +3176,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <div className={`edit ${layout.headers === "right" ? "hdr-right" : ""} ${layout.parts.inserts ? "with-ins" : ""} ${layout.vertical ? "vertical" : ""}`} ref={editRef} style={{ order: 50 }}>
           {layout.vertical ? (
             <VerticalEdit
-              columns={ordered.filter((o) => !o.hidden).map(({ tr, i, depth }) => ({
+              columns={editRows.map(({ tr, i, depth }) => ({
                 tr,
                 depth,
                 color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length],
@@ -3243,17 +3324,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             </div>
 
             {/* klik en akkoordbegeleiding: echte sporen die je kunt dempen */}
-            <PseudoTrack name={s.clickTrack} color={data.mix?.click?.color ?? "#8c8c8c"}
+            {(revealHidden || !laneHidden("__click")) && <PseudoTrack ghost={laneHidden("__click")} name={s.clickTrack} color={data.mix?.click?.color ?? "#8c8c8c"}
               onColor={(e) => setColorPick({ id: "__click", x: e.clientX, y: e.clientY })} info={s.click} width={width} grid={gridBg} tl={tlProps}
               height={pseudoH("__click")} resizer={pseudoResizer("__click")}
               db={data.mix?.click?.volumeDb ?? 0} onDb={(v) => setMix("click", (x) => void (x.volumeDb = v))} dbHint={s.volHint}
               muted={!click} soloed={!!solo.__click}
               onMute={() => setClick((c) => !c)}
               onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))}
-              meter={strips[0].meter} />
+              meter={strips[0].meter} />}
 
 
-            {ordered.filter((o) => !o.hidden).map(({ tr, i, depth }) => {
+            {editRows.map(({ tr, i, depth }) => {
               const color = tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length];
               const isGroup = tr.kind === "group";
               const groupColor = depth ? (() => { const g = tracks.find((t) => t.id === tr.group); return g ? g.color ?? TRACK_COLORS[tracks.indexOf(g) % TRACK_COLORS.length] : color; })() : null;
@@ -3264,7 +3345,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               const hiddenN = own.filter((tk) => tr.hiddenTakes?.includes(tk.id)).length;
               return (
                 <Fragment key={tr.id}>
-                <div data-track={tr.id} className={`lane trk ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? "isgroup" : ""} ${depth ? "member" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : undefined} onClick={(e) => selectTrack(tr.id, e)}>
+                <div data-track={tr.id} className={`lane trk ${isHiddenTrack(tr) ? "ghost" : ""} ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? "isgroup" : ""} ${depth ? "member" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : undefined} onClick={(e) => selectTrack(tr.id, e)}>
                   <div
                     className={`hd th s-${headSize(heightOf(tr))}`}
                     style={{ height: heightOf(tr) }}
@@ -3298,6 +3379,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                               { label: s.newGroupWith, onClick: () => addTrack(false, "group", [tr.id]) },
                             ] as MenuItem[])),
                         { kind: "sep" },
+                        { kind: "sep" },
+                        (() => {
+                          const ids = chosen.has(tr.id) ? [...chosen] : [tr.id];
+                          return isHiddenTrack(tr)
+                            ? { label: s.showTrackMenu, onClick: () => setTracksHidden(ids, false) }
+                            : { label: ids.length > 1 ? s.hideTracksMenu(ids.length) : s.hideTrackMenu, onClick: () => setTracksHidden(ids, true) };
+                        })(),
                         { label: `${s.customizeHeaders}…`, onClick: () => setHeadCustom(true) },
                         { label: `${s.layCustomize}…`, onClick: () => setCustomizing(true) },
                       ]);
@@ -3396,11 +3484,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                             <svg className="ico" viewBox="0 0 10 10"><path d={openTakes[tr.id] ? "M1 3h8L5 8z" : "M3 1v8l5-4z"} fill="currentColor" /></svg>
                           </button>
                         ),
-                        kind: isGroup
-                          ? <span className="th-kind">{s.groupWord} · {s.groupMembers(tracks.filter((t) => t.group === tr.id && t.kind !== "group").length)}</span>
-                          : tr.kind === "drums"
-                            ? <span className="th-kind">{s.drumTrack} · {s.drumsInfo((data.drumClips?.[tr.id] ?? []).length)}</span>
-                            : null,
                         input: (tr.kind ?? "audio") === "audio" && parts.input && inputSelect(tr, "th-in num"),
                         takes: (tr.kind ?? "audio") === "audio" && parts.takeCount && (
                           <TakesChip
@@ -3721,7 +3804,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               );
             })}
 
-            {masterLane}
+            {(revealHidden || !laneHidden("__master")) && masterLane}
             {shown > total && <div className="songend" style={{ left: `calc(var(--hdl) + ${total * barW}px)` }} />}
             {sel && <div className="selr" style={{ left: `calc(var(--hdl) + ${sel.from * barW}px)`, width: (sel.to - sel.from) * barW }} />}
             <div className={`cursor ${playing ? "blink" : ""}`} style={{ left: `calc(var(--hdl) + ${cursor * barW}px)` }} />
@@ -3929,6 +4012,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           weg te klikken. Ontbrekende audio blijft weg tot je het project opnieuw opent. */}
       <div className="toasts" aria-live="polite">
         {saveFailed && <div className="toast err"><span>{s.saveFailed}</span></div>}
+        {revealHidden && (
+          <div className="toast">
+            <span>{s.hiddenShowing}</span>
+            <button className="x" title={s.close} onClick={() => setRevealHidden(false)}>×</button>
+          </div>
+        )}
         {(rec.error || notice) && (
           <div className={`toast ${rec.error ? "err" : ""}`}>
             <span>{rec.error ? s.micDenied : notice}</span>
@@ -3948,7 +4037,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 }
 
 function PseudoTrack({
-  onColor, db, onDb, dbHint, name, color, info, width, grid, tl, muted, soloed, onMute, onSolo, meter, children, height, resizer,
+  ghost, onColor, db, onDb, dbHint, name, color, width, grid, tl, muted, soloed, onMute, onSolo, meter, children, height, resizer,
 }: {
   name: string; color: string; info: string; width: number; grid: string;
   tl: Record<string, unknown>; muted: boolean; soloed: boolean;
@@ -3956,9 +4045,10 @@ function PseudoTrack({
   height: number; resizer: React.ReactNode;
   db: number; onDb(db: number): void; dbHint: string;
   onColor?: (e: React.MouseEvent) => void;
+  ghost?: boolean;
 }) {
   return (
-    <div className="lane trk">
+    <div className={`lane trk ${ghost ? "ghost" : ""}`}>
       <div className={`hd th s-${headSize(height)}`} style={{ height }}>
         {resizer}
         <span className={`cb ${onColor ? "pick" : ""}`} style={{ background: color }} onClick={(e) => { if (!onColor) return; e.stopPropagation(); onColor(e); }} />
@@ -3968,7 +4058,6 @@ function PseudoTrack({
           slots={{
             solo: <button className={`b solo ${soloed ? "on" : ""}`} onClick={onSolo}>S</button>,
             mute: <button className={`b mute ${muted ? "on" : ""}`} onClick={onMute}>M</button>,
-            kind: info && info !== name ? <span className="th-kind">{info}</span> : null,
             fader: <MeterFader db={db} onChange={onDb} sources={meter} title={dbHint} vertical={height >= 50} />,
           }}
         />
@@ -4426,5 +4515,18 @@ function ClickVolume({ label, db, onChange }: { label: string; db: number; onCha
       />
       <span className="num">{formatDb(cur)}</span>
     </label>
+  );
+}
+
+/** Het oogje in de Tracks-lijst: open is zichtbaar, doorgestreept is verborgen. */
+function Eye({ on, title, onToggle }: { on: boolean; title: string; onToggle(): void }) {
+  return (
+    <button className={`eye ${on ? "" : "off"}`} title={title} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onToggle(); }}>
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+        <path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" strokeWidth="1.3" />
+        <circle cx="8" cy="8" r="2" fill="currentColor" />
+        {!on && <path d="M2.5 13.5 13.5 2.5" stroke="currentColor" strokeWidth="1.4" />}
+      </svg>
+    </button>
   );
 }

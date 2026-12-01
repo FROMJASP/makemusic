@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-01",
+    title: "Hide tracks, H to peek",
+    items: [
+      "Every row in the Tracks list has an eye: hide a track, the Click, the Master or Capture. Hidden tracks stay in the list in grey.",
+      "Press H to see hidden tracks for a moment (dimmed), and H again to hide them. Shift+H hides or shows the selected tracks.",
+      "Select several tracks and drag the height of one: they all follow.",
+      "Press the scroll wheel and drag to move around the Edit window.",
+      "Grid off now looks different from a 1 bar grid: off shows faint bar lines, on shows clear lines at the grid.",
+      "The track headers lost the grey text next to the name.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     version: "0.17.0",
     title: "Capture: keep what you played without pressing record",
     items: [

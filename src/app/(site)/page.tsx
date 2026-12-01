@@ -86,6 +86,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         <div className="meter">
           <OmdMeter className="omd" />
         </div>
+        <span className="stage">{s.stageNote}</span>
         <h1>{s.title}</h1>
         <p className="lead">{s.lead}</p>
         <div className="ctas">
@@ -152,7 +153,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
                         {s.downloadFor(groups[own].title)}
                       </a>
                       <p className="meta num">
-                        {[release && `v${release.version}`, own === "mac" ? main.label : null, main.req, asset ? mb(asset.size) : null].filter(Boolean).join(" · ")}
+                        {[release && `v${release.version} pre-alpha`, own === "mac" ? main.label : null, main.req, asset ? mb(asset.size) : null].filter(Boolean).join(" · ")}
                       </p>
                       {restOk.length > 0 && (
                         <p className="alt">

@@ -27,6 +27,7 @@ export const COMMANDS = [
   { id: "toggleTracks", group: "windows" },
   { id: "togglePanel", group: "windows" },
   { id: "customizeLayout", group: "windows" },
+  { id: "showHidden", group: "windows" },
   { id: "tuner", group: "windows" },
   { id: "triads", group: "windows" },
   { id: "preferences", group: "windows" },
@@ -39,6 +40,7 @@ export const COMMANDS = [
   { id: "renameTrack", group: "tracks" },
   { id: "armTrack", group: "tracks" },
   { id: "muteTrack", group: "tracks" },
+  { id: "hideTrack", group: "tracks" },
   { id: "soloTrack", group: "tracks" },
   { id: "taller", group: "tracks" },
   { id: "shorter", group: "tracks" },
@@ -228,7 +230,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       armTrack: "Shift+R", muteTrack: "Shift+M", soloTrack: "Shift+S", taller: "Mod+Up", shorter: "Mod+Down",
       zoomIn: ["Mod+]", "Mod+Shift+="], zoomOut: ["Mod+[", "Mod+-"], hotkeys: "Mod+/",
       split: "Mod+E", gridCycle: "Mod+Alt+G", groupTracks: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
-      toggleTracks: "Mod+Alt+T", inspector: ["I", "Mod+Alt+I"], togglePanel: "Mod+Alt+P",
+      toggleTracks: "Mod+Alt+T", inspector: ["I", "Mod+Alt+I"], togglePanel: "Mod+Alt+P", showHidden: "H", hideTrack: "Shift+H",
     },
   },
   protools: {
@@ -297,7 +299,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 5;
+export const TEMPLATE_REV = 6;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

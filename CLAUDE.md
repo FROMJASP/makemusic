@@ -291,6 +291,13 @@ nooit een tweede.
 - **Meer sporen selecteren** (`selTracks`, `chosen`): Shift-klik reeks, Ctrl/Cmd-klik
   erbij; `groupTracks` (Mod+G; het raster ging naar Mod+Alt+G, TEMPLATE_REV 5) maakt
   een groep en opent meteen het naamveld met snelle namen (`groupPresets`).
+- **Verbergen** (1-12-2026): `TrackSpec.hidden`, vaste sporen in `StudioState.hiddenLanes`
+  (`__click`, `__master`), Capture via `captureSettings.visible`. Oogje per rij in de Tracks-lijst
+  (`Eye`), rechtsklik in de kop, Shift+H; H (`showHidden`) toont ze even gedimd (`.ghost`,
+  `revealHidden`, niet bewaard). `editRows` is wat het Edit-venster tekent. Hoogte slepen of
+  Mod+pijl geldt voor alle geselecteerde sporen. Middelste muisknop slepen schuift het beeld.
+- **Pre-alpha** staat naast het merk (`.brand-stage` in `Brand.tsx`), boven de kop van de site
+  en bij de versie in Download. Weg bij de eerste echte versie.
 - **Geen statusbalk** (Jasper, 1-12-2026: "overbodige info en alleen maar afleidend"). Meldingen
   rechtsboven (`.toasts`): opslaan mislukt (blijft tot het weer lukt), `notice` (weg na 12 s of ×),
   ontbrekende audio met Locate en × (`missingDismissed`, weg tot je het project opnieuw opent).
