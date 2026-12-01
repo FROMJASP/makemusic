@@ -15,6 +15,8 @@ import { engine, type CapturePeaks } from "@/lib/engine";
 import { ensureEngine } from "@/lib/nativePlayback";
 import { CAPTURE_CHOICES, setCapture, useCaptureSettings } from "@/lib/captureSettings";
 import type { MenuItem } from "./ContextMenu";
+import { waveHeight, type WaveScale } from "@/lib/waveform";
+import { layoutNow } from "@/lib/layout";
 
 interface Data {
   /** Verandert bij een nieuwe reeks (herstart van de motor): dan een nieuwe tape. */
@@ -51,11 +53,16 @@ const LED: [number, string][] = [
   [Infinity, "#ff4b3e"],
 ];
 
-/** Eén kolom golfvorm, gespiegeld om het midden, in de ledkleuren van zijn niveau. */
-function ledColumn(ctx: CanvasRenderingContext2D, x: number, mid: number, v: number, half: number, min = 1) {
-  const h = Math.max(min, v * half);
+/**
+ * Eén kolom golfvorm, gespiegeld om het midden, in de ledkleuren van zijn niveau.
+ * Hoogte en kleurgrenzen volgen dezelfde schaal als de regions (lineair of dB),
+ * dus groen, geel en rood blijven op dezelfde niveaus.
+ */
+function ledColumn(ctx: CanvasRenderingContext2D, x: number, mid: number, v: number, half: number, min = 1, scale: WaveScale = "db") {
+  const h = Math.max(min, waveHeight(v, scale) * half);
   let lo = 0;
-  for (const [edge, color] of LED) {
+  for (const [amp, color] of LED) {
+    const edge = amp === Infinity ? 1 : waveHeight(amp, scale);
     const hi = Math.min(h, edge * half);
     if (hi > lo) {
       ctx.fillStyle = color;
@@ -137,7 +144,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
   // Nieuwe pieken tekenen alleen nieuwe kolommen bij; elk frame zet één drawImage
   // de tape op een fractionele x op het scherm. Zoom, breedte of een sprong in de
   // tijd tekent de tape één keer opnieuw.
-  const tape = useRef<{ cv: HTMLCanvasElement; start: number; done: number; fpx: number; W: number; H: number; first: number } | null>(null);
+  const tape = useRef<{ cv: HTMLCanvasElement; start: number; done: number; fpx: number; W: number; H: number; first: number; scale: WaveScale } | null>(null);
   const dirty = useRef(true);
   const colors = useRef<{ gone: string; sel: string } | null>(null);
 
@@ -175,12 +182,13 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
     const TW = W * 2;
     let t = tape.current;
     const firstCol = Math.floor(start / fpx);
-    if (!t || t.W !== W || t.H !== H || Math.abs(t.fpx - fpx) > 1e-6 || t.first !== d.first0 || firstCol < t.start || firstCol + W > t.start + TW + W) {
+    const scale = layoutNow().waveform ?? "db";
+    if (!t || t.scale !== scale || t.W !== W || t.H !== H || Math.abs(t.fpx - fpx) > 1e-6 || t.first !== d.first0 || firstCol < t.start || firstCol + W > t.start + TW + W) {
       const cv = t?.cv ?? document.createElement("canvas");
       cv.width = TW;
       cv.height = H;
       const s0 = Math.max(0, firstCol - Math.floor(W / 4));
-      t = tape.current = { cv, start: s0, done: s0, fpx, W, H, first: d.first0 };
+      t = tape.current = { cv, start: s0, done: s0, fpx, W, H, first: d.first0, scale };
     }
     // Ver genoeg naar rechts: de tape een schermbreedte opschuiven (zelden).
     const ready = Math.floor(d.total / fpx);
@@ -205,7 +213,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
         let p = 0;
         for (let i = i0; i < i1; i++) p = Math.max(p, d.peaks[i - d.first]);
         if (!p) continue;
-        ledColumn(tctx, cc - t.start, mid, (p / 255) ** 2, H / 2 - 2);
+        ledColumn(tctx, cc - t.start, mid, (p / 255) ** 2, H / 2 - 2, 1, t.scale);
       }
       t.done = upto;
     }
@@ -401,7 +409,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
         const i1 = Math.min(d.first + d.peaks.length, Math.ceil((f0 + fpx) / d.hop));
         let p = 0;
         for (let i = i0; i < i1; i++) p = Math.max(p, d.peaks[i - d.first]);
-        ledColumn(ctx, x, mid, (p / 255) ** 2, cv.height / 2 - 2, 0.5);
+        ledColumn(ctx, x, mid, (p / 255) ** 2, cv.height / 2 - 2, 0.5, layoutNow().waveform ?? "db");
       }
     };
     let painted = "";
