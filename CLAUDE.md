@@ -588,6 +588,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `src/components/TriadTrainer.tsx` | drieklanken op de hals: bekijken en quiz |
 | `docs/inventaris.md` | wat er nodig is en in welke volgorde |
 | `docs/architectuur.md` | de ombouw naar desktop-DAW met notatie en tab |
+| `docs/projectmappen.md` | plan: projecten als map op schijf in plaats van browseropslag en server (1-12-2026) |
 | `engine/src/tempo.rs` | tempo- en maatsoortkaart, waar de klik valt |
 | `engine/src/engine.rs` | de draaiende motor: klik, meeluisteren, opnemen |
 | `engine/src/align.rs` | een opname op de goede plek op de tijdbalk |
