@@ -1403,3 +1403,10 @@ body.panel-dragging, body.panel-dragging * { cursor: var(--cur-grabbing) !import
 .studio .hd.th .th-mix > .thc-p > .mfader.v { width: 30px; height: auto; min-height: 0; align-self: stretch; }
 .studio .hd.th .th-hfader > .thc-p > .mfader { width: 100%; height: 18px; }
 .studio .hd.th.s-xs .th-hfader > .thc-p > .mfader { height: 14px; }
+
+/* De master: vast onderaan het Edit-venster, zoals in Ableton. */
+.studio .lane.trk.masterlane { margin-top: auto; position: sticky; bottom: 0; z-index: 8; border-top: 1px solid #0c0c0d; box-shadow: 0 -3px 8px rgba(0,0,0,.35); }
+.studio .lane.trk.masterlane > .hd { background: #36363a; }
+.studio .lane.trk.masterlane > .tl { background: #1f1f21; }
+.studio .lane.trk.masterlane .name { font-weight: 700; }
+.studio .trk .resize.top { top: -3px; bottom: auto; }

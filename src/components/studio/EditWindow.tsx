@@ -2008,7 +2008,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const loopRuler = rulers.bars ? "bars" : rulers.minsec ? "minsec" : rulers.key ? "key" : rulers.markers ? "markers" : null;
   /** De bovenste liniaal die aan staat: daar komt de master in de kop. */
   const firstRuler = (["bars", "minsec", "key", "chords", "markers"] as const).find((k) => rulers[k]) ?? "bars";
-  const rulerCount = Object.values(rulers).filter(Boolean).length;
   const loopBand = () => (loopDrag?.moved || loopRange) && (() => {
                   const r = loopDrag?.moved ? { from: Math.min(loopDrag.start, loopDrag.to), to: Math.max(loopDrag.start, loopDrag.to) + 1 } : loopRange!;
                   return (
@@ -2357,22 +2356,54 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * onderaan vastgezet boven het eerste spoor. Laag: één rij met de balk voor volume
    * en meter; hoger: een staande fader met de meter erin, en de inserts als die aan staan.
    */
-  // Zo hoog als de linialen, tenzij je hem groter of kleiner sleept (onderrand, dubbelklik terug).
-  const masterH = dragH?.id === "__master" ? dragH.h : (pseudoHeights.__master ?? rulerCount * 18);
-  const masterTall = masterH >= 50;
-  const masterHeadEl = (
-    <div className={`masterhd ${masterTall ? "tall" : ""}`} style={{ height: masterH }} onContextMenu={(e) => e.stopPropagation()}>
-      <span className="cb" style={{ background: "#e4e4e4" }} />
-      <div className="name"><span className="nm">{s.master}</span></div>
-      {masterTall && parts.inserts && <TrackInserts {...insertProps("__master")} s={s} />}
-      <MeterFader
-        vertical={masterTall}
-        db={data.mix?.masterDb ?? 0}
-        sources={() => (native ? engineMasterSources() : (mixerNow()?.masterMeters ?? [null, null]))}
-        title={s.volHint}
-        onChange={(v) => update((d) => void (d.mix = { ...(d.mix ?? {}), masterDb: v }))}
-      />
-      {pseudoResizer("__master", rulerCount * 18)}
+  // De master staat onderaan het Edit-venster vast, zoals in Ableton; hoogte slepen aan
+  // zijn bovenrand (dubbelklik terug), bewaard in de studiostand.
+  const masterH = dragH?.id === "__master" ? dragH.h : (pseudoHeights.__master ?? DEFAULT_H);
+  const masterLane = (
+    <div className="lane trk masterlane">
+      <div className={`hd th s-${headSize(masterH)}`} style={{ height: masterH }} onContextMenu={(e) => e.stopPropagation()}>
+        <div
+          className="resize top"
+          title={s.resizeHint}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            setPseudoHeights((m) => { const n = { ...m }; delete n.__master; return n; });
+          }}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setResizing({ id: "__master", y: e.clientY, h: masterH });
+          }}
+          onPointerMove={(e) => {
+            if (!resizing || resizing.id !== "__master") return;
+            setDragH({ id: "__master", h: Math.max(HEIGHTS[0], Math.min(320, resizing.h - (e.clientY - resizing.y))) });
+          }}
+          onPointerUp={() => {
+            if (dragH?.id === "__master") setPseudoHeights((m) => ({ ...m, __master: Math.round(dragH.h) }));
+            setResizing(null);
+            setDragH(null);
+          }}
+        />
+        <span className="cb" style={{ background: "#e4e4e4" }} />
+        <TrackHeadBody
+          size={headSize(masterH)}
+          name={<div className="name"><span className="nm">{s.master}</span></div>}
+          slots={{
+            fader: (
+              <MeterFader
+                vertical={masterH >= 50}
+                db={data.mix?.masterDb ?? 0}
+                sources={() => (native ? engineMasterSources() : (mixerNow()?.masterMeters ?? [null, null]))}
+                title={s.volHint}
+                onChange={(v) => update((d) => void (d.mix = { ...(d.mix ?? {}), masterDb: v }))}
+              />
+            ),
+            inserts: parts.inserts && <TrackInserts {...insertProps("__master")} s={s} />,
+          }}
+        />
+      </div>
+      <div className="tl" style={{ width, height: masterH }} />
     </div>
   );
 
@@ -2951,11 +2982,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               }}
             />
           ) : (
-          <div style={{ position: "relative", minWidth: "max-content" }}>
+          <div style={{ position: "relative", minWidth: "max-content", minHeight: "100%", display: "flex", flexDirection: "column" }}>
             {/* De linialen blijven bovenaan staan als je door de sporen scrolt, zoals in elke DAW. */}
-            <div className="rulers" style={{ minHeight: masterH }}>
+            <div className="rulers">
             {rulers.bars && <div className={`lane ruler ${firstRuler === "bars" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{firstRuler === "bars" && masterHeadEl}</div>
+              <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}></div>
               <div className="tl num" style={{ width }} title={`${s.barsBeats}. ${s.loopHint}`} onContextMenu={rulerMenu} {...loopProps}>
                 {Array.from({ length: shown }, (_, i) => (
                   <span key={i} className={`t ${i >= total ? "past" : ""}`} style={{ left: i * barW }}>{(barW >= 36 || i % 2 === 0) ? i + 1 : ""}</span>
@@ -2964,7 +2995,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               </div>
             </div>}
             {rulers.minsec && <div className={`lane ruler ${firstRuler === "minsec" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "minsec" && masterHeadEl}</div>
+              <div className="hd" onContextMenu={rulerMenu}></div>
               <div className="tl num" style={{ width }} title={s.minSec} onContextMenu={rulerMenu} {...(loopRuler === "minsec" ? loopProps : tlProps)}>
                 {loopRuler === "minsec" && loopBand()}
                 {secondsLabel.map((sec) => (
@@ -2975,7 +3006,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               </div>
             </div>}
             {rulers.key && <div className={`lane ruler ${firstRuler === "key" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "key" && masterHeadEl}</div>
+              <div className="hd" onContextMenu={rulerMenu}></div>
               <div className="tl" style={{ width }} title={s.keyRuler} onContextMenu={rulerMenu} {...(loopRuler === "key" ? loopProps : tlProps)}>
                 {loopRuler === "key" && loopBand()}
                 {sections
@@ -2992,7 +3023,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               </div>
             </div>}
             {rulers.chords && <div className={`lane ruler ${firstRuler === "chords" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "chords" && masterHeadEl}</div>
+              <div className="hd" onContextMenu={rulerMenu}></div>
               <div
                 className="tl" style={{ width }} {...tlProps} title={s.chordEditHint}
                 onDoubleClick={(e) => openChordEditor(barFromEvent(e))}
@@ -3033,7 +3064,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               </div>
             </div>}
             {rulers.markers && <div className={`lane ruler ${firstRuler === "markers" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "markers" && masterHeadEl}</div>
+              <div className="hd" onContextMenu={rulerMenu}></div>
               <div className="tl" style={{ width }} title={s.markers} onContextMenu={rulerMenu} {...(loopRuler === "markers" ? loopProps : tlProps)}>
                 {loopRuler === "markers" && loopBand()}
                 {sections.map((x) => (
@@ -3524,6 +3555,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               );
             })}
 
+            {masterLane}
             {shown > total && <div className="songend" style={{ left: `calc(var(--hdl) + ${total * barW}px)` }} />}
             {sel && <div className="selr" style={{ left: `calc(var(--hdl) + ${sel.from * barW}px)`, width: (sel.to - sel.from) * barW }} />}
             <div className={`cursor ${playing ? "blink" : ""}`} style={{ left: `calc(var(--hdl) + ${cursor * barW}px)` }} />

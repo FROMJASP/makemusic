@@ -192,7 +192,8 @@ nooit een tweede.
   rechtsklik op een lege plek in de kop: wat de koppen tonen.
 - **Groepsspoor in Edit** toont per lid een smalle baan met diens regions en drumblokken
   (`.gsum`, alleen kijken), ook als de groep dicht is. **Master-hoogte**: onderrand slepen
-  (`pseudoHeights.__master`, standaard zo hoog als de linialen; `.rulers` krijgt minHeight).
+  (`pseudoHeights.__master`). De master is een eigen baan vast onderaan het Edit-venster
+  (`masterLane`, `.masterlane` sticky bottom, zoals Ableton), hoogte aan zijn bovenrand.
 - **Groepen** (30-11-2026, 0.12.0): `TrackSpec.kind: "group"` is een bus; leden hebben
   `group: <id>`. Mixer: `Mixer.route` naar de ingang van de groep; export: het kanaal
   van een lid gaat naar dat van zijn groep (`bounce.ts`); motor: `is_bus`/`bus` in
@@ -226,8 +227,7 @@ nooit een tweede.
   begeleiding bij afspelen (`chordGuide = false`), niet in de motor (`stemsNeeded`,
   `buildSpec`) en niet in de export. De Chords-liniaal blijft. Liniaalnamen zijn weg;
   rechtsklik op een liniaal kiest welke je ziet; elke liniaal mag uit (ook Bars|Beats),
-  minstens één blijft. De lusbalk zit op de bovenste tijdliniaal (`loopRuler`). De
-  master staat in de kop van de bovenste liniaal (`masterHeadEl`, `.ruler.first`). Click heeft een eigen kleur
+  minstens één blijft. De lusbalk zit op de bovenste tijdliniaal (`loopRuler`).  Click heeft een eigen kleur
   (`mix.click.color`).
 - **Spoorkop**: panknop (`Knob`) en een staande `MeterFader` die meegroeit; laag spoor
   (< 50 px) een liggende balk zonder pan.
