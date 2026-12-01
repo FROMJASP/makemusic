@@ -59,7 +59,7 @@ import { DrumEditor, type FloatBox } from "./DrumEditor";
 import { FxWindow } from "./FxWindow";
 import { newEffect, type Effect, type EffectType } from "@/lib/effects";
 import { DrumClipView } from "./DrumClip";
-import { defaultKit, patternBars, type DrumClip, type DrumKit } from "@/lib/drums";
+import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from "@/lib/drums";
 import { scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { dbToFader, faderToDb } from "@/lib/mixer";
@@ -233,7 +233,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       if (xb <= a + 1e-9 || xa >= b - 1e-9) out.push(x);
       else {
         if (xa < a) out.push({ ...x, bars: a - xa });
-        if (xb > b) out.push({ ...x, id: x.id + "-r", start: b, bars: xb - b });
+        if (xb > b) out.push({ ...x, id: x.id + "-r", start: b, bars: xb - b, offset: (x.offset ?? 0) + (b - xa) });
       }
     }
     return [...out, c].sort((p, q) => p.start - q.start);
@@ -1691,7 +1691,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   function splitAtCursor() {
     const cuts = sel ? [sel.from, sel.to] : [cursor];
     const audio = tracks.filter((t) => (t.kind ?? "audio") === "audio");
-    const targets = !sel && selRegion ? audio.filter((t) => t.id === selRegion.trackId) : audio;
+    const targets = !sel && selRegion ? audio.filter((t) => t.id === selRegion.trackId) : !sel && selClip ? [] : audio;
     let middle: { trackId: string; id: string } | null = null;
     for (const tr of targets) {
       let list = regionsOf(data, takes, tr.id, firstTrackId);
@@ -1712,7 +1712,27 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         editRegions(tr.id, () => next);
       }
     }
+    // Drumblokken knippen op dezelfde plekken; het rechterdeel speelt het patroon verder.
+    let midClip: { trackId: string; id: string } | null = null;
+    const drumTargets = tracks.filter((t) => t.kind === "drums" && (sel || (selClip ? selClip.trackId === t.id : !selRegion)));
+    for (const tr of drumTargets) {
+      let list = [...(data.drumClips?.[tr.id] ?? [])];
+      let changed = false;
+      for (const at of cuts) {
+        const hit = list.find((c) => (!sel && selClip ? c.id === selClip.id : true) && at > c.start + 1e-9 && at < c.start + c.bars - 1e-9);
+        const parts = hit && splitClip(hit, at, crypto.randomUUID());
+        if (!parts) continue;
+        list = [...list.filter((c) => c.id !== hit.id), ...parts].sort((p, q) => p.start - q.start);
+        changed = true;
+        if (at === cuts[0] && (!midClip || tr.id === selected)) midClip = { trackId: tr.id, id: parts[1].id };
+      }
+      if (changed) {
+        const next = list;
+        editClips(tr.id, () => next);
+      }
+    }
     if (middle) setSelRegion(middle);
+    else if (midClip) setSelClip(midClip);
   }
 
   // Spatie: afspelen of stoppen (ook van een opname). Enter: naar het begin.
@@ -3312,6 +3332,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                               onClick: () => editClips(tr.id, (l) => l.map((x) => (x.id === c.id ? { ...x, patternId: p.id } : x))),
                             })),
                             { kind: "sep" as const },
+                            {
+                              label: s.cmds.split,
+                              disabled: !(cursor > c.start + 1e-6 && cursor < c.start + c.bars - 1e-6),
+                              hint: hot.label("split"),
+                              onClick: () => {
+                                const parts = splitClip(c, cursor, crypto.randomUUID());
+                                if (!parts) return;
+                                editClips(tr.id, (l) => [...l.filter((x) => x.id !== c.id), ...parts].sort((p, q) => p.start - q.start));
+                                setSelClip({ trackId: tr.id, id: parts[1].id });
+                              },
+                            },
                             { label: s.editPattern, onClick: () => { setPatternOf((m) => ({ ...m, [tr.id]: c.patternId })); setDrumEditor(tr.id); } },
                             {
                               label: s.duplicateBlock,

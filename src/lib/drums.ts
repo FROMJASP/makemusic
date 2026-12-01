@@ -44,6 +44,25 @@ export interface DrumClip {
   patternId: string;
   start: number;
   bars: number;
+  /** Waar in het patroon het blok begint, in maten (na knippen of links bijsnijden). */
+  offset?: number;
+}
+
+/** De fase van een blok binnen zijn patroon, tussen 0 en de lengte van het patroon. */
+export function clipPhase(c: DrumClip, len: number): number {
+  const o = c.offset ?? 0;
+  return len > 0 ? ((o % len) + len) % len : 0;
+}
+
+/**
+ * Een blok in tweeën knippen op maat `at` (binnen het blok). Het rechterdeel
+ * speelt het patroon verder vanaf dezelfde plek, dus je hoort niets veranderen.
+ */
+export function splitClip(c: DrumClip, at: number, newId: string): [DrumClip, DrumClip] | null {
+  if (at <= c.start + 1e-9 || at >= c.start + c.bars - 1e-9) return null;
+  const left = { ...c, bars: at - c.start };
+  const right = { ...c, id: newId, start: at, bars: c.start + c.bars - at, offset: (c.offset ?? 0) + (at - c.start) };
+  return [left, right];
 }
 
 /** De sterktes die je kunt kiezen: normaal, accent en ghost. */
@@ -90,15 +109,19 @@ export function hitsInRange(
     const p = patterns.find((x) => x.id === c.patternId);
     if (!p || c.start >= to || c.start + c.bars <= from) continue;
     const len = patternBars(p);
-    for (let rep = 0; rep * len < c.bars; rep++) {
-      const repStart = c.start + rep * len;
+    // Waar herhaling 0 van het patroon zou beginnen; het blok kan midden in een herhaling starten.
+    const phase = clipPhase(c, len);
+    const base = c.start - phase;
+    for (let rep = 0; base + rep * len < c.start + c.bars - 1e-9; rep++) {
+      const repStart = base + rep * len;
+      if (repStart + len <= c.start + 1e-9) continue;
       for (const [padId, row] of Object.entries(p.hits)) {
         for (let step = 0; step < p.steps; step++) {
           const v = row[step] ?? 0;
           if (v <= 0) continue;
           const bar = repStart + step / STEPS_PER_BAR;
           // Alleen binnen het blok en binnen het gevraagde stuk.
-          if (bar >= c.start + c.bars - 1e-9 || bar < from - 1e-9 || bar >= to - 1e-9) continue;
+          if (bar < c.start - 1e-9 || bar >= c.start + c.bars - 1e-9 || bar < from - 1e-9 || bar >= to - 1e-9) continue;
           const time = (repStart - origin) * barDur + stepTime(step, stepDur, p.swing, p.swingOn);
           out.push({ padId, time, velocity: v });
         }

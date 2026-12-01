@@ -164,8 +164,14 @@ Elke stap is los uit te brengen en houdt de app werkend.
    project. Accountprojecten via de nieuwe `GET /api/songs/[id]`. Het oude project
    blijft staan; `ohmydaw-moved` verbergt het zolang de map bestaat. Getest met een
    nagebootste app.
-5. **Opruimen** (na akkoord van Jasper): browseropslag en accountprojecten uit de
-   app, tabellen weg, Projects alleen nog mappen.
+5. **Opruimen** (akkoord Jasper 1-12-2026, eerste deel klaar): in de app met mappen
+   (vanaf 0.15.0) gaan oude projecten niet meer open. Projects toont ze alleen nog om
+   te verplaatsen (geen link), en `/studio/[id]` en `/studio/local/[id]` tonen
+   `OldProjectGate` met "Move to a project folder". Dev, mini, de headless tests en
+   apps van voor 0.15.0 werken nog zoals vroeger. **Nog niet**: de tabellen `songs` en
+   `takes` weggooien. Die zijn de bron voor het verplaatsen van accountprojecten (Jaspers
+   "test" moet nog op Windows) en voor apps die nog niet bijgewerkt zijn. Weggooien
+   pas als niemand ze meer leest, na een backup.
 
 Elke stap: `verify:native`, `verify:parity`, de motortests, en een proef op Windows
 en Mac met een project dat via een cloudmap verhuist.

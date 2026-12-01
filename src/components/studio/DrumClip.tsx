@@ -19,7 +19,7 @@ export function clipZoneAt(x: number, y: number, w: number, h: number): ClipZone
   if (y < 13) return "move";
   return y < 13 + (h - 13) / 2 ? "select" : "move";
 }
-import { patternBars, snapBars, type DrumClip, type Pad, type Pattern } from "@/lib/drums";
+import { clipPhase, patternBars, snapBars, type DrumClip, type Pad, type Pattern } from "@/lib/drums";
 
 export function DrumClipView({
   clip, pattern, pads, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu,
@@ -41,7 +41,9 @@ export function DrumClipView({
   const [zone, setZone] = useState<ClipZone>("move");
   const c = drag?.cur ?? clip;
   const len = pattern ? patternBars(pattern) : 1;
-  const reps = Math.min(64, Math.ceil(c.bars / len));
+  // Een blok kan midden in zijn patroon beginnen (na knippen of bijsnijden).
+  const phase = clipPhase(c, len);
+  const reps = Math.min(64, Math.ceil((c.bars + phase) / len));
 
   const down = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
@@ -72,7 +74,7 @@ export function DrumClipView({
         : drag.mode === "start"
           ? (() => {
               const st = Math.min(end - 0.25, snapBars(o.start + dx, g));
-              return { ...o, start: st, bars: end - st };
+              return { ...o, start: st, bars: end - st, offset: (o.offset ?? 0) + (st - o.start) };
             })()
           : { ...o, bars: Math.max(0.25, snapBars(o.bars + dx, g)) };
     setDrag({ ...drag, cur, moved: drag.moved || Math.abs(e.clientX - drag.x) > 2 });
@@ -104,7 +106,7 @@ export function DrumClipView({
     >
       <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{pattern?.name ?? "?"}</span>
       {pattern && (
-        <svg className="dots" viewBox={`0 0 ${reps * pattern.steps} ${rows}`} preserveAspectRatio="none" style={{ width: reps * len * barW }}>
+        <svg className="dots" viewBox={`0 0 ${reps * pattern.steps} ${rows}`} preserveAspectRatio="none" style={{ width: reps * len * barW, marginLeft: -phase * barW }}>
           {Array.from({ length: reps }, (_, r) =>
             pads.map((pad, y) =>
               (pattern.hits[pad.id] ?? []).map((v, x) =>

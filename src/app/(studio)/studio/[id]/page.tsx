@@ -6,6 +6,7 @@ import { songs, takes as takesTable } from "@/db/schema";
 import { getDict } from "@/i18n/server";
 import { EditWindow, ChallengeInfo } from "@/components/studio/EditWindow";
 import { getChallenge } from "@/content/challenges";
+import { OldProjectGate } from "@/components/studio/OldProjectGate";
 
 export const dynamic = "force-dynamic";
 
@@ -21,5 +22,9 @@ export default async function StudioPage({ params }: { params: Promise<{ id: str
   const c = getChallenge(song.challengeId);
   const keys = song.data.questKeys ?? [song.data.key];
   const challenge: ChallengeInfo | null = c ? { ...c.text[lang], constraints: c.constraints(keys[0], keys[1]) } : null;
-  return <EditWindow song={song} takes={takes} lang={lang} challenge={challenge} account={await accountOf(user)} />;
+  return (
+    <OldProjectGate id={song.id} title={song.title} local={false} lang={lang}>
+      <EditWindow song={song} takes={takes} lang={lang} challenge={challenge} account={await accountOf(user)} />
+    </OldProjectGate>
+  );
 }

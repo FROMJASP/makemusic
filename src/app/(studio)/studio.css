@@ -1280,3 +1280,4 @@ body.panel-dragging, body.panel-dragging * { cursor: var(--cur-grabbing) !import
 .studio .trk .gpresets > div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .studio .trk .gpresets .b { height: 22px; padding: 0 9px; }
 .studio .trk > .hd:has(.gpresets) { overflow: visible; z-index: 20; }
+.studio .dash .olderhint { margin: 0 0 8px; }

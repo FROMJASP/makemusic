@@ -218,7 +218,8 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
   }
 
   // Alleen als dat project er nog is.
-  const open = last && (projects.some((p) => p.id === last.id) || recents.some((r) => r.here && fileHref(r.file) === last.href)) ? last : null;
+  // In de app met mappen gaan oude projecten niet meer open: alleen terug naar een map.
+  const open = last && ((!folders && projects.some((p) => p.id === last.id)) || recents.some((r) => r.here && fileHref(r.file) === last.href)) ? last : null;
   // Projecten van de server zijn al gezocht; die van deze computer zoeken we hier.
   const shown = projects.filter((p) => !p.local || p.title.toLowerCase().includes(q.toLowerCase()));
   // In de app: wat al naar een map ging, staat bij Recent en niet meer hier.
@@ -322,6 +323,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
               <button className="b dark" disabled={!!moving || !where} onClick={() => void moveRows(older)}>{s.moveAll}</button>
             </div>
           )}
+          {folders && older.length > 0 && <p className="hint olderhint">{s.fileOlderHint}</p>}
           {folders && (moving || moveMsg) && <p className="note">{moving ?? moveMsg}</p>}
           {/* Bij projectmappen gaat er niets naar een account; dan geen uitleg over accounts. */}
           {!account && !folders && (
@@ -332,7 +334,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
               <Link className="b on" href="/login?next=/studio">{s.guestSignIn}</Link>
             </div>
           )}
-          {account && local.length > 0 && (
+          {account && !folders && local.length > 0 && (
             <p className="note">
               {s.localBanner(local.length)}{" "}
               <button className="b on" disabled={adopting} onClick={() => void adoptAll()}>{adopting ? s.adopting : s.adoptAll}</button>
@@ -353,9 +355,9 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
               </thead>
               <tbody>
                 {older.map((p) => (
-                  <tr key={p.id} className={open?.id === p.id ? "open" : ""} onDoubleClick={() => router.push(href(p))}>
+                  <tr key={p.id} className={open?.id === p.id ? "open" : ""} onDoubleClick={() => !folders && router.push(href(p))}>
                     <td>
-                      <Link href={href(p)}>{p.title}</Link>
+                      {folders ? <span>{p.title}</span> : <Link href={href(p)}>{p.title}</Link>}
                       {open?.id === p.id && <small className="isopen">{s.lastOpen}</small>}
                       {p.challenge && <small>{p.challenge}</small>}
                       {p.local && account && <small className="here">{s.onThisComputer}</small>}
@@ -398,7 +400,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
       </div>
 
       <div className="status num">
-        <span>{s.projectCount(recents.filter((r) => r.here).length + localRows.filter((l) => !firstPage.some((p) => p.id === l.id)).length + Math.max(0, total - gone.size))}</span>
+        <span>{s.projectCount(folders ? recents.filter((r) => r.here).length : localRows.filter((l) => !firstPage.some((p) => p.id === l.id)).length + Math.max(0, total - gone.size))}</span>
         <span className="r">
           <a href={DISCORD_URL}>Discord</a> · <a href={SOURCE_URL}>{s.sourceCode}</a>
         </span>

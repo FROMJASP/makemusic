@@ -12,6 +12,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-01",
+    title: "Split drum blocks, every project in a folder",
+    items: [
+      "Split (Mod+E) now works on drum blocks too: on the cursor, or on both ends of a time selection. Each part keeps playing the pattern from where it was, so nothing changes in what you hear. The block's right-click menu has Split as well.",
+      "Trimming the start of a drum block keeps the pattern in place instead of starting it over.",
+      "In the app, projects only open from a folder. Older projects stay listed on Projects with the arrow to move them into a folder; open one and OhMyDAW offers to move it first.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     version: "0.16.0",
     title: "Faster loading from project folders, exports in Bounces",
     items: [

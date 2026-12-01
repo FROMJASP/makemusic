@@ -15,7 +15,7 @@ import { triadShape, allTriadShapes, STRING_SETS_ORDER } from "../src/lib/fretbo
 import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../src/lib/tunings";
 import { detectPitch } from "../src/lib/pitch";
 import { encodeWav } from "../src/lib/wav";
-import { stepTime, hitsInRange, grooveHits, GROOVES, defaultKit } from "../src/lib/drums";
+import { stepTime, hitsInRange, grooveHits, GROOVES, defaultKit, splitClip } from "../src/lib/drums";
 import { renderDrum, DRUM_SOUNDS } from "../src/lib/drumSynth";
 import { crc32, zipStore } from "../src/lib/zip";
 import { crossfade, setGain, place, split as splitRegion, trimStart, trimEnd, move as moveRegion, setFades, snap, fadeGainAt, regionsOf, regionEnd } from "../src/lib/regions";
@@ -785,6 +785,16 @@ check("pan midden", formatPan(0), "0");
   check("kick op 1 en 3, twee maten", hitsInRange([clip], [pat], 0, 10, 0, 120).map((h) => h.time), [4, 5, 6, 7]);
   check("vanaf maat 3, tijd vanaf maat 3", hitsInRange([clip], [pat], 3, 10, 3, 120).map((h) => h.time), [0, 1]);
   check("blok korter dan het patroon", hitsInRange([{ ...clip, bars: 0.5 }], [pat], 0, 10, 0, 120).map((h) => h.time), [4]);
+  // Knippen: het rechterdeel speelt verder waar het patroon was, samen klinkt het als het geheel.
+  const [l1, r1] = splitClip(clip, 2.25, "r")!;
+  check("knip: links tot 2,25", hitsInRange([l1], [pat], 0, 10, 0, 120).map((h) => h.time), [4]);
+  check("knip: rechts vanaf 2,25 met fase", hitsInRange([r1], [pat], 0, 10, 0, 120).map((h) => h.time), [5, 6, 7]);
+  check("knip: rechterdeel weet zijn fase", [r1.start, r1.bars, r1.offset], [2.25, 1.75, 0.25]);
+  check("knip op de rand mag niet", splitClip(clip, 2, "x"), null);
+  // Twee keer knippen: het middenstuk van 2,5 tot 3,5 heeft kicks op 2,5 en 3.
+  const [, r2] = splitClip(r1, 2.5, "m")!;
+  const [mid] = splitClip(r2, 3.5, "e")!;
+  check("knip: middenstuk", hitsInRange([mid], [pat], 0, 10, 0, 120).map((h) => h.time), [5, 6]);
   check("groove rock: snare op 2 en 4", grooveHits("rock", defaultKit("P").pads).snare.map((v, i) => (v ? i : -1)).filter((i) => i >= 0), [4, 12]);
   check("groove house: kick op elke tel", grooveHits("house", defaultKit("P").pads).kick.map((v, i) => (v ? i : -1)).filter((i) => i >= 0), [0, 4, 8, 12]);
   check("groove shuffle swingt op achtsten", [GROOVES.shuffle.swingOn, Math.round(GROOVES.shuffle.swing * 1000)], [8, 667]);

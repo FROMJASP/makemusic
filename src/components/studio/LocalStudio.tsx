@@ -10,6 +10,7 @@ import type { Lang } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
 import { getChallenge } from "@/content/challenges";
 import { localProject, localTakes } from "@/lib/projectStore";
+import { OldProjectGate } from "./OldProjectGate";
 import { EditWindow, type ChallengeInfo } from "./EditWindow";
 import type { Account } from "./StudioMenus";
 
@@ -46,5 +47,9 @@ export function LocalStudio({ id, lang, account }: { id: string; lang: Lang; acc
       </div>
     );
   }
-  return <EditWindow song={loaded.song} takes={loaded.takes} lang={lang} challenge={loaded.challenge} account={account} local />;
+  return (
+    <OldProjectGate id={id} title={loaded.song.title} local lang={lang}>
+      <EditWindow song={loaded.song} takes={loaded.takes} lang={lang} challenge={loaded.challenge} account={account} local />
+    </OldProjectGate>
+  );
 }

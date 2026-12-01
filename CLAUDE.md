@@ -309,6 +309,11 @@ nooit een tweede.
   dezelfde begeleiding (`guideBar`) als het afspelen, naar WAV 16 of 24 bit
   (`wav.ts`), of een zip met de mix en per spoor een stem (`zip.ts`). De
   instellingen blijven per project bewaard.
+- **Drumblokken knippen** (1-12-2026): Mod+E knipt ook drumblokken (`splitClip` in
+  drums.ts, in `verify:theory`). `DrumClip.offset` is waar in het patroon het blok begint;
+  `hitsInRange` en de tekening (`clipPhase`) volgen die, ook bij links bijsnijden en `placeClip`.
+- **Oude projecten in de app** (stap 5, 1-12-2026): met mappen gaan ze niet meer open,
+  alleen verplaatsen (`OldProjectGate`, Projects zonder link). Tabellen blijven voorlopig.
 - **Drumsporen** (+ in de sporenlijst, "Drum track"): een sequencer zoals de
   channel rack van FL Studio (`DrumEditor.tsx`), patroonblokken op de tijdlijn
   (`DrumClip.tsx`, `SongData.drumClips`), de kit en patronen in
