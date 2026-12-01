@@ -21,6 +21,8 @@ ohmydaw-engine = { path = "../engine" }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+ohmydaw-project = { version = "0.1.0", path = "../project" }
 
 [features]
 asio = ["ohmydaw-engine/asio"]

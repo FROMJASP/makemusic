@@ -135,8 +135,12 @@ computers tegelijk laten schrijven.
 
 Elke stap is los uit te brengen en houdt de app werkend.
 
-1. **Rust-kant** (app 0.15.0): de commando's hierboven, dialoogvensters, het slot,
-   tests voor het formaat en het atomisch schrijven. Nog niets in het scherm.
+1. **Rust-kant** (app 0.15.0, klaar 1-12-2026): crate `project/` (`ohmydaw-project`,
+   7 tests: namen, nieuw project, atomisch schrijven, versies, audio alleen in de
+   eigen submappen, slot, gekozen mappen), commando's in `src-tauri/src/projects.rs`
+   plus `engine_take_to_project`, vensters via `tauri-plugin-dialog` (alleen vanuit
+   Rust), brug `src/lib/projectFiles.ts`. Standaardmap voorlopig `Music/OhMyDAW` op
+   de Mac en `Documents/OhMyDAW` elders. Nog niets in het scherm.
 2. **Nieuwe projecten in een map**: `folderBackend`, New / Open / Recent op
    Projects, opnemen en importeren in de map, automatisch opslaan, versies in
    `Session File Backups`. Oude projecten werken nog zoals nu.

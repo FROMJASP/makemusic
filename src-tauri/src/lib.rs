@@ -13,6 +13,9 @@ use ohmydaw_engine::{Engine, EngineConfig, Recording, RunningInfo, Status};
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{Manager, State};
 
+mod projects;
+use projects::Projects;
+
 #[derive(Default)]
 struct Audio(Mutex<Option<Engine>>);
 
@@ -179,6 +182,34 @@ fn engine_take_from_recording(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// Als `engine_take_from_recording`, maar de take komt als wav in `Audio Files`
+/// van het project (docs/projectmappen.md). Het scherm krijgt alleen het pad
+/// binnen het project, niet het hele bestand.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn engine_take_to_project(
+    app: tauri::AppHandle,
+    audio: State<Audio>,
+    projects: State<Projects>,
+    path: String,
+    channels: Vec<usize>,
+    from: i64,
+    to: i64,
+    take: String,
+    dir: String,
+    name: String,
+) -> Result<String, String> {
+    let p = take_path(&app, &path)?;
+    let d = PathBuf::from(dir);
+    projects::check_dir(&projects, &d)?;
+    let data = ohmydaw_engine::engine::extract(&p, &channels, from, to)?;
+    let rate = with(&audio, |e| Ok(e.info().sample_rate))?;
+    let bytes = ohmydaw_engine::engine::wav_bytes(&data, rate)?;
+    let rel = ohmydaw_project::audio_write(&d, ohmydaw_project::AUDIO, &name, "wav", &bytes)?;
+    with(&audio, |e| e.load_sample(take, data))?;
+    Ok(rel)
+}
+
 /// Een opname weggooien als alle takes eruit zijn.
 #[tauri::command]
 fn engine_discard_recording(app: tauri::AppHandle, path: String) -> Result<(), String> {
@@ -310,6 +341,8 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         // Inloggen met Google of Discord gaat via de browser van het systeem (passkeys, bewaarde sessie).
         .plugin(tauri_plugin_opener::init())
+        // Open- en opslaan-vensters voor projectmappen; alleen de app roept ze aan, niet de pagina.
+        .plugin(tauri_plugin_dialog::init())
         .manage(Audio::default())
         // Eén balk bovenin: op Windows en Linux tekent het scherm zelf de
         // titelbalk met de vensterknoppen; op de Mac zweven de drie bolletjes
@@ -319,7 +352,14 @@ pub fn run() {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_decorations(false);
             }
-            let _ = app;
+            // Lukt dat niet (rare schijf, geen rechten), dan start de app toch; alleen
+            // de project-commando's geven dan een fout.
+            match Projects::new(app.handle()) {
+                Ok(p) => {
+                    app.manage(p);
+                }
+                Err(e) => eprintln!("projectmappen niet beschikbaar: {e}"),
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -335,6 +375,7 @@ pub fn run() {
             engine_set_monitor_pair,
             engine_set_monitors,
             engine_take_from_recording,
+            engine_take_to_project,
             engine_discard_recording,
             engine_shutdown,
             engine_status,
@@ -348,6 +389,20 @@ pub fn run() {
             engine_record_start,
             engine_record_stop,
             engine_position,
+            projects::project_default_dir,
+            projects::project_pick_folder,
+            projects::project_pick_file,
+            projects::project_create,
+            projects::project_read,
+            projects::project_write,
+            projects::project_audio_write,
+            projects::project_audio_read,
+            projects::project_missing,
+            projects::project_exists,
+            projects::project_lock_state,
+            projects::project_lock,
+            projects::project_unlock,
+            projects::project_reveal,
         ])
         .run(tauri::generate_context!())
         .expect("OhMyDAW kon niet starten");

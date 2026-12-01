@@ -41,6 +41,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p ohmydaw-engine
+      # Projectmappen: veilig schrijven, versies, audio binnen het project, het slot.
+      - run: cargo test -p ohmydaw-project
 
   parity:
     name: Native engine sounds the same as the browser
