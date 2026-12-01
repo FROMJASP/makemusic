@@ -90,7 +90,7 @@ export function ViewMenu({ s, onCustomize, hk }: { s: StudioDict; onCustomize():
   );
 }
 
-/** Templates, spoorkoppen, accentkleur, bestand: gedeeld door de aanpas-balk en Preferences. */
+/** Templates, spoorkoppen, accentkleur, bestand: in de aanpas-balk (View > Customize layout). */
 function LayoutControls({ s, l }: { s: StudioDict; l: Layout }) {
   const file = useRef<HTMLInputElement>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -247,19 +247,6 @@ export function DropZone({ side, inner = false, s }: { side: "left" | "right"; i
 }
 
 /** Preferences > Layout. */
-export function LayoutPrefs({ s, onCustomize }: { s: StudioDict; onCustomize?: () => void }) {
-  const l = useLayout();
-  return (
-    <section className="nerds layprefs">
-      <h3>{s.layTitle}</h3>
-      <div className="lcs">
-        <LayoutControls s={s} l={l} />
-      </div>
-      {onCustomize && <button className="b" onClick={onCustomize}>{s.layCustomize}…</button>}
-    </section>
-  );
-}
-
 /**
  * Een smalle rand waar een verborgen paneel zit: klik en het is terug. Zo raak je
  * een paneel nooit kwijt, ook als je het View-menu niet kent.

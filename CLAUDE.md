@@ -160,7 +160,8 @@ nooit een tweede.
   gebruik die, niet `--hd`, voor posities), accentkleur (`data-accent` op html, de
   `--acc-*`/`--sel*`-variabelen; nooit meer een vaste blauwe kleur). Menu View en
   View > Customize layout (slepen of pijltjes), templates OhMyDAW/Pro Tools/Logic/
-  Ableton. Per computer in `ohmydaw-layout`, met een account in `users.prefs`
+  Ableton. Alleen onder View > Customize layout, niet in Preferences (Jasper, 1-12-2026:
+  "Layout settings horen hier helemaal niet in te staan"). Per computer in `ohmydaw-layout`, met een account in `users.prefs`
   (`/api/prefs`, migratie `drizzle/0005_prefs.sql`, op prod en dev gedraaid),
   exporteren en importeren als json. Hoort bij de persoon, niet bij het project.
 - **Menu's**: één tegelijk open (`data-menu` en `src/lib/menus.ts`); ruime regels
@@ -518,8 +519,9 @@ nooit een tweede.
   (`TrackSpec.hiddenTakes`, oogje), "Show n hidden" toont ze doorgestreept.
   Rekenwerk in `verify:native`.
 - **Muis** (30-11-2026, Jasper: "kan je de muis ook normaal maken"): standaard die van
-  het systeem. Setup > Preferences > For nerds kiest System of OhMyDAW (Jasper: "system en
-  ohmydaw als muis is voldoende") (`src/lib/cursor.ts`,
+  het systeem. Setup > Preferences > For nerds koos System of OhMyDAW; sinds 1-12-2026
+  voorlopig weg (`CURSOR_PICKER = false`, Jasper: "haal voor nerds met andere muis ook maar
+  ff weg voor nu"), dus iedereen heeft de systeemmuis (`src/lib/cursor.ts`,
   `CursorPicker.tsx`, per computer in `ohmydaw-cursor`, `data-cursor` op html,
   al gezet door een inlinescript in de root-layout). Plaatjes uit
   `brand/cursors.py` naar `public/cursors/<set>/`. Elke CSS-regel gebruikt
