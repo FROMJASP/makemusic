@@ -29,7 +29,7 @@ function panelName(p: PanelId, s: StudioDict) {
 }
 
 /** Het View-menu in de kopbalk. */
-export function ViewMenu({ s, onCustomize, onHeaders, mixWindow, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; mixWindow?: { on: boolean; toggle(): void }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
+export function ViewMenu({ s, onCustomize, onHeaders, mixWindow, capture, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; mixWindow?: { on: boolean; toggle(): void }; capture?: { on: boolean; toggle(): void }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
   const l = useLayout();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -61,6 +61,12 @@ export function ViewMenu({ s, onCustomize, onHeaders, mixWindow, hk }: { s: Stud
           {item("tracks", "toggleTracks")}
           {item("inspector", "inspector")}
           {item("panel", "togglePanel")}
+          {capture && (
+            <button onClick={capture.toggle}>
+              <span className="chk">{capture.on ? "✓" : ""}</span>
+              {s.captureShow}
+            </button>
+          )}
           {mixWindow && (
             <button onClick={mixWindow.toggle}>
               <span className="chk">{mixWindow.on ? "✓" : ""}</span>

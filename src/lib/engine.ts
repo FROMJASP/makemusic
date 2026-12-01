@@ -96,6 +96,25 @@ export interface TempoSection {
   den: number;
 }
 
+/** Wat er meeliep (altijd meeopnemen): pieken per `hop` monsters, de tijd als teller sinds het aanzetten. */
+export interface CapturePeaks {
+  sampleRate: number;
+  hop: number;
+  total: number;
+  oldest: number;
+  first: number;
+  /** Wortel van de piek, 0 tot 255. */
+  peaks: number[];
+  channels: number[];
+  keepSeconds: number;
+}
+
+export interface CaptureExport {
+  path: string;
+  from: number;
+  frames: number;
+}
+
 export function hasEngine(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -146,4 +165,9 @@ export const engine = {
   takeFromRecording: (path: string, channels: number[], from: number, to: number, take: string) =>
     call<ArrayBuffer>("engine_take_from_recording", { path, channels, from, to, take }),
   discardRecording: (path: string) => call<void>("engine_discard_recording", { path }),
+  /** Altijd meeopnemen (vanaf 0.17.0): deze ingangen, zoveel seconden terug; 0 is uit. */
+  captureSet: (channels: number[], seconds: number) => call<boolean>("engine_capture_set", { channels, seconds }),
+  capturePeaks: (since: number) => call<CapturePeaks>("engine_capture_peaks", { since }),
+  /** Een stuk van wat er meeliep als opname in de map van de app; daarna als elke opname naar een take. */
+  captureTake: (from: number, to: number, channels: number[]) => call<CaptureExport>("engine_capture_take", { from, to, channels }),
 };

@@ -1444,3 +1444,23 @@ body.panel-resizing, body.panel-resizing * { cursor: ew-resize !important; user-
 .studio .appbar .views.seg .b.on { background: linear-gradient(180deg, #58585d, #47474b); color: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08); }
 .studio .appbar .views.seg .b.on.away { background: linear-gradient(180deg, #47474b, #3b3b3f); color: var(--ink2); }
 .studio .appbar .views.seg .away-ico { opacity: .8; }
+
+/* Altijd meeopnemen (CaptureStrip.tsx): onder het Edit-venster. */
+.studio .capture {
+  /* Vaste kleuren: het canvas leest de waarde letterlijk (geen color-mix of var). */
+  --cap-wave: #7f8a97;
+  --cap-gone: #19191b;
+  --cap-sel: rgba(140, 175, 230, .28);
+  flex: none; display: flex; height: 64px; border-top: 1px solid #0c0c0d; background: #202022; outline: none;
+}
+.studio .capture:focus-visible { box-shadow: inset 0 0 0 1px var(--sel); }
+.studio .capture .caph { flex: none; width: 220px; display: flex; flex-wrap: wrap; align-content: center; align-items: center; gap: 4px 8px; padding: 0 10px; border-right: 1px solid #0c0c0d; background: #29292b; }
+.studio .capture .caph b { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); }
+.studio .capture .caph small { flex-basis: 100%; font-size: 11px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.studio .capture .capdot { width: 7px; height: 7px; border-radius: 50%; background: #4a4a4e; }
+.studio .capture .capdot.on { background: var(--red); box-shadow: 0 0 6px color-mix(in srgb, var(--red) 70%, transparent); animation: studio-blink 2s steps(1) infinite; }
+.studio .capture .capsel { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink); margin-left: auto; }
+.studio .capture .capsel .b, .studio .capture .caplive { height: 20px; padding: 0 8px; font-size: 11px; }
+.studio .capture .caplive { margin-left: auto; }
+.studio .capture .capwave { flex: 1; min-width: 0; height: 100%; display: block; cursor: var(--cur-text); touch-action: none; }
+.capghost { position: fixed; z-index: 400; pointer-events: none; padding: 5px 10px; border-radius: 4px; font: 600 12px var(--font-inter), system-ui, sans-serif; color: #fff; background: rgba(44,44,47,.94); border: 1px solid #000; box-shadow: 0 10px 28px rgba(0,0,0,.5); }

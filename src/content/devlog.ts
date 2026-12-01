@@ -12,6 +12,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-01",
+    version: "0.17.0",
+    title: "Capture: keep what you played without pressing record",
+    items: [
+      "OhMyDAW now keeps listening to the inputs your tracks use, also when you are not recording. A strip under the Edit window shows the waveform of the last 10 minutes.",
+      "Played something good without pressing record? Drag over it in the strip to select it, then drag it onto a track. It becomes a normal take, with two extra seconds before it so you can stretch the region to the left.",
+      "Enter puts the selected piece on the selected track at the cursor. Scroll over the strip to go back in time, Ctrl/Cmd + scroll to zoom.",
+      "Right-click the strip to keep 5, 10, 30 or 60 minutes, or turn it off. Older minutes are removed by themselves; 10 minutes of one input is about 115 MB on disk. View > Capture strip hides or shows it.",
+      "Needs the desktop app 0.17.0 or newer.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     title: "Cleaner track headers, master at the bottom, reorder tracks",
     items: [
       "Track headers are redesigned for every height: one row when a track is small, two rows with pan and a tall fader at normal height, and a third row with your inserts when it is large.",

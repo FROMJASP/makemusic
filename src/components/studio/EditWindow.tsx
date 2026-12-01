@@ -40,6 +40,8 @@ import { ColorPicker } from "./ColorPicker";
 import { headSize, TakesChip, TrackHeadBody } from "./TrackHead";
 import { moveTo, orderOf } from "@/lib/trackOrder";
 import { useFlip } from "./useFlip";
+import { setCapture, useCaptureSettings } from "@/lib/captureSettings";
+import { CaptureStrip, type CaptureDrop } from "./CaptureStrip";
 import { HeaderCustomizer } from "./HeaderCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
 import { layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type TrackPart } from "@/lib/layout";
@@ -640,6 +642,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const transport = useRef<Transport | null>(null);
   const comps = useRef<CompTransport[]>([]);
   /** Afspelen via de motor van de desktop-app: aan, en wat er nu loopt. */
+  const captureCfg = useCaptureSettings();
   const [native, nativeAvailable, setNative, nativeState] = useNativePlayback();
   const nativeRun = useRef<{ sr: number; barDur: number; from: number; looping: boolean; unwatch: () => void } | null>(null);
   /** Wat de motor teruggaf bij het stoppen: de opname, als die liep. */
@@ -1358,6 +1361,66 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (r.framesLost > 0 || got < want * 0.95) setNotice(s.recShort(got, want, r.framesLost / sr));
     else if (r.alignedBy === "position") setNotice(s.recByPosition(r.startClock === null ? null : Math.round(((r.startClock - r.startPosition) / sr) * 1000)));
     await refreshTakes();
+  }
+
+  // ---------------------------------------------------------------- altijd meeopnemen
+  /** De ingangen die de audiosporen gebruiken: die lopen mee in de capture-strook. */
+  const captureChannels = [...new Set(tracks.filter((tr) => (tr.kind ?? "audio") === "audio").flatMap((tr) => (tr.stereo ? [tr.channel, tr.channel + 1] : [tr.channel])))].sort((a, b) => a - b);
+  /** Welk audiospoor en welke maat onder dit punt liggen (voor slepen uit de strook). */
+  function captureDropAt(x: number, y: number, alt: boolean): CaptureDrop | null {
+    const lane = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-track]");
+    const tr = tracks.find((t) => t.id === lane?.dataset.track);
+    const tl = lane?.querySelector<HTMLElement>(":scope > .tl");
+    if (!tr || !tl || (tr.kind ?? "audio") !== "audio") return null;
+    const r = tl.getBoundingClientRect();
+    const at = snap(Math.max(0, (x - r.left) / barW), alt ? 0 : grid);
+    const bar = Math.floor(at) + 1;
+    const beat = Math.floor((at - Math.floor(at)) * 4 + 1e-6) + 1;
+    return { trackId: tr.id, at, label: s.captureDropOn(tr.name, beat > 1 ? `${bar}.${beat}` : String(bar)) };
+  }
+  /**
+   * Een stuk uit de strook als gewone take: de motor schrijft het als opname, daarna
+   * gaat het zoals elke opname de projectmap in. Twee seconden ervoor gaan verborgen
+   * mee in de take, zodat je de region naar links kunt uitrekken.
+   */
+  async function placeCapture(from: number, to: number, oldest: number, drop: CaptureDrop | null) {
+    const tr = tracks.find((t) => t.id === (drop?.trackId ?? selected));
+    if (!tr || (tr.kind ?? "audio") !== "audio" || to <= from) {
+      setNotice(s.captureDropHint);
+      return;
+    }
+    try {
+      const info = await ensureEngine(true);
+      const sr = info.sampleRate;
+      const chans = tr.stereo ? [tr.channel, tr.channel + 1] : [tr.channel];
+      const pre = Math.min(2 * sr, Math.max(0, from - oldest));
+      const ex = await engine.captureTake(from - pre, to, chans);
+      const at = drop?.at ?? cursor;
+      const lead = from - ex.from;
+      const row = await store.addTake({
+        songId: song.id,
+        trackId: tr.id,
+        name: s.captureTakeName(++takeNoRef.current),
+        durationMs: (ex.frames / sr) * 1000,
+        startBar: Math.floor(at),
+        barCount: Math.max(1, Math.ceil((to - from) / sr / barSecOf(bpm) - 1e-6)),
+        bpm,
+        lap: 0,
+        mime: "audio/wav",
+        offsetMs: Math.round((lead / sr) * 1000),
+      });
+      if (!row) return;
+      const all = chans.map((_, i) => i);
+      if (!(store.nativeTake && (await store.nativeTake(row, { path: ex.path, channels: all, from: 0, to: ex.frames })))) {
+        const wav = await engine.takeFromRecording(ex.path, all, 0, ex.frames, row.id);
+        await store.putAudio(row, new Blob([wav], { type: "audio/wav" }));
+      }
+      placeFresh([row], at);
+      setSelected(tr.id);
+      await refreshTakes();
+    } catch (e) {
+      setNotice(`${s.captureFailed}: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   async function stopRecording() {
@@ -2591,7 +2654,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <Brand />
         <StudioMenus lang={lang} account={account}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
-          <ViewMenu s={s} onCustomize={() => setCustomizing(true)} onHeaders={() => setHeadCustom(true)} mixWindow={{ on: detached, toggle: () => void detachMix() }} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
+          <ViewMenu s={s} onCustomize={() => setCustomizing(true)} onHeaders={() => setHeadCustom(true)} mixWindow={{ on: detached, toggle: () => void detachMix() }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
         </StudioMenus>
         {meta === "title" ? (
           <input
@@ -3844,6 +3907,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             </div>
           </div>
         </div>
+      )}
+      {native && view === "edit" && (
+        <CaptureStrip s={s} channels={captureChannels} dropAt={captureDropAt} onPlace={placeCapture} openMenu={(e, items) => ctx.open(e, items)} />
       )}
       <div className="status num">
         <span>{title}</span>

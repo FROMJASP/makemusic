@@ -307,6 +307,33 @@ fn engine_record_start(app: tauri::AppHandle, audio: State<Audio>, channels: Vec
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Altijd meeopnemen: deze ingangskanalen, zoveel seconden terug (0 = uit).
+/// De segmenten staan in `takes/capture` van de app en verdwijnen vanzelf.
+#[tauri::command]
+fn engine_capture_set(app: tauri::AppHandle, audio: State<Audio>, channels: Vec<u16>, seconds: u32) -> Result<bool, String> {
+    let dir: PathBuf = app.path().app_data_dir().map_err(|e| e.to_string())?.join("takes").join("capture");
+    with(&audio, |e| e.capture_set(&dir, channels, seconds))
+}
+
+#[tauri::command]
+fn engine_capture_peaks(audio: State<Audio>, since: u64) -> Result<ohmydaw_engine::capture::CapturePeaks, String> {
+    with(&audio, |e| Ok(e.capture_peaks(since)))
+}
+
+/// Een stuk uit wat er meeliep als losse opname in `takes`; daarna gaat het als
+/// elke opname naar een take (engine_take_to_project of engine_take_from_recording).
+#[tauri::command]
+fn engine_capture_take(app: tauri::AppHandle, audio: State<Audio>, from: u64, to: u64, channels: Vec<u16>) -> Result<ohmydaw_engine::capture::CaptureExport, String> {
+    let dir: PathBuf = app.path().app_data_dir().map_err(|e| e.to_string())?.join("takes");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let path = dir.join(format!("capture-take-{stamp}.wav"));
+    with(&audio, |e| e.capture_export(from, to, &channels, &path))
+}
+
 #[tauri::command]
 fn engine_position(audio: State<Audio>, frame: f64) -> Result<ohmydaw_engine::tempo::Position, String> {
     with(&audio, |e| Ok(e.position_of(frame)))
@@ -387,6 +414,9 @@ pub fn run() {
             engine_set_input_gain,
             engine_set_monitor_pair,
             engine_set_monitors,
+            engine_capture_set,
+            engine_capture_peaks,
+            engine_capture_take,
             engine_take_from_recording,
             engine_take_to_project,
             engine_load_file,

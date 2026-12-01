@@ -581,6 +581,18 @@ nooit een tweede.
 - **Bouwen voor Windows, Linux en Mac** via `.github/workflows/desktop.yml`,
   alleen met de hand te starten. Apple Silicon vanaf macOS 11, Intel-Macs vanaf
   10.15 (x86_64-build met `MACOSX_DEPLOYMENT_TARGET=10.15`), Windows 10 en hoger.
+- **Altijd meeopnemen / Capture** (1-12-2026, 0.17.0, Jasper: zoals zijn oude REAPER-script).
+  De ingangsthread kopieert bij `capture_on` alle ingangen naar een eigen rtrb; de schrijfthread
+  geeft ze aan `engine/src/capture.rs`: de gekozen kanalen (unie van de ingangen van de
+  audiosporen) als wav-segmenten van een minuut in `takes/capture` van de app, de laatste N
+  seconden bewaard, plus een piek per 10 ms (u8, wortel) voor het scherm. Tijd = eigen teller
+  sinds het aanzetten. Commando's `engine_capture_set/peaks/take`; een stuk wordt een opname in
+  `takes` en gaat dan als elke opname naar een take (`placeCapture` in EditWindow, 2 s extra
+  ervoor als offset). Strook: `CaptureStrip.tsx` (canvas, 8x per seconde nieuwe pieken; zet
+  capture opnieuw aan na een herstart van de motor; verdwijnt bij een app zonder de commando's).
+  Instelling per computer: `ohmydaw-capture` (`captureSettings.ts`, standaard 10 min, zichtbaar).
+  Headless testen met een nagebootste `__TAURI_INTERNALS__` (`.qa-out/site/capture.mjs`, app-versie
+  0.14.0 zodat een lokaal project opent).
 - **Audiothreads**: geen slot, geen allocatie, geen bestanden in de callbacks.
   Alleen atomics en ringbuffers; wav schrijven gebeurt in een eigen thread.
 

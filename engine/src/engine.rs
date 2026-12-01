@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::align::{transport_frame_at, OutputClock};
 use crate::arrange::{Arrangement, ArrangementSpec, Sample};
+use crate::capture::{Capture, CaptureExport, CapturePeaks};
 use crate::monitor::{MonitorSpec, Monitors};
 use crate::playback::{Controls, Player};
 use crate::devices;
@@ -146,6 +147,8 @@ struct Shared {
     count_in: AtomicU64,
     /// Versterking per ingangskanaal (f32 als bits), vóór meter, meeluisteren en opname.
     input_gain: Vec<AtomicU32>,
+    /// Altijd meeopnemen aan: de ingang gaat ook naar de capture-ring.
+    capture_on: AtomicBool,
 }
 
 struct WavJob {
@@ -168,6 +171,8 @@ pub struct Engine {
     thread: Option<JoinHandle<()>>,
     writer_thread: Option<JoinHandle<()>>,
     writer_stop: Arc<AtomicBool>,
+    /// Altijd meeopnemen: segmenten op schijf en pieken voor het scherm.
+    capture: Arc<Capture>,
     /// Het geluid van de takes, op de samplerate van de motor.
     samples: Mutex<HashMap<String, Arc<Sample>>>,
     /// Vervangen arrangementen blijven hier even bestaan, zodat de audiothread
@@ -181,7 +186,7 @@ fn f32_bits(v: f32) -> u32 {
 
 impl Engine {
     pub fn start(cfg: EngineConfig) -> Result<Engine, String> {
-        let (ready_tx, ready_rx) = mpsc::channel::<Result<(RunningInfo, Arc<Shared>, rtrb::Consumer<f32>), String>>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(RunningInfo, Arc<Shared>, rtrb::Consumer<f32>, rtrb::Consumer<f32>), String>>();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
 
         // cpal-streams zijn niet op elk platform tussen threads te verplaatsen.
@@ -190,14 +195,14 @@ impl Engine {
             .name("makemusic-audio".into())
             .spawn(move || {
                 match open_streams(&cfg) {
-                    Ok((streams, info, shared, consumer)) => {
+                    Ok((streams, info, shared, consumer, cap)) => {
                         for s in &streams {
                             if let Err(e) = s.play() {
                                 let _ = ready_tx.send(Err(format!("kan niet starten: {e}")));
                                 return;
                             }
                         }
-                        let _ = ready_tx.send(Ok((info, shared, consumer)));
+                        let _ = ready_tx.send(Ok((info, shared, consumer, cap)));
                         let _ = stop_rx.recv();
                         drop(streams);
                     }
@@ -208,25 +213,33 @@ impl Engine {
             })
             .map_err(|e| e.to_string())?;
 
-        let (info, shared, mut consumer) = ready_rx
+        let (info, shared, mut consumer, mut cap_rx) = ready_rx
             .recv_timeout(Duration::from_secs(10))
             .map_err(|_| "de geluidskaart reageert niet".to_string())??;
 
         let writer = Arc::new(Writer { job: Mutex::new(None), carry: Mutex::new(vec![]) });
         let writer_stop = Arc::new(AtomicBool::new(false));
         let in_ch = info.input_channels as usize;
+        let capture = Arc::new(Capture::new(info.sample_rate));
         let writer_thread = {
             let writer = writer.clone();
+            let capture = capture.clone();
             let stop = writer_stop.clone();
             std::thread::Builder::new()
                 .name("makemusic-writer".into())
                 .spawn(move || {
                     let mut chunk = vec![0f32; 1 << 14];
+                    let mut cap_chunk = vec![0f32; 1 << 14];
                     while !stop.load(Ordering::Acquire) {
                         let n = drain(&mut consumer, &mut chunk);
                         if n > 0 {
                             writer.write(&chunk[..n], in_ch);
-                        } else {
+                        }
+                        let m = drain(&mut cap_rx, &mut cap_chunk);
+                        if m > 0 {
+                            capture.write(&cap_chunk[..m], in_ch);
+                        }
+                        if n == 0 && m == 0 {
                             std::thread::sleep(Duration::from_millis(4));
                         }
                     }
@@ -242,6 +255,7 @@ impl Engine {
             thread: Some(thread),
             writer_thread: Some(writer_thread),
             writer_stop,
+            capture,
             samples: Mutex::new(HashMap::new()),
             retired: Mutex::new(vec![]),
         })
@@ -441,6 +455,27 @@ impl Engine {
         Ok(Some(rec))
     }
 
+    /// Altijd meeopnemen: deze ingangskanalen, zoveel seconden terug, segmenten in
+    /// `dir`. Nul seconden of geen kanalen zet het uit en gooit alles weg.
+    pub fn capture_set(&self, dir: &std::path::Path, channels: Vec<u16>, seconds: u32) -> Result<bool, String> {
+        let channels: Vec<u16> = channels.into_iter().filter(|&c| c < self.info.input_channels).collect();
+        // Eerst de ring dicht, dan opruimen: anders schrijft de thread nog oude monsters weg.
+        if seconds == 0 || channels.is_empty() {
+            self.shared.capture_on.store(false, Ordering::Release);
+        }
+        let on = self.capture.set(dir, channels, seconds)?;
+        self.shared.capture_on.store(on, Ordering::Release);
+        Ok(on)
+    }
+
+    pub fn capture_peaks(&self, since: u64) -> CapturePeaks {
+        self.capture.peaks(since)
+    }
+
+    pub fn capture_export(&self, from: u64, to: u64, channels: &[u16], path: &std::path::Path) -> Result<CaptureExport, String> {
+        self.capture.export(from, to, channels, path)
+    }
+
     /// Waar een monster op de tijdbalk valt, volgens de huidige tempokaart.
     pub fn position_of(&self, frame: f64) -> Position {
         self.shared.tempo.load().position_at(frame / self.shared.sample_rate as f64)
@@ -529,7 +564,7 @@ fn drain(c: &mut rtrb::Consumer<f32>, into: &mut [f32]) -> usize {
     0
 }
 
-type Opened = (Vec<cpal::Stream>, RunningInfo, Arc<Shared>, rtrb::Consumer<f32>);
+type Opened = (Vec<cpal::Stream>, RunningInfo, Arc<Shared>, rtrb::Consumer<f32>, rtrb::Consumer<f32>);
 
 /// In- en uitgang openen. Windows (WASAPI) neemt in de gewone stand alleen het
 /// eigen formaat van een apparaat aan: zijn samplerate en zijn aantal kanalen.
@@ -635,6 +670,7 @@ fn open_at(
         laps: AtomicU64::new(0),
         count_in: AtomicU64::new(0),
         input_gain: (0..MAX_CHANNELS).map(|_| AtomicU32::new(f32_bits(1.0))).collect(),
+        capture_on: AtomicBool::new(false),
     });
 
     let mut streams = vec![];
@@ -645,24 +681,25 @@ fn open_at(
 
     // Eerst de ingang: elke poging krijgt eigen ringbuffers, want een mislukte
     // poging neemt ze mee. Opnemen: ruim vier seconden marge voor de schrijver.
-    let mut chosen: Option<(u16, rtrb::Consumer<f32>, rtrb::Consumer<f32>)> = None;
+    let mut chosen: Option<(u16, rtrb::Consumer<f32>, rtrb::Consumer<f32>, rtrb::Consumer<f32>)> = None;
     let mut in_err = String::new();
     for c in &in_cfgs {
         let (mon_tx, mon_rx) = rtrb::RingBuffer::<f32>::new(sample_rate as usize / 2);
         let (rec_tx, rec_rx) = rtrb::RingBuffer::<f32>::new((sample_rate as usize * c.channels().max(1) as usize * 4).max(1));
+        let (cap_tx, cap_rx) = rtrb::RingBuffer::<f32>::new((sample_rate as usize * c.channels().max(1) as usize * 4).max(1));
         let in_config = cpal::StreamConfig { channels: c.channels(), sample_rate, buffer_size: buffer };
         let dev = in_dev.expect("kandidaten alleen met ingang");
         let built = match c.sample_format() {
-            SampleFormat::F32 => build_input::<f32>(dev, &in_config, shared.clone(), mon_tx, rec_tx, on_err.clone()),
-            SampleFormat::I16 => build_input::<i16>(dev, &in_config, shared.clone(), mon_tx, rec_tx, on_err.clone()),
-            SampleFormat::I32 => build_input::<i32>(dev, &in_config, shared.clone(), mon_tx, rec_tx, on_err.clone()),
-            SampleFormat::F64 => build_input::<f64>(dev, &in_config, shared.clone(), mon_tx, rec_tx, on_err.clone()),
+            SampleFormat::F32 => build_input::<f32>(dev, &in_config, shared.clone(), mon_tx, rec_tx, cap_tx, on_err.clone()),
+            SampleFormat::I16 => build_input::<i16>(dev, &in_config, shared.clone(), mon_tx, rec_tx, cap_tx, on_err.clone()),
+            SampleFormat::I32 => build_input::<i32>(dev, &in_config, shared.clone(), mon_tx, rec_tx, cap_tx, on_err.clone()),
+            SampleFormat::F64 => build_input::<f64>(dev, &in_config, shared.clone(), mon_tx, rec_tx, cap_tx, on_err.clone()),
             f => Err(format!("input format {f:?} is not supported yet")),
         };
         match built {
             Ok(st) => {
                 streams.push(st);
-                chosen = Some((c.channels(), mon_rx, rec_rx));
+                chosen = Some((c.channels(), mon_rx, rec_rx, cap_rx));
                 break;
             }
             Err(e) => in_err = e,
@@ -672,12 +709,13 @@ fn open_at(
         return Err(in_err);
     }
     let in_channels = chosen.as_ref().map(|c| c.0).unwrap_or(0);
-    let (mon_rx, rec_rx) = match chosen {
-        Some((_, m, r)) => (m, r),
+    let (mon_rx, rec_rx, cap_rx) = match chosen {
+        Some((_, m, r, c)) => (m, r, c),
         None => {
             let (_, m) = rtrb::RingBuffer::<f32>::new(2);
             let (_, r) = rtrb::RingBuffer::<f32>::new(1);
-            (m, r)
+            let (_, c) = rtrb::RingBuffer::<f32>::new(1);
+            (m, r, c)
         }
     };
 
@@ -699,7 +737,7 @@ fn open_at(
         input_name: in_dev.and_then(|d| d.description().ok()).map(|d| d.name().to_string()),
         output_name: out_dev.description().map(|d| d.name().to_string()).unwrap_or_default(),
     };
-    Ok((streams, info, shared, rec_rx))
+    Ok((streams, info, shared, rec_rx, cap_rx))
 }
 
 fn build_output<T>(
@@ -844,6 +882,7 @@ fn build_input<T>(
     shared: Arc<Shared>,
     mut monitor: rtrb::Producer<f32>,
     mut record: rtrb::Producer<f32>,
+    mut capture: rtrb::Producer<f32>,
     on_err: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream, String>
 where
@@ -917,6 +956,18 @@ where
                 } else {
                     shared.dropouts.fetch_add(1, Ordering::Relaxed);
                     shared.rec_lost.fetch_add(buf.len() as u64, Ordering::Relaxed);
+                }
+            }
+
+            // Altijd meeopnemen: alles naar de eigen ring; de schrijfthread kiest de kanalen.
+            // Past het niet (schijf te traag), dan valt dat stukje weg in plaats van te wachten.
+            if shared.capture_on.load(Ordering::Relaxed) {
+                if let Ok(mut chunk) = capture.write_chunk_uninit(buf.len()) {
+                    let (a, b) = chunk.as_mut_slices();
+                    for (d, s) in a.iter_mut().chain(b.iter_mut()).zip(buf.iter()) {
+                        d.write(*s);
+                    }
+                    unsafe { chunk.commit_all() };
                 }
             }
         },
