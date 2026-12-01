@@ -16,6 +16,7 @@ import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../sr
 import { detectPitch } from "../src/lib/pitch";
 import { encodeWav } from "../src/lib/wav";
 import { moveTo, orderOf } from "../src/lib/trackOrder";
+import { growToFit } from "../src/lib/regions";
 import { stepTime, hitsInRange, grooveHits, GROOVES, defaultKit, splitClip } from "../src/lib/drums";
 import { renderDrum, DRUM_SOUNDS } from "../src/lib/drumSynth";
 import { crc32, zipStore } from "../src/lib/zip";
@@ -827,6 +828,29 @@ check("pan midden", formatPan(0), "0");
   check("groep landt niet tussen leden", show(moveTo([T("g", { kind: "group" }), T("m1", { group: "g" }), T("h", { kind: "group" }), T("n1", { group: "h" }), T("n2", { group: "h" })], "g", 2)), "h -n1 -n2 g -m1");
   const closed = [T("a"), T("g", { kind: "group", collapsed: true }), T("m1", { group: "g" }), T("b")];
   check("onder een dichte groep blijft los", show(moveTo(closed, "a", 1)), "g a b");
+}
+
+// ------------------------------------------------------------------------- het stuk groeit mee
+{
+  const mk = () => ({
+    bpm: 120,
+    key: { tonic: "C", mode: "major" },
+    sections: [{ id: "a", name: "A", bars: Array.from({ length: 4 }, () => ({ chord: "" })) }],
+    tracks: [{ id: "t", name: "T", channel: 0, armed: false }],
+  }) as unknown as Parameters<typeof growToFit>[0];
+  const d1 = mk();
+  // 120 bpm in 4/4: een maat is 2 s. Een region van maat 3 die 5 s duurt loopt tot maat 5,5.
+  d1.regions = { t: [{ id: "r", takeId: "x", start: 3, offset: 0, length: 5 } as never] };
+  check("region tot 5,5 maakt het stuk 6 maten", (growToFit(d1), d1.sections[0].bars.length), 6);
+  const d2 = mk();
+  d2.regions = { t: [{ id: "r", takeId: "x", start: 0, offset: 0, length: 4 } as never] };
+  check("past het, dan blijft het 4 maten", (growToFit(d2), d2.sections[0].bars.length), 4);
+  const d3 = mk();
+  (d3 as { drumClips?: unknown }).drumClips = { t: [{ id: "c", patternId: "p", start: 6, bars: 2 }] };
+  check("drumblok tot maat 8 maakt het stuk 8 maten", (growToFit(d3), d3.sections[0].bars.length), 8);
+  const d4 = mk();
+  d4.regions = { gone: [{ id: "r", takeId: "x", start: 10, offset: 0, length: 2 } as never] };
+  check("regions van een verwijderd spoor tellen niet", (growToFit(d4), d4.sections[0].bars.length), 4);
 }
 
 // -------------------------------------------------------------------------

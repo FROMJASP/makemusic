@@ -71,7 +71,7 @@ import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from 
 import { scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { dbToFader, faderToDb } from "@/lib/mixer";
-import { barSec as barSecOf, crossfade, leftNeighbour, MIN_LENGTH, place, Region, regionEnd, regionsOf, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
+import { barSec as barSecOf, growToFit, crossfade, leftNeighbour, MIN_LENGTH, place, Region, regionEnd, regionsOf, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
 import { useHotkeys } from "./Hotkeys";
 import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
@@ -120,7 +120,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const s = STUDIO[lang];
   /** Waar dit project staat: op de server bij je account, of alleen op deze computer. */
   const store = backend ?? (local ? localBackend : serverBackend);
-  const [data, setData] = useState<SongData>(song.data);
+  // Een project waar al iets voorbij het eind staat, groeit bij openen meteen mee.
+  const [data, setData] = useState<SongData>(() => {
+    const d = structuredClone(song.data) as SongData;
+    growToFit(d);
+    return d;
+  });
   /** Alle takes van het project, ook weggegooide (die blijven tot opruimen, voor Ctrl+Z). */
   const [allTakes, setTakes] = useState<Take[]>(initialTakes);
   const takes = useMemo(() => {
@@ -167,6 +172,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setData((prev) => {
       const next = structuredClone(prev) as SongData;
       fn(next);
+      // Komt er iets voorbij het eind, dan wordt het stuk langer (afspelen, motor en export volgen).
+      growToFit(next);
       return next;
     });
   }

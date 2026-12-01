@@ -9,7 +9,7 @@
 // hoeveel maten dat is hangt van het tempo van het stuk af.
 
 import type { Take } from "@/db/schema";
-import type { SongData } from "./song";
+import { totalBars, tracksOf, type SongData } from "./song";
 import { compForTrack, trackOfTake } from "./timeline";
 
 export interface Region {
@@ -238,4 +238,31 @@ export function crossfade(
     r1 = fit({ ...r0, start: seam - extR / s, offset: r0.offset - extR, length: r0.length + extR, fadeIn: overlap });
   }
   return list.map((x) => (x.id === left.id ? l1 : x.id === right.id ? r1 : x));
+}
+
+/**
+ * Waar het laatste geluid van het stuk ophoudt (regions en drumblokken van bestaande
+ * sporen), in maten. Daarna is het stil.
+ */
+export function contentEnd(d: SongData): number {
+  const bpm = d.bpm ?? 92;
+  const ids = new Set(tracksOf(d).map((t) => t.id));
+  let end = 0;
+  for (const [id, list] of Object.entries(d.regions ?? {})) if (ids.has(id)) for (const r of list) end = Math.max(end, regionEnd(r, bpm));
+  for (const [id, list] of Object.entries(d.drumClips ?? {})) if (ids.has(id)) for (const c of list) end = Math.max(end, c.start + c.bars);
+  return end;
+}
+
+/**
+ * Het stuk groeit mee met wat erin staat, zoals in elke DAW: komt een region of
+ * drumblok voorbij het eind, dan krijgt het laatste deel lege maten erbij. Krimpen
+ * doet het nooit vanzelf (daar kunnen akkoorden of tekst in staan).
+ */
+export function growToFit(d: SongData): boolean {
+  const need = Math.ceil(contentEnd(d) - 1e-6);
+  const have = totalBars(d);
+  const last = d.sections[d.sections.length - 1];
+  if (need <= have || !last) return false;
+  for (let i = have; i < need; i++) last.bars.push({ chord: "" });
+  return true;
 }

@@ -321,6 +321,9 @@ nooit een tweede.
   Ctrl+G groepeert, Delete verwijdert), slepen aan het naambordje (`movable`, lijn `.stripdrop`,
   `reorderTrack` met `moveTo`, `useFlip` op de x-as). De + strook staat voor de master, alleen
   zichtbaar bij aanwijzen. Verborgen sporen staan niet in de mixer.
+- **Het stuk groeit mee** (2-12-2026): `growToFit` (regions.ts, in `verify:theory`) in `update()` en bij
+  openen: komt een region of drumblok van een bestaand spoor voorbij het eind, dan krijgt het laatste
+  deel lege maten erbij. Afspelen, motor en export volgen vanzelf. Krimpen nooit vanzelf.
 - **Verwijderen zonder verlies** (1-12-2026, 0.18.0): spoor, groep of take verwijderen vraagt niets
   en gooit geen geluid weg. Sporen gaan alleen uit `tracks` (regions, drumblokken, comps blijven
   in de data), takes in `SongData.removedTakes` (`takes` filtert ze, `allTakes` heeft alles).
