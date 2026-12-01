@@ -43,6 +43,11 @@ mixen en exporteren. Geen figuurtjes of perkament (28-11-2026).
   die op prod (container `jk4oosc4sw8k8kswgscs4wc8`) en dev
   (`rg48sk4ww888k40wgc08ggoc`) op iam-main. `0001_takes.sql` is op 28-11-2026
   op beide gedraaid; daarvoor bestond de takes-tabel daar niet.
+- **Backups** (1-12-2026): de prod-database (`jk4oosc4sw8k8kswgscs4wc8`) maakt elke
+  nacht om 03:00 (servertijd) een dump via Coolify (backup `gsg808w4cocgcgkggssgw0o0`,
+  14 bewaard), op iam-main zelf. Nog geen kopie buiten de server (S3); daarvoor zijn
+  een bucket en sleutels van Jasper nodig. De dev-database heeft geen backup. Geluid
+  staat nooit op de server; een project is een paar KB.
 - **Nooit em-dashes** in welke output dan ook, ook niet in code-commentaar.
 
 ## Open source: bijdragen van anderen
