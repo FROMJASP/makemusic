@@ -2394,9 +2394,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const subW = grid > 0 && grid < 1 ? grid * barW : 0;
   const gridBg = [
     // Raster uit: alleen zachte maatstrepen. Raster aan: duidelijke lijnen op het raster.
-    `repeating-linear-gradient(90deg, transparent 0 ${barW - 1}px, rgba(255,255,255,${grid > 0 ? ".15" : ".05"}) ${barW - 1}px ${barW}px)`,
-    ...(grid > 1 ? [`repeating-linear-gradient(90deg, transparent 0 ${grid * barW - 1}px, rgba(255,255,255,.22) ${grid * barW - 1}px ${grid * barW}px)`] : []),
-    ...(subW >= 5 ? [`repeating-linear-gradient(90deg, transparent 0 ${subW - 1}px, rgba(255,255,255,.07) ${subW - 1}px ${subW}px)`] : []),
+    // Elke lijn op de eerste pixel van zijn maat, net als de streepjes in de linialen.
+    `repeating-linear-gradient(90deg, rgba(255,255,255,${grid > 0 ? ".15" : ".05"}) 0 1px, transparent 1px ${barW}px)`,
+    ...(grid > 1 ? [`repeating-linear-gradient(90deg, rgba(255,255,255,.22) 0 1px, transparent 1px ${grid * barW}px)`] : []),
+    ...(subW >= 5 ? [`repeating-linear-gradient(90deg, rgba(255,255,255,.07) 0 1px, transparent 1px ${subW}px)`] : []),
   ].join(", ");
   const lat = settings.latencyMs;
 
