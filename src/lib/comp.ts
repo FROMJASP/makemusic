@@ -3,7 +3,7 @@
 // kiest is niet meer dan een lijstje maatnummers.
 
 import { audioContext } from "./audio";
-import { getTake } from "./takeStore";
+import { getTake, hasTake } from "./takeStore";
 import type { Take } from "@/db/schema";
 
 /** Een aaneengesloten stuk uit één opname, in maten van het hele stuk. */
@@ -77,8 +77,9 @@ function bufferFor(ctx: AudioContext, id: string): Promise<AudioBuffer> {
 
 /** Staat het geluid van deze opname op deze computer of op de server? */
 export async function takeIsHere(take: Take): Promise<boolean> {
-  if (take.file) return true;
-  return (await getTake(take.id)) !== null;
+  // Op de server (oude opnames); `file` is bij een projectmap het pad in de map.
+  if (take.storage === "server" && take.file) return true;
+  return hasTake(take.id);
 }
 
 export function forgetTake(id: string) {

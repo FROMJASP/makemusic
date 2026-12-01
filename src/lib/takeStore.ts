@@ -71,7 +71,29 @@ export function putTake(id: string, blob: Blob): Promise<unknown> {
   return run("readwrite", (store) => store.put(blob, id));
 }
 
+/**
+ * Een andere plek voor het geluid van het open project: een projectmap op schijf
+ * (src/lib/folderProject.ts). Takes die daar horen, komen daarvandaan; de rest
+ * uit de browseropslag.
+ */
+export interface AudioSource {
+  owns(id: string): boolean;
+  get(id: string): Promise<Blob | null>;
+  has(id: string): Promise<boolean>;
+}
+let source: AudioSource | null = null;
+export function setAudioSource(s: AudioSource | null) {
+  source = s;
+}
+
+/** Of het geluid van deze take er is, zonder het hele bestand te lezen als dat niet hoeft. */
+export async function hasTake(id: string): Promise<boolean> {
+  if (source?.owns(id)) return source.has(id);
+  return (await getTake(id)) !== null;
+}
+
 export async function getTake(id: string): Promise<Blob | null> {
+  if (source?.owns(id)) return source.get(id);
   try {
     return (await run<Blob | undefined>("readonly", (store) => store.get(id))) ?? null;
   } catch {

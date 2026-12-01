@@ -7,7 +7,7 @@
 
 import type { Song, Take } from "@/db/schema";
 import type { SongData } from "@/lib/song";
-import { removeTake, runIn } from "@/lib/takeStore";
+import { putTake, removeTake, runIn } from "@/lib/takeStore";
 
 /** Wat een nieuwe opname of een geïmporteerd bestand bij zich heeft. */
 export interface TakeMeta {
@@ -31,10 +31,22 @@ export interface ProjectBackend {
   /** De gegevens van een opname vastleggen; het geluid zet de studio zelf in de opslag. */
   addTake(meta: TakeMeta): Promise<Take | null>;
   deleteTake(id: string): Promise<void>;
+  /** Het geluid van een take bewaren (browseropslag, of als bestand in de projectmap). */
+  putAudio(take: Take, blob: Blob): Promise<void>;
+  /** Het geluid weghalen. Een projectmap laat het bestand staan, zoals Pro Tools. */
+  removeAudio(take: Take): Promise<void>;
+  /** Alleen een projectmap: de motor schrijft de take zelf in de map, zonder dat het geluid door het scherm gaat. */
+  nativeTake?(take: Take, rec: { path: string; channels: number[]; from: number; to: number }): Promise<boolean>;
 }
+
+const browserAudio = {
+  putAudio: (take: Take, blob: Blob) => putTake(take.id, blob).then(() => undefined),
+  removeAudio: (take: Take) => removeTake(take.id).then(() => undefined),
+};
 
 export const serverBackend: ProjectBackend = {
   local: false,
+  ...browserAudio,
   async save(id, _challengeId, title, data) {
     const res = await fetch(`/api/songs/${id}`, {
       method: "PUT",
@@ -117,6 +129,7 @@ export async function deleteLocalProject(id: string, keepAudio = false): Promise
 
 export const localBackend: ProjectBackend = {
   local: true,
+  ...browserAudio,
   async save(id, challengeId, title, data) {
     const old = await localProject(id);
     await putLocalProject({ id, userId: null, challengeId, title: title.slice(0, 120), data, createdAt: old?.createdAt ?? new Date(), updatedAt: new Date() });

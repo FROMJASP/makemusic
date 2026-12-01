@@ -12,6 +12,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-01",
+    version: "0.15.0",
+    title: "Projects are folders",
+    items: [
+      "A new project is now a folder on your computer, like in Pro Tools or Logic: the project file, an Audio Files folder with your takes as WAV, Bounces, and Session File Backups with the last 20 versions.",
+      "Want a project on another computer? Put the folder in Dropbox, iCloud, OneDrive or on a drive. Your audio travels with it.",
+      "Projects has Open... and your recent projects. New projects go to Music/OhMyDAW on a Mac and Documents/OhMyDAW on Windows; Change... picks another place.",
+      "If a project is open on another computer, OhMyDAW tells you before you open it here too.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     version: "0.14.0",
     title: "Sign in through your browser, sample rate per project",
     items: [

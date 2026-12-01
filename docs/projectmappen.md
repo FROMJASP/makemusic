@@ -141,9 +141,15 @@ Elke stap is los uit te brengen en houdt de app werkend.
    plus `engine_take_to_project`, vensters via `tauri-plugin-dialog` (alleen vanuit
    Rust), brug `src/lib/projectFiles.ts`. Standaardmap voorlopig `Music/OhMyDAW` op
    de Mac en `Documents/OhMyDAW` elders. Nog niets in het scherm.
-2. **Nieuwe projecten in een map**: `folderBackend`, New / Open / Recent op
-   Projects, opnemen en importeren in de map, automatisch opslaan, versies in
-   `Session File Backups`. Oude projecten werken nog zoals nu.
+2. **Nieuwe projecten in een map** (klaar 1-12-2026): `FolderProject` in
+   `src/lib/folderProject.ts` (projectbestand in het geheugen, één schrijfactie
+   tegelijk), `ProjectBackend` kreeg `putAudio`/`removeAudio`/`nativeTake` zodat het
+   Edit-venster geluid nooit meer zelf in de browseropslag zet, `setAudioSource` in
+   takeStore laat takes uit de map komen, route `/studio/file?path=` (`FileStudio`,
+   met slot), Projects: Location, Open... en Recent (`src/lib/recentProjects.ts`).
+   Getest met een nagebootste app in Chromium en WebKit (nieuw project, import,
+   herladen, recent). Weggooien van een take laat het bestand op schijf staan.
+   Oude projecten werken nog zoals nu.
 3. **Afspelen van schijf** (`engine_load_file`), golfvormen uit het bestand,
    Locate en "Search a folder" binnen de projectmap, exporteren naar `Bounces`.
 4. **Overstap**: "Save to folder" en "Move all to folders", ook voor

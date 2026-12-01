@@ -44,8 +44,8 @@ import { MeterFader } from "./MeterFader";
 /** Elders (mixer, inspector) staan alle knoppen er altijd. */
 const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: true, solo: true, mute: true };
 import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
-import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
-import { localBackend, serverBackend } from "@/lib/projectStore";
+import { keepStorage } from "@/lib/takeStore";
+import { localBackend, serverBackend, type ProjectBackend } from "@/lib/projectStore";
 import { engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
 import { buildSpec, takeSegments } from "@/lib/nativeSpec";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
@@ -108,10 +108,10 @@ export interface ChallengeInfo {
   constraints: Constraint[];
 }
 
-export function EditWindow({ song, takes: initialTakes, lang, challenge, account, local = false }: { song: Song; takes: Take[]; lang: Lang; challenge: ChallengeInfo | null; account: Account | null; local?: boolean }) {
+export function EditWindow({ song, takes: initialTakes, lang, challenge, account, local = false, backend }: { song: Song; takes: Take[]; lang: Lang; challenge: ChallengeInfo | null; account: Account | null; local?: boolean; backend?: ProjectBackend }) {
   const s = STUDIO[lang];
   /** Waar dit project staat: op de server bij je account, of alleen op deze computer. */
-  const store = local ? localBackend : serverBackend;
+  const store = backend ?? (local ? localBackend : serverBackend);
   const [data, setData] = useState<SongData>(song.data);
   const [takes, setTakes] = useState<Take[]>(initialTakes);
   const [title, setTitle] = useState(song.title);
@@ -1112,7 +1112,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           offsetMs: latency,
         });
         if (!row) return;
-        await putTake(row.id, result.blob);
+        await store.putAudio(row, result.blob);
         fresh.push(row);
       }),
     );
@@ -1274,8 +1274,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           offsetMs: Math.round(seg.offsetMs),
         });
         if (!row) continue;
-        const wav = await engine.takeFromRecording(r.path, chans, seg.fileFrom, seg.fileTo, row.id);
-        await putTake(row.id, new Blob([wav], { type: "audio/wav" }));
+        // In een projectmap schrijft de motor de take zelf in Audio Files.
+        if (!(store.nativeTake && (await store.nativeTake(row, { path: r.path, channels: chans, from: seg.fileFrom, to: seg.fileTo })))) {
+          const wav = await engine.takeFromRecording(r.path, chans, seg.fileFrom, seg.fileTo, row.id);
+          await store.putAudio(row, new Blob([wav], { type: "audio/wav" }));
+        }
         fresh.push(row);
       }
     }
@@ -1484,7 +1487,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       Object.assign(d, compWithoutTake(d, takesRef.current, take.id));
       if (d.regions) for (const k of Object.keys(d.regions)) d.regions[k] = d.regions[k].filter((r) => r.takeId !== take.id);
     });
-    await removeLocalTake(take.id);
+    await store.removeAudio(take);
     await store.deleteTake(take.id);
     await refreshTakes();
   }
@@ -1532,7 +1535,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         setNotice(s.importFailed(file.name));
         continue;
       }
-      await putTake(row.id, file);
+      await store.putAudio(row, file);
       const start = pos;
       editRegions(
         trackId,
@@ -1578,7 +1581,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (ask && want > 0 && Math.abs(seconds - want) > 0.5) {
       if (!(await askConfirm(s.durationDiffers(`${seconds.toFixed(1)} s`, `${want.toFixed(1)} s`), { ok: s.askUseAnyway, cancel: s.askCancel }))) return false;
     }
-    await putTake(take.id, file);
+    await store.putAudio(take, file);
     forgetTake(take.id);
     return true;
   }
@@ -1888,7 +1891,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   // Projects onthoudt welk project je open had, zodat je er met één klik terug bent.
   useEffect(() => {
-    rememberProject({ id: song.id, href: window.location.pathname, title: title.trim() || s.untitled });
+    rememberProject({ id: song.id, href: window.location.pathname + window.location.search, title: title.trim() || s.untitled });
   }, [song.id, title, s.untitled]);
 
   // ---------------------------------------------------------------- selecteren

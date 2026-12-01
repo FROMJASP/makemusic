@@ -21,6 +21,9 @@ import { adoptLocalProject, createProject, deleteProject } from "@/app/(studio)/
 import { CHALLENGES } from "@/content/challenges";
 import { projectFromForm } from "@/lib/newProject";
 import { PROJECT_RATES } from "@/lib/song";
+import { canUseFolders, projectFiles } from "@/lib/projectFiles";
+import { newProjectFile } from "@/lib/folderProject";
+import { fileHref, forgetRecent, recentProjects, type Recent } from "@/lib/recentProjects";
 import { allLocalTakes, createLocalProject, deleteLocalProject, localProjects, localTakes, type LocalProject } from "@/lib/projectStore";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
@@ -115,8 +118,51 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
   const projects = [...localRows.filter((l) => !serverProjects.some((p) => p.id === l.id)), ...serverProjects].sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt));
   const href = (p: ProjectRow) => (p.local ? `/studio/local/${p.id}` : `/studio/${p.id}`);
 
-  /** Zonder account maakt de browser het project zelf, op deze computer. */
+  // In de app vanaf 0.15.0: projecten zijn mappen op schijf (docs/projectmappen.md).
+  const [folders, setFolders] = useState(false);
+  const [where, setWhere] = useState<string | null>(null);
+  const [recents, setRecents] = useState<(Recent & { here: boolean })[]>([]);
+  const [folderErr, setFolderErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void canUseFolders().then(async (ok) => {
+      if (!ok || !live) return;
+      setFolders(true);
+      setWhere(await projectFiles.defaultDir().catch(() => null));
+      const list = recentProjects();
+      const here = await projectFiles.exists(list.map((r) => r.file)).catch(() => list.map(() => true));
+      if (live) setRecents(list.map((r, i) => ({ ...r, here: here[i] ?? false })));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  async function pickWhere() {
+    const d = await projectFiles.pickFolder(s.fileChooseFolder).catch(() => null);
+    if (d) setWhere(d);
+  }
+  async function openFile() {
+    const f = await projectFiles.pickFile(s.fileOpenTitle).catch((e) => {
+      setFolderErr(String(e));
+      return null;
+    });
+    if (f) router.push(fileHref(f));
+  }
+
+  /** Zonder account maakt de browser het project zelf, op deze computer; in de app een map. */
   function createHere(e: React.FormEvent<HTMLFormElement>) {
+    if (folders) {
+      e.preventDefault();
+      const form = new FormData(e.currentTarget);
+      const p = projectFromForm(form, lang);
+      if (!p || !where) return;
+      setFolderErr(null);
+      void projectFiles
+        .create(where, p.title, newProjectFile(p))
+        .then((c) => router.push(fileHref(c.file)))
+        .catch((err) => setFolderErr(String(err)));
+      return;
+    }
     if (account) return;
     e.preventDefault();
     const p = projectFromForm(new FormData(e.currentTarget), lang);
@@ -142,7 +188,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
   }
 
   // Alleen als dat project er nog is.
-  const open = last && projects.some((p) => p.id === last.id) ? last : null;
+  const open = last && (projects.some((p) => p.id === last.id) || recents.some((r) => r.here && fileHref(r.file) === last.href)) ? last : null;
   // Projecten van de server zijn al gezocht; die van deze computer zoeken we hier.
   const shown = projects.filter((p) => !p.local || p.title.toLowerCase().includes(q.toLowerCase()));
   const date = (iso: string) =>
@@ -161,7 +207,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
       <div className="dash">
         <section className="pane create">
           <h2>{s.newProject}</h2>
-          <form action={account ? createProject : undefined} onSubmit={createHere} className="form">
+          <form action={account && !folders ? createProject : undefined} onSubmit={createHere} className="form">
             <label>
               <span>{s.projectName}</span>
               <input name="title" placeholder={s.untitled} maxLength={120} autoFocus />
@@ -175,7 +221,15 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
               </Select>
             </label>
             <p className="hint">{s.sampleRateHint}</p>
-            <button className="b on big" type="submit">{s.create}</button>
+            {folders && (
+              <div className="where">
+                <span>{s.fileWhere}</span>
+                <span className="path" title={where ?? ""}><bdi>{where ?? "..."}</bdi></span>
+                <button type="button" className="b dark" onClick={() => void pickWhere()}>{s.fileChange}</button>
+              </div>
+            )}
+            {folderErr && <p className="hint err">{folderErr}</p>}
+            <button className="b on big" type="submit" disabled={folders && !where}>{s.create}</button>
           </form>
 
         </section>
@@ -192,9 +246,47 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
           )}
           <div className="rh">
             <h2>{s.recent}</h2>
-            <input className="search" placeholder={s.search} value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <span className="rhr">
+              {folders && <button className="b dark" onClick={() => void openFile()}>{s.fileOpen}</button>}
+              <input className="search" placeholder={s.search} value={filter} onChange={(e) => setFilter(e.target.value)} />
+            </span>
           </div>
-          {!account && (
+          {folders && recents.length > 0 && (
+            <table className="recents">
+              <tbody>
+                {recents
+                  .filter((r) => r.title.toLowerCase().includes(q.toLowerCase()))
+                  .map((r) => (
+                    <tr key={r.file} className={r.here ? "" : "gone"} onDoubleClick={() => r.here && router.push(fileHref(r.file))}>
+                      <td>
+                        {r.here ? <Link href={fileHref(r.file)}>{r.title}</Link> : <span>{r.title}</span>}
+                        <small className="path" title={r.file}>{r.here ? r.file : s.fileGone}</small>
+                      </td>
+                      <td className="num">{date(r.openedAt)}</td>
+                      <td className="act">
+                        {r.here ? (
+                          <button className="b dark" title={s.fileReveal} onClick={() => void projectFiles.reveal(r.file)}>⌕</button>
+                        ) : (
+                          <button
+                            className="b dark"
+                            title={s.fileForget}
+                            onClick={() => {
+                              forgetRecent(r.file);
+                              setRecents((l) => l.filter((x) => x.file !== r.file));
+                            }}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          )}
+          {folders && shown.length > 0 && <h3 className="older">{s.fileOlder}</h3>}
+          {/* Bij projectmappen gaat er niets naar een account; dan geen uitleg over accounts. */}
+          {!account && !folders && (
             <div className="note guest">
               <p>
                 <b>{s.guestTitle}</b> {s.guestNote}
@@ -265,7 +357,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
       </div>
 
       <div className="status num">
-        <span>{s.projectCount(localRows.filter((l) => !firstPage.some((p) => p.id === l.id)).length + Math.max(0, total - gone.size))}</span>
+        <span>{s.projectCount(recents.filter((r) => r.here).length + localRows.filter((l) => !firstPage.some((p) => p.id === l.id)).length + Math.max(0, total - gone.size))}</span>
         <span className="r">
           <a href={DISCORD_URL}>Discord</a> · <a href={SOURCE_URL}>{s.sourceCode}</a>
         </span>
