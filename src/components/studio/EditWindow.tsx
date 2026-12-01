@@ -713,6 +713,23 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setNotice(s.cleanupDone(list.length, bytes ? `${(bytes / 1048576).toFixed(1)} MB` : ""));
   }
 
+  /** Het menu om een spoor toe te voegen, op de plek van de muis (rij onder de sporen, lege plek, mixer). */
+  function openAddMenu(e: React.MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (recording) return;
+    ctx.open(e, [
+      { kind: "title", label: s.addTrack.toUpperCase() },
+      { label: s.monoTrack, hint: hot.label("newMono") || undefined, onClick: () => addTrack(false) },
+      { label: s.stereoTrack, hint: hot.label("newStereo") || undefined, onClick: () => addTrack(true) },
+      { label: s.drumTrack, onClick: () => addTrack(false, "drums") },
+      { label: s.groupTrack, onClick: () => addTrack(false, "group") },
+      { kind: "sep" },
+      { label: s.importAudioMenu, hint: hot.label("importAudio") || undefined, onClick: () => askImport() },
+    ]);
+  }
+  /** Was de laatste klik op een spoor (kop of lijst)? Dan verwijdert Delete het spoor. */
+  const [trackFocus, setTrackFocus] = useState(false);
   /** Na verwijderen: een melding met Undo. */
   const [undoNote, setUndoNote] = useState<string | null>(null);
   useEffect(() => {
@@ -1004,6 +1021,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   useFlip(editRef, "data-track", editRows.map((o) => o.tr.id).join(","));
 
   function selectTrack(id: string, e: React.MouseEvent) {
+    // Een spoor aangeklikt in zijn kop of in de lijst: Delete en Backspace gelden dan
+    // voor het spoor. Een klik in de tijdlijn telt niet (die zet een cursor of selectie).
+    setTrackFocus(!!(e.target as Element | null)?.closest?.(".hd, .side"));
     if (e.shiftKey && selected) {
       const vis = ordered.filter((o) => !o.hidden).map((o) => o.tr.id);
       const a = vis.indexOf(selected);
@@ -2113,6 +2133,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           setSelRegion(null);
           return;
         }
+        // Laatst een spoor aangeklikt (kop of Tracks-lijst): dat spoor weg, terug te zetten met Ctrl+Z.
+        if (trackFocus && !sel) {
+          deleteTracks([...chosen]);
+          return;
+        }
         const { from, to } = chordTarget();
         setChords(from, Array.from({ length: to - from }, () => ""));
       },
@@ -2246,7 +2271,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const onUp = () => {
     drag.current = null;
   };
-  const tlProps = { onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp };
+  const tlProps = {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      setTrackFocus(false);
+      onDown(e);
+    },
+    onPointerMove: onMove,
+    onPointerUp: onUp,
+  };
 
   // De Bars|Beats-liniaal: slepen zet de lus (en zet Loop aan), een klik zet de cursor.
   const loopProps = {
@@ -3098,7 +3130,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       </div>
 
       {view === "mix" ? (
-        <MixWindow strips={strips} s={s} />
+        <MixWindow strips={strips} s={s} onAdd={recording ? undefined : openAddMenu} />
       ) : (
       <>
       {customizing && <LayoutBar s={s} account={!!account} onDone={() => setCustomizing(false)} />}
@@ -3185,7 +3217,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 key={tr.id}
                 data-row={tr.id}
                 className={`${chosen.has(tr.id) ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "isgroup" : ""} ${isHiddenTrack(tr) ? "hid" : ""} ${rowDrag?.on && rowDrag.id === tr.id ? "dragging" : ""}`}
-                style={rowDrag?.on && rowDrag.id === tr.id ? { transform: `translateY(${rowDrag.dy}px)` } : undefined}
+                style={{
+                  ...(rowDrag?.on && rowDrag.id === tr.id ? { transform: `translateY(${rowDrag.dy}px)` } : {}),
+                  ...(depth && tr.group ? ({ "--lgc": colorOfTrack(tr.group) } as React.CSSProperties) : {}),
+                }}
                 onClick={(e) => { if (rowDragged.current) return; selectTrack(tr.id, e); revealTrack(tr.id); }}
                 onPointerDown={(e) => startRowDrag(tr.id, e)}
                 title={s.renameHint}
@@ -3404,7 +3439,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               meter={strips[0].meter} />}
 
 
-            {editRows.map(({ tr, i, depth }) => {
+            {editRows.map(({ tr, i, depth }, rowIx) => {
+              // De laatste van een groep: daar sluit de groepsbalk af.
+              const lastMember = depth === 1 && editRows[rowIx + 1]?.depth !== 1;
               const color = tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length];
               const isGroup = tr.kind === "group";
               const groupColor = depth ? (() => { const g = tracks.find((t) => t.id === tr.group); return g ? g.color ?? TRACK_COLORS[tracks.indexOf(g) % TRACK_COLORS.length] : color; })() : null;
@@ -3415,7 +3452,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               const hiddenN = own.filter((tk) => tr.hiddenTakes?.includes(tk.id)).length;
               return (
                 <Fragment key={tr.id}>
-                <div data-track={tr.id} className={`lane trk ${isHiddenTrack(tr) ? "ghost" : ""} ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? "isgroup" : ""} ${depth ? "member" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : undefined} onClick={(e) => selectTrack(tr.id, e)}>
+                <div data-track={tr.id} className={`lane trk ${isHiddenTrack(tr) ? "ghost" : ""} ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? `isgroup ${tr.collapsed ? "" : "open"}` : ""} ${depth ? "member" : ""} ${lastMember ? "glast" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : isGroup ? ({ "--gc": color } as React.CSSProperties) : undefined} onClick={(e) => selectTrack(tr.id, e)}>
                   <div
                     className={`hd th s-${headSize(heightOf(tr))}`}
                     style={{ height: heightOf(tr) }}
@@ -3886,6 +3923,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               );
             })}
 
+            <div className="lane addrow" onDoubleClick={openAddMenu} onContextMenu={openAddMenu}>
+              <div className="hd">
+                <button className="addtrk" disabled={recording} onClick={openAddMenu} title={s.addTrackHint}>
+                  <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.6" /></svg>
+                  {s.addTrack}
+                </button>
+              </div>
+              <div className="tl" style={{ width }} />
+            </div>
+            <div className="lanefill" onDoubleClick={openAddMenu} onContextMenu={openAddMenu} title={s.addTrackHint} />
             {(revealHidden || !laneHidden("__master")) && masterLane}
             {shown > total && <div className="songend" style={{ left: `calc(var(--hdl) + ${total * barW}px)` }} />}
             {sel && <div className="selr" style={{ left: `calc(var(--hdl) + ${sel.from * barW}px)`, width: (sel.to - sel.from) * barW }} />}

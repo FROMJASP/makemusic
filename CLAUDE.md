@@ -298,6 +298,11 @@ nooit een tweede.
 - **Golfvormen in dB** (1-12-2026, standaard; Jasper vond zijn opnames "heel zacht"): `waveHeight` in
   `src/lib/waveform.ts`, hoogte = dB boven -48 dBFS; `Layout.waveform` ("linear" | "db"), View-menu.
   De motor neemt 1-op-1 op (input_gain 1.0, browser-AGC uit): zacht ogen is weergave, niet opname.
+- **Delete/Backspace op een spoor** (2-12-2026): na een klik in een spoorkop of de Tracks-lijst
+  (`trackFocus`) verwijdert Delete de geselecteerde sporen; een klik in de tijdlijn zet dat uit.
+  **Spoor toevoegen**: `openAddMenu` vanuit de rij "+ New track" onder de sporen (`.addrow`), de lege
+  plek eronder (`.lanefill`, dubbelklik of rechtsklik) en de strook `.addstrip` in de mixer.
+  **Groepen**: kop in de groepskleur, leden ingesprongen met een balk in `--gc`, `.glast` sluit af.
 - **Verwijderen zonder verlies** (1-12-2026, 0.18.0): spoor, groep of take verwijderen vraagt niets
   en gooit geen geluid weg. Sporen gaan alleen uit `tracks` (regions, drumblokken, comps blijven
   in de data), takes in `SongData.removedTakes` (`takes` filtert ze, `allTakes` heeft alles).

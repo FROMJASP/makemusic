@@ -41,7 +41,7 @@ export interface StripSpec {
 /** Waar de streepjes naast de fader staan. */
 const SCALE = [12, 6, 0, -5, -10, -20, -40, -60];
 
-export function MixWindow({ strips, s }: { strips: StripSpec[]; s: StudioDict }) {
+export function MixWindow({ strips, s, onAdd }: { strips: StripSpec[]; s: StudioDict; onAdd?: (e: React.MouseEvent) => void }) {
   return (
     <div className="mixer">
       <div className="labels">
@@ -54,6 +54,12 @@ export function MixWindow({ strips, s }: { strips: StripSpec[]; s: StudioDict })
       {strips.map((st) => (
         <Strip key={st.id} st={st} s={s} />
       ))}
+      {onAdd && (
+        <button className="addstrip" onClick={onAdd} onContextMenu={onAdd} title={s.addTrackHint}>
+          <svg viewBox="0 0 10 10" width="14" height="14" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.4" /></svg>
+          <span>{s.addTrack}</span>
+        </button>
+      )}
     </div>
   );
 }
