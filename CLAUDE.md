@@ -291,6 +291,11 @@ nooit een tweede.
 - **Meer sporen selecteren** (`selTracks`, `chosen`): Shift-klik reeks, Ctrl/Cmd-klik
   erbij; `groupTracks` (Mod+G; het raster ging naar Mod+Alt+G, TEMPLATE_REV 5) maakt
   een groep en opent meteen het naamveld met snelle namen (`groupPresets`).
+- **Geen statusbalk** (Jasper, 1-12-2026: "overbodige info en alleen maar afleidend"). Meldingen
+  rechtsboven (`.toasts`): opslaan mislukt (blijft tot het weer lukt), `notice` (weg na 12 s of ×),
+  ontbrekende audio met Locate en × (`missingDismissed`, weg tot je het project opnieuw opent).
+  Projects toont het huidige project met zijn instellingen (`LastProject.info`) en een
+  Discord-blok met de link naar de broncode (AGPL: die link moet zichtbaar blijven).
 - **Eén afspeelknop** (Play wordt Stop). **Effectvensters** te verslepen
   (`useDragWindow`, plek per soort in `ohmydaw-window-pos`). **Motor voorverwarmen**
   na 15 s stilte (pointermove/keydown/focus).

@@ -31,17 +31,18 @@ export interface CaptureDrop {
   trackId: string;
   at: number;
   label: string;
+  /** De tijdlijn van dat spoor en waar (px vanaf zijn linkerrand) het stuk begint. */
+  tl?: HTMLElement;
+  left?: number;
+  /** Kleur van het spoor, voor het spook. */
+  color?: string;
 }
 
 const POLL_MS = 100;
 const MIN_SPAN = 5;
 
-const clock = (sec: number) => {
-  const t = Math.max(0, Math.round(sec));
-  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
-};
 
-export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
+export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec }: {
   s: StudioDict;
   /** De ingangen die de audiosporen gebruiken; die lopen mee. */
   channels: number[];
@@ -50,18 +51,18 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
   /** Een stuk (monsters van de capture-teller) als take op een spoor; zonder spoor het gekozen spoor op de cursor. */
   onPlace(from: number, to: number, oldest: number, drop: CaptureDrop | null): Promise<void>;
   openMenu(e: React.MouseEvent, items: MenuItem[]): void;
+  /** Hoeveel pixels een seconde op de tijdlijn van het Edit-venster is (zoom). */
+  pxPerSec(): number;
 }) {
   const cfg = useCaptureSettings();
   const data = useRef<Data | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [unsupported, setUnsupported] = useState(false);
-  const [state, setState] = useState<{ on: boolean; seconds: number; sr: number }>({ on: false, seconds: 0, sr: 0 });
   /** Het gekozen stuk, in monsters van de capture-teller. */
   const [sel, setSel] = useState<{ from: number; to: number } | null>(null);
   /** Rechterrand van het beeld in monsters; null is "nu" (loopt mee). */
   const [viewEnd, setViewEnd] = useState<number | null>(null);
   const [span, setSpan] = useState(60);
-  const [ghost, setGhost] = useState<{ x: number; y: number; drop: CaptureDrop | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const view = useRef({ end: null as number | null, span: 60, sel: null as { from: number; to: number } | null });
   useEffect(() => {
@@ -197,17 +198,6 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
     }
     ctx.drawImage(t.cv, t.start - start / fpx, 0);
 
-    // Streepjes in tijd terug: elke 5 s, 10 s, minuut of vijf minuten, naar zoom.
-    const step = sp <= 40 ? 5 : sp <= 120 ? 10 : sp <= 600 ? 60 : 300;
-    ctx.fillStyle = "rgba(255,255,255,.35)";
-    ctx.font = `${10 * dpr}px system-ui, sans-serif`;
-    const now = vEnd === null ? end + LAG * d.sr : Math.max(end, d.total);
-    const agoEnd = (now - end) / d.sr;
-    for (let tt = Math.ceil(agoEnd / step) * step; tt <= agoEnd + sp; tt += step) {
-      const x = toX(now - tt * d.sr);
-      ctx.fillRect(Math.round(x), 0, 1, 5 * dpr);
-      ctx.fillText(tt === 0 ? s.captureNow : `-${clock(tt)}`, Math.round(x) + 3 * dpr, 11 * dpr);
-    }
     dirty.current = false;
     // liveEnd leest alleen refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -273,7 +263,6 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
         }
         packet(r.total, r.sampleRate);
         if (r.peaks.length) dirty.current = true;
-        setState((st) => (st.on === r.channels.length > 0 && st.seconds === r.keepSeconds && st.sr === r.sampleRate ? st : { on: r.channels.length > 0, seconds: r.keepSeconds, sr: r.sampleRate }));
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         // Een app van voor 0.17.0 kent dit niet: dan geen strook.
@@ -350,39 +339,159 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
     }
   };
 
+  /**
+   * Het gekozen stuk naar een spoor slepen. Een spook met de golfvorm van het stuk
+   * volgt de muis; boven een audiospoor klikt het op zijn landingsplek in de tijdlijn
+   * (raster, Alt vrij), op de lengte die het daar krijgt, en het spoor licht op.
+   * Loslaten zet het daar, Esc breekt af. Alles via de DOM, niet via React per beweging.
+   */
+  function dragPiece(e: React.PointerEvent, grabFrame: number) {
+    const d = data.current;
+    if (!d || !sel) return;
+    const from = sel.from;
+    const to = sel.to;
+    const secs = (to - from) / d.sr;
+    const grabSec = (grabFrame - from) / d.sr;
+    const scale = pxPerSec();
+    const w = Math.max(6, secs * scale);
+    // Het spook: de golfvorm van het stuk, op de schaal van de tijdlijn.
+    const ghost = document.createElement("div");
+    ghost.className = "capdrag";
+    const cv = document.createElement("canvas");
+    const label = document.createElement("span");
+    label.className = "capdrag-l";
+    ghost.append(cv, label);
+    document.body.append(ghost);
+    const paint = (h: number, ink: string) => {
+      const dpr = window.devicePixelRatio || 1;
+      cv.width = Math.max(1, Math.round(w * dpr));
+      cv.height = Math.max(1, Math.round(h * dpr));
+      cv.style.width = `${w}px`;
+      cv.style.height = `${h}px`;
+      const ctx = cv.getContext("2d");
+      if (!ctx) return;
+      ctx.fillStyle = ink;
+      const fpx = (to - from) / cv.width;
+      const mid = cv.height / 2;
+      for (let x = 0; x < cv.width; x++) {
+        const f0 = from + x * fpx;
+        const i0 = Math.max(d.first, Math.floor(f0 / d.hop));
+        const i1 = Math.min(d.first + d.peaks.length, Math.ceil((f0 + fpx) / d.hop));
+        let p = 0;
+        for (let i = i0; i < i1; i++) p = Math.max(p, d.peaks[i - d.first]);
+        const v = (p / 255) ** 2;
+        const hh = Math.max(0.5, v * (cv.height / 2 - 2));
+        ctx.fillRect(x, mid - hh, 1, hh * 2);
+      }
+    };
+    let painted = "";
+    let lit: HTMLElement | null = null;
+    const light = (el: HTMLElement | null) => {
+      if (lit === el) return;
+      lit?.classList.remove("capdrop");
+      el?.classList.add("capdrop");
+      lit = el;
+    };
+    let last: CaptureDrop | null = null;
+    let raf = 0;
+    let px = e.clientX;
+    let py = e.clientY;
+    let alt = e.altKey;
+    const update = () => {
+      raf = 0;
+      // Waar het begin van het stuk landt: de muis min waar je het stuk vastpakte.
+      const drop = dropAt(px - grabSec * scale, py, alt) ?? null;
+      const onTrack = drop && drop.tl && drop.left !== undefined ? drop : null;
+      last = onTrack;
+      if (onTrack) {
+        const r = onTrack.tl!.getBoundingClientRect();
+        // Op een spoor: donker op de spoorkleur, zoals een region.
+        if (painted !== `on${r.height}`) {
+          painted = `on${r.height}`;
+          paint(r.height - 2, "rgba(0,0,0,.6)");
+        }
+        ghost.style.transform = `translate(${r.left + onTrack.left!}px, ${r.top + 1}px)`;
+        ghost.style.setProperty("--tc", onTrack.color ?? "#7f8a97");
+        ghost.classList.add("on");
+        label.textContent = onTrack.label;
+        light(onTrack.tl!.closest<HTMLElement>("[data-track]"));
+      } else {
+        if (painted !== "float") {
+          painted = "float";
+          paint(48, "#aab3bf");
+        }
+        ghost.style.transform = `translate(${px - grabSec * scale}px, ${py - 24}px)`;
+        ghost.classList.remove("on");
+        label.textContent = s.captureDropHint;
+        light(null);
+      }
+    };
+    update();
+    const move = (ev: PointerEvent) => {
+      px = ev.clientX;
+      py = ev.clientY;
+      alt = ev.altKey;
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    const done = (ok: boolean) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("keydown", key, true);
+      cancelAnimationFrame(raf);
+      document.body.classList.remove("capdragging");
+      light(null);
+      ghost.remove();
+      if (ok && last) void place(last);
+    };
+    const up = () => done(true);
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        done(false);
+      } else if (ev.key === "Alt" && alt !== ev.altKey) {
+        alt = ev.altKey;
+        update();
+      }
+    };
+    document.body.classList.add("capdragging");
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("keydown", key, true);
+  }
+
   function down(e: React.PointerEvent<HTMLCanvasElement>) {
     const d = data.current;
     if (e.button !== 0 || !d) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
     const at = frameAt(e.clientX);
     const x0 = e.clientX;
+    const y0 = e.clientY;
     const inside = sel && at >= sel.from && at <= sel.to;
-    // Het beeld staat stil zolang je kiest; anders schuift je keuze onder je muis weg.
+    // Het beeld staat stil zolang je kiest, precies waar het stond; anders schuift
+    // je keuze onder je muis weg.
     if (viewEnd === null) {
       const e0 = liveEnd();
       view.current.end = e0;
       setViewEnd(e0);
     }
+    if (!inside) e.currentTarget.setPointerCapture(e.pointerId);
     let moved = false;
     const move = (ev: PointerEvent) => {
-      if (!moved && Math.abs(ev.clientX - x0) < 3) return;
-      moved = true;
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
       if (inside) {
-        setGhost({ x: ev.clientX, y: ev.clientY, drop: dropAt(ev.clientX, ev.clientY, ev.altKey) });
-      } else {
-        const b = frameAt(ev.clientX);
-        setSel({ from: Math.min(at, b), to: Math.max(at, b) });
-      }
-    };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      setGhost(null);
-      if (inside && moved) {
-        const drop = dropAt(ev.clientX, ev.clientY, ev.altKey);
-        if (drop) void place(drop);
+        // Pakken en slepen: vanaf hier doet dragPiece het.
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        dragPiece(e, at);
         return;
       }
+      moved = true;
+      const b = frameAt(ev.clientX);
+      setSel({ from: Math.min(at, b), to: Math.max(at, b) });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
       if (!moved) {
         setSel(null);
         setViewEnd(null);
@@ -393,7 +502,6 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
   }
 
   if (unsupported || !cfg.visible) return null;
-  const selLen = sel && state.sr ? (sel.to - sel.from) / state.sr : 0;
 
   const menu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -426,28 +534,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
         }
       }}
     >
-      <div className="caph">
-        <b>{s.capture}</b>
-        <span className={`capdot ${state.on ? "on" : ""}`} title={state.on ? s.captureOnHint : s.captureOffHint} />
-        <small>
-          {!want ? (cfg.seconds ? s.captureNoTracks : s.captureOff) : state.on ? s.captureLast(Math.round(state.seconds / 60)) : s.captureStarting}
-        </small>
-        {sel && (
-          <span className="capsel num">
-            {clock(selLen)}
-            <button className="b dark" disabled={busy} title={s.capturePlaceHint} onClick={() => void place(null)}>{s.capturePlace}</button>
-          </span>
-        )}
-        {viewEnd !== null && !sel && (
-          <button className="b dark caplive" onClick={() => setViewEnd(null)}>{s.captureNow}</button>
-        )}
-      </div>
-      <canvas ref={canvas} className="capwave" onPointerDown={down} title={s.captureHint} />
-      {ghost && (
-        <div className="capghost" style={{ left: ghost.x + 12, top: ghost.y + 10 }}>
-          {ghost.drop ? ghost.drop.label : s.captureDropHint}
-        </div>
-      )}
+      <canvas ref={canvas} className="capwave" onPointerDown={down} />
     </div>
   );
 }

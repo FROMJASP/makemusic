@@ -1498,24 +1498,54 @@ body.panel-resizing, body.panel-resizing * { cursor: ew-resize !important; user-
 .studio .hd.th.s-l .th-mix > .mfader.v { --cap: 20px; }
 .studio .masterlane .hd.th .th-mix > .mfader.v { --cap: 16px; }
 
-/* Altijd meeopnemen (CaptureStrip.tsx): onder het Edit-venster. */
+/* Altijd meeopnemen (CaptureStrip.tsx): onder het Edit-venster, alleen de golfvorm. */
 .studio .capture {
   /* Vaste kleuren: het canvas leest de waarde letterlijk (geen color-mix of var). */
   --cap-wave: #7f8a97;
   --cap-gone: #19191b;
   --cap-sel: rgba(140, 175, 230, .28);
-  flex: none; display: flex; height: 64px; border-top: 1px solid #0c0c0d; background: #202022; outline: none;
+  flex: none; display: flex; height: 56px; border-top: 1px solid #0c0c0d; background: #202022; outline: none;
 }
 .studio .capture:focus-visible { box-shadow: inset 0 0 0 1px var(--sel); }
-.studio .capture .caph { flex: none; width: 220px; display: flex; flex-wrap: wrap; align-content: center; align-items: center; gap: 4px 8px; padding: 0 10px; border-right: 1px solid #0c0c0d; background: #29292b; }
-.studio .capture .caph b { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); }
-.studio .capture .caph small { flex-basis: 100%; font-size: 11px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.studio .capture .capdot { width: 7px; height: 7px; border-radius: 50%; background: #4a4a4e; }
-.studio .capture .capdot.on { background: var(--red); box-shadow: 0 0 6px color-mix(in srgb, var(--red) 70%, transparent); animation: studio-blink 2s steps(1) infinite; }
-.studio .capture .capsel { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink); margin-left: auto; }
-.studio .capture .capsel .b, .studio .capture .caplive { height: 20px; padding: 0 8px; font-size: 11px; }
-.studio .capture .caplive { margin-left: auto; }
 .studio .capture .capwave { flex: 1; min-width: 0; height: 100%; display: block; cursor: var(--cur-text); touch-action: none; }
-.capghost { position: fixed; z-index: 400; pointer-events: none; padding: 5px 10px; border-radius: 4px; font: 600 12px var(--font-inter), system-ui, sans-serif; color: #fff; background: rgba(44,44,47,.94); border: 1px solid #000; box-shadow: 0 10px 28px rgba(0,0,0,.5); }
+/* Slepen naar een spoor: het spook met de golfvorm, op zijn landingsplek als het boven een spoor is. */
+.capdrag { position: fixed; left: 0; top: 0; z-index: 400; pointer-events: none; will-change: transform; border-radius: 3px; opacity: .55; background: #3a3a3e; box-shadow: 0 10px 28px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.12); transition: opacity .12s; }
+.capdrag.on { opacity: .92; background: color-mix(in srgb, var(--tc) 62%, #262628); box-shadow: 0 0 0 1px var(--tc), 0 8px 22px rgba(0,0,0,.45); }
+.capdrag canvas { display: block; }
+.capdrag::before { content: ""; position: absolute; left: -1px; top: -6px; bottom: -6px; width: 2px; background: #fff; border-radius: 1px; opacity: 0; }
+.capdrag.on::before { opacity: .9; }
+.capdrag-l { position: absolute; left: 0; bottom: calc(100% + 6px); white-space: nowrap; padding: 3px 8px; border-radius: 4px; font: 600 11.5px var(--font-inter), system-ui, sans-serif; color: #fff; background: rgba(30,30,33,.95); border: 1px solid #000; box-shadow: 0 6px 16px rgba(0,0,0,.45); }
+.studio .lane.trk.capdrop > .tl { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--sel) 70%, transparent); background-color: rgba(255,255,255,.035); }
+body.capdragging, body.capdragging * { cursor: var(--cur-grabbing) !important; user-select: none; }
 .studio .appbar .drop button.danger { color: #ff7a6e; }
 .studio .appbar .drop button.danger:hover { background: rgba(255,75,62,.18); color: #ffb1a9; }
+
+/* Meldingen rechtsboven (in plaats van de statusbalk). */
+.studio .toasts { position: fixed; top: 112px; right: 16px; z-index: 300; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.studio .toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 420px; padding: 8px 8px 8px 12px; border-radius: 6px; font-size: 12.5px; color: var(--ink); background: rgba(36,36,39,.96); border: 1px solid #0c0c0d; box-shadow: 0 10px 30px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.05); animation: toastin .18s cubic-bezier(.2,.8,.2,1); }
+.studio .toast::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink3); }
+.studio .toast.warn::before { background: #f5c542; }
+.studio .toast.err::before { background: var(--red); }
+.studio .toast .b { height: 22px; padding: 0 10px; font-size: 11.5px; }
+.studio .toast .x { all: unset; cursor: var(--cur-pointer); width: 20px; height: 20px; display: grid; place-items: center; border-radius: 3px; color: var(--ink3); font-size: 15px; line-height: 1; }
+.studio .toast .x:hover { background: rgba(255,255,255,.08); color: var(--ink); }
+@keyframes toastin { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+/* Projects: het huidige project met zijn instellingen, en de community. */
+.studio .dash .backto { align-items: center; gap: 14px; padding: 14px 16px; border-radius: 8px; background: linear-gradient(180deg, #38383c, #303033); border: 1px solid #111; box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 3px 0 0 var(--sel); }
+.studio .dash .backto .arr { color: var(--acc-text, var(--ink)); font-size: 20px; }
+.studio .dash .backto .bt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.studio .dash .backto small { color: var(--ink3); }
+.studio .dash .backto b { font-size: 16px; }
+.studio .dash .backto .facts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: 12.5px; color: var(--ink); }
+.studio .dash .backto .facts i { font-style: normal; color: var(--ink3); margin-right: 6px; font-size: 11px; }
+.studio .dash .backto .where { text-transform: none; letter-spacing: 0; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.studio .dash .backto .go { flex: none; padding: 6px 14px; border-radius: 4px; font-weight: 600; font-size: 12.5px; color: var(--acc-ink); background: linear-gradient(180deg, var(--acc-hi), var(--acc-lo)); border: 1px solid #000; }
+.studio .dash .community { display: flex; gap: 14px; margin-top: 22px; padding: 16px; border-radius: 8px; background: linear-gradient(180deg, rgba(88,101,242,.16), rgba(88,101,242,.06)); border: 1px solid rgba(88,101,242,.35); color: var(--ink); }
+.studio .dash .community > svg { flex: none; color: #8c96ff; margin-top: 2px; }
+.studio .dash .community b { font-size: 14px; }
+.studio .dash .community p { margin: 4px 0 12px; color: var(--ink2); font-size: 12.5px; line-height: 1.45; }
+.studio .dash .community .links { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 12.5px; }
+.studio .dash .community .links .b { height: 26px; padding: 0 14px; display: inline-flex; align-items: center; text-decoration: none; }
+.studio .dash .community .links a:not(.b) { color: var(--ink2); }
+.studio .dash .community .links a:not(.b):hover { color: var(--ink); }

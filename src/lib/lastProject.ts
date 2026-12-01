@@ -7,6 +7,8 @@ export interface LastProject {
   id: string;
   href: string;
   title: string;
+  /** Wat Projects van het huidige project laat zien; ontbreekt bij oudere gegevens. */
+  info?: { key: string; bpm: number; rate?: number; bars: number; tracks: number };
 }
 
 export function rememberProject(p: LastProject) {

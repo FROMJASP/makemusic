@@ -137,7 +137,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Net als de werkplek: geen opslaan-knop. Elke wijziging wordt na een korte
   // pauze bewaard, op de server of op deze computer.
   const [pending, setPending] = useState(false);
-  const [savedAt, setSavedAt] = useState(() => new Date(song.updatedAt));
+  const [, setSavedAt] = useState(() => new Date(song.updatedAt));
   // Herladen voor een nieuwe versie wacht hierop (src/components/NewVersion.tsx).
   useEffect(() => {
     window.__makemusicSaving = pending;
@@ -290,6 +290,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Tijdens het verslepen van een paneel: de voorlopige indeling, zodat de rest al opzij schuift.
   /** Het venster "Customize track headers". */
   const [headCustom, setHeadCustom] = useState(false);
+  /** De melding over ontbrekende audio weggeklikt (tot het project opnieuw opent). */
+  const [missingDismissed, setMissingDismissed] = useState(false);
   const panelDrag = usePanelDrag(s);
   const layout = panelDrag.preview ?? layoutSaved;
   useSlidePanels(`${layout.left.join()}|${layout.right.join()}`);
@@ -683,6 +685,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const rec = useRecorder();
   const [recording, setRecording] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Een melding verdwijnt vanzelf na twaalf seconden (of eerder met ×).
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 12_000);
+    return () => clearTimeout(t);
+  }, [notice]);
   /** Welke sporen je nu meeluistert. Bewust niet in het stuk: zie song.ts. */
   const [monitoring, setMonitoring] = useState<ReadonlySet<string>>(new Set());
   const armedKey = tracks.filter((tr) => tr.armed).map((tr) => `${tr.id}:${tr.channel}`).join(",");
@@ -1376,7 +1384,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const at = snap(Math.max(0, (x - r.left) / barW), alt ? 0 : grid);
     const bar = Math.floor(at) + 1;
     const beat = Math.floor((at - Math.floor(at)) * 4 + 1e-6) + 1;
-    return { trackId: tr.id, at, label: s.captureDropOn(tr.name, beat > 1 ? `${bar}.${beat}` : String(bar)) };
+    const color = tr.color ?? TRACK_COLORS[Math.max(0, tracks.indexOf(tr)) % TRACK_COLORS.length];
+    return { trackId: tr.id, at, label: s.captureDropOn(tr.name, beat > 1 ? `${bar}.${beat}` : String(bar)), tl, left: at * barW, color };
   }
   /**
    * Een stuk uit de strook als gewone take: de motor schrijft het als opname, daarna
@@ -2043,8 +2052,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   // Projects onthoudt welk project je open had, zodat je er met één klik terug bent.
   useEffect(() => {
-    rememberProject({ id: song.id, href: window.location.pathname + window.location.search, title: title.trim() || s.untitled });
-  }, [song.id, title, s.untitled]);
+    rememberProject({
+      id: song.id,
+      href: window.location.pathname + window.location.search,
+      title: title.trim() || s.untitled,
+      info: { key: keyName(data.key, s), bpm, rate: data.sampleRate, bars: total, tracks: tracks.filter((t) => t.kind !== "group").length },
+    });
+  }, [song.id, title, s, data.key, bpm, data.sampleRate, total, tracks]);
 
   // ---------------------------------------------------------------- selecteren
   // In maten, op het raster (of vrij als het raster uit staat of met Alt).
@@ -3909,20 +3923,25 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         </div>
       )}
       {native && view === "edit" && (
-        <CaptureStrip s={s} channels={captureChannels} dropAt={captureDropAt} onPlace={placeCapture} openMenu={(e, items) => ctx.open(e, items)} />
+        <CaptureStrip s={s} channels={captureChannels} dropAt={captureDropAt} onPlace={placeCapture} openMenu={(e, items) => ctx.open(e, items)} pxPerSec={() => barW / barSecOf(bpm)} />
       )}
-      <div className="status num">
-        <span>{title}</span>
-        <span>{keyName(data.key, s)} · {bpm} bpm · {total} bars</span>
-        {(rec.error || notice) && <span className="err">{rec.error ? s.micDenied : notice}</span>}
-        {missing.length > 0 && (
-          <button className="missing" {...hot.hk("missingAudio")} onClick={() => setShowMissing(true)}>
-            {s.missingCount(missing.length)} · {s.locate}
-          </button>
+      {/* Meldingen rechtsboven in plaats van een statusbalk: alleen wat je moet weten,
+          weg te klikken. Ontbrekende audio blijft weg tot je het project opnieuw opent. */}
+      <div className="toasts" aria-live="polite">
+        {saveFailed && <div className="toast err"><span>{s.saveFailed}</span></div>}
+        {(rec.error || notice) && (
+          <div className={`toast ${rec.error ? "err" : ""}`}>
+            <span>{rec.error ? s.micDenied : notice}</span>
+            {!rec.error && <button className="x" title={s.close} onClick={() => setNotice(null)}>×</button>}
+          </div>
         )}
-        {native && <span className="native" title={s.nativeLimits}>{s.nativeOn}</span>}
-        {saveFailed && <span className="err">{s.saveFailed}</span>}
-        <span className="r">{pending ? s.saving : (local ? s.savedHere : s.saved)(savedAt.toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "short", timeStyle: "short" }))}</span>
+        {missing.length > 0 && !missingDismissed && (
+          <div className="toast warn">
+            <span>{s.missingCount(missing.length)}</span>
+            <button className="b dark" {...hot.hk("missingAudio")} onClick={() => setShowMissing(true)}>{s.locate}</button>
+            <button className="x" title={s.close} onClick={() => setMissingDismissed(true)}>×</button>
+          </div>
+        )}
       </div>
     </div>
   );

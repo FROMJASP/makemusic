@@ -265,16 +265,43 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
             <button className="b on big" type="submit" disabled={folders && !where}>{s.create}</button>
           </form>
 
+          <div className="community">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden><path fill="currentColor" d="M20.3 4.4A19.6 19.6 0 0 0 15.4 3l-.6 1.3a18 18 0 0 0-5.6 0L8.6 3a19.5 19.5 0 0 0-4.9 1.4C.6 9 -.2 13.5.2 18a19.8 19.8 0 0 0 6 3l1.3-2a12.7 12.7 0 0 1-2-1l.5-.4a14 14 0 0 0 12 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.7 19.7 0 0 0 6-3c.5-5.2-.8-9.7-3.5-13.6ZM8 15.3c-1.2 0-2.1-1.1-2.1-2.4S6.8 10.5 8 10.5s2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Zm8 0c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Z" /></svg>
+            <div>
+              <b>{s.communityTitle}</b>
+              <p>{s.communityBody}</p>
+              <span className="links">
+                <a className="b on" href={DISCORD_URL} target="_blank" rel="noreferrer">{s.joinDiscord}</a>
+                <a href={SOURCE_URL} target="_blank" rel="noreferrer">{s.sourceCode}</a>
+                <Link href="/devlog">Devlog</Link>
+              </span>
+            </div>
+          </div>
         </section>
 
         <section className="pane recent">
           {open && (
             <Link className="backto" href={open.href}>
               <span className="arr">←</span>
-              <span>
+              <span className="bt">
                 <small>{s.backTo}</small>
                 <b>{open.title}</b>
+                {open.info && (
+                  <span className="facts num">
+                    <span><i>{s.keyCol}</i>{open.info.key}</span>
+                    <span><i>{s.tempo}</i>{open.info.bpm} bpm</span>
+                    {open.info.rate && <span><i>{s.sampleRateCol}</i>{open.info.rate / 1000} kHz</span>}
+                    <span><i>{s.barsCol}</i>{open.info.bars}</span>
+                    <span><i>{s.tracksCol}</i>{open.info.tracks}</span>
+                  </span>
+                )}
+                {open.href.startsWith("/studio/file?path=") && (
+                  <small className="where" title={decodeURIComponent(open.href.split("path=")[1] ?? "")}>
+                    <bdi>{decodeURIComponent(open.href.split("path=")[1] ?? "")}</bdi>
+                  </small>
+                )}
               </span>
+              <span className="go">{s.openProject}</span>
             </Link>
           )}
           <div className="rh">
@@ -399,12 +426,6 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
         </section>
       </div>
 
-      <div className="status num">
-        <span>{s.projectCount(folders ? recents.filter((r) => r.here).length : localRows.filter((l) => !firstPage.some((p) => p.id === l.id)).length + Math.max(0, total - gone.size))}</span>
-        <span className="r">
-          <a href={DISCORD_URL}>Discord</a> · <a href={SOURCE_URL}>{s.sourceCode}</a>
-        </span>
-      </div>
     </div>
   );
 }
