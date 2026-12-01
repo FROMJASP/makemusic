@@ -72,6 +72,30 @@ export function MeterFader({
   });
   const lanes = meter ? Math.max(1, sources().length) : 0;
 
+  // Het scrollwiel boven de fader verzet hem (Shift fijner); de tijdlijn scrolt dan niet mee.
+  const box = useRef<HTMLDivElement>(null);
+  const now = useRef({ db, onChange });
+  useEffect(() => {
+    now.current = { db, onChange };
+  });
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const d = e.deltaY || e.deltaX;
+      if (!d) return;
+      // Een klik van een muiswiel is ongeveer 100; dat is rond 0 dB zo'n 1 dB.
+      const lines = e.deltaMode === 1 ? d / 3 : d / 100;
+      const step = -lines * 0.02 * (e.shiftKey ? 0.25 : 1);
+      const { db: cur, onChange: set } = now.current;
+      set(store(mfDb(Math.max(0, Math.min(1, mfPos(cur) + step)))));
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
+
   useEffect(() => {
     if (!lanes) return;
     let raf = 0;
@@ -153,6 +177,7 @@ export function MeterFader({
   return (
     <>
       <div
+        ref={box}
         className={`mfader ${vertical ? "v" : ""} m-${mode}`}
         title={title}
         onClick={(e) => e.stopPropagation()}

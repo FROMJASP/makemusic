@@ -1281,3 +1281,7 @@ body.panel-dragging, body.panel-dragging * { cursor: var(--cur-grabbing) !import
 .studio .trk .gpresets .b { height: 22px; padding: 0 9px; }
 .studio .trk > .hd:has(.gpresets) { overflow: visible; z-index: 20; }
 .studio .dash .olderhint { margin: 0 0 8px; }
+/* Groepsspoor: de regions en blokken van zijn leden, per lid een baan, alleen om te zien. */
+.studio .lane.trk.isgroup .gsum { position: absolute; border-top: 2px solid; border-radius: 2px; pointer-events: none; opacity: .9; }
+.studio .masterhd .resize { position: absolute; left: 0; right: 0; bottom: -3px; height: 6px; z-index: 3; cursor: ns-resize; }
+.studio .masterhd .resize:hover { background: color-mix(in srgb, var(--sel) 55%, transparent); }

@@ -544,9 +544,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
   /** Hoogte van het klik- en akkoordspoor: studiostand, net als de zoom. */
   const [pseudoHeights, setPseudoHeights] = useState<Record<string, number>>(saved0.pseudoHeights ?? {});
-  const pseudoH = (id: "__click" | "__chords") => (dragH?.id === id ? dragH.h : (pseudoHeights[id] ?? DEFAULT_H));
+  const pseudoH = (id: "__click" | "__chords" | "__master") => (dragH?.id === id ? dragH.h : (pseudoHeights[id] ?? DEFAULT_H));
   /** De greep onderaan het klik- of akkoordspoor; alleen state, geen projectdata. */
-  const pseudoResizer = (id: "__click" | "__chords") => (
+  const pseudoResizer = (id: "__click" | "__chords" | "__master", base = DEFAULT_H) => (
     <div
       className="resize"
       title={s.resizeHint}
@@ -558,7 +558,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       onPointerDown={(e) => {
         e.stopPropagation();
         e.currentTarget.setPointerCapture(e.pointerId);
-        setResizing({ id, y: e.clientY, h: pseudoHeights[id] ?? DEFAULT_H });
+        setResizing({ id, y: e.clientY, h: pseudoHeights[id] ?? base });
       }}
       onPointerMove={(e) => {
         if (!resizing || resizing.id !== id) return;
@@ -2353,7 +2353,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * onderaan vastgezet boven het eerste spoor. Laag: één rij met de balk voor volume
    * en meter; hoger: een staande fader met de meter erin, en de inserts als die aan staan.
    */
-  const masterH = rulerCount * 18;
+  // Zo hoog als de linialen, tenzij je hem groter of kleiner sleept (onderrand, dubbelklik terug).
+  const masterH = dragH?.id === "__master" ? dragH.h : (pseudoHeights.__master ?? rulerCount * 18);
   const masterTall = masterH >= 50;
   const masterHeadEl = (
     <div className={`masterhd ${masterTall ? "tall" : ""}`} style={{ height: masterH }} onContextMenu={(e) => e.stopPropagation()}>
@@ -2367,6 +2368,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         title={s.volHint}
         onChange={(v) => update((d) => void (d.mix = { ...(d.mix ?? {}), masterDb: v }))}
       />
+      {pseudoResizer("__master", rulerCount * 18)}
     </div>
   );
 
@@ -2946,7 +2948,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           ) : (
           <div style={{ position: "relative", minWidth: "max-content" }}>
             {/* De linialen blijven bovenaan staan als je door de sporen scrolt, zoals in elke DAW. */}
-            <div className="rulers">
+            <div className="rulers" style={{ minHeight: masterH }}>
             {rulers.bars && <div className={`lane ruler ${firstRuler === "bars" ? "first" : ""}`}>
               <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{firstRuler === "bars" && masterHeadEl}</div>
               <div className="tl num" style={{ width }} title={`${s.barsBeats}. ${s.loopHint}`} onContextMenu={rulerMenu} {...loopProps}>
@@ -3274,6 +3276,26 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                     }}
                   >
                     <div className="grid" style={{ background: gridBg }} />
+                    {isGroup && (() => {
+                      // Wat er in de groep zit: per lid een smalle baan met zijn regions en blokken.
+                      const members = ordered.filter((o) => o.tr.group === tr.id);
+                      const n = Math.max(1, members.length);
+                      const rowH = heightOf(tr) / n;
+                      const spb = barSecOf(bpm);
+                      return members.map(({ tr: m, i: mi }, k) => {
+                        const mc = m.color ?? TRACK_COLORS[mi % TRACK_COLORS.length];
+                        const blocks = m.kind === "drums"
+                          ? (data.drumClips?.[m.id] ?? []).map((c) => ({ id: c.id, at: c.start, len: c.bars }))
+                          : m.kind === "group" ? [] : regionsOf(data, takes, m.id, firstTrackId).map((r) => ({ id: r.id, at: r.start, len: r.length / spb }));
+                        return blocks.map((bl) => (
+                          <span
+                            key={`${m.id}-${bl.id}`}
+                            className="gsum"
+                            style={{ left: bl.at * barW, width: Math.max(2, bl.len * barW - 1), top: k * rowH + 2, height: Math.max(2, rowH - 3), background: `color-mix(in srgb, ${mc} 70%, #262628)`, borderTopColor: mc }}
+                          />
+                        ));
+                      });
+                    })()}
                     {tr.kind === "drums" && tr.drums && (
                       <div
                         className="drumhit"

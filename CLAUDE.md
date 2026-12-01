@@ -190,6 +190,9 @@ nooit een tweede.
   inspector staan altijd alle knoppen. Rechtsklik op een knop: solo safe
   (`SongData.soloSafe`), exclusief solo, record safe (`TrackSpec.recSafe`), enz.;
   rechtsklik op een lege plek in de kop: wat de koppen tonen.
+- **Groepsspoor in Edit** toont per lid een smalle baan met diens regions en drumblokken
+  (`.gsum`, alleen kijken), ook als de groep dicht is. **Master-hoogte**: onderrand slepen
+  (`pseudoHeights.__master`, standaard zo hoog als de linialen; `.rulers` krijgt minHeight).
 - **Groepen** (30-11-2026, 0.12.0): `TrackSpec.kind: "group"` is een bus; leden hebben
   `group: <id>`. Mixer: `Mixer.route` naar de ingang van de groep; export: het kanaal
   van een lid gaat naar dat van zijn groep (`bounce.ts`); motor: `is_bus`/`bus` in
@@ -261,7 +264,8 @@ nooit een tweede.
 - **Fader = volume en meter in één** (Jasper: "volume bar en fader noem ik vanaf nu
   gewoon fader"): `MeterFader` overal (spoorkop, mixer, staand bewerken).
   Rechtsklik: Peak, RMS, Peak + RMS, VU (0 VU = -18 dBFS), piekhouder
-  (`Layout.meter`). De oude `Fader`/`Meter` alleen nog waar geen volume is.
+  (`Layout.meter`). Scrollwiel erboven verzet hem (Shift fijner; native
+  wheel-listener, anders scrolt de tijdlijn mee). De oude `Fader`/`Meter` alleen nog waar geen volume is.
 - **Klassenaam `sel` is van een geselecteerd spoor**; de keuzelijst heet `osel`
   (een botsing liet sporen bij selecteren verspringen).
   Zo ook `isgroup` voor een groepsspoor: `grp` is het kader in de panelen (gaf de
