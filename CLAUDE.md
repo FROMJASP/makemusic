@@ -43,6 +43,12 @@ mixen en exporteren. Geen figuurtjes of perkament (28-11-2026).
   die op prod (container `jk4oosc4sw8k8kswgscs4wc8`) en dev
   (`rg48sk4ww888k40wgc08ggoc`) op iam-main. `0001_takes.sql` is op 28-11-2026
   op beide gedraaid; daarvoor bestond de takes-tabel daar niet.
+- **Schaal** (1-12-2026, Jasper: "ga er maar vanuit dat mensen duizenden projecten met
+  honderdduizenden takes mogelijk hebben"). Projects laadt 50 tegelijk via
+  `src/lib/projectList.ts` (alleen de velden van de lijst, niet `data`; "Load more" en
+  zoeken via `GET /api/projects`). Indexen `takes_song_id_idx` en `songs_user_updated_idx`
+  (`drizzle/0006_indexes.sql`, op prod, dev en mini gedraaid). Nog niet: opslaan met
+  alleen de wijziging in plaats van het hele project, doorlopende backups naar S3.
 - **Backups** (1-12-2026): de prod-database (`jk4oosc4sw8k8kswgscs4wc8`) maakt elke
   nacht om 03:00 (servertijd) een dump via Coolify (backup `gsg808w4cocgcgkggssgw0o0`,
   14 bewaard), op iam-main zelf. Nog geen kopie buiten de server (S3); daarvoor zijn

@@ -48,12 +48,45 @@ export interface ChallengeRow {
   majorOnly: boolean;
 }
 
-export function Dashboard({ lang, projects: serverProjects, account }: { lang: Lang; projects: ProjectRow[]; account: Account | null }) {
+export function Dashboard({ lang, projects: firstPage, next: firstNext = null, total = 0, account }: { lang: Lang; projects: ProjectRow[]; next?: { at: string; id: string } | null; total?: number; account: Account | null }) {
   const s = STUDIO[lang];
   const router = useRouter();
   const hot = useHotkeys();
   const keyLabel = (k: Key) => `${k.tonic} ${k.mode === "major" ? s.major : s.minor}`;
   const [filter, setFilter] = useState("");
+
+  // Met een account: de eerste 50 komen van de pagina, de rest met "Load more".
+  // Zoeken gaat naar de server, zodat het ook werkt bij duizenden projecten.
+  type Next = { at: string; id: string } | null;
+  const [more, setMore] = useState<{ rows: ProjectRow[]; next: Next } | null>(null);
+  const [found, setFound] = useState<{ q: string; rows: ProjectRow[]; next: Next } | null>(null);
+  const [gone, setGone] = useState<Set<string>>(() => new Set());
+  const [loadingMore, setLoadingMore] = useState(false);
+  const q = filter.trim();
+  useEffect(() => {
+    if (!account || !q) return;
+    const t = setTimeout(() => {
+      void fetch(`/api/projects?q=${encodeURIComponent(q)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((r: { rows: ProjectRow[]; next: Next } | null) => r && setFound({ q, ...r }));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [account, q]);
+  const searching = !!account && !!q;
+  const serverBase = searching ? (found?.q === q ? found.rows : []) : [...firstPage, ...(more?.rows ?? []).filter((r) => !firstPage.some((f) => f.id === r.id))];
+  const serverProjects = serverBase.filter((p) => !gone.has(p.id));
+  const nextCursor = searching ? (found?.q === q ? found.next : null) : more ? more.next : firstNext;
+  async function loadMore() {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    const u = `/api/projects?at=${encodeURIComponent(nextCursor.at)}&id=${nextCursor.id}${searching ? `&q=${encodeURIComponent(q)}` : ""}`;
+    const r = (await fetch(u).then((x) => (x.ok ? x.json() : null)).catch(() => null)) as { rows: ProjectRow[]; next: Next } | null;
+    if (r) {
+      if (searching) setFound((f) => (f && f.q === q ? { q, rows: [...f.rows, ...r.rows], next: r.next } : f));
+      else setMore((m) => ({ rows: [...(m?.rows ?? []), ...r.rows], next: r.next }));
+    }
+    setLoadingMore(false);
+  }
 
   // Projecten op deze computer: zonder account de enige, met account om mee te nemen.
   const [local, setLocal] = useState<LocalProject[]>([]);
@@ -110,7 +143,8 @@ export function Dashboard({ lang, projects: serverProjects, account }: { lang: L
 
   // Alleen als dat project er nog is.
   const open = last && projects.some((p) => p.id === last.id) ? last : null;
-  const shown = projects.filter((p) => p.title.toLowerCase().includes(filter.trim().toLowerCase()));
+  // Projecten van de server zijn al gezocht; die van deze computer zoeken we hier.
+  const shown = projects.filter((p) => !p.local || p.title.toLowerCase().includes(q.toLowerCase()));
   const date = (iso: string) =>
     new Date(iso).toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
 
@@ -208,7 +242,10 @@ export function Dashboard({ lang, projects: serverProjects, account }: { lang: L
                         onClick={async () => {
                           if (!(await askConfirm(s.deleteProjectAsk(p.title), { danger: true, ok: s.askDelete, cancel: s.askCancel }))) return;
                           if (p.local) void deleteLocalProject(p.id).then(loadLocal);
-                          else void deleteProject(p.id);
+                          else {
+                            setGone((g) => new Set(g).add(p.id));
+                            void deleteProject(p.id);
+                          }
                         }}
                       >
                         ×
@@ -219,11 +256,16 @@ export function Dashboard({ lang, projects: serverProjects, account }: { lang: L
               </tbody>
             </table>
           )}
+          {nextCursor && (
+            <button className="b dark more" disabled={loadingMore} onClick={() => void loadMore()}>
+              {loadingMore ? s.loadingMore : s.loadMore}
+            </button>
+          )}
         </section>
       </div>
 
       <div className="status num">
-        <span>{s.projectCount(projects.length)}</span>
+        <span>{s.projectCount(localRows.filter((l) => !firstPage.some((p) => p.id === l.id)).length + Math.max(0, total - gone.size))}</span>
         <span className="r">
           <a href={DISCORD_URL}>Discord</a> · <a href={SOURCE_URL}>{s.sourceCode}</a>
         </span>
