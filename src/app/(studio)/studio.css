@@ -491,7 +491,7 @@ body:has(.studio)::after { display: none; }
 .studio .hkpanel .key.add { min-width: 22px; color: var(--ink3); }
 .studio .hkpanel .key.live { min-width: 74px; border-color: var(--sel); color: var(--acc-text); cursor: var(--cur-default); }
 .mapbar .msg label.add { display: inline-flex; align-items: center; gap: 4px; color: #ffd28a; margin-left: 6px; }
-.studio .appbar .views .swap { width: 26px; padding: 0; }
+
 
 /* het eigen rechtermuisknop-menu */
 .ctxmenu {
@@ -1436,3 +1436,11 @@ body.row-dragging, body.row-dragging * { cursor: var(--cur-grabbing, grabbing) !
 .studio .lpanel > .pres:hover, body.panel-resizing .lpanel > .pres { background: color-mix(in srgb, var(--sel) 45%, transparent); }
 body.panel-resizing, body.panel-resizing * { cursor: ew-resize !important; user-select: none; }
 .studio .dock { position: relative; }
+
+/* Edit | Mix: één schakelaar, de knoppen vast aan elkaar. */
+.studio .appbar .views.seg { gap: 0; padding: 2px; border-radius: 5px; background: #19191b; border: 1px solid #0c0c0d; box-shadow: inset 0 1px 2px rgba(0,0,0,.5); }
+.studio .appbar .views.seg .b { height: 20px; min-width: 52px; padding: 0 12px; border-radius: 3px; border: 0; background: none; box-shadow: none; color: var(--ink2); display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.studio .appbar .views.seg .b:hover:not(.on) { color: var(--ink); background: rgba(255,255,255,.05); }
+.studio .appbar .views.seg .b.on { background: linear-gradient(180deg, #58585d, #47474b); color: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08); }
+.studio .appbar .views.seg .b.on.away { background: linear-gradient(180deg, #47474b, #3b3b3f); color: var(--ink2); }
+.studio .appbar .views.seg .away-ico { opacity: .8; }

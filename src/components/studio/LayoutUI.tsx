@@ -29,7 +29,7 @@ function panelName(p: PanelId, s: StudioDict) {
 }
 
 /** Het View-menu in de kopbalk. */
-export function ViewMenu({ s, onCustomize, onHeaders, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
+export function ViewMenu({ s, onCustomize, onHeaders, mixWindow, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; mixWindow?: { on: boolean; toggle(): void }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
   const l = useLayout();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -61,6 +61,12 @@ export function ViewMenu({ s, onCustomize, onHeaders, hk }: { s: StudioDict; onC
           {item("tracks", "toggleTracks")}
           {item("inspector", "inspector")}
           {item("panel", "togglePanel")}
+          {mixWindow && (
+            <button onClick={mixWindow.toggle}>
+              <span className="chk">{mixWindow.on ? "✓" : ""}</span>
+              {s.mixOwnWindow}
+            </button>
+          )}
           <hr />
           <button onClick={() => setLayout({ ...l, headers: l.headers === "right" ? "left" : "right" })}>
             <span className="chk">{l.headers === "right" ? "✓" : ""}</span>

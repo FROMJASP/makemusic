@@ -2591,7 +2591,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <Brand />
         <StudioMenus lang={lang} account={account}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
-          <ViewMenu s={s} onCustomize={() => setCustomizing(true)} onHeaders={() => setHeadCustom(true)} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
+          <ViewMenu s={s} onCustomize={() => setCustomizing(true)} onHeaders={() => setHeadCustom(true)} mixWindow={{ on: detached, toggle: () => void detachMix() }} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
         </StudioMenus>
         {meta === "title" ? (
           <input
@@ -2610,20 +2610,29 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             {view === "mix" ? s.mix : s.edit}: {title}
           </span>
         )}
-        <span className="views">
+        <span
+          className="views seg"
+          onContextMenu={(e) => {
+            e.preventDefault();
+            ctx.open(e, [
+              { label: s.edit, checked: view === "edit" && !detached, onClick: () => setView("edit") },
+              { label: s.mix, checked: view === "mix" || detached, onClick: () => (detached ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView("mix")) },
+              { kind: "sep" },
+              { label: s.mixOwnWindow, checked: detached, hint: s.mixOwnWindowHint, onClick: () => void detachMix() },
+            ]);
+          }}
+          title={s.viewsHint}
+        >
           <button className={`b dark ${view === "edit" ? "on" : ""}`} {...hot.hk("showEdit")} onClick={() => setView("edit")}>{s.edit}</button>
           <button
             className={`b dark ${view === "mix" || detached ? "on" : ""} ${detached ? "away" : ""}`}
             {...hot.hk("showMix")}
             title={detached ? s.mixFocus : undefined}
             onClick={() => (detached ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView("mix"))}
-          >{s.mix}</button>
-          <button className="b dark swap" {...hot.hk("toggleEditMix")} title={s.cmds.toggleEditMix} onClick={() => setView((v) => (v === "edit" ? "mix" : "edit"))}>⇄</button>
-          <button className={`b dark detach ${detached ? "on" : ""}`} title={detached ? s.mixDock : s.mixDetach} onClick={() => void detachMix()}>
-            {detached ? (
-              <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><rect x="1" y="3.5" width="7.5" height="7.5" rx="1" fill="none" stroke="currentColor" /><path d="M11 1 5.5 6.5M5.5 3v3.5H9" fill="none" stroke="currentColor" /></svg>
-            ) : (
-              <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><rect x="1" y="3.5" width="7.5" height="7.5" rx="1" fill="none" stroke="currentColor" /><path d="M5 1h6v6M11 1 6 6" fill="none" stroke="currentColor" /></svg>
+          >
+            {s.mix}
+            {detached && (
+              <svg className="away-ico" viewBox="0 0 12 12" width="10" height="10" aria-hidden><rect x="1" y="3.5" width="7.5" height="7.5" rx="1" fill="none" stroke="currentColor" /><path d="M5 1h6v6M11 1 6 6" fill="none" stroke="currentColor" /></svg>
             )}
           </button>
         </span>
