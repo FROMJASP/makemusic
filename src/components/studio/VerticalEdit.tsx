@@ -13,6 +13,8 @@ import type { DrumClip } from "@/lib/drums";
 import { peaksFor } from "@/lib/comp";
 import { takeSeconds } from "@/lib/regions";
 import { inkOn } from "@/lib/ink";
+import { waveHeight } from "@/lib/waveform";
+import { useLayout } from "./LayoutUI";
 
 export interface VColumn {
   tr: TrackSpec;
@@ -138,6 +140,7 @@ function VRegion({ r, take, color, barH, bpm, grid, selected, onSelect, onMove, 
   onSelect(): void; onMove(next: Region): void; onMenu(e: React.MouseEvent): void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const scale = useLayout().waveform ?? "db";
   const [drag, setDrag] = useState<{ y: number; start: number; moved: boolean; cur: number } | null>(null);
   const s = barSec(bpm);
   const start = drag ? drag.cur : r.start;
@@ -168,7 +171,7 @@ function VRegion({ r, take, color, barH, bpm, grid, selected, onSelect, onMove, 
         const mid = colW * k + colW / 2;
         for (let y = 0; y < c.height; y++) {
           const t = a + ((b - a) * y) / c.height;
-          const v = Math.min(1, (lane[Math.min(n - 1, Math.floor(t * n))] ?? 0) * level);
+          const v = waveHeight((lane[Math.min(n - 1, Math.floor(t * n))] ?? 0) * level, scale);
           const half = Math.max(0.5, v * (colW / 2 - 1));
           ctx.fillRect(mid - half, y, half * 2, 1);
         }
@@ -177,7 +180,7 @@ function VRegion({ r, take, color, barH, bpm, grid, selected, onSelect, onMove, 
     return () => {
       alive = false;
     };
-  }, [take, r.offset, r.length, r.gainDb, h]);
+  }, [take, r.offset, r.length, r.gainDb, h, scale]);
 
   return (
     <div

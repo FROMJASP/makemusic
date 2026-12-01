@@ -291,6 +291,9 @@ nooit een tweede.
 - **Meer sporen selecteren** (`selTracks`, `chosen`): Shift-klik reeks, Ctrl/Cmd-klik
   erbij; `groupTracks` (Mod+G; het raster ging naar Mod+Alt+G, TEMPLATE_REV 5) maakt
   een groep en opent meteen het naamveld met snelle namen (`groupPresets`).
+- **Golfvormen in dB** (1-12-2026, standaard; Jasper vond zijn opnames "heel zacht"): `waveHeight` in
+  `src/lib/waveform.ts`, hoogte = dB boven -48 dBFS; `Layout.waveform` ("linear" | "db"), View-menu.
+  De motor neemt 1-op-1 op (input_gain 1.0, browser-AGC uit): zacht ogen is weergave, niet opname.
 - **Verwijderen zonder verlies** (1-12-2026, 0.18.0): spoor, groep of take verwijderen vraagt niets
   en gooit geen geluid weg. Sporen gaan alleen uit `tracks` (regions, drumblokken, comps blijven
   in de data), takes in `SongData.removedTakes` (`takes` filtert ze, `allTakes` heeft alles).

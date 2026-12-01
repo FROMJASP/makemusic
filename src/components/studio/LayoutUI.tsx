@@ -78,6 +78,10 @@ export function ViewMenu({ s, onCustomize, onHeaders, mixWindow, capture, hk }: 
             <span className="chk">{l.headers === "right" ? "✓" : ""}</span>
             {s.layHeadersRight}
           </button>
+          <button onClick={() => setLayout({ ...l, waveform: (l.waveform ?? "db") === "db" ? "linear" : "db" })}>
+            <span className="chk">{(l.waveform ?? "db") === "db" ? "✓" : ""}</span>
+            {s.layWaveDb}
+          </button>
           <button onClick={() => setLayout({ ...l, vertical: !l.vertical })}>
             <span className="chk">{l.vertical ? "✓" : ""}</span>
             {s.layVertical}

@@ -14,6 +14,14 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-01",
+    title: "Waveforms in dB",
+    items: [
+      "Waveforms are now drawn in dB by default, like the Power view in Pro Tools: a guitar at -12 dB fills most of the clip instead of a thin line, so you see what you recorded. View > Waveforms in dB switches back to linear.",
+      "OhMyDAW doesn't record quieter than other DAWs: the engine takes your interface's signal one to one, with no automatic gain.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     version: "0.18.0",
     title: "Delete without fear, clean up when you want",
     items: [

@@ -31,6 +31,7 @@ import { voicingsFor, Voicing } from "@/lib/chords";
 import { audioContext, playBars, Transport } from "@/lib/audio";
 import { CompTransport, forgetTake, peaksFor, playRegions, playTake, takeIsHere, takeRange } from "@/lib/comp";
 import { projectFiles } from "@/lib/projectFiles";
+import { waveHeight } from "@/lib/waveform";
 import { barSeconds, compWithoutTake, CompPick, formatBbt, formatLength, formatMinSec, trackOfTake } from "@/lib/timeline";
 import { useAudioSettings } from "@/lib/audioSettings";
 import { useRecorder, Recording } from "@/lib/useRecorder";
@@ -4196,6 +4197,7 @@ function Clip({ take, from, to, color, barW, bpm, away, dim, title, handlers, h 
   const w = bars * barW;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [here, setHere] = useState(true);
+  const scale = useLayout().waveform ?? "db";
 
   useEffect(() => {
     let alive = true;
@@ -4233,7 +4235,7 @@ function Clip({ take, from, to, color, barW, bpm, away, dim, title, handlers, h 
           for (let x = 0; x < c.width; x++) {
             const i = Math.floor((a + (x / c.width) * (b - a)) * n);
             const v = lane[Math.min(n - 1, Math.max(0, i))] ?? 0;
-            const hh = Math.max(1, v * (rowH - 2));
+            const hh = Math.max(1, waveHeight(v, scale) * (rowH - 2));
             ctx.fillRect(x, mid - hh / 2, 1, hh);
           }
           if (r > 0) ctx.fillRect(0, Math.round(rowH * r), c.width, 1);
@@ -4243,7 +4245,7 @@ function Clip({ take, from, to, color, barW, bpm, away, dim, title, handlers, h 
     return () => {
       alive = false;
     };
-  }, [take, from, bars, w, bpm, h]);
+  }, [take, from, bars, w, bpm, h, scale]);
 
   return (
     <div

@@ -12,6 +12,8 @@ import type { Take } from "@/db/schema";
 import { peaksFor, takeIsHere } from "@/lib/comp";
 import { barSec, Region, regionEnd, setFades, setGain, snap, takeSeconds, trimEnd, trimStart } from "@/lib/regions";
 import { dbToFader, faderToDb, formatDb } from "@/lib/mixer";
+import { waveHeight } from "@/lib/waveform";
+import { useLayout } from "./LayoutUI";
 
 export type Mode = "move" | "trimStart" | "trimEnd" | "fadeIn" | "fadeOut" | "gain";
 /** Waar de muis op een region staat, zoals de Smart Tool van Pro Tools. */
@@ -61,6 +63,7 @@ export function RegionClip({
   const width = Math.max(3, (r.length / s) * barW);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [here, setHere] = useState(true);
+  const scale = useLayout().waveform ?? "db";
 
   // De golfvorm van precies dit stuk van het bestand.
   useEffect(() => {
@@ -95,7 +98,7 @@ export function RegionClip({
           for (let x = 0; x < c.width; x++) {
             const i = Math.floor((a + (x / c.width) * (b - a)) * n);
             const v = lane[Math.min(n - 1, Math.max(0, i))] ?? 0;
-            const hh = Math.max(1, Math.min(rowH - 2, v * level * (rowH - 2)));
+            const hh = Math.max(1, waveHeight(v * level, scale) * (rowH - 2));
             ctx.fillRect(x, mid - hh / 2, 1, hh);
           }
           if (k > 0) ctx.fillRect(0, Math.round(rowH * k), c.width, 1);
@@ -105,7 +108,7 @@ export function RegionClip({
     return () => {
       alive = false;
     };
-  }, [take, r.offset, r.length, r.gainDb, width, h, rev]);
+  }, [take, r.offset, r.length, r.gainDb, width, h, rev, scale]);
 
   function down(mode: Mode) {
     return (e: React.PointerEvent<HTMLElement>) => {
