@@ -133,31 +133,49 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         {s.devNote} <Link href="/devlog">devlog</Link>.
       </p>
 
-      <section id="download" className="band">
+      <section id="download" className={`band ${own ? "dlcenter" : ""}`}>
         <div className="wrap">
           <h2>{s.downloadTitle}</h2>
           <p className="intro">{s.downloadIntro}</p>
           {soon && release && <p className="note">{s.downloadSoon}</p>}
           {own ? (
             <>
-              <div className="dlown">
-                <div className="dlhead">
-                  <h3>{groups[own].title}</h3>
-                  {release && <span className="ver num">{s.version(release.version, release.prerelease)}</span>}
-                </div>
-                <div className="dlbtns">
-                  {groups[own].items.map((it, k) => (
-                    <FileButton key={it.p} it={it} release={release} primary={k === 0} notYet={s.notYet} />
-                  ))}
-                </div>
-                {groups[own].note && <p className="small">{groups[own].note}</p>}
-                <div className="first">
+              <div className="dlbox">
+                {(() => {
+                  const [main, ...rest] = groups[own].items;
+                  const asset = release?.assets.find((a) => a.platform === main.p);
+                  const restOk = rest.filter((it) => !release || release.assets.some((a) => a.platform === it.p));
+                  return (
+                    <>
+                      <a className="dlbig" href={release ? `/download/${main.p}` : RELEASES_PAGE}>
+                        <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                        {s.downloadFor(groups[own].title)}
+                      </a>
+                      <p className="meta num">
+                        {[release && `v${release.version}`, own === "mac" ? main.label : null, main.req, asset ? mb(asset.size) : null].filter(Boolean).join(" · ")}
+                      </p>
+                      {restOk.length > 0 && (
+                        <p className="alt">
+                          {restOk.map((it, k) => (
+                            <span key={it.p}>
+                              {k > 0 && " · "}
+                              <a href={release ? `/download/${it.p}` : RELEASES_PAGE}>{it.label}</a>
+                            </span>
+                          ))}
+                        </p>
+                      )}
+                      {groups[own].note && <p className="which">{groups[own].note}</p>}
+                    </>
+                  );
+                })()}
+                <details className="firsthelp">
+                  <summary>{own === "mac" ? s.macFixTitle : s.unsignedTitle}</summary>
                   {own === "mac" ? (
                     <MacFirstOpen title={s.macFixTitle} why={s.macFixWhy} steps={s.macFixSteps} copy={s.macFixCopy} copied={s.macFixCopied} />
                   ) : (
                     <p>{own === "windows" ? s.winFirstOpen : s.linuxFirstOpen}</p>
                   )}
-                </div>
+                </details>
               </div>
               <div className="dlother">
                 <span className="lbl">{s.otherSystems}</span>
@@ -241,27 +259,5 @@ function DownloadCard({
       })}
       {note && <p className="small">{note}</p>}
     </div>
-  );
-}
-
-/** Een downloadknop: de eerste groot, de rest ernaast. */
-function FileButton({ it, release, primary, notYet }: { it: { p: Platform; label: string; req?: string }; release: Release | null; primary: boolean; notYet: string }) {
-  const asset = release?.assets.find((a) => a.platform === it.p);
-  if (release && !asset) {
-    return (
-      <div className="dlbtn off">
-        <b>{it.label}</b>
-        <span>{notYet}</span>
-      </div>
-    );
-  }
-  return (
-    <a href={release ? `/download/${it.p}` : RELEASES_PAGE} className={`dlbtn ${primary ? "primary" : ""}`}>
-      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
-      <span className="t">
-        <b>{it.label}</b>
-        <span>{[it.req, asset ? mb(asset.size) : "GitHub"].filter(Boolean).join(" · ")}</span>
-      </span>
-    </a>
   );
 }

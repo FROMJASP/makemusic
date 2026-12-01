@@ -202,3 +202,21 @@ html:has(.site) { scrollbar-color: #3a3a3e #0b0b0c; background: #0b0b0c; }
 .site .dlother .grp b { color: var(--ink2); font-weight: 600; }
 .site .dlother a { color: var(--ink2); text-decoration: underline; text-decoration-color: rgba(255,255,255,.25); text-underline-offset: 3px; }
 .site .dlother a:hover { color: var(--ink); }
+/* Download, gecentreerd: één grote knop voor je eigen systeem. */
+.site .dlcenter .wrap { text-align: center; }
+.site .dlcenter .intro { margin-left: auto; margin-right: auto; }
+.site .dlbox { max-width: 520px; margin: 32px auto 0; display: flex; flex-direction: column; align-items: center; }
+.site .dlbig { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-width: 320px; padding: 18px 30px; border-radius: 12px; font-size: 18px; font-weight: 700; text-decoration: none; color: #111; background: linear-gradient(180deg, #ffffff, #e6e6e8); box-shadow: 0 18px 50px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.2), inset 0 -2px 0 rgba(0,0,0,.08); transition: transform .14s, box-shadow .14s; }
+.site .dlbig:hover { transform: translateY(-2px); box-shadow: 0 24px 60px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.3), inset 0 -2px 0 rgba(0,0,0,.08); }
+.site .dlbox .meta { margin-top: 14px; font-size: 13px; color: var(--ink3); }
+.site .dlbox .alt { margin-top: 10px; font-size: 13.5px; color: var(--ink3); }
+.site .dlbox .alt a, .site .dlcenter .dlother a { color: var(--ink2); text-decoration: underline; text-decoration-color: rgba(255,255,255,.25); text-underline-offset: 3px; }
+.site .dlbox .which { margin-top: 6px; font-size: 12.5px; color: var(--ink3); max-width: 440px; }
+.site .firsthelp { margin-top: 22px; width: 100%; text-align: left; font-size: 13.5px; color: var(--ink2); }
+.site .firsthelp summary { cursor: var(--cur-pointer); text-align: center; color: var(--ink3); list-style: none; }
+.site .firsthelp summary::-webkit-details-marker { display: none; }
+.site .firsthelp summary::after { content: " ›"; }
+.site .firsthelp[open] summary::after { content: " ⌄"; }
+.site .firsthelp summary:hover { color: var(--ink); }
+.site .firsthelp > p, .site .firsthelp > .macfix { margin-top: 12px; }
+.site .dlcenter .dlother { justify-content: center; margin-top: 40px; padding-top: 22px; border-top: 1px solid var(--rule); }
