@@ -605,7 +605,10 @@ nooit een tweede.
   seconden bewaard, plus een piek per 10 ms (u8, wortel) voor het scherm. Tijd = eigen teller
   sinds het aanzetten. Commando's `engine_capture_set/peaks/take`; een stuk wordt een opname in
   `takes` en gaat dan als elke opname naar een take (`placeCapture` in EditWindow, 2 s extra
-  ervoor als offset). Strook: `CaptureStrip.tsx` (canvas, 8x per seconde nieuwe pieken; zet
+  ervoor als offset). Strook: `CaptureStrip.tsx` (10x per seconde nieuwe pieken; tekenen per
+  requestAnimationFrame vanaf een tape-canvas met een kolom per pixel, alleen nieuwe kolommen
+  bijtekenen, één drawImage op een fractionele x; "nu" geschat met performance.now() en de
+  samplerate, zacht bijgestuurd per pakketje, 250 ms achter; 0,2 ms per frame gemeten; zet
   capture opnieuw aan na een herstart van de motor; verdwijnt bij een app zonder de commando's).
   Instelling per computer: `ohmydaw-capture` (`captureSettings.ts`, standaard 10 min, zichtbaar).
   Headless testen met een nagebootste `__TAURI_INTERNALS__` (`.qa-out/site/capture.mjs`, app-versie

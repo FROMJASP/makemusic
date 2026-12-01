@@ -209,6 +209,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
       ctx.fillText(tt === 0 ? s.captureNow : `-${clock(tt)}`, Math.round(x) + 3 * dpr, 11 * dpr);
     }
     dirty.current = false;
+    // liveEnd leest alleen refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.captureNow]);
 
@@ -218,7 +219,12 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
     const loop = () => {
       raf = requestAnimationFrame(loop);
       if (document.hidden || !data.current) return;
-      if (view.current.end === null || dirty.current) draw();
+      if (view.current.end !== null && !dirty.current) return;
+      // Meten kan vanuit een test: window.__capPerf = [] verzamelt de tekentijd per frame.
+      const perf = (window as { __capPerf?: number[] }).__capPerf;
+      const t0 = perf ? performance.now() : 0;
+      draw();
+      if (perf) perf.push(performance.now() - t0);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
@@ -288,7 +294,6 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
       live = false;
       window.clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unsupported, want, chanKey, cfg.seconds]);
 
   useEffect(() => {
@@ -320,6 +325,8 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
       ro.disconnect();
       c.removeEventListener("wheel", wheel);
     };
+    // liveEnd leest alleen refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draw]);
 
   // ------------------------------------------------------------------ kiezen en slepen
