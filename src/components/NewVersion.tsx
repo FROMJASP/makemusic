@@ -17,6 +17,7 @@ const TEXT = {
     saving: "Je project wordt opgeslagen, daarna werkt hij bij…",
     stuck: "Opslaan lukt nu niet. Toch bijwerken? Je laatste wijzigingen kunnen dan weg zijn.",
     anyway: "Toch bijwerken",
+    later: "Later",
   },
   en: {
     ready: "A new version of OhMyDAW is ready.",
@@ -24,12 +25,14 @@ const TEXT = {
     saving: "Saving your project, then updating…",
     stuck: "Saving doesn't work right now. Update anyway? Your latest changes may be lost.",
     anyway: "Update anyway",
+    later: "Later",
   },
 };
 
 declare global {
   interface Window {
     __makemusicSaving?: boolean;
+    __ohmydawAppUpdate?: boolean;
   }
 }
 
@@ -49,6 +52,16 @@ export function NewVersion() {
   const [ready, setReady] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [stuck, setStuck] = useState(false);
+  /** Later: weg tot de volgende versie. */
+  const [later, setLater] = useState(false);
+  /** Staat de melding van de app-update er al, dan is die genoeg (herstarten laadt de nieuwe versie). */
+  const [appUpdate, setAppUpdate] = useState(false);
+  useEffect(() => {
+    const on = () => setAppUpdate(!!window.__ohmydawAppUpdate);
+    on();
+    window.addEventListener("ohmydaw-app-update", on);
+    return () => window.removeEventListener("ohmydaw-app-update", on);
+  }, []);
 
   useEffect(() => {
     let start: string | null = null;
@@ -72,18 +85,26 @@ export function NewVersion() {
     };
   }, []);
 
-  if (!ready) return null;
+  if (!ready || later || appUpdate) return null;
 
-  /** Pas herladen als de server de pagina echt geeft (niet midden in een deploy een foutpagina). */
+  /**
+   * Pas herladen als de nieuwe versie er helemaal is: de pagina, en ook haar
+   * stylesheets en scripts. Tijdens een deploy geeft de oude server die nog niet,
+   * en dan zag je een kale pagina. Drie keer achter elkaar goed, dan pas herladen.
+   */
   async function reloadWhenUp() {
-    for (let i = 0; i < 40; i++) {
+    let good = 0;
+    for (let i = 0; i < 60 && good < 3; i++) {
       try {
-        const r = await fetch(window.location.pathname, { method: "HEAD", cache: "no-store" });
-        if (r.ok) break;
+        const r = await fetch(window.location.pathname, { cache: "no-store" });
+        const html = r.ok ? await r.text() : "";
+        const files = [...html.matchAll(/(?:href|src)="(\/_next\/static\/[^"]+\.(?:css|js))"/g)].map((m) => m[1]).slice(0, 12);
+        const ok = r.ok && files.length > 0 && (await Promise.all(files.map((f) => fetch(f, { method: "HEAD", cache: "no-store" }).then((x) => x.ok, () => false)))).every(Boolean);
+        good = ok ? good + 1 : 0;
       } catch {
-        // Server even weg: even wachten en opnieuw.
+        good = 0;
       }
-      await new Promise((res) => setTimeout(res, 1500));
+      if (good < 3) await new Promise((res) => setTimeout(res, good ? 400 : 1500));
     }
     window.location.reload();
   }
@@ -101,26 +122,28 @@ export function NewVersion() {
     go();
   }
 
+  // Rechtsonder, net als de melding van de app-update: één plek voor nieuwe versies.
+  const btn = (primary: boolean): React.CSSProperties => ({
+    padding: "5px 12px", borderRadius: 4, cursor: "var(--cur-pointer)", font: "600 12.5px/1.2 system-ui, sans-serif",
+    border: "1px solid #000", color: primary ? "var(--acc-ink)" : "#e8e8e8",
+    background: primary ? "linear-gradient(180deg,var(--acc-hi),var(--acc-lo))" : "linear-gradient(180deg,#5a5a5d,#444447)",
+  });
   return (
     <div
       role="status"
       style={{
-        position: "fixed", left: "50%", top: 34, transform: "translateX(-50%)", zIndex: 1000, display: "flex", alignItems: "center", gap: 12,
-        padding: "7px 8px 7px 14px", background: "#202022", color: "#ececee", border: "1px solid #3a3a3e", borderRadius: 6,
-        boxShadow: "0 8px 24px rgba(0,0,0,.45)", font: "500 13px/1.3 system-ui, sans-serif",
+        position: "fixed", right: 16, bottom: 16, zIndex: 1000, maxWidth: 360, padding: "12px 14px",
+        background: "#1f1f21", color: "#e8e8e8", border: "1px solid #000", borderRadius: 6,
+        boxShadow: "0 8px 24px rgba(0,0,0,.45)", font: "500 13px/1.4 system-ui, sans-serif",
       }}
     >
-      <span>{stuck ? t.stuck : waiting ? t.saving : t.ready}</span>
-      <button
-        onClick={stuck ? () => void reloadWhenUp() : reload}
-        disabled={waiting && !stuck}
-        style={{
-          padding: "5px 12px", borderRadius: 4, cursor: "var(--cur-pointer)", font: "600 12.5px/1.2 system-ui, sans-serif",
-          border: "1px solid #000", color: "var(--acc-ink)", background: "linear-gradient(180deg,var(--acc-hi),var(--acc-lo))",
-        }}
-      >
-        {stuck ? t.anyway : t.reload}
-      </button>
+      <div>{stuck ? t.stuck : waiting ? t.saving : t.ready}</div>
+      {(!waiting || stuck) && (
+        <div style={{ display: "flex", gap: 8, marginTop: 10, justifyContent: "flex-end" }}>
+          {!stuck && <button onClick={() => setLater(true)} style={btn(false)}>{t.later}</button>}
+          <button onClick={stuck ? () => void reloadWhenUp() : reload} style={btn(true)}>{stuck ? t.anyway : t.reload}</button>
+        </div>
+      )}
     </div>
   );
 }

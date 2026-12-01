@@ -80,6 +80,12 @@ export function UpdateNotice() {
   const { lang } = useT();
   const t = TEXT[lang];
   const [phase, setPhase] = useState<Phase>({ at: "idle" });
+  const shown = !(phase.at === "idle" || phase.at === "checking" || phase.at === "none");
+  // Laat de melding van een nieuwe schermversie weten dat deze er al staat: één melding is genoeg.
+  useEffect(() => {
+    window.__ohmydawAppUpdate = shown;
+    window.dispatchEvent(new Event("ohmydaw-app-update"));
+  }, [shown]);
 
   useEffect(() => {
     if (!hasEngine()) return;
@@ -95,7 +101,7 @@ export function UpdateNotice() {
     return () => clearTimeout(timer);
   }, []);
 
-  if (phase.at === "idle" || phase.at === "checking" || phase.at === "none") return null;
+  if (!shown) return null;
 
   const later = () => {
     try {

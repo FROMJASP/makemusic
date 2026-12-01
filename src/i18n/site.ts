@@ -9,7 +9,7 @@ const nl = {
   kicker: "Opnemen · bewerken · mixen · gratis",
   title: "De DAW zoals jij hem wil.",
   lead:
-    "Zet elk paneel waar jij wil, kies wat een spoor laat zien en neem je eigen sneltoetsen mee. Je studio gaat met je mee naar elke computer, en hij is helemaal van jou: gratis, open source, zonder licentie.",
+    "Geen licentiecode. Geen iLok. Geen abonnement. Geen account. Niemand die bepaalt hoe jij werkt. Verplaats wat je wil, verberg wat je wil, gebruik je eigen sneltoetsen. Het is jouw DAW, niet de onze.",
   downloadFor: (os: string) => `Download voor ${os}`,
   downloadAll: "Download",
   tryBrowser: "Open in je browser",
@@ -17,7 +17,7 @@ const nl = {
 
 
   yoursTitle: "Helemaal van jou",
-  yoursIntro: "Elke DAW dwingt je in zijn manier van werken. OhMyDAW past zich aan jou aan, en we maken dit elke week beter.",
+  yoursIntro: "Andere DAW's bepalen hoe jij werkt. Hier bepaal jij het. En het wordt elke week beter.",
   yours: [
     { t: "Zet alles waar jij het wil", d: "Sleep panelen naar links of rechts, verberg wat je niet gebruikt, zet de spoorkoppen rechts zoals in Ableton of bewerk staand. Elk paneel zo breed als jij wil." },
     { t: "Jij kiest wat een spoor laat zien", d: "Opnemen, meeluisteren, ingang, takes, pan, inserts, meter: zet aan wat je nodig hebt. Je ziet meteen hoe een spoor eruitziet als het klein, middel of groot is." },
@@ -27,7 +27,7 @@ const nl = {
 
   freeTitle: "Van jou, zonder licentie",
   freeBody:
-    "Geen licentiecode, geen abonnement, geen dongle, geen account nodig. OhMyDAW is open source onder de AGPL: de code is van iedereen en blijft dat. Je projecten zijn gewone mappen op je eigen schijf, je opnames gewone WAV-bestanden.",
+    "Geen licentiecode, geen dongle, geen abonnement, geen account. De code is open (AGPL), dus niemand kan hem je afpakken of er ineens geld voor vragen. Je projecten zijn gewone mappen, je opnames gewone WAV-bestanden. Van jou.",
   freeChecks: ["geen licentie of abonnement", "open source (AGPL-3.0)", "projecten en opnames op je eigen schijf", "Windows, Mac en Linux"],
   devNote: "OhMyDAW is volop in ontwikkeling. Wat er nieuw is staat in de",
 
@@ -79,7 +79,7 @@ const en: SiteDict = {
   kicker: "Record · edit · mix · free",
   title: "The DAW the way you want it.",
   lead:
-    "Put every panel where you want it, choose what each track shows and bring your own shortcuts. Your studio follows you to any computer, and it is completely yours: free, open source, no license.",
+    "No license key. No iLok. No subscription. No account. Nobody telling you how to work. Move anything, hide anything, use your own shortcuts. It's your DAW, not ours.",
   downloadFor: (os: string) => `Download for ${os}`,
   downloadAll: "Download",
   tryBrowser: "Open in your browser",
@@ -87,7 +87,7 @@ const en: SiteDict = {
 
 
   yoursTitle: "Completely yours",
-  yoursIntro: "Every DAW makes you work its way. OhMyDAW bends to yours, and we make this better every week.",
+  yoursIntro: "Other DAWs decide how you work. Here you do. And it gets better every week.",
   yours: [
     { t: "Put everything where you want it", d: "Drag panels left or right, hide what you don't use, put the track headers on the right like Ableton or edit vertically. Make any panel as wide as you like." },
     { t: "You choose what a track shows", d: "Record, monitor, input, takes, pan, inserts, meter: turn on what you need. You see right away how a track looks when it's small, medium or large." },
@@ -97,7 +97,7 @@ const en: SiteDict = {
 
   freeTitle: "Yours, without a license",
   freeBody:
-    "No license key, no subscription, no dongle, no account needed. OhMyDAW is open source under the AGPL: the code belongs to everyone and stays that way. Your projects are plain folders on your own drive, your recordings plain WAV files.",
+    "No license key, no dongle, no subscription, no account. The code is open (AGPL), so nobody can take it away from you or start charging for it. Your projects are plain folders, your recordings plain WAV files. Yours.",
   freeChecks: ["no license or subscription", "open source (AGPL-3.0)", "projects and recordings on your own drive", "Windows, Mac and Linux"],
   devNote: "OhMyDAW is in active development. See what's new in the",
 

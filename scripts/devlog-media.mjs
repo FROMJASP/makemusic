@@ -14,6 +14,8 @@ import { join } from "node:path";
 const BASE = process.env.BASE ?? "http://localhost:4027";
 const OUT = "public/devlog";
 const VIEW = { width: 1440, height: 860 };
+/** Video's sneller afspelen dan opgenomen: headless is traag, op het scherm moet het vlot. */
+const SPEED = Number(process.env.SPEED ?? 2);
 mkdirSync(OUT, { recursive: true });
 
 /** Een vers project met een paar sporen, en de drum-editor dicht. */
@@ -66,7 +68,7 @@ async function clip(name, setup, act, area) {
   const { x, y, width, height } = area;
   execFileSync("ffmpeg", [
     "-y", "-loglevel", "error", "-ss", String(from), "-t", String(dur), "-i", src,
-    "-vf", `crop=${width}:${height}:${x}:${y},fps=30`,
+    "-vf", `crop=${width}:${height}:${x}:${y},setpts=PTS/${SPEED},fps=60`,
     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "24", "-preset", "slow", "-movflags", "+faststart", "-an",
     join(OUT, `${name}.mp4`),
   ]);

@@ -17,6 +17,8 @@ import { CAPTURE_CHOICES, setCapture, useCaptureSettings } from "@/lib/captureSe
 import type { MenuItem } from "./ContextMenu";
 
 interface Data {
+  /** Verandert bij een nieuwe reeks (herstart van de motor): dan een nieuwe tape. */
+  first0: number;
   sr: number;
   hop: number;
   total: number;
@@ -31,7 +33,7 @@ export interface CaptureDrop {
   label: string;
 }
 
-const POLL_MS = 125;
+const POLL_MS = 100;
 const MIN_SPAN = 5;
 
 const clock = (sec: number) => {
@@ -69,7 +71,48 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
   const want = cfg.seconds > 0 && channels.length > 0;
   const chanKey = channels.join(",");
 
+  // ------------------------------------------------------------------ klok
+  // Pakketjes met pieken komen elke 100 ms; het beeld schuift elk frame. Waar "nu"
+  // is schatten we met de samplerate en performance.now(), en elk pakketje stuurt
+  // die schatting zacht bij. Het beeld loopt LAG achter, zodat er altijd al pieken
+  // klaarliggen voor wat er in beeld schuift.
+  const clockRef = useRef({ frames: 0, at: 0, set: false });
+  const LAG = 0.25;
+  const nowFrames = () => {
+    const d = data.current;
+    const k = clockRef.current;
+    if (!d || !k.set) return d?.total ?? 0;
+    return k.frames + ((performance.now() - k.at) / 1000) * d.sr;
+  };
+  /** De rechterrand van het beeld in monsters, nu. */
+  const liveEnd = () => {
+    const d = data.current;
+    if (!d) return 0;
+    return Math.max(0, Math.min(d.total, nowFrames() - LAG * d.sr));
+  };
+  const packet = (total: number, sr: number) => {
+    const k = clockRef.current;
+    const t = performance.now();
+    const predicted = k.frames + ((t - k.at) / 1000) * sr;
+    const err = total - predicted;
+    if (!k.set || Math.abs(err) > sr * 0.5) {
+      clockRef.current = { frames: total, at: t, set: true };
+    } else {
+      // Zacht bijsturen: het beeld versnelt of vertraagt onmerkbaar in plaats van te springen.
+      k.frames += err * 0.08;
+    }
+  };
+
   // ------------------------------------------------------------------ tekenen
+  // De golfvorm staat op een tape: een onzichtbaar canvas met een kolom per
+  // schermpixel, op vaste plekken in de tijd (kolom c = monsters c*fpx tot (c+1)*fpx).
+  // Nieuwe pieken tekenen alleen nieuwe kolommen bij; elk frame zet één drawImage
+  // de tape op een fractionele x op het scherm. Zoom, breedte of een sprong in de
+  // tijd tekent de tape één keer opnieuw.
+  const tape = useRef<{ cv: HTMLCanvasElement; start: number; done: number; fpx: number; W: number; H: number; first: number } | null>(null);
+  const dirty = useRef(true);
+  const colors = useRef<{ wave: string; gone: string; sel: string } | null>(null);
+
   const draw = useCallback(() => {
     const c = canvas.current;
     const d = data.current;
@@ -85,52 +128,101 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
     if (!ctx) return;
     ctx.clearRect(0, 0, W, H);
     if (!d || !d.sr) return;
-    const css = getComputedStyle(c);
-    const wave = css.getPropertyValue("--cap-wave").trim() || "#8fb3d9";
-    const old = css.getPropertyValue("--cap-gone").trim() || "#2a2a2d";
-    const selc = css.getPropertyValue("--cap-sel").trim() || "rgba(120,170,255,.25)";
+    if (!colors.current) {
+      const css = getComputedStyle(c);
+      colors.current = {
+        wave: css.getPropertyValue("--cap-wave").trim() || "#7f8a97",
+        gone: css.getPropertyValue("--cap-gone").trim() || "#19191b",
+        sel: css.getPropertyValue("--cap-sel").trim() || "rgba(140,175,230,.28)",
+      };
+    }
+    const col = colors.current;
     const { end: vEnd, span: sp, sel: sl } = view.current;
-    const end = vEnd ?? d.total;
+    const end = vEnd ?? liveEnd();
     const spanF = sp * d.sr;
-    const start = end - spanF;
     const fpx = spanF / W;
-    const toX = (f: number) => ((f - start) / spanF) * W;
-    // Wat niet meer bewaard is: donker.
+    const start = end - spanF;
+    const toX = (f: number) => (f - start) / fpx;
+
+    // De tape: opnieuw bij een andere maat, of als het beeld buiten de tape valt.
+    const TW = W * 2;
+    let t = tape.current;
+    const firstCol = Math.floor(start / fpx);
+    if (!t || t.W !== W || t.H !== H || Math.abs(t.fpx - fpx) > 1e-6 || t.first !== d.first0 || firstCol < t.start || firstCol + W > t.start + TW + W) {
+      const cv = t?.cv ?? document.createElement("canvas");
+      cv.width = TW;
+      cv.height = H;
+      const s0 = Math.max(0, firstCol - Math.floor(W / 4));
+      t = tape.current = { cv, start: s0, done: s0, fpx, W, H, first: d.first0 };
+    }
+    // Ver genoeg naar rechts: de tape een schermbreedte opschuiven (zelden).
+    const ready = Math.floor(d.total / fpx);
+    const tctx = t.cv.getContext("2d")!;
+    if (Math.min(ready, Math.ceil(end / fpx) + 1) > t.start + TW) {
+      const by = W;
+      tctx.globalCompositeOperation = "copy";
+      tctx.drawImage(t.cv, by, 0, TW - by, H, 0, 0, TW - by, H);
+      tctx.globalCompositeOperation = "source-over";
+      tctx.clearRect(TW - by, 0, by, H);
+      t.start += by;
+      t.done = Math.max(t.done, t.start);
+    }
+    // Nieuwe kolommen bijtekenen: alleen die helemaal binnen zijn.
+    const upto = Math.min(ready, t.start + TW);
+    if (upto > t.done) {
+      tctx.fillStyle = col.wave;
+      const mid = H / 2;
+      for (let cc = t.done; cc < upto; cc++) {
+        const f0 = cc * fpx;
+        const i0 = Math.max(d.first, Math.floor(f0 / d.hop));
+        const i1 = Math.min(d.first + d.peaks.length, Math.ceil((f0 + fpx) / d.hop));
+        let p = 0;
+        for (let i = i0; i < i1; i++) p = Math.max(p, d.peaks[i - d.first]);
+        if (!p) continue;
+        const v = (p / 255) ** 2;
+        const h = Math.max(1, v * (H / 2 - 2));
+        tctx.fillRect(cc - t.start, mid - h, 1, h * 2);
+      }
+      t.done = upto;
+    }
+
+    // Wat niet meer bewaard is, de keuze, dan de tape erover (fractionele x: vloeiend).
     if (d.oldest > start) {
-      ctx.fillStyle = old;
+      ctx.fillStyle = col.gone;
       ctx.fillRect(0, 0, Math.min(W, toX(d.oldest)), H);
     }
     if (sl) {
-      ctx.fillStyle = selc;
+      ctx.fillStyle = col.sel;
       ctx.fillRect(toX(sl.from), 0, Math.max(1, toX(sl.to) - toX(sl.from)), H);
     }
-    // De golfvorm: per kolom de hoogste piek, symmetrisch om het midden.
-    ctx.fillStyle = wave;
-    const mid = H / 2;
-    for (let x = 0; x < W; x++) {
-      const f0 = start + x * fpx;
-      const f1 = f0 + fpx;
-      if (f1 < d.oldest || f0 > d.total) continue;
-      const i0 = Math.max(d.first, Math.floor(f0 / d.hop));
-      const i1 = Math.min(d.first + d.peaks.length, Math.ceil(f1 / d.hop));
-      let p = 0;
-      for (let i = i0; i < i1; i++) p = Math.max(p, d.peaks[i - d.first]);
-      if (!p) continue;
-      const v = (p / 255) ** 2;
-      const h = Math.max(1, v * (H / 2 - 2));
-      ctx.fillRect(x, mid - h, 1, h * 2);
-    }
-    // Maatstreepjes in tijd terug: elke 10 s, 30 s of minuut, naar zoom.
+    ctx.drawImage(t.cv, t.start - start / fpx, 0);
+
+    // Streepjes in tijd terug: elke 5 s, 10 s, minuut of vijf minuten, naar zoom.
     const step = sp <= 40 ? 5 : sp <= 120 ? 10 : sp <= 600 ? 60 : 300;
     ctx.fillStyle = "rgba(255,255,255,.35)";
-    ctx.font = `${10 * dpr}px var(--font-inter), system-ui, sans-serif`;
-    const agoEnd = (d.total - end) / d.sr;
-    for (let t = Math.ceil(agoEnd / step) * step; t <= agoEnd + sp; t += step) {
-      const x = toX(d.total - t * d.sr);
-      ctx.fillRect(x, 0, 1, 5 * dpr);
-      ctx.fillText(t === 0 ? s.captureNow : `-${clock(t)}`, x + 3 * dpr, 11 * dpr);
+    ctx.font = `${10 * dpr}px system-ui, sans-serif`;
+    const now = vEnd === null ? end + LAG * d.sr : Math.max(end, d.total);
+    const agoEnd = (now - end) / d.sr;
+    for (let tt = Math.ceil(agoEnd / step) * step; tt <= agoEnd + sp; tt += step) {
+      const x = toX(now - tt * d.sr);
+      ctx.fillRect(Math.round(x), 0, 1, 5 * dpr);
+      ctx.fillText(tt === 0 ? s.captureNow : `-${clock(tt)}`, Math.round(x) + 3 * dpr, 11 * dpr);
     }
+    dirty.current = false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.captureNow]);
+
+  // Elk frame tekenen zolang hij meeloopt; stilstaand alleen na een verandering.
+  useEffect(() => {
+    let raf = 0;
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      if (document.hidden || !data.current) return;
+      if (view.current.end === null || dirty.current) draw();
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [draw]);
 
   // ------------------------------------------------------------------ ophalen
   useEffect(() => {
@@ -160,9 +252,10 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
         }
         const cur = data.current;
         if (!cur) {
-          data.current = { sr: r.sampleRate, hop: r.hop, total: r.total, oldest: r.oldest, first: r.first, peaks: [...r.peaks] };
+          data.current = { first0: performance.now(), sr: r.sampleRate, hop: r.hop, total: r.total, oldest: r.oldest, first: r.first, peaks: [...r.peaks] };
+          clockRef.current = { frames: r.total, at: performance.now(), set: true };
         } else {
-          cur.peaks.push(...r.peaks);
+          for (const v of r.peaks) cur.peaks.push(v);
           cur.total = r.total;
           cur.oldest = r.oldest;
           // Wat de motor weggooide hier ook weg.
@@ -172,8 +265,9 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
             cur.first = keepFrom;
           }
         }
+        packet(r.total, r.sampleRate);
+        if (r.peaks.length) dirty.current = true;
         setState((st) => (st.on === r.channels.length > 0 && st.seconds === r.keepSeconds && st.sr === r.sampleRate ? st : { on: r.channels.length > 0, seconds: r.keepSeconds, sr: r.sampleRate }));
-        draw();
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         // Een app van voor 0.17.0 kent dit niet: dan geen strook.
@@ -194,16 +288,17 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [unsupported, want, chanKey, cfg.seconds, draw]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unsupported, want, chanKey, cfg.seconds]);
 
   useEffect(() => {
-    draw();
-  }, [draw, sel, viewEnd, span]);
+    dirty.current = true;
+  }, [sel, viewEnd, span]);
 
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
-    const ro = new ResizeObserver(() => draw());
+    const ro = new ResizeObserver(() => void (dirty.current = true));
     ro.observe(c);
     // Wiel: terug in de tijd scrollen, met Ctrl/Cmd zoomen. Niet passief, anders scrolt de pagina mee.
     const wheel = (e: WheelEvent) => {
@@ -217,7 +312,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
         return;
       }
       const dx = (e.deltaX || e.deltaY) * (sp / c.clientWidth) * d.sr;
-      const next = (end ?? d.total) + dx;
+      const next = (end ?? liveEnd()) + dx;
       setViewEnd(next >= d.total ? null : Math.max(d.oldest + sp * d.sr * 0.25, next));
     };
     c.addEventListener("wheel", wheel, { passive: false });
@@ -232,7 +327,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
     const c = canvas.current!;
     const d = data.current!;
     const r = c.getBoundingClientRect();
-    const end = view.current.end ?? d.total;
+    const end = view.current.end ?? liveEnd();
     const f = end - view.current.span * d.sr * (1 - (clientX - r.left) / r.width);
     return Math.max(d.oldest, Math.min(d.total, Math.round(f)));
   };
@@ -256,7 +351,11 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu }: {
     const x0 = e.clientX;
     const inside = sel && at >= sel.from && at <= sel.to;
     // Het beeld staat stil zolang je kiest; anders schuift je keuze onder je muis weg.
-    if (viewEnd === null) setViewEnd(d.total);
+    if (viewEnd === null) {
+      const e0 = liveEnd();
+      view.current.end = e0;
+      setViewEnd(e0);
+    }
     let moved = false;
     const move = (ev: PointerEvent) => {
       if (!moved && Math.abs(ev.clientX - x0) < 3) return;
