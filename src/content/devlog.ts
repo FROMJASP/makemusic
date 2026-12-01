@@ -17,6 +17,7 @@ export const DEVLOG: DevlogEntry[] = [
     items: [
       "Takes in a project folder go straight from disk into the audio engine, so long recordings are ready sooner.",
       "Export in a project folder saves to its Bounces folder and shows it in Finder or Explorer.",
+      "Older projects can move into a folder: the arrow next to a project on Projects, or Move all to folders. Their audio comes along from this computer; the old project stays where it was.",
     ],
   },
   {

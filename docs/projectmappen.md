@@ -157,8 +157,13 @@ Elke stap is los uit te brengen en houdt de app werkend.
    staat. Exporteren gaat in een projectmap naar `Bounces` en toont de map
    (`saveBounce`). Nog niet: golfvormen uit het bestand (nu via het scherm) en Locate
    of "Search a folder" die zelf in de projectmap zoeken.
-4. **Overstap**: "Save to folder" en "Move all to folders", ook voor
-   accountprojecten.
+4. **Overstap** (klaar 1-12-2026, alleen webkant): `src/lib/moveToFolder.ts`, op
+   Projects per oud project ⇥ ("Save to a project folder") en "Move all to folders".
+   Zelfde project- en take-id's, geluid uit de browseropslag (of de server bij heel
+   oude opnames); wat hier niet staat wordt gemeld en staat als missing in het
+   project. Accountprojecten via de nieuwe `GET /api/songs/[id]`. Het oude project
+   blijft staan; `ohmydaw-moved` verbergt het zolang de map bestaat. Getest met een
+   nagebootste app.
 5. **Opruimen** (na akkoord van Jasper): browseropslag en accountprojecten uit de
    app, tabellen weg, Projects alleen nog mappen.
 

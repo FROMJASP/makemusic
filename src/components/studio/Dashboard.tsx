@@ -24,6 +24,7 @@ import { PROJECT_RATES } from "@/lib/song";
 import { canUseFolders, projectFiles } from "@/lib/projectFiles";
 import { newProjectFile } from "@/lib/folderProject";
 import { fileHref, forgetRecent, recentProjects, type Recent } from "@/lib/recentProjects";
+import { movedProjects, moveToFolder } from "@/lib/moveToFolder";
 import { allLocalTakes, createLocalProject, deleteLocalProject, localProjects, localTakes, type LocalProject } from "@/lib/projectStore";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
@@ -123,20 +124,49 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
   const [where, setWhere] = useState<string | null>(null);
   const [recents, setRecents] = useState<(Recent & { here: boolean })[]>([]);
   const [folderErr, setFolderErr] = useState<string | null>(null);
+  // Oude projecten die al in een map staan (en die map bestaat nog): niet meer bij de oude.
+  const [movedHere, setMovedHere] = useState<Set<string>>(() => new Set());
+  const loadFolders = useCallback(async () => {
+    const list = recentProjects();
+    const here = await projectFiles.exists(list.map((r) => r.file)).catch(() => list.map(() => true));
+    setRecents(list.map((r, i) => ({ ...r, here: here[i] ?? false })));
+    const moved = Object.entries(movedProjects());
+    const still = await projectFiles.exists(moved.map(([, f]) => f)).catch(() => moved.map(() => false));
+    setMovedHere(new Set(moved.filter((_, i) => still[i]).map(([id]) => id)));
+  }, [setRecents, setMovedHere]);
   useEffect(() => {
     let live = true;
     void canUseFolders().then(async (ok) => {
       if (!ok || !live) return;
       setFolders(true);
       setWhere(await projectFiles.defaultDir().catch(() => null));
-      const list = recentProjects();
-      const here = await projectFiles.exists(list.map((r) => r.file)).catch(() => list.map(() => true));
-      if (live) setRecents(list.map((r, i) => ({ ...r, here: here[i] ?? false })));
+      if (live) await loadFolders();
     });
     return () => {
       live = false;
     };
-  }, []);
+  }, [loadFolders]);
+
+  // Oude projecten naar een map (docs/projectmappen.md, stap 4).
+  const [moving, setMoving] = useState<string | null>(null);
+  const [moveMsg, setMoveMsg] = useState<string | null>(null);
+  async function moveRows(rows: ProjectRow[]) {
+    if (!where || moving) return;
+    const notes: string[] = [];
+    for (const [i, p] of rows.entries()) {
+      setMoving(s.moveBusy(p.title, i + 1, rows.length));
+      try {
+        const r = await moveToFolder(p.id, !!p.local, where, (done, total) => setMoving(s.moveBusyTakes(p.title, done, total)));
+        if (!r) notes.push(s.moveFailed(p.title));
+        else if (r.missing > 0) notes.push(s.moveMissing(r.title, r.missing, r.takes));
+      } catch (e) {
+        notes.push(`${s.moveFailed(p.title)} ${String(e)}`);
+      }
+    }
+    setMoving(null);
+    setMoveMsg(notes.length ? notes.join(" ") : s.moveDone(rows.length));
+    await loadFolders();
+  }
   async function pickWhere() {
     const d = await projectFiles.pickFolder(s.fileChooseFolder).catch(() => null);
     if (d) setWhere(d);
@@ -191,6 +221,8 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
   const open = last && (projects.some((p) => p.id === last.id) || recents.some((r) => r.here && fileHref(r.file) === last.href)) ? last : null;
   // Projecten van de server zijn al gezocht; die van deze computer zoeken we hier.
   const shown = projects.filter((p) => !p.local || p.title.toLowerCase().includes(q.toLowerCase()));
+  // In de app: wat al naar een map ging, staat bij Recent en niet meer hier.
+  const older = folders ? shown.filter((p) => !movedHere.has(p.id)) : shown;
   const date = (iso: string) =>
     new Date(iso).toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
 
@@ -284,7 +316,13 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
               </tbody>
             </table>
           )}
-          {folders && shown.length > 0 && <h3 className="older">{s.fileOlder}</h3>}
+          {folders && older.length > 0 && (
+            <div className="older">
+              <h3>{s.fileOlder}</h3>
+              <button className="b dark" disabled={!!moving || !where} onClick={() => void moveRows(older)}>{s.moveAll}</button>
+            </div>
+          )}
+          {folders && (moving || moveMsg) && <p className="note">{moving ?? moveMsg}</p>}
           {/* Bij projectmappen gaat er niets naar een account; dan geen uitleg over accounts. */}
           {!account && !folders && (
             <div className="note guest">
@@ -300,7 +338,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
               <button className="b on" disabled={adopting} onClick={() => void adoptAll()}>{adopting ? s.adopting : s.adoptAll}</button>
             </p>
           )}
-          {shown.length > 0 && (
+          {older.length > 0 && (
             <table>
               <thead>
                 <tr>
@@ -314,7 +352,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
                 </tr>
               </thead>
               <tbody>
-                {shown.map((p) => (
+                {older.map((p) => (
                   <tr key={p.id} className={open?.id === p.id ? "open" : ""} onDoubleClick={() => router.push(href(p))}>
                     <td>
                       <Link href={href(p)}>{p.title}</Link>
@@ -328,6 +366,9 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, t
                     <td className="n num">{p.takes}</td>
                     <td className="num">{date(p.updatedAt)}</td>
                     <td className="act">
+                      {folders && (
+                        <button className="b dark" title={s.moveOne} disabled={!!moving || !where} onClick={() => void moveRows([p])}>⇥</button>
+                      )}
                       <button
                         className="b dark"
                         title={s.deleteProject}
