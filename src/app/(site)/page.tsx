@@ -47,6 +47,29 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
           ? { href: "#download", label: s.downloadFor(s.linux) }
           : null;
 
+  // De systemen met hun bestanden; je eigen systeem staat groot, de rest klein eronder.
+  const groups = {
+    windows: { title: s.windows, items: [{ p: "windows" as Platform, label: s.winInstaller, req: s.windowsReq }], note: undefined as string | undefined },
+    mac: {
+      title: s.mac,
+      items: [
+        { p: "mac-arm" as Platform, label: s.macArm, req: s.macArmReq },
+        { p: "mac-intel" as Platform, label: s.macIntel, req: s.macIntelReq },
+      ],
+      note: s.macWhich as string | undefined,
+    },
+    linux: {
+      title: s.linux,
+      items: [
+        { p: "linux-appimage" as Platform, label: s.appImage, req: s.linuxReq },
+        { p: "linux-deb" as Platform, label: s.deb },
+        { p: "linux-rpm" as Platform, label: s.rpm },
+      ],
+      note: undefined as string | undefined,
+    },
+  };
+  const own = os;
+
   return (
     <div className="site">
       <header className="top">
@@ -114,39 +137,54 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         <div className="wrap">
           <h2>{s.downloadTitle}</h2>
           <p className="intro">{s.downloadIntro}</p>
-          {release ? <p className="small">{s.version(release.version, release.prerelease)}</p> : null}
           {soon && release && <p className="note">{s.downloadSoon}</p>}
-          <div className="dl">
-            <DownloadCard title={s.windows} highlight={os === "windows"} items={[{ p: "windows", label: s.windows, req: s.windowsReq }]} release={release} notYet={s.notYet} />
-            <DownloadCard
-              title={s.mac}
-              highlight={os === "mac"}
-              items={[
-                { p: "mac-arm", label: s.macArm, req: s.macArmReq },
-                { p: "mac-intel", label: s.macIntel, req: s.macIntelReq },
-              ]}
-              note={s.macWhich}
-              release={release}
-              notYet={s.notYet}
-            />
-            <DownloadCard
-              title={s.linux}
-              highlight={os === "linux"}
-              items={[
-                { p: "linux-appimage", label: s.appImage, req: s.linuxReq },
-                { p: "linux-deb", label: s.deb },
-                { p: "linux-rpm", label: s.rpm },
-              ]}
-              release={release}
-              notYet={s.notYet}
-            />
-          </div>
-          <div className="unsigned">
-            <b>{s.unsignedTitle}</b>
-            <p>{s.unsignedBody}</p>
-            {/* Tijdelijk, tot de Mac-build genotariseerd is (zie MacFirstOpen). */}
-            <MacFirstOpen title={s.macFixTitle} why={s.macFixWhy} steps={s.macFixSteps} copy={s.macFixCopy} copied={s.macFixCopied} />
-          </div>
+          {own ? (
+            <>
+              <div className="dlown">
+                <div className="dlhead">
+                  <h3>{groups[own].title}</h3>
+                  {release && <span className="ver num">{s.version(release.version, release.prerelease)}</span>}
+                </div>
+                <div className="dlbtns">
+                  {groups[own].items.map((it, k) => (
+                    <FileButton key={it.p} it={it} release={release} primary={k === 0} notYet={s.notYet} />
+                  ))}
+                </div>
+                {groups[own].note && <p className="small">{groups[own].note}</p>}
+                <div className="first">
+                  {own === "mac" ? (
+                    <MacFirstOpen title={s.macFixTitle} why={s.macFixWhy} steps={s.macFixSteps} copy={s.macFixCopy} copied={s.macFixCopied} />
+                  ) : (
+                    <p>{own === "windows" ? s.winFirstOpen : s.linuxFirstOpen}</p>
+                  )}
+                </div>
+              </div>
+              <div className="dlother">
+                <span className="lbl">{s.otherSystems}</span>
+                {(Object.keys(groups) as (keyof typeof groups)[]).filter((k) => k !== own).map((k) => (
+                  <span key={k} className="grp">
+                    <b>{groups[k].title}</b>
+                    {groups[k].items.map((it) => (
+                      <a key={it.p} href={release ? `/download/${it.p}` : RELEASES_PAGE}>{it.label}</a>
+                    ))}
+                  </span>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              {release && <p className="small">{s.version(release.version, release.prerelease)}</p>}
+              <div className="dl">
+                {(Object.keys(groups) as (keyof typeof groups)[]).map((k) => (
+                  <DownloadCard key={k} title={groups[k].title} highlight={false} items={groups[k].items} note={groups[k].note} release={release} notYet={s.notYet} />
+                ))}
+              </div>
+              <div className="unsigned">
+                <p>{s.winFirstOpen}</p>
+                <MacFirstOpen title={s.macFixTitle} why={s.macFixWhy} steps={s.macFixSteps} copy={s.macFixCopy} copied={s.macFixCopied} />
+              </div>
+            </>
+          )}
         </div>
       </section>
 
@@ -203,5 +241,27 @@ function DownloadCard({
       })}
       {note && <p className="small">{note}</p>}
     </div>
+  );
+}
+
+/** Een downloadknop: de eerste groot, de rest ernaast. */
+function FileButton({ it, release, primary, notYet }: { it: { p: Platform; label: string; req?: string }; release: Release | null; primary: boolean; notYet: string }) {
+  const asset = release?.assets.find((a) => a.platform === it.p);
+  if (release && !asset) {
+    return (
+      <div className="dlbtn off">
+        <b>{it.label}</b>
+        <span>{notYet}</span>
+      </div>
+    );
+  }
+  return (
+    <a href={release ? `/download/${it.p}` : RELEASES_PAGE} className={`dlbtn ${primary ? "primary" : ""}`}>
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      <span className="t">
+        <b>{it.label}</b>
+        <span>{[it.req, asset ? mb(asset.size) : "GitHub"].filter(Boolean).join(" · ")}</span>
+      </span>
+    </a>
   );
 }
