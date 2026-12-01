@@ -18,6 +18,7 @@ async function appVersion(): Promise<string> {
 
 export function ErrorScreen({ error, retry }: { error: Error & { digest?: string }; retry?: () => void }) {
   const [copied, setCopied] = useState(false);
+  const [open, setOpen] = useState(false);
   const [app, setApp] = useState("");
   const details = `${error.name}: ${error.message}${error.digest ? `\ndigest ${error.digest}` : ""}\n${typeof location !== "undefined" ? location.href : ""}\n${app}\n\n${error.stack ?? ""}`;
 
@@ -38,29 +39,41 @@ export function ErrorScreen({ error, retry }: { error: Error & { digest?: string
   return (
     <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#0b0b0c", color: "#e8e8e8", fontFamily: "system-ui, -apple-system, sans-serif", padding: 24 }}>
       <div style={{ width: "min(560px, 100%)", display: "grid", gap: 12 }}>
-        <h1 style={{ margin: 0, fontSize: 20 }}>Something went wrong</h1>
+        <h1 style={{ margin: 0, fontSize: 20 }}>This screen hit a snag</h1>
         <p style={{ margin: 0, color: "#a8a8ad", fontSize: 14, lineHeight: 1.5 }}>
-          OhMyDAW ran into an error. It has been reported. Your project is saved; reloading usually gets you going again.
+          Your project is safe; everything up to this moment is saved. We&apos;ve been told about it automatically, so there&apos;s nothing you need to send.
         </p>
-        <pre style={{ margin: 0, padding: 12, maxHeight: 180, overflow: "auto", background: "#151517", border: "1px solid #2a2a2d", borderRadius: 6, fontSize: 12, color: "#ff9d94", whiteSpace: "pre-wrap", userSelect: "text" }}>
-          {error.name}: {error.message}
-        </pre>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
           <button style={{ ...btn, background: "#e8e8e8", color: "#111", borderColor: "#e8e8e8" }} onClick={() => location.reload()}>Reload</button>
-          {retry && <button style={btn} onClick={() => retry()}>Try again</button>}
-          <button style={btn} onClick={() => (history.length > 1 ? history.back() : location.replace(location.origin + "/studio"))}>Back</button>
-          <button
-            style={btn}
-            onClick={() =>
-              void navigator.clipboard?.writeText(details).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              })
-            }
-          >
-            {copied ? "Copied" : "Copy details"}
-          </button>
+          <button style={btn} onClick={() => location.replace(location.origin + "/studio")}>Back to Projects</button>
         </div>
+        <button
+          style={{ all: "unset", justifySelf: "start", marginTop: 8, color: "#77777d", fontSize: 12, textDecoration: "underline", cursor: "var(--cur-pointer, pointer)" }}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? "Hide details" : "Show details"}
+        </button>
+        {open && (
+          <>
+            <pre style={{ margin: 0, padding: 12, maxHeight: 180, overflow: "auto", background: "#151517", border: "1px solid #2a2a2d", borderRadius: 6, fontSize: 12, color: "#a8a8ad", whiteSpace: "pre-wrap", userSelect: "text" }}>
+              {error.name}: {error.message}
+            </pre>
+            <div style={{ display: "flex", gap: 8 }}>
+              {retry && <button style={btn} onClick={() => retry()}>Try again</button>}
+              <button
+                style={btn}
+                onClick={() =>
+                  void navigator.clipboard?.writeText(details).then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  })
+                }
+              >
+                {copied ? "Copied" : "Copy details"}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

@@ -96,7 +96,9 @@ export function useRecorder() {
   const openedWith = useRef<string | null>(null);
 
   const refreshDevices = useCallback(async () => {
-    const all = await navigator.mediaDevices.enumerateDevices();
+    // In het venster van de Mac-app (WKWebView) bestaat navigator.mediaDevices niet:
+    // daar neemt de motor op, niet de browser. Dan is de lijst gewoon leeg.
+    const all = (await navigator.mediaDevices?.enumerateDevices().catch(() => [])) ?? [];
     setDevices(
       all
         .filter((d) => d.kind === "audioinput")
@@ -112,10 +114,11 @@ export function useRecorder() {
   useEffect(() => {
     // De lijst na de eerste render ophalen; een belofte, dus geen setState midden in het effect.
     const first = window.setTimeout(() => void refreshDevices(), 0);
-    navigator.mediaDevices.addEventListener("devicechange", refreshDevices);
+    const md = navigator.mediaDevices;
+    md?.addEventListener("devicechange", refreshDevices);
     return () => {
       window.clearTimeout(first);
-      navigator.mediaDevices.removeEventListener("devicechange", refreshDevices);
+      md?.removeEventListener("devicechange", refreshDevices);
     };
   }, [refreshDevices]);
 

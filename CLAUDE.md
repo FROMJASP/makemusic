@@ -231,9 +231,13 @@ nooit een tweede.
   herstarten als de kaart het kan (anders Setup > Audio, `refusedRate`). Takes en stems
   laden daarna vanzelf opnieuw. De export kiest standaard 44,1 of 48 kHz erbij.
 - **Eigen foutscherm** (1-12-2026): `app/global-error.tsx` en `(studio)/error.tsx` tonen
-  `ErrorScreen` (oorzaak, Reload, Back, Copy details) en sturen de fout naar
+  `ErrorScreen` (gewone uitleg, Reload, Back to Projects; de melding pas achter
+  "Show details", Jasper: "gebruikers moeten niet zomaar dit soort errors zien") en sturen de fout naar
   `/api/client-error`, dat hem logt als `[client-error] {...}` met gebruiker, url,
   appversie en stack. Zoeken: `docker logs <container> 2>&1 | grep client-error`.
+  Les van de eerste melding: in het venster van de Mac-app (WKWebView) bestaat
+  `navigator.mediaDevices` niet. Browser-API's altijd met `?.` aanroepen; test met
+  WebKit van Playwright en een init-script dat zo'n API weghaalt.
 - **Updates zonder foutpagina** (1-12-2026, na een "Gateway Timeout" in de app):
   Coolify-healthcheck aan op beide apps (`/api/version`, host 127.0.0.1, want
   localhost antwoordt niet in de container), de app-schil heeft een `server-guard`
