@@ -17,7 +17,7 @@ export const DEVLOG: DevlogEntry[] = [
     items: [
       "Continue with Google or Discord now opens your own browser, where your saved sign-in and passkeys work. Confirm the code the app shows and OhMyDAW signs you in.",
       "A new project asks for its name and sample rate (44.1, 48, 88.2 or 96 kHz). Your audio interface switches to that rate when you open the project. Key, tempo and sections you set in the project itself.",
-      "The Projects window says more clearly what happens without an account: projects are saved on this computer, signing in backs them up to your account.",
+      "The Projects window says more clearly what an account does: it keeps your project settings (tracks, edits, mix, plug-ins); your audio always stays on this computer.",
     ],
   },
   {
