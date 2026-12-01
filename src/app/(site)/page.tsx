@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Brand } from "@/components/Brand";
 import { OmdMeter } from "@/components/site/OmdMeter";
+import { MacFirstOpen } from "@/components/site/MacFirstOpen";
 import { CONTRIBUTING_URL, DISCORD_URL, SOURCE_URL } from "@/lib/links";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
@@ -164,6 +165,8 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
           <div className="unsigned">
             <b>{s.unsignedTitle}</b>
             <p>{s.unsignedBody}</p>
+            {/* Tijdelijk, tot de Mac-build genotariseerd is (zie MacFirstOpen). */}
+            <MacFirstOpen title={s.macFixTitle} why={s.macFixWhy} steps={s.macFixSteps} copy={s.macFixCopy} copied={s.macFixCopied} />
           </div>
         </div>
       </section>

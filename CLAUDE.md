@@ -377,6 +377,11 @@ nooit een tweede.
   (proefversies tellen niet mee) en meldt rechtsonder dat er een nieuwe versie
   is; onder Instellingen staat de versie en "Zoek naar updates"
   (`src/components/UpdateCheck.tsx`). De versie van de app komt uit de tag.
+- **Mac zegt "damaged"** (1-12-2026): de Mac-build is nog niet ondertekend met een
+  Apple Developer ID en niet genotariseerd. Tot dan staat op de downloadsectie een blok
+  met `xattr -cr /Applications/OhMyDAW.app` en een kopieerknop
+  (`src/components/site/MacFirstOpen.tsx`, teksten `macFix*` in `src/i18n/site.ts`).
+  Jasper wil later een Apple Developer-account; haal het blok dan weg.
 - **Een nieuwe versie van het scherm** (na een deploy) meldt zich in een open
   venster: `src/components/NewVersion.tsx` vraagt elke minuut en bij focus
   `/api/version` (de BUILD_ID) op en biedt "Herladen" aan, dat wacht tot de
