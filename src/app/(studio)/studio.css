@@ -533,6 +533,9 @@ body:has(.studio)::after { display: none; }
 .studio .login .b.big { height: 32px; font-size: 13px; margin-top: 4px; }
 .studio .login .fm { display: grid; gap: 10px; }
 .studio .login .prov { display: grid; gap: 8px; }
+.studio .login .applogin .note { margin: 0; color: var(--ink2); font-size: 13px; line-height: 1.5; }
+.studio .login .applogin form { display: grid; gap: 10px; }
+.studio .login .paircode { margin: 4px 0; padding: 10px 0; text-align: center; font-size: 26px; font-weight: 700; letter-spacing: .14em; color: var(--ink); background: #1d1d1f; border: 1px solid #111; border-radius: 4px; user-select: all; }
 .studio .login .pbtn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 36px; border-radius: 4px; font-size: 13px; font-weight: 600; text-decoration: none; border: 1px solid #111; }
 .studio .login .pbtn svg { width: 18px; height: 18px; flex: none; }
 .studio .login .pbtn.google { background: #fff; color: #1f1f1f; }
@@ -667,6 +670,11 @@ body:has(.studio)::after { display: none; }
 /* Dashboard: werken zonder account en projecten op deze computer */
 .studio .dash .note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; padding: 7px 9px; background: #232325; border: 1px solid #161617; border-radius: 4px; color: var(--ink2, #c8c8c8); font-size: 11.5px; }
 .studio .dash .note a { color: var(--acc-text); }
+.studio .dash .note.guest { flex-wrap: nowrap; justify-content: space-between; gap: 14px; padding: 9px 10px 9px 12px; line-height: 1.45; }
+.studio .dash .note.guest p { margin: 0; }
+.studio .dash .note.guest b { color: var(--ink); font-weight: 600; }
+.studio .dash .note.guest a.b { flex: none; color: var(--acc-ink); text-decoration: none; }
+.studio .dash .form .hint { margin: -2px 0 6px 98px; }
 .studio .dash small.here { color: var(--ink3); }
 
 /* Files: de samplebrowser in het dock (SampleBrowser.tsx) */

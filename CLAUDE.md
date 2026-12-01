@@ -216,6 +216,20 @@ nooit een tweede.
   `DialogHost` in `HotkeysProvider`), weggooien met een rode knop, Enter en Esc.
   Geen `<select>`: altijd `Select` (`studio/Select.tsx`, zelfde props, `<option>`-kinderen,
   `name` voor formulieren).
+- **Inloggen in de app via de browser** (1-12-2026, 0.14.0, na "Make sure Bluetooth is
+  on" van Google in het appvenster: dat venster kan geen passkeys met een telefoon).
+  In de app opent Google/Discord de systeembrowser (`tauri-plugin-opener`,
+  `opener:allow-default-urls`) op `/login/app?code=…&p=…`; daar log je in en bevestig
+  je de code die de app toont (tegen phishing met andermans link). De app vraagt
+  `POST /api/auth/app {id}` tot het bevestigd is en krijgt dan een eigen sessie
+  (`src/lib/appLogin.ts`, koppelingen tien minuten in het geheugen van de server).
+  Apps van voor 0.14.0 vallen terug op inloggen in het venster zelf. `/login` mag in
+  een gewone browser (`AppOnly`), ook voor de link uit de wachtwoordmail.
+- **Nieuw project** vraagt alleen naam en samplerate (Jasper, 1-12-2026: key, tempo en
+  layout "voor nu gewoon simpelhouden"). `SongData.sampleRate` (`PROJECT_RATES`);
+  `setProjectRate` in EditWindow laat `ensureEngine` de motor op die samplerate
+  herstarten als de kaart het kan (anders Setup > Audio, `refusedRate`). Takes en stems
+  laden daarna vanzelf opnieuw. De export kiest standaard 44,1 of 48 kHz erbij.
 - **Updates zonder foutpagina** (1-12-2026, na een "Gateway Timeout" in de app):
   Coolify-healthcheck aan op beide apps (`/api/version`, host 127.0.0.1, want
   localhost antwoordt niet in de container), de app-schil heeft een `server-guard`

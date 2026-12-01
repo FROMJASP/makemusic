@@ -308,6 +308,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         // Herstarten na het bijwerken.
         .plugin(tauri_plugin_process::init())
+        // Inloggen met Google of Discord gaat via de browser van het systeem (passkeys, bewaarde sessie).
+        .plugin(tauri_plugin_opener::init())
         .manage(Audio::default())
         // Eén balk bovenin: op Windows en Linux tekent het scherm zelf de
         // titelbalk met de vensterknoppen; op de Mac zweven de drie bolletjes

@@ -20,6 +20,7 @@ serde_json = "1"
 ohmydaw-engine = { path = "../engine" }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+tauri-plugin-opener = "2"
 
 [features]
 asio = ["ohmydaw-engine/asio"]

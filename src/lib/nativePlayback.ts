@@ -116,18 +116,41 @@ export function useNativePlayback(): [boolean, boolean, (on: boolean) => void, "
 }
 
 /**
+ * De samplerate van het open project (`SongData.sampleRate`). De motor draait
+ * daarop als de kaart het kan; anders op wat Setup > Audio zegt.
+ */
+let projectRate: number | null = null;
+/** Een samplerate die de kaart weigerde: niet bij elke play opnieuw proberen. */
+let refusedRate: number | null = null;
+export function setProjectRate(rate: number | null | undefined) {
+  projectRate = rate ?? null;
+}
+
+/**
  * De motor aan. Zonder `input` blijft hij zoals hij is (of start zonder ingang);
  * met `input` start hij zo nodig opnieuw met de standaardingang erbij.
  */
 export async function ensureEngine(input = false): Promise<RunningInfo> {
   const c = engineChoice();
   const config = { inputDevice: c.inputDevice, outputDevice: c.outputDevice, sampleRate: c.sampleRate, bufferFrames: c.bufferFrames };
+  let info: RunningInfo;
   try {
     // Met ingang als het kan, dan hoeft hij bij scherpstellen niet opnieuw te starten.
-    return await engine.ensure({ ...config, useInput: true });
+    info = await engine.ensure({ ...config, useInput: true });
   } catch (e) {
     if (input) throw e;
-    return engine.ensure({ ...config, useInput: false });
+    info = await engine.ensure({ ...config, useInput: false });
+  }
+  // Het project wil een andere samplerate: opnieuw starten. Takes en stems
+  // worden daarna vanzelf op de nieuwe samplerate geladen (missingSamples, stemKey@rate).
+  const want = projectRate;
+  if (!want || info.sampleRate === want || refusedRate === want) return info;
+  const useInput = info.inputChannels > 0;
+  try {
+    return await engine.start({ ...config, sampleRate: want, useInput });
+  } catch {
+    refusedRate = want;
+    return engine.start({ ...config, useInput });
   }
 }
 

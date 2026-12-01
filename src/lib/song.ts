@@ -72,6 +72,10 @@ export interface TrackSpec {
  * keer misgegaan en dat is één keer te veel.
  */
 
+/** Samplerates die je voor een project kunt kiezen. */
+export const PROJECT_RATES = [44100, 48000, 88200, 96000] as const;
+export type ProjectRate = (typeof PROJECT_RATES)[number];
+
 export interface SongData {
   key: Key;
   /** Tempo voor het afspelen. */
@@ -79,6 +83,11 @@ export interface SongData {
   /** De gekozen metgezel(len) van de quest, als toonsoort. */
   questKeys?: Key[];
   sections: Section[];
+  /**
+   * De samplerate van het project, zoals een sessie in Pro Tools. Bij openen in
+   * de app draait de motor hierop als de kaart dat kan. Zonder: wat Setup > Audio zegt.
+   */
+  sampleRate?: ProjectRate;
   /** De geluidssporen. Zonder deze lijst is er stilzwijgend één spoor. */
   tracks?: TrackSpec[];
   /** De lus: een maatbereik dat je blijft herhalen, geteld over alle delen heen. */

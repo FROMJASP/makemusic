@@ -15,7 +15,9 @@ import type { Lang } from "@/i18n/dict";
 
 const PUBLIC_HOSTS = ["ohmydaw.com", "www.ohmydaw.com"];
 const noop = () => () => {};
-const where = () => (hasEngine() || !PUBLIC_HOSTS.includes(location.hostname) ? "app" : "browser");
+// Inloggen mag wel in de browser: de app logt via de browser in (/login/app),
+// en de link uit een mail om je wachtwoord te herstellen opent daar ook.
+const where = () => (hasEngine() || !PUBLIC_HOSTS.includes(location.hostname) || location.pathname.startsWith("/login") ? "app" : "browser");
 
 export function AppOnly({ lang, children }: { lang: Lang; children: React.ReactNode }) {
   const s = STUDIO[lang];

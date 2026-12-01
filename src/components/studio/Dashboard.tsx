@@ -16,11 +16,11 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
-import { ALL_KEYS, keyId } from "@/lib/keys";
 import type { Key } from "@/lib/theory";
 import { adoptLocalProject, createProject, deleteProject } from "@/app/(studio)/studio/actions";
 import { CHALLENGES } from "@/content/challenges";
 import { projectFromForm } from "@/lib/newProject";
+import { PROJECT_RATES } from "@/lib/song";
 import { allLocalTakes, createLocalProject, deleteLocalProject, localProjects, localTakes, type LocalProject } from "@/lib/projectStore";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
@@ -114,11 +114,6 @@ export function Dashboard({ lang, projects: serverProjects, account }: { lang: L
   const date = (iso: string) =>
     new Date(iso).toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
 
-  const options = (majorOnly = false) =>
-    ALL_KEYS.filter((k) => !majorOnly || k.mode === "major").map((k) => (
-      <option key={keyId(k)} value={keyId(k)}>{keyLabel(k)}</option>
-    ));
-  const keyOptions = options();
 
   return (
     <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
@@ -138,20 +133,14 @@ export function Dashboard({ lang, projects: serverProjects, account }: { lang: L
               <input name="title" placeholder={s.untitled} maxLength={120} autoFocus />
             </label>
             <label>
-              <span>{s.key}</span>
-              <Select name="key" defaultValue="C-major">{keyOptions}</Select>
-            </label>
-            <label>
-              <span>{s.tempo}</span>
-              <input name="bpm" type="number" min={30} max={300} defaultValue={92} />
-            </label>
-            <label>
-              <span>{s.layout}</span>
-              <Select name="template" defaultValue="verse-chorus">
-                <option value="verse-chorus">{s.layoutVerseChorus}</option>
-                <option value="empty">{s.layoutEmpty}</option>
+              <span>{s.sampleRate}</span>
+              <Select name="sampleRate" defaultValue="48000">
+                {PROJECT_RATES.map((r) => (
+                  <option key={r} value={String(r)}>{(r / 1000).toLocaleString("en", { maximumFractionDigits: 1 })} kHz</option>
+                ))}
               </Select>
             </label>
+            <p className="hint">{s.sampleRateHint}</p>
             <button className="b on big" type="submit">{s.create}</button>
           </form>
 
@@ -172,9 +161,12 @@ export function Dashboard({ lang, projects: serverProjects, account }: { lang: L
             <input className="search" placeholder={s.search} value={filter} onChange={(e) => setFilter(e.target.value)} />
           </div>
           {!account && (
-            <p className="note">
-              {s.guestNote} <Link href="/login?next=/studio">{s.signIn}</Link>
-            </p>
+            <div className="note guest">
+              <p>
+                <b>{s.guestTitle}</b> {s.guestNote}
+              </p>
+              <Link className="b on" href="/login?next=/studio">{s.guestSignIn}</Link>
+            </div>
           )}
           {account && local.length > 0 && (
             <p className="note">

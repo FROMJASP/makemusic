@@ -46,7 +46,7 @@ const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: tru
 import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
 import { keepStorage, putTake, removeTake as removeLocalTake } from "@/lib/takeStore";
 import { localBackend, serverBackend } from "@/lib/projectStore";
-import { engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, stemsFor, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
+import { engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
 import { buildSpec, takeSegments } from "@/lib/nativeSpec";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
 import { rememberProject } from "@/lib/lastProject";
@@ -121,6 +121,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const tracks = tracksOf(data);
   const firstTrackId = tracks[0].id;
   const [settings] = useAudioSettings();
+  // De motor volgt de samplerate van dit project (ensureEngine).
+  useEffect(() => {
+    setProjectRate(data.sampleRate);
+    return () => setProjectRate(null);
+  }, [data.sampleRate]);
 
   // ---------------------------------------------------------------- opslaan
   // Net als de werkplek: geen opslaan-knop. Elke wijziging wordt na een korte
@@ -333,7 +338,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const exp0 = saved0.export ?? {};
   const [exportOpts, setExportOpts] = useState({
     bits: exp0.bits ?? (24 as 16 | 24),
-    rate: exp0.rate ?? (48000 as 44100 | 48000),
+    rate: exp0.rate ?? (song.data.sampleRate === 44100 || song.data.sampleRate === 88200 ? 44100 : 48000) as 44100 | 48000,
     chords: exp0.chords ?? false,
     click: exp0.click ?? false,
     stems: exp0.stems ?? false,

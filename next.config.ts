@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   // De dev-server draait op de Mini maar wordt via Caddy op een eigen hostnaam
   // bediend. Zonder deze regel blokkeert Next de dev-chunks als cross-origin en
   // hydrateert er niets: de pagina ziet er goed uit maar reageert nergens op.
-  allowedDevOrigins: ["mini.makemusic.iam-studios.com"],
+  allowedDevOrigins: ["mini.ohmydaw.com", "mini.makemusic.iam-studios.com"],
 
   // De app is een DAW geworden: alles begint bij het Dashboard van de studio.
   // De oude adressen sturen daarheen, ook /quests, waar de desktop-app tot en

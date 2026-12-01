@@ -5,7 +5,8 @@
 // Discord, als die aan staan.
 
 import { Brand } from "@/components/Brand";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
+import { hasEngine } from "@/lib/engine";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
 import { signIn, signUp, type AuthState } from "@/app/(studio)/login/actions";
@@ -36,6 +37,71 @@ export function LoginForm({ lang, next, startNew, providers, error }: {
   const [upState, upAction, upBusy] = useActionState<AuthState, FormData>(signUp, {});
   const state = creating ? upState : inState;
   const busy = creating ? upBusy : inBusy;
+
+  // In de desktop-app: Google en Discord in de browser van het systeem, want het
+  // venster van de app kan geen passkeys en kent je sessie niet (src/lib/appLogin.ts).
+  const [pair, setPair] = useState<{ id: string; code: string; url: string } | null>(null);
+  const [pairGone, setPairGone] = useState(false);
+  async function viaBrowser(e: React.MouseEvent<HTMLAnchorElement>, p: "google" | "discord") {
+    if (!hasEngine()) return;
+    e.preventDefault();
+    const href = e.currentTarget.href;
+    try {
+      const { openUrl } = await import("@tauri-apps/plugin-opener");
+      const r = (await fetch("/api/auth/app", { method: "POST", body: "{}" }).then((x) => x.json())) as { id: string; code: string };
+      const url = `${location.origin}/login/app?code=${encodeURIComponent(r.code)}&p=${p}`;
+      await openUrl(url);
+      setPairGone(false);
+      setPair({ ...r, url });
+    } catch {
+      // Een app van voor 0.14.0 kan geen browser openen: dan hier, zoals vroeger.
+      window.location.assign(href);
+    }
+  }
+  useEffect(() => {
+    if (!pair) return;
+    let alive = true;
+    const t = setInterval(async () => {
+      const r = (await fetch("/api/auth/app", { method: "POST", body: JSON.stringify({ id: pair.id }) })
+        .then((x) => x.json())
+        .catch(() => ({ status: "waiting" }))) as { status: string };
+      if (!alive) return;
+      if (r.status === "ok") window.location.assign(next);
+      else if (r.status === "gone") {
+        setPair(null);
+        setPairGone(true);
+      }
+    }, 1500);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [pair, next]);
+
+  if (pair) {
+    return (
+      <div className="studio">
+        <div className="appbar">
+          <Brand />
+        </div>
+        <div className="login">
+          <div className="box applogin">
+            <h1>{s.appLoginWaitTitle}</h1>
+            <p className="note">{s.appLoginWaitBody}</p>
+            <p className="paircode num">{pair.code}</p>
+            <button
+              className="b big"
+              type="button"
+              onClick={() => void import("@tauri-apps/plugin-opener").then((m) => m.openUrl(pair.url))}
+            >
+              {s.appLoginReopen}
+            </button>
+            <button type="button" className="switch" onClick={() => setPair(null)}>{s.askCancel}</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="studio">
       <div className="appbar">
@@ -48,13 +114,14 @@ export function LoginForm({ lang, next, startNew, providers, error }: {
             <>
               <div className="prov">
                 {providers.map((p) => (
-                  <a key={p} className={`pbtn ${p}`} href={`/api/auth/${p}?next=${encodeURIComponent(next)}`}>
+                  <a key={p} className={`pbtn ${p}`} href={`/api/auth/${p}?next=${encodeURIComponent(next)}`} onClick={(e) => void viaBrowser(e, p)}>
                     <ProviderLogo p={p} />
                     {s.authWith(PROVIDER_NAMES[p])}
                   </a>
                 ))}
               </div>
               {error && <p className="err">{s.authErrors[error]}</p>}
+              {pairGone && <p className="err">{s.appLoginExpired}</p>}
               <div className="or"><span>{s.authOr}</span></div>
             </>
           )}
