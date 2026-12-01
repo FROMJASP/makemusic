@@ -39,6 +39,33 @@ export interface CaptureDrop {
 }
 
 const POLL_MS = 100;
+
+/**
+ * De kleuren van het OMD-logo (brand/make.py), als een ledmeter: groen tot -12 dB,
+ * geel tot -6, oranje tot -3, daarboven rood. Grenzen in lineaire amplitude.
+ */
+const LED: [number, string][] = [
+  [0.25, "#5fe08a"],
+  [0.5, "#f5c542"],
+  [0.708, "#ff7a3c"],
+  [Infinity, "#ff4b3e"],
+];
+
+/** Eén kolom golfvorm, gespiegeld om het midden, in de ledkleuren van zijn niveau. */
+function ledColumn(ctx: CanvasRenderingContext2D, x: number, mid: number, v: number, half: number, min = 1) {
+  const h = Math.max(min, v * half);
+  let lo = 0;
+  for (const [edge, color] of LED) {
+    const hi = Math.min(h, edge * half);
+    if (hi > lo) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, mid - hi, 1, hi - lo);
+      ctx.fillRect(x, mid + lo, 1, hi - lo);
+    }
+    if (h <= edge * half) break;
+    lo = hi;
+  }
+}
 const MIN_SPAN = 5;
 
 
@@ -112,7 +139,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
   // tijd tekent de tape één keer opnieuw.
   const tape = useRef<{ cv: HTMLCanvasElement; start: number; done: number; fpx: number; W: number; H: number; first: number } | null>(null);
   const dirty = useRef(true);
-  const colors = useRef<{ wave: string; gone: string; sel: string } | null>(null);
+  const colors = useRef<{ gone: string; sel: string } | null>(null);
 
   const draw = useCallback(() => {
     const c = canvas.current;
@@ -132,7 +159,6 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
     if (!colors.current) {
       const css = getComputedStyle(c);
       colors.current = {
-        wave: css.getPropertyValue("--cap-wave").trim() || "#7f8a97",
         gone: css.getPropertyValue("--cap-gone").trim() || "#19191b",
         sel: css.getPropertyValue("--cap-sel").trim() || "rgba(140,175,230,.28)",
       };
@@ -171,7 +197,6 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
     // Nieuwe kolommen bijtekenen: alleen die helemaal binnen zijn.
     const upto = Math.min(ready, t.start + TW);
     if (upto > t.done) {
-      tctx.fillStyle = col.wave;
       const mid = H / 2;
       for (let cc = t.done; cc < upto; cc++) {
         const f0 = cc * fpx;
@@ -180,9 +205,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
         let p = 0;
         for (let i = i0; i < i1; i++) p = Math.max(p, d.peaks[i - d.first]);
         if (!p) continue;
-        const v = (p / 255) ** 2;
-        const h = Math.max(1, v * (H / 2 - 2));
-        tctx.fillRect(cc - t.start, mid - h, 1, h * 2);
+        ledColumn(tctx, cc - t.start, mid, (p / 255) ** 2, H / 2 - 2);
       }
       t.done = upto;
     }
@@ -362,7 +385,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
     label.className = "capdrag-l";
     ghost.append(cv, label);
     document.body.append(ghost);
-    const paint = (h: number, ink: string) => {
+    const paint = (h: number) => {
       const dpr = window.devicePixelRatio || 1;
       cv.width = Math.max(1, Math.round(w * dpr));
       cv.height = Math.max(1, Math.round(h * dpr));
@@ -370,7 +393,6 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
       cv.style.height = `${h}px`;
       const ctx = cv.getContext("2d");
       if (!ctx) return;
-      ctx.fillStyle = ink;
       const fpx = (to - from) / cv.width;
       const mid = cv.height / 2;
       for (let x = 0; x < cv.width; x++) {
@@ -379,9 +401,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
         const i1 = Math.min(d.first + d.peaks.length, Math.ceil((f0 + fpx) / d.hop));
         let p = 0;
         for (let i = i0; i < i1; i++) p = Math.max(p, d.peaks[i - d.first]);
-        const v = (p / 255) ** 2;
-        const hh = Math.max(0.5, v * (cv.height / 2 - 2));
-        ctx.fillRect(x, mid - hh, 1, hh * 2);
+        ledColumn(ctx, x, mid, (p / 255) ** 2, cv.height / 2 - 2, 0.5);
       }
     };
     let painted = "";
@@ -405,10 +425,9 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
       last = onTrack;
       if (onTrack) {
         const r = onTrack.tl!.getBoundingClientRect();
-        // Op een spoor: donker op de spoorkleur, zoals een region.
         if (painted !== `on${r.height}`) {
           painted = `on${r.height}`;
-          paint(r.height - 2, "rgba(0,0,0,.6)");
+          paint(r.height - 2);
         }
         ghost.style.transform = `translate(${r.left + onTrack.left!}px, ${r.top + 1}px)`;
         ghost.style.setProperty("--tc", onTrack.color ?? "#7f8a97");
@@ -418,7 +437,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
       } else {
         if (painted !== "float") {
           painted = "float";
-          paint(48, "#aab3bf");
+          paint(48);
         }
         ghost.style.transform = `translate(${px - grabSec * scale}px, ${py - 24}px)`;
         ghost.classList.remove("on");
