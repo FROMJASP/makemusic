@@ -990,13 +990,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     window.addEventListener("pointerup", up);
   }
   // Middelste muisknop (scrollwiel indrukken) en slepen: het beeld schuift mee, zoals in
-  // de meeste DAW's. Buiten React om, zodat het vloeiend blijft.
+  // de meeste DAW's. Eén luisteraar voor het hele venster (het Edit-venster wordt na een
+  // wissel naar Mix opnieuw gemaakt), buiten React om zodat het vloeiend blijft.
   useEffect(() => {
-    const el = editRef.current;
-    if (!el) return;
     const down = (e: PointerEvent) => {
       if (e.button !== 1) return;
+      const el = (e.target as Element | null)?.closest?.(".studio .edit") as HTMLElement | null;
+      if (!el) return;
       e.preventDefault();
+      e.stopPropagation();
       const x0 = e.clientX, y0 = e.clientY, l0 = el.scrollLeft, t0 = el.scrollTop;
       document.body.classList.add("panning");
       const move = (ev: PointerEvent) => {
@@ -1004,22 +1006,26 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         el.scrollTop = t0 - (ev.clientY - y0);
       };
       const up = () => {
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointermove", move, true);
+        window.removeEventListener("pointerup", up, true);
         document.body.classList.remove("panning");
       };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
+      window.addEventListener("pointermove", move, true);
+      window.addEventListener("pointerup", up, true);
     };
-    // Geen automatisch scrollen van de browser bij een middelste klik.
-    const aux = (e: MouseEvent) => e.button === 1 && e.preventDefault();
-    el.addEventListener("pointerdown", down);
-    el.addEventListener("mousedown", aux);
+    // Geen automatisch scrollen van de browser (het rondje met pijltjes) bij een middelste klik.
+    const aux = (e: MouseEvent) => {
+      if (e.button === 1 && (e.target as Element | null)?.closest?.(".studio .edit")) e.preventDefault();
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("mousedown", aux, true);
+    window.addEventListener("auxclick", aux, true);
     return () => {
-      el.removeEventListener("pointerdown", down);
-      el.removeEventListener("mousedown", aux);
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("mousedown", aux, true);
+      window.removeEventListener("auxclick", aux, true);
     };
-  }, [layout.vertical]);
+  }, []);
   /** Een spoor verslepen vanuit de mixer: vóór een ander spoor, of achteraan. */
   function reorderTrack(id: string, before: string | null) {
     const isGroup = tracks.find((t) => t.id === id)?.kind === "group";
