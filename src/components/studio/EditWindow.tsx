@@ -32,7 +32,7 @@ import { audioContext, playBars, Transport } from "@/lib/audio";
 import { CompTransport, forgetTake, peaksFor, playRegions, playTake, takeIsHere, takeRange } from "@/lib/comp";
 import { projectFiles } from "@/lib/projectFiles";
 import { waveHeight } from "@/lib/waveform";
-import { barSeconds, compWithoutTake, CompPick, formatBbt, formatLength, formatMinSec, trackOfTake } from "@/lib/timeline";
+import { barSeconds, compWithoutTake, CompPick, formatBbt, formatMinSec, trackOfTake } from "@/lib/timeline";
 import { useAudioSettings } from "@/lib/audioSettings";
 import { useRecorder, Recording } from "@/lib/useRecorder";
 import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
@@ -1020,6 +1020,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       el.removeEventListener("mousedown", aux);
     };
   }, [layout.vertical]);
+  /** Een spoor verslepen vanuit de mixer: vóór een ander spoor, of achteraan. */
+  function reorderTrack(id: string, before: string | null) {
+    const isGroup = tracks.find((t) => t.id === id)?.kind === "group";
+    const rest = ordered.filter((o) => !o.hidden && o.tr.id !== id && !(isGroup && o.tr.group === id)).map((o) => o.tr.id);
+    const k = before ? rest.indexOf(before) : rest.length;
+    update((d) => {
+      const cur = tracksOf(d).map((t, i) => (t.color ? t : { ...t, color: TRACK_COLORS[i % TRACK_COLORS.length] }));
+      d.tracks = moveTo(cur, id, k < 0 ? rest.length : k);
+    });
+  }
   /** Het spoor in het Edit-venster in beeld schuiven. */
   const revealTrack = (id: string) =>
     editRef.current?.querySelector(`[data-track="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -1029,7 +1039,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   function selectTrack(id: string, e: React.MouseEvent) {
     // Een spoor aangeklikt in zijn kop of in de lijst: Delete en Backspace gelden dan
     // voor het spoor. Een klik in de tijdlijn telt niet (die zet een cursor of selectie).
-    setTrackFocus(!!(e.target as Element | null)?.closest?.(".hd, .side"));
+    setTrackFocus(!!(e.target as Element | null)?.closest?.(".hd, .side, .mixer .strip"));
     if (e.shiftKey && selected) {
       const vis = ordered.filter((o) => !o.hidden).map((o) => o.tr.id);
       const a = vis.indexOf(selected);
@@ -2127,7 +2137,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       importAudio: () => !recordingRef.current && askImport(),
       missingAudio: () => setShowMissing(true),
       clear: () => {
-        if (view !== "edit" || recordingRef.current) return;
+        if (recordingRef.current) return;
+        // In de mixer: een geselecteerde strook (spoor) weg, terug te zetten met Ctrl+Z.
+        if (view === "mix") {
+          if (trackFocus) deleteTracks([...chosen]);
+          return;
+        }
         // Een geselecteerd blok of region gaat eerst; anders de akkoorden.
         if (selClip) {
           editClips(selClip.trackId, (l) => l.filter((x) => x.id !== selClip.id));
@@ -2198,18 +2213,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   for (let c = 0; c + 1 < inputCount; c += 2) inputChoices.push({ value: `${c}s`, label: s.input(c + 1, true) });
 
   /** Wat er nu geselecteerd is, voor het vak bovenin: region, drumblok of selectie. */
-  const picked = (() => {
-    if (selRegion) {
-      const r = regionsOf(data, takes, selRegion.trackId, firstTrackId).find((x) => x.id === selRegion.id);
-      if (r) return { what: s.regionLabel, from: r.start, to: regionEnd(r, bpm) };
-    }
-    if (selClip) {
-      const c = (data.drumClips?.[selClip.trackId] ?? []).find((x) => x.id === selClip.id);
-      if (c) return { what: s.clipLabel, from: c.start, to: c.start + c.bars };
-    }
-    if (sel) return { what: s.selectionLabel, from: sel.from, to: sel.to };
-    return null;
-  })();
 
   // Projects onthoudt welk project je open had, zodat je er met één klik terug bent.
   useEffect(() => {
@@ -2231,6 +2234,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const onDown = (e: React.PointerEvent<HTMLElement>) => {
     if (recordingRef.current) return;
     const raw = barAt(e);
+    // Shift-klik: alles tussen de cursor (of de vorige selectie) en hier selecteren,
+    // zoals in elke DAW. De sporen ertussen kiest de klik op de baan (selectTrack).
+    if (e.shiftKey && !playing) {
+      const at = Math.min(total, snap(raw, e.altKey ? 0 : grid));
+      const anchor = sel ? (Math.abs(at - sel.from) < Math.abs(at - sel.to) ? sel.to : sel.from) : cursor;
+      if (Math.abs(at - anchor) > 1e-6) setSel({ from: Math.min(anchor, at), to: Math.max(anchor, at) });
+      return;
+    }
     // Klikken terwijl het speelt stopt het geluid niet: springen, of alleen de cursor zetten.
     if (playing) {
       const at = Math.min(total, snap(raw, e.altKey ? 0 : grid));
@@ -2646,6 +2657,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     </Select>
   );
 
+  /** Verborgen sporen staan ook niet in de mixer. */
+  const hiddenIds = new Set(tracks.filter((t) => isHiddenTrack(t)).map((t) => t.id));
   const strips: StripSpec[] = [
     {
       id: "__click", name: s.clickTrack, color: data.mix?.click?.color ?? "#8c8c8c", output: s.master,
@@ -2655,7 +2668,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       meter: () => [mixerNow()?.meter("__click") ?? null],
       buttons: <div className="row">{soloMute("__click")}</div>,
     },
-    ...mixOrder.map(({ tr, i }): StripSpec => ({
+    ...mixOrder.filter(({ tr }) => !hiddenIds.has(tr.id)).map(({ tr, i }): StripSpec => ({
       id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], output: outputName(tr),
       db: tr.volumeDb ?? 0, pan: tr.pan ?? 0,
       onDb: (db) => updateTrack(tr.id, (x) => void (x.volumeDb = db)),
@@ -2663,6 +2676,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       meter: trackMeter(tr),
       ...insertProps(tr.id),
       onRename: (name) => updateTrack(tr.id, (x) => void (x.name = name)),
+      selected: chosen.has(tr.id),
+      onSelect: (e) => selectTrack(tr.id, e),
+      movable: true,
       input: (tr.kind ?? "audio") === "audio" ? inputSelect(tr) : undefined,
       buttons: (
         <>
@@ -2907,6 +2923,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
       {/* gereedschapsbalk */}
       <div className="tools">
+        <div className="tgroup left">
         <div className="col">
           <div className="row">
             <button className="b dark" {...hot.hk("zoomOut")} title={s.zoomOut} onClick={() => setBarW((w) => Math.max(24, Math.round(w / 1.25)))}>
@@ -2942,25 +2959,43 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             </button>
           </div>
         </div>
-        <div className="lcdbox counter">
-          <span className="k">{s.main}</span>
-          <span className="big num" ref={mainRef} />
-          <span className="k">{s.sub}</span>
-          <span className="sub num" ref={subRef} />
+        <div className="lcdbox mini num">
+          <span className="k">{s.tempo}</span>
+          {tapMode ? (
+            <button className="v click tapping" title={s.tapMode} onClick={() => endTap()}>
+              {tapped && tapped > 0 ? tapped.toFixed(2) : "- - -"}
+            </button>
+          ) : (
+            <TempoField
+              bpm={bpm}
+              disabled={recording}
+              editing={meta === "tempo"}
+              title={s.tempoHint}
+              onEdit={(on) => setMeta(on ? "tempo" : null)}
+              onSet={(n) => n !== bpm && update((d) => void (d.bpm = n))}
+            />
+          )}
+          <span className="k">{s.meter}</span>
+          <span className="v">4/4</span>
+          <span className="k">{s.key}</span>
+          <button className="v click" disabled={recording} title={s.keyChange} onClick={() => setMeta(meta === "key" ? null : "key")}>{keyName(data.key, s)}</button>
         </div>
-        {/* Wat er geselecteerd is: een region, een drumblok of een stuk tijd. De plek zelf staat al links. */}
-        <div className={`lcdbox mini selbox num ${picked ? "" : "off"}`} title={picked ? undefined : s.nothingSelected}>
-          <span className="what">{picked ? picked.what : s.selectionLabel}</span>
-          <span className="k">{s.start}</span>
-          <span className="v">{picked ? formatBbt(picked.from) : "-"}</span>
-          <span className="k">{s.end}</span>
-          <span className="v">{picked ? formatBbt(picked.to) : "-"}</span>
-          <span className="k">{s.length}</span>
-          <span className="v len">
-            {picked ? formatLength(picked.to - picked.from) : "-"}
-            {picked && <small>{((picked.to - picked.from) * (240 / bpm)).toFixed(2)} s</small>}
-          </span>
+        {meta === "key" && (
+          <div className="keypop">
+            <Select autoFocus value={keyId(data.key)} onChange={(e) => changeKey(e.target.value)}>
+              {ALL_KEYS.map((k) => (
+                <option key={keyId(k)} value={keyId(k)}>{keyName(k, s)}</option>
+              ))}
+            </Select>
+            <label>
+              <input type="checkbox" checked={transposeToo} onChange={(e) => setTransposeToo(e.target.checked)} />
+              {s.transpose}
+            </label>
+            <button className="b dark" onClick={() => setMeta(null)}>{s.close}</button>
+          </div>
+        )}
         </div>
+        <div className="tgroup mid">
         <div className="transport">
           <button className="b" {...hot.hk("toStart")} title={s.toStart} onClick={() => keys.current.stop()}>
             <svg className="ico" viewBox="0 0 12 12"><path d="M2 2v8M10 2 4 6l6 4z" fill="currentColor" /></svg>
@@ -3056,41 +3091,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <svg className="ico" viewBox="0 0 14 12"><path d="M2 8V5a2 2 0 0 1 2-2h7l-2-2M12 4v3a2 2 0 0 1-2 2H3l2 2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
           </button>
         </div>
-        <div className="lcdbox mini num">
-          <span className="k">{s.tempo}</span>
-          {tapMode ? (
-            <button className="v click tapping" title={s.tapMode} onClick={() => endTap()}>
-              {tapped && tapped > 0 ? tapped.toFixed(2) : "- - -"}
-            </button>
-          ) : (
-            <TempoField
-              bpm={bpm}
-              disabled={recording}
-              editing={meta === "tempo"}
-              title={s.tempoHint}
-              onEdit={(on) => setMeta(on ? "tempo" : null)}
-              onSet={(n) => n !== bpm && update((d) => void (d.bpm = n))}
-            />
-          )}
-          <span className="k">{s.meter}</span>
-          <span className="v">4/4</span>
-          <span className="k">{s.key}</span>
-          <button className="v click" disabled={recording} title={s.keyChange} onClick={() => setMeta(meta === "key" ? null : "key")}>{keyName(data.key, s)}</button>
+        <div className="lcdbox counter">
+          <span className="big num" ref={mainRef} />
+          <span className="sub num" ref={subRef} />
         </div>
-        {meta === "key" && (
-          <div className="keypop">
-            <Select autoFocus value={keyId(data.key)} onChange={(e) => changeKey(e.target.value)}>
-              {ALL_KEYS.map((k) => (
-                <option key={keyId(k)} value={keyId(k)}>{keyName(k, s)}</option>
-              ))}
-            </Select>
-            <label>
-              <input type="checkbox" checked={transposeToo} onChange={(e) => setTransposeToo(e.target.checked)} />
-              {s.transpose}
-            </label>
-            <button className="b dark" onClick={() => setMeta(null)}>{s.close}</button>
-          </div>
-        )}
+        </div>
+        <div className="tgroup right">
         <div className="col">
           <div className="row">
             <button
@@ -3152,10 +3158,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <span className="v">{lat.toFixed(1)} ms</span>
           </div>
         )}
+        </div>
       </div>
 
       {view === "mix" ? (
-        <MixWindow strips={strips} s={s} onAdd={recording ? undefined : openAddMenu} />
+        <MixWindow strips={strips} s={s} onAdd={recording ? undefined : openAddMenu} onReorder={reorderTrack} />
       ) : (
       <>
       {customizing && <LayoutBar s={s} account={!!account} onDone={() => setCustomizing(false)} />}

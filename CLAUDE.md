@@ -312,6 +312,15 @@ nooit een tweede.
 - **Mix-venster**: tien inserts (A tot J), fader met vaste hoogte (`clamp(220px, 36vh, 340px)`),
   de rest naar de inserts (later sends). De kopjes links hebben onzichtbare plaatsvervangers
   onderaan zodat ze gelijk lopen.
+- **Gereedschapsbalk** (2-12-2026, naar Ableton): één rij van 44 px in drie groepen (`.tgroup left/mid/
+  right`): zoom, raster, tempo/maat/toonsoort; transport plus de plek (zonder Main/Sub-labels);
+  Click, Count In, TAP. Het selectievak is weg. **Shift-klik** in de tijdlijn selecteert van de
+  cursor (of de vorige selectie) tot hier. **Scrollbars** alleen via `::-webkit-scrollbar` (zonder
+  pijltjes; `scrollbar-width` niet zetten, dan negeert Chromium de webkit-regels).
+- **Mixer**: strook aanklikken selecteert (`StripSpec.selected/onSelect`, Shift/Ctrl zoals de lijst,
+  Ctrl+G groepeert, Delete verwijdert), slepen aan het naambordje (`movable`, lijn `.stripdrop`,
+  `reorderTrack` met `moveTo`, `useFlip` op de x-as). De + strook staat voor de master, alleen
+  zichtbaar bij aanwijzen. Verborgen sporen staan niet in de mixer.
 - **Verwijderen zonder verlies** (1-12-2026, 0.18.0): spoor, groep of take verwijderen vraagt niets
   en gooit geen geluid weg. Sporen gaan alleen uit `tracks` (regions, drumblokken, comps blijven
   in de data), takes in `SongData.removedTakes` (`takes` filtert ze, `allTakes` heeft alles).

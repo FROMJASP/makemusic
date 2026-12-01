@@ -7,21 +7,21 @@
 
 import { useLayoutEffect, useRef } from "react";
 
-export function useFlip(root: React.RefObject<HTMLElement | null>, attr: string, key: string, skip: string | null = null) {
+export function useFlip(root: React.RefObject<HTMLElement | null>, attr: string, key: string, skip: string | null = null, axis: "y" | "x" = "y") {
   const last = useRef(new Map<string, number>());
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
     const now = new Map<string, number>();
     const nodes = el.querySelectorAll<HTMLElement>(`[${attr}]`);
-    nodes.forEach((n) => now.set(n.getAttribute(attr)!, n.offsetTop));
+    nodes.forEach((n) => now.set(n.getAttribute(attr)!, axis === "x" ? n.offsetLeft : n.offsetTop));
     if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       nodes.forEach((n) => {
         const id = n.getAttribute(attr)!;
         const before = last.current.get(id);
         const after = now.get(id)!;
         if (before === undefined || id === skip || Math.abs(before - after) < 1) return;
-        n.animate([{ transform: `translateY(${before - after}px)` }, { transform: "translateY(0)" }], {
+        n.animate([{ transform: `translate${axis === "x" ? "X" : "Y"}(${before - after}px)` }, { transform: "none" }], {
           duration: 180,
           easing: "cubic-bezier(.2,.8,.2,1)",
         });

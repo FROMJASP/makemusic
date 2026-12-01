@@ -9,6 +9,7 @@ import { useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import { dbToFader, faderToDb, formatDb, formatPan } from "@/lib/mixer";
 import { MeterFader, mfPos } from "./MeterFader";
+import { useFlip } from "./useFlip";
 import type { Effect } from "@/lib/effects";
 
 export interface StripSpec {
@@ -36,14 +37,74 @@ export interface StripSpec {
   onOpenInsert?(id: string): void;
   /** Rechtermuisknop op een effect. */
   onInsertMenu?(id: string, e: React.MouseEvent): void;
+  /** Geselecteerd (zoals in de sporenlijst); klik selecteert, Shift reeks, Ctrl/Cmd erbij. */
+  selected?: boolean;
+  onSelect?(e: React.MouseEvent): void;
+  /** Mag in een andere volgorde gesleept worden (echte sporen, niet Click of Master). */
+  movable?: boolean;
 }
 
 /** Waar de streepjes naast de fader staan. */
 const SCALE = [12, 6, 0, -5, -10, -20, -40, -60];
 
-export function MixWindow({ strips, s, onAdd }: { strips: StripSpec[]; s: StudioDict; onAdd?: (e: React.MouseEvent) => void }) {
+export function MixWindow({ strips, s, onAdd, onReorder }: {
+  strips: StripSpec[];
+  s: StudioDict;
+  onAdd?: (e: React.MouseEvent) => void;
+  /** Een strook verslepen: neerzetten vóór `before` (of achteraan als null). */
+  onReorder?: (id: string, before: string | null) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  // Slepen aan het naambordje: de strook volgt de muis, een lijn toont waar hij landt.
+  const [drag, setDrag] = useState<{ id: string; dx: number; line: number } | null>(null);
+  const dragged = useRef(false);
+  function startDrag(id: string, e: React.PointerEvent<HTMLElement>) {
+    if (e.button !== 0 || !onReorder || !box.current) return;
+    const root = box.current;
+    const x0 = e.clientX;
+    const items = [...root.querySelectorAll<HTMLElement>("[data-strip][data-movable]")].map((el) => ({ id: el.dataset.strip!, r: el.getBoundingClientRect() }));
+    if (!items.length) return;
+    let on = false;
+    let before: string | null = null;
+    const calc = (cx: number) => {
+      before = null;
+      let x = items[items.length - 1].r.right;
+      for (const it of items) {
+        if (cx < it.r.left + it.r.width / 2) {
+          before = it.id;
+          x = it.r.left;
+          break;
+        }
+      }
+      return x - root.getBoundingClientRect().left + root.scrollLeft;
+    };
+    dragged.current = false;
+    const move = (ev: PointerEvent) => {
+      if (!on && Math.abs(ev.clientX - x0) < 5) return;
+      on = true;
+      dragged.current = true;
+      document.body.classList.add("strip-dragging");
+      setDrag({ id, dx: ev.clientX - x0, line: calc(ev.clientX) });
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("strip-dragging");
+      if (on) {
+        calc(ev.clientX);
+        if (before !== id) onReorder(id, before);
+        setTimeout(() => void (dragged.current = false), 0);
+      }
+      setDrag(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+  useFlip(box, "data-strip", strips.map((x) => x.id).join(","), drag?.id ?? null, "x");
+  const tracks = strips.filter((x) => !x.master);
+  const master = strips.find((x) => x.master);
   return (
-    <div className="mixer">
+    <div className="mixer" ref={box}>
       <div className="labels">
         <div className="sec ins">{s.inserts}</div>
         <div className="sec io">I/O</div>
@@ -55,8 +116,15 @@ export function MixWindow({ strips, s, onAdd }: { strips: StripSpec[]; s: Studio
         <div className="lcd vol num" style={{ visibility: "hidden" }} aria-hidden>0.0</div>
         <div className="plate" style={{ visibility: "hidden" }} aria-hidden>x</div>
       </div>
-      {strips.map((st) => (
-        <Strip key={st.id} st={st} s={s} />
+      {tracks.map((st) => (
+        <Strip
+          key={st.id}
+          st={st}
+          s={s}
+          dx={drag?.id === st.id ? drag.dx : 0}
+          onPlateDown={st.movable ? (e) => startDrag(st.id, e) : undefined}
+          wasDragged={dragged}
+        />
       ))}
       {onAdd && (
         <button className="addstrip" onClick={onAdd} onContextMenu={onAdd} title={s.addTrackHint}>
@@ -64,6 +132,8 @@ export function MixWindow({ strips, s, onAdd }: { strips: StripSpec[]; s: Studio
           <span>{s.addTrack}</span>
         </button>
       )}
+      {master && <Strip st={master} s={s} />}
+      {drag && <span className="stripdrop" style={{ left: drag.line }} />}
     </div>
   );
 }
@@ -80,10 +150,26 @@ export function Inspector({ strips, selected, s }: { strips: StripSpec[]; select
   );
 }
 
-function Strip({ st, s }: { st: StripSpec; s: StudioDict }) {
+function Strip({ st, s, dx = 0, onPlateDown, wasDragged }: {
+  st: StripSpec;
+  s: StudioDict;
+  dx?: number;
+  onPlateDown?: (e: React.PointerEvent<HTMLElement>) => void;
+  wasDragged?: React.RefObject<boolean>;
+}) {
   const [renaming, setRenaming] = useState(false);
   return (
-    <div className={`strip ${st.master ? "master" : ""}`}>
+    <div
+      data-strip={st.id}
+      data-movable={st.movable ? "" : undefined}
+      className={`strip ${st.master ? "master" : ""} ${st.selected ? "sel" : ""} ${dx ? "dragging" : ""}`}
+      style={dx ? { transform: `translateX(${dx}px)` } : undefined}
+      onClick={(e) => {
+        // Klikken op de strook zelf (niet op een knop, fader of veld) selecteert hem.
+        if (wasDragged?.current || (e.target as Element).closest("button, input, .mfader, .knob, .osel, .slot")) return;
+        st.onSelect?.(e);
+      }}
+    >
       <div className="sec ins">
         {["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].map((x, i) => {
           const fx = st.inserts?.[i];
@@ -157,6 +243,7 @@ function Strip({ st, s }: { st: StripSpec; s: StudioDict }) {
           style={{ borderTopColor: st.color }}
           title={st.onRename ? `${st.name}. ${s.renameHint}` : st.name}
           onDoubleClick={() => st.onRename && setRenaming(true)}
+          onPointerDown={onPlateDown}
         >
           <span>{st.name}</span>
         </div>

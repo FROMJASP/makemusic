@@ -13,6 +13,17 @@ export interface DevlogEntry {
 
 export const DEVLOG: DevlogEntry[] = [
   {
+    date: "2026-12-02",
+    title: "A cleaner toolbar, a mixer you can rearrange",
+    items: [
+      "The toolbar is one low row: zoom, grid and tempo on the left, the transport and your position in the middle, Click and Count In on the right.",
+      "In the Mix window, drag a channel by its name to move it. Click to select, Shift or Ctrl/Cmd to select more, then Ctrl/Cmd+G to group them, just like in the Edit window.",
+      "Shift-click in the Edit window selects everything between where you clicked before and now, across tracks.",
+      "Select a track and press Backspace or Delete to remove it; Undo brings it back. Add a track from the empty space under your tracks (double-click or right-click) or the + in the mixer.",
+      "Groups look like one block, the time ruler sits at the bottom like in Ableton, and scrollbars are slim, without arrows.",
+    ],
+  },
+  {
     date: "2026-12-01",
     title: "Waveforms in dB",
     items: [
