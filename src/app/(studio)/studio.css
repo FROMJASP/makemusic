@@ -1517,3 +1517,5 @@ body.panel-resizing, body.panel-resizing * { cursor: ew-resize !important; user-
 .studio .capture .caplive { margin-left: auto; }
 .studio .capture .capwave { flex: 1; min-width: 0; height: 100%; display: block; cursor: var(--cur-text); touch-action: none; }
 .capghost { position: fixed; z-index: 400; pointer-events: none; padding: 5px 10px; border-radius: 4px; font: 600 12px var(--font-inter), system-ui, sans-serif; color: #fff; background: rgba(44,44,47,.94); border: 1px solid #000; box-shadow: 0 10px 28px rgba(0,0,0,.5); }
+.studio .appbar .drop button.danger { color: #ff7a6e; }
+.studio .appbar .drop button.danger:hover { background: rgba(255,75,62,.18); color: #ffb1a9; }

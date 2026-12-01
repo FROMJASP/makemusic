@@ -4,8 +4,11 @@ import { redirect } from "next/navigation";
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { passwordResets, sessions, users } from "@/db/schema";
-import { checkPassword, claimOrphans, endSession, hashPassword, startSession, tooManyAttempts } from "@/lib/auth";
+import { passwordResets, sessions, songs, takes, users } from "@/db/schema";
+import { unlink } from "node:fs/promises";
+import path from "node:path";
+import { takesDir } from "@/lib/storage";
+import { checkPassword, claimOrphans, currentUser, endSession, hashPassword, startSession, tooManyAttempts } from "@/lib/auth";
 import { origin } from "@/lib/oauth";
 import { sendMail, simpleMail } from "@/lib/mail";
 import { getLang } from "@/i18n/server";
@@ -45,6 +48,29 @@ export async function signUp(_: AuthState, form: FormData): Promise<AuthState> {
   await claimOrphans(user.id);
   await startSession(user.id);
   redirect(safeNext(form.get("next")));
+}
+
+/**
+ * Je account weg, door jezelf: het account, de gekoppelde inlogs, de voorkeuren
+ * en alle projecten en takes op de server (de tabellen ruimen mee op via ON DELETE
+ * CASCADE). Oude opnames die nog op de server stonden ("server"-takes) gaan ook weg.
+ * Projectmappen en opnames op je eigen computer raakt de server nooit.
+ */
+export async function deleteAccount(): Promise<{ ok: boolean }> {
+  const user = await currentUser();
+  if (!user) return { ok: false };
+  const files = await db
+    .select({ file: takes.file })
+    .from(takes)
+    .innerJoin(songs, eq(takes.songId, songs.id))
+    .where(and(eq(songs.userId, user.id), eq(takes.storage, "server")));
+  await db.delete(users).where(eq(users.id, user.id));
+  for (const f of files) {
+    if (f.file) await unlink(path.join(takesDir(), path.basename(f.file))).catch(() => {});
+  }
+  await endSession();
+  console.log(`[account] deleted ${user.id}`);
+  return { ok: true };
 }
 
 export async function signOut() {

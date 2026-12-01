@@ -9,7 +9,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
-import { signOut } from "@/app/(studio)/login/actions";
+import { deleteAccount, signOut } from "@/app/(studio)/login/actions";
+import { askConfirm } from "./Dialog";
 import { PROVIDER_NAMES } from "./LoginForm";
 import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
 import { Tuner } from "@/components/Tuner";
@@ -153,6 +154,18 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
                   <form action={signOut}>
                     <button type="submit">{s.signOut}</button>
                   </form>
+                  <button
+                    className="danger"
+                    onClick={async () => {
+                      setMenu(null);
+                      const yes = await askConfirm(s.deleteAccountAsk, { title: s.deleteAccountTitle, ok: s.deleteAccountOk, danger: true });
+                      if (!yes) return;
+                      const r = await deleteAccount();
+                      if (r.ok) window.location.replace("/studio");
+                    }}
+                  >
+                    {s.deleteAccount}…
+                  </button>
                 </>
               )}
             </span>

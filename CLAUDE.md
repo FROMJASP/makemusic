@@ -105,6 +105,9 @@ nooit een tweede.
   (`1576410398570192956`) onder Jaspers account. Geheimen staan in Coolify en
   `.env.local`, nergens anders; Jasper plakt ze zelf (read -rs in de terminal).
   Privacypagina `/privacy` (EN/NL): pas aan als er iets bijkomt dat we bewaren.
+  **Zelf verwijderen** (1-12-2026): Setup > Delete my account (`deleteAccount` in
+  `login/actions.ts`): rode bevestiging, dan users-rij weg (de rest via ON DELETE CASCADE)
+  plus oude server-takes van schijf. Projectmappen op de computer raakt het nooit.
   contact@ohmydaw.com stuurt door via Cloudflare Email Routing. Testen zonder echte
   provider: `OAUTH_FAKE_URL` (alleen buiten productie). Migratie
   `drizzle/0003_identities.sql` moet op prod en dev staan vóór deze code draait.
