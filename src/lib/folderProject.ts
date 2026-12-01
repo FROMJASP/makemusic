@@ -127,6 +127,10 @@ export class FolderProject {
         return null;
       }
     },
+    location: (id) => {
+      const t = this.proj.takes.find((x) => x.id === id);
+      return t?.file ? { dir: this.dir, rel: t.file } : null;
+    },
     has: async (id) => {
       const t = this.proj.takes.find((x) => x.id === id);
       if (!t?.file) return false;
@@ -172,6 +176,12 @@ export class FolderProject {
       const rel = await projectFiles.writeAudio(this.dir, this.audioName(take), audioExt(blob.type, name), new Uint8Array(await blob.arrayBuffer()));
       this.setFile(take.id, rel, blob.type || undefined);
       await this.persist();
+    },
+    saveBounce: async (file, name) => {
+      const ext = audioExt(file.type, name);
+      const rel = await projectFiles.writeAudio(this.dir, name.replace(/\.[^.]+$/, ""), ext, new Uint8Array(await file.arrayBuffer()), "Bounces");
+      void projectFiles.reveal(`${this.dir}/${rel}`).catch(() => {});
+      return rel;
     },
     // Het bestand blijft staan: weggooien uit het project is niet weggooien van schijf.
     removeAudio: async () => {},

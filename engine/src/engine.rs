@@ -960,6 +960,49 @@ pub fn extract(path: &std::path::Path, file_channels: &[usize], from: i64, to: i
     Ok(out)
 }
 
+/// Een wav van schijf als kanalen (hoogstens twee, zoals het scherm doet), alleen
+/// als hij al op `sample_rate` staat: omrekenen laten we aan het scherm, dat
+/// klinkt dan precies als de export. Gehele getallen worden gedeeld door 2^(bits-1),
+/// net als een browser een wav uitpakt.
+pub fn read_wav(path: &std::path::Path, sample_rate: u32) -> Result<Vec<Vec<f32>>, String> {
+    let mut reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
+    let spec = reader.spec();
+    if spec.sample_rate != sample_rate {
+        return Err(format!("andere samplerate ({} in plaats van {sample_rate})", spec.sample_rate));
+    }
+    let n = spec.channels as usize;
+    if n == 0 {
+        return Err("geen kanalen".into());
+    }
+    let keep = n.min(2);
+    let frames = reader.duration() as usize;
+    let mut out = vec![Vec::with_capacity(frames); keep];
+    match spec.sample_format {
+        hound::SampleFormat::Float => {
+            for (i, v) in reader.samples::<f32>().enumerate() {
+                let c = i % n;
+                if c < keep {
+                    out[c].push(v.map_err(|e| e.to_string())?);
+                }
+            }
+        }
+        hound::SampleFormat::Int => {
+            let scale = 1.0 / (1u64 << (spec.bits_per_sample - 1)) as f64;
+            for (i, v) in reader.samples::<i32>().enumerate() {
+                let c = i % n;
+                if c < keep {
+                    out[c].push((v.map_err(|e| e.to_string())? as f64 * scale) as f32);
+                }
+            }
+        }
+    }
+    let len = out[0].len();
+    for c in &mut out {
+        c.truncate(len);
+    }
+    Ok(out)
+}
+
 /// Kanalen als wav-bestand in het geheugen, 24 bit, om aan het scherm te geven.
 pub fn wav_bytes(channels: &[Vec<f32>], sample_rate: u32) -> Result<Vec<u8>, String> {
     let spec = hound::WavSpec { channels: channels.len() as u16, sample_rate, bits_per_sample: 24, sample_format: hound::SampleFormat::Int };
@@ -981,6 +1024,39 @@ pub fn wav_bytes(channels: &[Vec<f32>], sample_rate: u32) -> Result<Vec<u8>, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wav_van_schijf_zoals_een_browser_hem_uitpakt() {
+        let dir = std::env::temp_dir().join(format!("ohmydaw-readwav-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 24 bit stereo via wav_bytes: terug binnen een stap van 2^-23.
+        let l: Vec<f32> = (0..480).map(|i| (i as f32 / 480.0) - 0.5).collect();
+        let r: Vec<f32> = l.iter().map(|v| -v).collect();
+        let p24 = dir.join("a.wav");
+        std::fs::write(&p24, wav_bytes(&[l.clone(), r.clone()], 48_000).unwrap()).unwrap();
+        let got = read_wav(&p24, 48_000).unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].len(), 480);
+        for i in 0..480 {
+            assert!((got[0][i] - l[i]).abs() < 2.0 / 8_388_608.0);
+            assert!((got[1][i] - r[i]).abs() < 2.0 / 8_388_608.0);
+        }
+        // Precies de deling van een browser: 2^22 is 0,5.
+        let p16 = dir.join("b.wav");
+        let spec = hound::WavSpec { channels: 3, sample_rate: 44_100, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut w = hound::WavWriter::create(&p16, spec).unwrap();
+        for v in [16_384i16, -32_768, 1, 0, 0, 0] {
+            w.write_sample(v).unwrap();
+        }
+        w.finalize().unwrap();
+        let got = read_wav(&p16, 44_100).unwrap();
+        assert_eq!(got.len(), 2, "hoogstens twee kanalen");
+        assert_eq!(got[0], vec![0.5, 0.0]);
+        assert_eq!(got[1], vec![-1.0, 0.0]);
+        // Andere samplerate: weigeren, het scherm rekent om.
+        assert!(read_wav(&p16, 48_000).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn stuk_uit_een_opname_met_stilte_ervoor_en_erna() {

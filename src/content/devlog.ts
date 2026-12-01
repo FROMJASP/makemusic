@@ -12,6 +12,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-01",
+    version: "0.16.0",
+    title: "Faster loading from project folders, exports in Bounces",
+    items: [
+      "Takes in a project folder go straight from disk into the audio engine, so long recordings are ready sooner.",
+      "Export in a project folder saves to its Bounces folder and shows it in Finder or Explorer.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     version: "0.15.0",
     title: "Projects are folders",
     items: [

@@ -80,10 +80,17 @@ export interface AudioSource {
   owns(id: string): boolean;
   get(id: string): Promise<Blob | null>;
   has(id: string): Promise<boolean>;
+  /** Waar het bestand staat, zodat de motor het zelf van schijf kan laden. */
+  location?(id: string): { dir: string; rel: string } | null;
 }
 let source: AudioSource | null = null;
 export function setAudioSource(s: AudioSource | null) {
   source = s;
+}
+
+/** De plek op schijf van een take uit een projectmap, of null. */
+export function audioLocation(id: string): { dir: string; rel: string } | null {
+  return source?.owns(id) && source.location ? source.location(id) : null;
 }
 
 /** Of het geluid van deze take er is, zonder het hele bestand te lezen als dat niet hoeft. */

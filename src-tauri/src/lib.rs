@@ -210,6 +210,19 @@ fn engine_take_to_project(
     Ok(rel)
 }
 
+/// Een take uit de projectmap rechtstreeks in de motor, zonder dat het scherm het
+/// bestand leest en uitpakt. Alleen een wav op de samplerate van de motor; anders
+/// een fout en doet het scherm het zoals vroeger (omrekenen in de browser).
+#[tauri::command]
+fn engine_load_file(audio: State<Audio>, projects: State<Projects>, take: String, dir: String, rel: String) -> Result<(), String> {
+    let d = PathBuf::from(dir);
+    projects::check_dir(&projects, &d)?;
+    let path = ohmydaw_project::inside(&d, &rel)?;
+    let rate = with(&audio, |e| Ok(e.info().sample_rate))?;
+    let data = ohmydaw_engine::engine::read_wav(&path, rate)?;
+    with(&audio, |e| e.load_sample(take, data))
+}
+
 /// Een opname weggooien als alle takes eruit zijn.
 #[tauri::command]
 fn engine_discard_recording(app: tauri::AppHandle, path: String) -> Result<(), String> {
@@ -376,6 +389,7 @@ pub fn run() {
             engine_set_monitors,
             engine_take_from_recording,
             engine_take_to_project,
+            engine_load_file,
             engine_discard_recording,
             engine_shutdown,
             engine_status,

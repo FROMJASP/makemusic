@@ -1627,11 +1627,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         { chords: s.chordTrack, click: s.clickTrack, mix: s.exportMix },
         (what) => setExportMsg(s.exportBusy(what)),
       );
-      saveFile(file, name);
+      // In een projectmap naar Bounces, anders zoals een download.
+      const where = store.saveBounce ? await store.saveBounce(file, name) : (saveFile(file, name), name);
       const p = Number.isFinite(peak) ? peak : -100;
-      setExportMsg(`${s.exportDone(name)} ${p > 0 ? s.exportClipped(p.toFixed(1)) : s.exportPeak(p.toFixed(1))}`);
-    } catch {
-      setExportMsg(s.importFailed(title));
+      setExportMsg(`${s.exportDone(where)} ${p > 0 ? s.exportClipped(p.toFixed(1)) : s.exportPeak(p.toFixed(1))}`);
+    } catch (e) {
+      console.error("export", e);
+      setExportMsg(s.exportFailed);
     } finally {
       setExporting(false);
     }

@@ -150,8 +150,13 @@ Elke stap is los uit te brengen en houdt de app werkend.
    Getest met een nagebootste app in Chromium en WebKit (nieuw project, import,
    herladen, recent). Weggooien van een take laat het bestand op schijf staan.
    Oude projecten werken nog zoals nu.
-3. **Afspelen van schijf** (`engine_load_file`), golfvormen uit het bestand,
-   Locate en "Search a folder" binnen de projectmap, exporteren naar `Bounces`.
+3. **Afspelen van schijf** (app 0.16.0, klaar 1-12-2026): `engine_load_file` laat de
+   motor een wav uit de map zelf lezen (`read_wav` in engine.rs, deelt door 2^(bits-1)
+   zoals een browser, met test), alleen op de samplerate van de motor; anders gaat
+   het zoals vroeger via het scherm. `AudioSource.location` vertelt waar een take
+   staat. Exporteren gaat in een projectmap naar `Bounces` en toont de map
+   (`saveBounce`). Nog niet: golfvormen uit het bestand (nu via het scherm) en Locate
+   of "Search a folder" die zelf in de projectmap zoeken.
 4. **Overstap**: "Save to folder" en "Move all to folders", ook voor
    accountprojecten.
 5. **Opruimen** (na akkoord van Jasper): browseropslag en accountprojecten uit de

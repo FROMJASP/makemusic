@@ -130,6 +130,8 @@ export const engine = {
   /** Per kanaal na elkaar, 32-bit float, al op de samplerate van de motor. */
   loadSample: (takeId: string, channels: number, pcm: Uint8Array) =>
     call<void>("engine_load_sample", pcm, { "x-take": takeId, "x-channels": String(channels) }),
+  /** Een wav uit een projectmap rechtstreeks in de motor (app 0.16.0 en nieuwer). */
+  loadFile: (take: string, dir: string, rel: string) => call<void>("engine_load_file", { take, dir, rel }),
   missingSamples: (ids: string[]) => call<string[]>("engine_missing_samples", { ids }),
   keepSamples: (ids: string[]) => call<void>("engine_keep_samples", { ids }),
   setArrangement: (spec: ArrangementSpec) => call<void>("engine_set_arrangement", { spec }),

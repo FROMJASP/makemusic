@@ -10,7 +10,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import { engine, hasEngine, type ArrangementSpec, type EngineStatus, type RunningInfo } from "@/lib/engine";
-import { getTake } from "@/lib/takeStore";
+import { audioLocation, getTake } from "@/lib/takeStore";
 import type { Take } from "@/db/schema";
 import { tracksOf, type SongData } from "@/lib/song";
 import { renderStem } from "@/lib/bounce";
@@ -174,6 +174,16 @@ export async function syncTakes(ids: string[], sampleRate: number): Promise<void
       let p = loading.get(id);
       if (!p) {
         p = (async () => {
+          // Uit een projectmap: de motor leest de wav zelf. Lukt dat niet (oudere app,
+          // andere samplerate, geen wav), dan zoals hieronder via het scherm.
+          const loc = audioLocation(id);
+          if (loc && /\.wav$/i.test(loc.rel)) {
+            try {
+              return await engine.loadFile(id, loc.dir, loc.rel);
+            } catch {
+              // verder via het scherm
+            }
+          }
           const bytes = await takeBytes(id);
           if (!bytes) return;
           // Uitpakken op de samplerate van de motor: de browser rekent het om.
