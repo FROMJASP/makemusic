@@ -970,14 +970,14 @@ html[data-chrome="mac"] .studio .appbar { padding-left: 80px; }
 .studio .trk .hd > .meter { align-self: stretch; }
 
 /* Groepen: het groepsspoor iets anders, de leden ingesprongen met een lijn in de kleur van de groep. */
-.studio .lane.trk.grp > .hd { background: #3a3a40; }
-.studio .lane.trk.grp.sel > .hd { background: var(--seltrk); }
-.studio .lane.trk.grp > .tl { background: repeating-linear-gradient(135deg, #2a2a2e 0 8px, #27272a 8px 16px); }
-.studio .lane.trk.grp .name { font-weight: 700; }
+.studio .lane.trk.isgroup > .hd { background: #3a3a40; }
+.studio .lane.trk.isgroup.sel > .hd { background: var(--seltrk); }
+.studio .lane.trk.isgroup > .tl { background: repeating-linear-gradient(135deg, #2a2a2e 0 8px, #27272a 8px 16px); }
+.studio .lane.trk.isgroup .name { font-weight: 700; }
 .studio .lane.trk.member > .hd { padding-left: 18px; }
 .studio .lane.trk.member > .hd::before { content: ""; position: absolute; left: 7px; top: 0; bottom: 0; width: 2px; background: var(--gc, #666); opacity: .8; }
 .studio .lane.trk.member .cb { margin-left: 0; }
-.studio .list div.grp { font-weight: 700; color: var(--ink); }
+.studio .list div.isgroup { font-weight: 700; color: var(--ink); }
 .studio .list div.member { padding-left: 24px; }
 
 /* Panelen verbergen: een knopje in hun kop, en een rand om ze terug te halen. */
@@ -1090,7 +1090,7 @@ body.panel-dragging, body.panel-dragging * { cursor: var(--cur-grabbing) !import
 .studio .vhead { position: sticky; top: 0; z-index: 8; display: flex; background: #303032; border-bottom: 1px solid #111; }
 .studio .vcorner { position: sticky; left: 0; z-index: 2; width: var(--vruler); flex: none; background: #2b2b2d; border-right: 1px solid #111; }
 .studio .vcol-h { width: var(--vcol); flex: none; display: flex; flex-direction: column; gap: 5px; padding: 6px; border-right: 1px solid #111; border-top: 3px solid; background: #38383a; }
-.studio .vcol-h.grp { background: #3a3a40; }
+.studio .vcol-h.isgroup { background: #3a3a40; }
 .studio .vcol-h.member { background: #343437; }
 .studio .vcol-h .name { height: 22px; background: #1d1d1f; border: 1px solid #111; border-radius: 3px; padding: 0 6px; display: flex; align-items: center; font-weight: 600; font-size: 12px; overflow: hidden; white-space: nowrap; }
 .studio .vcol-h .name .nm { overflow: hidden; text-overflow: ellipsis; }
@@ -1105,7 +1105,7 @@ body.panel-dragging, body.panel-dragging * { cursor: var(--cur-grabbing) !import
 .studio .vlanes { position: relative; display: flex; cursor: var(--cur-text);
   background-image: repeating-linear-gradient(180deg, transparent 0 calc(var(--barh) - 1px), rgba(255,255,255,.09) calc(var(--barh) - 1px) var(--barh)); }
 .studio .vlane { position: relative; width: var(--vcol); flex: none; border-right: 1px solid #1c1c1e; }
-.studio .vlane.grp { background: repeating-linear-gradient(135deg, rgba(255,255,255,.02) 0 8px, transparent 8px 16px); }
+.studio .vlane.isgroup { background: repeating-linear-gradient(135deg, rgba(255,255,255,.02) 0 8px, transparent 8px 16px); }
 .studio .vclip { position: absolute; left: 3px; right: 3px; border-radius: 3px; overflow: hidden; border: 1px solid rgba(0,0,0,.55); cursor: var(--cur-grab); }
 .studio .vclip.dragging { cursor: var(--cur-grabbing); z-index: 4; box-shadow: 0 6px 18px rgba(0,0,0,.5); }
 .studio .vclip.selected { filter: brightness(1.22) saturate(1.08); z-index: 3; }

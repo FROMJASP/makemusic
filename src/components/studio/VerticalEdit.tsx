@@ -60,7 +60,7 @@ export function VerticalEdit({
       <div className="vhead">
         <div className="vcorner" />
         {columns.map((c) => (
-          <div key={c.tr.id} className={`vcol-h ${c.depth ? "member" : ""} ${c.tr.kind === "group" ? "grp" : ""}`} style={{ borderTopColor: c.color }}>
+          <div key={c.tr.id} className={`vcol-h ${c.depth ? "member" : ""} ${c.tr.kind === "group" ? "isgroup" : ""}`} style={{ borderTopColor: c.color }}>
             {renderHead(c)}
           </div>
         ))}
@@ -99,7 +99,7 @@ export function VerticalEdit({
           onPointerUp={() => void (drag.current = null)}
         >
           {columns.map((c) => (
-            <div key={c.tr.id} className={`vlane ${c.tr.kind === "group" ? "grp" : ""}`}>
+            <div key={c.tr.id} className={`vlane ${c.tr.kind === "group" ? "isgroup" : ""}`}>
               {c.regions.map((r) => (
                 <VRegion
                   key={r.id}

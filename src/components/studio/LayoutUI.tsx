@@ -251,7 +251,14 @@ export function DropZone({ side, inner = false, s }: { side: "left" | "right"; i
  * Een smalle rand waar een verborgen paneel zit: klik en het is terug. Zo raak je
  * een paneel nooit kwijt, ook als je het View-menu niet kent.
  */
-export function PanelRail({ side, s }: { side: "left" | "right"; s: StudioDict }) {
+let railDragged = 0;
+
+export function PanelRail({ side, s, start }: {
+  side: "left" | "right";
+  s: StudioDict;
+  /** Slepen aan een verborgen paneel zet het waar je het loslaat. */
+  start?: (p: PanelId, fromRail: boolean) => (e: React.PointerEvent<HTMLElement>) => void;
+}) {
   const l = useLayout();
   const home = (p: PanelId) => (LAYOUT_TEMPLATES.default.parts.right.includes(p) ? "right" : "left");
   const off = hidden(l).filter((p) => home(p) === side);
@@ -259,7 +266,12 @@ export function PanelRail({ side, s }: { side: "left" | "right"; s: StudioDict }
   return (
     <div className={`prail ${side}`} style={{ order: side === "left" ? -1 : 999 }}>
       {off.map((p) => (
-        <button key={p} title={s.showPanel(panelName(p, s))} onClick={() => setLayout(togglePanel(l, p))}>
+        <button
+          key={p}
+          title={s.showPanel(panelName(p, s))}
+          onPointerDown={start?.(p, true)}
+          onClick={() => performance.now() - railDragged > 300 && setLayout(togglePanel(l, p))}
+        >
           <span>{p === "tracks" ? s.tracks : p === "inspector" ? s.layInspectorShort : s.layPanelShort}</span>
         </button>
       ))}
@@ -275,8 +287,8 @@ export function PanelRail({ side, s }: { side: "left" | "right"; s: StudioDict }
  */
 export function usePanelDrag(s: StudioDict) {
   const [drag, setDrag] = useState<{ p: PanelId; x: number; y: number; preview: Layout } | null>(null);
-  const start = (p: PanelId) => (e: React.PointerEvent<HTMLElement>) => {
-    if (e.button !== 0 || (e.target as Element).closest("button, input, select")) return;
+  const start = (p: PanelId, fromRail = false) => (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || (!fromRail && (e.target as Element).closest("button, input, select"))) return;
     const x0 = e.clientX;
     const y0 = e.clientY;
     let on = false;
@@ -315,7 +327,11 @@ export function usePanelDrag(s: StudioDict) {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       document.body.classList.remove("panel-dragging");
-      if (on) setLayout(target(ev.clientX));
+      if (on) {
+        setLayout(target(ev.clientX));
+        // De klik die na het loslaten komt opent het paneel niet nog eens.
+        railDragged = performance.now();
+      }
       setDrag(null);
     };
     window.addEventListener("pointermove", move);

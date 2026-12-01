@@ -264,6 +264,8 @@ nooit een tweede.
   (`Layout.meter`). De oude `Fader`/`Meter` alleen nog waar geen volume is.
 - **Klassenaam `sel` is van een geselecteerd spoor**; de keuzelijst heet `osel`
   (een botsing liet sporen bij selecteren verspringen).
+  Zo ook `isgroup` voor een groepsspoor: `grp` is het kader in de panelen (gaf de
+  groep 18 px extra). Een verborgen paneel sleep je aan zijn rand (`PanelRail`) naar een kant.
 - **Meer sporen selecteren** (`selTracks`, `chosen`): Shift-klik reeks, Ctrl/Cmd-klik
   erbij; `groupTracks` (Mod+G; het raster ging naar Mod+Alt+G, TEMPLATE_REV 5) maakt
   een groep en opent meteen het naamveld met snelle namen (`groupPresets`).

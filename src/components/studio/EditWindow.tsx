@@ -2794,8 +2794,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <DropZone side="right" s={s} />
           </>
         )}
-        {!customizing && <PanelRail side="left" s={s} />}
-        {!customizing && <PanelRail side="right" s={s} />}
+        {!customizing && <PanelRail side="left" s={s} start={panelDrag.start} />}
+        {!customizing && <PanelRail side="right" s={s} start={panelDrag.start} />}
         {inspector && (
           <div data-panel="inspector" className={`lpanel inspw ${panelAt("inspector")} ${panelDrag.dragging === "inspector" ? "lifted" : ""}`} style={{ order: panelOrder("inspector") }}>
             {customizing && <PanelOverlay p="inspector" s={s} />}
@@ -2847,7 +2847,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               {s.clickTrack}
             </div>
             {ordered.map(({ tr, i, depth, hidden }) => hidden ? null : (
-              <div key={tr.id} className={`${chosen.has(tr.id) ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "grp" : ""}`} onClick={(e) => selectTrack(tr.id, e)} title={s.renameHint}>
+              <div key={tr.id} className={`${chosen.has(tr.id) ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "isgroup" : ""}`} onClick={(e) => selectTrack(tr.id, e)} title={s.renameHint}>
                 <i
                   className="pick"
                   style={{ background: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }}
@@ -3060,7 +3060,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               const hiddenN = own.filter((tk) => tr.hiddenTakes?.includes(tk.id)).length;
               return (
                 <Fragment key={tr.id}>
-                <div className={`lane trk ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? "grp" : ""} ${depth ? "member" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : undefined} onClick={(e) => selectTrack(tr.id, e)}>
+                <div className={`lane trk ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? "isgroup" : ""} ${depth ? "member" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : undefined} onClick={(e) => selectTrack(tr.id, e)}>
                   <div
                     className={`hd ${heightOf(tr) < 50 ? "compact" : ""}`}
                     style={{ height: heightOf(tr) }}
