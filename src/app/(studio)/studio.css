@@ -1410,3 +1410,29 @@ body.panel-dragging, body.panel-dragging * { cursor: var(--cur-grabbing) !import
 .studio .lane.trk.masterlane > .tl { background: #1f1f21; }
 .studio .lane.trk.masterlane .name { font-weight: 700; }
 .studio .trk .resize.top { top: -3px; bottom: auto; }
+
+/* Tracks-paneel: kop, zoeken, verslepen. */
+.studio .side { position: relative; min-width: 0; }
+.studio .side .ph .pt { flex: 1; }
+.studio .side .ph .addw { display: flex; align-items: center; gap: 4px; }
+.studio .side .ph .addtr { width: auto; height: 20px; padding: 0 8px 0 6px; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.studio .side .ph .hidep { width: 20px; height: 20px; padding: 0; font-size: 14px; line-height: 1; }
+.studio .tsearch { display: flex; align-items: center; gap: 6px; margin: 6px 8px 4px; height: 24px; padding: 0 6px 0 8px; border-radius: 4px; background: #1b1b1d; border: 1px solid #0d0d0e; color: var(--ink3); box-shadow: inset 0 1px 2px rgba(0,0,0,.45); }
+.studio .tsearch:focus-within { border-color: var(--sel); color: var(--ink2); }
+.studio .tsearch input { all: unset; flex: 1; min-width: 0; font-size: 12px; color: var(--ink); cursor: var(--cur-text); }
+.studio .tsearch input::placeholder { color: var(--ink3); }
+.studio .tsearch .clr { all: unset; cursor: var(--cur-pointer); color: var(--ink3); padding: 0 2px; font-size: 14px; line-height: 1; }
+.studio .tsearch .clr:hover { color: var(--ink); }
+.studio .side .list { overflow-y: auto; }
+.studio .side .list > div[data-row] { cursor: var(--cur-grab, grab); }
+.studio .side .list > div.dragging { z-index: 5; background: #3a3a3e; color: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.08); border-radius: 3px; }
+.studio .side .list.reordering > div { transition: background .1s; }
+body.row-dragging, body.row-dragging * { cursor: var(--cur-grabbing, grabbing) !important; user-select: none; }
+
+/* De sleeprand van een paneel (breder of smaller). */
+.studio .lpanel > .pres { position: absolute; top: 0; bottom: 0; width: 7px; z-index: 20; cursor: ew-resize; }
+.studio .lpanel > .pres.r { right: -4px; }
+.studio .lpanel > .pres.l { left: -4px; }
+.studio .lpanel > .pres:hover, body.panel-resizing .lpanel > .pres { background: color-mix(in srgb, var(--sel) 45%, transparent); }
+body.panel-resizing, body.panel-resizing * { cursor: ew-resize !important; user-select: none; }
+.studio .dock { position: relative; }

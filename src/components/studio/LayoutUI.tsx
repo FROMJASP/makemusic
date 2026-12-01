@@ -10,7 +10,7 @@ import type { StudioDict } from "@/i18n/studio";
 import {
   ACCENTS, cleanLayout, defaultLayout, exportLayout, hidden, importLayout, layoutNow, LAYOUT_TEMPLATES, movePanel,
   setLayout, subscribeLayout, togglePanel, type Accent, type Layout, type LayoutTemplate, type PanelId,
-  TRACK_PARTS, type TrackPart,
+  TRACK_PARTS, type TrackPart, PANEL_WIDTHS, type SizedPanel,
 } from "@/lib/layout";
 
 /** Knoppen die in de spoorkop een teken zijn, staan hier ook zo; de rest met hun naam. */
@@ -366,4 +366,49 @@ export function useSlidePanels(key: string) {
     });
     last.current = next;
   }, [key]);
+}
+
+/**
+ * De rand van een paneel aan de kant van de tijdlijn: slepen maakt het breder of
+ * smaller, dubbelklik zet de standaard terug. Tijdens het slepen verandert alleen
+ * de breedte op het scherm; bij loslaten komt hij in de indeling (en het account).
+ */
+export function PanelResizer({ p, side, s }: { p: SizedPanel; side: "left" | "right"; s: StudioDict }) {
+  return (
+    <div
+      className={`pres ${side === "left" ? "r" : "l"}`}
+      title={s.resizePanel}
+      onDoubleClick={() => {
+        const l = layoutNow();
+        const w = { ...(l.widths ?? {}) };
+        delete w[p];
+        setLayout({ ...l, widths: w });
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const panel = e.currentTarget.parentElement;
+        if (!panel) return;
+        const x0 = e.clientX;
+        const w0 = panel.getBoundingClientRect().width;
+        const { min, max } = PANEL_WIDTHS[p];
+        let w = w0;
+        document.body.classList.add("panel-resizing");
+        const move = (ev: PointerEvent) => {
+          w = Math.round(Math.max(min, Math.min(max, w0 + (ev.clientX - x0) * (side === "left" ? 1 : -1))));
+          panel.style.width = `${w}px`;
+        };
+        const up = () => {
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", up);
+          document.body.classList.remove("panel-resizing");
+          const l = layoutNow();
+          setLayout({ ...l, widths: { ...(l.widths ?? {}), [p]: w } });
+        };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+      }}
+    />
+  );
 }

@@ -202,6 +202,12 @@ nooit een tweede.
   Solo: een lid klinkt bij solo op zijn groep, een groep bij solo op een lid. Een groep
   zit nooit in een groep. Schermvolgorde via `ordered`, mixer via `mixOrder` (groep na
   de leden). `verify:native` en het proefproject van `verify:parity` hebben een groep.
+- **Tracks-lijst** (1-12-2026): kop met "+ Add" en ×, zoekveld (`trackQuery`, ook groepen met
+  een passend lid), rijen slepen in volgorde (`startRowDrag`, `moveTo`/`orderOf` in
+  `src/lib/trackOrder.ts`, in `verify:theory`): tussen leden of onder een open groepskop wordt
+  lid, een groep landt alleen tussen bovenste rijen. Bij loslaten krijgen sporen zonder kleur
+  hun kleur vast (standaardkleur hangt aan de plek). `useFlip` laat lijst en banen glijden.
+  **Paneelbreedte**: `PanelResizer` aan de kant van de tijdlijn, `Layout.widths` (tracks, panel).
 - **Panelen slepen aan hun kop** (`panelDragProps`): tijdens het slepen vier plekken
   (buiten en binnen, links en rechts, `DropZone inner`). **Altijd binnen beeld**:
   `installKeepInView` (in `HotkeysProvider`) schuift `.drop`, `.ctxmenu`, `.colorpick`,

@@ -32,9 +32,15 @@ export interface Layout {
   vertical?: boolean;
   /** Wat er in een spoorkop staat (de inserts erbij is zoals Pro Tools). */
   parts: Record<TrackPart, boolean>;
+  /** Breedte van panelen die je zelf breder of smaller sleept; zonder waarde de standaard. */
+  widths?: Partial<Record<SizedPanel, number>>;
   accent: Accent;
   updatedAt: number;
 }
+
+/** Panelen met een sleeprand voor hun breedte, met de grenzen. */
+export const PANEL_WIDTHS = { tracks: { min: 120, max: 420, def: 160 }, panel: { min: 220, max: 640, def: 300 } } as const;
+export type SizedPanel = keyof typeof PANEL_WIDTHS;
 
 export type MeterMode = "peak" | "rms" | "peakrms" | "vu";
 export type PeakHold = "off" | "short" | "long" | "infinite";
@@ -88,6 +94,11 @@ export function cleanLayout(x: unknown): Layout {
       }),
     ) as Record<TrackPart, boolean>,
     accent: (ACCENTS as readonly string[]).includes(o.accent as string) ? (o.accent as Accent) : d.accent,
+    widths: Object.fromEntries(
+      (Object.keys(PANEL_WIDTHS) as SizedPanel[])
+        .filter((k) => typeof o.widths?.[k] === "number" && Number.isFinite(o.widths[k]))
+        .map((k) => [k, Math.round(Math.max(PANEL_WIDTHS[k].min, Math.min(PANEL_WIDTHS[k].max, o.widths![k]!)))]),
+    ),
     updatedAt: typeof o.updatedAt === "number" ? o.updatedAt : 0,
   };
 }

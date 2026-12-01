@@ -38,8 +38,10 @@ import { Inspector, Knob, MixWindow, StripSpec } from "./MixWindow";
 import { VerticalEdit } from "./VerticalEdit";
 import { ColorPicker } from "./ColorPicker";
 import { headSize, TakesChip, TrackHeadBody } from "./TrackHead";
+import { moveTo, orderOf } from "@/lib/trackOrder";
+import { useFlip } from "./useFlip";
 import { HeaderCustomizer } from "./HeaderCustomizer";
-import { DropZone, LayoutBar, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
+import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
 import { layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type TrackPart } from "@/lib/layout";
 import { MeterFader } from "./MeterFader";
 
@@ -791,17 +793,78 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     return g ? (tracks.find((t) => t.id === g)?.name ?? s.master) : s.master;
   };
   /** De sporen zoals het scherm ze toont: een groep met zijn leden eronder (ingeklapt: verborgen). */
-  const ordered: { tr: TrackSpec; i: number; depth: 0 | 1; hidden: boolean }[] = tracks
-    .map((tr, i) => ({ tr, i }))
-    .filter(({ tr }) => !groupIdOf(tr.id))
-    .flatMap(({ tr, i }) => [
-      { tr, i, depth: 0 as const, hidden: false },
-      ...(tr.kind === "group"
-        ? tracks
-            .map((m, j) => ({ tr: m, i: j, depth: 1 as const, hidden: !!tr.collapsed }))
-            .filter(({ tr: m }) => m.group === tr.id && m.kind !== "group")
-        : []),
-    ]);
+  const ordered = orderOf(tracks);
+
+  // ---------------------------------------------------------------- Tracks-lijst
+  // Zoeken (naam, of een groep met een lid dat zo heet) en verslepen in volgorde.
+  // Tijdens het slepen toont de lijst al de nieuwe volgorde (de andere rijen glijden
+  // opzij); bij loslaten verhuizen de sporen in het Edit-venster mee.
+  const [trackQuery, setTrackQuery] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+  const [rowDrag, setRowDrag] = useState<{ id: string; k: number; dy: number; on: boolean } | null>(null);
+  const rowDragged = useRef(false);
+  /** De kleur van een spoor zoals hij nu is, ook als de volgorde tijdelijk anders getekend wordt. */
+  const colorOfTrack = (id: string) => {
+    const k = Math.max(0, tracks.findIndex((t) => t.id === id));
+    return tracks[k]?.color ?? TRACK_COLORS[k % TRACK_COLORS.length];
+  };
+  const trackQ = trackQuery.trim().toLowerCase();
+  const listRows = orderOf(rowDrag?.on ? moveTo(tracks, rowDrag.id, rowDrag.k) : tracks).filter((o) =>
+    trackQ
+      ? o.tr.name.toLowerCase().includes(trackQ) || (o.tr.kind === "group" && tracks.some((m) => m.group === o.tr.id && m.name.toLowerCase().includes(trackQ)))
+      : !o.hidden,
+  );
+  function startRowDrag(id: string, e: React.PointerEvent<HTMLElement>) {
+    rowDragged.current = false;
+    if (e.button !== 0 || trackQ || recording || (e.target as Element).closest("input, button, .pick")) return;
+    const list = listRef.current;
+    const first = list?.querySelector<HTMLElement>("[data-row]");
+    if (!list || !first) return;
+    const row = e.currentTarget;
+    const rowH = row.getBoundingClientRect().height;
+    const top0 = first.getBoundingClientRect().top;
+    const scroll0 = list.scrollTop;
+    const grab = e.clientY - row.getBoundingClientRect().top;
+    const y0 = e.clientY;
+    const isGroup = tracks.find((t) => t.id === id)?.kind === "group";
+    const n = ordered.filter((o) => !o.hidden && o.tr.id !== id && !(isGroup && o.tr.group === id)).length;
+    let on = false;
+    const calc = (cy: number) => {
+      const top = top0 - (list.scrollTop - scroll0);
+      const k = Math.max(0, Math.min(n, Math.round((cy - grab - top) / rowH)));
+      const idx = orderOf(moveTo(tracks, id, k)).filter((o) => !o.hidden).findIndex((o) => o.tr.id === id);
+      return { k, dy: cy - grab - (top + idx * rowH) };
+    };
+    const move = (ev: PointerEvent) => {
+      if (!on && Math.abs(ev.clientY - y0) < 4) return;
+      on = true;
+      rowDragged.current = true;
+      document.body.classList.add("row-dragging");
+      setRowDrag({ id, on: true, ...calc(ev.clientY) });
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("row-dragging");
+      if (on) {
+        const { k } = calc(ev.clientY);
+        update((d) => {
+          // Kleuren vastleggen: de standaardkleur hangt aan de plek, en die verandert nu.
+          const cur = tracksOf(d).map((t, i) => (t.color ? t : { ...t, color: TRACK_COLORS[i % TRACK_COLORS.length] }));
+          d.tracks = moveTo(cur, id, k);
+        });
+        setTimeout(() => void (rowDragged.current = false), 0);
+      }
+      setRowDrag(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+  /** Het spoor in het Edit-venster in beeld schuiven. */
+  const revealTrack = (id: string) =>
+    editRef.current?.querySelector(`[data-track="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  useFlip(listRef, "data-row", listRows.map((o) => o.tr.id).join(","), rowDrag?.on ? rowDrag.id : null);
+  useFlip(editRef, "data-track", ordered.filter((o) => !o.hidden).map((o) => o.tr.id).join(","));
   /** Welke sporen geselecteerd zijn: de reeks, of anders alleen het gekozen spoor. */
   const chosen: ReadonlySet<string> = selTracks.has(selected) ? selTracks : new Set([selected]);
   function selectTrack(id: string, e: React.MouseEvent) {
@@ -2846,23 +2909,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         )}
         {/* lijst met sporen */}
         {shownPanel("tracks") && (
-        <div data-panel="tracks" className={`side lpanel ${panelAt("tracks")} ${panelDrag.dragging === "tracks" ? "lifted" : ""}`} style={{ order: panelOrder("tracks") }}>
+        <div data-panel="tracks" className={`side lpanel ${panelAt("tracks")} ${panelDrag.dragging === "tracks" ? "lifted" : ""}`} style={{ order: panelOrder("tracks"), width: layout.widths?.tracks }}>
+          <PanelResizer p="tracks" side={panelAt("tracks") === "at-right" ? "right" : "left"} s={s} />
           {customizing && <PanelOverlay p="tracks" s={s} />}
           <div className="ph" onPointerDown={panelDrag.start("tracks")} title={s.dragPanelHint}>
-            {s.tracks}
+            <span className="pt">{s.tracks}</span>
             <span className="addw">
-              <button
-                className={`b dark insp ${inspector ? "on" : ""}`}
-                {...hot.hk("inspector")}
-                title={s.cmds.inspector}
-                onClick={() => setLayout(togglePanel(layout, "inspector"))}
-              >
-                <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><rect x="1" y="1.5" width="10" height="9" rx="1" fill="none" stroke="currentColor" /><rect x="1" y="1.5" width="3.5" height="9" fill="currentColor" /></svg>
+              <button className={`b dark addtr ${addMenu ? "on" : ""}`} title={s.addTrack} disabled={recording} onClick={() => setAddMenu((v) => !v)}>
+                <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.6" /></svg>
+                {s.addShort}
               </button>
-              <button className="b dark add" title={s.addTrack} disabled={recording} onClick={() => setAddMenu((v) => !v)}>+</button>
-              <button className="b dark hidep" title={s.hidePanel(s.layTracks)} onClick={() => setLayout(togglePanel(layout, "tracks"))}>
-                <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d={panelAt("tracks") === "at-left" ? "M6.5 1.5 3 5l3.5 3.5" : "M3.5 1.5 7 5 3.5 8.5"} fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
-              </button>
+              <button className="b dark hidep" title={s.hidePanel(s.layTracks)} onClick={() => setLayout(togglePanel(layout, "tracks"))}>×</button>
               {addMenu && (
                 <span className="drop">
                   <button {...hot.hk("newMono")} onClick={() => addTrack(false)}>{s.monoTrack}<kbd>{hot.label("newMono")}</kbd></button>
@@ -2874,8 +2931,23 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               )}
             </span>
           </div>
-          <div className="list" style={{ flex: 1 }}>
-            <div>
+          <label className="tsearch">
+            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><circle cx="5" cy="5" r="3.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M7.7 7.7 11 11" stroke="currentColor" strokeWidth="1.4" /></svg>
+            <input
+              value={trackQuery}
+              placeholder={s.searchTracks}
+              spellCheck={false}
+              onChange={(e) => setTrackQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") { setTrackQuery(""); e.currentTarget.blur(); }
+                if (e.key === "Enter" && listRows[0]) { selectTrack(listRows[0].tr.id, e as unknown as React.MouseEvent); revealTrack(listRows[0].tr.id); }
+                e.stopPropagation();
+              }}
+            />
+            {trackQuery && <button className="clr" title={s.clearSearch} onClick={() => setTrackQuery("")}>×</button>}
+          </label>
+          <div className={`list ${rowDrag?.on ? "reordering" : ""}`} style={{ flex: 1 }} ref={listRef}>
+            <div style={{ display: trackQuery ? "none" : undefined }}>
               <i
                 className="pick"
                 style={{ background: data.mix?.click?.color ?? "#8c8c8c" }}
@@ -2884,11 +2956,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               />
               {s.clickTrack}
             </div>
-            {ordered.map(({ tr, i, depth, hidden }) => hidden ? null : (
-              <div key={tr.id} className={`${chosen.has(tr.id) ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "isgroup" : ""}`} onClick={(e) => selectTrack(tr.id, e)} title={s.renameHint}>
+            {listRows.map(({ tr, depth }) => (
+              <div
+                key={tr.id}
+                data-row={tr.id}
+                className={`${chosen.has(tr.id) ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "isgroup" : ""} ${rowDrag?.on && rowDrag.id === tr.id ? "dragging" : ""}`}
+                style={rowDrag?.on && rowDrag.id === tr.id ? { transform: `translateY(${rowDrag.dy}px)` } : undefined}
+                onClick={(e) => { if (rowDragged.current) return; selectTrack(tr.id, e); revealTrack(tr.id); }}
+                onPointerDown={(e) => startRowDrag(tr.id, e)}
+                title={s.renameHint}
+              >
                 <i
                   className="pick"
-                  style={{ background: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }}
+                  style={{ background: colorOfTrack(tr.id) }}
                   title={s.trackColor}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -3098,7 +3178,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               const hiddenN = own.filter((tk) => tr.hiddenTakes?.includes(tk.id)).length;
               return (
                 <Fragment key={tr.id}>
-                <div className={`lane trk ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? "isgroup" : ""} ${depth ? "member" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : undefined} onClick={(e) => selectTrack(tr.id, e)}>
+                <div data-track={tr.id} className={`lane trk ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? "isgroup" : ""} ${depth ? "member" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : undefined} onClick={(e) => selectTrack(tr.id, e)}>
                   <div
                     className={`hd th s-${headSize(heightOf(tr))}`}
                     style={{ height: heightOf(tr) }}
@@ -3566,7 +3646,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
         {/* theorie */}
         {shownPanel("panel") && (
-        <div data-panel="panel" className={`dock lpanel ${panelAt("panel")} ${panelDrag.dragging === "panel" ? "lifted" : ""}`} style={{ order: panelOrder("panel") }}>
+        <div data-panel="panel" className={`dock lpanel ${panelAt("panel")} ${panelDrag.dragging === "panel" ? "lifted" : ""}`} style={{ order: panelOrder("panel"), width: layout.widths?.panel }}>
+          <PanelResizer p="panel" side={panelAt("panel") === "at-left" ? "left" : "right"} s={s} />
           {customizing && <PanelOverlay p="panel" s={s} />}
           <div className="dtab" onPointerDown={panelDrag.start("panel")} title={s.dragPanelHint}>
             {challenge && <button className={tab === "challenge" ? "on" : ""} onClick={() => setTab("challenge")}>{s.challengeTab}</button>}

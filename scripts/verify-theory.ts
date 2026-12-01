@@ -15,6 +15,7 @@ import { triadShape, allTriadShapes, STRING_SETS_ORDER } from "../src/lib/fretbo
 import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../src/lib/tunings";
 import { detectPitch } from "../src/lib/pitch";
 import { encodeWav } from "../src/lib/wav";
+import { moveTo, orderOf } from "../src/lib/trackOrder";
 import { stepTime, hitsInRange, grooveHits, GROOVES, defaultKit, splitClip } from "../src/lib/drums";
 import { renderDrum, DRUM_SOUNDS } from "../src/lib/drumSynth";
 import { crc32, zipStore } from "../src/lib/zip";
@@ -807,6 +808,25 @@ check("pan midden", formatPan(0), "0");
     check(`${d}: piek 0,9`, Math.round(peak * 1000) / 1000, 0.9);
   }
   check("hi-hat helderder dan kick", zc(renderDrum("hatClosed", 48000)) > 20 * zc(renderDrum("kick", 48000)), true);
+}
+
+// ------------------------------------------------------------------------- sporen verslepen
+{
+  const T = (id: string, extra: object = {}) => ({ id, name: id, channel: 0, armed: false, ...extra }) as TrackSpecT;
+  type TrackSpecT = Parameters<typeof orderOf>[0][number];
+  const base = [T("a"), T("g", { kind: "group" }), T("m1", { group: "g" }), T("m2", { group: "g" }), T("b")];
+  const show = (l: TrackSpecT[]) => orderOf(l).filter((o) => !o.hidden).map((o) => (o.depth ? "-" : "") + o.tr.id).join(" ");
+  check("volgorde: groep met leden eronder", show(base), "a g -m1 -m2 b");
+  check("a naar het eind", show(moveTo(base, "a", 4)), "g -m1 -m2 b a");
+  check("b naar het begin", show(moveTo(base, "b", 0)), "b a g -m1 -m2");
+  check("tussen leden wordt lid", show(moveTo(base, "a", 2)), "g -m1 -a -m2 b");
+  check("direct onder open groepskop wordt lid", show(moveTo(base, "a", 1)), "g -a -m1 -m2 b");
+  check("lid naar boven verlaat de groep", show(moveTo(base, "m1", 0)), "m1 a g -m2 b");
+  check("lid naar het eind verlaat de groep", show(moveTo(base, "m2", 4)), "a g -m1 b m2");
+  check("groep naar het eind, leden mee", show(moveTo(base, "g", 2)), "a b g -m1 -m2");
+  check("groep landt niet tussen leden", show(moveTo([T("g", { kind: "group" }), T("m1", { group: "g" }), T("h", { kind: "group" }), T("n1", { group: "h" }), T("n2", { group: "h" })], "g", 2)), "h -n1 -n2 g -m1");
+  const closed = [T("a"), T("g", { kind: "group", collapsed: true }), T("m1", { group: "g" }), T("b")];
+  check("onder een dichte groep blijft los", show(moveTo(closed, "a", 1)), "g a b");
 }
 
 // -------------------------------------------------------------------------

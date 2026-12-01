@@ -12,6 +12,20 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-01",
+    title: "Cleaner track headers, master at the bottom, reorder tracks",
+    items: [
+      "Track headers are redesigned for every height: one row when a track is small, two rows with pan and a tall fader at normal height, and a third row with your inserts when it is large.",
+      "The input, the takes and the track info each look different now, so you can tell a menu from a button at a glance.",
+      "Right-click a track header and choose Customize track headers: you see a track at four sizes, hidden parts are grey, and a click shows or hides them. Each part says what it does.",
+      "The master is a track at the bottom of the Edit window, like in Ableton. Drag its top edge to make it taller.",
+      "Drag tracks in the Tracks list to change their order; the tracks in the Edit window move along. Drop a track between the members of a group to add it to that group.",
+      "The Tracks list has a search field. Click a track in the list and the Edit window scrolls to it.",
+      "Drag the edge of the Tracks list or the right-hand panel to make it wider or narrower; double-click for the default.",
+      "Scroll over any fader to move it (Shift for fine steps). Groups show the regions of their tracks, also when the group is closed.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     title: "Split drum blocks, every project in a folder",
     items: [
       "Split (Mod+E) now works on drum blocks too: on the cursor, or on both ends of a time selection. Each part keeps playing the pattern from where it was, so nothing changes in what you hear. The block's right-click menu has Split as well.",
