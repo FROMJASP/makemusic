@@ -29,7 +29,7 @@ function panelName(p: PanelId, s: StudioDict) {
 }
 
 /** Het View-menu in de kopbalk. */
-export function ViewMenu({ s, onCustomize, hk }: { s: StudioDict; onCustomize(): void; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
+export function ViewMenu({ s, onCustomize, onHeaders, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
   const l = useLayout();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -74,9 +74,9 @@ export function ViewMenu({ s, onCustomize, hk }: { s: StudioDict; onCustomize():
             <span className="chk">{l.parts.inserts ? "✓" : ""}</span>
             {s.layTrackInserts}
           </button>
-          <button onClick={onCustomize}>
+          <button onClick={onHeaders}>
             <span className="chk" />
-            {s.layTrackParts}…
+            {s.customizeHeaders}…
           </button>
           <hr />
           <button {...cz.props} onClick={onCustomize}>

@@ -37,8 +37,10 @@ import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
 import { Inspector, Knob, MixWindow, StripSpec } from "./MixWindow";
 import { VerticalEdit } from "./VerticalEdit";
 import { ColorPicker } from "./ColorPicker";
+import { headSize, TakesChip, TrackHeadBody } from "./TrackHead";
+import { HeaderCustomizer } from "./HeaderCustomizer";
 import { DropZone, LayoutBar, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
-import { layoutNow, pullLayout, setLayout, togglePanel, TRACK_PARTS, type PanelId, type TrackPart } from "@/lib/layout";
+import { layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type TrackPart } from "@/lib/layout";
 import { MeterFader } from "./MeterFader";
 
 /** Elders (mixer, inspector) staan alle knoppen er altijd. */
@@ -282,6 +284,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // De indeling hoort bij jou, niet bij het project (src/lib/layout.ts).
   const layoutSaved = useLayout();
   // Tijdens het verslepen van een paneel: de voorlopige indeling, zodat de rest al opzij schuift.
+  /** Het venster "Customize track headers". */
+  const [headCustom, setHeadCustom] = useState(false);
   const panelDrag = usePanelDrag(s);
   const layout = panelDrag.preview ?? layoutSaved;
   useSlidePanels(`${layout.left.join()}|${layout.right.join()}`);
@@ -2293,9 +2297,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       )}
     </>
   );
-  const inputSelect = (tr: TrackSpec) => (
+  const inputSelect = (tr: TrackSpec, cls = "slot inp num") => (
     <Select
-      className="slot inp num"
+      className={cls}
       title={s.inputPick}
       disabled={recording}
       value={`${tr.channel}${tr.stereo ? "s" : ""}`}
@@ -2493,7 +2497,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <Brand />
         <StudioMenus lang={lang} account={account}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
-          <ViewMenu s={s} onCustomize={() => setCustomizing(true)} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
+          <ViewMenu s={s} onCustomize={() => setCustomizing(true)} onHeaders={() => setHeadCustom(true)} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
         </StudioMenus>
         {meta === "title" ? (
           <input
@@ -2788,6 +2792,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       {customizing && <LayoutBar s={s} account={!!account} onDone={() => setCustomizing(false)} />}
       <div className={`main ${customizing ? "customizing" : ""}`}>
         {panelDrag.ghost}
+        {headCustom && <HeaderCustomizer s={s} onClose={() => setHeadCustom(false)} />}
         {customizing && (
           <>
             <DropZone side="left" s={s} />
@@ -3064,7 +3069,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 <Fragment key={tr.id}>
                 <div className={`lane trk ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? "isgroup" : ""} ${depth ? "member" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : undefined} onClick={(e) => selectTrack(tr.id, e)}>
                   <div
-                    className={`hd ${heightOf(tr) < 50 ? "compact" : ""}`}
+                    className={`hd th s-${headSize(heightOf(tr))}`}
                     style={{ height: heightOf(tr) }}
                     onDoubleClick={(e) => {
                       // Dubbelklik op een lege plek van een groepskop klapt de groep in of uit.
@@ -3096,9 +3101,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                               { label: s.newGroupWith, onClick: () => addTrack(false, "group", [tr.id]) },
                             ] as MenuItem[])),
                         { kind: "sep" },
-                        { kind: "title", label: s.showInHeaders.toUpperCase() },
-                        ...TRACK_PARTS.map((k) => ({ label: s.partNames[k], checked: parts[k], onClick: () => setLayout({ ...layoutNow(), parts: { ...layoutNow().parts, [k]: !parts[k] } }) })),
-                        { kind: "sep" },
+                        { label: `${s.customizeHeaders}…`, onClick: () => setHeadCustom(true) },
                         { label: `${s.layCustomize}…`, onClick: () => setCustomizing(true) },
                       ]);
                     }}
@@ -3113,7 +3116,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                         setColorPick({ id: tr.id, x: e.clientX, y: e.clientY });
                       }}
                     />
-                    <div className="nmcol">
+                    <TrackHeadBody
+                      size={headSize(heightOf(tr))}
+                      name={<>
                       {renaming?.id === tr.id && renaming.at === "head" ? (
                         <input
                           className="name edit"
@@ -3160,11 +3165,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                           {tr.stereo && <span className="st" title={s.stereoTrack}>st</span>}
                         </div>
                       )}
-                      <div className="btns">
-                        {(tr.kind ?? "audio") === "audio" && recButtons(tr, parts)}
-                        {soloMute(tr.id, parts)}
-                        {parts.phase && phaseButton(tr)}
-                        {isGroup ? (
+                      </>}
+                      slots={{
+                        ...((tr.kind ?? "audio") === "audio"
+                          ? { rec: parts.rec && recButtons(tr, { rec: true }), monitor: parts.monitor && recButtons(tr, { monitor: true }) }
+                          : {}),
+                        solo: parts.solo && soloMute(tr.id, { solo: true }),
+                        mute: parts.mute && soloMute(tr.id, { mute: true }),
+                        phase: parts.phase && phaseButton(tr),
+                        extra: isGroup ? (
                           <button
                             className={`b lanes ${tr.collapsed ? "" : "on"}`}
                             title={tr.collapsed ? s.groupExpand : s.groupCollapse}
@@ -3181,59 +3190,39 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                             <svg className="ico" viewBox="0 0 12 12">{[0, 4, 8].flatMap((y) => [0, 4, 8].map((x) => <rect key={`${x}${y}`} x={x} y={y} width="3" height="3" fill="currentColor" />))}</svg>
                           </button>
                         ) : parts.lanes && (
-                        <button
-                          className={`b lanes ${openTakes[tr.id] ? "on" : ""}`}
-                          title={s.showTakes}
-                          disabled={!own.length}
-                          onClick={(e) => { e.stopPropagation(); setOpenTakes((m) => ({ ...m, [tr.id]: !m[tr.id] })); }}
-                        >
-                          <svg className="ico" viewBox="0 0 10 10"><path d={openTakes[tr.id] ? "M1 3h8L5 8z" : "M3 1v8l5-4z"} fill="currentColor" /></svg>
-                        </button>
-                        )}
-                      </div>
-                    </div>
-                    {(parts.input || parts.takeCount) && (
-                    <div className="info">
-                      {isGroup ? (
-                        <>
-                          <span className="slot kind">{s.groupWord}</span>
-                          <span className="slot count">{s.groupMembers(tracks.filter((t) => t.group === tr.id && t.kind !== "group").length)}</span>
-                        </>
-                      ) : tr.kind === "drums" ? (
-                        <>
-                          <span className="slot kind">{s.drumTrack}</span>
-                          <span className="slot count">{s.drumsInfo((data.drumClips?.[tr.id] ?? []).length)}</span>
-                        </>
-                      ) : (
-                        <>
-                          {parts.input && inputSelect(tr)}
-                          {parts.takeCount && <button
-                            className={`slot takesbtn ${openTakes[tr.id] ? "on" : ""}`}
+                          <button
+                            className={`b lanes ${openTakes[tr.id] ? "on" : ""}`}
+                            title={s.showTakes}
+                            disabled={!own.length}
+                            onClick={(e) => { e.stopPropagation(); setOpenTakes((m) => ({ ...m, [tr.id]: !m[tr.id] })); }}
+                          >
+                            <svg className="ico" viewBox="0 0 10 10"><path d={openTakes[tr.id] ? "M1 3h8L5 8z" : "M3 1v8l5-4z"} fill="currentColor" /></svg>
+                          </button>
+                        ),
+                        kind: isGroup
+                          ? <span className="th-kind">{s.groupWord} · {s.groupMembers(tracks.filter((t) => t.group === tr.id && t.kind !== "group").length)}</span>
+                          : tr.kind === "drums"
+                            ? <span className="th-kind">{s.drumTrack} · {s.drumsInfo((data.drumClips?.[tr.id] ?? []).length)}</span>
+                            : null,
+                        input: (tr.kind ?? "audio") === "audio" && parts.input && inputSelect(tr, "th-in num"),
+                        takes: (tr.kind ?? "audio") === "audio" && parts.takeCount && (
+                          <TakesChip
+                            count={own.length}
+                            label={s.takes(own.length)}
+                            hidden={(tr.hiddenTakes?.length ?? 0) > 0 ? s.hiddenCount(tr.hiddenTakes!.length) : undefined}
+                            open={!!openTakes[tr.id]}
                             disabled={!own.length}
                             title={s.showTakes}
                             onClick={(e) => { e.stopPropagation(); setOpenTakes((m) => ({ ...m, [tr.id]: !m[tr.id] })); }}
-                          >
-                            <span className="tk">
-                              {s.takes(own.length)}
-                              {(tr.hiddenTakes?.length ?? 0) > 0 && <small> · {s.hiddenCount(tr.hiddenTakes!.length)}</small>}
-                            </span>
-                            {own.length > 1 && (
-                              <svg className="chev" viewBox="0 0 10 10" aria-hidden><path d={openTakes[tr.id] ? "M1.5 3.5h7L5 7.5z" : "M3.5 1.5v7L7.5 5z"} fill="currentColor" /></svg>
-                            )}
-                          </button>}
-                        </>
-                      )}
-                    </div>
-                    )}
-                    {(parts.volume || parts.pan || parts.meter) && (
-                      <div className="volcol num">
-                        {parts.pan && heightOf(tr) >= 50 && (
-                          <div className="tpan" title={s.panHint2}>
+                          />
+                        ),
+                        pan: parts.pan && (
+                          <div className="th-pan" title={s.panHint2}>
                             <Knob value={tr.pan ?? 0} title={s.panHint2} onChange={(v) => updateTrack(tr.id, (x) => void (x.pan = v))} />
                             <span className="pv">{formatPan(tr.pan ?? 0)}</span>
                           </div>
-                        )}
-                        {(parts.volume || parts.meter) && (
+                        ),
+                        fader: (parts.volume || parts.meter) && (
                           <MeterFader
                             vertical={heightOf(tr) >= 50}
                             db={tr.volumeDb ?? 0}
@@ -3242,10 +3231,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                             title={s.volHint}
                             onChange={(v) => updateTrack(tr.id, (x) => void (x.volumeDb = v))}
                           />
-                        )}
-                      </div>
-                    )}
-                    {parts.inserts && <TrackInserts {...insertProps(tr.id)} s={s} />}
+                        ),
+                        inserts: parts.inserts && <TrackInserts {...insertProps(tr.id)} s={s} />,
+                      }}
+                    />
                   </div>
                   <div
                     className={`tl ${dropLane === tr.id ? "drop" : ""}`}
@@ -3763,18 +3752,19 @@ function PseudoTrack({
 }) {
   return (
     <div className="lane trk">
-      <div className={`hd ${height < 50 ? "compact" : ""}`} style={{ height }}>
+      <div className={`hd th s-${headSize(height)}`} style={{ height }}>
         {resizer}
         <span className={`cb ${onColor ? "pick" : ""}`} style={{ background: color }} onClick={(e) => { if (!onColor) return; e.stopPropagation(); onColor(e); }} />
-        <div className="nmcol">
-          <div className="name">{name}</div>
-          <div className="btns">
-            <button className={`b solo ${soloed ? "on" : ""}`} onClick={onSolo}>S</button>
-            <button className={`b mute ${muted ? "on" : ""}`} onClick={onMute}>M</button>
-          </div>
-        </div>
-        <div className="info"><span className="slot">{info}</span></div>
-        <MeterFader db={db} onChange={onDb} sources={meter} title={dbHint} vertical={height >= 50} />
+        <TrackHeadBody
+          size={headSize(height)}
+          name={<div className="name"><span className="nm">{name}</span></div>}
+          slots={{
+            solo: <button className={`b solo ${soloed ? "on" : ""}`} onClick={onSolo}>S</button>,
+            mute: <button className={`b mute ${muted ? "on" : ""}`} onClick={onMute}>M</button>,
+            kind: info && info !== name ? <span className="th-kind">{info}</span> : null,
+            fader: <MeterFader db={db} onChange={onDb} sources={meter} title={dbHint} vertical={height >= 50} />,
+          }}
+        />
       </div>
       <div className="tl" style={{ width, height }} {...tl}>
         <div className="grid" style={{ background: grid }} />

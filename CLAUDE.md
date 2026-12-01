@@ -210,10 +210,15 @@ nooit een tweede.
   per maat), playhead via `vheadRef` (translateY in `showPos`), meeschuiven via
   scrollTop. Regions aanklikken, verplaatsen, rechtsklikmenu; bijsnijden en fades nog
   alleen liggend.
-- **Spoorkop** is een CSS-raster (rij 1 naam, takes, volume; rij 2 knoppen, ingang,
-  pan); onder 50 px één rij (`.hd.compact`), sporen vanaf 24 px. Volume en meter zijn
-  één liggende balk (`MeterFader.tsx`, schaal -60 tot +12 dB voor allebei). **Meters**
-  (`Meter.tsx`): direct omhoog, 24 dB/s omlaag, pieklijn 1,5 s, cliplampje.
+- **Spoorkop** (`TrackHead.tsx`, 1-12-2026): `TrackHeadBody` krijgt de onderdelen als slots en
+  legt ze neer per hoogte (`headSize`: xs < 36 één smalle rij, s < 50 één rij, m < 90 twee
+  rijen, l drie met de inserts als eigen rij; `PART_SIZES` zegt wat waar past). Klassen
+  `hd th s-<maat>`, CSS-blok "spoorkop" onderaan studio.css (overschrijft het oude raster).
+  Drie vormen voor drie soorten: ingang is een verzonken keuzelijst met busje (`th-in`), takes
+  een bolle pil met stapel (`TakesChip`), uitleg kale tekst (`th-kind`). Ook het klikspoor
+  (`PseudoTrack`) gebruikt hem. **Customize track headers** (`HeaderCustomizer.tsx`, rechtsklik
+  in de kop of View): het spoor op vier hoogtes, uit = grijs, klik zet aan of uit, lijst met
+  uitleg (`partHelp`). Het rechtsklikmenu heeft geen losse lijst onderdelen meer.
 - **Panelen slepen** (`usePanelDrag`, `useSlidePanels`): spook volgt de muis, de
   voorlopige indeling wordt meteen getekend en panelen glijden (FLIP).
 - **Akkoorden klinken niet meer** (Jasper, 30-11-2026: "de chord guide moet geen track
