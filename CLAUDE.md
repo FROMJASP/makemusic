@@ -302,7 +302,13 @@ nooit een tweede.
   (`trackFocus`) verwijdert Delete de geselecteerde sporen; een klik in de tijdlijn zet dat uit.
   **Spoor toevoegen**: `openAddMenu` vanuit de rij "+ New track" onder de sporen (`.addrow`), de lege
   plek eronder (`.lanefill`, dubbelklik of rechtsklik) en de strook `.addstrip` in de mixer.
-  **Groepen**: kop in de groepskleur, leden ingesprongen met een balk in `--gc`, `.glast` sluit af.
+  **Groepen** (rustig, Jasper: "teveel effect met kleur"): dunne lijn in de groepskleur op de kop,
+  leden ingesprongen met een smalle lijn in `--gc`, `.glast` sluit af.
+- **Tijdliniaal onderaan** (2-12-2026, zoals Ableton, standaard): `Layout.timeBottom`, `minsecLaneEl()`
+  in `.rulers.bottom` onder de master; rechtsklik op een liniaal zet hem terug bovenin.
+- **Mix-venster**: tien inserts (A tot J), fader met vaste hoogte (`clamp(220px, 36vh, 340px)`),
+  de rest naar de inserts (later sends). De kopjes links hebben onzichtbare plaatsvervangers
+  onderaan zodat ze gelijk lopen.
 - **Verwijderen zonder verlies** (1-12-2026, 0.18.0): spoor, groep of take verwijderen vraagt niets
   en gooit geen geluid weg. Sporen gaan alleen uit `tracks` (regions, drumblokken, comps blijven
   in de data), takes in `SongData.removedTakes` (`takes` filtert ze, `allTakes` heeft alles).

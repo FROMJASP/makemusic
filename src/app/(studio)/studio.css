@@ -1594,18 +1594,14 @@ body.panning, body.panning * { cursor: var(--cur-grabbing, grabbing) !important;
 .studio .mixer .sec.fd .mfader.v { --cap: 34px; }
 .studio .mixer .sec.fd { --cap: 34px; }
 
-/* Groepen: de groepskop in zijn kleur, de leden ingesprongen met een doorlopende balk in de
-   groepskleur, onder het laatste lid afgesloten. Zo zie je meteen wat bij elkaar hoort. */
-.studio .lane.trk.isgroup > .hd.th { background: linear-gradient(180deg, color-mix(in srgb, var(--gc) 26%, #3a3a3e), color-mix(in srgb, var(--gc) 16%, #333336)); box-shadow: inset 0 2px 0 var(--gc); }
-.studio .lane.trk.isgroup.sel > .hd.th { background: linear-gradient(180deg, color-mix(in srgb, var(--gc) 34%, #45454b), color-mix(in srgb, var(--gc) 22%, #3c3c41)); }
+/* Groepen: rustig. De groepskop iets donkerder met een dunne lijn in de groepskleur, de leden
+   ingesprongen met een smalle lijn in die kleur, onder het laatste lid afgesloten. */
+.studio .lane.trk.isgroup > .hd.th { background: #2f2f32; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gc) 70%, transparent); }
+.studio .lane.trk.isgroup.sel > .hd.th { background: var(--seltrk, #3c3c41); }
 .studio .lane.trk.isgroup .th-r > .name { font-weight: 800; }
-.studio .lane.trk.member > .hd.th { padding-left: 18px; background: color-mix(in srgb, var(--gc) 7%, #38383a); }
-.studio .lane.trk.member.sel > .hd.th { background: color-mix(in srgb, var(--gc) 10%, var(--seltrk, #45454a)); }
-.studio .lane.trk.member > .hd.th::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 5px; background: var(--gc); opacity: .9; }
-.studio .lane.trk.member.glast > .hd.th::before { bottom: 6px; border-radius: 0 0 3px 3px; }
-.studio .lane.trk.member.glast { box-shadow: 0 2px 0 color-mix(in srgb, var(--gc) 45%, transparent); position: relative; z-index: 1; }
-.studio .lane.trk.member > .tl { background-color: color-mix(in srgb, var(--gc) 4%, transparent); }
-.studio .lane.trk.isgroup.open + .lane.trk.member > .hd.th::before { top: 0; }
+.studio .lane.trk.member > .hd.th { padding-left: 14px; }
+.studio .lane.trk.member > .hd.th::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: var(--gc); opacity: .55; }
+.studio .lane.trk.member.glast > .hd.th::before { bottom: 8px; border-radius: 0 0 2px 2px; }
 
 /* Een spoor toevoegen onder de sporen, en de lege plek eronder (dubbelklik, rechtsklik). */
 .studio .lane.addrow { flex: none; }
@@ -1623,3 +1619,13 @@ body.panning, body.panning * { cursor: var(--cur-grabbing, grabbing) !important;
 /* Tracks-lijst: de leden van een groep met dezelfde balk. */
 .studio .side .list div.member { position: relative; }
 .studio .side .list div.member::before { content: ""; position: absolute; left: 12px; top: 0; bottom: 0; width: 3px; background: var(--lgc, #666); opacity: .8; }
+
+/* Mix-venster: tien inserts (A tot J, zoals Pro Tools) en een fader met een vaste hoogte;
+   wat er over is gaat naar de inserts (later ook sends). */
+.studio .mixer .sec.ins { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.studio .mixer .sec.fd { flex: 0 0 auto; height: clamp(220px, 36vh, 340px); min-height: 0; }
+.studio .mixer .sec.fd .mfader.v, .studio .mixer .sec.fd { --cap: 28px; }
+
+/* De tijdliniaal onderaan (zoals Ableton): vast onder de master. */
+.studio .rulers.bottom { top: auto; bottom: 0; z-index: 9; box-shadow: 0 -2px 6px rgba(0,0,0,.35); border-top: 1px solid #0c0c0d; }
+.studio .edit.tbottom .lane.trk.masterlane { bottom: 19px; }

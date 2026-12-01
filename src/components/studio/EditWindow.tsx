@@ -2307,9 +2307,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   /** Rechtermuisknop op de naam van een liniaal: welke linialen te zien zijn. */
   // De lusbalk zit op de bovenste tijdliniaal die aan staat (niet op Chords, die heeft eigen klikken).
-  const loopRuler = rulers.bars ? "bars" : rulers.minsec ? "minsec" : rulers.key ? "key" : rulers.markers ? "markers" : null;
+  /** De tijdliniaal onderaan (zoals Ableton): dan telt hij bovenin niet mee. */
+  const timeBottom = layout.timeBottom !== false;
+  const loopRuler = rulers.bars ? "bars" : rulers.minsec && !timeBottom ? "minsec" : rulers.key ? "key" : rulers.markers ? "markers" : null;
   /** De bovenste liniaal die aan staat: daar komt de master in de kop. */
-  const firstRuler = (["bars", "minsec", "key", "chords", "markers"] as const).find((k) => rulers[k]) ?? "bars";
+  const topRulers = { ...rulers, minsec: rulers.minsec && !timeBottom };
+  const firstRuler = (["bars", "minsec", "key", "chords", "markers"] as const).find((k) => topRulers[k]) ?? "bars";
   const loopBand = () => (loopDrag?.moved || loopRange) && (() => {
                   const r = loopDrag?.moved ? { from: Math.min(loopDrag.start, loopDrag.to), to: Math.max(loopDrag.start, loopDrag.to) + 1 } : loopRange!;
                   return (
@@ -2332,8 +2335,24 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         disabled: rulers[k] && Object.values(rulers).filter(Boolean).length === 1,
         onClick: () => setRulers((r) => ({ ...r, [k]: !r[k] })),
       })),
+      { kind: "sep" },
+      { label: s.timeRulerBottom, checked: timeBottom, onClick: () => setLayout({ ...layoutNow(), timeBottom: !timeBottom }) },
     ];
   const rulerMenu = (e: React.MouseEvent) => ctx.open(e, rulerItems());
+  /** De tijdliniaal (min:sec): bovenin tussen de andere, of onderaan (standaard). */
+  const minsecLaneEl = () => (
+<div className={`lane ruler ${firstRuler === "minsec" ? "first" : ""}`}>
+              <div className="hd" onContextMenu={rulerMenu}></div>
+              <div className="tl num" style={{ width }} title={s.minSec} onContextMenu={rulerMenu} {...(loopRuler === "minsec" ? loopProps : tlProps)}>
+                {loopRuler === "minsec" && loopBand()}
+                {secondsLabel.map((sec) => (
+                  <span key={sec} className="t" style={{ left: ((sec * bpm) / 240) * barW }}>
+                    {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, "0")}
+                  </span>
+                ))}
+              </div>
+            </div>
+  );
 
   // ---------------------------------------------------------------- inhoud
   // Het raster loopt door tot de rechterrand van het venster (en een maat verder),
@@ -3278,7 +3297,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         )}
 
         {/* tijdlijn */}
-        <div className={`edit ${layout.headers === "right" ? "hdr-right" : ""} ${layout.parts.inserts ? "with-ins" : ""} ${layout.vertical ? "vertical" : ""}`} ref={editRef} style={{ order: 50 }}>
+        <div className={`edit ${timeBottom && rulers.minsec ? "tbottom" : ""} ${layout.headers === "right" ? "hdr-right" : ""} ${layout.parts.inserts ? "with-ins" : ""} ${layout.vertical ? "vertical" : ""}`} ref={editRef} style={{ order: 50 }}>
           {layout.vertical ? (
             <VerticalEdit
               columns={editRows.map(({ tr, i, depth }) => ({
@@ -3346,17 +3365,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 {loopRuler === "bars" && loopBand()}
               </div>
             </div>}
-            {rulers.minsec && <div className={`lane ruler ${firstRuler === "minsec" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu}></div>
-              <div className="tl num" style={{ width }} title={s.minSec} onContextMenu={rulerMenu} {...(loopRuler === "minsec" ? loopProps : tlProps)}>
-                {loopRuler === "minsec" && loopBand()}
-                {secondsLabel.map((sec) => (
-                  <span key={sec} className="t" style={{ left: ((sec * bpm) / 240) * barW }}>
-                    {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, "0")}
-                  </span>
-                ))}
-              </div>
-            </div>}
+            {rulers.minsec && !timeBottom && minsecLaneEl()}
             {rulers.key && <div className={`lane ruler ${firstRuler === "key" ? "first" : ""}`}>
               <div className="hd" onContextMenu={rulerMenu}></div>
               <div className="tl" style={{ width }} title={s.keyRuler} onContextMenu={rulerMenu} {...(loopRuler === "key" ? loopProps : tlProps)}>
@@ -3934,6 +3943,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             </div>
             <div className="lanefill" onDoubleClick={openAddMenu} onContextMenu={openAddMenu} title={s.addTrackHint} />
             {(revealHidden || !laneHidden("__master")) && masterLane}
+            {rulers.minsec && timeBottom && <div className="rulers bottom">{minsecLaneEl()}</div>}
             {shown > total && <div className="songend" style={{ left: `calc(var(--hdl) + ${total * barW}px)` }} />}
             {sel && <div className="selr" style={{ left: `calc(var(--hdl) + ${sel.from * barW}px)`, width: (sel.to - sel.from) * barW }} />}
             <div className={`cursor ${playing ? "blink" : ""}`} style={{ left: `calc(var(--hdl) + ${cursor * barW}px)` }} />

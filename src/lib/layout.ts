@@ -31,6 +31,8 @@ export interface Layout {
   meter?: { mode: MeterMode; hold: PeakHold; headers?: boolean };
   /** Het Edit-venster staand: sporen naast elkaar bovenaan, de tijd naar beneden. */
   vertical?: boolean;
+  /** De tijdliniaal (min:sec) onderaan het Edit-venster, zoals Ableton (standaard). */
+  timeBottom?: boolean;
   /** Golfvormen lineair of in dB (standaard dB, zachte stukken goed zichtbaar). */
   waveform?: "linear" | "db";
   /** Wat er in een spoorkop staat (de inserts erbij is zoals Pro Tools). */
@@ -83,6 +85,7 @@ export function cleanLayout(x: unknown): Layout {
     headers: o.headers === "right" ? "right" : "left",
     vertical: o.vertical === true,
     waveform: o.waveform === "linear" ? "linear" : "db",
+    timeBottom: o.timeBottom !== false,
     meter: {
       mode: (["peak", "rms", "peakrms", "vu"] as const).includes(o.meter?.mode as MeterMode) ? (o.meter!.mode as MeterMode) : "peak",
       hold: (["off", "short", "long", "infinite"] as const).includes(o.meter?.hold as PeakHold) ? (o.meter!.hold as PeakHold) : "short",

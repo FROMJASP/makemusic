@@ -50,6 +50,10 @@ export function MixWindow({ strips, s, onAdd }: { strips: StripSpec[]; s: Studio
         <div className="sec pn" />
         <div className="sec bt" />
         <div className="sec fd" />
+        {/* Onzichtbaar, even hoog als het getal en het naambordje onder elke strook: zo
+            lopen de kopjes links gelijk met de vakken van de stroken. */}
+        <div className="lcd vol num" style={{ visibility: "hidden" }} aria-hidden>0.0</div>
+        <div className="plate" style={{ visibility: "hidden" }} aria-hidden>x</div>
       </div>
       {strips.map((st) => (
         <Strip key={st.id} st={st} s={s} />
@@ -81,7 +85,7 @@ function Strip({ st, s }: { st: StripSpec; s: StudioDict }) {
   return (
     <div className={`strip ${st.master ? "master" : ""}`}>
       <div className="sec ins">
-        {["A", "B", "C", "D", "E"].map((x, i) => {
+        {["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].map((x, i) => {
           const fx = st.inserts?.[i];
           if (!st.inserts) return <span key={x} className="slot off" />;
           if (!fx) {
