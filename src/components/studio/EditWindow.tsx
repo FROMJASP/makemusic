@@ -580,9 +580,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
   /** Hoogte van het klik- en akkoordspoor: studiostand, net als de zoom. */
   const [pseudoHeights, setPseudoHeights] = useState<Record<string, number>>(saved0.pseudoHeights ?? {});
-  const pseudoH = (id: "__click" | "__chords" | "__master") => (dragH?.id === id ? dragH.h : (pseudoHeights[id] ?? DEFAULT_H));
+  const pseudoH = (id: "__click" | "__chords" | "__master" | "__capture") => (dragH?.id === id ? dragH.h : (pseudoHeights[id] ?? DEFAULT_H));
   /** De greep onderaan het klik- of akkoordspoor; alleen state, geen projectdata. */
-  const pseudoResizer = (id: "__click" | "__chords" | "__master", base = DEFAULT_H) => (
+  const pseudoResizer = (id: "__click" | "__chords" | "__master" | "__capture", base = DEFAULT_H) => (
     <div
       className="resize"
       title={s.resizeHint}
@@ -3452,6 +3452,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               onMute={() => setClick((c) => !c)}
               onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))}
               meter={strips[0].meter} />}
+            {/* Always recording: een vast spoor met wat er op je ingangen binnenkwam (alleen in de app). */}
+            {native && (
+              <CaptureStrip s={s} channels={captureChannels} dropAt={captureDropAt} onPlace={placeCapture} openMenu={(e, items) => ctx.open(e, items)}
+                pxPerSec={() => barW / barSecOf(bpm)} width={width} height={pseudoH("__capture")} resizer={pseudoResizer("__capture")}
+                show={captureCfg.visible || revealHidden} ghost={!captureCfg.visible} />
+            )}
 
 
             {editRows.map(({ tr, i, depth }, rowIx) => {
@@ -4149,9 +4155,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             </div>
           </div>
         </div>
-      )}
-      {native && view === "edit" && (
-        <CaptureStrip s={s} channels={captureChannels} dropAt={captureDropAt} onPlace={placeCapture} openMenu={(e, items) => ctx.open(e, items)} pxPerSec={() => barW / barSecOf(bpm)} />
       )}
       {cleanOpen && (
         <div className="askover" onPointerDown={(e) => e.target === e.currentTarget && !cleaning && setCleanOpen(false)}>

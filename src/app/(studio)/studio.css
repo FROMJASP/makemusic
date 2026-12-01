@@ -1498,15 +1498,19 @@ body.panel-resizing, body.panel-resizing * { cursor: ew-resize !important; user-
 .studio .hd.th.s-l .th-mix > .mfader.v { --cap: 20px; }
 .studio .masterlane .hd.th .th-mix > .mfader.v { --cap: 16px; }
 
-/* Altijd meeopnemen (CaptureStrip.tsx): onder het Edit-venster, alleen de golfvorm. */
-.studio .capture {
+/* Always recording (CaptureStrip.tsx): een vast spoor onder Click. De baan loopt in
+   echte tijd: het canvas blijft staan als je de tijdlijn scrolt (sticky), zo breed als
+   wat je ziet, met "nu" aan de rechterrand. */
+.studio .lane.trk.caplane > .tl.capture {
   /* Vaste kleuren: het canvas leest de waarde letterlijk (geen color-mix of var). */
   --cap-gone: #19191b;
   --cap-sel: rgba(140, 175, 230, .28);
-  flex: none; display: flex; height: 56px; border-top: 1px solid #0c0c0d; background: #202022; outline: none;
+  background: #1d1d1f; outline: none;
 }
-.studio .capture:focus-visible { box-shadow: inset 0 0 0 1px var(--sel); }
-.studio .capture .capwave { flex: 1; min-width: 0; height: 100%; display: block; cursor: var(--cur-text); touch-action: none; }
+.studio .lane.trk.caplane > .tl.capture:focus-visible { box-shadow: inset 0 0 0 1px var(--sel); }
+.studio .caplane .capwave { position: sticky; left: var(--hdl); display: block; height: 100%; cursor: var(--cur-text); touch-action: none; }
+.studio .caplane .name .capdot { flex: none; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #4a4a4e; }
+.studio .caplane .name .capdot.on { background: #ff4b3e; box-shadow: 0 0 6px rgba(255, 75, 62, .7); }
 /* Slepen naar een spoor: het spook met de golfvorm, op zijn landingsplek als het boven een spoor is. */
 .capdrag { position: fixed; left: 0; top: 0; z-index: 400; pointer-events: none; will-change: transform; border-radius: 3px; opacity: .8; background: #1c1c1f; box-shadow: 0 10px 28px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.12); transition: opacity .12s; }
 .capdrag.on { opacity: .95; background: color-mix(in srgb, var(--tc) 22%, #19191b); box-shadow: 0 0 0 1px var(--tc), 0 8px 22px rgba(0,0,0,.45); }

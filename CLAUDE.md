@@ -653,6 +653,13 @@ nooit een tweede.
   Instelling per computer: `ohmydaw-capture` (`captureSettings.ts`, standaard 10 min, zichtbaar).
   Headless testen met een nagebootste `__TAURI_INTERNALS__` (`.qa-out/site/capture.mjs`, app-versie
   0.14.0 zodat een lokaal project opent).
+- **Always recording is een spoor** (2-12-2026, Jasper: "als speciale track tonen"): `CaptureStrip`
+  tekent een vaste baan onder Click (`.caplane`, kop via `TrackHeadBody` met naam, rood bolletje en
+  de minuten; rechtsklik kiest de minuten). De baan loopt in echte tijd, niet in maten: het canvas
+  is sticky (`left: var(--hdl)`), zo breed als het zichtbare deel van de tijdlijn, met "nu" aan de
+  rechterrand; scrollen van de tijdlijn verschuift hem niet. Hoogte via `pseudoHeights.__capture`,
+  verbergen via `captureSettings.visible` (oogje, H toont hem gedimd); het meeopnemen loopt ook
+  verborgen door (de component blijft gemount, `show` bepaalt alleen het spoor).
 - **Audiothreads**: geen slot, geen allocatie, geen bestanden in de callbacks.
   Alleen atomics en ringbuffers; wav schrijven gebeurt in een eigen thread.
 

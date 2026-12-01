@@ -1,8 +1,9 @@
 "use client";
 
-// Altijd meeopnemen: een strook onder het Edit-venster met de golfvorm van wat
-// er de laatste minuten op je ingangen binnenkwam, ook zonder op opnemen te
-// drukken. Sleep over de golfvorm om een stuk te kiezen, sleep dat stuk naar een
+// Always recording: een vast spoor in het Edit-venster (zoals Click) met de
+// golfvorm van wat er de laatste minuten op je ingangen binnenkwam, ook zonder op
+// opnemen te drukken. De baan loopt in echte tijd, niet in maten: hij blijft staan
+// als je de tijdlijn scrolt (sticky) en "nu" is altijd de rechterrand van wat je ziet. Sleep over de golfvorm om een stuk te kiezen, sleep dat stuk naar een
 // spoor (of Enter: het gekozen spoor op de cursor) en het wordt een gewone take.
 //
 // De motor schrijft het naar schijf en houdt pieken per 10 ms; deze strook vraagt
@@ -17,6 +18,7 @@ import { CAPTURE_CHOICES, setCapture, useCaptureSettings } from "@/lib/captureSe
 import type { MenuItem } from "./ContextMenu";
 import { waveHeight, type WaveScale } from "@/lib/waveform";
 import { layoutNow } from "@/lib/layout";
+import { headSize, TrackHeadBody } from "./TrackHead";
 
 interface Data {
   /** Verandert bij een nieuwe reeks (herstart van de motor): dan een nieuwe tape. */
@@ -76,7 +78,7 @@ function ledColumn(ctx: CanvasRenderingContext2D, x: number, mid: number, v: num
 const MIN_SPAN = 5;
 
 
-export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec }: {
+export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec, width, height, resizer, show, ghost }: {
   s: StudioDict;
   /** De ingangen die de audiosporen gebruiken; die lopen mee. */
   channels: number[];
@@ -87,6 +89,14 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
   openMenu(e: React.MouseEvent, items: MenuItem[]): void;
   /** Hoeveel pixels een seconde op de tijdlijn van het Edit-venster is (zoom). */
   pxPerSec(): number;
+  /** Breedte van de tijdlijn (de baan loopt mee zoals elk spoor) en hoogte van het spoor. */
+  width: number;
+  height: number;
+  resizer: React.ReactNode;
+  /** In beeld; anders loopt het meeopnemen door zonder spoor. */
+  show: boolean;
+  /** Verborgen maar even getoond (H): gedimd. */
+  ghost?: boolean;
 }) {
   const cfg = useCaptureSettings();
   const data = useRef<Data | null>(null);
@@ -323,8 +333,17 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
-    const ro = new ResizeObserver(() => void (dirty.current = true));
+    // Het canvas is zo breed als het zichtbare deel van de tijdlijn (sticky), niet als het stuk.
+    const edit = c.closest<HTMLElement>(".edit");
+    const hd = c.closest(".lane")?.querySelector<HTMLElement>(":scope > .hd");
+    const fit = () => {
+      if (edit && hd) c.style.width = `${Math.max(40, edit.clientWidth - hd.offsetWidth)}px`;
+      dirty.current = true;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
     ro.observe(c);
+    if (edit) ro.observe(edit);
     // Wiel: terug in de tijd scrollen, met Ctrl/Cmd zoomen. Niet passief, anders scrolt de pagina mee.
     const wheel = (e: WheelEvent) => {
       const d = data.current;
@@ -347,7 +366,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
     };
     // liveEnd leest alleen refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draw]);
+  }, [draw, show]);
 
   // ------------------------------------------------------------------ kiezen en slepen
   const frameAt = (clientX: number) => {
@@ -528,7 +547,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
     window.addEventListener("pointerup", up);
   }
 
-  if (unsupported || !cfg.visible) return null;
+  if (unsupported || !show) return null;
 
   const menu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -544,24 +563,37 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec 
     ]);
   };
 
+  const size = headSize(height);
   return (
-    <div
-      className="capture"
-      tabIndex={0}
-      onContextMenu={menu}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && sel) {
-          e.preventDefault();
-          e.stopPropagation();
-          void place(null);
-        } else if (e.key === "Escape") {
-          e.stopPropagation();
-          setSel(null);
-          setViewEnd(null);
-        }
-      }}
-    >
-      <canvas ref={canvas} className="capwave" onPointerDown={down} />
+    <div className={`lane trk caplane ${ghost ? "ghost" : ""}`}>
+      <div className={`hd th s-${size}`} style={{ height }} onContextMenu={menu} title={s.captureOnHint}>
+        {resizer}
+        <span className="cb" style={{ background: "#ff4b3e" }} />
+        <TrackHeadBody
+          size={size}
+          name={<div className="name"><span className={`capdot ${want ? "on" : ""}`} aria-hidden /><span className="nm">{s.capture}</span></div>}
+          slots={{ kind: <span className="th-kind">{want ? s.captureMinutes(cfg.seconds / 60) : cfg.seconds ? s.captureNoTracks : s.captureOff}</span> }}
+        />
+      </div>
+      <div
+        className="tl capture"
+        style={{ width, height }}
+        tabIndex={0}
+        onContextMenu={menu}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && sel) {
+            e.preventDefault();
+            e.stopPropagation();
+            void place(null);
+          } else if (e.key === "Escape") {
+            e.stopPropagation();
+            setSel(null);
+            setViewEnd(null);
+          }
+        }}
+      >
+        <canvas ref={canvas} className="capwave" onPointerDown={down} />
+      </div>
     </div>
   );
 }
