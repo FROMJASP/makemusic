@@ -291,13 +291,20 @@ nooit een tweede.
 - **Meer sporen selecteren** (`selTracks`, `chosen`): Shift-klik reeks, Ctrl/Cmd-klik
   erbij; `groupTracks` (Mod+G; het raster ging naar Mod+Alt+G, TEMPLATE_REV 5) maakt
   een groep en opent meteen het naamveld met snelle namen (`groupPresets`).
+- **Verwijderen zonder verlies** (1-12-2026, 0.18.0): spoor, groep of take verwijderen vraagt niets
+  en gooit geen geluid weg. Sporen gaan alleen uit `tracks` (regions, drumblokken, comps blijven
+  in de data), takes in `SongData.removedTakes` (`takes` filtert ze, `allTakes` heeft alles).
+  Ctrl+Z of Undo in de melding (`undoNote`) zet alles terug. **Opruimen** (Setup > Clean up unused
+  audio, `runCleanup`): na een rode vraag echt weg via `ProjectBackend.purgeAudio` (projectmap:
+  `project_audio_delete`, alleen in Audio Files), ruwe opnames via `recordings_clear`; ruimt ook
+  data van weggegooide sporen op en wist de undo-geschiedenis.
 - **Verbergen** (1-12-2026): `TrackSpec.hidden`, vaste sporen in `StudioState.hiddenLanes`
   (`__click`, `__master`), Capture via `captureSettings.visible`. Oogje per rij in de Tracks-lijst
   (`Eye`), rechtsklik in de kop, Shift+H; H (`showHidden`) toont ze even gedimd (`.ghost`,
   `revealHidden`, niet bewaard). `editRows` is wat het Edit-venster tekent. Hoogte slepen of
   Mod+pijl geldt voor alle geselecteerde sporen. Middelste muisknop slepen schuift het beeld.
-- **Pre-alpha** staat naast het merk (`.brand-stage` in `Brand.tsx`), boven de kop van de site
-  en bij de versie in Download. Weg bij de eerste echte versie.
+- **Pre-alpha** staat alleen bij het versienummer onder Setup (`UpdateSettings`), niet overal
+  (Jasper, 1-12-2026). Weg bij de eerste echte versie.
 - **Geen statusbalk** (Jasper, 1-12-2026: "overbodige info en alleen maar afleidend"). Meldingen
   rechtsboven (`.toasts`): opslaan mislukt (blijft tot het weer lukt), `notice` (weg na 12 s of ×),
   ontbrekende audio met Locate en × (`missingDismissed`, weg tot je het project opnieuw opent).

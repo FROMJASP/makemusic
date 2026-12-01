@@ -185,6 +185,11 @@ export class FolderProject {
     },
     // Het bestand blijft staan: weggooien uit het project is niet weggooien van schijf.
     removeAudio: async () => {},
+    // Opruimen gooit het bestand wel weg (alleen in Audio Files, zie project::audio_delete).
+    purgeAudio: async (take) => {
+      const t = this.proj.takes.find((x) => x.id === take.id);
+      return t?.file ? projectFiles.deleteAudio(this.dir, [t.file]) : 0;
+    },
     nativeTake: async (take, rec) => {
       const rel = await projectFiles.takeToProject({ ...rec, take: take.id, dir: this.dir, name: this.audioName(take) });
       this.setFile(take.id, rel, "audio/wav");

@@ -35,7 +35,7 @@ export interface Account {
   providers?: ("google" | "discord")[];
 }
 
-export function StudioMenus({ lang, children, account }: { lang: Lang; children?: React.ReactNode; account?: Account | null }) {
+export function StudioMenus({ lang, children, account, setupItems }: { lang: Lang; children?: React.ReactNode; account?: Account | null; setupItems?: React.ReactNode }) {
   const s = STUDIO[lang];
   const [menu, setMenu] = useState<"tools" | "setup" | null>(null);
   const [win, setWin] = useState<WindowId | null>(null);
@@ -127,7 +127,8 @@ export function StudioMenus({ lang, children, account }: { lang: Lang; children?
         <span className="mw">
           <button data-menu="setup" className={`m ${menu === "setup" ? "on" : ""}`} onClick={() => setMenu(menu === "setup" ? null : "setup")}>{s.setup}</button>
           {menu === "setup" && (
-            <span className="drop" data-menu="setup">
+            <span className="drop" data-menu="setup" onClick={(e) => (e.target as Element).closest("[data-close]") && setMenu(null)}>
+              {setupItems && <>{setupItems}<hr /></>}
               <button onClick={() => open("engine")}>{s.audioSetup}</button>
               <button {...hot.hk("hotkeys")} onClick={() => open("hotkeys")}>{s.cmds.hotkeys}<kbd>{hot.label("hotkeys")}</kbd></button>
               <button {...hot.hk("preferences")} onClick={() => open("prefs")}>{s.preferences}<kbd>{hot.label("preferences")}</kbd></button>

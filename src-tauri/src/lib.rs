@@ -150,6 +150,30 @@ fn prune_recordings(dir: &std::path::Path) {
     }
 }
 
+/// Ruwe opnames van de app nu weggooien (opruimen), behalve een die nog loopt.
+/// Geeft de vrijgekomen bytes terug.
+#[tauri::command]
+fn recordings_clear(app: tauri::AppHandle, audio: State<Audio>) -> Result<u64, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("takes");
+    let busy = with(&audio, |e| Ok(e.status().recording)).unwrap_or(false);
+    if busy {
+        return Err("er wordt opgenomen".into());
+    }
+    let Ok(entries) = std::fs::read_dir(&dir) else { return Ok(0) };
+    let mut freed = 0;
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.is_file() && p.extension().is_some_and(|x| x == "wav") {
+            if let Ok(m) = e.metadata() {
+                if std::fs::remove_file(&p).is_ok() {
+                    freed += m.len();
+                }
+            }
+        }
+    }
+    Ok(freed)
+}
+
 /// Alleen opnames uit de eigen map van de app; het scherm kiest geen paden op je schijf.
 fn take_path(app: &tauri::AppHandle, path: &str) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("takes");
@@ -442,6 +466,8 @@ pub fn run() {
             projects::project_audio_write,
             projects::project_audio_read,
             projects::project_missing,
+            projects::project_audio_delete,
+            recordings_clear,
             projects::project_exists,
             projects::project_lock_state,
             projects::project_lock,

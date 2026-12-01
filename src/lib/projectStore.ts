@@ -35,6 +35,8 @@ export interface ProjectBackend {
   putAudio(take: Take, blob: Blob): Promise<void>;
   /** Het geluid weghalen. Een projectmap laat het bestand staan, zoals Pro Tools. */
   removeAudio(take: Take): Promise<void>;
+  /** Opruimen: het geluid echt weggooien, ook uit een projectmap. Geeft de vrijgekomen bytes (0 als onbekend). */
+  purgeAudio(take: Take): Promise<number>;
   /** Alleen een projectmap: de motor schrijft de take zelf in de map, zonder dat het geluid door het scherm gaat. */
   nativeTake?(take: Take, rec: { path: string; channels: number[]; from: number; to: number }): Promise<boolean>;
   /** Alleen een projectmap: een export in `Bounces` zetten en die map tonen. Geeft de naam binnen het project. */
@@ -44,6 +46,7 @@ export interface ProjectBackend {
 const browserAudio = {
   putAudio: (take: Take, blob: Blob) => putTake(take.id, blob).then(() => undefined),
   removeAudio: (take: Take) => removeTake(take.id).then(() => undefined),
+  purgeAudio: (take: Take) => removeTake(take.id).then(() => 0),
 };
 
 export const serverBackend: ProjectBackend = {

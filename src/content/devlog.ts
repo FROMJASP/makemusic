@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-01",
+    version: "0.18.0",
+    title: "Delete without fear, clean up when you want",
+    items: [
+      "Deleting a track, a group or a take no longer asks if you're sure, because nothing is lost: Undo (in the message, or Ctrl/Cmd+Z) brings back everything at once, audio, regions, effects and all.",
+      "Right-click a group: delete just the group (its tracks stay) or the group with its tracks. Select several tracks to delete them together.",
+      "Setup > Clean up unused audio removes recordings your project no longer uses, for good, when you decide. It shows what goes and how long it is. Hidden takes and the app's raw recordings are optional.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     title: "Hide tracks, H to peek",
     items: [
       "Every row in the Tracks list has an eye: hide a track, the Click, the Master or Capture. Hidden tracks stay in the list in grey.",

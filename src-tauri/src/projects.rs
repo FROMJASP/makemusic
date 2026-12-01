@@ -181,6 +181,14 @@ pub fn project_audio_read(p: State<Projects>, dir: String, rel: String) -> Resul
     Ok(Response::new(project::audio_read(&d, &rel)?))
 }
 
+/// Ongebruikt geluid echt weggooien; geeft de vrijgekomen bytes terug.
+#[tauri::command]
+pub fn project_audio_delete(p: State<Projects>, dir: String, rels: Vec<String>) -> Result<u64, String> {
+    let d = PathBuf::from(dir);
+    p.check(&d)?;
+    project::audio_delete(&d, &rels)
+}
+
 #[tauri::command]
 pub fn project_missing(p: State<Projects>, dir: String, rels: Vec<String>) -> Result<Vec<String>, String> {
     let d = PathBuf::from(dir);

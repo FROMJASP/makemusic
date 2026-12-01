@@ -243,6 +243,26 @@ pub fn audio_read(dir: &Path, rel: &str) -> Result<Vec<u8>> {
     fs::read(inside(dir, rel)?).map_err(err)
 }
 
+/// Geluid echt weggooien (opruimen van ongebruikte opnames). Alleen in `Audio Files`,
+/// nooit `Bounces` of iets daarbuiten. Een bestand dat al weg is telt als gelukt.
+/// Geeft terug hoeveel bytes er vrijkwamen.
+pub fn audio_delete(dir: &Path, rels: &[String]) -> Result<u64> {
+    let mut freed = 0;
+    for rel in rels {
+        if !rel.starts_with(&format!("{AUDIO}/")) {
+            return Err("alleen geluid in Audio Files".into());
+        }
+        let p = inside(dir, rel)?;
+        if let Ok(m) = fs::metadata(&p) {
+            if m.is_file() {
+                fs::remove_file(&p).map_err(err)?;
+                freed += m.len();
+            }
+        }
+    }
+    Ok(freed)
+}
+
 /// Welke van deze bestanden er niet (meer) zijn.
 pub fn missing(dir: &Path, rels: &[String]) -> Vec<String> {
     rels.iter().filter(|r| inside(dir, r).map(|p| !p.is_file()).unwrap_or(true)).cloned().collect()
@@ -353,6 +373,26 @@ impl Roots {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn geluid_weggooien_alleen_in_audio_files() {
+        let tmp = std::env::temp_dir().join(format!("ohmydaw-del-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(AUDIO)).unwrap();
+        std::fs::create_dir_all(tmp.join(BOUNCES)).unwrap();
+        std::fs::write(tmp.join(AUDIO).join("a.wav"), [0u8; 10]).unwrap();
+        std::fs::write(tmp.join(BOUNCES).join("mix.wav"), [0u8; 5]).unwrap();
+        // Bounces en paden naar buiten: nee.
+        assert!(audio_delete(&tmp, &[format!("{BOUNCES}/mix.wav")]).is_err());
+        assert!(audio_delete(&tmp, &[format!("{AUDIO}/../x.wav")]).is_err());
+        assert!(tmp.join(BOUNCES).join("mix.wav").is_file());
+        // Gewoon geluid: weg, en de vrije ruimte klopt; nog een keer is geen fout.
+        assert_eq!(audio_delete(&tmp, &[format!("{AUDIO}/a.wav")]).unwrap(), 10);
+        assert!(!tmp.join(AUDIO).join("a.wav").exists());
+        assert_eq!(audio_delete(&tmp, &[format!("{AUDIO}/a.wav")]).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     use super::*;
 
     /// Een lege map per test, onder de tijdelijke map van het systeem.

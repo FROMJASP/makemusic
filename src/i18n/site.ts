@@ -7,7 +7,6 @@ const nl = {
   navDownload: "Download",
   openApp: "Open de studio",
   kicker: "Opnemen · bewerken · mixen · gratis",
-  stageNote: "Pre-alpha: we bouwen in het openbaar. Dingen veranderen en gaan soms stuk; je projecten bewaar je zelf.",
   title: "De DAW zoals jij hem wil.",
   lead:
     "Geen licentiecode. Geen iLok. Geen abonnement. Geen account. Niemand die bepaalt hoe jij werkt. Verplaats wat je wil, verberg wat je wil, gebruik je eigen sneltoetsen. Het is jouw DAW, niet de onze.",
@@ -78,7 +77,6 @@ const en: SiteDict = {
   navDownload: "Download",
   openApp: "Open the studio",
   kicker: "Record · edit · mix · free",
-  stageNote: "Pre-alpha: we build in the open. Things change and sometimes break; keep your own copies of your projects.",
   title: "The DAW the way you want it.",
   lead:
     "No license key. No iLok. No subscription. No account. Nobody telling you how to work. Move anything, hide anything, use your own shortcuts. It's your DAW, not ours.",

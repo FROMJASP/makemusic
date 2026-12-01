@@ -20,7 +20,8 @@ const TEXT = {
     downloading: (pct: number | null) => (pct === null ? "Downloaden" : `Downloaden ${pct}%`),
     restarting: "Klaar, de app start opnieuw",
     failed: "Bijwerken lukte niet. Probeer het later nog eens, of download de nieuwste versie op de site.",
-    version: (v: string) => `Versie ${v}`,
+    // We bouwen nog volop: dat staat bij het versienummer (Jasper, 1-12-2026), niet overal.
+    version: (v: string) => `Versie ${v} (pre-alpha)`,
     check: "Zoek naar updates",
     checking: "Zoeken",
     upToDate: "Je hebt de nieuwste versie.",
@@ -32,7 +33,7 @@ const TEXT = {
     downloading: (pct: number | null) => (pct === null ? "Downloading" : `Downloading ${pct}%`),
     restarting: "Done, restarting the app",
     failed: "The update didn't work. Try again later, or download the latest version from the site.",
-    version: (v: string) => `Version ${v}`,
+    version: (v: string) => `Version ${v} (pre-alpha)`,
     check: "Check for updates",
     checking: "Checking",
     upToDate: "You have the latest version.",

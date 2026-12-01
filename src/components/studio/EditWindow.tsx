@@ -30,6 +30,7 @@ import { keySignature } from "@/lib/keyfacts";
 import { voicingsFor, Voicing } from "@/lib/chords";
 import { audioContext, playBars, Transport } from "@/lib/audio";
 import { CompTransport, forgetTake, peaksFor, playRegions, playTake, takeIsHere, takeRange } from "@/lib/comp";
+import { projectFiles } from "@/lib/projectFiles";
 import { barSeconds, compWithoutTake, CompPick, formatBbt, formatLength, formatMinSec, trackOfTake } from "@/lib/timeline";
 import { useAudioSettings } from "@/lib/audioSettings";
 import { useRecorder, Recording } from "@/lib/useRecorder";
@@ -119,7 +120,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Waar dit project staat: op de server bij je account, of alleen op deze computer. */
   const store = backend ?? (local ? localBackend : serverBackend);
   const [data, setData] = useState<SongData>(song.data);
-  const [takes, setTakes] = useState<Take[]>(initialTakes);
+  /** Alle takes van het project, ook weggegooide (die blijven tot opruimen, voor Ctrl+Z). */
+  const [allTakes, setTakes] = useState<Take[]>(initialTakes);
+  const takes = useMemo(() => {
+    const gone = new Set(data.removedTakes ?? []);
+    return gone.size ? allTakes.filter((t) => !gone.has(t.id)) : allTakes;
+  }, [allTakes, data.removedTakes]);
   const [title, setTitle] = useState(song.title);
   const bpm = data.bpm ?? 92;
   const bars = useMemo(() => flatBars(data), [data]);
@@ -639,15 +645,80 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (selected === groupId) setSelected(tracks.find((t) => t.group === groupId)?.id ?? tracks[0]?.id ?? "");
   }
 
-  async function deleteTrack(id: string, name: string) {
-    if (tracksOf(data).filter((t) => t.kind !== "group").length <= 1 && tracks.find((t) => t.id === id)?.kind !== "group") return;
-    if (!(await askConfirm(s.deleteTrackAsk(name), { danger: true, ok: s.askDelete, cancel: s.askCancel }))) return;
+  /**
+   * Sporen verwijderen zonder iets weg te gooien: alleen uit de lijst. Regions,
+   * drumblokken, effecten en het geluid blijven in het project, dus Ctrl+Z (of
+   * Undo in de melding) zet alles in één keer terug. Opruimen doet "Clean up unused audio".
+   */
+  function deleteTracks(ids: string[], withMembers = false) {
+    const all = tracksOf(dataRef.current);
+    const gone = new Set(ids);
+    if (withMembers) for (const t of all) if (t.group && gone.has(t.group)) gone.add(t.id);
+    const left = all.filter((t) => t.kind !== "group" && !gone.has(t.id));
+    if (!left.length) return setNotice(s.keepOneTrack);
     update((d) => {
-      d.tracks = tracksOf(d).filter((t) => t.id !== id);
-      for (const t of d.tracks) if (t.group === id) delete t.group;
+      d.tracks = tracksOf(d).filter((t) => !gone.has(t.id));
+      for (const t of d.tracks) if (t.group && gone.has(t.group)) delete t.group;
     });
-    if (selected === id) setSelected(tracks.find((t) => t.id !== id)?.id ?? "");
+    if (gone.has(selected)) setSelected(left[0].id);
+    setSelTracks(new Set());
+    setUndoNote(s.deletedTracks(all.filter((t) => gone.has(t.id)).map((t) => t.name).join(", ")));
   }
+  function deleteTrack(id: string) {
+    deleteTracks(chosen.has(id) ? [...chosen] : [id]);
+  }
+  // ---------------------------------------------------------------- opruimen
+  // Verwijderen gooit nooit geluid weg (zie deleteTracks, removeTake). Hier wel: wat
+  // het project niet meer gebruikt, voorgoed, na een rode vraag. Daarna is er geen
+  // weg terug, dus de geschiedenis voor ongedaan maken gaat leeg.
+  const [cleanOpen, setCleanOpen] = useState(false);
+  const [cleanHidden, setCleanHidden] = useState(false);
+  const [cleanRaw, setCleanRaw] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+  const trackIdSet = new Set(tracks.map((t) => t.id));
+  const removedSet = new Set(data.removedTakes ?? []);
+  const unusedTakes = allTakes.filter((t) => removedSet.has(t.id) || !trackIdSet.has(trackOfTake(t, firstTrackId)));
+  const hiddenUnused = takes.filter((t) => !unusedTakes.includes(t) && tracks.some((tr) => tr.hiddenTakes?.includes(t.id)));
+  const durOf = (list: Take[]) => {
+    const sec = Math.round(list.reduce((n, t) => n + t.durationMs, 0) / 1000);
+    return sec >= 60 ? `${Math.floor(sec / 60)} min ${sec % 60} s` : `${sec} s`;
+  };
+  async function runCleanup() {
+    const list = [...unusedTakes, ...(cleanHidden ? hiddenUnused : [])];
+    if (!(await askConfirm(s.cleanupAsk, { title: s.cleanup, danger: true, ok: s.cleanupGo, cancel: s.askCancel }))) return;
+    setCleaning(true);
+    let bytes = 0;
+    for (const t of list) {
+      bytes += await store.purgeAudio(t).catch(() => 0);
+      await store.deleteTake(t.id).catch(() => {});
+      forgetTake(t.id);
+    }
+    if (cleanRaw && native) bytes += await projectFiles.clearRecordings().catch(() => 0);
+    const ids = new Set(list.map((t) => t.id));
+    // Ook de gegevens die bij weggegooide sporen hoorden (regions, comps, drumblokken).
+    update((d) => {
+      const keep = new Set(tracksOf(d).map((t) => t.id));
+      d.removedTakes = (d.removedTakes ?? []).filter((id) => !ids.has(id));
+      if (!d.removedTakes.length) delete d.removedTakes;
+      for (const rec of [d.regions, d.comps, d.drumClips, d.compByTrack] as (Record<string, unknown> | undefined)[]) {
+        if (rec) for (const k of Object.keys(rec)) if (!keep.has(k)) delete rec[k];
+      }
+      for (const t of tracksOf(d)) if (t.hiddenTakes) t.hiddenTakes = t.hiddenTakes.filter((id) => !ids.has(id));
+    });
+    history.current = { past: [], future: [], at: 0 };
+    await refreshTakes();
+    setCleaning(false);
+    setCleanOpen(false);
+    setNotice(s.cleanupDone(list.length, bytes ? `${(bytes / 1048576).toFixed(1)} MB` : ""));
+  }
+
+  /** Na verwijderen: een melding met Undo. */
+  const [undoNote, setUndoNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!undoNote) return;
+    const t = setTimeout(() => setUndoNote(null), 10_000);
+    return () => clearTimeout(t);
+  }, [undoNote]);
 
   const mainRef = useRef<HTMLSpanElement>(null);
   const subRef = useRef<HTMLSpanElement>(null);
@@ -1668,20 +1739,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (!audition.current) setAuditioning(null);
   }
 
-  async function removeTake(take: Take) {
-    if (!(await askConfirm(s.deleteTakeAsk(take.name), { danger: true, ok: s.askDelete, cancel: s.askCancel }))) return;
+  /** Een take weggooien: weg uit beeld en uit de comp, het geluid blijft (Ctrl+Z zet hem terug). */
+  function removeTake(take: Take) {
     if (auditioning === take.id) {
       audition.current?.stop();
       setAuditioning(null);
     }
-    forgetTake(take.id);
     update((d) => {
       Object.assign(d, compWithoutTake(d, takesRef.current, take.id));
       if (d.regions) for (const k of Object.keys(d.regions)) d.regions[k] = d.regions[k].filter((r) => r.takeId !== take.id);
+      d.removedTakes = [...new Set([...(d.removedTakes ?? []), take.id])];
     });
-    await store.removeAudio(take);
-    await store.deleteTake(take.id);
-    await refreshTakes();
+    setUndoNote(s.deletedTake(take.name));
   }
 
   // ---------------------------------------------------------------- audio importeren
@@ -2728,7 +2797,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
       <div className="appbar" data-tauri-drag-region>
         <Brand />
-        <StudioMenus lang={lang} account={account}>
+        <StudioMenus lang={lang} account={account} setupItems={<button data-close onClick={() => setCleanOpen(true)}>{s.cleanup}…</button>}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
           <ViewMenu s={s} onCustomize={() => setCustomizing(true)} onHeaders={() => setHeadCustom(true)} mixWindow={{ on: detached, toggle: () => void detachMix() }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
         </StudioMenus>
@@ -3150,7 +3219,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                   <span className="tn" onDoubleClick={() => setRenaming({ id: tr.id, at: "side" })}>{tr.name}</span>
                 )}
                 {tracks.length > 1 && !recording && (
-                  <button className="del" title={s.deleteTrack} onClick={(e) => { e.stopPropagation(); deleteTrack(tr.id, tr.name); }}>×</button>
+                  <button className="del" title={s.deleteTrack} onClick={(e) => { e.stopPropagation(); deleteTrack(tr.id); }}>×</button>
                 )}
                 <Eye on={!tr.hidden} title={tr.hidden ? s.eyeShow : s.eyeHide} onToggle={() => setTracksHidden(chosen.has(tr.id) ? [...chosen] : [tr.id], !tr.hidden)} />
               </div>
@@ -3386,6 +3455,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                             ? { label: s.showTrackMenu, onClick: () => setTracksHidden(ids, false) }
                             : { label: ids.length > 1 ? s.hideTracksMenu(ids.length) : s.hideTrackMenu, onClick: () => setTracksHidden(ids, true) };
                         })(),
+                        ...(isGroup
+                          ? ([
+                              { label: s.deleteGroupKeep, onClick: () => deleteTracks([tr.id]) },
+                              { label: s.deleteGroupAll, danger: true, onClick: () => deleteTracks([tr.id], true) },
+                            ] as MenuItem[])
+                          : ([
+                              (() => {
+                                const ids = chosen.has(tr.id) ? [...chosen] : [tr.id];
+                                return { label: ids.length > 1 ? s.deleteTracksMenu(ids.length) : s.deleteTrackMenu, danger: true, onClick: () => deleteTracks(ids) };
+                              })(),
+                            ] as MenuItem[])),
+                        { kind: "sep" },
                         { label: `${s.customizeHeaders}…`, onClick: () => setHeadCustom(true) },
                         { label: `${s.layCustomize}…`, onClick: () => setCustomizing(true) },
                       ]);
@@ -4008,10 +4089,40 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       {native && view === "edit" && (
         <CaptureStrip s={s} channels={captureChannels} dropAt={captureDropAt} onPlace={placeCapture} openMenu={(e, items) => ctx.open(e, items)} pxPerSec={() => barW / barSecOf(bpm)} />
       )}
+      {cleanOpen && (
+        <div className="askover" onPointerDown={(e) => e.target === e.currentTarget && !cleaning && setCleanOpen(false)}>
+          <div className="ask cleanup" role="dialog" aria-modal="true">
+            <b className="askt">{s.cleanup}</b>
+            <p>{s.cleanupIntro}</p>
+            {unusedTakes.length + hiddenUnused.length === 0 && !native ? (
+              <p className="muted">{s.cleanupNothing}</p>
+            ) : (
+              <div className="opts">
+                <label className={unusedTakes.length ? "" : "off"}><input type="checkbox" checked={unusedTakes.length > 0} disabled readOnly /> {s.cleanupRemoved(unusedTakes.length, durOf(unusedTakes))}</label>
+                {hiddenUnused.length > 0 && <label><input type="checkbox" checked={cleanHidden} onChange={(e) => setCleanHidden(e.target.checked)} /> {s.cleanupHidden(hiddenUnused.length, durOf(hiddenUnused))}</label>}
+                {native && <label><input type="checkbox" checked={cleanRaw} onChange={(e) => setCleanRaw(e.target.checked)} /> {s.cleanupRecordings}</label>}
+              </div>
+            )}
+            <div className="askb">
+              <button className="b dark" disabled={cleaning} onClick={() => setCleanOpen(false)}>{s.askCancel}</button>
+              <button className="b danger" disabled={cleaning || (!unusedTakes.length && !(cleanHidden && hiddenUnused.length) && !cleanRaw)} onClick={() => void runCleanup()}>
+                {cleaning ? s.cleanupBusy : s.cleanupGo}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Meldingen rechtsboven in plaats van een statusbalk: alleen wat je moet weten,
           weg te klikken. Ontbrekende audio blijft weg tot je het project opnieuw opent. */}
       <div className="toasts" aria-live="polite">
         {saveFailed && <div className="toast err"><span>{s.saveFailed}</span></div>}
+        {undoNote && (
+          <div className="toast">
+            <span>{undoNote}</span>
+            <button className="b dark" onClick={() => { travel(true); setUndoNote(null); }}>{s.undoBtn}</button>
+            <button className="x" title={s.close} onClick={() => setUndoNote(null)}>×</button>
+          </div>
+        )}
         {revealHidden && (
           <div className="toast">
             <span>{s.hiddenShowing}</span>

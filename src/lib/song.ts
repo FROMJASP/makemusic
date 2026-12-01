@@ -118,6 +118,11 @@ export interface SongData {
    */
   regions?: Record<string, Region[]>;
   /**
+   * Weggegooide takes: weg uit beeld, maar het geluid blijft tot "Clean up unused audio",
+   * zodat Ctrl+Z ze altijd terugzet.
+   */
+  removedTakes?: string[];
+  /**
    * Per spoor meerdere comps om tussen te kiezen (zie src/lib/comps.ts). De
    * actieve comp staat altijd in `regions`; hier staan de andere bewaard.
    */

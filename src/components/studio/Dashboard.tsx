@@ -52,7 +52,7 @@ export interface ChallengeRow {
   majorOnly: boolean;
 }
 
-export function Dashboard({ lang, projects: firstPage, next: firstNext = null, total = 0, account }: { lang: Lang; projects: ProjectRow[]; next?: { at: string; id: string } | null; total?: number; account: Account | null }) {
+export function Dashboard({ lang, projects: firstPage, next: firstNext = null, account }: { lang: Lang; projects: ProjectRow[]; next?: { at: string; id: string } | null; total?: number; account: Account | null }) {
   const s = STUDIO[lang];
   const router = useRouter();
   const hot = useHotkeys();

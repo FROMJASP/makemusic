@@ -25,7 +25,7 @@ export default function Devlog() {
       </header>
       <main className="wrap devlog">
         <h1>Devlog</h1>
-        <p className="lead">What is new in OhMyDAW. The app updates itself, so you get all of this automatically. OhMyDAW is in pre-alpha: it changes every day and things can break.</p>
+        <p className="lead">What is new in OhMyDAW. The app updates itself, so you get all of this automatically.</p>
         <ol className="entries">
           {DEVLOG.map((e) => (
             <li key={`${e.date}-${e.version ?? e.title}`}>

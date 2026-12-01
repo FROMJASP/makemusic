@@ -81,6 +81,10 @@ export const projectFiles = {
   read: async (file: string) => JSON.parse(await call<string>("project_read", { file })) as ProjectFile,
   write: (file: string, project: ProjectFile) =>
     call<void>("project_write", { file, json: JSON.stringify(project), stamp: localStamp() }),
+  /** Ongebruikt geluid uit `Audio Files` echt weggooien; geeft de vrijgekomen bytes. */
+  deleteAudio: (dir: string, rels: string[]) => call<number>("project_audio_delete", { dir, rels }),
+  /** De ruwe opnames die de app 14 dagen bewaart nu weggooien (niet tijdens opnemen). */
+  clearRecordings: () => call<number>("recordings_clear"),
   /** Geluid in `Audio Files` (of `Bounces`); geeft het pad binnen het project. */
   writeAudio: (dir: string, name: string, ext: string, bytes: Uint8Array, sub: "Audio Files" | "Bounces" = "Audio Files") =>
     call<string>("project_audio_write", bytes, {
