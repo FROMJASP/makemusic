@@ -1632,3 +1632,9 @@ body.panning, body.panning * { cursor: var(--cur-grabbing, grabbing) !important;
 /* "+ New track" alleen als je eroverheen gaat (Jasper, 2-12-2026); de plek blijft klikbaar. */
 .studio .lane.addrow .addtrk { opacity: 0; transition: opacity .15s; }
 .studio .lane.addrow:hover .addtrk, .studio .lane.addrow .addtrk:focus-visible { opacity: 1; }
+/* Spoorkop: de inhoud in het midden van de hoogte, niet tegen de bovenrand. */
+.studio .hd.th .th-main { justify-content: center; }
+.studio .hd.th.s-l .th-main { justify-content: flex-start; padding-top: 4px; }
+/* De tijdliniaal onderaan loopt door onder de kop van de master: één strook, geen los vak. */
+.studio .rulers.bottom .lane.ruler > .hd { background: #1f1f21; border: 0; box-shadow: none; }
+.studio .rulers.bottom .lane.ruler { border-bottom: 0; }

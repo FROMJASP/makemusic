@@ -532,7 +532,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const kit = defaultKit(`${s.patternWord} 1`);
       update((d) => {
         const list = tracksOf(d);
-        d.tracks = [...list, { id, name: s.drumTrackName, channel: 0, armed: false, kind: "drums", drums: kit }];
+        const like = list.find((t) => t.id === selected)?.height;
+        d.tracks = [...list, { id, name: s.drumTrackName, channel: 0, armed: false, kind: "drums", drums: kit, ...(like ? { height: like } : {}) }];
         // Meteen een blok over het hele stuk, zodat je bij afspelen al een groove hoort.
         d.drumClips = { ...(d.drumClips ?? {}), [id]: [{ id: crypto.randomUUID(), patternId: kit.patterns[0].id, start: 0, bars: Math.max(1, total) }] };
       });
@@ -540,13 +541,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setDrumEditor(id);
       return;
     }
+    const newId = crypto.randomUUID();
     update((d) => {
       const list = tracksOf(d);
       const used = new Set(list.flatMap((t) => (t.stereo ? [t.channel, t.channel + 1] : [t.channel])));
       let channel = 0;
       while (stereo ? used.has(channel) || used.has(channel + 1) : used.has(channel)) channel += stereo ? 2 : 1;
-      d.tracks = [...list, { id: crypto.randomUUID(), name: `${s.trackWord} ${list.length + 1}`, channel, stereo, armed: false }];
+      // Een nieuw spoor krijgt de hoogte van het gekozen spoor, zoals in de meeste DAW's.
+      const like = list.find((t) => t.id === selected)?.height;
+      d.tracks = [...list, { id: newId, name: `${s.trackWord} ${list.length + 1}`, channel, stereo, armed: false, ...(like ? { height: like } : {}) }];
     });
+    setSelected(newId);
+    setSelTracks(new Set([newId]));
   }
 
   // ---------------------------------------------------------------- spoorhoogte
