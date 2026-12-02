@@ -7,8 +7,10 @@
 // spoor (of Enter: het gekozen spoor op de cursor) en het wordt een gewone take.
 //
 // De motor schrijft het naar schijf en houdt pieken per 10 ms; deze strook vraagt
-// acht keer per seconde alleen de nieuwe pieken op en tekent op een canvas, buiten
-// React om. Wheel scrolt terug in de tijd, Ctrl/Cmd + wheel zoomt.
+// tien keer per seconde alleen de nieuwe pieken op en tekent op een canvas, buiten
+// React om. Het wiel schuift door de bewaarde minuten (Shift fijner), Ctrl/Cmd zoomt.
+// Een keuze luister je terug met spatie of het knopje op de keuze: de motor speelt
+// dat stuk uit de capture, los van het project, en een playhead loopt erdoorheen.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
@@ -108,6 +110,12 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec,
   const [viewEnd, setViewEnd] = useState<number | null>(null);
   const [span, setSpan] = useState(60);
   const [busy, setBusy] = useState(false);
+  /** Kan deze app terugluisteren (vanaf 0.20.0)? Speelt er nu iets? */
+  const [canHear, setCanHear] = useState(false);
+  const [hearing, setHearing] = useState(false);
+  /** Waar het terugluisteren was bij het laatste pakketje, en wanneer. */
+  const aud = useRef({ pos: null as number | null, at: 0, until: 0 });
+  const playBtn = useRef<HTMLButtonElement>(null);
   const view = useRef({ end: null as number | null, span: 60, sel: null as { from: number; to: number } | null });
   useEffect(() => {
     view.current = { end: viewEnd, span, sel };
@@ -238,6 +246,37 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec,
       ctx.fillRect(toX(sl.from), 0, Math.max(1, toX(sl.to) - toX(sl.from)), H);
     }
     ctx.drawImage(t.cv, t.start - start / fpx, 0);
+    // De keuze springt eruit: wat erbuiten valt wordt gedimd, de randen krijgen een lijn.
+    if (sl) {
+      const x0 = toX(sl.from);
+      const x1 = toX(sl.to);
+      ctx.fillStyle = "rgba(10,10,12,.55)";
+      if (x0 > 0) ctx.fillRect(0, 0, Math.min(W, x0), H);
+      if (x1 < W) ctx.fillRect(Math.max(0, x1), 0, W - Math.max(0, x1), H);
+      ctx.fillStyle = "rgba(255,255,255,.7)";
+      ctx.fillRect(Math.round(x0), 0, dpr, H);
+      ctx.fillRect(Math.round(x1) - dpr, 0, dpr, H);
+    }
+
+    // De playhead: tijdens terugluisteren waar het is (tussen pakketjes geschat),
+    // anders op het begin van de keuze.
+    const a = aud.current;
+    const head = a.pos !== null ? Math.min(a.until, a.pos + ((performance.now() - a.at) / 1000) * d.sr) : sl ? sl.from : null;
+    if (head !== null) {
+      const hx = toX(head);
+      ctx.fillStyle = a.pos !== null ? "#fff" : "rgba(255,255,255,.55)";
+      ctx.fillRect(Math.round(hx) - dpr / 2, 0, Math.max(1, dpr), H);
+    }
+    const b = playBtn.current;
+    if (b) {
+      const bx = sl ? toX(sl.from) / dpr : -1;
+      if (sl && bx > -18 && bx < W / dpr) {
+        b.style.display = "";
+        b.style.transform = `translateX(${Math.max(2, bx + 3)}px)`;
+      } else {
+        b.style.display = "none";
+      }
+    }
 
     dirty.current = false;
     // liveEnd leest alleen refs.
@@ -250,7 +289,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec,
     const loop = () => {
       raf = requestAnimationFrame(loop);
       if (document.hidden || !data.current) return;
-      if (view.current.end !== null && !dirty.current) return;
+      if (view.current.end !== null && !dirty.current && aud.current.pos === null) return;
       // Meten kan vanuit een test: window.__capPerf = [] verzamelt de tekentijd per frame.
       const perf = (window as { __capPerf?: number[] }).__capPerf;
       const t0 = perf ? performance.now() : 0;
@@ -304,6 +343,19 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec,
         }
         packet(r.total, r.sampleRate);
         if (r.peaks.length) dirty.current = true;
+        // Terugluisteren: apps van voor 0.20.0 sturen dit veld niet mee.
+        if ("audition" in r) {
+          setCanHear(true);
+          const a = aud.current;
+          if (r.audition != null) {
+            a.pos = r.audition;
+            a.at = performance.now();
+          } else if (a.pos !== null) {
+            a.pos = null;
+            dirty.current = true;
+            setHearing(false);
+          }
+        }
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         // Een app van voor 0.17.0 kent dit niet: dan geen strook.
@@ -337,7 +389,8 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec,
     const edit = c.closest<HTMLElement>(".edit");
     const hd = c.closest(".lane")?.querySelector<HTMLElement>(":scope > .hd");
     const fit = () => {
-      if (edit && hd) c.style.width = `${Math.max(40, edit.clientWidth - hd.offsetWidth)}px`;
+      const box = c.parentElement;
+      if (edit && hd && box) box.style.width = `${Math.max(40, edit.clientWidth - hd.offsetWidth)}px`;
       dirty.current = true;
     };
     fit();
@@ -349,20 +402,36 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec,
       const d = data.current;
       if (!d) return;
       e.preventDefault();
+      // De tijdlijn eromheen mag dit wiel niet ook nog gebruiken.
+      e.stopPropagation();
       const { end, span: sp } = view.current;
       if (e.ctrlKey || e.metaKey) {
         const keep = Math.max(MIN_SPAN, (d.total - d.oldest) / d.sr);
         setSpan(Math.max(MIN_SPAN, Math.min(Math.max(60, keep), sp * Math.exp(e.deltaY * 0.002))));
         return;
       }
-      const dx = (e.deltaX || e.deltaY) * (sp / c.clientWidth) * d.sr;
+      const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? c.clientWidth : 1;
+      const dx = (e.deltaX || e.deltaY) * unit * (e.shiftKey ? 0.2 : 1) * (sp / c.clientWidth) * d.sr;
       const next = (end ?? liveEnd()) + dx;
       setViewEnd(next >= d.total ? null : Math.max(d.oldest + sp * d.sr * 0.25, next));
     };
     c.addEventListener("wheel", wheel, { passive: false });
+    // Boven de keuze een handje: die kun je naar een spoor slepen.
+    const hover = (e: PointerEvent) => {
+      const d = data.current;
+      const sl = view.current.sel;
+      if (!d || e.buttons) return;
+      const r = c.getBoundingClientRect();
+      const { end, span: sp } = view.current;
+      const f = (end ?? liveEnd()) - sp * d.sr * (1 - (e.clientX - r.left) / r.width);
+      const over = !!sl && f >= sl.from && f <= sl.to;
+      if ((c.dataset.over === "sel") !== over) c.dataset.over = over ? "sel" : "";
+    };
+    c.addEventListener("pointermove", hover);
     return () => {
       ro.disconnect();
       c.removeEventListener("wheel", wheel);
+      c.removeEventListener("pointermove", hover);
     };
     // liveEnd leest alleen refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -377,6 +446,30 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec,
     const f = end - view.current.span * d.sr * (1 - (clientX - r.left) / r.width);
     return Math.max(d.oldest, Math.min(d.total, Math.round(f)));
   };
+
+  /** Terugluisteren stoppen (ook als je een nieuwe keuze maakt of hem weghaalt). */
+  const stopHearing = () => {
+    if (aud.current.pos === null && !hearing) return;
+    aud.current.pos = null;
+    dirty.current = true;
+    setHearing(false);
+    void engine.captureAuditionStop().catch(() => {});
+  };
+  /** De keuze laten klinken vanaf zijn begin, of stoppen als hij al klinkt. */
+  const hear = async () => {
+    if (!sel || !canHear) return;
+    if (hearing) return stopHearing();
+    try {
+      const r = await engine.captureAudition(sel.from, sel.to, chanKey.split(",").map(Number));
+      aud.current = { pos: r.from, at: performance.now(), until: r.from + r.frames };
+      dirty.current = true;
+      setHearing(true);
+    } catch {
+      setHearing(false);
+    }
+  };
+  // Weg uit beeld of weg: niet doorspelen.
+  useEffect(() => () => void (aud.current.pos !== null && engine.captureAuditionStop().catch(() => {})), []);
 
   const place = async (drop: CaptureDrop | null) => {
     const d = data.current;
@@ -520,7 +613,10 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec,
       view.current.end = e0;
       setViewEnd(e0);
     }
-    if (!inside) e.currentTarget.setPointerCapture(e.pointerId);
+    if (!inside) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      stopHearing();
+    }
     let moved = false;
     const move = (ev: PointerEvent) => {
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
@@ -565,13 +661,12 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec,
 
   const size = headSize(height);
   return (
-    <div className={`lane trk caplane ${ghost ? "ghost" : ""}`}>
+    <div className={`lane trk special special-capture caplane ${ghost ? "ghost" : ""}`}>
       <div className={`hd th s-${size}`} style={{ height }} onContextMenu={menu} title={s.captureOnHint}>
         {resizer}
-        <span className="cb" style={{ background: "#ff4b3e" }} />
         <TrackHeadBody
           size={size}
-          name={<div className="name"><span className={`capdot ${want ? "on" : ""}`} aria-hidden /><span className="nm">{s.capture}</span></div>}
+          name={<div className="name"><span className={`capdot ${want && !unsupported ? "on" : ""}`} aria-hidden /><span className="nm">{s.capture}</span></div>}
           slots={{ kind: <span className="th-kind">{want ? s.captureMinutes(cfg.seconds / 60) : cfg.seconds ? s.captureNoTracks : s.captureOff}</span> }}
         />
       </div>
@@ -581,18 +676,42 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec,
         tabIndex={0}
         onContextMenu={menu}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && sel) {
+          if (e.key === " " && (sel || hearing) && !e.repeat) {
+            // Spatie luistert de keuze terug in plaats van het stuk af te spelen.
+            e.preventDefault();
+            e.stopPropagation();
+            if (hearing || !sel) stopHearing();
+            else void hear();
+          } else if (e.key === "Enter" && sel) {
             e.preventDefault();
             e.stopPropagation();
             void place(null);
           } else if (e.key === "Escape") {
             e.stopPropagation();
+            stopHearing();
             setSel(null);
             setViewEnd(null);
           }
         }}
       >
-        <canvas ref={canvas} className="capwave" onPointerDown={down} />
+        <div className="capview">
+          <canvas ref={canvas} className="capwave" onPointerDown={down} />
+          {canHear && sel && (
+            <button
+              ref={playBtn}
+              style={{ display: "none" }}
+              className={`capplay ${hearing ? "on" : ""}`}
+              title={hearing ? s.captureStopHear : s.captureHear}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                void hear();
+              }}
+            >
+              <svg viewBox="0 0 10 10" aria-hidden>{hearing ? <rect x="2" y="2" width="6" height="6" rx="1" fill="currentColor" /> : <path d="M3 1.8v6.4L8.4 5z" fill="currentColor" />}</svg>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

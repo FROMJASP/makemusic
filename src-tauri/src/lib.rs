@@ -358,6 +358,20 @@ fn engine_capture_take(app: tauri::AppHandle, audio: State<Audio>, from: u64, to
     with(&audio, |e| e.capture_export(from, to, &channels, &path))
 }
 
+/// Een stuk uit wat er meeliep terugluisteren, los van het project.
+#[tauri::command]
+fn engine_capture_audition(audio: State<Audio>, from: u64, to: u64, channels: Vec<u16>) -> Result<ohmydaw_engine::capture::CaptureExport, String> {
+    with(&audio, |e| e.capture_audition(from, to, &channels))
+}
+
+#[tauri::command]
+fn engine_capture_audition_stop(audio: State<Audio>) -> Result<(), String> {
+    with(&audio, |e| {
+        e.capture_audition_stop();
+        Ok(())
+    })
+}
+
 #[tauri::command]
 fn engine_position(audio: State<Audio>, frame: f64) -> Result<ohmydaw_engine::tempo::Position, String> {
     with(&audio, |e| Ok(e.position_of(frame)))
@@ -441,6 +455,8 @@ pub fn run() {
             engine_capture_set,
             engine_capture_peaks,
             engine_capture_take,
+            engine_capture_audition,
+            engine_capture_audition_stop,
             engine_take_from_recording,
             engine_take_to_project,
             engine_load_file,

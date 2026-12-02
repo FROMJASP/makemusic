@@ -14,6 +14,19 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-02",
+    version: "0.20.0",
+    title: "Always recording: listen back before you keep it",
+    items: [
+      "Always recording now looks like what it is: a system track with a red recording light that slowly pulses while it keeps your inputs, darker than your own tracks.",
+      "Select a piece and press Space (or the small play button on it) to hear it, straight from what was captured, without touching your song. A playhead runs through the piece; select again and it starts from there.",
+      "Scroll over the track to go back and forth through the minutes it keeps (Shift for fine steps). Over a selection the hand cursor shows you can drag it onto a track.",
+    ],
+    media: [
+      { src: "/devlog/capture-hear.png", alt: "A selected piece in the Always recording track with its play button and playhead", caption: "Select, press Space, hear it. Then drag it onto a track." },
+    ],
+  },
+  {
+    date: "2026-12-02",
     title: "Smoother zoom, drag tracks anywhere, green groups",
     items: [
       "Zooming glides instead of jumping, and the bar under your mouse stays where it is.",

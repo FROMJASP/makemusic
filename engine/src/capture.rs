@@ -69,6 +69,8 @@ pub struct CapturePeaks {
     pub peaks: Vec<u8>,
     pub channels: Vec<u16>,
     pub keep_seconds: u32,
+    /// Waar het terugluisteren nu is (monster van de capture-teller), of niets.
+    pub audition: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -201,14 +203,15 @@ impl Capture {
             peaks: g.peaks.iter().skip(skip).copied().collect(),
             channels: g.want.clone(),
             keep_seconds: (g.keep / self.sample_rate.max(1) as u64) as u32,
+            audition: None,
         }
     }
 
-    /// Monsters `from` tot `to` van de gevraagde ingangskanalen als wav (32 bit
-    /// float) op `path`. Wat niet meer bewaard is valt eraf; een kanaal dat in een
-    /// stuk niet meeliep is daar stil. Leest buiten het slot, zodat meeopnemen
+    /// Monsters `from` tot `to` van de gevraagde ingangskanalen, per kanaal, met
+    /// waar het echt begint. Wat niet meer bewaard is valt eraf; een kanaal dat in
+    /// een stuk niet meeliep is daar stil. Leest buiten het slot, zodat meeopnemen
     /// gewoon doorgaat.
-    pub fn export(&self, from: u64, to: u64, channels: &[u16], path: &Path) -> Result<CaptureExport, String> {
+    pub fn read(&self, from: u64, to: u64, channels: &[u16]) -> Result<(u64, Vec<Vec<f32>>), String> {
         if channels.is_empty() {
             return Err("geen kanalen".into());
         }
@@ -250,6 +253,13 @@ impl Capture {
                 out[k][at..at + data[j].len()].copy_from_slice(&data[j]);
             }
         }
+        Ok((a, out))
+    }
+
+    /// Hetzelfde stuk als wav (32 bit float) op `path`.
+    pub fn export(&self, from: u64, to: u64, channels: &[u16], path: &Path) -> Result<CaptureExport, String> {
+        let (a, out) = self.read(from, to, channels)?;
+        let len = out.first().map(|c| c.len()).unwrap_or(0);
         let spec = hound::WavSpec { channels: channels.len() as u16, sample_rate: self.sample_rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
         let mut w = hound::WavWriter::create(path, spec).map_err(|e| e.to_string())?;
         for i in 0..len {
@@ -318,6 +328,76 @@ fn clear(g: &mut Inner) {
     g.acc = 0.0;
     g.acc_n = 0;
     g.run += 1;
+}
+
+/// Een stuk uit de capture om terug te luisteren, al als stereo. Staat los van
+/// het project: het klinkt bovenop alles, zonder fader of effecten.
+pub struct Audition {
+    /// Monster van de capture-teller waar het stuk begint.
+    pub from: u64,
+    pub l: Vec<f32>,
+    pub r: Vec<f32>,
+}
+
+/// Korte in- en uitfade tegen een tik: 4 ms.
+pub fn audition_fade(sample_rate: u32) -> u64 {
+    (sample_rate as u64 / 250).max(1)
+}
+
+impl Audition {
+    pub fn empty() -> Audition {
+        Audition { from: 0, l: vec![], r: vec![], }
+    }
+
+    /// Van ingangskanalen naar stereo: één kanaal in het midden, twee als links
+    /// en rechts, meer kanalen samen in het midden.
+    pub fn from_channels(from: u64, mut ch: Vec<Vec<f32>>) -> Audition {
+        match ch.len() {
+            0 => Audition { from, l: vec![], r: vec![] },
+            1 => {
+                let l = ch.pop().unwrap();
+                Audition { from, r: l.clone(), l }
+            }
+            2 => {
+                let r = ch.pop().unwrap();
+                let l = ch.pop().unwrap();
+                Audition { from, l, r }
+            }
+            n => {
+                let len = ch[0].len();
+                let g = 1.0 / (n as f32).sqrt();
+                let mut l = vec![0f32; len];
+                for c in &ch {
+                    for (o, v) in l.iter_mut().zip(c) {
+                        *o += v * g;
+                    }
+                }
+                Audition { from, r: l.clone(), l }
+            }
+        }
+    }
+
+    /// Telt vanaf `pos` bij `l` en `r` op. `stopping`: uitfaden binnen deze buffer.
+    /// Geeft de nieuwe plek, of None als het stuk klaar is. Geen allocatie: dit
+    /// draait in de audiothread.
+    pub fn render(&self, pos: u64, stopping: bool, fade: u64, l: &mut [f32], r: &mut [f32]) -> Option<u64> {
+        let len = self.l.len() as u64;
+        let fade = fade.max(1);
+        for i in 0..l.len() {
+            let idx = pos + i as u64;
+            if idx >= len || (stopping && i as u64 >= fade) {
+                return None;
+            }
+            let mut g = 1f32.min(idx as f32 / fade as f32).min((len - idx) as f32 / fade as f32);
+            if stopping {
+                g *= 1.0 - i as f32 / fade as f32;
+            }
+            l[i] += self.l[idx as usize] * g;
+            r[i] += self.r[idx as usize] * g;
+        }
+        let next = pos + l.len() as u64;
+        if next >= len { None } else { Some(next) }
+    }
 }
 
 #[cfg(test)]
@@ -416,5 +496,48 @@ mod tests {
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
         assert_eq!(c.peaks(0).total, 0);
         let _ = std::fs::remove_dir_all(&d);
+    }
+    #[test]
+    fn audition_plays_with_fades_and_stops() {
+        let a = Audition::from_channels(100, vec![vec![1.0; 1000]]);
+        assert_eq!(a.from, 100);
+        let fade = 10;
+        let mut l = vec![0f32; 256];
+        let mut r = vec![0f32; 256];
+        let p = a.render(0, false, fade, &mut l, &mut r).unwrap();
+        assert_eq!(p, 256);
+        assert_eq!(l[0], 0.0); // inzetten zonder tik
+        assert!((l[5] - 0.5).abs() < 1e-6);
+        assert_eq!(l[100], 1.0);
+        assert_eq!(l, r); // mono in het midden
+        // Doorspelen tot het eind: klaar, en het laatste monster is uitgefaded.
+        let mut pos = Some(p);
+        let mut last = vec![];
+        while let Some(at) = pos {
+            l.fill(0.0);
+            r.fill(0.0);
+            pos = a.render(at, false, fade, &mut l, &mut r);
+            last = l.clone();
+        }
+        // 1000 = 3*256 + 232: de laatste buffer heeft 232 monsters, de rest stil.
+        assert!(last[231] > 0.0 && last[231] < 0.2);
+        assert_eq!(last[232], 0.0);
+        // Stoppen fadet binnen deze buffer uit en is dan klaar.
+        l.fill(0.0);
+        r.fill(0.0);
+        assert_eq!(a.render(300, true, fade, &mut l, &mut r), None);
+        assert_eq!(l[0], 1.0);
+        assert!(l[9] > 0.0 && l[9] < 0.2);
+        assert_eq!(l[10], 0.0);
+    }
+
+    #[test]
+    fn audition_stereo_and_many_channels() {
+        let a = Audition::from_channels(0, vec![vec![0.5; 4], vec![-0.5; 4]]);
+        assert_eq!(a.l, vec![0.5; 4]);
+        assert_eq!(a.r, vec![-0.5; 4]);
+        let b = Audition::from_channels(0, vec![vec![1.0; 4], vec![1.0; 4], vec![1.0; 4], vec![1.0; 4]]);
+        assert!((b.l[0] - 2.0).abs() < 1e-6);
+        assert_eq!(b.l, b.r);
     }
 }

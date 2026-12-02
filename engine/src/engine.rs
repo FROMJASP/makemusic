@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::align::{transport_frame_at, OutputClock};
 use crate::arrange::{Arrangement, ArrangementSpec, Sample};
-use crate::capture::{Capture, CaptureExport, CapturePeaks};
+use crate::capture::{audition_fade, Audition, Capture, CaptureExport, CapturePeaks};
 use crate::monitor::{MonitorSpec, Monitors};
 use crate::playback::{Controls, Player};
 use crate::devices;
@@ -149,6 +149,10 @@ struct Shared {
     input_gain: Vec<AtomicU32>,
     /// Altijd meeopnemen aan: de ingang gaat ook naar de capture-ring.
     capture_on: AtomicBool,
+    /// Terugluisteren uit de capture: het stuk (alleen vervangen) en waar het is (NONE = stil).
+    audition: ArcSwap<Audition>,
+    audition_pos: AtomicU64,
+    audition_stop: AtomicBool,
 }
 
 struct WavJob {
@@ -178,6 +182,8 @@ pub struct Engine {
     /// Vervangen arrangementen blijven hier even bestaan, zodat de audiothread
     /// nooit degene is die ze opruimt (dat zou geheugen vrijgeven in de callback).
     retired: Mutex<Vec<(Instant, Arc<Arrangement>)>>,
+    /// Hetzelfde voor vervangen stukken om terug te luisteren.
+    retired_audition: Mutex<Vec<(Instant, Arc<Audition>)>>,
 }
 
 fn f32_bits(v: f32) -> u32 {
@@ -258,6 +264,7 @@ impl Engine {
             capture,
             samples: Mutex::new(HashMap::new()),
             retired: Mutex::new(vec![]),
+            retired_audition: Mutex::new(vec![]),
         })
     }
 
@@ -469,7 +476,45 @@ impl Engine {
     }
 
     pub fn capture_peaks(&self, since: u64) -> CapturePeaks {
-        self.capture.peaks(since)
+        let mut p = self.capture.peaks(since);
+        let pos = self.shared.audition_pos.load(Ordering::Acquire);
+        if pos != NONE {
+            p.audition = Some(self.shared.audition.load().from + pos);
+        }
+        p
+    }
+
+    /// Een stuk uit de capture laten klinken, bovenop alles (los van het project).
+    /// Hoogstens vijf minuten. Geeft waar het echt begint en hoe lang het is.
+    pub fn capture_audition(&self, from: u64, to: u64, channels: &[u16]) -> Result<CaptureExport, String> {
+        let max = self.info.sample_rate as u64 * 300;
+        let (a, data) = self.capture.read(from, to.min(from + max), channels)?;
+        let frames = data.first().map(|c| c.len() as u64).unwrap_or(0);
+        self.capture_audition_stop();
+        let old = self.shared.audition.swap(Arc::new(Audition::from_channels(a, data)));
+        {
+            let mut retired = self.retired_audition.lock().unwrap();
+            let now = Instant::now();
+            retired.retain(|(at, _)| now.duration_since(*at) < Duration::from_secs(2));
+            retired.push((now, old));
+        }
+        self.shared.audition_stop.store(false, Ordering::Release);
+        self.shared.audition_pos.store(0, Ordering::Release);
+        Ok(CaptureExport { path: String::new(), from: a, frames })
+    }
+
+    /// Terugluisteren stoppen, met een korte uitfade.
+    pub fn capture_audition_stop(&self) {
+        if self.shared.audition_pos.load(Ordering::Acquire) == NONE {
+            return;
+        }
+        self.shared.audition_stop.store(true, Ordering::Release);
+        let until = Instant::now() + Duration::from_millis(150);
+        while self.shared.audition_pos.load(Ordering::Acquire) != NONE && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        self.shared.audition_pos.store(NONE, Ordering::Release);
+        self.shared.audition_stop.store(false, Ordering::Release);
     }
 
     pub fn capture_export(&self, from: u64, to: u64, channels: &[u16], path: &std::path::Path) -> Result<CaptureExport, String> {
@@ -671,6 +716,9 @@ fn open_at(
         count_in: AtomicU64::new(0),
         input_gain: (0..MAX_CHANNELS).map(|_| AtomicU32::new(f32_bits(1.0))).collect(),
         capture_on: AtomicBool::new(false),
+        audition: ArcSwap::from_pointee(Audition::empty()),
+        audition_pos: AtomicU64::new(NONE),
+        audition_stop: AtomicBool::new(false),
     });
 
     let mut streams = vec![];
@@ -833,6 +881,16 @@ where
                     shared.stop_request.store(false, Ordering::Release);
                     was_playing = false;
                 }
+            }
+
+            // Terugluisteren uit de capture, bovenop wat er speelt.
+            let apos = shared.audition_pos.load(Ordering::Acquire);
+            if apos != NONE {
+                let a = shared.audition.load();
+                let stopping = shared.audition_stop.load(Ordering::Acquire);
+                let next = a.render(apos, stopping, audition_fade(sample_rate), l, r);
+                // Alleen bijwerken als niemand intussen een nieuw stuk zette.
+                let _ = shared.audition_pos.compare_exchange(apos, next.unwrap_or(NONE), Ordering::AcqRel, Ordering::Acquire);
             }
 
             for i in 0..frames {

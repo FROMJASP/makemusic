@@ -690,6 +690,14 @@ nooit een tweede.
   rechterrand; scrollen van de tijdlijn verschuift hem niet. Hoogte via `pseudoHeights.__capture`,
   verbergen via `captureSettings.visible` (oogje, H toont hem gedimd); het meeopnemen loopt ook
   verborgen door (de component blijft gemount, `show` bepaalt alleen het spoor).
+  **Systeemspoor en terugluisteren** (2-12-2026, 0.20.0): klassen `lane trk special special-capture`
+  (Click: `special-click`; de kop volgt de gedeelde `.special`-stijl), rode lijn links en een pulserend lampje (`cap-pulse`). Spatie of
+  het knopje op de keuze (`.capplay`) luistert terug: `engine_capture_audition(from,to,channels)` leest
+  het stuk (`Capture::read`, max 5 min) en de uitgang mengt het erbovenop (`Audition::render`, 4 ms
+  fades, los van het project); `engine_capture_audition_stop`. Waar het is komt mee in de pieken
+  (`audition`, null = stil; ontbreekt bij apps van voor 0.20.0, dan geen knopje). Wiel schuift door de
+  tijd (Shift fijner, stopPropagation zodat de tijdlijn niet meescrolt), boven de keuze `--cur-grab`.
+  Test: `.qa-out/site/capture-hear.mjs`.
 - **Tape-stand (varispeed)** (2-12-2026, 0.19.0, Jasper: "lage bpm opnemen dan bpm verhogen en dan
   speelt die het gewoon sneller af zoals tape machine"): `SongData.tape`, rechtsklik op het tempo
   (`.tempowrap`), oranje TAPE-label ernaast zolang hij aan staat (klik zet uit). Een region speelt dan

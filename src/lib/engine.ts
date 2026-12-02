@@ -107,6 +107,8 @@ export interface CapturePeaks {
   peaks: number[];
   channels: number[];
   keepSeconds: number;
+  /** Waar het terugluisteren is (monster van de capture-teller), of null. Vanaf app 0.20.0. */
+  audition?: number | null;
 }
 
 export interface CaptureExport {
@@ -170,4 +172,7 @@ export const engine = {
   capturePeaks: (since: number) => call<CapturePeaks>("engine_capture_peaks", { since }),
   /** Een stuk van wat er meeliep als opname in de map van de app; daarna als elke opname naar een take. */
   captureTake: (from: number, to: number, channels: number[]) => call<CaptureExport>("engine_capture_take", { from, to, channels }),
+  /** Een stuk terugluisteren (vanaf app 0.20.0), los van het project. */
+  captureAudition: (from: number, to: number, channels: number[]) => call<CaptureExport>("engine_capture_audition", { from, to, channels }),
+  captureAuditionStop: () => call<void>("engine_capture_audition_stop"),
 };
