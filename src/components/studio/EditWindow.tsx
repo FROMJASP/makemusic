@@ -2645,10 +2645,35 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: s.timeRulerBottom, checked: timeBottom, onClick: () => setLayout({ ...layoutNow(), timeBottom: !timeBottom }) },
     ];
   const rulerMenu = (e: React.MouseEvent) => ctx.open(e, rulerItems());
+  /** Count In als één menuregel: de naam zet hem aan of uit, de maten staan ernaast (kiezen zet hem ook aan). */
+  const countInChoice: MenuItem = {
+    kind: "choice", label: s.countIn, checked: countIn, onToggle: () => setCountIn((v) => !v), value: countIn ? countInBars : null,
+    onPick: (v) => { setCountInBars(Number(v)); setCountIn(true); },
+    options: [1, 2, 4].map((n) => ({ value: n, label: s.countInBarsN(n) })),
+  };
+  /** Knoppen boven de spoorkoppen, in de kop van de linialen: spoor erbij, verborgen sporen tonen. */
+  const hiddenCount = tracks.filter((x) => x.hidden).length + hiddenLanes.length + (captureCfg.visible ? 0 : native ? 1 : 0);
+  const nTop = (Object.values(topRulers) as boolean[]).filter(Boolean).length;
+  const hdTools = (
+    <div className="hdtools" style={{ height: Math.max(1, nTop) * 19 - 1 }} onContextMenu={(e) => e.stopPropagation()}>
+      <button className="b dark" title={s.addTrack} disabled={recording} onClick={openAddMenu}>
+        <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.6" /></svg>
+        {s.trackShort}
+      </button>
+      <button className={`b dark hidtog ${revealHidden ? "on" : ""}`} disabled={!hiddenCount && !revealHidden} {...hot.hk("showHidden")}
+        title={revealHidden ? s.hideHiddenHint : s.showHiddenHint} onClick={() => setRevealHidden((v) => !v)}>
+        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden>
+          <path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" strokeWidth="1.3" />
+          <circle cx="8" cy="8" r="2" fill="currentColor" />
+        </svg>
+        {hiddenCount > 0 ? s.hiddenTracksCount(hiddenCount) : s.noneHidden}
+      </button>
+    </div>
+  );
   /** De tijdliniaal (min:sec): bovenin tussen de andere, of onderaan (standaard). */
   const minsecLaneEl = () => (
 <div className={`lane ruler ${firstRuler === "minsec" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu}></div>
+              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "minsec" && hdTools}</div>
               <div className="tl num" style={{ width }} title={s.minSec} onContextMenu={rulerMenu} {...(loopRuler === "minsec" ? loopProps : tlProps)}>
                 {loopRuler === "minsec" && loopBand()}
                 {secondsLabel.map((sec) => (
@@ -3023,7 +3048,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <span className="cb" style={{ background: "#e4e4e4" }} />
         <TrackHeadBody
           size={headSize(masterH)}
-          name={<div className="name"><span className="nm">{s.master}</span></div>}
+          name={<div className="name">{revealHidden && <Eye on={!laneHidden("__master")} title={laneHidden("__master") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__master")} />}<span className="nm">{s.master}</span></div>}
           slots={{
             fader: (
               <MeterFader
@@ -3337,11 +3362,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 { label: s.recModeReplace, checked: recMode === "replace", onClick: () => setRecMode("replace") },
                 { kind: "sep" },
                 ...(native
-                  ? [0, 1, 2, 3, 5].map((n) => ({ label: s.preRollN(n), checked: preRollSec === n, onClick: () => setPreRollSec(n) }))
+                  ? [{ kind: "choice" as const, label: s.preRoll, title: s.preRollHint, value: preRollSec, onPick: (v: number | string) => setPreRollSec(Number(v)),
+                      options: [0, 1, 2, 3, 5].map((n) => ({ value: n, label: n ? `${n} s` : s.off })) }]
                   : []),
-                ...(native ? [{ kind: "sep" as const }] : []),
-                { label: s.countIn, checked: countIn, onClick: () => setCountIn((v) => !v) },
-                ...[1, 2, 4].map((n) => ({ label: s.countInBarsN(n), checked: countInBars === n, onClick: () => setCountInBars(n) })),
+                countInChoice,
                 { kind: "sep" as const },
                 { label: s.click, checked: click, onClick: () => setClick((v) => !v) },
                 { label: `${s.click}: ${s.onlyRecording.toLowerCase()}`, checked: clickRecOnly, onClick: () => setClickRecOnly((v) => !v) },
@@ -3393,10 +3417,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <svg className="ico" viewBox="0 0 14 12"><path d="M2 8V5a2 2 0 0 1 2-2h7l-2-2M12 4v3a2 2 0 0 1-2 2H3l2 2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
           </button>
         </div>
-        <div className="lcdbox counter">
-          <span className="big num" ref={mainRef} />
-          <span className="sub num" ref={subRef} />
-        </div>
         </div>
         <div className="tgroup right">
         <div className="col">
@@ -3409,9 +3429,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               onContextMenu={(e) =>
                 ctx.open(e, [
                   { kind: "title", label: s.countInSettings },
-                  { label: s.countIn, checked: countIn, onClick: () => setCountIn((v) => !v) },
-                  { kind: "sep" },
-                  ...[1, 2, 4].map((n) => ({ label: s.countInBarsN(n), checked: countInBars === n, onClick: () => setCountInBars(n) })),
+                  countInChoice,
                   { kind: "sep" as const },
                   { label: s.onlyRecording, checked: countInRecOnly, onClick: () => setCountInRecOnly((v) => !v) },
                 ])
@@ -3641,7 +3659,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             {/* De linialen blijven bovenaan staan als je door de sporen scrolt, zoals in elke DAW. */}
             <div className="rulers">
             {rulers.bars && <div className={`lane ruler ${firstRuler === "bars" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}></div>
+              <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{firstRuler === "bars" && hdTools}</div>
               <div className="tl num" style={{ width }} title={`${s.barsBeats}. ${s.loopHint}`} onContextMenu={rulerMenu} {...loopProps}>
                 {Array.from({ length: shown }, (_, i) => (
                   <span key={i} className={`t ${i >= total ? "past" : ""}`} style={{ left: i * barW }}>{(barW >= 36 || i % 2 === 0) ? i + 1 : ""}</span>
@@ -3651,7 +3669,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             </div>}
             {rulers.minsec && !timeBottom && minsecLaneEl()}
             {rulers.key && <div className={`lane ruler ${firstRuler === "key" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu}></div>
+              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "key" && hdTools}</div>
               <div className="tl" style={{ width }} title={s.keyRuler} onContextMenu={rulerMenu} {...(loopRuler === "key" ? loopProps : tlProps)}>
                 {loopRuler === "key" && loopBand()}
                 {sections
@@ -3668,7 +3686,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               </div>
             </div>}
             {rulers.chords && <div className={`lane ruler ${firstRuler === "chords" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu}></div>
+              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "chords" && hdTools}</div>
               <div
                 className="tl" style={{ width }} {...tlProps} title={s.chordEditHint}
                 onDoubleClick={(e) => openChordEditor(barFromEvent(e))}
@@ -3709,7 +3727,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               </div>
             </div>}
             {rulers.markers && <div className={`lane ruler ${firstRuler === "markers" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu}></div>
+              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "markers" && hdTools}</div>
               <div className="tl" style={{ width }} title={s.markers} onContextMenu={rulerMenu} {...(loopRuler === "markers" ? loopProps : tlProps)}>
                 {loopRuler === "markers" && loopBand()}
                 {sections.map((x) => (
@@ -3723,6 +3741,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
             {/* klik en akkoordbegeleiding: echte sporen die je kunt dempen */}
             {(revealHidden || !laneHidden("__click")) && <PseudoTrack ghost={laneHidden("__click")} special="click" onMenu={openClickMenu}
+              eye={revealHidden && <Eye on={!laneHidden("__click")} title={laneHidden("__click") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__click")} />}
               icon={<svg className="sp-ico" viewBox="0 0 14 14" aria-hidden><path d="M5 1.5h4l2.6 11H2.4z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /><path d="M7 9.5 10.5 3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>}
               name={s.clickTrack} color={data.mix?.click?.color ?? "#8c8c8c"}
               onColor={(e) => setColorPick({ id: "__click", x: e.clientX, y: e.clientY })} info={s.click} width={width} grid={gridBg} tl={tlProps}
@@ -3736,7 +3755,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             {native && (
               <CaptureStrip s={s} channels={captureChannels} dropAt={captureDropAt} onPlace={placeCapture} openMenu={(e, items) => ctx.open(e, items)}
                 pxPerSec={() => barW / barSecOf(bpm)} width={width} height={pseudoH("__capture")} resizer={pseudoResizer("__capture")}
-                show={captureCfg.visible || revealHidden} ghost={!captureCfg.visible} />
+                show={captureCfg.visible || revealHidden} ghost={!captureCfg.visible}
+                eye={revealHidden && <Eye on={captureCfg.visible} title={captureCfg.visible ? s.eyeHide : s.eyeShow} onToggle={() => setCapture({ visible: !captureCfg.visible })} />} />
             )}
 
 
@@ -3879,6 +3899,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                       )}
                       {renaming?.id === tr.id && renaming.at === "head" ? null : (
                         <div className="name" title={s.renameHint} {...(selected === tr.id ? hot.hk("renameTrack") : {})} onDoubleClick={(e) => { e.stopPropagation(); setRenaming({ id: tr.id, at: "head" }); }}>
+                          {revealHidden && <Eye on={!tr.hidden} title={tr.hidden ? s.eyeShow : s.eyeHide} onToggle={() => setTracksHidden(chosen.has(tr.id) ? [...chosen] : [tr.id], !tr.hidden)} />}
                           <span className="nm">{tr.name}</span>
                           {tr.stereo && <span className="st" title={s.stereoTrack}>st</span>}
                         </div>
@@ -4517,12 +4538,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <button className="x" title={s.close} onClick={() => setUndoNote(null)}>×</button>
           </div>
         )}
-        {revealHidden && (
-          <div className="toast">
-            <span>{s.hiddenShowing}</span>
-            <button className="x" title={s.close} onClick={() => setRevealHidden(false)}>×</button>
-          </div>
-        )}
         {(rec.error || notice) && (
           <div className={`toast ${rec.error ? "err" : ""}`}>
             <span>{rec.error ? s.micDenied : notice}</span>
@@ -4542,7 +4557,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 }
 
 function PseudoTrack({
-  ghost, onMenu, special, icon, onColor, db, onDb, dbHint, name, color, width, grid, tl, muted, soloed, onMute, onSolo, meter, children, height, resizer,
+  ghost, eye, onMenu, special, icon, onColor, db, onDb, dbHint, name, color, width, grid, tl, muted, soloed, onMute, onSolo, meter, children, height, resizer,
 }: {
   name: string; color: string; info: string; width: number; grid: string;
   tl: Record<string, unknown>; muted: boolean; soloed: boolean;
@@ -4551,6 +4566,8 @@ function PseudoTrack({
   db: number; onDb(db: number): void; dbHint: string;
   onColor?: (e: React.MouseEvent) => void;
   ghost?: boolean;
+  /** Het oogje (alleen als verborgen sporen getoond worden). */
+  eye?: React.ReactNode;
   /** Rechtsklik op de kop (bij Click: de instellingen van de klik). */
   onMenu?: (e: React.MouseEvent) => void;
   /** Een vast systeemspoor met een eigen uiterlijk (`special-<naam>`). */
@@ -4564,7 +4581,7 @@ function PseudoTrack({
         <span className={`cb ${onColor ? "pick" : ""}`} style={{ background: color }} onClick={(e) => { if (!onColor) return; e.stopPropagation(); onColor(e); }} />
         <TrackHeadBody
           size={headSize(height)}
-          name={<div className="name">{icon}<span className="nm">{name}</span></div>}
+          name={<div className="name">{eye}{icon}<span className="nm">{name}</span></div>}
           slots={{
             solo: <button className={`b solo ${soloed ? "on" : ""}`} onClick={onSolo}>S</button>,
             mute: <button className={`b mute ${muted ? "on" : ""}`} onClick={onMute}>M</button>,
@@ -5032,7 +5049,7 @@ function ClickVolume({ label, db, onChange }: { label: string; db: number; onCha
 /** Het oogje in de Tracks-lijst: open is zichtbaar, doorgestreept is verborgen. */
 function Eye({ on, title, onToggle }: { on: boolean; title: string; onToggle(): void }) {
   return (
-    <button className={`eye ${on ? "" : "off"}`} title={title} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onToggle(); }}>
+    <button className={`eye ${on ? "" : "off"}`} title={title} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onToggle(); }}>
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
         <path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" strokeWidth="1.3" />
         <circle cx="8" cy="8" r="2" fill="currentColor" />

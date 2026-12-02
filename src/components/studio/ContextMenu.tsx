@@ -10,7 +10,12 @@ export type MenuItem =
   | { kind?: "item"; label: string; onClick(): void; checked?: boolean; disabled?: boolean; hint?: string }
   | { kind: "sep" }
   | { kind: "title"; label: string }
-  | { kind: "custom"; render: () => React.ReactNode };
+  | { kind: "custom"; render: () => React.ReactNode }
+  /**
+   * Eén regel met de keuzes ernaast (zoals pre-roll: Off 1 2 3 5 s) in plaats van
+   * een regel per waarde. Met `onToggle` is de naam zelf een aan/uit-schakelaar.
+   */
+  | { kind: "choice"; label: string; title?: string; options: { label: string; value: number | string }[]; value: number | string | null; onPick(v: number | string): void; checked?: boolean; onToggle?(): void };
 
 export interface MenuState {
   x: number;
@@ -78,6 +83,28 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose
         if (it.kind === "sep") return <hr key={i} />;
         if (it.kind === "title") return <div key={i} className="ttl">{it.label}</div>;
         if (it.kind === "custom") return <div key={i} className="custom">{it.render()}</div>;
+        if (it.kind === "choice") {
+          const toggle = it.onToggle;
+          return (
+            <div key={i} className="choice" title={it.title}>
+              {toggle ? (
+                <button role="menuitemcheckbox" aria-checked={!!it.checked} className={it.checked ? "checked" : ""} onClick={() => { toggle(); onClose(); }}>
+                  <span className="mark">{it.checked ? "✓" : ""}</span>
+                  <span>{it.label}</span>
+                </button>
+              ) : (
+                <span className="lbl"><span className="mark" /><span>{it.label}</span></span>
+              )}
+              <span className="seg">
+                {it.options.map((o) => (
+                  <button key={o.value} role="menuitemradio" aria-checked={o.value === it.value} className={o.value === it.value ? "on" : ""} onClick={() => { it.onPick(o.value); onClose(); }}>
+                    {o.label}
+                  </button>
+                ))}
+              </span>
+            </div>
+          );
+        }
         return (
           <button
             key={i}

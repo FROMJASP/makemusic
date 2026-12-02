@@ -353,6 +353,15 @@ nooit een tweede.
   audio, `runCleanup`): na een rode vraag echt weg via `ProjectBackend.purgeAudio` (projectmap:
   `project_audio_delete`, alleen in Audio Files), ruwe opnames via `recordings_clear`; ruimt ook
   data van weggegooide sporen op en wist de undo-geschiedenis.
+- **Knoppen boven de spoorkoppen** (2-12-2026, `hdTools` in de kop van de bovenste liniaal): "+ Track"
+  en "n hidden" (oogje, licht op in de toon-stand). In de toon-stand (H) heeft elke spoorkop een oogje
+  (`Eye` in de naam, ook Click, Master en Always recording); geen melding meer rechtsboven. Verborgen
+  sporen: tijdlijn gedimd, kop gestreept, oogje helder.
+- **Menu's zonder rijen getallen** (Jasper, 2-12-2026): een waarde kiezen is één regel met de keuzes
+  ernaast (`kind: "choice"` in `ContextMenu.tsx`, met `onToggle` is de naam aan/uit). Pre-roll en Count In
+  gebruiken het. Nieuwe menu's met een reeks waarden ook zo.
+- **Transport zonder eigen vak en geen plekweergave** (Jasper, 2-12-2026: "je kan gewoon zien waar je bent
+  door naar de rulers te kijken"): de tellers (`mainRef`/`subRef`) staan niet meer in de balk.
 - **Verbergen** (1-12-2026): `TrackSpec.hidden`, vaste sporen in `StudioState.hiddenLanes`
   (`__click`, `__master`), Capture via `captureSettings.visible`. Oogje per rij in de Tracks-lijst
   (`Eye`), rechtsklik in de kop, Shift+H; H (`showHidden`) toont ze even gedimd (`.ghost`,

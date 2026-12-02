@@ -80,7 +80,7 @@ function ledColumn(ctx: CanvasRenderingContext2D, x: number, mid: number, v: num
 const MIN_SPAN = 5;
 
 
-export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec, width, height, resizer, show, ghost }: {
+export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec, width, height, resizer, show, ghost, eye }: {
   s: StudioDict;
   /** De ingangen die de audiosporen gebruiken; die lopen mee. */
   channels: number[];
@@ -99,6 +99,8 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec,
   show: boolean;
   /** Verborgen maar even getoond (H): gedimd. */
   ghost?: boolean;
+  /** Het oogje (alleen als verborgen sporen getoond worden). */
+  eye?: React.ReactNode;
 }) {
   const cfg = useCaptureSettings();
   const data = useRef<Data | null>(null);
@@ -667,7 +669,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec,
         <span className="cb" style={{ background: "#ff4b3e" }} />
         <TrackHeadBody
           size={size}
-          name={<div className="name"><span className={`capdot ${want && !unsupported ? "on" : ""}`} aria-hidden /><span className="nm">{s.capture}</span></div>}
+          name={<div className="name">{eye}<span className={`capdot ${want && !unsupported ? "on" : ""}`} aria-hidden /><span className="nm">{s.capture}</span></div>}
           slots={{ kind: <span className="th-kind">{want ? s.captureMinutes(cfg.seconds / 60) : cfg.seconds ? s.captureNoTracks : s.captureOff}</span> }}
         />
       </div>
