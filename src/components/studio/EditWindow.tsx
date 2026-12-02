@@ -2386,7 +2386,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       groupTracks: () => groupSelected(),
       toggleTracks: () => setLayout(togglePanel(layoutNow(), "tracks")),
       togglePanel: () => setLayout(togglePanel(layoutNow(), "panel")),
-      customizeLayout: () => setCustomizing((v) => !v),
+      customizeLayout: () => { setView("edit"); setCustomizing((v) => !v); },
       showHidden: () => setRevealHidden((v) => !v),
       hideTrack: () => {
         const ids = [...chosen].filter(Boolean);
@@ -3310,7 +3310,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <Brand />
         <StudioMenus lang={lang} account={account} setupItems={<button data-close onClick={() => setCleanOpen(true)}>{s.cleanup}…</button>}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
-          <ViewMenu s={s} onCustomize={() => setCustomizing(true)} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} mixWindow={{ on: detached, toggle: () => void detachMix() }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
+          <ViewMenu s={s} onCustomize={() => { setView("edit"); setCustomizing(true); }} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} mixWindow={{ on: detached, toggle: () => void detachMix() }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
         </StudioMenus>
         {meta === "title" ? (
           <input
@@ -3572,8 +3572,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       {customizing && <LayoutBar s={s} account={!!account} onDone={() => setCustomizing(false)} />}
       <div className={`main ${customizing ? "customizing" : ""}`}>
         {panelDrag.ghost}
-        {headCustom && <HeaderCustomizer s={s} onClose={() => setHeadCustom(false)} />}
-        {tbCustom && <ToolbarCustomizer s={s} onClose={() => setTbCustom(false)} />}
         {customizing && (
           <>
             <DropZone side="left" s={s} />
@@ -4464,6 +4462,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       </div>
       </div>
       {toolbarDrag}
+      {/* Vensters uit het View-menu en de balk: buiten Edit en Mix, zodat ze in beide verschijnen. */}
+      {headCustom && <HeaderCustomizer s={s} onClose={() => setHeadCustom(false)} />}
+      {tbCustom && <ToolbarCustomizer s={s} onClose={() => setTbCustom(false)} />}
 
       <input
         ref={fileInput}
