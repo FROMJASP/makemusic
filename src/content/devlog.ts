@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-02",
+    version: "0.28.0",
+    title: "Plugins in time, and in your export",
+    items: [
+      "Plugins that need a moment to do their work (lookahead limiters, linear-phase EQs) no longer make their track late: the app makes up for it, on tracks, groups and the master, to the sample.",
+      "Export now includes your plugins. A project with plugins is rendered by the app itself, sounding exactly like playback, as one mix or as stems.",
+    ],
+    media: [{ src: "/devlog/inserts.jpg", alt: "The Mix window with effects in the insert slots of several tracks and on the master", caption: "What you hear is what you export." }],
+  },
+  {
+    date: "2026-12-02",
     version: "0.27.0",
     title: "VST3 and Audio Units",
     items: [

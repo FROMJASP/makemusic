@@ -496,7 +496,15 @@ nooit een tweede.
   AudioComponent-API (soorten `aufx`, `aumf`, id "soort:sub:maker"), render-callback voor de ingang,
   ClassInfo als binaire plist, venster via CocoaUI of `AUGenericView` (objc2; AudioUnit als `AuRef` met
   de juiste type-encoding, anders weigert objc2). Gescand via het systeem, niet via bestanden (`scanning:
-  "au"`). Testplug-ins: Apple's eigen AU's. Nog niet: PDC, export, instrumenten, posix-fd voor Linux.
+  "au"`). Testplug-ins: Apple's eigen AU's. **PDC** (0.28.0): `chain_latency` telt alleen plug-ins van
+  anderen (de eigen compressor kijkt 6 ms vooruit, maar de export van de browser compenseert dat ook niet);
+  een spoor leest zijn regions zoveel eerder als zijn keten, die van zijn groep en de master samen (`ahead`
+  in `mix_fx`), de klik met de master-latentie mee; geen vertraaglijnen. Proef: `cargo run --release -p
+  ohmydaw-engine --example pdc` (tikken op dezelfde plek, export gelijk aan afspelen). **Export met
+  plug-ins** (0.28.0): `BounceJob` (eigen speler, eigen host in offline-stand, buiten het motorslot),
+  `engine_bounce`, `engineBounce.ts`; alleen als een project plug-ins heeft (`usesPlugins`), anders de
+  gewone export. Nog niet: instrumenten (MIDI-sporen), sidechain, posix-fd voor Linux, AUv3-vensters,
+  VST3-vensters op Linux.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2
   of 4 maten, alleen bij opnemen) en regions.

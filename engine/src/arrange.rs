@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
-use crate::fx::{run_chain, FxPass, FxPlan, FxSpec, Rack};
+use crate::fx::{chain_latency, run_chain, FxPass, FxPlan, FxSpec, Rack};
 use crate::varispeed::Kernel;
 
 /// Een take, uitgepakt op de samplerate van de motor. Per kanaal een rij.
@@ -498,6 +498,8 @@ pub struct Mixdown {
     bus_r: Vec<Vec<f32>>,
     /// Per spoor de versterking van de vorige buffer (fader maal pan), links en rechts.
     last: Vec<[f32; 4]>,
+    /// Per groep: hoeveel monsters later zijn keten het geluid geeft (deze buffer).
+    bus_lat: Vec<u64>,
     /// Kladblokken voor automation: versterking en pan per monster.
     auto_g: Vec<f32>,
     auto_p: Vec<f32>,
@@ -519,6 +521,7 @@ impl Mixdown {
             bus_l: vec![vec![0.0; max_frames]; MAX_BUSES],
             bus_r: vec![vec![0.0; max_frames]; MAX_BUSES],
             last: vec![[f32::NAN; 4]; MAX_TRACKS],
+            bus_lat: vec![0; MAX_BUSES],
             auto_g: vec![0.0; max_frames],
             auto_p: vec![0.0; max_frames],
             peaks: vec![[0.0; 2]; MAX_TRACKS],
@@ -549,6 +552,16 @@ impl Mixdown {
     /// Zoals `mix`, met de effecten van de inserts uit `rack`.
     pub fn mix_fx(&mut self, arr: &Arrangement, from: u64, entry: u64, out_l: &mut [f32], out_r: &mut [f32], rack: &mut Rack) {
         let n = out_l.len();
+        // Compensatie (PDC): een spoor waarvan de keten (plus die van zijn groep en de
+        // master) het geluid L monsters later geeft, leest zijn regions L monsters eerder.
+        // Zo komt alles gelijk bij de master aan, zonder vertraaglijnen.
+        let master_lat = chain_latency(&arr.master_fx, rack) as u64;
+        for (ti, t) in arr.tracks.iter().enumerate().take(MAX_TRACKS) {
+            if let Some(b) = t.bus_slot {
+                self.bus_lat[b] = chain_latency(&t.fx, rack) as u64;
+            }
+            let _ = ti;
+        }
         self.ensure(n);
         for t in &arr.tracks {
             if let Some(b) = t.bus_slot {
@@ -561,7 +574,8 @@ impl Mixdown {
                 continue;
             }
             let (mono, left, right) = (&mut self.mono[..n], &mut self.left[..n], &mut self.right[..n]);
-            let (has_mono, has_stereo) = arr.render_track(ti, from, entry, mono, left, right);
+            let ahead = (chain_latency(&t.fx, rack) as u64 + t.to_bus.map(|b| self.bus_lat[b]).unwrap_or(0) + master_lat).min(crate::fx::MAX_COMPENSATION as u64);
+            let (has_mono, has_stereo) = arr.render_track(ti, from + ahead, entry + ahead, mono, left, right);
             if t.fx.is_empty() {
                 if !has_mono && !has_stereo {
                     continue;
@@ -578,7 +592,7 @@ impl Mixdown {
                     left.copy_from_slice(mono);
                     mono.fill(0.0);
                 }
-                if !run_chain(&t.fx, rack, from, left, right, t.stereo_src) {
+                if !run_chain(&t.fx, rack, from + ahead, left, right, t.stereo_src) {
                     mono.copy_from_slice(left);
                     left.fill(0.0);
                     right.fill(0.0);
@@ -638,7 +652,8 @@ impl Mixdown {
         for (ti, t) in arr.tracks.iter().enumerate().take(MAX_TRACKS) {
             let Some(b) = t.bus_slot else { continue };
             if !t.fx.is_empty() {
-                run_chain(&t.fx, rack, from, &mut self.bus_l[b][..n], &mut self.bus_r[b][..n], true);
+                let ahead = self.bus_lat[b] + master_lat;
+                run_chain(&t.fx, rack, from + ahead, &mut self.bus_l[b][..n], &mut self.bus_r[b][..n], true);
             }
             let (bl, br) = (&self.bus_l[b][..n], &self.bus_r[b][..n]);
             let pk = &mut self.peaks[ti];

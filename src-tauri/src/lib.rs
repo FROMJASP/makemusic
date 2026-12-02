@@ -110,6 +110,17 @@ fn engine_plugin_state(audio: State<Audio>, id: String) -> Result<Option<String>
     with(&audio, |e| Ok(e.plugin_state(&id)))
 }
 
+/// Het stuk offline uitrekenen via de motor (met plug-ins), van monster `from`,
+/// `frames` lang. Geeft links en dan rechts als 32-bit floats. De motor blijft
+/// vrij terwijl dit rekent.
+#[tauri::command]
+async fn engine_bounce(audio: State<'_, Audio>, spec: ArrangementSpec, from: u64, frames: u64, click: bool) -> Result<tauri::ipc::Response, String> {
+    let job = with(&audio, |e| Ok(e.bounce_job(spec, from, frames, click)))?;
+    let out = tauri::async_runtime::spawn_blocking(move || job.run()).await.map_err(|e| e.to_string())?;
+    let bytes: Vec<u8> = out.iter().flat_map(|v| v.to_le_bytes()).collect();
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Het eigen venster van een plug-in openen of sluiten.
 #[tauri::command]
 fn engine_plugin_editor(audio: State<Audio>, id: String, open: bool, title: String) -> Result<(), String> {
@@ -481,6 +492,7 @@ pub fn run() {
             engine_plugin_state,
             engine_plugin_set_state,
             engine_plugin_editor,
+            engine_bounce,
             engine_plugin_status,
             engine_devices,
             engine_start,

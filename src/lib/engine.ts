@@ -207,6 +207,8 @@ export const engine = {
   pluginState: (id: string) => call<string | null>("engine_plugin_state", { id }),
   pluginSetState: (id: string, state: string) => call<boolean>("engine_plugin_set_state", { id, state }),
   pluginStatus: () => call<PluginStatus>("engine_plugin_status"),
+  /** Het stuk offline via de motor (met plug-ins): links dan rechts als 32-bit floats (vanaf 0.28.0). */
+  bounce: (spec: ArrangementSpec, from: number, frames: number, click: boolean) => call<ArrayBuffer>("engine_bounce", { spec, from, frames, click }),
   /** Het eigen venster van een plug-in openen of sluiten. */
   pluginEditor: (id: string, open: boolean, title: string) => call<void>("engine_plugin_editor", { id, open, title }),
   playRange: (start: number, end: number | null, loop: [number, number] | null, countIn = 0) =>

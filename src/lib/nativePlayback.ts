@@ -199,6 +199,14 @@ function devNewEngine(): boolean {
 /** Vanaf deze versie draaien plug-ins van anderen (CLAP) in de app. */
 export const PLUGINS_MIN_VERSION = "0.25.0";
 
+/** Vanaf deze versie exporteert de motor zelf (met plug-ins en compensatie). */
+export const BOUNCE_MIN_VERSION = "0.28.0";
+
+export function engineBounce(): boolean {
+  askVersion();
+  return devNewEngine() || (!!appVersion && newer(appVersion, BOUNCE_MIN_VERSION));
+}
+
 /** Of deze app plug-ins van anderen kan laden. */
 export function enginePlugins(): boolean {
   askVersion();

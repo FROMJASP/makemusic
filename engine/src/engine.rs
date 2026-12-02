@@ -237,6 +237,49 @@ pub struct Engine {
     retired_audition: Mutex<Vec<(Instant, Arc<Audition>)>>,
 }
 
+/// Een export: het stuk offline door een eigen speler met eigen effecten (en
+/// eigen plug-ins in een eigen host, in offline-stand: wachten mag, niets valt weg).
+pub struct BounceJob {
+    spec: ArrangementSpec,
+    samples: HashMap<String, Arc<Sample>>,
+    pub sample_rate: u32,
+    tempo: Arc<TempoMap>,
+    from: u64,
+    frames: u64,
+    click: bool,
+}
+
+impl BounceJob {
+    /// Zonder draaiende motor (tests en voorbeelden).
+    pub fn new(spec: ArrangementSpec, samples: HashMap<String, Arc<Sample>>, sample_rate: u32, tempo: TempoMap, from: u64, frames: u64, click: bool) -> BounceJob {
+        BounceJob { spec, samples, sample_rate, tempo: Arc::new(tempo), from, frames, click }
+    }
+
+    /// Links en rechts achter elkaar (eerst alle monsters links, dan rechts).
+    pub fn run(self) -> Vec<f32> {
+        let mut fx = crate::fx::FxBuilder::new(self.sample_rate);
+        fx.realtime = false;
+        let mut pass = fx.pass();
+        let arr = Arrangement::build_fx(&self.spec, &self.samples, self.sample_rate, &mut pass);
+        let mut player = Player::new(self.sample_rate, 1024);
+        for (slot, unit) in pass.finish() {
+            player.install(slot, unit);
+        }
+        player.restart(self.from);
+        let ctl = Controls { click_on: self.click, loop_start: 0, loop_end: NONE, end: NONE, stopping: false };
+        let n = self.frames as usize;
+        let mut out = vec![0f32; n * 2];
+        let (l, r) = out.split_at_mut(n);
+        let mut at = 0;
+        while at < n {
+            let k = (n - at).min(1024);
+            player.render(&arr, &self.tempo, ctl, self.from + at as u64, &mut l[at..at + k], &mut r[at..at + k]);
+            at += k;
+        }
+        out
+    }
+}
+
 /// Hoe een plug-in-insert ervoor staat (voor het scherm).
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -432,6 +475,20 @@ impl Engine {
         let now = Instant::now();
         retired.retain(|(at, _)| now.duration_since(*at) < Duration::from_secs(2));
         retired.push((now, old));
+    }
+
+    /// Een export klaarzetten: alles wat nodig is om het stuk offline te rekenen,
+    /// zonder de motor vast te houden (zie `BounceJob::run`).
+    pub fn bounce_job(&self, spec: ArrangementSpec, from: u64, frames: u64, click: bool) -> BounceJob {
+        BounceJob {
+            spec,
+            samples: self.samples.lock().unwrap().clone(),
+            sample_rate: self.info.sample_rate,
+            tempo: self.shared.tempo.load_full(),
+            from,
+            frames,
+            click,
+        }
     }
 
     /// De toestand van de plug-in achter een insert (base64), om in het project te bewaren.

@@ -437,6 +437,14 @@ impl FxUnit {
         }
     }
 
+    /// Hoeveel monsters later het geluid uitkomt (alleen bij plug-ins van anderen; atomisch gelezen).
+    pub fn latency(&self) -> u32 {
+        match &self.body {
+            Body::Plug(p) => p.bridge.latency(p.slot),
+            _ => 0,
+        }
+    }
+
     /// Of de uitgang twee kanalen is als de ingang `stereo` is.
     fn widens(&self) -> bool {
         matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb)
@@ -480,6 +488,25 @@ impl FxUnit {
 
 /// De effecten zoals de audiothread ze bezit: een vast aantal vakken.
 pub type Rack = [Option<Box<FxUnit>>];
+
+/// Hoeveel monsters een keten het geluid later geeft, voor de compensatie (PDC).
+/// Alleen plug-ins van anderen tellen: de eigen compressor kijkt 6 ms vooruit,
+/// maar de export (Web Audio) compenseert dat ook niet, en ze moeten gelijk klinken.
+pub fn chain_latency(chain: &[FxPlan], rack: &Rack) -> u32 {
+    let mut n = 0u32;
+    for p in chain {
+        if let Some(Some(u)) = rack.get(p.slot) {
+            if u.kind == p.kind {
+                n = n.saturating_add(u.latency());
+            }
+        }
+    }
+    n.min(MAX_COMPENSATION)
+}
+
+/// Meer compenseren we niet (twee seconden op 48 kHz): een plug-in die meer
+/// opgeeft is stuk of bedoelt iets anders.
+pub const MAX_COMPENSATION: u32 = 96_000;
 
 /// Een keten door: elk plan met zijn effect uit het rek (ontbreekt het, of is
 /// het van een andere soort, dan gaat het geluid er ongemoeid langs).

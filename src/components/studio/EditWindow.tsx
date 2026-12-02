@@ -56,7 +56,7 @@ const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: tru
 import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
 import { keepStorage } from "@/lib/takeStore";
 import { localBackend, serverBackend, type ProjectBackend } from "@/lib/projectStore";
-import { enginePlugins, engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
+import { engineBounce, enginePlugins, engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
 import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
 import { buildSpec, takeSegments } from "@/lib/nativeSpec";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
@@ -74,6 +74,7 @@ import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from 
 import { scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { isEffectPlugin, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
+import { bounceViaEngine, usesPlugins } from "@/lib/engineBounce";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoPoint } from "@/lib/automation";
 import { barSec as barSecOf, bpmFor, growToFit, crossfade, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionBpm, regionEnd, regionsOf, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
@@ -2288,7 +2289,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setExportMsg(null);
     try {
       const range = exportRange === "sel" && sel ? sel : { from: 0, to: songEnd() };
-      const { file, name, peak } = await bounce(
+      // Met plug-ins van anderen rekent de motor de export (alleen hij kan ze laten klinken).
+      const via = native && engineBounce() && usesPlugins(data) ? bounceViaEngine : bounce;
+      const { file, name, peak } = await via(
         {
           song: data, takes, from: range.from, to: range.to, sampleRate: exportOpts.rate, bits: exportOpts.bits,
           chords: false, click: exportOpts.click, accent: clickAccent, audible, tail: 2,

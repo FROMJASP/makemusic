@@ -5,7 +5,7 @@
 
 use crate::arrange::{pan_mono, Arrangement, Mixdown};
 use crate::click::ClickRenderer;
-use crate::fx::{run_chain, FxUnit, MAX_FX_SLOTS};
+use crate::fx::{chain_latency, run_chain, FxUnit, MAX_FX_SLOTS};
 use crate::tempo::TempoMap;
 
 pub const NONE: u64 = u64::MAX;
@@ -168,8 +168,10 @@ impl Player {
             }
             let t = &mut self.tick[..seg];
             t.fill(0.0);
+            // Vertraagt de master-keten het geluid, dan komt ook de klik eerder (hij gaat erdoor).
+            let master_lat = chain_latency(&arr.master_fx, &self.rack) as u64;
             if ctl.click_on {
-                self.click.render(map, pos, t, 1);
+                self.click.render(map, pos + master_lat, t, 1);
             }
             self.mixdown.mix_fx(arr, pos, self.entry, &mut l[done..done + seg], &mut r[done..done + seg], &mut self.rack);
             if let Some(c) = curve {
@@ -185,7 +187,7 @@ impl Player {
             }
             // De inserts van de master, vóór de masterfader (zoals de export: de klik gaat erdoor).
             if !arr.master_fx.is_empty() {
-                run_chain(&arr.master_fx, &mut self.rack, pos, &mut l[done..done + seg], &mut r[done..done + seg], true);
+                run_chain(&arr.master_fx, &mut self.rack, pos + master_lat, &mut l[done..done + seg], &mut r[done..done + seg], true);
             }
             done += seg;
             pos += seg as u64;
