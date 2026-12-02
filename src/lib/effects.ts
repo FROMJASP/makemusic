@@ -4,13 +4,28 @@
 // schuif verzetten past de bestaande knopen aan; alleen een ander effect of
 // een andere volgorde bouwt de keten opnieuw.
 
-export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter";
+export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "plugin";
+
+/** Een plug-in van anderen (CLAP; later VST3 en AU): draait in de app, in een eigen proces. */
+export interface PluginRef {
+  format: string;
+  /** Het bestand of de bundel op de computer waar hij gekozen is. */
+  path: string;
+  /** De id binnen dat bestand (CLAP: com.maker.naam). */
+  id: string;
+  name: string;
+  vendor: string;
+  version?: string;
+}
 
 export interface Effect {
   id: string;
   type: EffectType;
   bypass?: boolean;
   params: Record<string, number>;
+  /** Bij `type: "plugin"`: welke plug-in, en zijn toestand (base64, van de plug-in zelf). */
+  plugin?: PluginRef;
+  state?: string;
 }
 
 export interface ParamSpec {
@@ -55,7 +70,17 @@ export const EFFECTS: Record<EffectType, ParamSpec[]> = {
     { key: "ceiling", min: -12, max: 0, step: 0.1, def: -1, unit: "dB" },
     { key: "gain", min: 0, max: 18, step: 0.5, def: 0, unit: "dB" },
   ],
+  // Een plug-in heeft zijn eigen knoppen, in zijn eigen venster.
+  plugin: [],
 };
+
+/** Een insert met een plug-in van anderen. */
+export function newPluginEffect(plugin: PluginRef): Effect {
+  return { id: crypto.randomUUID(), type: "plugin", params: {}, plugin };
+}
+
+/** De naam van een insert zoals de knop hem toont. */
+export const effectName = (e: Effect, names: Record<string, string>) => (e.type === "plugin" ? (e.plugin?.name ?? names.plugin ?? "Plugin") : (names[e.type] ?? e.type));
 
 export function newEffect(type: EffectType): Effect {
   return { id: crypto.randomUUID(), type, params: Object.fromEntries(EFFECTS[type].map((p) => [p.key, p.def])) };
@@ -140,6 +165,11 @@ function bound(input: AudioNode, output: AudioNode, e: Effect, table: Record<str
 export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
   const input = ctx.createGain();
   const output = ctx.createGain();
+  if (e.type === "plugin") {
+    // Een plug-in van anderen klinkt alleen in de app (de motor); hier gaat het geluid erlangs.
+    input.connect(output);
+    return { input, output, update: () => {}, targets: () => [] };
+  }
   if (e.type === "eq") {
     const cut = ctx.createBiquadFilter();
     cut.type = "highpass";

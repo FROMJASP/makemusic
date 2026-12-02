@@ -237,6 +237,27 @@ pub struct Engine {
     retired_audition: Mutex<Vec<(Instant, Arc<Audition>)>>,
 }
 
+/// Hoe een plug-in-insert ervoor staat (voor het scherm).
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginLoad {
+    pub id: String,
+    pub name: Option<String>,
+    pub latency: u32,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginStatus {
+    pub plugins: Vec<PluginLoad>,
+    /// Inserts waarvan de plug-in meldde dat zijn toestand veranderde.
+    pub dirty: Vec<String>,
+    /// De host crashte (en kwam terug) sinds de vorige keer vragen.
+    pub crashed: bool,
+    pub restarted: bool,
+}
+
 fn f32_bits(v: f32) -> u32 {
     v.to_bits()
 }
@@ -411,6 +432,55 @@ impl Engine {
         let now = Instant::now();
         retired.retain(|(at, _)| now.duration_since(*at) < Duration::from_secs(2));
         retired.push((now, old));
+    }
+
+    /// De toestand van de plug-in achter een insert (base64), om in het project te bewaren.
+    pub fn plugin_state(&self, effect_id: &str) -> Option<String> {
+        let found = self.fx.lock().unwrap().0.plugin(effect_id);
+        let (bridge, loaded) = found?;
+        bridge.get_state(loaded.slot)
+    }
+
+    /// Een toestand terugzetten (undo, preset).
+    pub fn plugin_set_state(&self, effect_id: &str, state: &str) -> bool {
+        let found = self.fx.lock().unwrap().0.plugin(effect_id);
+        match found {
+            Some((bridge, loaded)) => bridge.set_state(loaded.slot, state),
+            None => false,
+        }
+    }
+
+    /// Hoe het met de plug-ins gaat: per insert-id geladen (naam, vertraging) of de fout,
+    /// en wat de host meldde (gecrasht, opnieuw gestart, toestand veranderd).
+    pub fn plugin_status(&self) -> PluginStatus {
+        let fx = self.fx.lock().unwrap();
+        let b = &fx.0;
+        let mut loaded = vec![];
+        let mut dirty = vec![];
+        let events = b.plugin_events();
+        for (id, e) in &b.errors {
+            loaded.push(PluginLoad { id: id.clone(), name: None, latency: 0, error: Some(e.clone()) });
+        }
+        let mut crashed = false;
+        let mut restarted = false;
+        for ev in &events {
+            match ev {
+                ohmydaw_plugins::bridge::Event::Crashed => crashed = true,
+                ohmydaw_plugins::bridge::Event::Restarted => restarted = true,
+                ohmydaw_plugins::bridge::Event::Dirty(slot) => dirty.push(*slot),
+                _ => {}
+            }
+        }
+        let mut dirty_ids = vec![];
+        for id in b.plugin_ids() {
+            if let Some((bridge, l)) = b.plugin(&id) {
+                if dirty.contains(&l.slot) {
+                    dirty_ids.push(id.clone());
+                }
+                loaded.push(PluginLoad { id, name: Some(l.name.clone()), latency: bridge.latency(l.slot), error: None });
+            }
+        }
+        PluginStatus { plugins: loaded, dirty: dirty_ids, crashed, restarted }
     }
 
     pub fn seek(&self, frame: u64) {

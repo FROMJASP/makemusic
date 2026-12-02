@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-02",
+    version: "0.25.0",
+    title: "Your own plugins (CLAP, beta)",
+    items: [
+      "Click + in an insert slot: under Plugins you find the CLAP effects installed on your computer, next to the built-in ones. Scan for plugins looks again after you install something new.",
+      "Plugins run in a separate process. If one crashes, the app keeps playing: the plugin is restarted with its settings and you get a short message.",
+      "A plugin's settings are saved in your project, and Ctrl/Cmd+Z takes them back.",
+      "Not yet: the plugin's own window, VST3 and Audio Units, and instruments. Those come next, in that order.",
+    ],
+    media: [{ src: "/devlog/plugins.png", alt: "The add-an-effect menu of an insert slot: EQ, Compressor, Reverb, Delay, Limiter, then Plugins with Surge XT Effects and Scan for plugins", caption: "Your CLAP effects, right under the built-in ones." }],
+  },
+  {
+    date: "2026-12-02",
     version: "0.24.0",
     title: "Effects run live in the app",
     items: [

@@ -56,23 +56,24 @@ const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: tru
 import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
 import { keepStorage } from "@/lib/takeStore";
 import { localBackend, serverBackend, type ProjectBackend } from "@/lib/projectStore";
-import { engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
+import { enginePlugins, engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
 import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
 import { buildSpec, takeSegments } from "@/lib/nativeSpec";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
 import { rememberProject } from "@/lib/lastProject";
-import { engine, type ArrangementSpec, type MonitorSpec, type Recording as EngineRecording } from "@/lib/engine";
+import { engine, type ArrangementSpec, type MonitorSpec, type PluginStatus, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
 import { bounce, saveFile } from "@/lib/bounce";
 import { DrumEditor, type FloatBox } from "./DrumEditor";
 import { FxWindow } from "./FxWindow";
-import { MAX_INSERTS, newEffect, type Effect, type EffectType } from "@/lib/effects";
+import { effectName, MAX_INSERTS, newEffect, newPluginEffect, type Effect, type EffectType } from "@/lib/effects";
 import { DrumClipView } from "./DrumClip";
 import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from "@/lib/drums";
 import { scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
+import { isEffectPlugin, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoPoint } from "@/lib/automation";
 import { barSec as barSecOf, bpmFor, growToFit, crossfade, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionBpm, regionEnd, regionsOf, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
@@ -943,6 +944,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Afspelen via de motor van de desktop-app: aan, en wat er nu loopt. */
   const captureCfg = useCaptureSettings();
   const [native, nativeAvailable, setNative, nativeState] = useNativePlayback();
+  const plugins = usePluginLibrary();
   const [lowLatency, setLowLatency, llInfo] = useLowLatency();
   // Na een herstart van de motor (Low Latency Mode, Setup > Audio) alles wat hij moet weten opnieuw.
   const engineEpoch = useEngineEpoch();
@@ -985,6 +987,54 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const rec = useRecorder();
   const [recording, setRecording] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Plug-ins van anderen: hun toestand gaat het project in (elke keer dat ze melden
+  // dat hij veranderde, en bij het sluiten van hun venster), undo zet hem terug in
+  // de plug-in, en een crash van de host krijgt een melding.
+  const [pluginStatus, setPluginStatus] = useState<PluginStatus | null>(null);
+  const pluginSynced = useRef(new Map<string, string | undefined>());
+  const pluginInserts = (d: SongData) =>
+    [...tracksOf(d).flatMap((t) => (t.inserts ?? []).map((e) => [t.id, e] as const)), ...(d.mix?.masterInserts ?? []).map((e) => ["__master", e] as const)].filter(([, e]) => e.type === "plugin");
+  const hasPlugins = pluginInserts(data).length > 0;
+  function storePluginState(id: string, state: string) {
+    pluginSynced.current.set(id, state);
+    const where = pluginInserts(dataRef.current).find(([, e]) => e.id === id);
+    if (!where || where[1].state === state) return;
+    editInserts(where[0], (l) => l.map((x) => (x.id === id ? { ...x, state } : x)));
+  }
+  async function fetchPluginState(id: string) {
+    const state = await engine.pluginState(id).catch(() => null);
+    if (state) storePluginState(id, state);
+  }
+  useEffect(() => {
+    if (!native || !hasPlugins || !enginePlugins()) return;
+    let live = true;
+    const tick = async () => {
+      const st = await engine.pluginStatus().catch(() => null);
+      if (!live || !st) return;
+      setPluginStatus(st);
+      if (st.crashed) setNotice(s.fxPluginCrashed);
+      for (const p of st.plugins) {
+        if (!p.error && !pluginSynced.current.has(p.id)) pluginSynced.current.set(p.id, pluginInserts(dataRef.current).find(([, e]) => e.id === p.id)?.[1].state);
+      }
+      for (const id of st.dirty) if (live) await fetchPluginState(id);
+    };
+    const t = setInterval(() => void tick(), 1000);
+    void tick();
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [native, hasPlugins]);
+  // Undo en redo: staat er een andere toestand in het project, dan gaat die naar de plug-in.
+  useEffect(() => {
+    if (!native || !enginePlugins()) return;
+    for (const [, e] of pluginInserts(data)) {
+      if (!e.state || !pluginSynced.current.has(e.id) || pluginSynced.current.get(e.id) === e.state) continue;
+      pluginSynced.current.set(e.id, e.state);
+      void engine.pluginSetState(e.id, e.state).catch(() => {});
+    }
+  }, [data, native]);
   // Een melding verdwijnt vanzelf na twaalf seconden (of eerder met ×).
   useEffect(() => {
     if (!notice) return;
@@ -2989,6 +3039,28 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       updateTrack(strip, (x) => void (x.inserts = fn([...(x.inserts ?? [])])));
     }
   }
+  // Plug-ins van anderen: alleen in een app die ze kan laden en als de motor speelt.
+  const pluginMenu = (strip: string): MenuItem[] => {
+    if (!native || !enginePlugins()) return [];
+    if (!plugins.lib && !plugins.scanning) void scanPlugins().catch(() => {});
+    const list = (plugins.lib?.plugins ?? []).filter(isEffectPlugin);
+    return [
+      { kind: "sep" },
+      { kind: "title", label: s.fxPlugins.toUpperCase() },
+      ...list.map((p) => ({
+        label: p.name,
+        hint: p.vendor,
+        onClick: () => {
+          const fx = newPluginEffect({ format: p.format, path: p.path, id: p.id, name: p.name, vendor: p.vendor, version: p.version });
+          editInserts(strip, (l) => [...l, fx].slice(0, MAX_INSERTS));
+          setOpenFx({ strip, id: fx.id });
+        },
+      })),
+      plugins.scanning
+        ? { label: s.fxScanning, disabled: true, onClick: () => {} }
+        : { label: s.fxScan, onClick: () => void scanPlugins().catch(() => {}) },
+    ];
+  };
   const insertProps = (strip: string) => ({
     inserts: insertsOf(strip),
     onAddInsert: (e: React.MouseEvent) =>
@@ -3002,6 +3074,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             setOpenFx({ strip, id: fx.id });
           },
         })),
+        ...pluginMenu(strip),
       ]),
     onOpenInsert: (id: string) => setOpenFx({ strip, id }),
     onInsertMenu: (id: string, e: React.MouseEvent) => {
@@ -3199,7 +3272,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const e = fx && list.find((x) => x.id === fx.id);
     if (!fx || !e) return key;
     const same = list.filter((x) => x.type === e.type);
-    return `${s.fxNames[e.type]}${same.length > 1 ? ` ${same.indexOf(e) + 1}` : ""}: ${s.fxParams[fx.param] ?? fx.param}`;
+    return `${effectName(e, s.fxNames)}${same.length > 1 ? ` ${same.indexOf(e) + 1}` : ""}: ${s.fxParams[fx.param] ?? fx.param}`;
   };
   const autoFormat = (key: string, unit: string, step: number, v: number) => {
     if (key === "volume") return `${formatDb(v)} dB`;
@@ -4764,7 +4837,11 @@ tb("countIn") && (
             editInserts(openFx.strip, (l) => l.filter((x) => x.id !== openFx.id));
             setOpenFx(null);
           }}
-          onClose={() => setOpenFx(null)}
+          onClose={() => {
+            if (insertsOf(openFx.strip).find((x) => x.id === openFx.id)?.type === "plugin") void fetchPluginState(openFx.id);
+            setOpenFx(null);
+          }}
+          plugin={pluginStatus?.plugins.find((p) => p.id === openFx.id) ?? null}
         />
       )}
       <ContextMenu menu={ctx.menu} onClose={ctx.close} live={liveMenus} />
@@ -5339,11 +5416,11 @@ function TrackInserts({ inserts = [], onAddInsert, onOpenInsert, onInsertMenu, s
         <button
           key={fx.id}
           className={`slot fx on ${fx.bypass ? "bypass" : ""}`}
-          title={`${s.fxNames[fx.type]}${fx.bypass ? ` (${s.fxBypass})` : ""}`}
+          title={`${effectName(fx, s.fxNames)}${fx.bypass ? ` (${s.fxBypass})` : ""}`}
           onClick={() => onOpenInsert(fx.id)}
           onContextMenu={(e) => onInsertMenu(fx.id, e)}
         >
-          {s.fxNames[fx.type]}
+          {effectName(fx, s.fxNames)}
         </button>
       ))}
       {inserts.length < MAX_INSERTS && (

@@ -20,6 +20,12 @@ pub mod delay;
 pub mod reverb;
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ohmydaw_plugins::bridge::{Bridge, LoadSpec, Loaded};
 
 use serde::Deserialize;
 
@@ -28,6 +34,23 @@ use biquad::{Biquad, Coefs, Shape};
 use compressor::{Compressor, Settings};
 use delay::DelayLine;
 use reverb::Convolver;
+
+/// Als dit proces als plug-in-host of scanner gestart is (`--plughost`,
+/// `--plugscan`): dat doen en de exitcode geven. Elk programma dat de motor
+/// gebruikt roept dit aan het begin van `main` aan, want de motor start zichzelf
+/// als host (zodat er geen los programma mee hoeft).
+pub fn host_from_args() -> Option<i32> {
+    ohmydaw_plugins::run_from_args()
+}
+
+/// Plug-ins op deze computer zoeken, in een eigen proces.
+pub fn scan_plugins(extra: &[String]) -> (Vec<ohmydaw_plugins::proto::PluginInfo>, Vec<String>) {
+    let exe = std::env::var_os("OHMYDAW_PLUGHOST").map(PathBuf::from).or_else(|| std::env::current_exe().ok());
+    match exe {
+        Some(exe) => ohmydaw_plugins::bridge::scan(&exe, extra),
+        None => (vec![], vec![]),
+    }
+}
 
 /// Zoveel effecten kan de motor tegelijk hebben (512 sporen met tien inserts, plus wat ruimte).
 pub const MAX_FX_SLOTS: usize = 8192;
@@ -47,6 +70,21 @@ pub struct FxSpec {
     /// Automation per parameter: (seconden, waarde), op volgorde.
     #[serde(default)]
     pub auto: HashMap<String, Vec<(f64, f64)>>,
+    /// Bij `type: "plugin"`: welke plug-in van anderen (draait in het hostproces).
+    #[serde(default)]
+    pub plugin: Option<PluginRef>,
+}
+
+/// Een plug-in van anderen zoals het project hem kent.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginRef {
+    pub format: String,
+    pub path: String,
+    pub id: String,
+    /// De toestand (base64) om mee te beginnen.
+    #[serde(default)]
+    pub state: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -56,6 +94,8 @@ pub enum Kind {
     Reverb,
     Delay,
     Limiter,
+    /// Een plug-in van anderen (CLAP), in het hostproces.
+    Plugin,
 }
 
 impl Kind {
@@ -66,6 +106,7 @@ impl Kind {
             "reverb" => Kind::Reverb,
             "delay" => Kind::Delay,
             "limiter" => Kind::Limiter,
+            "plugin" => Kind::Plugin,
             _ => return None,
         })
     }
@@ -78,6 +119,7 @@ impl Kind {
             Kind::Reverb => &[("size", 2.2), ("predelay", 20.0), ("tone", 6000.0), ("mix", 25.0)],
             Kind::Delay => &[("time", 375.0), ("feedback", 35.0), ("tone", 4000.0), ("mix", 25.0)],
             Kind::Limiter => &[("ceiling", -1.0), ("gain", 0.0)],
+            Kind::Plugin => &[],
         }
     }
 }
@@ -296,11 +338,35 @@ impl Echo {
     }
 }
 
+/// Een plug-in van anderen: het geluid gaat via de brug naar het hostproces.
+struct Plug {
+    bridge: Arc<Bridge>,
+    slot: usize,
+    sr: f64,
+    /// Live: hooguit dit deel van de buffertijd wachten; offline (exporteren) ruim.
+    realtime: bool,
+}
+
+impl Drop for Plug {
+    fn drop(&mut self) {
+        // Nooit in de audiothread: oude effecten gaan terug naar de motor.
+        self.bridge.unload(self.slot);
+    }
+}
+
+impl Plug {
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], stereo: bool) -> bool {
+        let budget = if self.realtime { Duration::from_secs_f64(l.len() as f64 / self.sr * 0.6) } else { Duration::from_secs(10) };
+        self.bridge.process(self.slot, l, r, stereo, budget).unwrap_or(stereo)
+    }
+}
+
 enum Body {
     Eq(Box<Eq>),
     Dyn(Box<Dyn>),
     Rev(Box<Rev>),
     Echo(Box<Echo>),
+    Plug(Box<Plug>),
 }
 
 /// Eén effect met zijn toestand. Gemaakt buiten de audiothread.
@@ -340,6 +406,7 @@ impl FxUnit {
                 })),
                 0,
             ),
+            Kind::Plugin => unreachable!("plug-ins maakt FxPass met de brug"),
         };
         FxUnit { kind, body, idle: 0, tail }
     }
@@ -366,6 +433,7 @@ impl FxUnit {
                 e.hist = [[0.0; FEEDBACK_LAG]; 2];
                 e.h = 0;
             }
+            Body::Plug(p) => p.bridge.reset(p.slot),
         }
     }
 
@@ -377,6 +445,10 @@ impl FxUnit {
     /// `l` (en `r` bij stereo) in plaats doorrekenen; monster i ligt op `from + i`.
     /// Geeft terug of het daarna stereo is.
     pub fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool) -> bool {
+        if let Body::Plug(pl) = &mut self.body {
+            // Van een plug-in weten we niet hoe lang hij naklinkt: altijd rekenen.
+            return pl.process(l, r, stereo);
+        }
         let n = l.len() as u64;
         let out_stereo = stereo || self.widens();
         let silent = l.iter().all(|v| *v == 0.0) && (!stereo || r.iter().all(|v| *v == 0.0));
@@ -400,6 +472,7 @@ impl FxUnit {
             Body::Dyn(d) => d.process(p, from, l, r, stereo),
             Body::Rev(v) => v.process(p, from, l, r, stereo),
             Body::Echo(e) => e.process(p, from, l, r, stereo),
+            Body::Plug(_) => {}
         }
         out_stereo
     }
@@ -433,6 +506,15 @@ struct Sig {
 /// Houdt bij welk effect in welk vak zit. Leeft naast de motor, buiten de audiothread.
 pub struct FxBuilder {
     sample_rate: u32,
+    /// Het programma dat als plug-in-host start (`--plughost`); standaard dit programma zelf.
+    pub plughost: Option<PathBuf>,
+    /// Live (een geluidskaart wacht) of offline (exporteren: wachten mag).
+    pub realtime: bool,
+    bridge: Option<Arc<Bridge>>,
+    /// Per insert-id: in welk vak van de host zijn plug-in zit.
+    plugins: HashMap<String, (Arc<Bridge>, Loaded)>,
+    /// Per insert-id: waarom zijn plug-in niet laadde.
+    pub errors: HashMap<String, String>,
     live: HashMap<String, (usize, Sig)>,
     free: Vec<usize>,
     /// Vakken die net vrijkwamen: pas bij de volgende ronde weer uit te delen,
@@ -446,7 +528,66 @@ pub type FxMsg = (usize, Option<Box<FxUnit>>);
 
 impl FxBuilder {
     pub fn new(sample_rate: u32) -> FxBuilder {
-        FxBuilder { sample_rate, live: HashMap::new(), free: vec![], cooling: vec![], next: 0 }
+        FxBuilder {
+            sample_rate,
+            plughost: std::env::var_os("OHMYDAW_PLUGHOST").map(PathBuf::from),
+            realtime: true,
+            bridge: None,
+            plugins: HashMap::new(),
+            errors: HashMap::new(),
+            live: HashMap::new(),
+            free: vec![],
+            cooling: vec![],
+            next: 0,
+        }
+    }
+
+    /// De host, gestart bij de eerste plug-in.
+    fn bridge(&mut self) -> Result<Arc<Bridge>, String> {
+        if let Some(b) = &self.bridge {
+            return Ok(b.clone());
+        }
+        let exe = match &self.plughost {
+            Some(p) => p.clone(),
+            None => std::env::current_exe().map_err(|e| e.to_string())?,
+        };
+        let b = Bridge::start(&exe, self.sample_rate, ohmydaw_plugins::shm::MAX_FRAMES as u32).map_err(|e| e.to_string())?;
+        self.bridge = Some(b.clone());
+        Ok(b)
+    }
+
+    /// De plug-in achter een insert en zijn vak in de host (om zijn toestand te vragen).
+    pub fn plugin(&self, effect_id: &str) -> Option<(Arc<Bridge>, Loaded)> {
+        self.plugins.get(effect_id).cloned()
+    }
+
+    /// Alle inserts met een geladen plug-in.
+    pub fn plugin_ids(&self) -> Vec<String> {
+        self.plugins.keys().cloned().collect()
+    }
+
+    /// Wat de host uit zichzelf meldde (gecrasht, opnieuw, toestand veranderd).
+    pub fn plugin_events(&self) -> Vec<ohmydaw_plugins::bridge::Event> {
+        self.bridge.as_ref().map(|b| b.take_events()).unwrap_or_default()
+    }
+
+    fn make_plugin(&mut self, key: &str, r: &PluginRef) -> Option<FxUnit> {
+        let made = self.bridge().and_then(|b| {
+            let loaded = b.load(LoadSpec { format: r.format.clone(), path: r.path.clone(), id: r.id.clone(), state: r.state.clone() })?;
+            Ok((b, loaded))
+        });
+        match made {
+            Ok((bridge, loaded)) => {
+                self.errors.remove(key);
+                self.plugins.insert(key.to_string(), (bridge.clone(), loaded.clone()));
+                let body = Body::Plug(Box::new(Plug { bridge, slot: loaded.slot, sr: self.sample_rate as f64, realtime: self.realtime }));
+                Some(FxUnit { kind: Kind::Plugin, body, idle: 0, tail: u64::MAX })
+            }
+            Err(e) => {
+                self.errors.insert(key.to_string(), e);
+                None
+            }
+        }
     }
 
     /// Een ronde: alle inserts van een nieuw arrangement langs.
@@ -487,8 +628,14 @@ impl FxPass<'_> {
             }
             let curves: [Option<Curve>; MAX_PARAMS] =
                 std::array::from_fn(|i| names.get(i).and_then(|(name, _)| s.auto.get(*name)).and_then(|pts| Curve::new(pts, sr, false)));
-            let sig = match kind {
-                Kind::Reverb => Sig { kind, a: vals[0].to_bits(), b: vals[2].to_bits() },
+            let sig = match (kind, &s.plugin) {
+                (Kind::Reverb, _) => Sig { kind, a: vals[0].to_bits(), b: vals[2].to_bits() },
+                (Kind::Plugin, Some(r)) => {
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    (&r.format, &r.path, &r.id).hash(&mut h);
+                    Sig { kind, a: h.finish(), b: 0 }
+                }
+                (Kind::Plugin, None) => continue,
                 _ => Sig { kind, a: 0, b: 0 },
             };
             let slot = match self.b.live.get(&key) {
@@ -507,11 +654,23 @@ impl FxPass<'_> {
                             self.b.next - 1
                         })
                     });
-                    if let Some(slot) = slot {
-                        self.msgs.push((slot, Some(Box::new(FxUnit::new(kind, &vals, sr)))));
-                        self.b.live.insert(key.clone(), (slot, sig));
+                    let unit = match (kind, &s.plugin) {
+                        (Kind::Plugin, Some(r)) => self.b.make_plugin(&key, r),
+                        _ => Some(FxUnit::new(kind, &vals, sr)),
+                    };
+                    match (slot, unit) {
+                        (Some(slot), Some(unit)) => {
+                            self.msgs.push((slot, Some(Box::new(unit))));
+                            self.b.live.insert(key.clone(), (slot, sig));
+                            Some(slot)
+                        }
+                        (Some(slot), None) => {
+                            // Laadde niet: het vak blijft vrij, het geluid gaat erlangs.
+                            self.b.free.push(slot);
+                            None
+                        }
+                        _ => None,
                     }
-                    slot
                 }
             };
             if let Some(slot) = slot {
@@ -531,6 +690,7 @@ impl FxPass<'_> {
                 self.msgs.push((slot, None));
                 self.b.cooling.push(slot);
             }
+            self.b.plugins.remove(&k);
         }
         self.msgs
     }
@@ -541,7 +701,7 @@ mod tests {
     use super::*;
 
     fn spec(id: &str, kind: &str, params: &[(&str, f64)]) -> FxSpec {
-        FxSpec { id: id.into(), kind: kind.into(), bypass: false, params: params.iter().map(|(k, v)| (k.to_string(), *v)).collect(), auto: HashMap::new() }
+        FxSpec { id: id.into(), kind: kind.into(), bypass: false, params: params.iter().map(|(k, v)| (k.to_string(), *v)).collect(), auto: HashMap::new(), plugin: None }
     }
 
     #[test]

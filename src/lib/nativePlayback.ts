@@ -183,10 +183,32 @@ function askVersion() {
  */
 export const FX_MIN_VERSION = "0.24.0";
 
+/**
+ * Voor headless tests met een nagebootste app (die een oud versienummer geeft
+ * zodat een project zonder map opent): doen alsof de motor nieuw is. Alleen op
+ * localhost en mini, nooit op ohmydaw.com.
+ */
+function devNewEngine(): boolean {
+  try {
+    return /^(localhost|127\.0\.0\.1|mini\.)/.test(location.hostname) && localStorage.getItem("ohmydaw-dev-engine") === "new";
+  } catch {
+    return false;
+  }
+}
+
+/** Vanaf deze versie draaien plug-ins van anderen (CLAP) in de app. */
+export const PLUGINS_MIN_VERSION = "0.25.0";
+
+/** Of deze app plug-ins van anderen kan laden. */
+export function enginePlugins(): boolean {
+  askVersion();
+  return devNewEngine() || (!!appVersion && newer(appVersion, PLUGINS_MIN_VERSION));
+}
+
 /** Of de motor van deze app de inserts zelf rekent. */
 export function engineFx(): boolean {
   askVersion();
-  return !!appVersion && newer(appVersion, FX_MIN_VERSION);
+  return devNewEngine() || (!!appVersion && newer(appVersion, FX_MIN_VERSION));
 }
 
 /** "ok", "update" (app te oud of te oud om het te zeggen), of "none" (geen app). */

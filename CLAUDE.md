@@ -468,6 +468,21 @@ nooit een tweede.
   toon) is een nieuw effect. Na de naklank rekent een effect in stilte niet. Zwaarte meten:
   `cargo run --release -p ohmydaw-engine --example fxbench`. Licenties in `THIRD-PARTY-LICENSES.md`.
   Een nieuwe effectsoort: `fxInEngine` in nativeSpec.ts weigert de compiler tot hij er staat.
+- **Plug-ins van anderen** (2-12-2026, app 0.25.0, beta; stappen in `docs/plugins.md`, Jasper: "moet
+  gewoon met elke plugin werken"): crate `plugins/` (`ohmydaw-plugins`). Ze draaien in een eigen proces:
+  de app start zichzelf met `--plughost <shm> <sein>` (`host_from_args` vooraan in elke `main` die de
+  motor gebruikt), scannen in nog een proces (`--plugscan`, een crash wijst het bestand aan en het zoeken
+  gaat door). Per buffer: geluid in gedeeld geheugen (`shm.rs`), één verzoek-atomic, POSIX-semafoor of
+  Windows-event (`signal.rs`), de motor wacht hooguit 60% van de buffertijd en laat het geluid anders
+  ongemoeid. Crash: de bewaker in `bridge.rs` start de host opnieuw en laadt alles met de laatst bekende
+  toestand. Insert `type: "plugin"` met `plugin` (pad, id, naam) en `state` (base64) in het project;
+  `Kind::Plugin` in `engine/src/fx`. Scherm: `pluginLibrary.ts` (lijst per computer, `ohmydaw-plugins`),
+  insert-menu onder Plugins (alleen effecten), `engine_plugin_status` elke seconde: gemelde wijzigingen
+  halen de toestand op (undo), undo zet hem terug (`pluginSetState`). Testen zonder app:
+  `cargo run -p ohmydaw-plugins --example proefrit` (laden, toestand, crash), `cargo run --release -p
+  ohmydaw-engine --example plugin_chain`, headless `.qa-out/site/plugins.mjs` (localStorage
+  `ohmydaw-dev-engine=new` doet op localhost/mini alsof de app nieuw is). Testplug-ins op de Mini: Surge XT
+  (CLAP, VST3, AU in `~/Library/Audio/Plug-Ins`). Nog niet: vensters, VST3, AU, PDC, export, instrumenten.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2
   of 4 maten, alleen bij opnemen) en regions.

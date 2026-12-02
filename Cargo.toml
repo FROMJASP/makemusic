@@ -2,7 +2,7 @@
 # de app-schil eromheen.
 [workspace]
 resolver = "2"
-members = ["engine", "project", "src-tauri"]
+members = ["engine", "project", "plugins", "src-tauri"]
 
 [profile.release]
 opt-level = 3

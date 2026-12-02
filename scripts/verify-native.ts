@@ -10,7 +10,7 @@ import { buildSpec, needsStem, stemMembers, stemsNeeded, stemKey, takeSegments }
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "../src/lib/comps";
 import { defaultKit } from "../src/lib/drums";
 import { bars, type SongData } from "../src/lib/song";
-import { newEffect } from "../src/lib/effects";
+import { newEffect, newPluginEffect } from "../src/lib/effects";
 import { fxKey, paramsOf, sorted, valueAt } from "../src/lib/automation";
 
 let failures = 0;
@@ -233,6 +233,16 @@ check("lus: een take per ronde", takeSegments({ ...base, to: 4, looping: true, s
   const louder = { ...live, tracks: live.tracks!.map((t) => (t.id === "drm" ? { ...t, inserts: [{ ...comp, params: { ...comp.params, ratio: 9 } }] } : t)) };
   check("droge stem hangt niet af van de inserts", stemKey(louder, takes, "drm", [], true), stemKey(live, takes, "drm", [], true));
   check("een stem met effecten wel", stemKey(louder, takes, "drm") !== stemKey(live, takes, "drm"), true);
+  // Een plug-in van anderen: gaat mee met bestand, id en toestand; uitgezet niet.
+  const plug = newPluginEffect({ format: "clap", path: "/p/Verb.clap", id: "com.x.verb", name: "Verb", vendor: "X" });
+  plug.state = "AAEC";
+  const off2 = newPluginEffect({ format: "clap", path: "/p/Off.clap", id: "com.x.off", name: "Off", vendor: "X" });
+  off2.bypass = true;
+  const withPlug: SongData = { ...live, tracks: live.tracks!.map((t) => (t.id === "gtr" ? { ...t, inserts: [plug, off2] } : t)) };
+  const pspec = buildSpec({ song: withPlug, takes, audible: () => true, stems: lstems, fx: true });
+  check("plug-in in de spec", pspec.tracks.find((t) => t.id === "gtr")?.inserts, [
+    { id: plug.id, type: "plugin", params: {}, plugin: { format: "clap", path: "/p/Verb.clap", id: "com.x.verb", state: "AAEC" } },
+  ]);
 }
 
 if (failures) {

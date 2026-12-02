@@ -45,4 +45,8 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The engine uses crates from crates.io under MIT, Apache-2.0 or similar
 permissive licenses (for the effects: `realfft` and `rustfft`, MIT or
-Apache-2.0). `cargo tree` lists them all.
+Apache-2.0; for hosting CLAP plugins: `clack-host`, `clack-extensions` and
+`clap-sys`, MIT or Apache-2.0; `memmap2`, MIT or Apache-2.0). `cargo tree`
+lists them all.
+
+Plugins you load yourself are separate programs under their own licenses.

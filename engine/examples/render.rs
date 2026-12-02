@@ -21,6 +21,10 @@ fn floats(path: &std::path::Path) -> Vec<f32> {
 }
 
 fn main() {
+    // Dit programma is ook de plug-in-host (zelfde aanpak als de app).
+    if let Some(code) = ohmydaw_engine::fx::host_from_args() {
+        std::process::exit(code);
+    }
     let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("map"));
     let meta: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("meta.json")).unwrap()).unwrap();
     let spec: ArrangementSpec = serde_json::from_slice(&std::fs::read(dir.join("spec.json")).unwrap()).unwrap();
@@ -34,6 +38,8 @@ fn main() {
     }
     // De inserts: effecten maken en in het rek van de speler zetten, zoals de motor doet.
     let mut fx = FxBuilder::new(sr);
+    // Offline: op plug-ins wachten mag.
+    fx.realtime = false;
     let mut pass = fx.pass();
     let arr = Arrangement::build_fx(&spec, &samples, sr, &mut pass);
     let map = TempoMap::new(120.0, 4, 4);

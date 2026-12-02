@@ -96,6 +96,30 @@ fn engine_keep_samples(audio: State<Audio>, ids: Vec<String>) -> Result<(), Stri
     })
 }
 
+/// Plug-ins van anderen op deze computer (CLAP), gezocht in een eigen proces.
+#[tauri::command]
+async fn plugins_scan(extra: Option<Vec<String>>) -> Result<serde_json::Value, String> {
+    let extra = extra.unwrap_or_default();
+    let (plugins, failed) = tauri::async_runtime::spawn_blocking(move || ohmydaw_engine::fx::scan_plugins(&extra)).await.map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "plugins": plugins, "failed": failed }))
+}
+
+/// De toestand van de plug-in achter een insert (base64).
+#[tauri::command]
+fn engine_plugin_state(audio: State<Audio>, id: String) -> Result<Option<String>, String> {
+    with(&audio, |e| Ok(e.plugin_state(&id)))
+}
+
+#[tauri::command]
+fn engine_plugin_set_state(audio: State<Audio>, id: String, state: String) -> Result<bool, String> {
+    with(&audio, |e| Ok(e.plugin_set_state(&id, &state)))
+}
+
+#[tauri::command]
+fn engine_plugin_status(audio: State<Audio>) -> Result<ohmydaw_engine::engine::PluginStatus, String> {
+    with(&audio, |e| Ok(e.plugin_status()))
+}
+
 #[tauri::command]
 fn engine_set_arrangement(audio: State<Audio>, spec: ArrangementSpec) -> Result<(), String> {
     with(&audio, |e| {
@@ -447,6 +471,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            plugins_scan,
+            engine_plugin_state,
+            engine_plugin_set_state,
+            engine_plugin_status,
             engine_devices,
             engine_start,
             engine_ensure,

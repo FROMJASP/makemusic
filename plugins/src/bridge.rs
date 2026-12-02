@@ -1,0 +1,394 @@
+//! De kant van de motor: het hostproces starten en in de gaten houden,
+//! opdrachten sturen en op antwoord wachten, en in de audiothread een buffer
+//! door een plug-in halen (`process`).
+//!
+//! Crasht de host, dan merkt de bewaker dat, start hem opnieuw en laadt elke
+//! plug-in weer met zijn laatst bekende toestand. Tot dan gaat het geluid
+//! ongemoeid langs de plug-ins.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command as Proc, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crate::proto::{Command, PluginInfo, Reply};
+use crate::shm::{pack, Shm, MAX_FRAMES, MAX_SLOTS};
+use crate::signal::Signal;
+
+/// Wat nodig is om een plug-in (opnieuw) te laden.
+#[derive(Clone, Debug)]
+pub struct LoadSpec {
+    pub format: String,
+    pub path: String,
+    pub id: String,
+    pub state: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Loaded {
+    pub slot: usize,
+    pub name: String,
+    pub inputs: u32,
+    pub outputs: u32,
+    pub latency: u32,
+}
+
+/// Iets dat de host uit zichzelf meldt, voor het scherm.
+#[derive(Clone, Debug)]
+pub enum Event {
+    Dirty(usize),
+    Latency(usize, u32),
+    Restarted,
+    Crashed,
+}
+
+struct Proc_ {
+    child: Child,
+    stdin: ChildStdin,
+}
+
+pub struct Bridge {
+    exe: PathBuf,
+    sample_rate: u32,
+    max_frames: u32,
+    shm: Arc<Shm>,
+    signal: Arc<Signal>,
+    shm_path: PathBuf,
+    signal_name: String,
+    proc: Mutex<Option<Proc_>>,
+    pending: Arc<Mutex<HashMap<u64, mpsc::Sender<Reply>>>>,
+    events: Arc<Mutex<Vec<Event>>>,
+    next_req: AtomicU64,
+    /// Welke vakken bezet zijn en wat erin hoort (voor na een crash).
+    slots: Mutex<HashMap<usize, LoadSpec>>,
+    /// De host is weg of start opnieuw: niet wachten, geluid ongemoeid door.
+    down: AtomicBool,
+    closing: AtomicBool,
+    /// Volgnummer van verzoeken (alleen de audiothread telt).
+    gen: AtomicU32,
+    /// Hoe vaak de host te laat was.
+    pub late: AtomicU64,
+    pub crashes: AtomicU64,
+}
+
+impl Bridge {
+    /// Maakt het gedeelde geheugen en start de host (`exe --plughost ...`).
+    pub fn start(exe: &Path, sample_rate: u32, max_frames: u32) -> std::io::Result<Arc<Bridge>> {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let shm_path = std::env::temp_dir().join(format!("ohmydaw-plug-{pid}-{n}.shm"));
+        let signal_name = format!("/omd{pid}-{n}");
+        let shm = Arc::new(Shm::create(&shm_path)?);
+        let signal = Arc::new(Signal::create(&signal_name)?);
+        let b = Arc::new(Bridge {
+            exe: exe.to_path_buf(),
+            sample_rate,
+            max_frames: max_frames.clamp(1, MAX_FRAMES as u32),
+            shm,
+            signal,
+            shm_path,
+            signal_name,
+            proc: Mutex::new(None),
+            pending: Arc::new(Mutex::new(HashMap::new())),
+            events: Arc::new(Mutex::new(vec![])),
+            next_req: AtomicU64::new(1),
+            slots: Mutex::new(HashMap::new()),
+            down: AtomicBool::new(true),
+            closing: AtomicBool::new(false),
+            gen: AtomicU32::new(0),
+            late: AtomicU64::new(0),
+            crashes: AtomicU64::new(0),
+        });
+        b.spawn()?;
+        // De bewaker: is de host weg, dan opnieuw.
+        let weak = Arc::downgrade(&b);
+        std::thread::Builder::new().name("ohmydaw-plughost-watch".into()).spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(200));
+            let Some(b) = weak.upgrade() else { break };
+            if b.closing.load(Ordering::Acquire) {
+                break;
+            }
+            let gone = match b.proc.lock().unwrap().as_mut() {
+                Some(p) => !matches!(p.child.try_wait(), Ok(None)),
+                None => true,
+            };
+            if gone {
+                b.down.store(true, Ordering::Release);
+                b.crashes.fetch_add(1, Ordering::Relaxed);
+                b.events.lock().unwrap().push(Event::Crashed);
+                // Wat nog wachtte krijgt geen antwoord meer.
+                b.pending.lock().unwrap().clear();
+                if b.spawn().is_ok() {
+                    let list: Vec<(usize, LoadSpec)> = b.slots.lock().unwrap().iter().map(|(k, v)| (*k, v.clone())).collect();
+                    for (slot, spec) in list {
+                        b.shm.ready(slot).store(0, Ordering::Release);
+                        let _ = b.load_into(slot, &spec);
+                    }
+                    b.events.lock().unwrap().push(Event::Restarted);
+                }
+            }
+        })?;
+        Ok(b)
+    }
+
+    fn spawn(&self) -> std::io::Result<()> {
+        self.shm.quit().store(0, Ordering::Release);
+        let mut child = Proc::new(&self.exe)
+            .arg("--plughost")
+            .arg(&self.shm_path)
+            .arg(&self.signal_name)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let stdin = child.stdin.take().expect("stdin");
+        let stdout = child.stdout.take().expect("stdout");
+        let pending = self.pending.clone();
+        let events = self.events.clone();
+        std::thread::Builder::new().name("ohmydaw-plughost-read".into()).spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                let Ok(r) = serde_json::from_str::<Reply>(&line) else { continue };
+                match r.req() {
+                    Some(req) => {
+                        if let Some(tx) = pending.lock().unwrap().remove(&req) {
+                            let _ = tx.send(r);
+                        }
+                    }
+                    None => match r {
+                        Reply::Dirty { slot } => events.lock().unwrap().push(Event::Dirty(slot as usize)),
+                        Reply::Latency { slot, frames } => events.lock().unwrap().push(Event::Latency(slot as usize, frames)),
+                        _ => {}
+                    },
+                }
+            }
+        })?;
+        *self.proc.lock().unwrap() = Some(Proc_ { child, stdin });
+        self.down.store(false, Ordering::Release);
+        Ok(())
+    }
+
+    /// Een opdracht sturen en op het antwoord wachten (niet in de audiothread).
+    fn ask(&self, make: impl FnOnce(u64) -> Command, timeout: Duration) -> Result<Reply, String> {
+        let req = self.next_req.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = mpsc::channel();
+        self.pending.lock().unwrap().insert(req, tx);
+        {
+            let mut p = self.proc.lock().unwrap();
+            let p = p.as_mut().ok_or("de plug-in-host draait niet")?;
+            let mut line = serde_json::to_vec(&make(req)).map_err(|e| e.to_string())?;
+            line.push(b'\n');
+            p.stdin.write_all(&line).and_then(|_| p.stdin.flush()).map_err(|e| e.to_string())?;
+        }
+        let r = rx.recv_timeout(timeout).map_err(|_| "de plug-in-host antwoordt niet".to_string());
+        self.pending.lock().unwrap().remove(&req);
+        match r? {
+            Reply::Error { message, .. } => Err(message),
+            r => Ok(r),
+        }
+    }
+
+    fn load_into(&self, slot: usize, spec: &LoadSpec) -> Result<Loaded, String> {
+        let r = self.ask(
+            |req| Command::Load {
+                req,
+                slot: slot as u32,
+                format: spec.format.clone(),
+                path: spec.path.clone(),
+                id: spec.id.clone(),
+                sample_rate: self.sample_rate,
+                max_frames: self.max_frames,
+                state: spec.state.clone(),
+            },
+            Duration::from_secs(30),
+        )?;
+        match r {
+            Reply::Loaded { slot, name, inputs, outputs, latency, .. } => Ok(Loaded { slot: slot as usize, name, inputs, outputs, latency }),
+            _ => Err("onverwacht antwoord".into()),
+        }
+    }
+
+    /// Een plug-in laden in een vrij vak.
+    pub fn load(&self, spec: LoadSpec) -> Result<Loaded, String> {
+        let slot = {
+            let mut slots = self.slots.lock().unwrap();
+            let slot = (0..MAX_SLOTS).find(|s| !slots.contains_key(s)).ok_or("te veel plug-ins")?;
+            slots.insert(slot, spec.clone());
+            slot
+        };
+        let r = self.load_into(slot, &spec);
+        if r.is_err() {
+            self.slots.lock().unwrap().remove(&slot);
+        }
+        r
+    }
+
+    pub fn unload(&self, slot: usize) {
+        self.slots.lock().unwrap().remove(&slot);
+        self.shm.ready(slot).store(0, Ordering::Release);
+        let _ = self.ask(|req| Command::Unload { req, slot: slot as u32 }, Duration::from_secs(5));
+    }
+
+    /// De toestand van een plug-in (base64). Bewaart hem ook voor na een crash.
+    pub fn get_state(&self, slot: usize) -> Option<String> {
+        match self.ask(|req| Command::GetState { req, slot: slot as u32 }, Duration::from_secs(10)).ok()? {
+            Reply::State { state, .. } => {
+                if let Some(s) = self.slots.lock().unwrap().get_mut(&slot) {
+                    s.state = Some(state.clone());
+                }
+                Some(state)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn set_state(&self, slot: usize, state: &str) -> bool {
+        let ok = self.ask(|req| Command::SetState { req, slot: slot as u32, state: state.to_string() }, Duration::from_secs(10)).is_ok();
+        if ok {
+            if let Some(s) = self.slots.lock().unwrap().get_mut(&slot) {
+                s.state = Some(state.to_string());
+            }
+        }
+        ok
+    }
+
+    pub fn latency(&self, slot: usize) -> u32 {
+        self.shm.latency(slot).load(Ordering::Acquire)
+    }
+
+    pub fn take_events(&self) -> Vec<Event> {
+        std::mem::take(&mut *self.events.lock().unwrap())
+    }
+
+    /// Bij het starten van afspelen: de plug-in begint stil. Mag in de audiothread.
+    pub fn reset(&self, slot: usize) {
+        self.shm.reset(slot).store(1, Ordering::Release);
+    }
+
+    /// Een buffer door de plug-in in `slot`, in plaats. Mag in de audiothread:
+    /// alleen atomics, een seintje en kort wachten tot hooguit `budget`. Geeft
+    /// of het daarna stereo is, of None als het geluid ongemoeid bleef (host
+    /// weg, nog niet geladen, of te laat).
+    pub fn process(&self, slot: usize, l: &mut [f32], r: &mut [f32], stereo: bool, budget: Duration) -> Option<bool> {
+        if slot >= MAX_SLOTS || self.down.load(Ordering::Acquire) || self.shm.ready(slot).load(Ordering::Acquire) == 0 {
+            return None;
+        }
+        let start = Instant::now();
+        let mut out_stereo = stereo;
+        let mut at = 0;
+        while at < l.len() {
+            let n = (l.len() - at).min(MAX_FRAMES);
+            // SAFETY: de motor is aan de beurt tot hij het verzoek schrijft.
+            unsafe {
+                self.shm.audio(slot, 0)[..n].copy_from_slice(&l[at..at + n]);
+                if stereo {
+                    self.shm.audio(slot, 1)[..n].copy_from_slice(&r[at..at + n]);
+                } else {
+                    self.shm.audio(slot, 1)[..n].copy_from_slice(&l[at..at + n]);
+                }
+            }
+            self.shm.in_channels(slot).store(if stereo { 2 } else { 1 }, Ordering::Release);
+            let gen = self.gen.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+            self.shm.request().store(pack(gen, slot as u16, n as u16), Ordering::Release);
+            self.signal.post();
+            loop {
+                if self.shm.done().load(Ordering::Acquire) == gen {
+                    break;
+                }
+                if start.elapsed() > budget {
+                    self.late.fetch_add(1, Ordering::Relaxed);
+                    return None;
+                }
+                std::hint::spin_loop();
+            }
+            let ch = self.shm.out_channels(slot).load(Ordering::Acquire);
+            out_stereo = ch >= 2;
+            unsafe {
+                l[at..at + n].copy_from_slice(&self.shm.audio(slot, 2)[..n]);
+                if out_stereo {
+                    r[at..at + n].copy_from_slice(&self.shm.audio(slot, 3)[..n]);
+                }
+            }
+            at += n;
+        }
+        Some(out_stereo)
+    }
+}
+
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        self.closing.store(true, Ordering::Release);
+        self.shm.quit().store(1, Ordering::Release);
+        self.signal.post();
+        if let Some(mut p) = self.proc.lock().unwrap().take() {
+            let _ = p.stdin.write_all(b"{\"cmd\":\"quit\"}\n");
+            let t = Instant::now();
+            while t.elapsed() < Duration::from_millis(500) {
+                if matches!(p.child.try_wait(), Ok(Some(_))) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let _ = p.child.kill();
+            let _ = p.child.wait();
+        }
+        let _ = std::fs::remove_file(&self.shm_path);
+    }
+}
+
+/// Plug-ins zoeken, in een eigen proces (`exe --plugscan`). Crasht er een bij
+/// het openen, dan staat die bij `failed` en gaat het zoeken verder zonder hem.
+pub fn scan(exe: &Path, extra: &[String]) -> (Vec<PluginInfo>, Vec<String>) {
+    let mut found = vec![];
+    let mut failed: Vec<String> = vec![];
+    for _ in 0..64 {
+        let mut cmd = Proc::new(exe);
+        cmd.arg("--plugscan").args(extra);
+        for f in &failed {
+            cmd.arg(format!("--skip={f}"));
+        }
+        let Ok(mut child) = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null()).spawn() else { break };
+        let stdout = child.stdout.take().expect("stdout");
+        let mut current: Option<String> = None;
+        let mut ended = false;
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+            if let Some(p) = v.get("scanning").and_then(|x| x.as_str()) {
+                current = Some(p.to_string());
+            } else if let Some(list) = v.get("found") {
+                if let Ok(mut l) = serde_json::from_value::<Vec<PluginInfo>>(list.clone()) {
+                    found.append(&mut l);
+                }
+                current = None;
+            } else if let Some(p) = v.get("failed").and_then(|x| x.as_str()) {
+                failed.push(p.to_string());
+                current = None;
+            } else if v.get("end").is_some() {
+                ended = true;
+            }
+        }
+        let _ = child.wait();
+        if ended {
+            break;
+        }
+        match current {
+            // Gecrasht bij dit bestand: overslaan en verder (wat al gevonden is, blijft).
+            Some(p) => {
+                found.retain(|f| f.path != p);
+                failed.push(p);
+                // Wat vóór de crash al gevonden werd, komt in de volgende ronde opnieuw.
+                found.clear();
+            }
+            None => break,
+        }
+    }
+    found.sort_by(|a, b| a.vendor.cmp(&b.vendor).then(a.name.cmp(&b.name)));
+    found.dedup_by(|a, b| a.path == b.path && a.id == b.id);
+    (found, failed)
+}

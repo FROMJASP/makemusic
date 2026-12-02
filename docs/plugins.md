@@ -3,6 +3,9 @@
 Stand: 2-12-2026. Jasper koos het advies (apart hostproces, eerst de eigen effecten naar Rust,
 CLAP dan VST3 dan AU). Stap 1 is klaar (app 0.24.0): de vijf eigen effecten draaien live in
 `engine/src/fx/`, `verify:parity` -86 dB.
+Stap 2 en 3 zijn er als beta (app 0.25.0): crate `plugins/` (`ohmydaw-plugins`), CLAP via
+`clack-host`, hostproces = de app zelf met `--plughost`, scannen met `--plugscan`. Nog niet:
+vensters (stap 4), VST3, AU, PDC, export met plug-ins, instrumenten.
 
 ## Samenvatting
 

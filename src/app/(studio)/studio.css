@@ -2068,3 +2068,7 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .autobox .adots circle.on { stroke: #fff; stroke-width: 1.5; }
 .studio .autobox .atip { display: none; position: absolute; pointer-events: none; padding: 1px 5px; font-size: 10.5px; line-height: 16px; background: #111; color: #fff; border-radius: 3px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .studio .autoname { position: sticky; left: calc(var(--hdl) + 6px); top: 0; z-index: 3; display: inline-block; margin: 3px 0 0 6px; padding: 0 5px; font-size: 10px; line-height: 15px; color: var(--ink2); background: rgba(0,0,0,.35); border-radius: 3px; pointer-events: none; }
+
+/* Een plug-in van anderen in het effectvenster: maker, en of hij laadde. */
+.studio .fxwin .fxplug { display: flex; justify-content: space-between; gap: 8px; color: var(--ink3, var(--ink2)); }
+.studio .fxwin .fxplug .err { color: #e5675b; }

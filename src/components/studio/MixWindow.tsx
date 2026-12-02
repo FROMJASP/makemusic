@@ -10,7 +10,7 @@ import type { StudioDict } from "@/i18n/studio";
 import { dbToFader, faderToDb, formatDb, formatPan } from "@/lib/mixer";
 import { MeterFader, mfPos } from "./MeterFader";
 import { useFlip } from "./useFlip";
-import { MAX_INSERTS, type Effect } from "@/lib/effects";
+import { effectName, MAX_INSERTS, type Effect } from "@/lib/effects";
 
 export interface StripSpec {
   id: string;
@@ -187,11 +187,11 @@ function Strip({ st, s, dx = 0, onPlateDown, wasDragged }: {
             <button
               key={x}
               className={`slot fx on ${fx.bypass ? "bypass" : ""}`}
-              title={`${s.fxNames[fx.type]}${fx.bypass ? ` (${s.fxBypass})` : ""}`}
+              title={`${effectName(fx, s.fxNames)}${fx.bypass ? ` (${s.fxBypass})` : ""}`}
               onClick={() => st.onOpenInsert?.(fx.id)}
               onContextMenu={(e) => st.onInsertMenu?.(fx.id, e)}
             >
-              {s.fxNames[fx.type]}
+              {effectName(fx, s.fxNames)}
             </button>
           );
         })}

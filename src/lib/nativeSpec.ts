@@ -100,6 +100,9 @@ function fxInEngine(type: EffectType): boolean {
     case "delay":
     case "limiter":
       return true;
+    // Plug-ins van anderen: in het hostproces van de app (vanaf 0.25.0).
+    case "plugin":
+      return true;
     default: {
       const nieuw: never = type;
       throw new Error(`geen motorweg voor effect ${String(nieuw)}`);
@@ -123,6 +126,7 @@ export function insertSpecs(inserts: Effect[] | undefined, lanes: Automation | u
         type: e.type,
         params: Object.fromEntries(EFFECTS[e.type].map((p) => [p.key, e.params[p.key] ?? p.def])),
         ...(Object.keys(auto).length ? { auto } : {}),
+        ...(e.type === "plugin" && e.plugin ? { plugin: { format: e.plugin.format, path: e.plugin.path, id: e.plugin.id, ...(e.state ? { state: e.state } : {}) } } : {}),
       };
     });
 }

@@ -66,6 +66,27 @@ export interface FxSpec {
   type: string;
   params: Record<string, number>;
   auto?: Record<string, [number, number][]>;
+  /** Een plug-in van anderen (vanaf 0.25.0). */
+  plugin?: { format: string; path: string; id: string; state?: string };
+}
+
+/** Een plug-in zoals de scanner hem vond. */
+export interface PluginInfo {
+  format: string;
+  path: string;
+  id: string;
+  name: string;
+  vendor: string;
+  version: string;
+  features: string[];
+}
+
+export interface PluginStatus {
+  plugins: { id: string; name: string | null; latency: number; error: string | null }[];
+  /** Inserts waarvan de plug-in meldde dat zijn toestand veranderde. */
+  dirty: string[];
+  crashed: boolean;
+  restarted: boolean;
 }
 
 export interface ArrangementSpec {
@@ -181,6 +202,11 @@ export const engine = {
   missingSamples: (ids: string[]) => call<string[]>("engine_missing_samples", { ids }),
   keepSamples: (ids: string[]) => call<void>("engine_keep_samples", { ids }),
   setArrangement: (spec: ArrangementSpec) => call<void>("engine_set_arrangement", { spec }),
+  /** Plug-ins van anderen zoeken (vanaf 0.25.0). */
+  pluginsScan: (extra?: string[]) => call<{ plugins: PluginInfo[]; failed: string[] }>("plugins_scan", { extra }),
+  pluginState: (id: string) => call<string | null>("engine_plugin_state", { id }),
+  pluginSetState: (id: string, state: string) => call<boolean>("engine_plugin_set_state", { id, state }),
+  pluginStatus: () => call<PluginStatus>("engine_plugin_status"),
   playRange: (start: number, end: number | null, loop: [number, number] | null, countIn = 0) =>
     call<void>("engine_play_range", { start, end, loopStart: loop?.[0] ?? null, loopEnd: loop?.[1] ?? null, countIn }),
   setInputGain: (channel: number, db: number) => call<void>("engine_set_input_gain", { channel, db }),

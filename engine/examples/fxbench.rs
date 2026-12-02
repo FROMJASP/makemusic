@@ -29,6 +29,7 @@ fn main() {
             bypass: false,
             params: params.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
             auto: HashMap::new(),
+            plugin: None,
         };
         let mut b = FxBuilder::new(sr);
         let mut pass = b.pass();
