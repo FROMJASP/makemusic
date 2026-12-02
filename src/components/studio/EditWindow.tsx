@@ -3280,11 +3280,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             }}
           >
             <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><path d="M1 1h10v10H1zM5 1v10M8 1v10M1 5h10M1 8h10" fill="none" stroke="currentColor" strokeWidth="1" opacity=".8" /></svg>
-            <span className="num" style={{ color: grid ? "var(--lcd)" : "var(--ink3)" }}>{s.gridNames[String(grid)]}</span>
+            <span className="num" style={{ color: grid ? "var(--ink)" : "var(--ink3)" }}>{s.gridNames[String(grid)]}</span>
             <svg className="schev" viewBox="0 0 10 10" width="8" height="8" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
           </button>
           {/* Tempo en TAP in één: klik het getal om te typen, sleep om te verzetten, TAP om te tikken. */}
-          <div className="lcdbox mini num tempobox">
+          <div className={`tempobox num ${tapMode ? "tapping" : ""}`}>
           {tapMode ? (
             <button className="v click tapping" title={s.tapMode} onClick={() => endTap()}>
               {tapped && tapped > 0 ? tapped.toFixed(2) : "- - -"}
@@ -3308,6 +3308,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 onEdit={(on) => setMeta(on ? "tempo" : null)}
                 onSet={(n) => n !== bpm && update((d) => void (d.bpm = n))}
               />
+              <span className="unit">BPM</span>
             </span>
           )}
             <button
