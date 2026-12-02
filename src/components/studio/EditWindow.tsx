@@ -3971,7 +3971,6 @@ tb("countIn") && (
                             ] as MenuItem[])),
                         { kind: "sep" },
                         { label: `${s.customizeHeaders}…`, onClick: () => setHeadCustom(true) },
-                        { label: `${s.layCustomize}…`, onClick: () => setCustomizing(true) },
                       ]);
                     }}
                   >

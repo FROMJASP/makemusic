@@ -1,17 +1,18 @@
 "use client";
 
 // "Customize track headers": hetzelfde spoor op vier hoogtes, met alle onderdelen
-// erin. Wat uit staat is grijs; klik erop en het gaat aan of uit. Ernaast de lijst
-// met wat elk onderdeel doet en bij welke hoogte het past, zodat je ziet wat wat is.
-// Wijst de muis iets aan in het voorbeeld, dan licht de regel in de lijst op, en andersom.
+// erin. Wat uit staat is grijs; klik erop en het gaat aan of uit (de naam staat in
+// de tooltip). Een los venster dat je overal heen sleept, zonder uitlegtekst, net als
+// Customize toolbar (Jasper, 2-12-2026).
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import type { StudioDict } from "@/i18n/studio";
-import { DEFAULT_PARTS, layoutNow, setLayout, TRACK_PARTS, type TrackPart } from "@/lib/layout";
+import { DEFAULT_PARTS, layoutNow, setLayout, type TrackPart } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
 import { MeterFader } from "./MeterFader";
 import { Knob } from "./MixWindow";
-import { PART_SIZES, TakesChip, TrackHeadBody, type HeadSize } from "./TrackHead";
+import { TakesChip, TrackHeadBody, type HeadSize } from "./TrackHead";
+import { useDragWindow } from "./useDragWindow";
 
 const SIZES: { size: HeadSize; h: number }[] = [
   { size: "xs", h: 30 },
@@ -23,7 +24,11 @@ const SIZES: { size: HeadSize; h: number }[] = [
 export function HeaderCustomizer({ s, onClose }: { s: StudioDict; onClose(): void }) {
   const layout = useLayout();
   const parts = layout.parts;
-  const [hover, setHover] = useState<TrackPart | null>(null);
+  // Alle hoogtes even breed, zo breed dat de inserts naast het spoor passen (ook grijs, als ze uit staan);
+  // het venster precies daaromheen.
+  const demoW = 540;
+  const width = typeof window === "undefined" ? demoW + 42 : Math.min(demoW + 42, window.innerWidth - 40);
+  const win = useDragWindow("headers", width, () => ({ x: Math.round((window.innerWidth - width) / 2), y: 90 }));
   const toggle = (k: TrackPart) => {
     const l = layoutNow();
     setLayout({ ...l, parts: { ...l.parts, [k]: !l.parts[k] } });
@@ -43,23 +48,21 @@ export function HeaderCustomizer({ s, onClose }: { s: StudioDict; onClose(): voi
   /** Een onderdeel in het voorbeeld: klikbaar, grijs als het uit staat. */
   const part = (k: TrackPart, node: React.ReactNode) => (
     <span
-      className={`thc-p ${parts[k] ? "" : "off"} ${hover === k ? "hov" : ""}`}
+      className={`thc-p ${parts[k] ? "" : "off"}`}
       onClickCapture={(e) => {
         e.preventDefault();
         e.stopPropagation();
         toggle(k);
       }}
       onPointerDownCapture={(e) => e.stopPropagation()}
-      onMouseOver={() => setHover(k)}
-      onMouseOut={() => setHover(null)}
-      title={`${s.partNames[k]}: ${s.partHelp[k]}`}
+      title={s.partNames[k]}
     >
       {node}
     </span>
   );
 
   const demo = (size: HeadSize, h: number) => (
-    <div className="lane trk thc-demo" style={{ width: parts.inserts && size !== "l" ? 530 : 340 }}>
+    <div className="lane trk thc-demo" style={{ width: demoW }}>
       <div className={`hd th s-${size}`} style={{ height: h }}>
         <span className="cb" style={{ background: "#d9a23a" }} />
         <TrackHeadBody
@@ -104,42 +107,22 @@ export function HeaderCustomizer({ s, onClose }: { s: StudioDict; onClose(): voi
   );
 
   return (
-    <div className="askover thc-over" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="thc" role="dialog" aria-modal="true">
-        <div className="thc-h">
-          <b>{s.customizeHeaders}</b>
-          <p>{s.thIntro}</p>
-        </div>
-        <div className="thc-body">
-          <div className="thc-demos">
-            {SIZES.map(({ size, h }) => (
-              <div key={size} className="thc-size">
-                <span className="thc-lbl">{s.thSizes[size]} <small>{h} px</small></span>
-                {demo(size, h)}
-              </div>
-            ))}
+    <div className="thc thw tbwin" role="dialog" style={{ ...win.style, width }}>
+      <div className="thc-h tbwin-h" {...win.handle}>
+        <b>{s.customizeHeaders}</b>
+        <button className="x" title={s.close} onClick={onClose}>×</button>
+      </div>
+      <div className="thw-demos">
+        {SIZES.map(({ size, h }) => (
+          <div key={size} className="thw-size">
+            <span className="thw-lbl">{s.thSizes[size]}</span>
+            {demo(size, h)}
           </div>
-          <div className="thc-list">
-            {TRACK_PARTS.map((k) => (
-              <button
-                key={k}
-                className={`thc-row ${parts[k] ? "on" : ""} ${hover === k ? "hov" : ""}`}
-                onClick={() => toggle(k)}
-                onMouseEnter={() => setHover(k)}
-                onMouseLeave={() => setHover(null)}
-              >
-                <span className="sw" aria-hidden />
-                <span className="nm">{s.partNames[k]}</span>
-                <span className="help">{s.partHelp[k]}</span>
-                <span className="fits">{s.thFits(PART_SIZES[k].map((z) => s.thSizes[z]).join(", "))}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="askb">
-          <button className="b dark" onClick={() => setLayout({ ...layoutNow(), parts: { ...DEFAULT_PARTS } })}>{s.thReset}</button>
-          <button className="b on" onClick={onClose}>{s.thDone}</button>
-        </div>
+        ))}
+      </div>
+      <div className="askb">
+        <button className="b dark" onClick={() => setLayout({ ...layoutNow(), parts: { ...DEFAULT_PARTS } })}>{s.thReset}</button>
+        <button className="b on" onClick={onClose}>{s.thDone}</button>
       </div>
     </div>
   );

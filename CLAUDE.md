@@ -227,8 +227,9 @@ nooit een tweede.
   Drie vormen voor drie soorten: ingang is een verzonken keuzelijst met busje (`th-in`), takes
   een bolle pil met stapel (`TakesChip`), uitleg kale tekst (`th-kind`). Ook het klikspoor
   (`PseudoTrack`) gebruikt hem. **Customize track headers** (`HeaderCustomizer.tsx`, rechtsklik
-  in de kop of View): het spoor op vier hoogtes, uit = grijs, klik zet aan of uit, lijst met
-  uitleg (`partHelp`). Het rechtsklikmenu heeft geen losse lijst onderdelen meer.
+  in de kop of View): los venster (te slepen, `useDragWindow("headers")`), het spoor op vier hoogtes
+  onder elkaar, uit = grijs, klik zet aan of uit, naam in de tooltip; geen uitleglijst meer (2-12-2026).
+  Het rechtsklikmenu van een spoor heeft geen "Customize layout" (dat gaat niet over het spoor). Het rechtsklikmenu heeft geen losse lijst onderdelen meer.
 - **Panelen slepen** (`usePanelDrag`, `useSlidePanels`): spook volgt de muis, de
   voorlopige indeling wordt meteen getekend en panelen glijden (FLIP).
 - **Akkoorden klinken niet meer** (Jasper, 30-11-2026: "de chord guide moet geen track

@@ -1994,3 +1994,10 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .tools.tbc-ghost { position: fixed; z-index: 2000; pointer-events: none; display: inline-flex; width: auto; height: auto; padding: 0; background: none; border: 0; grid-template-columns: none; transform: translate(-50%, -50%) rotate(-1.5deg); filter: drop-shadow(0 10px 22px rgba(0,0,0,.6)); opacity: .95; }
 .studio .tools.tbc-ghost.vert { flex-direction: column; width: 60px; }
 .studio .tools.tbc-ghost .thc-p.off > * { opacity: .22; filter: grayscale(1); }
+/* Customize track headers: los venster, het spoor op vier hoogtes onder elkaar, klein label ernaast. */
+.thc.thw { gap: 14px; }
+.thw-demos { display: flex; flex-direction: column; gap: 12px; overflow: auto; max-height: calc(100vh - 220px); }
+.thw-size { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.thw-lbl { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #77777c; }
+.studio .thw .thc-p > * { cursor: var(--cur-pointer) !important; }
+.studio .thw .thc-p:hover > * { outline: 2px solid var(--sel); outline-offset: 1px; border-radius: 3px; }
