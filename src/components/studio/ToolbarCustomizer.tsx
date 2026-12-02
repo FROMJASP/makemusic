@@ -1,31 +1,38 @@
 "use client";
 
-// "Customize toolbar": de balk zoals hij is, met alles erin. Wat uit staat is grijs;
-// klik erop en het gaat aan of uit. Eronder de plek van de balk, als vier kleine
-// schermpjes. Zo min mogelijk tekst (Jasper, 2-12-2026).
+// "Customize toolbar": een los venster met de balk op ware grootte. Klik op een
+// onderdeel zet het aan of uit (grijs is uit); sleep een blok naar een andere plek
+// of zone (links, midden, rechts; staand boven, midden, onder). Eronder de plek van
+// de balk als vier kleine schermpjes. Zo min mogelijk tekst (Jasper, 2-12-2026).
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { StudioDict } from "@/i18n/studio";
-import { layoutNow, setLayout, TOOLBAR_PLACES, type ToolbarPlace, type ToolItem } from "@/lib/layout";
+import { cleanZones, DEFAULT_ZONES, layoutNow, setLayout, TOOLBAR_PLACES, type ToolBlock, type ToolbarPlace, type ToolItem, type ToolZone, type ToolZones } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
 import { useDragWindow } from "./useDragWindow";
+
+const ZONES: ToolZone[] = ["left", "mid", "right"];
+
+type Drag = { block: ToolBlock; x: number; y: number; zone: ToolZone; index: number };
 
 export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): void }) {
   const layout = useLayout();
   const hide = layout.toolbar?.hide ?? [];
   const place = layout.toolbar?.place ?? "top";
-  const set = (next: { place?: ToolbarPlace; hide?: ToolItem[] }) => {
+  const zones = layout.toolbar?.zones ?? DEFAULT_ZONES;
+  const set = (next: { place?: ToolbarPlace; hide?: ToolItem[]; zones?: ToolZones }) => {
     const l = layoutNow();
     const cur = l.toolbar ?? { place: "top" as ToolbarPlace, hide: [] as ToolItem[] };
     setLayout({ ...l, toolbar: { ...cur, ...next } });
   };
+  const toggle = (k: ToolItem) => set({ hide: hide.includes(k) ? hide.filter((x) => x !== k) : [...hide, k] });
   // Het voorbeeld is de balk op ware grootte, met dezelfde indeling als de echte:
-  // liggend over de hele breedte (transport in het midden), staand een kolom.
+  // liggend over de hele breedte, staand een kolom.
   const vertical = place === "left" || place === "right";
   // Een los venster dat je overal heen sleept (aan zijn kop), zodat je de echte balk ernaast ziet veranderen.
   const width = typeof window === "undefined" ? 1180 : Math.min(1180, window.innerWidth - 40);
   const win = useDragWindow("toolbar", width, () => ({ x: Math.round((window.innerWidth - width) / 2), y: 110 }));
-  const toggle = (k: ToolItem) => set({ hide: hide.includes(k) ? hide.filter((x) => x !== k) : [...hide, k] });
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -38,6 +45,65 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
     return () => window.removeEventListener("keydown", key, true);
   }, [onClose]);
 
+  // ------------------------------------------------------------ blokken slepen
+  const zoneEls = useRef<Partial<Record<ToolZone, HTMLDivElement | null>>>({});
+  const [drag, setDrag] = useState<Drag | null>(null);
+  /** Na een sleep geen klik (anders zou loslaten een onderdeel uitzetten). */
+  const dragged = useRef(false);
+
+  /** In welke zone en op welke plek het blok onder de muis zou landen. */
+  const targetAt = (x: number, y: number, block: ToolBlock): { zone: ToolZone; index: number } => {
+    let best: { zone: ToolZone; d: number } = { zone: "left", d: Infinity };
+    for (const z of ZONES) {
+      const r = zoneEls.current[z]?.getBoundingClientRect();
+      if (!r) continue;
+      const d = vertical ? (y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0) : x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+      if (d < best.d) best = { zone: z, d };
+    }
+    const el = zoneEls.current[best.zone];
+    const kids = el ? [...el.querySelectorAll<HTMLElement>(":scope > .tbc-blk")].filter((k) => k.dataset.blk !== block) : [];
+    const index = kids.filter((k) => {
+      const r = k.getBoundingClientRect();
+      return vertical ? r.top + r.height / 2 < y : r.left + r.width / 2 < x;
+    }).length;
+    return { zone: best.zone, index };
+  };
+
+  const startDrag = (block: ToolBlock) => (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let last: Drag | null = null;
+    dragged.current = false;
+    const move = (ev: PointerEvent) => {
+      if (!last && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+      dragged.current = true;
+      last = { block, x: ev.clientX, y: ev.clientY, ...targetAt(ev.clientX, ev.clientY, block) };
+      setDrag(last);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("keydown", esc, true);
+      setDrag(null);
+      const d = last;
+      if (!d) return;
+      const z = cleanZones(layoutNow().toolbar?.zones);
+      for (const k of ZONES) z[k] = z[k].filter((b) => b !== d.block);
+      z[d.zone].splice(d.index, 0, d.block);
+      set({ zones: z });
+    };
+    const esc = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.stopPropagation();
+      last = null;
+      up();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("keydown", esc, true);
+  };
+
   /** Een onderdeel in het voorbeeld: klikbaar, grijs als het uit staat. */
   const item = (k: ToolItem, node: React.ReactNode) => (
     <span
@@ -46,6 +112,7 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
       onClickCapture={(e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (dragged.current) return;
         toggle(k);
       }}
     >
@@ -54,68 +121,102 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
   );
   const chev = <svg className="schev" viewBox="0 0 10 10" width="8" height="8" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>;
 
+  const blocks: Record<ToolBlock, React.ReactNode> = {
+    views: item("views", (
+      <span className="views seg intools">
+        <button className="b dark on">{s.edit}</button>
+        <button className="b dark">{s.mix}</button>
+      </span>
+    )),
+    grid: item("grid", (
+      <button className="b dark gridbtn">
+        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><path d="M1 1h10v10H1zM5 1v10M8 1v10M1 5h10M1 8h10" fill="none" stroke="currentColor" strokeWidth="1" opacity=".8" /></svg>
+        <span className="num">{s.gridNames["1"]}</span>
+        {chev}
+      </button>
+    )),
+    tempo: (
+      <div className="tempobox num">
+        {item("tempo", (
+          <span className="tempowrap">
+            <button className="v click tempo">92.00</button>
+            <span className="unit">BPM</span>
+          </span>
+        ))}
+        {item("tap", <button className="tapin">{s.tap}</button>)}
+      </div>
+    ),
+    transport: (
+      <div className="transport">
+        <button className="b play fixed" title={s.play}><svg className="ico" viewBox="0 0 12 12"><path d="M3 1.5v9l7-4.5z" fill="currentColor" /></svg></button>
+        {item("record", <button className="b rec"><svg className="ico" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="currentColor" /></svg></button>)}
+        {item("loop", <button className="b loop"><svg className="ico" viewBox="0 0 14 12"><path d="M2 8V5a2 2 0 0 1 2-2h7l-2-2M12 4v3a2 2 0 0 1-2 2H3l2 2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>)}
+      </div>
+    ),
+    countIn: (
+      <div className="row">
+        {item("countIn", (
+          <button className="b cibtn">
+            <svg className="ico" viewBox="0 0 14 14" width="14" height="14" aria-hidden><path d="M3 2.5v9M7 5v6.5M11 7.5v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+          </button>
+        ))}
+      </div>
+    ),
+  };
+
+  /** De blokken van een zone, met tijdens het slepen een streep waar het blok landt. */
+  const zoneKids = (z: ToolZone) => {
+    const out: React.ReactNode[] = [];
+    let i = 0;
+    const ins = <span key="ins" className="tbc-ins" />;
+    for (const b of zones[z]) {
+      const moving = drag?.block === b;
+      if (drag && !moving && drag.zone === z && drag.index === i) out.push(ins);
+      out.push(
+        <div key={b} data-blk={b} className={`tbc-blk ${moving ? "lifted" : ""}`} onPointerDown={startDrag(b)}>
+          {blocks[b]}
+        </div>,
+      );
+      if (!moving) i++;
+    }
+    if (drag && drag.zone === z && drag.index >= i) out.push(ins);
+    return out;
+  };
+
   return (
     <div className="thc tbc tbwin" role="dialog" style={{ ...win.style, width }}>
-        <div className="thc-h tbwin-h" {...win.handle}>
-          <b>{s.customizeToolbar}</b>
-          <button className="x" title={s.close} onClick={onClose}>×</button>
-        </div>
-        <div className={`tbc-box ${vertical ? "vert" : ""}`}>
-        <div className={`tools tbc-demo ${vertical ? "vert" : ""}`}>
-          <div className="tgroup left">
-            {item("views", (
-              <span className="views seg intools">
-                <button className="b dark on">{s.edit}</button>
-                <button className="b dark">{s.mix}</button>
-              </span>
-            ))}
-            {item("grid", (
-              <button className="b dark gridbtn">
-                <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><path d="M1 1h10v10H1zM5 1v10M8 1v10M1 5h10M1 8h10" fill="none" stroke="currentColor" strokeWidth="1" opacity=".8" /></svg>
-                <span className="num">{s.gridNames["1"]}</span>
-                {chev}
-              </button>
-            ))}
-            <div className="tempobox num">
-              {item("tempo", (
-                <span className="tempowrap">
-                  <button className="v click tempo">92.00</button>
-                  <span className="unit">BPM</span>
-                </span>
-              ))}
-              {item("tap", <button className="tapin">{s.tap}</button>)}
+      <div className="thc-h tbwin-h" {...win.handle}>
+        <b>{s.customizeToolbar}</b>
+        <button className="x" title={s.close} onClick={onClose}>×</button>
+      </div>
+      <div className={`tbc-box ${vertical ? "vert" : ""}`}>
+        <div className={`tools tbc-demo ${vertical ? "vert" : ""} ${drag ? "dragging" : ""}`}>
+          {ZONES.map((z) => (
+            <div key={z} className={`tgroup ${z}`} ref={(el) => void (zoneEls.current[z] = el)}>
+              {zoneKids(z)}
             </div>
-          </div>
-          <div className="tgroup mid">
-            <div className="transport">
-              <button className="b play fixed" title={s.play}><svg className="ico" viewBox="0 0 12 12"><path d="M3 1.5v9l7-4.5z" fill="currentColor" /></svg></button>
-              {item("record", <button className="b rec"><svg className="ico" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="currentColor" /></svg></button>)}
-              {item("loop", <button className="b loop"><svg className="ico" viewBox="0 0 14 12"><path d="M2 8V5a2 2 0 0 1 2-2h7l-2-2M12 4v3a2 2 0 0 1-2 2H3l2 2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>)}
-            </div>
-          </div>
-          <div className="tgroup right">
-            <div className="row">
-              {item("countIn", (
-                <button className="b cibtn">
-                  <svg className="ico" viewBox="0 0 14 14" width="14" height="14" aria-hidden><path d="M3 2.5v9M7 5v6.5M11 7.5v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-        </div>
-        <div className="tbc-places">
-          {TOOLBAR_PLACES.map((p) => (
-            <button key={p} className={`tbc-place ${p === place ? "on" : ""}`} title={s.toolbarPlaces[p]} onClick={() => set({ place: p })}>
-              <span className={`scr at-${p}`}><i /></span>
-              <span>{s.toolbarPlaces[p]}</span>
-            </button>
           ))}
         </div>
-        <div className="askb">
-          <button className="b dark" onClick={() => set({ place: "top", hide: [] })}>{s.thReset}</button>
-          <button className="b on" onClick={onClose}>{s.thDone}</button>
-        </div>
+      </div>
+      <div className="tbc-places">
+        {TOOLBAR_PLACES.map((p) => (
+          <button key={p} className={`tbc-place ${p === place ? "on" : ""}`} title={s.toolbarPlaces[p]} onClick={() => set({ place: p })}>
+            <span className={`scr at-${p}`}><i /></span>
+            <span>{s.toolbarPlaces[p]}</span>
+          </button>
+        ))}
+      </div>
+      <div className="askb">
+        <button className="b dark" onClick={() => set({ place: "top", hide: [], zones: DEFAULT_ZONES })}>{s.thReset}</button>
+        <button className="b on" onClick={onClose}>{s.thDone}</button>
+      </div>
+      {/* De kopie die de muis volgt: in de studio zelf, zodat hij niet met het venster meeschuift. */}
+      {drag && typeof document !== "undefined" && createPortal(
+        <div className={`tools tbc-ghost ${vertical ? "vert" : ""}`} style={{ left: drag.x, top: drag.y }}>
+          {blocks[drag.block]}
+        </div>,
+        document.querySelector(".studio") ?? document.body,
+      )}
     </div>
   );
 }

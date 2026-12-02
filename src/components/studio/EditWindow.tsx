@@ -47,7 +47,7 @@ import { CaptureStrip, type CaptureDrop } from "./CaptureStrip";
 import { HeaderCustomizer } from "./HeaderCustomizer";
 import { ToolbarCustomizer } from "./ToolbarCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
-import { layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
+import { DEFAULT_ZONES, layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type ToolBlock, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
 import { MeterFader } from "./MeterFader";
 
 /** Elders (mixer, inspector) staan alle knoppen er altijd. */
@@ -2664,6 +2664,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const tbPlace: ToolbarPlace = layout.toolbar?.place ?? "top";
   const tbVertical = tbPlace === "left" || tbPlace === "right";
   const tb = (k: ToolItem) => !layout.toolbar?.hide.includes(k);
+  const tbZones = layout.toolbar?.zones ?? DEFAULT_ZONES;
   const setToolbar = (fn: (t: { place: ToolbarPlace; hide: ToolItem[] }) => { place: ToolbarPlace; hide: ToolItem[] }) => {
     const l = layoutNow();
     setLayout({ ...l, toolbar: fn(l.toolbar ?? { place: "top", hide: [] }) });
@@ -3304,50 +3305,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
   }
 
-  return (
-    <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
-      <div className="appbar" data-tauri-drag-region>
-        <Brand />
-        <StudioMenus lang={lang} account={account} setupItems={<button data-close onClick={() => setCleanOpen(true)}>{s.cleanup}…</button>}>
-          <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
-          <ViewMenu s={s} onCustomize={() => { setView("edit"); setCustomizing(true); }} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} mixWindow={{ on: detached, toggle: () => void detachMix() }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
-        </StudioMenus>
-        {meta === "title" ? (
-          <input
-            className="ttl edit"
-            defaultValue={title}
-            autoFocus
-            maxLength={120}
-            onBlur={(e) => rename(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") rename(e.currentTarget.value);
-              if (e.key === "Escape") setMeta(null);
-            }}
-          />
-        ) : (
-          <span
-            className="ttl"
-            title={s.projectNameHint}
-            onDoubleClick={() => setMeta("title")}
-            onClick={(e) =>
-              ctx.open(e, [
-                { kind: "title", label: s.projectWord.toUpperCase() },
-                { label: `${s.renameProject}…`, onClick: () => setMeta("title") },
-                ...(store.reveal ? [{ label: s.revealProject, onClick: () => void store.reveal?.() }] : []),
-              ])
-            }
-          >
-            {title}
-          </span>
-        )}
-        <WindowChrome />
-      </div>
-
-      <div className={`work tb-${tbPlace}`}>
-      {/* gereedschapsbalk: rechtsklik op een lege plek kiest wat erin staat en waar; slepen aan een lege plek verplaatst hem */}
-      <div className={`tools ${tbVertical ? "vert" : ""}`} onContextMenu={toolsMenu} onPointerDown={startToolbarDrag}>
-        <div className="tgroup left">
-{tb("views") && (
+  // De blokken van de gereedschapsbalk; welke in welke zone en in welke volgorde staat in Layout.toolbar.zones.
+  const toolBlocks: Record<ToolBlock, React.ReactNode> = {
+    views: (
+tb("views") && (
         <span
           className="views seg intools"
           onContextMenu={(e) => {
@@ -3374,8 +3335,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             )}
           </button>
         </span>
-)}
-{tb("grid") && (
+)
+    ),
+    grid: (
+tb("grid") && (
           <button
             className="b dark gridbtn"
             {...hot.hk("gridCycle")}
@@ -3404,9 +3367,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <span className="num" style={{ color: grid ? "var(--ink)" : "var(--ink3)" }}>{s.gridNames[String(grid)]}</span>
             <svg className="schev" viewBox="0 0 10 10" width="8" height="8" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
           </button>
-)}
-          {/* Tempo en TAP in één: klik het getal om te typen, sleep om te verzetten, TAP om te tikken. */}
-{(tb("tempo") || tb("tap")) && (
+)
+    ),
+    tempo: (
+(tb("tempo") || tb("tap")) && (
           <div className={`tempobox num ${tapMode ? "tapping" : ""}`}>
 {tb("tempo") && (tapMode ? (
             <button className="v click tapping" title={s.tapMode} onClick={() => endTap()}>
@@ -3446,9 +3410,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             >{s.tap}</button>
 )}
           </div>
-)}
-        </div>
-        <div className="tgroup mid">
+)
+    ),
+    transport: (
+<>
         <div className="transport">
           {/* Naar het begin: alleen nog via zijn toets (Enter), niet als knop (Jasper, 2-12-2026). */}
           {/* Eén knop: afspelen, en tijdens afspelen of opnemen stoppen. */}
@@ -3531,9 +3496,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 )}
         </div>
         <LowLatencyTag s={s} show={nativeAvailable} />
-        </div>
-        <div className="tgroup right">
-{tb("countIn") && (
+        </>
+    ),
+    countIn: (
+tb("countIn") && (
         <div className="col">
           <div className="row">
             <button
@@ -3554,14 +3520,63 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             </button>
           </div>
         </div>
-)}
-        {lat !== null && (
+)
+    ),
+  };
+
+  return (
+    <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
+      <div className="appbar" data-tauri-drag-region>
+        <Brand />
+        <StudioMenus lang={lang} account={account} setupItems={<button data-close onClick={() => setCleanOpen(true)}>{s.cleanup}…</button>}>
+          <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
+          <ViewMenu s={s} onCustomize={() => { setView("edit"); setCustomizing(true); }} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} mixWindow={{ on: detached, toggle: () => void detachMix() }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
+        </StudioMenus>
+        {meta === "title" ? (
+          <input
+            className="ttl edit"
+            defaultValue={title}
+            autoFocus
+            maxLength={120}
+            onBlur={(e) => rename(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") rename(e.currentTarget.value);
+              if (e.key === "Escape") setMeta(null);
+            }}
+          />
+        ) : (
+          <span
+            className="ttl"
+            title={s.projectNameHint}
+            onDoubleClick={() => setMeta("title")}
+            onClick={(e) =>
+              ctx.open(e, [
+                { kind: "title", label: s.projectWord.toUpperCase() },
+                { label: `${s.renameProject}…`, onClick: () => setMeta("title") },
+                ...(store.reveal ? [{ label: s.revealProject, onClick: () => void store.reveal?.() }] : []),
+              ])
+            }
+          >
+            {title}
+          </span>
+        )}
+        <WindowChrome />
+      </div>
+
+      <div className={`work tb-${tbPlace}`}>
+      {/* gereedschapsbalk: rechtsklik op een lege plek kiest wat erin staat en waar; slepen aan een lege plek verplaatst hem */}
+      <div className={`tools ${tbVertical ? "vert" : ""}`} onContextMenu={toolsMenu} onPointerDown={startToolbarDrag}>
+        {(["left", "mid", "right"] as const).map((z) => (
+          <div key={z} className={`tgroup ${z}`}>
+            {tbZones[z].map((k) => <Fragment key={k}>{toolBlocks[k]}</Fragment>)}
+            {z === "right" && (lat !== null && (
           <div className="lcdbox mini num" style={{ marginLeft: "auto" }}>
             <span className="k">Round trip</span>
             <span className="v">{lat.toFixed(1)} ms</span>
           </div>
-        )}
-        </div>
+        ))}
+          </div>
+        ))}
       </div>
 
       <div className="workmain">

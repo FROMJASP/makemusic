@@ -17,6 +17,7 @@ export const DEVLOG: DevlogEntry[] = [
     title: "Your toolbar, your way",
     items: [
       "Right-click an empty spot in the toolbar and choose Customize toolbar (also under View). You see the toolbar itself: click a control to hide it or bring it back.",
+      "Drag the controls around in that window: Play, Record and Loop on the left and the tempo in the middle, or any order you like. A line shows where it lands.",
       "Put the toolbar at the top, the bottom, or down the left or right side: pick it in the same window, or grab an empty spot and drag it to an edge. Play, Record and Loop stay in the middle.",
       "The toolbar is one consistent set of controls now, with icon buttons for the transport and Count In. Click TAP in time with the music; the tempo is set when you stop.",
       "Your toolbar is part of your layout, so it follows you to another computer when you are signed in.",

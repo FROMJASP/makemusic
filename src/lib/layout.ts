@@ -13,6 +13,21 @@ export type Accent = (typeof ACCENTS)[number];
 export const TOOL_ITEMS = ["views", "grid", "tempo", "tap", "record", "loop", "countIn"] as const;
 export type ToolItem = (typeof TOOL_ITEMS)[number];
 export const TOOLBAR_PLACES = ["top", "bottom", "left", "right"] as const;
+/** De blokken van de balk, te verslepen tussen drie zones (liggend links/midden/rechts, staand boven/midden/onder). */
+export const TOOL_BLOCKS = ["views", "grid", "tempo", "transport", "countIn"] as const;
+export type ToolBlock = (typeof TOOL_BLOCKS)[number];
+export type ToolZone = "left" | "mid" | "right";
+export type ToolZones = Record<ToolZone, ToolBlock[]>;
+export const DEFAULT_ZONES: ToolZones = { left: ["views", "grid", "tempo"], mid: ["transport"], right: ["countIn"] };
+/** Elk blok precies één keer; wat ontbreekt komt op zijn standaardplek. */
+export function cleanZones(x: unknown): ToolZones {
+  const o = (x && typeof x === "object" ? x : {}) as Partial<Record<ToolZone, unknown>>;
+  const seen = new Set<ToolBlock>();
+  const list = (a: unknown) => (Array.isArray(a) ? a : []).filter((b): b is ToolBlock => (TOOL_BLOCKS as readonly string[]).includes(b) && !seen.has(b) && !!seen.add(b));
+  const z: ToolZones = { left: list(o.left), mid: list(o.mid), right: list(o.right) };
+  for (const zone of ["left", "mid", "right"] as const) for (const b of DEFAULT_ZONES[zone]) if (!seen.has(b)) { z[zone].push(b); seen.add(b); }
+  return z;
+}
 export type ToolbarPlace = (typeof TOOLBAR_PLACES)[number];
 
 /** Wat er in een spoorkop van het Edit-venster staat; elk deel aan of uit. */
@@ -49,7 +64,7 @@ export interface Layout {
   /** Wat er in een spoorkop staat (de inserts erbij is zoals Pro Tools). */
   parts: Record<TrackPart, boolean>;
   /** De gereedschapsbalk: waar hij staat en wat je er niet in wil zien. */
-  toolbar?: { place: ToolbarPlace; hide: ToolItem[] };
+  toolbar?: { place: ToolbarPlace; hide: ToolItem[]; zones?: ToolZones };
   /** Breedte van panelen die je zelf breder of smaller sleept; zonder waarde de standaard. */
   widths?: Partial<Record<SizedPanel, number>>;
   accent: Accent;
@@ -124,6 +139,7 @@ export function cleanLayout(x: unknown): Layout {
     toolbar: {
       place: (TOOLBAR_PLACES as readonly string[]).includes(o.toolbar?.place as string) ? (o.toolbar!.place as ToolbarPlace) : "top",
       hide: (Array.isArray(o.toolbar?.hide) ? o.toolbar!.hide : []).filter((k): k is ToolItem => (TOOL_ITEMS as readonly string[]).includes(k)),
+      zones: cleanZones(o.toolbar?.zones),
     },
     widths: Object.fromEntries(
       (Object.keys(PANEL_WIDTHS) as SizedPanel[])

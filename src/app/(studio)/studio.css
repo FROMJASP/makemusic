@@ -1983,3 +1983,14 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .thc.tbwin .tbwin-h:active { cursor: var(--cur-grabbing, grabbing); }
 .thc.tbwin .tbwin-h .x { all: unset; cursor: var(--cur-pointer); width: 24px; height: 24px; display: grid; place-items: center; border-radius: 4px; color: #a9a9ae; font-size: 16px; }
 .thc.tbwin .tbwin-h .x:hover { background: rgba(255,255,255,.08); color: #fff; }
+/* Blokken slepen in Customize toolbar */
+.studio .tools.tbc-demo .tgroup { min-width: 60px; min-height: 30px; border-radius: 6px; transition: outline-color .12s; }
+.studio .tools.tbc-demo.dragging .tgroup { outline: 1px dashed rgba(255,255,255,.22); outline-offset: 4px; }
+.studio .tools.tbc-demo .tbc-blk { display: flex; cursor: var(--cur-grab, grab); transition: opacity .12s; }
+.studio .tools.tbc-demo .tbc-blk.lifted { opacity: .25; }
+.studio .tools.tbc-demo.vert .tbc-blk { flex-direction: column; align-items: stretch; }
+.studio .tools.tbc-demo .tbc-ins { flex: none; width: 3px; align-self: stretch; border-radius: 2px; background: #fff; box-shadow: 0 0 8px rgba(255,255,255,.6); }
+.studio .tools.tbc-demo.vert .tbc-ins { width: auto; height: 3px; }
+.studio .tools.tbc-ghost { position: fixed; z-index: 2000; pointer-events: none; display: inline-flex; width: auto; height: auto; padding: 0; background: none; border: 0; grid-template-columns: none; transform: translate(-50%, -50%) rotate(-1.5deg); filter: drop-shadow(0 10px 22px rgba(0,0,0,.6)); opacity: .95; }
+.studio .tools.tbc-ghost.vert { flex-direction: column; width: 60px; }
+.studio .tools.tbc-ghost .thc-p.off > * { opacity: .22; filter: grayscale(1); }

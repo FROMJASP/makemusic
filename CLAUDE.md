@@ -402,7 +402,10 @@ nooit een tweede.
   `hide` uit `TOOL_ITEMS`). Rechtsklik op een lege plek (`emptyToolbarSpot`) of View: "Customize toolbar"
   (`ToolbarCustomizer.tsx`: los venster, te slepen aan de kop via `useDragWindow("toolbar")`, de balk op ware grootte als voorbeeld, klik zet aan/uit, vier schermpjes voor de plek; buiten de Edit/Mix-tak getekend); slepen aan een lege plek (`startToolbarDrag`, `.tbdrop` licht de
   rand op, Esc breekt af). Balk en werkgebied staan in `.work.tb-<plek>` (flex), links/rechts `.tools.vert`
-  (76 px, drie groepen boven/midden/onder zoals liggend links/midden/rechts: transport in het midden). Een nieuw onderdeel in de balk: in `TOOL_ITEMS`, `toolItems` en `tb("...")`.
+  (76 px, drie groepen boven/midden/onder zoals liggend links/midden/rechts: transport in het midden). Blokken (`TOOL_BLOCKS`: views, grid, tempo, transport, countIn) staan in drie zones
+  (`Layout.toolbar.zones`, `cleanZones`); in EditWindow `toolBlocks` per blok, in het venster te slepen
+  (streep waar hij landt, kopie volgt de muis). Een nieuw onderdeel: `TOOL_ITEMS`, `toolItems`, `tb("...")`,
+  en een blok in `TOOL_BLOCKS`/`DEFAULT_ZONES` plus `toolBlocks` en `blocks` in ToolbarCustomizer.
 - **Gereedschapsbalk, één stijl** (2-12-2026): elk vak 28 px, zelfde donkere vulling, rand en
   ronding (`--tb-*` op `.tools`); delen in een vak gescheiden door een streepje (Edit|Mix,
   tempo|TAP, transport). Aan = lichter vlak (`--tb-on`), transport kleurt het icoon. Nieuwe
