@@ -22,7 +22,7 @@ export function clipZoneAt(x: number, y: number, w: number, h: number): ClipZone
 import { clipPhase, patternBars, snapBars, type DrumClip, type Pad, type Pattern } from "@/lib/drums";
 
 export function DrumClipView({
-  clip, pattern, pads, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu,
+  clip, pattern, pads, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0,
 }: {
   clip: DrumClip;
   pattern: Pattern | undefined;
@@ -34,6 +34,10 @@ export function DrumClipView({
   hint: string;
   onSelect(): void;
   onCommit(c: DrumClip): void;
+  /** Tijdens verplaatsen: hoeveel maten hij verschoven is (null bij loslaten). */
+  onDrag?(deltaBars: number | null): void;
+  /** Meeschuiven met een ander geselecteerd stuk dat gesleept wordt (in maten). */
+  follow?: number;
   onOpen(): void;
   onMenu(e: React.MouseEvent): void;
 }) {
@@ -77,13 +81,16 @@ export function DrumClipView({
               return { ...o, start: st, bars: end - st, offset: (o.offset ?? 0) + (st - o.start) };
             })()
           : { ...o, bars: Math.max(0.25, snapBars(o.bars + dx, g)) };
-    setDrag({ ...drag, cur, moved: drag.moved || Math.abs(e.clientX - drag.x) > 2 });
+    const moved = drag.moved || Math.abs(e.clientX - drag.x) > 2;
+    setDrag({ ...drag, cur, moved });
+    if (drag.mode === "move" && moved) onDrag?.(cur.start - drag.orig.start);
   };
   const up = (e: React.PointerEvent<HTMLElement>) => {
     e.stopPropagation();
     if (!drag) return;
     const { moved, cur } = drag;
     setDrag(null);
+    if (drag.mode === "move" && moved) onDrag?.(null);
     if (moved) onCommit(cur);
     else onSelect();
   };
@@ -93,7 +100,7 @@ export function DrumClipView({
     <div
       className={`clip dc ${selected ? "selected" : ""} ${drag ? "dragging" : ""}`}
       data-zone={drag ? drag.mode : zone}
-      style={{ left: c.start * barW, width: Math.max(4, c.bars * barW - 1), background: `color-mix(in srgb, ${color} 55%, #262628)` }}
+      style={{ left: c.start * barW, width: Math.max(4, c.bars * barW - 1), background: `color-mix(in srgb, ${color} 55%, #262628)`, ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
       title={`${pattern?.name ?? ""}. ${hint}`}
       onPointerDown={down}
       onPointerMove={move}

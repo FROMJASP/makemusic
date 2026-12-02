@@ -321,6 +321,9 @@ nooit een tweede.
   Ctrl+G groepeert, Delete verwijdert), slepen aan het naambordje (`movable`, lijn `.stripdrop`,
   `reorderTrack` met `moveTo`, `useFlip` op de x-as). De + strook staat voor de master, alleen
   zichtbaar bij aanwijzen. Verborgen sporen staan niet in de mixer.
+- **Meer stukken tegelijk** (2-12-2026): Shift/Ctrl/Cmd-klik op regions en drumblokken (`multi`, sleutels
+  `r:spoor:id`/`c:spoor:id`, `pickItem`); slepen meldt de verschuiving (`onDrag`), de rest schuift live
+  mee (`follow`), loslaten verschuift alles in één `update` (`moveMulti`); Delete gooit ze samen weg.
 - **Het stuk groeit mee** (2-12-2026): `growToFit` (regions.ts, in `verify:theory`) in `update()` en bij
   openen: komt een region of drumblok van een bestaand spoor voorbij het eind, dan krijgt het laatste
   deel lege maten erbij. Afspelen, motor en export volgen vanzelf. Krimpen nooit vanzelf.

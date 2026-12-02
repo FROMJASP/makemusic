@@ -35,7 +35,7 @@ export function zoneAt(x: number, y: number, w: number, h: number): Zone {
 
 export function RegionClip({
   region, take, color, barW, bpm, h, grid, selected, rev, hint, missingLabel, locateLabel,
-  onSelect, onCommit, onLocate, onMenu,
+  onSelect, onCommit, onLocate, onMenu, onDrag, follow = 0,
 }: {
   region: Region;
   take: Take | undefined;
@@ -55,6 +55,10 @@ export function RegionClip({
   onCommit(r: Region, mode: Mode): void;
   onLocate(): void;
   onMenu(e: React.MouseEvent): void;
+  /** Tijdens verplaatsen: hoeveel maten hij verschoven is (null bij loslaten), voor de rest van de selectie. */
+  onDrag?(deltaBars: number | null): void;
+  /** Meeschuiven met een ander geselecteerd stuk dat gesleept wordt (in maten). */
+  follow?: number;
 }) {
   const [drag, setDrag] = useState<{ mode: Mode; x: number; y: number; h: number; orig: Region; cur: Region; moved: boolean } | null>(null);
   const r = drag?.cur ?? region;
@@ -144,12 +148,14 @@ export function RegionClip({
     }
     const moved = drag.moved || Math.abs(e.clientX - drag.x) > 2 || Math.abs(e.clientY - drag.y) > 2;
     setDrag({ ...drag, cur, moved });
+    if (drag.mode === "move" && moved) onDrag?.(cur.start - drag.orig.start);
   }
   function up(e: React.PointerEvent<HTMLElement>) {
     e.stopPropagation();
     if (!drag) return;
     const { moved, cur, orig, mode } = drag;
     setDrag(null);
+    if (mode === "move" && moved) onDrag?.(null);
     if (moved) onCommit(cur, mode);
     else {
       const box = e.currentTarget.closest(".rg")!.getBoundingClientRect();
@@ -175,7 +181,7 @@ export function RegionClip({
   return (
     <div
       className={`clip rg ${selected ? "selected" : ""} ${missing ? "away" : ""} ${drag ? "dragging" : ""}`}
-      style={{ left, width, background: `color-mix(in srgb, ${color} 62%, #262628)` }}
+      style={{ left, width, background: `color-mix(in srgb, ${color} 62%, #262628)`, ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
       title={missing ? `${take?.name ?? ""}: ${missingLabel}` : `${take?.name ?? ""}. ${hint}`}
       data-zone={drag ? drag.mode : zone}
       {...handlers("move")}

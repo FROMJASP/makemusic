@@ -741,6 +741,50 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: s.importAudioMenu, hint: hot.label("importAudio") || undefined, onClick: () => askImport() },
     ]);
   }
+  // ---------------------------------------------------------------- meer stukken tegelijk
+  // Shift of Ctrl/Cmd bij een klik op een region of drumblok zet hem erbij (of haalt hem
+  // eraf). Versleep je er een, dan schuift de rest live mee en landt alles even ver
+  // verderop, in één stap (één keer Ctrl+Z zet het terug). Delete gooit ze samen weg.
+  const [multi, setMulti] = useState<ReadonlySet<string>>(new Set());
+  const [groupDrag, setGroupDrag] = useState<{ key: string; d: number } | null>(null);
+  const addMods = useRef(false);
+  useEffect(() => {
+    const down = (e: PointerEvent) => void (addMods.current = e.shiftKey || e.metaKey || e.ctrlKey);
+    window.addEventListener("pointerdown", down, true);
+    return () => window.removeEventListener("pointerdown", down, true);
+  }, []);
+  const keyR = (trackId: string, id: string) => `r:${trackId}:${id}`;
+  const keyC = (trackId: string, id: string) => `c:${trackId}:${id}`;
+  /** Een stuk aangeklikt: met Shift/Ctrl/Cmd erbij of eraf, anders alleen dit. */
+  function pickItem(key: string) {
+    if (!addMods.current) return setMulti(new Set());
+    setMulti((m) => {
+      const n = new Set(m);
+      const cur = selRegion ? keyR(selRegion.trackId, selRegion.id) : selClip ? keyC(selClip.trackId, selClip.id) : null;
+      if (cur) n.add(cur);
+      if (n.has(key) && n.size > 1) n.delete(key);
+      else n.add(key);
+      return n;
+    });
+  }
+  const inMulti = (key: string) => multi.size > 1 && multi.has(key);
+  /** Hoe ver een geselecteerd stuk meeschuift terwijl een ander gesleept wordt. */
+  const followOf = (key: string) => (groupDrag && groupDrag.key !== key && inMulti(key) ? groupDrag.d : 0);
+  /** Alles in de selectie `d` maten verschuiven, in één wijziging. */
+  function moveMulti(d: number) {
+    update((dd) => {
+      for (const k of multi) {
+        const [kind, trackId, id] = k.split(":");
+        if (kind === "r") {
+          const list = dd.regions?.[trackId];
+          if (list) dd.regions![trackId] = list.map((x) => (x.id === id ? { ...x, start: Math.max(0, x.start + d) } : x));
+        } else {
+          const list = dd.drumClips?.[trackId];
+          if (list) dd.drumClips![trackId] = list.map((x) => (x.id === id ? { ...x, start: Math.max(0, x.start + d) } : x));
+        }
+      }
+    });
+  }
   /** Was de laatste klik op een spoor (kop of lijst)? Dan verwijdert Delete het spoor. */
   const [trackFocus, setTrackFocus] = useState(false);
   /** Na verwijderen: een melding met Undo. */
@@ -2156,6 +2200,20 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           if (trackFocus) deleteTracks([...chosen]);
           return;
         }
+        // Meer stukken geselecteerd: allemaal weg, in één stap.
+        if (multi.size > 1) {
+          update((dd) => {
+            for (const k of multi) {
+              const [kind, trackId, id] = k.split(":");
+              if (kind === "r" && dd.regions?.[trackId]) dd.regions[trackId] = dd.regions[trackId].filter((x) => x.id !== id);
+              if (kind === "c" && dd.drumClips?.[trackId]) dd.drumClips[trackId] = dd.drumClips[trackId].filter((x) => x.id !== id);
+            }
+          });
+          setMulti(new Set());
+          setSelRegion(null);
+          setSelClip(null);
+          return;
+        }
         // Een geselecteerd blok of region gaat eerst; anders de akkoorden.
         if (selClip) {
           editClips(selClip.trackId, (l) => l.filter((x) => x.id !== selClip.id));
@@ -2304,6 +2362,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const tlProps = {
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       setTrackFocus(false);
+      if (!e.shiftKey && !e.metaKey && !e.ctrlKey) setMulti(new Set());
       onDown(e);
     },
     onPointerMove: onMove,
@@ -3751,14 +3810,22 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                         color={color}
                         barW={barW}
                         grid={grid}
-                        selected={selClip?.id === c.id}
+                        selected={selClip?.id === c.id || inMulti(keyC(tr.id, c.id))}
+                        follow={followOf(keyC(tr.id, c.id))}
+                        onDrag={(d) => inMulti(keyC(tr.id, c.id)) && setGroupDrag(d === null ? null : { key: keyC(tr.id, c.id), d })}
                         hint={s.drumLaneHint}
                         onSelect={() => {
+                          pickItem(keyC(tr.id, c.id));
                           setSelected(tr.id);
                           setSelRegion(null);
                           setSelClip({ trackId: tr.id, id: c.id });
                         }}
                         onCommit={(next) => {
+                          if (inMulti(keyC(tr.id, c.id)) && next.bars === c.bars && next.start !== c.start) {
+                            moveMulti(next.start - c.start);
+                            setGroupDrag(null);
+                            return;
+                          }
                           setSelClip({ trackId: tr.id, id: next.id });
                           editClips(tr.id, (l) => placeClip(l.filter((x) => x.id !== next.id), next));
                         }}
@@ -3809,18 +3876,27 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                         h={heightOf(tr)}
                         grid={grid}
                         rev={audioRev}
-                        selected={selRegion?.id === r.id}
+                        selected={selRegion?.id === r.id || inMulti(keyR(tr.id, r.id))}
+                        follow={followOf(keyR(tr.id, r.id))}
+                        onDrag={(d) => inMulti(keyR(tr.id, r.id)) && setGroupDrag(d === null ? null : { key: keyR(tr.id, r.id), d })}
                         hint={s.regionHint}
                         missingLabel={s.notOnThisComputer}
                         locateLabel={s.locate}
                         onSelect={(at) => {
                           if (playing) stop();
+                          pickItem(keyR(tr.id, r.id));
                           setSelected(tr.id);
                           setSelRegion({ trackId: tr.id, id: r.id });
                           setSel(null);
                           setCursor(snap(at, grid));
                         }}
                         onCommit={(next, mode) => {
+                          // Deel van een selectie: alles schuift even ver mee.
+                          if (mode === "move" && inMulti(keyR(tr.id, r.id))) {
+                            moveMulti(next.start - r.start);
+                            setGroupDrag(null);
+                            return;
+                          }
                           setSelRegion({ trackId: tr.id, id: next.id });
                           // Verplaatsen en bijsnijden schuiven wat eronder ligt opzij; fades en
                           // volume veranderen alleen deze region, zodat een crossfade blijft staan.

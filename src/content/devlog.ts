@@ -22,6 +22,7 @@ export const DEVLOG: DevlogEntry[] = [
       "Select a track and press Backspace or Delete to remove it; Undo brings it back. Add a track from the empty space under your tracks (double-click or right-click) or the + in the mixer.",
       "Groups look like one block, the time ruler sits at the bottom like in Ableton, and scrollbars are slim, without arrows.",
       "Your project grows with you: drag a region or drum block past the end and the song gets longer, so playback and export carry on.",
+      "Shift- or Ctrl/Cmd-click regions and drum blocks to select several, even on different tracks. Drag one and the rest moves along; Delete removes them all, Undo brings them back.",
     ],
   },
   {
