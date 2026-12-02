@@ -39,6 +39,8 @@ export interface ProjectBackend {
   purgeAudio(take: Take): Promise<number>;
   /** Alleen een projectmap: de motor schrijft de take zelf in de map, zonder dat het geluid door het scherm gaat. */
   nativeTake?(take: Take, rec: { path: string; channels: number[]; from: number; to: number }): Promise<boolean>;
+  /** Alleen een projectmap: de map in Finder of Verkenner tonen. */
+  reveal?(): Promise<void>;
   /** Alleen een projectmap: een export in `Bounces` zetten en die map tonen. Geeft de naam binnen het project. */
   saveBounce?(file: Blob, name: string): Promise<string>;
 }

@@ -319,6 +319,10 @@ nooit een tweede.
   pijltjes; `scrollbar-width`/`scrollbar-color` nergens zetten, ook niet op html: dat erft en dan negeert
   Chromium de webkit-regels). De oude perkament-scrollbalken in globals.css zijn weg. Geen naar-begin-knop
   meer in de balk (Enter blijft).
+- **Titel** is alleen de projectnaam (geen "Edit:"/"Mix:"); klik opent een menu (Rename, en bij een
+  projectmap "Show in Finder/Explorer" via `ProjectBackend.reveal`), dubbelklik hernoemt.
+  **Pre-roll in seconden** (`StudioState.preRollSec`: 0, 1, 2, 3, 5; oude `preRoll` in maten wordt
+  omgerekend); Count In blijft in maten.
 - **Gereedschapsbalk, ronde 2** (2-12-2026): links Edit|Mix (`.views.seg.intools`, niet meer in de appbalk),
   rastermenu (`.gridbtn`, klik opent menu, rechtsklik uit/aan), tempo en TAP in één vak (`.tempobox`,
   `.tapin`). Geen toonsoort, maatsoort of Click-knop meer; de toonsoort staat bovenin het Key-paneel

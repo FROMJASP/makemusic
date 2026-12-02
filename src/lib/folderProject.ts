@@ -143,6 +143,7 @@ export class FolderProject {
   };
 
   readonly backend: ProjectBackend = {
+    reveal: () => projectFiles.reveal(this.file),
     local: true,
     save: async (_id, challengeId, title, data) => {
       this.proj = { ...this.proj, challengeId, title: title.slice(0, 120), data };

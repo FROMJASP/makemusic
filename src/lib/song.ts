@@ -194,6 +194,8 @@ export interface StudioState {
   autoArm?: boolean;
   /** Maten pre-roll bij opnemen via de motor (0, 1 of 2). */
   preRoll?: number;
+  /** Pre-roll in seconden (vervangt `preRoll` in maten). */
+  preRollSec?: number;
   /** Opnemen als nieuwe take (standaard) of over wat er lag heen (`replace`). */
   recMode?: "takes" | "replace";
   /** Het drumvenster los: plek en maat. */

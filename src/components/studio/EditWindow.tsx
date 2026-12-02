@@ -370,7 +370,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [follow, setFollow] = useState(saved0.follow ?? true);
   const [autoArm, setAutoArm] = useState(saved0.autoArm ?? true);
   /** Maten die al meespelen (en opgenomen worden, verborgen) voor het begin van de opname. */
-  const [preRoll, setPreRoll] = useState(saved0.preRoll ?? 0);
+  // Pre-roll in seconden, zoals in de meeste DAW's (oude projecten hadden hem in maten).
+  const [preRollSec, setPreRollSec] = useState(saved0.preRollSec ?? (saved0.preRoll ? Math.round(saved0.preRoll * barSecOf(song.data.bpm ?? 92) * 10) / 10 : 0));
+  /** De pre-roll in maten op het huidige tempo, voor het rekenwerk van het opnemen. */
+  const preRoll = preRollSec / barSecOf(bpm);
   /** Opnemen als nieuwe take (de oude blijven in de takebanen) of over wat er lag heen. */
   const [recMode, setRecMode] = useState<"takes" | "replace">(saved0.recMode ?? "takes");
   const recModeRef = useRef(recMode);
@@ -2692,7 +2695,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, preRoll, recMode, drumFloat, export: exportOpts,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, preRollSec, recMode, drumFloat, export: exportOpts,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -3175,8 +3178,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             }}
           />
         ) : (
-          <span className="ttl" title={s.renameHint} onDoubleClick={() => setMeta("title")}>
-            {view === "mix" ? s.mix : s.edit}: {title}
+          <span
+            className="ttl"
+            title={s.projectNameHint}
+            onDoubleClick={() => setMeta("title")}
+            onClick={(e) =>
+              ctx.open(e, [
+                { kind: "title", label: s.projectWord.toUpperCase() },
+                { label: `${s.renameProject}…`, onClick: () => setMeta("title") },
+                ...(store.reveal ? [{ label: s.revealProject, onClick: () => void store.reveal?.() }] : []),
+              ])
+            }
+          >
+            {title}
           </span>
         )}
         <WindowChrome />
@@ -3323,7 +3337,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 { label: s.recModeReplace, checked: recMode === "replace", onClick: () => setRecMode("replace") },
                 { kind: "sep" },
                 ...(native
-                  ? [0, 1, 2].map((n) => ({ label: s.preRollN(n), checked: preRoll === n, onClick: () => setPreRoll(n) }))
+                  ? [0, 1, 2, 3, 5].map((n) => ({ label: s.preRollN(n), checked: preRollSec === n, onClick: () => setPreRollSec(n) }))
                   : []),
                 ...(native ? [{ kind: "sep" as const }] : []),
                 { label: s.countIn, checked: countIn, onClick: () => setCountIn((v) => !v) },
