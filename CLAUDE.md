@@ -487,8 +487,13 @@ nooit een tweede.
   zolang de host leeft) of laat een zwevende plug-in zelf tekenen; timers (`HostTimer`) en `request_resize`
   draaien in `tick`. Klik op een plug-in-insert opent zijn venster (`openInsert`), sluiten haalt de toestand
   op. Een nieuwe plug-in laadt meteen (`pluginPlan`), niet pas bij Play. `screencapture` vanuit een script
-  ziet de vensters niet (geen schermopname-toestemming); controleren met CGWindowList. Nog niet: VST3, AU,
-  PDC, export, instrumenten, posix-fd voor Linux-plug-ins.
+  ziet de vensters niet (geen schermopname-toestemming); controleren met CGWindowList. **VST3** (0.27.0, `plugins/src/vst3host.rs`):
+  module laden (bundleEntry/InitDll/ModuleEntry; de bibliotheek blijft geladen), component en controller
+  apart of samen, `IConnectionPoint` heen en terug, knoppen uit het venster via `performEdit` naar
+  `inputParameterChanges` bij de volgende `process`, toestand als "OMV3" + component + controller, venster
+  via `IPlugView` in een winit-venster (`native_parent`), `IPlugFrame::resizeView`. Id = 32 hex van de
+  class-id. Linux-vensters voor VST3 (IRunLoop) nog niet. Nog niet: AU, PDC, export, instrumenten,
+  posix-fd voor Linux-plug-ins.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2
   of 4 maten, alleen bij opnemen) en regions.

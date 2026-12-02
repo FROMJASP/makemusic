@@ -5,7 +5,7 @@ CLAP dan VST3 dan AU). Stap 1 is klaar (app 0.24.0): de vijf eigen effecten draa
 `engine/src/fx/`, `verify:parity` -86 dB.
 Stap 2 en 3 zijn er als beta (app 0.25.0): crate `plugins/` (`ohmydaw-plugins`), CLAP via
 `clack-host`, hostproces = de app zelf met `--plughost`, scannen met `--plugscan`. Stap 4 (vensters) in
-app 0.26.0. Nog niet: VST3, AU, PDC, export met plug-ins, instrumenten.
+app 0.26.0, stap 6 (VST3) in 0.27.0. Nog niet: AU, PDC, export met plug-ins, instrumenten.
 
 ## Samenvatting
 

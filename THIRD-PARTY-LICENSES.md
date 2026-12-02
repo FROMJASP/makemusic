@@ -46,7 +46,11 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 The engine uses crates from crates.io under MIT, Apache-2.0 or similar
 permissive licenses (for the effects: `realfft` and `rustfft`, MIT or
 Apache-2.0; for hosting CLAP plugins: `clack-host`, `clack-extensions` and
-`clap-sys`, MIT or Apache-2.0; `memmap2`, MIT or Apache-2.0). `cargo tree`
+`clap-sys`, MIT or Apache-2.0; for hosting VST3 plugins: `vst3` (bindings
+generated from the VST 3 SDK headers, which Steinberg publishes under the MIT
+license since SDK 3.8, Copyright (c) 2025, Steinberg Media Technologies GmbH),
+MIT or Apache-2.0; `memmap2`, `winit` and `libloading`, MIT or Apache-2.0).
+VST is a trademark of Steinberg Media Technologies GmbH. `cargo tree`
 lists them all.
 
 Plugins you load yourself are separate programs under their own licenses.

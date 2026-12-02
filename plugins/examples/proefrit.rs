@@ -13,11 +13,12 @@ fn main() {
     let (list, failed) = scan(&exe, &[]);
     println!("{} plug-ins gevonden, {} mislukt", list.len(), failed.len());
     for p in &list {
-        println!("  {} ({}) {}", p.name, p.vendor, p.features.join(","));
+        println!("  {} [{}] ({}) {}", p.name, p.format, p.vendor, p.features.join(","));
     }
     let want = std::env::args().nth(1);
     let p = list
         .iter()
+        .filter(|p| std::env::var("FORMAT").map(|f| f == p.format).unwrap_or(true))
         .find(|p| match &want {
             Some(w) => p.name.to_lowercase().contains(&w.to_lowercase()),
             None => p.features.iter().any(|f| f == "audio-effect"),

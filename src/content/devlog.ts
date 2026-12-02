@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-02",
+    version: "0.27.0",
+    title: "VST3 plugins",
+    items: [
+      "VST3 effects show up under Plugins too, next to your CLAP effects. Most plugins come as VST3, so this opens up most of what you own.",
+      "Their own window, their settings in your project and undo work the same as for CLAP. Moving a knob in the plugin's window is heard straight away.",
+      "Have the same plugin as CLAP and VST3? Both are listed, with the format next to the maker.",
+    ],
+    media: [{ src: "/devlog/plugins.png", alt: "The add-an-effect menu of an insert slot with plugins listed under Plugins", caption: "CLAP and VST3 in one list." }],
+  },
+  {
+    date: "2026-12-02",
     version: "0.26.0",
     title: "Plugin windows",
     items: [

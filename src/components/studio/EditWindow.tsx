@@ -3069,7 +3069,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { kind: "title", label: s.fxPlugins.toUpperCase() },
       ...list.map((p) => ({
         label: p.name,
-        hint: p.vendor,
+        // Staat dezelfde plug-in er in twee formaten, dan het formaat erbij.
+        hint: list.some((q) => q !== p && q.name === p.name && q.vendor === p.vendor) ? `${p.vendor} · ${p.format.toUpperCase()}` : p.vendor,
         onClick: () => {
           const fx = newPluginEffect({ format: p.format, path: p.path, id: p.id, name: p.name, vendor: p.vendor, version: p.version });
           editInserts(strip, (l) => [...l, fx].slice(0, MAX_INSERTS));

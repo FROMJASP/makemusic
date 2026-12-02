@@ -1,0 +1,805 @@
+//! VST3-plug-ins in het hostproces, met de kale bindings van de `vst3`-crate
+//! (MIT/Apache; de VST3 SDK zelf is MIT sinds 3.8). Wat hier zelf geschreven
+//! is: een module laden (bundleEntry/InitDll/ModuleEntry), de fabriek lezen,
+//! component en controller maken en verbinden, de toestand van beide in één
+//! blok, parameterwijzigingen uit het venster naar de audiothread (via
+//! `performEdit`, zoals de SDK dat wil), en het venster (`IPlugView`).
+//!
+//! Een VST3 heeft vaak een los "component" (geluid) en "controller" (knoppen
+//! en venster). Draai je aan een knop in het venster, dan meldt de controller
+//! dat aan de host (`performEdit`) en moet de host die waarde bij de volgende
+//! `process` aan het component geven (`inputParameterChanges`).
+
+use std::cell::{Cell, RefCell, UnsafeCell};
+use std::ffi::{c_char, c_void};
+use std::path::{Path, PathBuf};
+use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use vst3::Steinberg::Vst::*;
+use vst3::Steinberg::Vst::BusDirections_::{kInput, kOutput};
+use vst3::Steinberg::Vst::MediaTypes_::kAudio;
+use vst3::Steinberg::Vst::ProcessModes_::kRealtime;
+use vst3::Steinberg::Vst::RestartFlags_::kLatencyChanged;
+use vst3::Steinberg::Vst::SymbolicSampleSizes_::kSample32;
+use vst3::Steinberg::*;
+use vst3::{Class, ComPtr, ComWrapper, Interface};
+
+use crate::proto::PluginInfo;
+use crate::shm::{Shm, MAX_FRAMES};
+
+// ------------------------------------------------------------ module
+
+type GetFactory = unsafe extern "system" fn() -> *mut IPluginFactory;
+
+pub struct Module {
+    factory: Option<ComPtr<IPluginFactory>>,
+    lib: Option<libloading::Library>,
+    #[cfg(target_os = "macos")]
+    bundle: *const c_void,
+}
+
+#[cfg(target_os = "macos")]
+mod cf {
+    use std::ffi::c_void;
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        pub fn CFURLCreateFromFileSystemRepresentation(a: *const c_void, buf: *const u8, len: isize, dir: u8) -> *const c_void;
+        pub fn CFBundleCreate(a: *const c_void, url: *const c_void) -> *const c_void;
+        pub fn CFRelease(x: *const c_void);
+    }
+}
+
+/// Het bestand met de code in een .vst3 (een bundel op de Mac en meestal ook elders).
+fn binary_of(path: &Path) -> Option<PathBuf> {
+    if path.is_file() {
+        return Some(path.to_path_buf());
+    }
+    let stem = path.file_stem()?.to_owned();
+    #[cfg(target_os = "macos")]
+    let p = path.join("Contents/MacOS").join(&stem);
+    #[cfg(target_os = "windows")]
+    let p = path.join("Contents/x86_64-win").join(path.file_name()?);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let p = path.join("Contents/x86_64-linux").join(format!("{}.so", stem.to_string_lossy()));
+    let _ = &stem;
+    p.exists().then_some(p)
+}
+
+impl Module {
+    pub fn load(path: &Path) -> Result<Module, String> {
+        let bin = binary_of(path).ok_or("geen code in deze VST3")?;
+        let lib = unsafe { libloading::Library::new(&bin) }.map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        let bundle = unsafe {
+            let bytes = path.to_string_lossy().into_owned();
+            let url = cf::CFURLCreateFromFileSystemRepresentation(ptr::null(), bytes.as_ptr(), bytes.len() as isize, 1);
+            let b = cf::CFBundleCreate(ptr::null(), url);
+            cf::CFRelease(url);
+            if let Ok(entry) = lib.get::<unsafe extern "C" fn(*const c_void) -> bool>(b"bundleEntry") {
+                if !entry(b) {
+                    return Err("bundleEntry weigerde".into());
+                }
+            }
+            b
+        };
+        #[cfg(target_os = "windows")]
+        unsafe {
+            if let Ok(init) = lib.get::<unsafe extern "system" fn() -> bool>(b"InitDll") {
+                init();
+            }
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        unsafe {
+            if let Ok(entry) = lib.get::<unsafe extern "C" fn(*mut c_void) -> bool>(b"ModuleEntry") {
+                entry(ptr::null_mut());
+            }
+        }
+        let get: libloading::Symbol<GetFactory> = unsafe { lib.get(b"GetPluginFactory") }.map_err(|e| e.to_string())?;
+        let raw = unsafe { get() };
+        let factory = unsafe { ComPtr::from_raw(raw) }.ok_or("geen fabriek")?;
+        Ok(Module {
+            factory: Some(factory),
+            lib: Some(lib),
+            #[cfg(target_os = "macos")]
+            bundle,
+        })
+    }
+}
+
+impl Module {
+    fn factory(&self) -> Result<&ComPtr<IPluginFactory>, String> {
+        self.factory.as_ref().ok_or_else(|| "geen fabriek".to_string())
+    }
+}
+
+impl Drop for Module {
+    fn drop(&mut self) {
+        // De fabriek eerst los, dan de module afsluiten.
+        drop(self.factory.take());
+        if let Some(lib) = self.lib.take() {
+            unsafe {
+                #[cfg(target_os = "macos")]
+                {
+                    if let Ok(exit) = lib.get::<unsafe extern "C" fn() -> bool>(b"bundleExit") {
+                        exit();
+                    }
+                    if !self.bundle.is_null() {
+                        cf::CFRelease(self.bundle);
+                    }
+                }
+                #[cfg(target_os = "windows")]
+                if let Ok(exit) = lib.get::<unsafe extern "system" fn() -> bool>(b"ExitDll") {
+                    exit();
+                }
+                #[cfg(all(unix, not(target_os = "macos")))]
+                if let Ok(exit) = lib.get::<unsafe extern "C" fn() -> bool>(b"ModuleExit") {
+                    exit();
+                }
+            }
+            // De bibliotheek zelf blijft geladen: sommige plug-ins houden draden aan.
+            std::mem::forget(lib);
+        }
+    }
+}
+
+fn cstr(b: &[c_char]) -> String {
+    let bytes: Vec<u8> = b.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn iid(g: [u8; 16]) -> TUID {
+    g.map(|b| b as c_char)
+}
+
+fn hex(cid: &TUID) -> String {
+    cid.iter().map(|b| format!("{:02X}", *b as u8)).collect()
+}
+
+fn unhex(s: &str) -> Option<TUID> {
+    if s.len() != 32 {
+        return None;
+    }
+    let mut out: TUID = [0; 16];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()? as c_char;
+    }
+    Some(out)
+}
+
+const AUDIO_EFFECT_CLASS: &str = "Audio Module Class";
+
+/// De effecten (en instrumenten) in een .vst3.
+pub fn describe(path: &Path) -> Result<Vec<PluginInfo>, String> {
+    let m = Module::load(path)?;
+    let f = m.factory()?;
+    let mut finfo: PFactoryInfo = unsafe { std::mem::zeroed() };
+    unsafe { f.getFactoryInfo(&mut finfo) };
+    let factory_vendor = cstr(&finfo.vendor);
+    let f2 = f.cast::<IPluginFactory2>();
+    let n = unsafe { f.countClasses() };
+    let mut out = vec![];
+    for i in 0..n {
+        let mut ci: PClassInfo = unsafe { std::mem::zeroed() };
+        if unsafe { f.getClassInfo(i, &mut ci) } != kResultOk {
+            continue;
+        }
+        if cstr(&ci.category) != AUDIO_EFFECT_CLASS {
+            continue;
+        }
+        let (mut vendor, mut version, mut subs) = (factory_vendor.clone(), String::new(), String::new());
+        if let Some(f2) = &f2 {
+            let mut c2: PClassInfo2 = unsafe { std::mem::zeroed() };
+            if unsafe { f2.getClassInfo2(i, &mut c2) } == kResultOk {
+                if !cstr(&c2.vendor).is_empty() {
+                    vendor = cstr(&c2.vendor);
+                }
+                version = cstr(&c2.version);
+                subs = cstr(&c2.subCategories);
+            }
+        }
+        // VST3-categorieën ("Fx|Reverb", "Instrument|Synth") naar die van CLAP.
+        let mut features: Vec<String> = subs.split('|').filter(|s| !s.is_empty()).map(|s| s.to_lowercase()).collect();
+        if !features.iter().any(|s| s == "instrument") {
+            features.push("audio-effect".into());
+        }
+        out.push(PluginInfo { format: "vst3".into(), path: path.to_string_lossy().into_owned(), id: hex(&ci.cid), name: cstr(&ci.name), vendor, version, features });
+    }
+    Ok(out)
+}
+
+/// De standaardmappen voor VST3 op dit systeem.
+pub fn dirs() -> Vec<PathBuf> {
+    let mut out = vec![];
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(h) = &home {
+            out.push(h.join("Library/Audio/Plug-Ins/VST3"));
+        }
+        out.push(PathBuf::from("/Library/Audio/Plug-Ins/VST3"));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(c) = std::env::var_os("COMMONPROGRAMFILES") {
+            out.push(PathBuf::from(c).join("VST3"));
+        }
+        if let Some(l) = std::env::var_os("LOCALAPPDATA") {
+            out.push(PathBuf::from(l).join("Programs").join("Common").join("VST3"));
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Some(h) = &home {
+            out.push(h.join(".vst3"));
+        }
+        out.push(PathBuf::from("/usr/lib/vst3"));
+        out.push(PathBuf::from("/usr/local/lib/vst3"));
+    }
+    let _ = home;
+    out
+}
+
+// ------------------------------------------------------------ wat de host aanbiedt
+
+/// De host voor de plug-in (naam, en het maken van berichten die we niet kennen).
+struct HostApp;
+impl Class for HostApp {
+    type Interfaces = (IHostApplication,);
+}
+impl IHostApplicationTrait for HostApp {
+    unsafe fn getName(&self, name: *mut String128) -> tresult {
+        let n = &mut *name;
+        for (i, c) in "OhMyDAW".encode_utf16().chain(Some(0)).enumerate() {
+            n[i] = c as TChar;
+        }
+        kResultOk
+    }
+    unsafe fn createInstance(&self, _cid: *mut TUID, _iid: *mut TUID, obj: *mut *mut c_void) -> tresult {
+        *obj = ptr::null_mut();
+        kResultFalse
+    }
+}
+
+/// Wat de controller (het venster) meldt: knopwijzigingen en "begin opnieuw".
+pub struct Handler {
+    edits: Arc<Mutex<Vec<(ParamID, ParamValue)>>>,
+    dirty: Arc<AtomicBool>,
+    latency: Arc<AtomicBool>,
+}
+impl Class for Handler {
+    type Interfaces = (IComponentHandler,);
+}
+impl IComponentHandlerTrait for Handler {
+    unsafe fn beginEdit(&self, _id: ParamID) -> tresult {
+        kResultOk
+    }
+    unsafe fn performEdit(&self, id: ParamID, value: ParamValue) -> tresult {
+        if let Ok(mut e) = self.edits.lock() {
+            e.push((id, value));
+        }
+        self.dirty.store(true, Ordering::Release);
+        kResultOk
+    }
+    unsafe fn endEdit(&self, _id: ParamID) -> tresult {
+        self.dirty.store(true, Ordering::Release);
+        kResultOk
+    }
+    unsafe fn restartComponent(&self, flags: int32) -> tresult {
+        if flags & (kLatencyChanged as int32) != 0 {
+            self.latency.store(true, Ordering::Release);
+        }
+        self.dirty.store(true, Ordering::Release);
+        kResultOk
+    }
+}
+
+/// Een blok bytes als stroom (voor de toestand).
+struct Stream {
+    data: RefCell<Vec<u8>>,
+    pos: Cell<usize>,
+}
+impl Class for Stream {
+    type Interfaces = (IBStream,);
+}
+impl IBStreamTrait for Stream {
+    unsafe fn read(&self, buffer: *mut c_void, n: int32, read: *mut int32) -> tresult {
+        let d = self.data.borrow();
+        let p = self.pos.get().min(d.len());
+        let k = (n.max(0) as usize).min(d.len() - p);
+        ptr::copy_nonoverlapping(d.as_ptr().add(p), buffer as *mut u8, k);
+        self.pos.set(p + k);
+        if !read.is_null() {
+            *read = k as int32;
+        }
+        kResultOk
+    }
+    unsafe fn write(&self, buffer: *mut c_void, n: int32, written: *mut int32) -> tresult {
+        let mut d = self.data.borrow_mut();
+        let p = self.pos.get();
+        let n = n.max(0) as usize;
+        if d.len() < p + n {
+            d.resize(p + n, 0);
+        }
+        ptr::copy_nonoverlapping(buffer as *const u8, d.as_mut_ptr().add(p), n);
+        self.pos.set(p + n);
+        if !written.is_null() {
+            *written = n as int32;
+        }
+        kResultOk
+    }
+    unsafe fn seek(&self, pos: int64, mode: int32, result: *mut int64) -> tresult {
+        let len = self.data.borrow().len() as i64;
+        let base = match mode {
+            1 => self.pos.get() as i64,
+            2 => len,
+            _ => 0,
+        };
+        let p = (base + pos).clamp(0, len) as usize;
+        self.pos.set(p);
+        if !result.is_null() {
+            *result = p as int64;
+        }
+        kResultOk
+    }
+    unsafe fn tell(&self, pos: *mut int64) -> tresult {
+        if !pos.is_null() {
+            *pos = self.pos.get() as int64;
+        }
+        kResultOk
+    }
+}
+
+fn stream(bytes: Vec<u8>) -> ComWrapper<Stream> {
+    ComWrapper::new(Stream { data: RefCell::new(bytes), pos: Cell::new(0) })
+}
+
+/// Eén parameter met één waarde op het begin van het blok.
+struct Queue {
+    id: Cell<ParamID>,
+    value: Cell<ParamValue>,
+    points: Cell<i32>,
+}
+impl Class for Queue {
+    type Interfaces = (IParamValueQueue,);
+}
+impl IParamValueQueueTrait for Queue {
+    unsafe fn getParameterId(&self) -> ParamID {
+        self.id.get()
+    }
+    unsafe fn getPointCount(&self) -> int32 {
+        self.points.get()
+    }
+    unsafe fn getPoint(&self, index: int32, offset: *mut int32, value: *mut ParamValue) -> tresult {
+        if index != 0 || self.points.get() == 0 {
+            return kResultFalse;
+        }
+        *offset = 0;
+        *value = self.value.get();
+        kResultOk
+    }
+    unsafe fn addPoint(&self, _offset: int32, value: ParamValue, index: *mut int32) -> tresult {
+        self.value.set(value);
+        self.points.set(1);
+        if !index.is_null() {
+            *index = 0;
+        }
+        kResultOk
+    }
+}
+
+const MAX_CHANGES: usize = 128;
+
+/// De parameterwijzigingen van één blok (vooraf gemaakt, niets alloceren bij het rekenen).
+struct Changes {
+    queues: Vec<ComWrapper<Queue>>,
+    count: Cell<usize>,
+}
+impl Class for Changes {
+    type Interfaces = (IParameterChanges,);
+}
+impl Changes {
+    fn new() -> Changes {
+        Changes { queues: (0..MAX_CHANGES).map(|_| ComWrapper::new(Queue { id: Cell::new(0), value: Cell::new(0.0), points: Cell::new(0) })).collect(), count: Cell::new(0) }
+    }
+    fn set(&self, id: ParamID, value: ParamValue) {
+        let n = self.count.get();
+        if let Some(q) = (0..n).map(|i| &self.queues[i]).find(|q| q.id.get() == id) {
+            q.value.set(value);
+            return;
+        }
+        if n < MAX_CHANGES {
+            let q = &self.queues[n];
+            q.id.set(id);
+            q.value.set(value);
+            q.points.set(1);
+            self.count.set(n + 1);
+        }
+    }
+}
+impl IParameterChangesTrait for Changes {
+    unsafe fn getParameterCount(&self) -> int32 {
+        self.count.get() as int32
+    }
+    unsafe fn getParameterData(&self, index: int32) -> *mut IParamValueQueue {
+        match self.queues.get(index as usize) {
+            Some(q) if (index as usize) < self.count.get() => q.as_com_ref::<IParamValueQueue>().map(|r| r.as_ptr()).unwrap_or(ptr::null_mut()),
+            _ => ptr::null_mut(),
+        }
+    }
+    unsafe fn addParameterData(&self, id: *const ParamID, index: *mut int32) -> *mut IParamValueQueue {
+        let n = self.count.get();
+        if n >= MAX_CHANGES {
+            return ptr::null_mut();
+        }
+        let q = &self.queues[n];
+        q.id.set(*id);
+        q.points.set(0);
+        self.count.set(n + 1);
+        if !index.is_null() {
+            *index = n as int32;
+        }
+        q.as_com_ref::<IParamValueQueue>().map(|r| r.as_ptr()).unwrap_or(ptr::null_mut())
+    }
+}
+
+/// Het kader rond het venster van de plug-in: hij vraagt hier een andere maat.
+pub struct Frame {
+    pub resize: Arc<Mutex<Option<(i32, i32)>>>,
+}
+impl Class for Frame {
+    type Interfaces = (IPlugFrame,);
+}
+impl IPlugFrameTrait for Frame {
+    unsafe fn resizeView(&self, view: *mut IPlugView, size: *mut ViewRect) -> tresult {
+        let r = &*size;
+        *self.resize.lock().unwrap() = Some((r.right - r.left, r.bottom - r.top));
+        if let Some(v) = ComPtr::<IPlugView>::from_raw(view) {
+            v.onSize(size);
+            std::mem::forget(v);
+        }
+        kResultOk
+    }
+}
+
+// ------------------------------------------------------------ een geladen plug-in
+
+pub struct Inst {
+    _module: Arc<Module>,
+    component: ComPtr<IComponent>,
+    controller: Option<ComPtr<IEditController>>,
+    connection: Option<(ComPtr<IConnectionPoint>, ComPtr<IConnectionPoint>)>,
+    _host: ComWrapper<HostApp>,
+    _handler: ComWrapper<Handler>,
+    pub dirty: Arc<AtomicBool>,
+    pub latency_changed: Arc<AtomicBool>,
+    processor: ComPtr<IAudioProcessor>,
+    pub view: Option<(ComPtr<IPlugView>, ComWrapper<Frame>)>,
+    pub resize: Arc<Mutex<Option<(i32, i32)>>>,
+}
+
+/// Wat de audiothread van een VST3 heeft.
+pub struct Proc {
+    processor: ComPtr<IAudioProcessor>,
+    pub in_ch: usize,
+    pub out_ch: usize,
+    edits: Arc<Mutex<Vec<(ParamID, ParamValue)>>>,
+    input: ComWrapper<Changes>,
+    output: ComWrapper<Changes>,
+    context: UnsafeCell<ProcessContext>,
+    sample_rate: f64,
+}
+
+// De processor mag volgens VST3 vanaf een andere thread rekenen dan waar hij gemaakt is.
+unsafe impl Send for Proc {}
+
+const MAGIC: &[u8; 4] = b"OMV3";
+
+impl Inst {
+    pub fn load(module: Arc<Module>, id: &str, sample_rate: u32, max_frames: u32, state: Option<&[u8]>) -> Result<(Inst, Proc, String), String> {
+        let cid = unhex(id).ok_or("geen VST3-id")?;
+        let f = module.factory()?;
+        let mut name = String::new();
+        for i in 0..unsafe { f.countClasses() } {
+            let mut ci: PClassInfo = unsafe { std::mem::zeroed() };
+            if unsafe { f.getClassInfo(i, &mut ci) } == kResultOk && ci.cid == cid {
+                name = cstr(&ci.name);
+            }
+        }
+        let host = ComWrapper::new(HostApp);
+        let host_ptr = host.as_com_ref::<FUnknown>().map(|r| r.as_ptr()).ok_or("host")?;
+        let create = |c: &TUID, iid: &TUID| -> *mut c_void {
+            let mut obj: *mut c_void = ptr::null_mut();
+            unsafe { f.createInstance(c.as_ptr(), iid.as_ptr(), &mut obj) };
+            obj
+        };
+        let component = unsafe { ComPtr::<IComponent>::from_raw(create(&cid, &iid(IComponent::IID)) as *mut IComponent) }.ok_or("plug-in maakt geen component")?;
+        if unsafe { component.initialize(host_ptr) } != kResultOk {
+            return Err("component start niet".into());
+        }
+        let mut ctrl_cid: TUID = [0; 16];
+        let controller = if unsafe { component.getControllerClassId(&mut ctrl_cid) } == kResultOk && ctrl_cid != [0; 16] && ctrl_cid != cid {
+            let c = unsafe { ComPtr::<IEditController>::from_raw(create(&ctrl_cid, &iid(IEditController::IID)) as *mut IEditController) };
+            if let Some(c) = &c {
+                unsafe { c.initialize(host_ptr) };
+            }
+            c
+        } else {
+            component.cast::<IEditController>()
+        };
+        let edits = Arc::new(Mutex::new(vec![]));
+        let dirty = Arc::new(AtomicBool::new(false));
+        let latency_changed = Arc::new(AtomicBool::new(false));
+        let handler = ComWrapper::new(Handler { edits: edits.clone(), dirty: dirty.clone(), latency: latency_changed.clone() });
+        let mut connection = None;
+        if let Some(c) = &controller {
+            if let Some(h) = handler.as_com_ref::<IComponentHandler>() {
+                unsafe { c.setComponentHandler(h.as_ptr()) };
+            }
+            if let (Some(a), Some(b)) = (component.cast::<IConnectionPoint>(), c.cast::<IConnectionPoint>()) {
+                if a.as_ptr() as usize != b.as_ptr() as usize {
+                    unsafe {
+                        a.connect(b.as_ptr());
+                        b.connect(a.as_ptr());
+                    }
+                    connection = Some((a, b));
+                }
+            }
+        }
+        let processor = component.cast::<IAudioProcessor>().ok_or("geen geluid in deze plug-in")?;
+        // Bussen: de eerste in en uit aan, stereo waar het kan.
+        let ins = unsafe { component.getBusCount(kAudio as MediaType, kInput as BusDirection) };
+        let outs = unsafe { component.getBusCount(kAudio as MediaType, kOutput as BusDirection) };
+        let stereo: SpeakerArrangement = 0x3;
+        let mono: SpeakerArrangement = 1 << 19;
+        let mut in_arr: Vec<SpeakerArrangement> = (0..ins).map(|i| if i == 0 { stereo } else { 0 }).collect();
+        let mut out_arr: Vec<SpeakerArrangement> = (0..outs).map(|i| if i == 0 { stereo } else { 0 }).collect();
+        unsafe {
+            if processor.setBusArrangements(in_arr.as_mut_ptr(), ins, out_arr.as_mut_ptr(), outs) != kResultTrue {
+                // Wat de plug-in zelf wil.
+                if ins > 0 {
+                    processor.getBusArrangement(kInput as BusDirection, 0, &mut in_arr[0]);
+                }
+                if outs > 0 {
+                    processor.getBusArrangement(kOutput as BusDirection, 0, &mut out_arr[0]);
+                }
+            }
+            for i in 0..ins {
+                component.activateBus(kAudio as MediaType, kInput as BusDirection, i, (i == 0) as TBool);
+            }
+            for i in 0..outs {
+                component.activateBus(kAudio as MediaType, kOutput as BusDirection, i, (i == 0) as TBool);
+            }
+        }
+        let chans = |a: SpeakerArrangement| if a == mono { 1 } else { a.count_ones().clamp(1, 2) as usize };
+        let in_ch = if ins > 0 { chans(in_arr[0]) } else { 0 };
+        let out_ch = if outs > 0 { chans(out_arr[0]) } else { 1 };
+        let mut setup = ProcessSetup { processMode: kRealtime as int32, symbolicSampleSize: kSample32 as int32, maxSamplesPerBlock: max_frames.min(MAX_FRAMES as u32) as int32, sampleRate: sample_rate as f64 };
+        unsafe { processor.setupProcessing(&mut setup) };
+        let inst = Inst {
+            _module: module.clone(),
+            component,
+            controller,
+            connection,
+            _host: host,
+            _handler: handler,
+            dirty,
+            latency_changed,
+            processor: processor.clone(),
+            view: None,
+            resize: Arc::new(Mutex::new(None)),
+        };
+        if let Some(s) = state {
+            inst.set_state(s);
+        } else if let Some(c) = &inst.controller {
+            // De controller begint met de toestand van het component.
+            let st = stream(vec![]);
+            if let Some(p) = st.as_com_ref::<IBStream>() {
+                unsafe {
+                    inst.component.getState(p.as_ptr());
+                    st.pos.set(0);
+                    c.setComponentState(p.as_ptr());
+                }
+            }
+        }
+        unsafe {
+            inst.component.setActive(1);
+            processor.setProcessing(1);
+        }
+        let mut context: ProcessContext = unsafe { std::mem::zeroed() };
+        context.sampleRate = sample_rate as f64;
+        context.tempo = 120.0;
+        context.timeSigNumerator = 4;
+        context.timeSigDenominator = 4;
+        let proc = Proc { processor, in_ch, out_ch, edits, input: ComWrapper::new(Changes::new()), output: ComWrapper::new(Changes::new()), context: UnsafeCell::new(context), sample_rate: sample_rate as f64 };
+        Ok((inst, proc, name))
+    }
+
+    pub fn latency(&self) -> u32 {
+        unsafe { self.processor.getLatencySamples() }
+    }
+
+    /// Toestand van component en controller in één blok.
+    pub fn get_state(&self) -> Option<Vec<u8>> {
+        let a = stream(vec![]);
+        let pa = a.as_com_ref::<IBStream>()?;
+        if unsafe { self.component.getState(pa.as_ptr()) } != kResultOk {
+            return None;
+        }
+        let b = stream(vec![]);
+        if let (Some(c), Some(pb)) = (&self.controller, b.as_com_ref::<IBStream>()) {
+            unsafe { c.getState(pb.as_ptr()) };
+        }
+        let (a, b) = (a.data.borrow().clone(), b.data.borrow().clone());
+        let mut out = MAGIC.to_vec();
+        out.extend((a.len() as u32).to_le_bytes());
+        out.extend(&a);
+        out.extend((b.len() as u32).to_le_bytes());
+        out.extend(&b);
+        Some(out)
+    }
+
+    pub fn set_state(&self, bytes: &[u8]) -> bool {
+        if bytes.len() < 8 || &bytes[..4] != MAGIC {
+            return false;
+        }
+        let n = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        let Some(a) = bytes.get(8..8 + n) else { return false };
+        let rest = &bytes[8 + n..];
+        let b = if rest.len() >= 4 { rest.get(4..4 + u32::from_le_bytes(rest[..4].try_into().unwrap()) as usize).unwrap_or(&[]) } else { &[] };
+        let sa = stream(a.to_vec());
+        let Some(pa) = sa.as_com_ref::<IBStream>() else { return false };
+        let ok = unsafe { self.component.setState(pa.as_ptr()) } == kResultOk;
+        if let Some(c) = &self.controller {
+            sa.pos.set(0);
+            unsafe { c.setComponentState(pa.as_ptr()) };
+            if !b.is_empty() {
+                let sb = stream(b.to_vec());
+                if let Some(pb) = sb.as_com_ref::<IBStream>() {
+                    unsafe { c.setState(pb.as_ptr()) };
+                }
+            }
+        }
+        ok
+    }
+
+    /// Het venster van de plug-in maken en in `parent` hangen. Geeft de maat (breedte, hoogte).
+    pub fn create_view(&mut self) -> Result<(ComPtr<IPlugView>, i32, i32, bool), String> {
+        let c = self.controller.as_ref().ok_or("deze plug-in heeft geen venster")?;
+        let view = unsafe { ComPtr::from_raw(c.createView(b"editor\0".as_ptr() as FIDString)) }.ok_or("deze plug-in heeft geen venster")?;
+        #[cfg(target_os = "macos")]
+        let kind = kPlatformTypeNSView;
+        #[cfg(target_os = "windows")]
+        let kind = kPlatformTypeHWND;
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let kind = kPlatformTypeX11EmbedWindowID;
+        if unsafe { view.isPlatformTypeSupported(kind) } != kResultTrue {
+            return Err("geen venster voor dit systeem".into());
+        }
+        let mut r = ViewRect { left: 0, top: 0, right: 640, bottom: 480 };
+        unsafe { view.getSize(&mut r) };
+        let resizable = unsafe { view.canResize() } == kResultTrue;
+        Ok((view, (r.right - r.left).max(1), (r.bottom - r.top).max(1), resizable))
+    }
+
+    /// # Safety
+    /// `parent` is een geldig NSView/HWND/X11-venster dat blijft bestaan tot `close_view`.
+    pub unsafe fn attach_view(&mut self, view: ComPtr<IPlugView>, parent: *mut c_void) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        let kind = kPlatformTypeNSView;
+        #[cfg(target_os = "windows")]
+        let kind = kPlatformTypeHWND;
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let kind = kPlatformTypeX11EmbedWindowID;
+        let frame = ComWrapper::new(Frame { resize: self.resize.clone() });
+        if let Some(fp) = frame.as_com_ref::<IPlugFrame>() {
+            view.setFrame(fp.as_ptr());
+        }
+        if view.attached(parent, kind) != kResultOk {
+            view.setFrame(ptr::null_mut());
+            return Err("het venster wilde niet".into());
+        }
+        self.view = Some((view, frame));
+        Ok(())
+    }
+
+    pub fn close_view(&mut self) {
+        if let Some((v, _f)) = self.view.take() {
+            unsafe {
+                v.removed();
+                v.setFrame(ptr::null_mut());
+            }
+        }
+    }
+
+    /// Nieuwe maat van het venster (de gebruiker trok eraan).
+    pub fn view_resized(&self, w: i32, h: i32) {
+        if let Some((v, _)) = &self.view {
+            let mut r = ViewRect { left: 0, top: 0, right: w, bottom: h };
+            unsafe {
+                // Past de maat niet, dan geeft de plug-in in `r` de dichtstbijzijnde die wel past.
+                v.checkSizeConstraint(&mut r);
+                v.onSize(&mut r);
+            }
+        }
+    }
+}
+
+impl Drop for Inst {
+    fn drop(&mut self) {
+        self.close_view();
+        unsafe {
+            self.processor.setProcessing(0);
+            self.component.setActive(0);
+            if let Some((a, b)) = self.connection.take() {
+                a.disconnect(b.as_ptr());
+                b.disconnect(a.as_ptr());
+            }
+            if let Some(c) = self.controller.take() {
+                if c.as_ptr() as usize != self.component.as_ptr() as usize {
+                    c.terminate();
+                }
+            }
+            self.component.terminate();
+        }
+    }
+}
+
+impl Proc {
+    pub fn reset(&mut self) {
+        // VST3 kent geen reset: even uit en aan.
+        unsafe {
+            self.processor.setProcessing(0);
+            self.processor.setProcessing(1);
+        }
+    }
+
+    pub fn process(&mut self, shm: &Shm, slot: usize, frames: usize) {
+        if shm.reset(slot).swap(0, Ordering::AcqRel) == 1 {
+            self.reset();
+        }
+        let given = shm.in_channels(slot).load(Ordering::Acquire).clamp(1, 2) as usize;
+        // Knoppen uit het venster naar het geluid.
+        self.input.count.set(0);
+        self.output.count.set(0);
+        if let Ok(mut e) = self.edits.try_lock() {
+            for (id, v) in e.drain(..) {
+                self.input.set(id, v);
+            }
+        }
+        let (il, ir, ol, or) = unsafe { (shm.audio(slot, 0), shm.audio(slot, 1), shm.audio(slot, 2), shm.audio(slot, 3)) };
+        if given == 1 && self.in_ch == 2 {
+            ir[..frames].copy_from_slice(&il[..frames]);
+        }
+        let mut in_ptrs = [il.as_mut_ptr(), ir.as_mut_ptr()];
+        let mut out_ptrs = [ol.as_mut_ptr(), or.as_mut_ptr()];
+        let mut inputs = AudioBusBuffers { numChannels: self.in_ch as int32, silenceFlags: 0, __field0: AudioBusBuffers__type0 { channelBuffers32: in_ptrs.as_mut_ptr() } };
+        let mut outputs = AudioBusBuffers { numChannels: self.out_ch as int32, silenceFlags: 0, __field0: AudioBusBuffers__type0 { channelBuffers32: out_ptrs.as_mut_ptr() } };
+        let ctx = self.context.get();
+        unsafe { (*ctx).sampleRate = self.sample_rate };
+        let mut data = ProcessData {
+            processMode: kRealtime as int32,
+            symbolicSampleSize: kSample32 as int32,
+            numSamples: frames as int32,
+            numInputs: if self.in_ch > 0 { 1 } else { 0 },
+            numOutputs: 1,
+            inputs: if self.in_ch > 0 { &mut inputs } else { ptr::null_mut() },
+            outputs: &mut outputs,
+            inputParameterChanges: self.input.as_com_ref::<IParameterChanges>().map(|r| r.as_ptr()).unwrap_or(ptr::null_mut()),
+            outputParameterChanges: self.output.as_com_ref::<IParameterChanges>().map(|r| r.as_ptr()).unwrap_or(ptr::null_mut()),
+            inputEvents: ptr::null_mut(),
+            outputEvents: ptr::null_mut(),
+            processContext: ctx,
+        };
+        let ok = unsafe { self.processor.process(&mut data) } == kResultOk;
+        if ok {
+            shm.out_channels(slot).store(self.out_ch.clamp(1, 2) as u32, Ordering::Release);
+        } else {
+            ol[..frames].copy_from_slice(&il[..frames]);
+            or[..frames].copy_from_slice(&ir[..frames]);
+            shm.out_channels(slot).store(given as u32, Ordering::Release);
+        }
+    }
+}
+

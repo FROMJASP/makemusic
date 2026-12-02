@@ -34,6 +34,7 @@ use clack_host::prelude::*;
 use crate::proto::{b64, Command, PluginInfo, Reply};
 use crate::shm::{unpack, Shm, MAX_FRAMES, MAX_SLOTS};
 use crate::signal::Signal;
+use crate::vst3host;
 
 // ------------------------------------------------------------ de host-kant van CLAP
 
@@ -253,8 +254,23 @@ fn send(r: &Reply) {
     let _ = out.flush();
 }
 
+/// Wat de audiothread rekent: een CLAP of een VST3.
+enum Unit {
+    Clap(Box<AudioUnit>),
+    Vst3(Box<vst3host::Proc>),
+}
+
+impl Unit {
+    fn process(&mut self, shm: &Shm, slot: usize, frames: usize) {
+        match self {
+            Unit::Clap(u) => u.process(shm, slot, frames),
+            Unit::Vst3(u) => u.process(shm, slot, frames),
+        }
+    }
+}
+
 enum ToAudio {
-    Put(usize, Box<AudioUnit>),
+    Put(usize, Unit),
     Take(usize),
 }
 
@@ -268,16 +284,21 @@ enum HostEvent {
 struct Editor {
     /// Ingebed in een venster van ons; bij een zwevend venster maakt de plug-in het zelf.
     window: Option<winit::window::Window>,
-    gui: PluginGui,
+    /// CLAP: de gui-uitbreiding. VST3: None (het venster hangt aan `vsts`).
+    gui: Option<PluginGui>,
 }
 
 struct App {
     shm: Arc<Shm>,
     signal: Arc<Signal>,
     to_audio: mpsc::Sender<ToAudio>,
-    back: mpsc::Receiver<(usize, Box<AudioUnit>)>,
+    back: mpsc::Receiver<(usize, Unit)>,
     entries: std::cell::RefCell<HashMap<String, PluginEntry>>,
     insts: HashMap<usize, Inst>,
+    /// VST3-plug-ins per vak, en hun geladen modules.
+    vsts: HashMap<usize, vst3host::Inst>,
+    vst_ids: HashMap<usize, String>,
+    modules: HashMap<String, Arc<vst3host::Module>>,
     editors: HashMap<usize, Editor>,
     /// Waar een venster van een plug-in (per id) het laatst stond.
     places: HashMap<String, winit::dpi::PhysicalPosition<i32>>,
@@ -287,13 +308,19 @@ struct App {
 impl App {
     fn close_editor(&mut self, slot: usize, tell: bool) {
         let Some(ed) = self.editors.remove(&slot) else { return };
-        if let (Some(w), Some(inst)) = (&ed.window, self.insts.get(&slot)) {
+        let pid = self.insts.get(&slot).map(|i| i.plugin_id.clone()).or_else(|| self.vst_ids.get(&slot).cloned());
+        if let (Some(w), Some(pid)) = (&ed.window, pid) {
             if let Ok(pos) = w.outer_position() {
-                self.places.insert(inst.plugin_id.clone(), pos);
+                self.places.insert(pid, pos);
             }
         }
-        if let Some(inst) = self.insts.get_mut(&slot) {
-            ed.gui.destroy(&mut inst.instance.plugin_handle());
+        match (&ed.gui, self.insts.get_mut(&slot)) {
+            (Some(gui), Some(inst)) => gui.destroy(&mut inst.instance.plugin_handle()),
+            _ => {
+                if let Some(v) = self.vsts.get_mut(&slot) {
+                    v.close_view();
+                }
+            }
         }
         drop(ed.window);
         if tell {
@@ -307,6 +334,9 @@ impl App {
                 w.focus_window();
             }
             return Ok(());
+        }
+        if self.vsts.contains_key(&slot) {
+            return self.open_vst_editor(el, slot, title);
         }
         let inst = self.insts.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
         let gui = inst.instance.access_shared_handler(|s| s.gui.get().copied().flatten()).ok_or("deze plug-in heeft geen eigen venster")?;
@@ -324,7 +354,7 @@ impl App {
                 gui.suggest_title(&mut h, &t);
             }
             gui.show(&mut h).map_err(|e| format!("{e:?}"))?;
-            self.editors.insert(slot, Editor { window: None, gui });
+            self.editors.insert(slot, Editor { window: None, gui: Some(gui) });
             return Ok(());
         }
         gui.create(&mut h, GuiConfiguration { api_type: api, is_floating: false }).map_err(|e| format!("{e:?}"))?;
@@ -353,7 +383,36 @@ impl App {
         unsafe { gui.set_parent(&mut h, parent) }.map_err(|e| format!("{e:?}"))?;
         let _ = gui.show(&mut h);
         window.focus_window();
-        self.editors.insert(slot, Editor { window: Some(window), gui });
+        self.editors.insert(slot, Editor { window: Some(window), gui: Some(gui) });
+        Ok(())
+    }
+
+    /// Het venster van een VST3: een venster van ons met zijn `IPlugView` erin.
+    fn open_vst_editor(&mut self, el: &ActiveEventLoop, slot: usize, title: &str) -> Result<(), String> {
+        let pid = self.vst_ids.get(&slot).cloned().unwrap_or_default();
+        let place = self.places.get(&pid).copied();
+        let v = self.vsts.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
+        let (view, w, h, resizable) = v.create_view()?;
+        // Op de Mac rekent een VST3 in punten, elders in pixels.
+        let inner: winit::dpi::Size = if cfg!(target_os = "macos") {
+            winit::dpi::LogicalSize::new(w as u32, h as u32).into()
+        } else {
+            winit::dpi::PhysicalSize::new(w as u32, h as u32).into()
+        };
+        let mut attrs = winit::window::Window::default_attributes()
+            .with_title(title)
+            .with_inner_size(inner)
+            .with_resizable(resizable)
+            .with_window_level(winit::window::WindowLevel::AlwaysOnTop);
+        if let Some(p) = place {
+            attrs = attrs.with_position(p);
+        }
+        let window = el.create_window(attrs).map_err(|e| e.to_string())?;
+        let parent = native_parent(&window).ok_or("geen venster")?;
+        // SAFETY: het venster leeft tot close_editor (die eerst de view loskoppelt).
+        unsafe { v.attach_view(view, parent) }?;
+        window.focus_window();
+        self.editors.insert(slot, Editor { window: Some(window), gui: None });
         Ok(())
     }
 
@@ -366,9 +425,39 @@ impl App {
         // Teruggekomen processors (na Unload): venster dicht, stoppen en uitzetten.
         while let Ok((slot, u)) = self.back.try_recv() {
             self.close_editor(slot, false);
-            if let Some(mut inst) = self.insts.remove(&slot) {
-                let stopped = u.proc.stop_processing();
-                inst.instance.deactivate(stopped);
+            match u {
+                Unit::Clap(u) => {
+                    if let Some(mut inst) = self.insts.remove(&slot) {
+                        let stopped = u.proc.stop_processing();
+                        inst.instance.deactivate(stopped);
+                    }
+                }
+                Unit::Vst3(p) => {
+                    drop(p);
+                    self.vsts.remove(&slot);
+                    self.vst_ids.remove(&slot);
+                }
+            }
+        }
+        // VST3: gewijzigde toestand, vertraging, een andere maat voor het venster.
+        let mut vresize = vec![];
+        for (slot, v) in self.vsts.iter() {
+            if v.dirty.swap(false, Ordering::AcqRel) {
+                send(&Reply::Dirty { slot: *slot as u32 });
+            }
+            if v.latency_changed.swap(false, Ordering::AcqRel) {
+                let frames = v.latency();
+                self.shm.latency(*slot).store(frames, Ordering::Release);
+                send(&Reply::Latency { slot: *slot as u32, frames });
+            }
+            if let Some(size) = v.resize.lock().unwrap().take() {
+                vresize.push((*slot, size));
+            }
+        }
+        for (slot, (w, h)) in vresize {
+            if let Some(Some(win)) = self.editors.get(&slot).map(|e| &e.window) {
+                let s: winit::dpi::Size = if cfg!(target_os = "macos") { winit::dpi::LogicalSize::new(w as u32, h as u32).into() } else { winit::dpi::PhysicalSize::new(w as u32, h as u32).into() };
+                let _ = win.request_inner_size(s);
             }
         }
         let now = std::time::Instant::now();
@@ -433,6 +522,35 @@ impl App {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn load_vst3(&mut self, req: u64, slot: usize, path: &str, id: &str, sample_rate: u32, max_frames: u32, state: Option<&str>) {
+        let module = match self.modules.get(path) {
+            Some(m) => m.clone(),
+            None => match vst3host::Module::load(Path::new(path)) {
+                Ok(m) => {
+                    let m = Arc::new(m);
+                    self.modules.insert(path.to_string(), m.clone());
+                    m
+                }
+                Err(message) => return send(&Reply::Error { req, message }),
+            },
+        };
+        let bytes = state.and_then(b64::decode);
+        match vst3host::Inst::load(module, id, sample_rate, max_frames, bytes.as_deref()) {
+            Ok((inst, proc, name)) => {
+                let (ins, outs, latency) = (proc.in_ch as u32, proc.out_ch as u32, inst.latency());
+                self.shm.latency(slot).store(latency, Ordering::Release);
+                self.shm.ready(slot).store(1, Ordering::Release);
+                let _ = self.to_audio.send(ToAudio::Put(slot, Unit::Vst3(Box::new(proc))));
+                self.signal.post();
+                self.vsts.insert(slot, inst);
+                self.vst_ids.insert(slot, id.to_string());
+                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency });
+            }
+            Err(message) => send(&Reply::Error { req, message }),
+        }
+    }
+
     fn command(&mut self, el: &ActiveEventLoop, cmd: Command) {
         match cmd {
             Command::Quit => self.quit = true,
@@ -440,8 +558,8 @@ impl App {
             Command::Scan { req, paths } => {
                 let mut plugins = vec![];
                 let mut failed = vec![];
-                for f in clap_files(&paths) {
-                    match describe(&f) {
+                for f in plugin_files(&paths) {
+                    match describe_any(&f) {
                         Ok(mut list) => plugins.append(&mut list),
                         Err(_) => failed.push(f.to_string_lossy().into_owned()),
                     }
@@ -453,6 +571,9 @@ impl App {
                 if slot >= MAX_SLOTS || self.insts.contains_key(&slot) {
                     return send(&Reply::Error { req, message: format!("vak {slot} is bezet") });
                 }
+                if format == "vst3" {
+                    return self.load_vst3(req, slot, &path, &id, sample_rate, max_frames, state.as_deref());
+                }
                 if format != "clap" {
                     return send(&Reply::Error { req, message: format!("{format} kan nog niet") });
                 }
@@ -461,7 +582,7 @@ impl App {
                         let (ins, outs, latency) = (unit.in_ch as u32, unit.out_ch as u32, latency_of(&mut instance));
                         self.shm.latency(slot).store(latency, Ordering::Release);
                         self.shm.ready(slot).store(1, Ordering::Release);
-                        let _ = self.to_audio.send(ToAudio::Put(slot, unit));
+                        let _ = self.to_audio.send(ToAudio::Put(slot, Unit::Clap(unit)));
                         self.signal.post();
                         self.insts.insert(slot, Inst { instance, plugin_id: id });
                         send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency });
@@ -479,13 +600,14 @@ impl App {
                 }
                 send(&Reply::Done { req });
             }
-            Command::GetState { req, slot } => match self.insts.get_mut(&(slot as usize)).and_then(|i| save_state(&mut i.instance)) {
+            Command::GetState { req, slot } => match self.insts.get_mut(&(slot as usize)).and_then(|i| save_state(&mut i.instance)).or_else(|| self.vsts.get(&(slot as usize)).and_then(|v| v.get_state())) {
                 Some(bytes) => send(&Reply::State { req, state: b64::encode(&bytes) }),
                 None => send(&Reply::Error { req, message: "geen toestand".into() }),
             },
             Command::SetState { req, slot, state } => {
-                let ok = match (self.insts.get_mut(&(slot as usize)), b64::decode(&state)) {
-                    (Some(i), Some(bytes)) => load_state(&mut i.instance, &bytes),
+                let ok = match (self.insts.get_mut(&(slot as usize)), self.vsts.get(&(slot as usize)), b64::decode(&state)) {
+                    (Some(i), _, Some(bytes)) => load_state(&mut i.instance, &bytes),
+                    (_, Some(v), Some(bytes)) => v.set_state(&bytes),
                     _ => false,
                 };
                 send(&if ok { Reply::Done { req } } else { Reply::Error { req, message: "toestand niet gezet".into() } });
@@ -520,9 +642,20 @@ impl ApplicationHandler<HostEvent> for App {
         match ev {
             WindowEvent::CloseRequested => self.close_editor(slot, true),
             WindowEvent::Resized(size) => {
+                if let (Some(v), Some(ed)) = (self.vsts.get(&slot), self.editors.get(&slot)) {
+                    if cfg!(target_os = "macos") {
+                        let scale = ed.window.as_ref().map(|w| w.scale_factor()).unwrap_or(1.0);
+                        let l = size.to_logical::<i32>(scale);
+                        v.view_resized(l.width, l.height);
+                    } else {
+                        v.view_resized(size.width as i32, size.height as i32);
+                    }
+                    return;
+                }
                 let (Some(ed), Some(inst)) = (self.editors.get(&slot), self.insts.get_mut(&slot)) else { return };
                 let mut h = inst.instance.plugin_handle();
-                if !ed.gui.can_resize(&mut h) {
+                let Some(gui) = &ed.gui else { return };
+                if !gui.can_resize(&mut h) {
                     return;
                 }
                 let logical = GuiApiType::default_for_current_platform().is_some_and(|a| a.uses_logical_size());
@@ -533,8 +666,8 @@ impl ApplicationHandler<HostEvent> for App {
                 } else {
                     GuiSize { width: size.width, height: size.height }
                 };
-                let got = ed.gui.adjust_size(&mut h, want).unwrap_or(want);
-                let _ = ed.gui.set_size(&mut h, got);
+                let got = gui.adjust_size(&mut h, want).unwrap_or(want);
+                let _ = gui.set_size(&mut h, got);
             }
             _ => {}
         }
@@ -569,14 +702,14 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
 
     // De audiothread.
     let (to_audio, from_main) = mpsc::channel::<ToAudio>();
-    let (to_main, back) = mpsc::channel::<(usize, Box<AudioUnit>)>();
+    let (to_main, back) = mpsc::channel::<(usize, Unit)>();
     {
         let shm = shm.clone();
         let signal = signal.clone();
         std::thread::Builder::new()
             .name("ohmydaw-plughost-audio".into())
             .spawn(move || {
-                let mut units: Vec<Option<Box<AudioUnit>>> = (0..MAX_SLOTS).map(|_| None).collect();
+                let mut units: Vec<Option<Unit>> = (0..MAX_SLOTS).map(|_| None).collect();
                 let mut last = shm.done().load(Ordering::Acquire);
                 loop {
                     signal.wait();
@@ -659,6 +792,9 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
         back,
         entries: Default::default(),
         insts: HashMap::new(),
+        vsts: HashMap::new(),
+        vst_ids: HashMap::new(),
+        modules: HashMap::new(),
         editors: HashMap::new(),
         places: HashMap::new(),
         quit: false,
@@ -767,6 +903,51 @@ pub fn clap_files(extra: &[String]) -> Vec<PathBuf> {
     out
 }
 
+/// CLAP- en VST3-bestanden in de standaardmappen en `extra`.
+pub fn plugin_files(extra: &[String]) -> Vec<PathBuf> {
+    let mut out = clap_files(extra);
+    let mut dirs = vst3host::dirs();
+    dirs.extend(extra.iter().map(PathBuf::from));
+    fn walk(d: &Path, out: &mut Vec<PathBuf>, depth: usize) {
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("vst3")) {
+                out.push(p);
+            } else if p.is_dir() && depth < 6 {
+                walk(&p, out, depth + 1);
+            }
+        }
+    }
+    for d in dirs {
+        walk(&d, &mut out, 0);
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Wat er in één bestand zit, CLAP of VST3.
+pub fn describe_any(path: &Path) -> Result<Vec<PluginInfo>, String> {
+    if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("vst3")) {
+        vst3host::describe(path)
+    } else {
+        describe(path)
+    }
+}
+
+/// Het venster onder een winit-venster zoals een plug-in het wil (NSView, HWND, X11).
+fn native_parent(w: &winit::window::Window) -> Option<*mut std::ffi::c_void> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match w.window_handle().ok()?.as_raw() {
+        RawWindowHandle::AppKit(h) => Some(h.ns_view.as_ptr()),
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get() as *mut std::ffi::c_void),
+        RawWindowHandle::Xlib(h) => Some(h.window as *mut std::ffi::c_void),
+        RawWindowHandle::Xcb(h) => Some(h.window.get() as usize as *mut std::ffi::c_void),
+        _ => None,
+    }
+}
+
 /// Wat er in één bestand zit.
 pub fn describe(path: &Path) -> Result<Vec<PluginInfo>, String> {
     let p = path.to_string_lossy().into_owned();
@@ -793,10 +974,10 @@ pub fn run_scan(args: &[String]) -> i32 {
     let skip: Vec<PathBuf> = args.iter().filter_map(|a| a.strip_prefix("--skip=")).map(PathBuf::from).collect();
     let extra: Vec<String> = args.iter().filter(|a| !a.starts_with("--")).cloned().collect();
     let mut out = std::io::stdout().lock();
-    for f in clap_files(&extra).into_iter().filter(|f| !skip.contains(f)) {
+    for f in plugin_files(&extra).into_iter().filter(|f| !skip.contains(f)) {
         let _ = writeln!(out, "{}", serde_json::json!({ "scanning": f.to_string_lossy() }));
         let _ = out.flush();
-        let line = match describe(&f) {
+        let line = match describe_any(&f) {
             Ok(list) => serde_json::json!({ "found": list }),
             Err(e) => serde_json::json!({ "failed": f.to_string_lossy(), "error": e }),
         };
