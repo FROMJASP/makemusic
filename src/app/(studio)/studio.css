@@ -1500,17 +1500,51 @@ body.panel-resizing, body.panel-resizing * { cursor: ew-resize !important; user-
 
 /* Always recording (CaptureStrip.tsx): een vast spoor onder Click. De baan loopt in
    echte tijd: het canvas blijft staan als je de tijdlijn scrolt (sticky), zo breed als
-   wat je ziet, met "nu" aan de rechterrand. */
+   wat je ziet, met "nu" aan de rechterrand.
+   Een systeemspoor (`special special-capture`, zoals Click `special-click`): donkerder
+   dan gewone sporen, geen kleurbalk maar een rode lijn en een lampje dat zacht pulseert
+   zolang hij meeneemt, de naam in kleine kapitalen. Accent: rood (--sp-acc). */
+.studio .lane.trk.special-capture { --sp-acc: #ff4b3e; }
+.studio .lane.trk.special-capture > .hd.th {
+  padding-left: 12px; position: relative;
+  background: linear-gradient(90deg, rgba(255, 75, 62, .10), rgba(255, 75, 62, 0) 55%), #141416;
+  box-shadow: inset 2px 0 0 var(--sp-acc), inset 0 -1px 0 rgba(0, 0, 0, .55);
+}
+.studio .lane.trk.special-capture > .hd.th .name .nm {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: #d9d6d4;
+}
+.studio .lane.trk.special-capture > .hd.th .th-kind { color: #8d7f7c; font-variant-numeric: tabular-nums; }
 .studio .lane.trk.caplane > .tl.capture {
   /* Vaste kleuren: het canvas leest de waarde letterlijk (geen color-mix of var). */
-  --cap-gone: #19191b;
-  --cap-sel: rgba(140, 175, 230, .28);
-  background: #1d1d1f; outline: none;
+  --cap-gone: #0f0f11;
+  --cap-sel: rgba(255, 120, 100, .20);
+  background:
+    linear-gradient(rgba(255, 255, 255, .045), rgba(255, 255, 255, .045)) center / 100% 1px no-repeat,
+    #131315;
+  outline: none;
 }
-.studio .lane.trk.caplane > .tl.capture:focus-visible { box-shadow: inset 0 0 0 1px var(--sel); }
-.studio .caplane .capwave { position: sticky; left: var(--hdl); display: block; height: 100%; cursor: var(--cur-text); touch-action: none; }
-.studio .caplane .name .capdot { flex: none; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #4a4a4e; }
-.studio .caplane .name .capdot.on { background: #ff4b3e; box-shadow: 0 0 6px rgba(255, 75, 62, .7); }
+.studio .lane.trk.caplane > .tl.capture:focus-visible { box-shadow: inset 0 0 0 1px rgba(255, 75, 62, .45); }
+.studio .caplane .capview { position: sticky; left: var(--hdl); height: 100%; }
+.studio .caplane .capwave { display: block; width: 100%; height: 100%; cursor: var(--cur-text); touch-action: none; }
+.studio .caplane .capwave[data-over="sel"] { cursor: var(--cur-grab); }
+.studio .caplane .capplay {
+  position: absolute; left: 0; top: 4px; z-index: 2; width: 20px; height: 20px; padding: 0;
+  display: grid; place-items: center; border-radius: 50%; border: 0; cursor: var(--cur-pointer);
+  color: #fff; background: rgba(20, 20, 22, .85); box-shadow: 0 0 0 1px rgba(255, 255, 255, .22), 0 2px 8px rgba(0, 0, 0, .5);
+  transition: background .12s, box-shadow .12s;
+}
+.studio .caplane .capplay:hover { background: #2a2a2e; box-shadow: 0 0 0 1px rgba(255, 255, 255, .45), 0 2px 8px rgba(0, 0, 0, .5); }
+.studio .caplane .capplay.on { background: var(--sp-acc); box-shadow: 0 0 0 1px rgba(0, 0, 0, .4), 0 0 10px rgba(255, 75, 62, .55); }
+.studio .caplane .capplay svg { width: 9px; height: 9px; }
+.studio .caplane .name .capdot { flex: none; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #4a4a4e; }
+.studio .caplane .name .capdot.on { background: var(--sp-acc); animation: cap-pulse 2.4s ease-in-out infinite; }
+@keyframes cap-pulse {
+  0%, 100% { box-shadow: 0 0 3px rgba(255, 75, 62, .45); opacity: .78; }
+  50% { box-shadow: 0 0 9px rgba(255, 75, 62, .9); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio .caplane .name .capdot.on { animation: none; box-shadow: 0 0 6px rgba(255, 75, 62, .7); }
+}
 /* Slepen naar een spoor: het spook met de golfvorm, op zijn landingsplek als het boven een spoor is. */
 .capdrag { position: fixed; left: 0; top: 0; z-index: 400; pointer-events: none; will-change: transform; border-radius: 3px; opacity: .8; background: #1c1c1f; box-shadow: 0 10px 28px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.12); transition: opacity .12s; }
 .capdrag.on { opacity: .95; background: color-mix(in srgb, var(--tc) 22%, #19191b); box-shadow: 0 0 0 1px var(--tc), 0 8px 22px rgba(0,0,0,.45); }
@@ -1707,3 +1741,46 @@ body.strip-dragging, body.strip-dragging * { cursor: var(--cur-grabbing) !import
 .studio .lcdbox .tapetag:hover { background: #f0b458; }
 .studio .lcdbox .tapetag:disabled { cursor: var(--cur-default); opacity: 0.6; }
 .studio .ctxmenu .menunote { margin: 2px 12px 6px; max-width: 250px; font-size: 11px; line-height: 1.4; color: var(--ink3); white-space: normal; }
+
+/* Automatisch schuiven na een klik met het scrollwiel: het anker, en een kruis als muis. */
+.autoscroll-mark { position: fixed; z-index: 2000; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; pointer-events: none; background: rgba(30,30,32,.85); box-shadow: 0 0 0 1px rgba(255,255,255,.35), 0 4px 14px rgba(0,0,0,.5); }
+.autoscroll-mark::before, .autoscroll-mark::after { content: ""; position: absolute; left: 50%; top: 50%; background: #e4e4e4; }
+.autoscroll-mark::before { width: 12px; height: 2px; margin: -1px 0 0 -6px; }
+.autoscroll-mark::after { width: 2px; height: 12px; margin: -6px 0 0 -1px; }
+body.autoscrolling, body.autoscrolling * { cursor: all-scroll !important; }
+.studio .keypick { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 12px 14px 4px; font-size: 12px; }
+.studio .keypick .k { color: var(--ink3); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.studio .keypick .osel { min-width: 120px; }
+.studio .keypick label { display: flex; align-items: center; gap: 6px; color: var(--ink2); }
+
+/* Vaste systeemsporen (Click, Always recording): eigen, rustig uiterlijk, niet te verwarren
+   met je eigen sporen. Donkerder kop, icoon voor de naam, gestreepte kleurrand. */
+.studio .lane.trk.special > .hd.th { background: linear-gradient(180deg, #2b2b2e, #262628); }
+.studio .lane.trk.special > .hd.th > .cb { background-image: repeating-linear-gradient(180deg, rgba(0,0,0,.45) 0 3px, transparent 3px 6px) !important; }
+.studio .lane.trk.special .th-r > .name { background: transparent; border-color: transparent; font-weight: 700; letter-spacing: .02em; gap: 6px; }
+.studio .lane.trk.special .sp-ico { width: 13px; height: 13px; flex: none; color: var(--ink3); }
+.studio .lane.trk.special > .tl { background-color: #1f1f21; }
+.studio .lane.trk.special-click > .hd.th { box-shadow: inset 0 -1px 0 #111; }
+
+/* Een spoor slepen in de tijdlijn: het zweeft, een lijn toont waar het landt. */
+.studio .lane.trk.lifted { position: relative; z-index: 30; opacity: .92; box-shadow: 0 14px 40px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08); }
+.studio .lanedrop { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; background: var(--sel); border-radius: 2px; z-index: 31; pointer-events: none; }
+body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !important; user-select: none; }
+.studio .lane.trk > .hd.th { cursor: var(--cur-grab); }
+
+/* De kap rijdt over de meter zelf (Jasper, 2-12-2026: "niet 2 verticale balken naast elkaar"):
+   geen aparte gleuf meer, de meterbalk staat in het midden en is de baan van de kap. */
+.studio .mfader .groove { display: none; }
+.studio .mfader.v { --mw: 8px; }
+.studio .mfader.v .lanes { left: 50%; right: auto; transform: translateX(-50%); width: var(--mw); }
+.studio .mfader.v .knob { left: 3px; right: 3px; }
+.studio .mfader.v .zero { left: 3px; right: 3px; }
+.studio .mfader.v .clip { left: 50%; right: auto; transform: translateX(-50%); }
+.studio .mixer .sec.fd .mfader.v { --mw: 10px; }
+.studio .hd.th .th-mix > .mfader.v, .studio .hd.th .th-mix > .thc-p > .mfader.v { --mw: 6px; width: 30px; }
+.studio .mfader.nometer.v .lanes { display: block; }
+.studio .mfader.nometer.v .lane { background: #0b0b0c; }
+/* Liggend net zo: de meter als baan in het midden, de kap erover. */
+.studio .mfader:not(.v) { --mw: 5px; }
+.studio .mfader:not(.v) .lanes { top: 50%; bottom: auto; transform: translateY(-50%); }
+.studio .mfader:not(.v) .zero { top: 2px; bottom: 2px; }

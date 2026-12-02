@@ -87,6 +87,9 @@ const MARKER_COLORS = ["#c9a26a", "#4fd3b5", "#f0a83c", "#b58ae8", "#e0629a", "#
 const ROLE_COLOR: Record<number, string> = { 1: "var(--root)", 3: "var(--third)", 5: "var(--fifth)", 7: "#b79cff" };
 
 
+/** De kleur van een groep (aux), zoals de groene aux-sporen in Pro Tools. */
+const GROUP_GREEN = "#3fb468";
+
 function keyName(k: Key, s: StudioDict) {
   return `${k.tonic} ${k.mode === "major" ? s.major : s.minor}`;
 }
@@ -124,6 +127,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [data, setData] = useState<SongData>(() => {
     const d = structuredClone(song.data) as SongData;
     growToFit(d, initialTakes);
+    // Groepen van voor de groene aux krijgen die kleur alsnog (een eigen kleur blijft).
+    for (const t of d.tracks ?? []) if (t.kind === "group" && !t.color) t.color = GROUP_GREEN;
     return d;
   });
   /** Alle takes van het project, ook weggegooide (die blijven tot opruimen, voor Ctrl+Z). */
@@ -297,6 +302,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const saved0 = song.data.studio ?? {};
   const [barW, setBarW] = useState(saved0.zoom ?? 72);
   const [cursor, setCursor] = useState(saved0.cursor ?? 0); // in maten, vanaf nul
+  /** De cursor voor wie hem buiten een render nodig heeft (het anker van de zoom). */
+  const cursorRef = useRef(cursor);
+  useEffect(() => {
+    cursorRef.current = cursor;
+  }, [cursor]);
   const [sel, setSel] = useState<{ from: number; to: number } | null>(
     saved0.sel !== undefined ? saved0.sel : data.loop ? { from: data.loop.from, to: data.loop.to + 1 } : null,
   );
@@ -436,12 +446,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const box = el.getBoundingClientRect();
       // Waar de tijdlijn begint: na de spoorkoppen, of meteen als die rechts staan.
       const hd = parseFloat(getComputedStyle(el).getPropertyValue("--hdl")) || 0;
-      const x = e.clientX - box.left - hd + el.scrollLeft;
-      setBarW((w) => {
-        const next = Math.max(24, Math.min(240, w * Math.exp(-e.deltaY * 0.0025)));
-        zoomAnchor.current = { bar: x / w, x: e.clientX - box.left - hd };
-        return next;
-      });
+      const dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
+      zoomBy(Math.exp(-dy * 0.0025), e.clientX - box.left - hd);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => {
@@ -449,6 +455,38 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       el.removeEventListener("wheel", onWheel);
     };
   }, [view]);
+  // Vloeiend zoomen: elke tik van het wiel (of de zoomtoets) zet een doel, de zoom glijdt
+  // er in een paar beelden naartoe, rond dezelfde plek onder de muis (of de cursor).
+  const zoomGlide = useRef<{ target: number; cur: number; anchorBar: number; anchorX: number; raf: number } | null>(null);
+  const barWNow = useRef(barW);
+  useEffect(() => {
+    barWNow.current = barW;
+  }, [barW]);
+  function zoomBy(factor: number, anchorX?: number) {
+    const el = editRef.current;
+    const g = zoomGlide.current;
+    const cur = g?.cur ?? barWNow.current;
+    const target = Math.max(24, Math.min(240, (g?.target ?? cur) * factor));
+    if (g) {
+      g.target = target;
+      return;
+    }
+    // Het anker: de maat onder de muis, of anders de cursor als die in beeld is, anders het midden.
+    const vis = el ? el.clientWidth - (parseFloat(getComputedStyle(el).getPropertyValue("--hd")) || 330) : 600;
+    const x = anchorX ?? Math.max(0, Math.min(vis, (cursorRef.current ?? 0) * cur - (el?.scrollLeft ?? 0)));
+    const glide = { target, cur, anchorBar: ((el?.scrollLeft ?? 0) + x) / cur, anchorX: x, raf: 0 };
+    const step = () => {
+      glide.cur += (glide.target - glide.cur) * 0.35;
+      const done = Math.abs(glide.target - glide.cur) < 0.05;
+      if (done) glide.cur = glide.target;
+      zoomAnchor.current = { bar: glide.anchorBar, x: glide.anchorX };
+      setBarW(glide.cur);
+      if (done) zoomGlide.current = null;
+      else glide.raf = requestAnimationFrame(step);
+    };
+    zoomGlide.current = glide;
+    glide.raf = requestAnimationFrame(step);
+  }
   // Na het zoomen de maat onder de muis op zijn plek houden.
   useEffect(() => {
     const el = editRef.current;
@@ -530,7 +568,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         const list = tracksOf(d);
         const n = list.filter((t) => t.kind === "group").length + 1;
         for (const t of list) if (members.includes(t.id)) t.group = id;
-        d.tracks = [...list, { id, name: `${s.groupWord} ${n}`, channel: 0, armed: false, kind: "group" }];
+        // Een groep is een aux, en een aux is groen (zoals in Pro Tools).
+        d.tracks = [...list, { id, name: `${s.groupWord} ${n}`, channel: 0, armed: false, kind: "group", color: GROUP_GREEN }];
       });
       setSelected(id);
       setSelTracks(new Set([id]));
@@ -767,6 +806,27 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setNotice(s.cleanupDone(list.length, bytes ? `${(bytes / 1048576).toFixed(1)} MB` : ""));
   }
 
+  /** De instellingen van de klik (accent, alleen bij opnemen, volume): rechtsklik op het Click-spoor. */
+  const openClickMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    ctx.open(e, [
+                  { kind: "title", label: s.clickSettings },
+                  { label: s.click, checked: click, onClick: () => setClick((v) => !v) },
+                  { label: s.clickAccent, checked: clickAccent, onClick: () => setClickAccent((v) => !v) },
+                  { label: s.onlyRecording, checked: clickRecOnly, onClick: () => setClickRecOnly((v) => !v) },
+                  { kind: "sep" },
+                  {
+                    kind: "custom",
+                    render: () => (
+                      <ClickVolume
+                        label={s.clickVolume}
+                        db={data.mix?.click?.volumeDb ?? 0}
+                        onChange={(db) => setMix("click", (x) => void (x.volumeDb = db))}
+                      />
+                    ),
+                  },
+                ]);
+  };
   /** Het menu om een spoor toe te voegen, op de plek van de muis (rij onder de sporen, lege plek, mixer). */
   function openAddMenu(e: React.MouseEvent) {
     e.preventDefault();
@@ -1081,19 +1141,57 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   }
-  // Middelste muisknop (scrollwiel indrukken) en slepen: het beeld schuift mee, zoals in
-  // de meeste DAW's. Eén luisteraar voor het hele venster (het Edit-venster wordt na een
-  // wissel naar Mix opnieuw gemaakt), buiten React om zodat het vloeiend blijft.
+  // Middelste muisknop (scrollwiel) in het Edit-venster, op twee manieren zoals op Windows:
+  // - ingedrukt houden en slepen: het beeld volgt de muis;
+  // - één keer klikken: een ankerpunt verschijnt en het beeld schuift die kant op, sneller
+  //   naarmate de muis verder van het anker is; elke klik of Esc stopt het.
+  // Eén luisteraar voor het hele venster, buiten React om zodat het vloeiend blijft.
   useEffect(() => {
+    let auto: { el: HTMLElement; x: number; y: number; mx: number; my: number; raf: number; mark: HTMLElement } | null = null;
+    const stopAuto = () => {
+      if (!auto) return;
+      cancelAnimationFrame(auto.raf);
+      auto.mark.remove();
+      document.body.classList.remove("autoscrolling");
+      auto = null;
+    };
+    const startAuto = (el: HTMLElement, x: number, y: number) => {
+      const mark = document.createElement("div");
+      mark.className = "autoscroll-mark";
+      mark.style.left = `${x}px`;
+      mark.style.top = `${y}px`;
+      document.body.appendChild(mark);
+      document.body.classList.add("autoscrolling");
+      const a = { el, x, y, mx: x, my: y, raf: 0, mark };
+      const tick = () => {
+        // Een dode zone van 12 px rond het anker, daarbuiten steeds sneller.
+        const speed = (d: number) => (Math.abs(d) < 12 ? 0 : Math.sign(d) * Math.min(40, ((Math.abs(d) - 12) / 14) ** 1.35));
+        a.el.scrollLeft += speed(a.mx - a.x);
+        a.el.scrollTop += speed(a.my - a.y);
+        a.raf = requestAnimationFrame(tick);
+      };
+      a.raf = requestAnimationFrame(tick);
+      auto = a;
+    };
     const down = (e: PointerEvent) => {
+      if (auto) {
+        // Elke klik stopt het automatisch schuiven (en doet verder niets).
+        e.preventDefault();
+        e.stopPropagation();
+        stopAuto();
+        return;
+      }
       if (e.button !== 1) return;
       const el = (e.target as Element | null)?.closest?.(".studio .edit") as HTMLElement | null;
       if (!el) return;
       e.preventDefault();
       e.stopPropagation();
-      const x0 = e.clientX, y0 = e.clientY, l0 = el.scrollLeft, t0 = el.scrollTop;
+      const x0 = e.clientX, y0 = e.clientY, l0 = el.scrollLeft, t0 = el.scrollTop, t = performance.now();
+      let moved = false;
       document.body.classList.add("panning");
       const move = (ev: PointerEvent) => {
+        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+        moved = true;
         el.scrollLeft = l0 - (ev.clientX - x0);
         el.scrollTop = t0 - (ev.clientY - y0);
       };
@@ -1101,23 +1199,91 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         window.removeEventListener("pointermove", move, true);
         window.removeEventListener("pointerup", up, true);
         document.body.classList.remove("panning");
+        // Kort geklikt zonder te bewegen: automatisch schuiven, zoals op Windows.
+        if (!moved && performance.now() - t < 350) startAuto(el, x0, y0);
       };
       window.addEventListener("pointermove", move, true);
       window.addEventListener("pointerup", up, true);
     };
-    // Geen automatisch scrollen van de browser (het rondje met pijltjes) bij een middelste klik.
+    const track = (e: PointerEvent) => {
+      if (!auto) return;
+      auto.mx = e.clientX;
+      auto.my = e.clientY;
+    };
+    const key = (e: KeyboardEvent) => {
+      if (auto && e.key === "Escape") {
+        e.preventDefault();
+        stopAuto();
+      }
+    };
+    // Geen automatisch scrollen van de browser zelf (het rondje met pijltjes): dat doen we hierboven.
     const aux = (e: MouseEvent) => {
       if (e.button === 1 && (e.target as Element | null)?.closest?.(".studio .edit")) e.preventDefault();
     };
     window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointermove", track, true);
+    window.addEventListener("keydown", key, true);
     window.addEventListener("mousedown", aux, true);
     window.addEventListener("auxclick", aux, true);
     return () => {
+      stopAuto();
       window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointermove", track, true);
+      window.removeEventListener("keydown", key, true);
       window.removeEventListener("mousedown", aux, true);
       window.removeEventListener("auxclick", aux, true);
     };
   }, []);
+  // ---------------------------------------------------------------- sporen slepen in de tijdlijn
+  // Pak een spoorkop (niet een knop of veld) en sleep omhoog of omlaag: het spoor (met zijn
+  // geselecteerde buren) zweeft mee, een lijn toont waar het landt, loslaten zet het daar.
+  const [laneDrag, setLaneDrag] = useState<{ id: string; dy: number; line: number } | null>(null);
+  function startLaneDrag(id: string, e: React.PointerEvent<HTMLElement>) {
+    if (e.button !== 0 || recording || (e.target as Element).closest("button, input, .mfader, .knob, .osel, .resize, .th-takes, .slot, .cb, .th-in, .gpresets")) return;
+    const root = editRef.current;
+    if (!root) return;
+    const y0 = e.clientY;
+    const items = [...root.querySelectorAll<HTMLElement>(".lane.trk[data-track]")].map((el) => ({ id: el.dataset.track!, r: el.getBoundingClientRect() }));
+    const isGroup = tracks.find((t) => t.id === id)?.kind === "group";
+    const rest = ordered.filter((o) => !o.hidden && o.tr.id !== id && !(isGroup && o.tr.group === id)).map((o) => o.tr.id);
+    let on = false;
+    let before: string | null = null;
+    const calc = (cy: number) => {
+      before = null;
+      let y = items.length ? items[items.length - 1].r.bottom : 0;
+      for (const it of items) {
+        if (it.id === id) continue;
+        if (cy < it.r.top + it.r.height / 2) {
+          before = it.id;
+          y = it.r.top;
+          break;
+        }
+      }
+      return y - root.getBoundingClientRect().top + root.scrollTop;
+    };
+    const move = (ev: PointerEvent) => {
+      if (!on && Math.abs(ev.clientY - y0) < 5) return;
+      on = true;
+      document.body.classList.add("lane-dragging");
+      setLaneDrag({ id, dy: ev.clientY - y0, line: calc(ev.clientY) });
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.classList.remove("lane-dragging");
+      if (on) {
+        calc(ev.clientY);
+        const k = before ? rest.indexOf(before) : rest.length;
+        update((d) => {
+          const cur = tracksOf(d).map((t, i) => (t.color ? t : { ...t, color: TRACK_COLORS[i % TRACK_COLORS.length] }));
+          d.tracks = moveTo(cur, id, k < 0 ? rest.length : k);
+        });
+      }
+      setLaneDrag(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
   /** Een spoor verslepen vanuit de mixer: vóór een ander spoor, of achteraan. */
   function reorderTrack(id: string, before: string | null) {
     const isGroup = tracks.find((t) => t.id === id)?.kind === "group";
@@ -2275,8 +2441,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         const { from, to } = chordTarget();
         setChords(from, Array.from({ length: to - from }, () => ""));
       },
-      zoomIn: () => setBarW((w) => Math.min(240, Math.round(w * 1.25))),
-      zoomOut: () => setBarW((w) => Math.max(24, Math.round(w / 1.25))),
+      zoomIn: () => zoomBy(1.25),
+      zoomOut: () => zoomBy(1 / 1.25),
     };
   });
   const hotRef = useRef(hot);
@@ -3007,8 +3173,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             {view === "mix" ? s.mix : s.edit}: {title}
           </span>
         )}
+        <WindowChrome />
+      </div>
+
+      {/* gereedschapsbalk */}
+      <div className="tools">
+        <div className="tgroup left">
         <span
-          className="views seg"
+          className="views seg intools"
           onContextMenu={(e) => {
             e.preventDefault();
             ctx.open(e, [
@@ -3033,49 +3205,36 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             )}
           </button>
         </span>
-        <WindowChrome />
-      </div>
-
-      {/* gereedschapsbalk */}
-      <div className="tools">
-        <div className="tgroup left">
-        <div className="col">
-          <div className="row">
-            <button className="b dark" {...hot.hk("zoomOut")} title={s.zoomOut} onClick={() => setBarW((w) => Math.max(24, Math.round(w / 1.25)))}>
-              −
-            </button>
-            <button className="b dark" {...hot.hk("zoomIn")} title={s.zoomIn} onClick={() => setBarW((w) => Math.min(240, Math.round(w * 1.25)))}>
-              +
-            </button>
-          </div>
-          <div className="row">
-            <button
-              className="b dark"
-              style={{ width: 96, justifyContent: "space-between" }}
-              {...hot.hk("gridCycle")}
-              title={s.cmds.gridCycle}
-              onClick={() => setGrid((g) => GRIDS[(GRIDS.indexOf(g) + 1) % GRIDS.length])}
-              onContextMenu={(e) => {
-                // Rechtsklik: raster uit, nog een keer terug naar wat het was.
-                e.preventDefault();
-                setGrid((g) => {
-                  if (g) {
-                    lastGrid.current = g;
-                    return 0;
-                  }
-                  return lastGrid.current || 1;
-                });
-              }}
-            >
-              <span>{s.grid}</span>
-              <span className="num" style={{ color: grid ? "var(--lcd)" : "var(--ink3)" }}>
-                {s.gridNames[String(grid)]}
-              </span>
-            </button>
-          </div>
-        </div>
-        <div className="lcdbox mini num">
-          <span className="k">{s.tempo}</span>
+          <button
+            className="b dark gridbtn"
+            {...hot.hk("gridCycle")}
+            title={s.cmds.gridCycle}
+            onClick={(e) =>
+              ctx.open(e, [
+                { kind: "title", label: s.grid.toUpperCase() },
+                ...GRIDS.filter((g) => g).map((g) => ({ label: s.gridNames[String(g)], checked: grid === g, onClick: () => setGrid(g) })),
+                { kind: "sep" as const },
+                { label: s.gridNames["0"], checked: grid === 0, onClick: () => { if (grid) lastGrid.current = grid; setGrid(0); } },
+              ])
+            }
+            onContextMenu={(e) => {
+              // Rechtsklik: raster uit, nog een keer terug naar wat het was.
+              e.preventDefault();
+              setGrid((g) => {
+                if (g) {
+                  lastGrid.current = g;
+                  return 0;
+                }
+                return lastGrid.current || 1;
+              });
+            }}
+          >
+            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><path d="M1 1h10v10H1zM5 1v10M8 1v10M1 5h10M1 8h10" fill="none" stroke="currentColor" strokeWidth="1" opacity=".8" /></svg>
+            <span className="num" style={{ color: grid ? "var(--lcd)" : "var(--ink3)" }}>{s.gridNames[String(grid)]}</span>
+            <svg className="schev" viewBox="0 0 10 10" width="8" height="8" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
+          </button>
+          {/* Tempo en TAP in één: klik het getal om te typen, sleep om te verzetten, TAP om te tikken. */}
+          <div className="lcdbox mini num tempobox">
           {tapMode ? (
             <button className="v click tapping" title={s.tapMode} onClick={() => endTap()}>
               {tapped && tapped > 0 ? tapped.toFixed(2) : "- - -"}
@@ -3101,30 +3260,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               />
             </span>
           )}
-          {data.tape && (
-            <button className="tapetag" disabled={recording} title={s.tapeTagHint} onClick={() => update((d) => void delete d.tape)}>
-              {s.tapeTag}
-            </button>
-          )}
-          <span className="k">{s.meter}</span>
-          <span className="v">4/4</span>
-          <span className="k">{s.key}</span>
-          <button className="v click" disabled={recording} title={s.keyChange} onClick={() => setMeta(meta === "key" ? null : "key")}>{keyName(data.key, s)}</button>
-        </div>
-        {meta === "key" && (
-          <div className="keypop">
-            <Select autoFocus value={keyId(data.key)} onChange={(e) => changeKey(e.target.value)}>
-              {ALL_KEYS.map((k) => (
-                <option key={keyId(k)} value={keyId(k)}>{keyName(k, s)}</option>
-              ))}
-            </Select>
-            <label>
-              <input type="checkbox" checked={transposeToo} onChange={(e) => setTransposeToo(e.target.checked)} />
-              {s.transpose}
-            </label>
-            <button className="b dark" onClick={() => setMeta(null)}>{s.close}</button>
+            <button
+              className={`tapin ${tapMode ? "on" : ""}`}
+              {...hot.hk("tapTempo")}
+              title={tapMode ? s.tapMode : s.tapHint}
+              disabled={recording}
+              onClick={() => (tapMode ? endTap() : setTapMode(true))}
+            >{s.tap}</button>
           </div>
-        )}
         </div>
         <div className="tgroup mid">
         <div className="transport">
@@ -3229,31 +3372,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <div className="col">
           <div className="row">
             <button
-              className={`b ${click ? "on" : ""} ${click && clickRecOnly ? "reconly" : ""}`}
-              {...hot.hk("click")}
-              title={click && clickRecOnly ? `${s.onlyRecording}. ${s.rightClickHint}` : s.rightClickHint}
-              onClick={() => setClick((v) => !v)}
-              onContextMenu={(e) =>
-                ctx.open(e, [
-                  { kind: "title", label: s.clickSettings },
-                  { label: s.click, checked: click, onClick: () => setClick((v) => !v) },
-                  { label: s.clickAccent, checked: clickAccent, onClick: () => setClickAccent((v) => !v) },
-                  { label: s.onlyRecording, checked: clickRecOnly, onClick: () => setClickRecOnly((v) => !v) },
-                  { kind: "sep" },
-                  {
-                    kind: "custom",
-                    render: () => (
-                      <ClickVolume
-                        label={s.clickVolume}
-                        db={data.mix?.click?.volumeDb ?? 0}
-                        onChange={(db) => setMix("click", (x) => void (x.volumeDb = db))}
-                      />
-                    ),
-                  },
-                ])
-              }
-            >{s.click}{click && clickRecOnly && <small className="recbadge">REC</small>}</button>
-            <button
               className={`b ${countIn ? "on" : ""} ${countIn && countInRecOnly ? "reconly" : ""}`}
               {...hot.hk("countIn")}
               title={countIn && countInRecOnly ? `${s.onlyRecording}. ${s.rightClickHint}` : s.rightClickHint}
@@ -3272,13 +3390,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               {countIn && countInBars > 1 ? `${s.countIn} ${countInBars}` : s.countIn}
               {countIn && countInRecOnly && <small className="recbadge">REC</small>}
             </button>
-            <button
-              className={`b tap ${tapMode ? "on" : ""}`}
-              {...hot.hk("tapTempo")}
-              title={tapMode ? s.tapMode : s.tapHint}
-              disabled={recording}
-              onClick={() => (tapMode ? endTap() : setTapMode(true))}
-            >{s.tap}</button>
           </div>
         </div>
         {lat !== null && (
@@ -3581,7 +3692,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             </div>
 
             {/* klik en akkoordbegeleiding: echte sporen die je kunt dempen */}
-            {(revealHidden || !laneHidden("__click")) && <PseudoTrack ghost={laneHidden("__click")} name={s.clickTrack} color={data.mix?.click?.color ?? "#8c8c8c"}
+            {(revealHidden || !laneHidden("__click")) && <PseudoTrack ghost={laneHidden("__click")} special="click" onMenu={openClickMenu}
+              icon={<svg className="sp-ico" viewBox="0 0 14 14" aria-hidden><path d="M5 1.5h4l2.6 11H2.4z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /><path d="M7 9.5 10.5 3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>}
+              name={s.clickTrack} color={data.mix?.click?.color ?? "#8c8c8c"}
               onColor={(e) => setColorPick({ id: "__click", x: e.clientX, y: e.clientY })} info={s.click} width={width} grid={gridBg} tl={tlProps}
               height={pseudoH("__click")} resizer={pseudoResizer("__click")}
               db={data.mix?.click?.volumeDb ?? 0} onDb={(v) => setMix("click", (x) => void (x.volumeDb = v))} dbHint={s.volHint}
@@ -3610,10 +3723,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               const hiddenN = own.filter((tk) => tr.hiddenTakes?.includes(tk.id)).length;
               return (
                 <Fragment key={tr.id}>
-                <div data-track={tr.id} className={`lane trk ${isHiddenTrack(tr) ? "ghost" : ""} ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? `isgroup ${tr.collapsed ? "" : "open"}` : ""} ${depth ? "member" : ""} ${lastMember ? "glast" : ""}`} style={groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : isGroup ? ({ "--gc": color } as React.CSSProperties) : undefined} onClick={(e) => selectTrack(tr.id, e)}>
+                <div data-track={tr.id} className={`lane trk ${laneDrag?.id === tr.id ? "lifted" : ""} ${isHiddenTrack(tr) ? "ghost" : ""} ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? `isgroup ${tr.collapsed ? "" : "open"}` : ""} ${depth ? "member" : ""} ${lastMember ? "glast" : ""}`} style={{
+                  ...(groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : isGroup ? ({ "--gc": color } as React.CSSProperties) : {}),
+                  ...(laneDrag?.id === tr.id ? { transform: `translateY(${laneDrag.dy}px)` } : {}),
+                }} onClick={(e) => selectTrack(tr.id, e)}>
                   <div
                     className={`hd th s-${headSize(heightOf(tr))}`}
                     style={{ height: heightOf(tr) }}
+                    onPointerDown={(e) => startLaneDrag(tr.id, e)}
                     onDoubleClick={(e) => {
                       // Dubbelklik op een lege plek van een groepskop klapt de groep in of uit.
                       if (!isGroup || (e.target as Element).closest("button, input, select, .mslider, .name")) return;
@@ -4116,6 +4233,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               <div className="tl" style={{ width }} />
             </div>
             <div className="lanefill" onDoubleClick={openAddMenu} onContextMenu={openAddMenu} title={s.addTrackHint} />
+            {laneDrag && <div className="lanedrop" style={{ top: laneDrag.line }} />}
             {(revealHidden || !laneHidden("__master")) && masterLane}
             {rulers.minsec && timeBottom && <div className="rulers bottom">{minsecLaneEl()}</div>}
             {shown > total && <div className="songend" style={{ left: `calc(var(--hdl) + ${total * barW}px)` }} />}
@@ -4145,7 +4263,24 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <Theory bar={bars[curBar]} barIndex={curBar} section={curSection?.name} s={s}
               onPick={putChord} targetBars={sel ? Math.min(total, Math.ceil(sel.to - 1e-9)) - Math.floor(sel.from) : 1} />
           )}
-          {tab === "key" && <KeyPanel keyAt={bars[curBar]?.key ?? data.key} s={s} />}
+          {tab === "key" && (
+            <>
+              {/* De toonsoort van het stuk (stond vroeger in de gereedschapsbalk). */}
+              <div className="keypick">
+                <span className="k">{s.key}</span>
+                <Select value={keyId(data.key)} disabled={recording} onChange={(e) => changeKey(e.target.value)}>
+                  {ALL_KEYS.map((k) => (
+                    <option key={keyId(k)} value={keyId(k)}>{keyName(k, s)}</option>
+                  ))}
+                </Select>
+                <label>
+                  <input type="checkbox" checked={transposeToo} onChange={(e) => setTransposeToo(e.target.checked)} />
+                  {s.transpose}
+                </label>
+              </div>
+              <KeyPanel keyAt={bars[curBar]?.key ?? data.key} s={s} />
+            </>
+          )}
           {tab === "song" && (
             <SongPanel data={data} update={update} s={s}
               onBarsChanged={() => { setSel(null); setCursor((c) => Math.min(c, Math.max(0, totalBars(data) - 2))); }} />
@@ -4377,7 +4512,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 }
 
 function PseudoTrack({
-  ghost, onColor, db, onDb, dbHint, name, color, width, grid, tl, muted, soloed, onMute, onSolo, meter, children, height, resizer,
+  ghost, onMenu, special, icon, onColor, db, onDb, dbHint, name, color, width, grid, tl, muted, soloed, onMute, onSolo, meter, children, height, resizer,
 }: {
   name: string; color: string; info: string; width: number; grid: string;
   tl: Record<string, unknown>; muted: boolean; soloed: boolean;
@@ -4386,15 +4521,20 @@ function PseudoTrack({
   db: number; onDb(db: number): void; dbHint: string;
   onColor?: (e: React.MouseEvent) => void;
   ghost?: boolean;
+  /** Rechtsklik op de kop (bij Click: de instellingen van de klik). */
+  onMenu?: (e: React.MouseEvent) => void;
+  /** Een vast systeemspoor met een eigen uiterlijk (`special-<naam>`). */
+  special?: string;
+  icon?: React.ReactNode;
 }) {
   return (
-    <div className={`lane trk ${ghost ? "ghost" : ""}`}>
-      <div className={`hd th s-${headSize(height)}`} style={{ height }}>
+    <div className={`lane trk ${ghost ? "ghost" : ""} ${special ? `special special-${special}` : ""}`}>
+      <div className={`hd th s-${headSize(height)}`} style={{ height }} onContextMenu={onMenu}>
         {resizer}
         <span className={`cb ${onColor ? "pick" : ""}`} style={{ background: color }} onClick={(e) => { if (!onColor) return; e.stopPropagation(); onColor(e); }} />
         <TrackHeadBody
           size={headSize(height)}
-          name={<div className="name"><span className="nm">{name}</span></div>}
+          name={<div className="name">{icon}<span className="nm">{name}</span></div>}
           slots={{
             solo: <button className={`b solo ${soloed ? "on" : ""}`} onClick={onSolo}>S</button>,
             mute: <button className={`b mute ${muted ? "on" : ""}`} onClick={onMute}>M</button>,

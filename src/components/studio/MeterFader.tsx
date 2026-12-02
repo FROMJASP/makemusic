@@ -73,7 +73,9 @@ export function MeterFader({
     cfg.current = { mode, hold };
   });
   const headersMeter = layout.meter?.headers !== false;
-  const lanes = meter && (!inHeader || headersMeter) ? Math.max(1, sources().length) : 0;
+  // Zonder meter blijft er één lege balk staan: dat is de baan van de kap.
+  const showMeter = meter && (!inHeader || headersMeter);
+  const lanes = showMeter ? Math.max(1, sources().length) : 1;
 
   // Het scrollwiel boven de fader verzet hem (Shift fijner); de tijdlijn scrolt dan niet mee.
   const box = useRef<HTMLDivElement>(null);
@@ -100,7 +102,7 @@ export function MeterFader({
   }, []);
 
   useEffect(() => {
-    if (!lanes) return;
+    if (!lanes || !showMeter) return;
     let raf = 0;
     let buf: Float32Array<ArrayBuffer> | null = null;
     const peakLvl: number[] = [];
@@ -159,7 +161,7 @@ export function MeterFader({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [lanes]);
+  }, [lanes, showMeter]);
 
   const p = mfPos(db);
   const setMeter = (next: Partial<{ mode: MeterMode; hold: PeakHold; headers: boolean }>) => {
@@ -179,7 +181,7 @@ export function MeterFader({
     <>
       <div
         ref={box}
-        className={`mfader ${vertical ? "v" : ""} m-${mode} ${lanes ? "" : "nometer"}`}
+        className={`mfader ${vertical ? "v" : ""} m-${mode} ${showMeter ? "" : "nometer"}`}
         title={title}
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => {

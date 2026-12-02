@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-02",
+    title: "Smoother zoom, drag tracks anywhere, green groups",
+    items: [
+      "Zooming glides instead of jumping, and the bar under your mouse stays where it is.",
+      "Drag a track by its name in the Edit window to move it; a line shows where it lands.",
+      "Click the scroll wheel once and move the mouse to scroll the Edit window (click again to stop), or hold it and drag.",
+      "Groups are green, like an aux in other DAWs. The Click track has its own look, and its settings are under a right-click on it.",
+      "The toolbar is calmer: Edit and Mix on the left, a grid menu, tempo and TAP in one box. The key moved to the Key panel.",
+      "Faders have one bar: the cap rides on the meter.",
+    ],
+  },
+  {
+    date: "2026-12-02",
     version: "0.19.0",
     title: "Tape mode: record slow, play it back fast",
     items: [

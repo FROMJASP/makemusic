@@ -319,6 +319,16 @@ nooit een tweede.
   pijltjes; `scrollbar-width`/`scrollbar-color` nergens zetten, ook niet op html: dat erft en dan negeert
   Chromium de webkit-regels). De oude perkament-scrollbalken in globals.css zijn weg. Geen naar-begin-knop
   meer in de balk (Enter blijft).
+- **Gereedschapsbalk, ronde 2** (2-12-2026): links Edit|Mix (`.views.seg.intools`, niet meer in de appbalk),
+  rastermenu (`.gridbtn`, klik opent menu, rechtsklik uit/aan), tempo en TAP in één vak (`.tempobox`,
+  `.tapin`). Geen toonsoort, maatsoort of Click-knop meer; de toonsoort staat bovenin het Key-paneel
+  (`.keypick`), de klikinstellingen onder rechtsklik op het Click-spoor (`openClickMenu`).
+  **Systeemsporen**: `lane trk special special-click` / `special-capture` (eigen uiterlijk, icoon).
+  **Groep = groene aux** (`GROUP_GREEN`, ook voor oude groepen zonder kleur). **Sporen slepen in de
+  tijdlijn** aan hun naam (`startLaneDrag`, `.lanedrop`, `moveTo`). **Fader**: de kap rijdt over de
+  meterbalk (geen `.groove` meer; zonder meter één lege balk). **Zoomen glijdt** (`zoomBy`, doel plus
+  rAF, anker onder de muis of de cursor). **Middelste muisknop**: vasthouden en slepen, of één klik
+  voor automatisch schuiven zoals Windows (anker `.autoscroll-mark`, klik of Esc stopt).
 - **Mixer**: strook aanklikken selecteert (`StripSpec.selected/onSelect`, Shift/Ctrl zoals de lijst,
   Ctrl+G groepeert, Delete verwijdert), slepen aan het naambordje (`movable`, lijn `.stripdrop`,
   `reorderTrack` met `moveTo`, `useFlip` op de x-as). De + strook staat voor de master, alleen
