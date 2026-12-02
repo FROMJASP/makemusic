@@ -1779,3 +1779,30 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .mfader:not(.v) { --mw: 5px; }
 .studio .mfader:not(.v) .lanes { top: 50%; bottom: auto; transform: translateY(-50%); }
 .studio .mfader:not(.v) .zero { top: 2px; bottom: 2px; }
+
+/* Low Latency Mode: een oranje "LL" naast de opnameknop zolang hij aan staat (klik zet uit),
+   en de schakelaar onder Setup > Audio. Zelfde oranje als het TAPE-label. */
+.studio .lltag {
+  all: unset;
+  cursor: var(--cur-pointer);
+  align-self: center;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  padding: 3px 5px 2px;
+  border-radius: 3px;
+  color: #1a1206;
+  background: #e0a040;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4) inset;
+}
+.studio button.lltag:hover { background: #f0b458; }
+.studio .lltag.refused { background: transparent; color: #e0a040; box-shadow: 0 0 0 1px #e0a040 inset; }
+.studio .engset .llswitch { display: grid; gap: 4px; padding: 9px 10px; background: var(--well); border: 1px solid #111; border-radius: 4px; }
+.studio .engset .llswitch.on { border-color: rgba(224, 160, 64, 0.55); }
+.studio .engset .llswitch > button { all: unset; cursor: var(--cur-pointer); display: flex; align-items: center; gap: 8px; }
+.studio .engset .llswitch > button b { color: var(--ink); font-weight: 600; }
+.studio .engset .llswitch .knob { position: relative; width: 26px; height: 14px; border-radius: 7px; background: #2a2a2d; box-shadow: 0 0 0 1px #111 inset; transition: background 0.15s; }
+.studio .engset .llswitch .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink3); transition: transform 0.15s, background 0.15s; }
+.studio .engset .llswitch.on .knob { background: #6b4a1a; }
+.studio .engset .llswitch.on .knob::after { transform: translateX(12px); background: #e0a040; }

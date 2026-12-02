@@ -30,4 +30,15 @@ fn main() {
         );
         e.stop();
     }
+    // Low Latency Mode: welke buffer de kaart echt aanneemt.
+    let e = Engine::start(EngineConfig { low_latency: true, ..Default::default() }).expect("start");
+    e.set_click(false);
+    e.play();
+    std::thread::sleep(Duration::from_millis(500));
+    let s = e.status();
+    println!(
+        "low latency: gevraagd {:?}, callback {} frames, geweigerd {}, uitgang {:?} ms, uitvallers {}",
+        e.info().buffer_frames, s.buffer_frames, e.info().low_latency_refused, s.output_latency_ms, s.dropouts
+    );
+    e.stop();
 }

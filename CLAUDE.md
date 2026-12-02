@@ -709,6 +709,19 @@ nooit een tweede.
   `src/lib/varispeed.ts` (export, stems, webafspelen: `scheduleRegion` met `rate` rekent zelf, geen
   `playbackRate`) en `engine/src/varispeed.rs` (`RegionSpec.rate`, tabel vooraf, geen allocatie).
   `verify:parity` draait een tweede proefproject met tape-stand (`?tape=1`), haalt -127 dB.
+- **Low Latency Mode** (2-12-2026, 0.21.0, Jasper: "moeten we niet ook een extra low latency mode
+  inbouwen?"): zoals in Logic. Schakelaar in het Record-menu (rechtsklik), Setup > Audio
+  (`LowLatencySwitch`) en commando `lowLatency` (Mod+Alt+L, TEMPLATE_REV 7). Per computer in
+  `ohmydaw-engine-config` (`EngineChoice.lowLatency`), niet in het project. Aan: `open_streams` probeert
+  `low_latency_buffers(min, max)` (nooit onder 32, kleinste eerst; in- en uitgang samen via `buffer_range`)
+  en valt anders terug op de gewone buffer met `RunningInfo.lowLatencyRefused` (LL omlijnd, melding).
+  Meeluisteren loopt dan hooguit één buffer plus 32 frames achter (`monitor_backlog`) in plaats van twee.
+  Meeluisteren gaat nooit door inserts (fader, pan, master; test `meeluisteren_voegt_geen_vertraging_toe`):
+  komen er effecten of plug-ins op het meeluister-pad, sla die met vertraging dan over in deze stand.
+  Omzetten start de motor opnieuw (`restartEngine`, tijdens afspelen pas bij de volgende start);
+  `useEngineEpoch` laat EditWindow meeluisteren, ingangen en gains opnieuw sturen. `Status.bufferFrames` is
+  de echte callbackgrootte. cpal kent geen WASAPI-exclusief: op Windows is ASIO de weg naar kleine buffers.
+  Test: `.qa-out/site/lowlatency.mjs`; `cargo run -p ohmydaw-engine --example probe` (Mini: 32 frames, 2,9 ms uit).
 - **Audiothreads**: geen slot, geen allocatie, geen bestanden in de callbacks.
   Alleen atomics en ringbuffers; wav schrijven gebeurt in een eigen thread.
 

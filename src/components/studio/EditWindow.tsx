@@ -54,7 +54,8 @@ const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: tru
 import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
 import { keepStorage } from "@/lib/takeStore";
 import { localBackend, serverBackend, type ProjectBackend } from "@/lib/projectStore";
-import { engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
+import { engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
+import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
 import { buildSpec, takeSegments } from "@/lib/nativeSpec";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
 import { rememberProject } from "@/lib/lastProject";
@@ -906,6 +907,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Afspelen via de motor van de desktop-app: aan, en wat er nu loopt. */
   const captureCfg = useCaptureSettings();
   const [native, nativeAvailable, setNative, nativeState] = useNativePlayback();
+  const [lowLatency, setLowLatency, llInfo] = useLowLatency();
+  // Na een herstart van de motor (Low Latency Mode, Setup > Audio) alles wat hij moet weten opnieuw.
+  const engineEpoch = useEngineEpoch();
   const nativeRun = useRef<{ sr: number; barDur: number; from: number; looping: boolean; unwatch: () => void } | null>(null);
   /** Wat de motor teruggaf bij het stoppen: de opname, als die liep. */
   const nativeStopped = useRef<Promise<EngineRecording | null> | null>(null);
@@ -966,6 +970,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const engineInputKey = native ? `${armedKey}|${monitoring.size}` : "";
   useEffect(() => {
     if (!engineInputKey || engineInputKey === "|0") return;
+    void engineEpoch;
     let live = true;
     let unwatch = () => {};
     void ensureEngine(true)
@@ -979,7 +984,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       live = false;
       unwatch();
     };
-  }, [engineInputKey, s.nativeFailed]);
+  }, [engineInputKey, s.nativeFailed, engineEpoch]);
 
   const gainKey = tracks.filter((tr) => (tr.kind ?? "audio") === "audio").map((tr) => `${tr.channel}:${tr.gainDb ?? 0}`).join(",");
   const setGain = rec.setGain;
@@ -989,7 +994,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setGain(Number(channel), Number(db));
       if (native && engineInputs) void engine.setInputGain(Number(channel), Number(db)).catch(() => {});
     }
-  }, [gainKey, setGain, native, engineInputs]);
+  }, [gainKey, setGain, native, engineInputs, engineEpoch]);
 
   const monitorKey = tracks.filter((tr) => (tr.kind ?? "audio") === "audio").map((tr) => `${tr.channel}:${monitoring.has(tr.id) ? 1 : 0}`).join(",");
   const setMonitor = rec.setMonitor;
@@ -1029,7 +1034,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const first = list[0];
       void engine.setMonitorPair(first ? first.channel : null, first?.right ?? null, 1).catch(() => {});
     });
-  }, [engineMonitorKey, native, engineInputs]);
+  }, [engineMonitorKey, native, engineInputs, engineEpoch]);
 
   function toggleMonitor(id: string) {
     setMonitoring((prev) => {
@@ -2361,6 +2366,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       showEdit: () => setView("edit"),
       showMix: () => (detachedRef.current ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView("mix")),
       inspector: () => setLayout(togglePanel(layoutNow(), "inspector")),
+      lowLatency: () => nativeAvailable && setLowLatency(!lowLatency),
       groupTracks: () => groupSelected(),
       toggleTracks: () => setLayout(togglePanel(layoutNow(), "tracks")),
       togglePanel: () => setLayout(togglePanel(layoutNow(), "panel")),
@@ -3325,11 +3331,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 { kind: "sep" as const },
                 { label: s.click, checked: click, onClick: () => setClick((v) => !v) },
                 { label: `${s.click}: ${s.onlyRecording.toLowerCase()}`, checked: clickRecOnly, onClick: () => setClickRecOnly((v) => !v) },
+                ...(nativeAvailable
+                  ? [
+                      { kind: "sep" as const },
+                      { label: s.lowLatency, checked: lowLatency, hint: hot.label("lowLatency") || undefined, onClick: () => setLowLatency(!lowLatency) },
+                      ...((note) => (note ? [{ kind: "custom" as const, render: () => <p className="menunote num">{note}</p> }] : []))(
+                        lowLatency && llInfo?.lowLatencyRefused ? s.lowLatencyRefused : lowLatency ? lowLatencyNow(s, llInfo) : null,
+                      ),
+                    ]
+                  : []),
               ])
             }
           >
             <svg className="ico" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="currentColor" /></svg>
           </button>
+          <LowLatencyTag s={s} show={nativeAvailable} />
           <button
             className={`b ${loop ? "on" : ""}`} {...hot.hk("loop")} title={`${s.loop}. ${s.rightClickHint}`} onClick={() => setLoop((v) => !v)}
             onContextMenu={(e) =>

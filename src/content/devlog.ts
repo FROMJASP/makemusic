@@ -14,6 +14,21 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-02",
+    version: "0.21.0",
+    title: "Low Latency Mode for tight monitoring",
+    items: [
+      "Right-click Record and turn on Low Latency Mode (or press Ctrl/Cmd+Alt+L). The engine restarts with the smallest buffer your interface accepts, and what you hear while monitoring runs at most one buffer behind your playing.",
+      "The menu shows the real round trip in milliseconds. While it is on, an orange LL sits next to the Record button; click it to turn it off.",
+      "Monitoring never goes through reverb, delay or a limiter, so effects add no delay to what you hear, and your take is recorded clean.",
+      "If your interface does not accept a smaller buffer, the LL is outlined and Setup > Audio tells you. On Windows, the ASIO driver usually goes lowest.",
+      "The switch is also under Setup > Audio, and it is kept per computer, not in your project.",
+    ],
+    media: [
+      { src: "/devlog/low-latency.png", alt: "The Record menu with Low Latency Mode checked and the round trip below it", caption: "One switch, with the round trip right under it." },
+    ],
+  },
+  {
+    date: "2026-12-02",
     version: "0.20.0",
     title: "Always recording: listen back before you keep it",
     items: [

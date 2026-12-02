@@ -19,6 +19,7 @@ export const COMMANDS = [
   { id: "click", group: "transport" },
   { id: "countIn", group: "transport" },
   { id: "tapTempo", group: "transport" },
+  { id: "lowLatency", group: "transport" },
   // vensters
   { id: "toggleEditMix", group: "windows" },
   { id: "showEdit", group: "windows" },
@@ -231,6 +232,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       zoomIn: ["Mod+]", "Mod+Shift+="], zoomOut: ["Mod+[", "Mod+-"], hotkeys: "Mod+/",
       split: "Mod+E", gridCycle: "Mod+Alt+G", groupTracks: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
       toggleTracks: "Mod+Alt+T", inspector: ["I", "Mod+Alt+I"], togglePanel: "Mod+Alt+P", showHidden: "H", hideTrack: "Shift+H",
+      lowLatency: "Mod+Alt+L",
     },
   },
   protools: {
@@ -299,7 +301,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 6;
+export const TEMPLATE_REV = 7;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

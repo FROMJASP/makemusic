@@ -183,6 +183,27 @@ mod tests {
         assert!((l + 0.70711).abs() < 1e-4 && (r + 0.70711).abs() < 1e-4, "{l} {r}");
     }
 
+    /// Low Latency Mode: meeluisteren gaat nooit door effecten met vertraging
+    /// (reverb, delay, limiter met lookahead, plug-ins). Het pad is alleen fader,
+    /// pan en master: een tik in frame k klinkt in frame k, niet later.
+    #[test]
+    fn meeluisteren_voegt_geen_vertraging_toe() {
+        let m = Monitors::new();
+        m.set(&[spec(0, None, 0.0, 0.0), spec(1, Some(2), -3.0, 0.5)], 0.0);
+        let mut out = vec![];
+        for k in 0..64 {
+            let x = if k == 10 { 1.0 } else { 0.0 };
+            out.push(m.mix(&[x, x, x]));
+        }
+        for (k, (l, r)) in out.iter().enumerate() {
+            if k == 10 {
+                assert!(*l > 0.0 && *r > 0.0);
+            } else {
+                assert_eq!((*l, *r), (0.0, 0.0), "frame {k}");
+            }
+        }
+    }
+
     #[test]
     fn gedempt_of_buiten_de_kaart_zwijgt() {
         let m = Monitors::new();

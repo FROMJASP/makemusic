@@ -45,6 +45,44 @@ pub struct EngineConfig {
     pub buffer_frames: Option<u32>,
     /// Zonder ingang: alleen afspelen.
     pub use_input: bool,
+    /// Low Latency Mode: de kleinste buffer die de kaart aankan (zie
+    /// `low_latency_buffers`) en meeluisteren met zo min mogelijk achterstand.
+    /// Gaat voor `buffer_frames`; uit geeft weer die buffer.
+    #[serde(default)]
+    pub low_latency: bool,
+}
+
+/// Onder deze buffer tikt bijna elke computer; kleiner vragen we nooit.
+pub const LOW_LATENCY_FLOOR: u32 = 32;
+const LOW_LATENCY_STEPS: [u32; 4] = [32, 64, 128, 256];
+
+/// De buffers die Low Latency Mode probeert, kleinste eerst. `min` en `max` zijn
+/// wat de kaart opgeeft (in- en uitgang samen); onbekend is alles proberen.
+/// Een kaart met een vreemd minimum (48, 96) krijgt dat minimum eerst.
+pub fn low_latency_buffers(min: Option<u32>, max: Option<u32>) -> Vec<u32> {
+    let lo = min.unwrap_or(0).max(LOW_LATENCY_FLOOR);
+    let hi = max.unwrap_or(u32::MAX);
+    let mut out = vec![];
+    if min.is_some() && lo <= hi && lo <= 256 && !LOW_LATENCY_STEPS.contains(&lo) {
+        out.push(lo);
+    }
+    out.extend(LOW_LATENCY_STEPS.iter().copied().filter(|&s| s >= lo && s <= hi));
+    if out.is_empty() && lo <= hi {
+        out.push(lo);
+    }
+    out
+}
+
+/// Hoeveel monsters (stereo, dus twee per frame) meeluisteren achter mag lopen
+/// voordat de uitgang oude monsters weggooit. Gewoon twee buffers; in Low
+/// Latency Mode één buffer plus een klein beetje speling (32 frames) tegen
+/// het heen en weer van in- en uitgang.
+pub fn monitor_backlog(frames: usize, low_latency: bool) -> usize {
+    if low_latency {
+        (frames + 32) * 2
+    } else {
+        frames * 4
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -56,6 +94,12 @@ pub struct RunningInfo {
     pub output_channels: u16,
     pub input_name: Option<String>,
     pub output_name: String,
+    /// Low Latency Mode stond aan bij het starten.
+    #[serde(default)]
+    pub low_latency: bool,
+    /// Low Latency Mode stond aan, maar de kaart nam geen kleine buffer aan.
+    #[serde(default)]
+    pub low_latency_refused: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -76,6 +120,8 @@ pub struct Status {
     pub input_latency_ms: Option<f64>,
     /// Keren dat er iets niet op tijd was (buffer te klein of computer te druk).
     pub dropouts: u64,
+    /// De buffer die de uitgang echt kreeg bij de laatste callback (0 = nog geen).
+    pub buffer_frames: u32,
     /// Hoe vaak een lus rond is gegaan sinds het afspelen begon.
     pub laps: u64,
 }
@@ -132,6 +178,7 @@ struct Shared {
     extra_latency_frames: AtomicI64,
     out_latency_ns: AtomicU64,
     in_latency_ns: AtomicU64,
+    out_frames: AtomicU32,
     dropouts: AtomicU64,
     /// Wat er klinkt. Wordt alleen vervangen, nooit gewijzigd.
     arrangement: ArcSwap<Arrangement>,
@@ -553,6 +600,7 @@ impl Engine {
             master_peaks,
             output_latency_ms: ns(&s.out_latency_ns),
             input_latency_ms: ns(&s.in_latency_ns),
+            buffer_frames: s.out_frames.load(Ordering::Relaxed),
             dropouts: s.dropouts.load(Ordering::Acquire),
             laps: s.laps.load(Ordering::Acquire),
         }
@@ -634,8 +682,21 @@ fn open_streams(cfg: &EngineConfig) -> Result<Opened, String> {
     }
     let mut last = String::new();
     for &rate in &rates {
-        match open_at(cfg, &out_dev, &out_default, in_dev.as_ref(), in_default.as_ref(), rate) {
-            Ok(o) => return Ok(o),
+        if cfg.low_latency {
+            let (min, max) = buffer_range(&out_dev, in_dev.as_ref());
+            for n in low_latency_buffers(min, max) {
+                if let Ok(mut o) = open_at(cfg, &out_dev, &out_default, in_dev.as_ref(), in_default.as_ref(), rate, Some(n)) {
+                    o.1.low_latency = true;
+                    return Ok(o);
+                }
+            }
+        }
+        match open_at(cfg, &out_dev, &out_default, in_dev.as_ref(), in_default.as_ref(), rate, cfg.buffer_frames) {
+            Ok(mut o) => {
+                // Geen kleine buffer gelukt: draait met de gewone, en zegt dat.
+                o.1.low_latency_refused = cfg.low_latency;
+                return Ok(o);
+            }
             Err(e) => last = e,
         }
     }
@@ -647,6 +708,28 @@ fn open_streams(cfg: &EngineConfig) -> Result<Opened, String> {
     }
 }
 
+/// Welke buffers in- en uitgang samen aankunnen: het grootste minimum en het
+/// kleinste maximum. Een kaart die niets zegt geeft (None, None).
+fn buffer_range(out_dev: &cpal::Device, in_dev: Option<&cpal::Device>) -> (Option<u32>, Option<u32>) {
+    let mut min: Option<u32> = None;
+    let mut max: Option<u32> = None;
+    let mut take = |b: &cpal::SupportedBufferSize| {
+        if let cpal::SupportedBufferSize::Range { min: lo, max: hi } = b {
+            min = Some(min.map_or(*lo, |m| m.max(*lo)));
+            max = Some(max.map_or(*hi, |m| m.min(*hi)));
+        }
+    };
+    if let Ok(c) = out_dev.default_output_config() {
+        take(c.buffer_size());
+    }
+    if let Some(d) = in_dev {
+        if let Ok(c) = d.default_input_config() {
+            take(c.buffer_size());
+        }
+    }
+    (min, max)
+}
+
 fn open_at(
     cfg: &EngineConfig,
     out_dev: &cpal::Device,
@@ -654,9 +737,10 @@ fn open_at(
     in_dev: Option<&cpal::Device>,
     in_default: Option<&cpal::SupportedStreamConfig>,
     sample_rate: u32,
+    buffer_frames: Option<u32>,
 ) -> Result<Opened, String> {
     let out_channels = out_default.channels();
-    let buffer = match cfg.buffer_frames {
+    let buffer = match buffer_frames {
         Some(n) => cpal::BufferSize::Fixed(n),
         None => cpal::BufferSize::Default,
     };
@@ -706,6 +790,7 @@ fn open_at(
         extra_latency_frames: AtomicI64::new(0),
         out_latency_ns: AtomicU64::new(0),
         in_latency_ns: AtomicU64::new(0),
+        out_frames: AtomicU32::new(0),
         dropouts: AtomicU64::new(0),
         arrangement: ArcSwap::from_pointee(Arrangement::empty()),
         loop_start: AtomicU64::new(0),
@@ -768,22 +853,25 @@ fn open_at(
     };
 
     let out_config = cpal::StreamConfig { channels: out_channels, sample_rate, buffer_size: buffer };
+    let low = cfg.low_latency && buffer_frames.is_some();
     let out_stream = match out_default.sample_format() {
-        SampleFormat::F32 => build_output::<f32>(out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
-        SampleFormat::I16 => build_output::<i16>(out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
-        SampleFormat::I32 => build_output::<i32>(out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
-        SampleFormat::F64 => build_output::<f64>(out_dev, &out_config, shared.clone(), mon_rx, on_err.clone()),
+        SampleFormat::F32 => build_output::<f32>(out_dev, &out_config, shared.clone(), mon_rx, low, on_err.clone()),
+        SampleFormat::I16 => build_output::<i16>(out_dev, &out_config, shared.clone(), mon_rx, low, on_err.clone()),
+        SampleFormat::I32 => build_output::<i32>(out_dev, &out_config, shared.clone(), mon_rx, low, on_err.clone()),
+        SampleFormat::F64 => build_output::<f64>(out_dev, &out_config, shared.clone(), mon_rx, low, on_err.clone()),
         f => Err(format!("output format {f:?} is not supported yet")),
     }?;
     streams.push(out_stream);
 
     let info = RunningInfo {
         sample_rate,
-        buffer_frames: cfg.buffer_frames,
+        buffer_frames,
         input_channels: in_channels,
         output_channels: out_channels,
         input_name: in_dev.and_then(|d| d.description().ok()).map(|d| d.name().to_string()),
         output_name: out_dev.description().map(|d| d.name().to_string()).unwrap_or_default(),
+        low_latency: false,
+        low_latency_refused: false,
     };
     Ok((streams, info, shared, rec_rx, cap_rx))
 }
@@ -793,6 +881,7 @@ fn build_output<T>(
     config: &cpal::StreamConfig,
     shared: Arc<Shared>,
     mut monitor: rtrb::Consumer<f32>,
+    low_latency: bool,
     on_err: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream, String>
 where
@@ -809,6 +898,7 @@ where
         *config,
         move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
             let frames = data.len() / channels;
+            shared.out_frames.store(frames as u32, Ordering::Relaxed);
             if mix.len() < data.len() {
                 // Alleen als de kaart ineens een grotere buffer vraagt.
                 mix.resize(data.len(), 0.0);
@@ -902,9 +992,11 @@ where
                 }
             }
 
-            // Meeluisteren: wat er ligt, maar nooit meer dan twee buffers achter.
+            // Meeluisteren: wat er ligt, maar nooit meer dan twee buffers achter
+            // (Low Latency Mode: één buffer, zie `monitor_backlog`).
             let mut avail = monitor.slots();
-            while avail > frames * 4 {
+            let backlog = monitor_backlog(frames, low_latency);
+            while avail > backlog {
                 let _ = monitor.pop();
                 let _ = monitor.pop();
                 avail -= 2;
@@ -1133,6 +1225,44 @@ pub fn wav_bytes(channels: &[Vec<f32>], sample_rate: u32) -> Result<Vec<u8>, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn low_latency_kiest_de_kleinste_buffer_eerst() {
+        // Met de hand: ASIO-kaart van 32 tot 2048.
+        assert_eq!(low_latency_buffers(Some(32), Some(2048)), vec![32, 64, 128, 256]);
+        // CoreAudio zegt vaak 14 tot 4096: nooit onder 32.
+        assert_eq!(low_latency_buffers(Some(14), Some(4096)), vec![32, 64, 128, 256]);
+        // Een kaart die pas bij 48 begint krijgt 48 eerst.
+        assert_eq!(low_latency_buffers(Some(48), Some(1024)), vec![48, 64, 128, 256]);
+        // Maximum 96: alleen wat erin past.
+        assert_eq!(low_latency_buffers(Some(16), Some(96)), vec![32, 64]);
+        // Onbekend (WASAPI zonder opgave): alles proberen.
+        assert_eq!(low_latency_buffers(None, None), vec![32, 64, 128, 256]);
+        // Minimum 512: alleen 512 zelf.
+        assert_eq!(low_latency_buffers(Some(512), Some(4096)), vec![512]);
+        // Kapotte opgave (min boven max): niets, dan valt hij terug op de gewone buffer.
+        assert!(low_latency_buffers(Some(256), Some(64)).is_empty());
+    }
+
+    #[test]
+    fn meeluisteren_loopt_in_low_latency_hooguit_een_buffer_achter() {
+        // 128 frames stereo: gewoon 2 buffers = 512 monsters, low latency (128+32)*2 = 320.
+        assert_eq!(monitor_backlog(128, false), 512);
+        assert_eq!(monitor_backlog(128, true), 320);
+        // Bij een kleine buffer is de speling relatief groter, nooit minder dan een buffer.
+        for f in [32, 64, 256, 1024] {
+            assert!(monitor_backlog(f, true) >= f * 2);
+            assert!(monitor_backlog(f, true) <= monitor_backlog(f, false));
+        }
+    }
+
+    #[test]
+    fn low_latency_staat_uit_als_je_niets_zegt() {
+        let c: EngineConfig = serde_json::from_str(r#"{"useInput":true}"#).unwrap();
+        assert!(!c.low_latency);
+        let c: EngineConfig = serde_json::from_str(r#"{"useInput":true,"lowLatency":true}"#).unwrap();
+        assert!(c.low_latency);
+    }
 
     #[test]
     fn wav_van_schijf_zoals_een_browser_hem_uitpakt() {

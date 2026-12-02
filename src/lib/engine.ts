@@ -21,6 +21,8 @@ export interface EngineConfig {
   outputDevice?: string | null;
   sampleRate?: number | null;
   bufferFrames?: number | null;
+  /** Low Latency Mode (vanaf app 0.21.0; oudere apps negeren het). */
+  lowLatency?: boolean;
   useInput: boolean;
 }
 
@@ -31,6 +33,10 @@ export interface RunningInfo {
   outputChannels: number;
   inputName: string | null;
   outputName: string;
+  /** Low Latency Mode stond aan bij het starten (ontbreekt bij apps van voor 0.21.0). */
+  lowLatency?: boolean;
+  /** Low Latency Mode stond aan, maar de kaart nam geen kleine buffer aan. */
+  lowLatencyRefused?: boolean;
 }
 
 export interface EngineStatus {
@@ -45,6 +51,8 @@ export interface EngineStatus {
   outputLatencyMs: number | null;
   inputLatencyMs: number | null;
   dropouts: number;
+  /** De buffer die de uitgang echt kreeg (vanaf 0.21.0). */
+  bufferFrames?: number;
   laps: number;
 }
 

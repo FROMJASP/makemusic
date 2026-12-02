@@ -8,7 +8,8 @@ import { Select } from "./Select";
 import { useEffect, useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import { engine, type DeviceInfo, type RunningInfo } from "@/lib/engine";
-import { engineChoice, saveEngineChoice, watchEngine, type EngineChoice } from "@/lib/nativePlayback";
+import { engineChoice, engineConfigOf, ensureEngine, restartEngine, saveEngineChoice, useLowLatency, watchEngine, type EngineChoice } from "@/lib/nativePlayback";
+import { LowLatencySwitch } from "./LowLatency";
 
 const BUFFERS = [32, 64, 128, 256, 512, 1024, 2048];
 const HOST_NAMES: Record<string, string> = { Asio: "ASIO", Wasapi: "Windows Audio (WASAPI)", CoreAudio: "Core Audio", Alsa: "ALSA", Jack: "JACK", PipeWire: "PipeWire", PulseAudio: "PulseAudio" };
@@ -17,7 +18,10 @@ const hostName = (h: string) => HOST_NAMES[h] ?? h;
 export function EngineSettings({ s }: { s: StudioDict }) {
   const [devices, setDevices] = useState<DeviceInfo[] | null>(null);
   const [choice, setChoice] = useState<EngineChoice>(engineChoice);
-  const [info, setInfo] = useState<RunningInfo | null>(null);
+  const [ownInfo, setInfo] = useState<RunningInfo | null>(null);
+  // Low Latency Mode start de motor opnieuw; dan geldt wat hij nu draait.
+  const [, , live] = useLowLatency();
+  const info = live ?? ownInfo;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const latEl = useRef<HTMLSpanElement>(null);
@@ -25,8 +29,7 @@ export function EngineSettings({ s }: { s: StudioDict }) {
   useEffect(() => {
     void engine.devices().then(setDevices).catch((e) => setError(String(e)));
     // Wat de motor nu doet, als hij al draait.
-    void engine
-      .ensure({ ...engineChoice(), useInput: true })
+    void ensureEngine(false)
       .then(setInfo)
       .catch(() => {});
   }, []);
@@ -72,18 +75,19 @@ export function EngineSettings({ s }: { s: StudioDict }) {
   const hi = Math.min(outDev?.bufferMax ?? Infinity, inDev?.bufferMax ?? Infinity);
   const buffers = BUFFERS.filter((b) => b >= lo && b <= hi);
 
-  async function apply(next: EngineChoice) {
+  async function apply(pick: EngineChoice) {
+    // Low Latency Mode heeft zijn eigen schakelaar; die geldt zoals hij nu staat.
+    const next = { ...pick, lowLatency: !!engineChoice().lowLatency };
     setChoice(next);
     saveEngineChoice(next);
     setBusy(true);
     setError(null);
-    const config = { inputDevice: next.inputDevice, outputDevice: next.outputDevice, sampleRate: next.sampleRate, bufferFrames: next.bufferFrames };
     try {
-      setInfo(await engine.start({ ...config, useInput: true }));
+      setInfo(await restartEngine(next));
     } catch (e) {
-      // Zonder ingang dan in elk geval afspelen.
+      // Zonder ingang dan in elk geval afspelen (restartEngine probeerde dat al).
       try {
-        setInfo(await engine.start({ ...config, useInput: false }));
+        setInfo(await engine.ensure({ ...engineConfigOf(next), useInput: false }));
         setError(`${s.engineNoInput}: ${String(e)}`);
       } catch (e2) {
         setInfo(null);
@@ -97,7 +101,7 @@ export function EngineSettings({ s }: { s: StudioDict }) {
     // ASIO met maar één interface: die meteen kiezen.
     const only = h === "Asio" ? list.filter((d) => d.host === "Asio") : [];
     const dev = only.length === 1 ? only[0].id : null;
-    void apply({ host: h, inputDevice: dev, outputDevice: dev, sampleRate: null, bufferFrames: choice.bufferFrames });
+    void apply({ ...choice, host: h, inputDevice: dev, outputDevice: dev, sampleRate: null });
   };
   const ms = (frames: number, rate: number) => ((frames / rate) * 1000).toFixed(1);
 
@@ -172,6 +176,7 @@ export function EngineSettings({ s }: { s: StudioDict }) {
           </label>
         </div>
       )}
+      {devices !== null && <LowLatencySwitch s={s} roundTrip={false} />}
       {hosts.length > 0 && !hosts.includes("Asio") && hosts.includes("Wasapi") && <p className="hint">{s.engineNoAsio}</p>}
       {host === "Asio" && !choice.inputDevice && <p className="hint">{s.engineAsioPick}</p>}
       {host !== "Asio" && hosts.includes("Asio") && <p className="hint">{s.engineUseAsio}</p>}

@@ -39,9 +39,19 @@ export interface EngineChoice {
   outputDevice: string | null;
   sampleRate: number | null;
   bufferFrames: number | null;
+  /** Low Latency Mode: de kleinste buffer die de kaart aankan, meeluisteren zo strak mogelijk. */
+  lowLatency?: boolean;
 }
 const CHOICE = "ohmydaw-engine-config";
-const EMPTY: EngineChoice = { host: null, inputDevice: null, outputDevice: null, sampleRate: null, bufferFrames: null };
+const EMPTY: EngineChoice = { host: null, inputDevice: null, outputDevice: null, sampleRate: null, bufferFrames: null, lowLatency: false };
+/** Wat de motor van een keuze krijgt. */
+export const engineConfigOf = (c: EngineChoice) => ({
+  inputDevice: c.inputDevice,
+  outputDevice: c.outputDevice,
+  sampleRate: c.sampleRate,
+  bufferFrames: c.bufferFrames,
+  lowLatency: !!c.lowLatency,
+});
 export function engineChoice(): EngineChoice {
   try {
     return { ...EMPTY, ...JSON.parse(localStorage.getItem(CHOICE) ?? "{}") };
@@ -55,6 +65,85 @@ export function saveEngineChoice(c: EngineChoice) {
   } catch {
     // geldt dan alleen nu
   }
+  lowLatencyNow = !!c.lowLatency;
+  listeners.forEach((fn) => fn());
+}
+
+// ---------------------------------------------------------------- Low Latency Mode
+
+let lowLatencyNow: boolean | null = null;
+/** De motor is opnieuw gestart (andere kaart, buffer of Low Latency Mode): meeluisteren en ingangen opnieuw doorgeven. */
+let epoch = 0;
+/** Wat de motor bij de laatste start zei, voor de rondgang en de melding "geen kleinere buffer". */
+let running: RunningInfo | null = null;
+/** Een herstart die moest wachten tot het afspelen of opnemen stopte. */
+let restartPending = false;
+const note = (info: RunningInfo) => {
+  running = info;
+  return info;
+};
+
+/** De motor opnieuw starten met deze keuze; zonder ingang als die niet open wil. */
+export async function restartEngine(c: EngineChoice = engineChoice()): Promise<RunningInfo> {
+  restartPending = false;
+  const config = engineConfigOf(c);
+  try {
+    return note(await engine.start({ ...config, useInput: true }));
+  } catch (e) {
+    note(await engine.start({ ...config, useInput: false }));
+    throw e;
+  } finally {
+    epoch++;
+    listeners.forEach((fn) => fn());
+  }
+}
+
+/**
+ * Low Latency Mode aan of uit, per computer bewaard. Draait de motor en speelt
+ * hij niet, dan start hij meteen opnieuw met de kleinste buffer (of weer de
+ * gewone); speelt of neemt hij op, dan bij de volgende start.
+ */
+export async function setLowLatency(on: boolean): Promise<RunningInfo | null> {
+  saveEngineChoice({ ...engineChoice(), lowLatency: on });
+  if (!hasEngine()) return null;
+  if (!running) {
+    // Dit scherm heeft de motor nog niet aangeraakt: bij de volgende start.
+    restartPending = true;
+    return null;
+  }
+  const st = await engine.status().catch(() => null);
+  if (st?.playing || st?.recording) {
+    restartPending = true;
+    listeners.forEach((fn) => fn());
+    return null;
+  }
+  return restartEngine().catch(() => running);
+}
+
+const llSnapshot = () => (lowLatencyNow ??= !!engineChoice().lowLatency);
+const infoSnapshot = () => running;
+const epochSnapshot = () => epoch;
+
+/** [aan, zetten, wat de motor draait]. */
+export function useLowLatency(): [boolean, (on: boolean) => void, RunningInfo | null] {
+  const on = useSyncExternalStore(subscribe, llSnapshot, () => false);
+  const info = useSyncExternalStore(subscribe, infoSnapshot, () => null);
+  const set = useCallback((v: boolean) => void setLowLatency(v), []);
+  return [on, set, info];
+}
+
+/** Telt op bij elke herstart van de motor; zet hem in de afhankelijkheden van wat de motor moet weten. */
+export const useEngineEpoch = () => useSyncExternalStore(subscribe, epochSnapshot, () => 0);
+
+/**
+ * De rondgang in milliseconden: wat de driver voor in- en uitgang opgeeft, of
+ * zonder opgave twee keer de buffer.
+ */
+export function roundTripMs(st: Pick<EngineStatus, "inputLatencyMs" | "outputLatencyMs" | "bufferFrames"> | null, info: RunningInfo | null): number | null {
+  if (st?.outputLatencyMs != null && st.inputLatencyMs != null) return st.outputLatencyMs + st.inputLatencyMs;
+  const frames = st?.bufferFrames || info?.bufferFrames;
+  if (!frames || !info) return null;
+  return ((2 * frames) / info.sampleRate) * 1000;
 }
 const subscribe = (fn: () => void) => {
   listeners.add(fn);
@@ -132,14 +221,24 @@ export function setProjectRate(rate: number | null | undefined) {
  */
 export async function ensureEngine(input = false): Promise<RunningInfo> {
   const c = engineChoice();
-  const config = { inputDevice: c.inputDevice, outputDevice: c.outputDevice, sampleRate: c.sampleRate, bufferFrames: c.bufferFrames };
+  const config = engineConfigOf(c);
   let info: RunningInfo;
-  try {
-    // Met ingang als het kan, dan hoeft hij bij scherpstellen niet opnieuw te starten.
-    info = await engine.ensure({ ...config, useInput: true });
-  } catch (e) {
-    if (input) throw e;
-    info = await engine.ensure({ ...config, useInput: false });
+  if (restartPending) {
+    // Low Latency Mode is omgezet tijdens het afspelen: nu pas opnieuw starten.
+    try {
+      info = await restartEngine(c);
+    } catch (e) {
+      if (input) throw e;
+      info = note(await engine.ensure({ ...config, useInput: false }));
+    }
+  } else {
+    try {
+      // Met ingang als het kan, dan hoeft hij bij scherpstellen niet opnieuw te starten.
+      info = note(await engine.ensure({ ...config, useInput: true }));
+    } catch (e) {
+      if (input) throw e;
+      info = note(await engine.ensure({ ...config, useInput: false }));
+    }
   }
   // Het project wil een andere samplerate: opnieuw starten. Takes en stems
   // worden daarna vanzelf op de nieuwe samplerate geladen (missingSamples, stemKey@rate).
@@ -147,10 +246,13 @@ export async function ensureEngine(input = false): Promise<RunningInfo> {
   if (!want || info.sampleRate === want || refusedRate === want) return info;
   const useInput = info.inputChannels > 0;
   try {
-    return await engine.start({ ...config, sampleRate: want, useInput });
+    return note(await engine.start({ ...config, sampleRate: want, useInput }));
   } catch {
     refusedRate = want;
-    return engine.start({ ...config, useInput });
+    return note(await engine.start({ ...config, useInput }));
+  } finally {
+    epoch++;
+    listeners.forEach((fn) => fn());
   }
 }
 
