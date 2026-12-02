@@ -398,6 +398,11 @@ nooit een tweede.
 - **Tap tempo**: de TAP-knop is zelf het tikvlak (elke klik bij het indrukken is een tik), ook
   zijn toets; het tempo loopt live mee en wordt gezet na `TAP_RESET_MS` (2 s) zonder tik
   (`tapBpm`, in `verify:theory`).
+- **Gereedschapsbalk naar je hand** (2-12-2026): `Layout.toolbar` (`place` top/bottom/left/right,
+  `hide` uit `TOOL_ITEMS`). Rechtsklik op een lege plek (`emptyToolbarSpot`): `ToolbarPicker` (blijft open)
+  met aan/uit per onderdeel en Position; slepen aan een lege plek (`startToolbarDrag`, `.tbdrop` licht de
+  rand op, Esc breekt af). Balk en werkgebied staan in `.work.tb-<plek>` (flex), links/rechts `.tools.vert`
+  (76 px, alles onder elkaar). Een nieuw onderdeel in de balk: in `TOOL_ITEMS`, `toolItems` en `tb("...")`.
 - **Gereedschapsbalk, één stijl** (2-12-2026): elk vak 28 px, zelfde donkere vulling, rand en
   ronding (`--tb-*` op `.tools`); delen in een vak gescheiden door een streepje (Edit|Mix,
   tempo|TAP, transport). Aan = lichter vlak (`--tb-on`), transport kleurt het icoon. Nieuwe

@@ -46,7 +46,7 @@ import { setCapture, useCaptureSettings } from "@/lib/captureSettings";
 import { CaptureStrip, type CaptureDrop } from "./CaptureStrip";
 import { HeaderCustomizer } from "./HeaderCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
-import { layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type TrackPart } from "@/lib/layout";
+import { layoutNow, pullLayout, setLayout, togglePanel, TOOL_ITEMS, TOOLBAR_PLACES, type PanelId, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
 import { MeterFader } from "./MeterFader";
 
 /** Elders (mixer, inspector) staan alle knoppen er altijd. */
@@ -2654,6 +2654,77 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: s.timeRulerBottom, checked: timeBottom, onClick: () => setLayout({ ...layoutNow(), timeBottom: !timeBottom }) },
     ];
   const rulerMenu = (e: React.MouseEvent) => ctx.open(e, rulerItems());
+  // ---------------------------------------------------------------- gereedschapsbalk naar je hand
+  // Rechtsklik op een lege plek: wat erin staat (aan/uit, het menu blijft open) en waar hij staat.
+  // Slepen aan een lege plek: naar boven, onder, links of rechts (de plek licht op waar hij landt).
+  const tbPlace: ToolbarPlace = layout.toolbar?.place ?? "top";
+  const tbVertical = tbPlace === "left" || tbPlace === "right";
+  const tb = (k: ToolItem) => !layout.toolbar?.hide.includes(k);
+  const setToolbar = (fn: (t: { place: ToolbarPlace; hide: ToolItem[] }) => { place: ToolbarPlace; hide: ToolItem[] }) => {
+    const l = layoutNow();
+    setLayout({ ...l, toolbar: fn(l.toolbar ?? { place: "top", hide: [] }) });
+  };
+  const emptyToolbarSpot = (el: EventTarget) => el instanceof Element && (el.classList.contains("tools") || el.classList.contains("tgroup") || el.classList.contains("col"));
+  const toolsMenu = (e: React.MouseEvent) => {
+    if (!emptyToolbarSpot(e.target)) return;
+    ctx.open(e, [{ kind: "title", label: s.toolbarTitle }, { kind: "custom", render: () => <ToolbarPicker s={s} setToolbar={setToolbar} /> }]);
+  };
+  const [tbDrag, setTbDrag] = useState<{ x: number; y: number; edge: ToolbarPlace; rect: DOMRect } | null>(null);
+  function startToolbarDrag(e: React.PointerEvent) {
+    if (e.button !== 0 || !emptyToolbarSpot(e.target)) return;
+    const work = (e.currentTarget as HTMLElement).closest(".work");
+    if (!work) return;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let moved = false;
+    let last: { x: number; y: number; edge: ToolbarPlace; rect: DOMRect } | null = null;
+    const edgeAt = (x: number, y: number, r: DOMRect): ToolbarPlace => {
+      const d = { top: y - r.top, bottom: r.bottom - y, left: x - r.left, right: r.right - x };
+      return (Object.keys(d) as ToolbarPlace[]).reduce((a, b) => (d[b] < d[a] ? b : a));
+    };
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+      moved = true;
+      const rect = work.getBoundingClientRect();
+      last = { x: ev.clientX, y: ev.clientY, edge: edgeAt(ev.clientX, ev.clientY, rect), rect };
+      setTbDrag(last);
+    };
+    const stop = (ev: Event) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("keydown", esc, true);
+      setTbDrag(null);
+      if (ev.type === "pointerup" && last) {
+        const place = last.edge;
+        setToolbar((t) => ({ ...t, place }));
+      }
+    };
+    const esc = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      last = null;
+      stop(ev);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("keydown", esc, true);
+  }
+  const toolbarDrag = tbDrag && (() => {
+    const r = tbDrag.rect;
+    const T = 44;
+    const zone =
+      tbDrag.edge === "top" ? { left: r.left, top: r.top, width: r.width, height: T }
+      : tbDrag.edge === "bottom" ? { left: r.left, top: r.bottom - T, width: r.width, height: T }
+      : tbDrag.edge === "left" ? { left: r.left, top: r.top, width: 76, height: r.height }
+      : { left: r.right - 76, top: r.top, width: 76, height: r.height };
+    return (
+      <>
+        <div className="tbdrop" style={zone} />
+        <div className="tbghost" style={{ left: tbDrag.x, top: tbDrag.y }}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden><path d="M2 5h12M2 8h12M2 11h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+        </div>
+      </>
+    );
+  })();
   /** Count In als één menuregel: de naam zet hem aan of uit, de maten staan ernaast (kiezen zet hem ook aan). */
   const countInChoice: MenuItem = {
     kind: "choice", label: s.countIn, checked: countIn, onToggle: () => setCountIn((v) => !v), value: countIn ? countInBars : null,
@@ -3232,9 +3303,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <WindowChrome />
       </div>
 
-      {/* gereedschapsbalk */}
-      <div className="tools">
+      <div className={`work tb-${tbPlace}`}>
+      {/* gereedschapsbalk: rechtsklik op een lege plek kiest wat erin staat en waar; slepen aan een lege plek verplaatst hem */}
+      <div className={`tools ${tbVertical ? "vert" : ""}`} onContextMenu={toolsMenu} onPointerDown={startToolbarDrag}>
         <div className="tgroup left">
+{tb("views") && (
         <span
           className="views seg intools"
           onContextMenu={(e) => {
@@ -3261,6 +3334,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             )}
           </button>
         </span>
+)}
+{tb("grid") && (
           <button
             className="b dark gridbtn"
             {...hot.hk("gridCycle")}
@@ -3289,9 +3364,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <span className="num" style={{ color: grid ? "var(--ink)" : "var(--ink3)" }}>{s.gridNames[String(grid)]}</span>
             <svg className="schev" viewBox="0 0 10 10" width="8" height="8" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
           </button>
+)}
           {/* Tempo en TAP in één: klik het getal om te typen, sleep om te verzetten, TAP om te tikken. */}
+{(tb("tempo") || tb("tap")) && (
           <div className={`tempobox num ${tapMode ? "tapping" : ""}`}>
-          {tapMode ? (
+{tb("tempo") && (tapMode ? (
             <button className="v click tapping" title={s.tapMode} onClick={() => endTap()}>
               {tapped && tapped > 0 ? tapped.toFixed(2) : "- - -"}
             </button>
@@ -3316,7 +3393,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               />
               <span className="unit">BPM</span>
             </span>
-          )}
+          ))}
+{tb("tap") && (
             <button
               className={`tapin ${tapMode ? "on" : ""}`}
               {...hot.hk("tapTempo")}
@@ -3326,7 +3404,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               onPointerDown={(e) => { if (e.button === 0) { e.preventDefault(); tap(e.timeStamp); } }}
               onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); tap(e.timeStamp); } }}
             >{s.tap}</button>
+)}
           </div>
+)}
         </div>
         <div className="tgroup mid">
         <div className="transport">
@@ -3365,6 +3445,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               <svg className="ico" viewBox="0 0 12 12"><path d="M3 1.5v9l7-4.5z" fill="currentColor" /></svg>
             )}
           </button>
+{tb("record") && (
           <button
             className={`b rec ${recording ? "on" : ""}`} {...hot.hk("record")} title={`${s.record}. ${s.rightClickHint}`} onClick={toggleRecord}
             onContextMenu={(e) =>
@@ -3397,6 +3478,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           >
             <svg className="ico" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="currentColor" /></svg>
           </button>
+)}
+{tb("loop") && (
           <button
             className={`b loop ${loop ? "on" : ""}`} {...hot.hk("loop")} title={`${s.loop}. ${s.rightClickHint}`} onClick={() => setLoop((v) => !v)}
             onContextMenu={(e) =>
@@ -3429,10 +3512,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           >
             <svg className="ico" viewBox="0 0 14 12"><path d="M2 8V5a2 2 0 0 1 2-2h7l-2-2M12 4v3a2 2 0 0 1-2 2H3l2 2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
           </button>
+)}
         </div>
         <LowLatencyTag s={s} show={nativeAvailable} />
         </div>
         <div className="tgroup right">
+{tb("countIn") && (
         <div className="col">
           <div className="row">
             <button
@@ -3458,6 +3543,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             </button>
           </div>
         </div>
+)}
         {lat !== null && (
           <div className="lcdbox mini num" style={{ marginLeft: "auto" }}>
             <span className="k">Round trip</span>
@@ -3467,6 +3553,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         </div>
       </div>
 
+      <div className="workmain">
       {view === "mix" ? (
         <MixWindow strips={strips} s={s} onAdd={recording ? undefined : openAddMenu} onReorder={reorderTrack} />
       ) : (
@@ -4362,6 +4449,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       </div>
       </>
       )}
+      </div>
+      </div>
+      {toolbarDrag}
 
       <input
         ref={fileInput}
@@ -5075,5 +5165,35 @@ function Eye({ on, title, onToggle }: { on: boolean; title: string; onToggle(): 
         {!on && <path d="M2.5 13.5 13.5 2.5" stroke="currentColor" strokeWidth="1.4" />}
       </svg>
     </button>
+  );
+}
+
+/** De inhoud van het rechtsklikmenu van de gereedschapsbalk: blijft open terwijl je kiest. */
+function ToolbarPicker({ s, setToolbar }: { s: StudioDict; setToolbar: (fn: (t: { place: ToolbarPlace; hide: ToolItem[] }) => { place: ToolbarPlace; hide: ToolItem[] }) => void }) {
+  const l = useLayout();
+  const hide = l.toolbar?.hide ?? [];
+  const place = l.toolbar?.place ?? "top";
+  return (
+    <div className="tbpick">
+      {TOOL_ITEMS.map((k) => {
+        const on = !hide.includes(k);
+        return (
+          <button key={k} role="menuitemcheckbox" aria-checked={on} className={on ? "checked" : ""}
+            onClick={() => setToolbar((t) => ({ ...t, hide: on ? [...t.hide, k] : t.hide.filter((x) => x !== k) }))}>
+            <span className="mark">{on ? "✓" : ""}</span>
+            <span>{s.toolItems[k]}</span>
+          </button>
+        );
+      })}
+      <hr />
+      <div className="choice">
+        <span className="lbl"><span className="mark" /><span>{s.toolbarPlace}</span></span>
+        <span className="seg">
+          {TOOLBAR_PLACES.map((p) => (
+            <button key={p} className={p === place ? "on" : ""} onClick={() => setToolbar((t) => ({ ...t, place: p }))}>{s.toolbarPlaces[p]}</button>
+          ))}
+        </span>
+      </div>
+    </div>
   );
 }

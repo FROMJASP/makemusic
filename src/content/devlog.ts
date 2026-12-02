@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-02",
+    title: "Your toolbar, your way",
+    items: [
+      "Right-click an empty spot in the toolbar to choose what is in it: Edit and Mix, the grid, tempo, tap, record, loop and Count In. The menu stays open while you pick.",
+      "Put the toolbar at the top, the bottom, or down the left or right side: choose it in the same menu, or grab an empty spot and drag it to an edge.",
+      "The toolbar is one consistent set of controls now, with icon buttons for the transport and Count In. Click TAP in time with the music; the tempo is set when you stop.",
+      "Your toolbar is part of your layout, so it follows you to another computer when you are signed in.",
+    ],
+    media: [{ src: "/devlog/toolbar.png", alt: "The toolbar menu with checkboxes for each control and Top, Bottom, Left, Right", caption: "Right-click an empty spot in the toolbar." }],
+  },
+  {
+    date: "2026-12-02",
     version: "0.22.0",
     title: "Project files open OhMyDAW",
     items: [

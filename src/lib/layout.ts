@@ -9,6 +9,12 @@ export type PanelId = (typeof PANELS)[number];
 export const ACCENTS = ["neutral", "blue", "green", "orange", "purple"] as const;
 export type Accent = (typeof ACCENTS)[number];
 
+/** Wat in de gereedschapsbalk staat; elk deel aan of uit (afspelen staat er altijd). */
+export const TOOL_ITEMS = ["views", "grid", "tempo", "tap", "record", "loop", "countIn"] as const;
+export type ToolItem = (typeof TOOL_ITEMS)[number];
+export const TOOLBAR_PLACES = ["top", "bottom", "left", "right"] as const;
+export type ToolbarPlace = (typeof TOOLBAR_PLACES)[number];
+
 /** Wat er in een spoorkop van het Edit-venster staat; elk deel aan of uit. */
 export const TRACK_PARTS = ["rec", "monitor", "solo", "mute", "phase", "lanes", "input", "takeCount", "volume", "pan", "inserts"] as const;
 export type TrackPart = (typeof TRACK_PARTS)[number];
@@ -42,6 +48,8 @@ export interface Layout {
   waveform?: "linear" | "db";
   /** Wat er in een spoorkop staat (de inserts erbij is zoals Pro Tools). */
   parts: Record<TrackPart, boolean>;
+  /** De gereedschapsbalk: waar hij staat en wat je er niet in wil zien. */
+  toolbar?: { place: ToolbarPlace; hide: ToolItem[] };
   /** Breedte van panelen die je zelf breder of smaller sleept; zonder waarde de standaard. */
   widths?: Partial<Record<SizedPanel, number>>;
   accent: Accent;
@@ -113,6 +121,10 @@ export function cleanLayout(x: unknown): Layout {
       }),
     ) as Record<TrackPart, boolean>,
     accent: (ACCENTS as readonly string[]).includes(o.accent as string) ? (o.accent as Accent) : d.accent,
+    toolbar: {
+      place: (TOOLBAR_PLACES as readonly string[]).includes(o.toolbar?.place as string) ? (o.toolbar!.place as ToolbarPlace) : "top",
+      hide: (Array.isArray(o.toolbar?.hide) ? o.toolbar!.hide : []).filter((k): k is ToolItem => (TOOL_ITEMS as readonly string[]).includes(k)),
+    },
     widths: Object.fromEntries(
       (Object.keys(PANEL_WIDTHS) as SizedPanel[])
         .filter((k) => typeof o.widths?.[k] === "number" && Number.isFinite(o.widths[k]))

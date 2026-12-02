@@ -1912,3 +1912,36 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .mfader:not(.v) .lane .fill { clip-path: inset(0 100% 0 0); }
 .studio .mfader:not(.m-peakrms) .lane .cover { display: none; }
 .studio .mfader .lane .cover { inset: -1px; background: inherit; }
+
+/* ===== Gereedschapsbalk boven, onder, links of rechts (Layout.toolbar) ===== */
+.studio .work { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.studio .workmain { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.studio .work.tb-bottom { flex-direction: column-reverse; }
+.studio .work.tb-left { flex-direction: row; }
+.studio .work.tb-right { flex-direction: row-reverse; }
+.studio .work.tb-bottom > .tools { border-top: 1px solid #111; }
+.studio .work.tb-left > .tools { border-right: 1px solid #111; }
+.studio .work.tb-right > .tools { border-left: 1px solid #111; }
+.studio .tools { flex: none; }
+.studio .tools.vert { height: auto; width: 76px; display: flex; flex-direction: column; align-items: stretch; gap: 18px; padding: 10px 8px; overflow-y: auto; background: linear-gradient(90deg, #36363a, #2e2e31); }
+.studio .tools.vert .tgroup, .studio .tools.vert .tgroup .col, .studio .tools.vert .row { flex-direction: column; align-items: stretch; gap: 8px; }
+.studio .tools.vert .tgroup.right { justify-content: flex-start; }
+.studio .tools.vert .views.seg, .studio .tools.vert .tempobox, .studio .tools.vert .transport { flex-direction: column; height: auto; }
+.studio .tools.vert .views.seg .b, .studio .tools.vert .transport .b { width: auto; height: 28px; }
+.studio .tools.vert .views.seg .b + .b, .studio .tools.vert .transport .b + .b { border-left: 0; border-top: 1px solid var(--tb-line); }
+.studio .tools.vert .tempobox .tempowrap { flex-direction: column; padding: 6px 4px 5px; gap: 1px; }
+.studio .tools.vert .tempobox .v.click.tempo { min-width: 0; text-align: center; }
+.studio .tools.vert .tempobox .tapin { border-left: 0; border-top: 1px solid var(--tb-line); justify-content: center; height: 26px; }
+.studio .tools.vert .tempobox > .v.click.tapping { justify-content: center; height: 40px; }
+.studio .tools.vert .gridbtn { justify-content: center; padding: 0 4px; gap: 4px; }
+.studio .tools.vert .gridbtn .schev { display: none; }
+.studio .tools.vert .row .b { width: 100%; justify-content: center; }
+/* Slepen: de plek waar hij landt licht op, een greepje volgt de muis. */
+.studio .tbdrop { position: fixed; z-index: 1500; pointer-events: none; border-radius: 6px; background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 2px rgba(255,255,255,.55); transition: left .12s ease, top .12s ease, width .12s ease, height .12s ease; }
+.studio .tbghost { position: fixed; z-index: 1501; pointer-events: none; transform: translate(-50%, -50%); width: 34px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: #fff; background: rgba(60,60,64,.92); box-shadow: 0 6px 18px rgba(0,0,0,.5); }
+.studio .tools:not(.vert) { cursor: var(--cur-grab, grab); }
+.studio .tools.vert { cursor: var(--cur-grab, grab); }
+.studio .tools button, .studio .tools .tempowrap { cursor: var(--cur-pointer); }
+/* Het menu van de balk */
+.ctxmenu .custom:has(.tbpick) { padding: 0; }
+.ctxmenu .tbpick { display: grid; }
