@@ -1707,10 +1707,17 @@ body.strip-dragging, body.strip-dragging * { cursor: var(--cur-grabbing) !import
 /* Transport: ronde knoppen met een duidelijk icoon, play en record iets groter. */
 /* Geen eigen vak om de knoppen (Jasper, 2-12-2026): ze staan los in de balk. */
 .studio .tools .transport { gap: 4px; }
-.studio .tools .transport .b { width: 34px; height: 30px; border-radius: 6px; border: 0; background: linear-gradient(180deg, #3c3c40, #323235); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); }
-.studio .tools .transport .b:hover { background: linear-gradient(180deg, #46464b, #3a3a3e); }
-.studio .tools .transport .b .ico { width: 14px; height: 14px; }
-.studio .tools .transport .b.on { background: linear-gradient(180deg, var(--acc-hi), var(--acc-lo)); color: var(--acc-ink); }
+/* Alleen het icoon (Jasper, 2-12-2026): geen knopvlak, bij aanwijzen een zacht rondje; aan is een kleur. */
+.studio .tools .transport .b { width: 32px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: none; box-shadow: none; color: #c9c9ce; }
+.studio .tools .transport .b:hover { background: rgba(255,255,255,.07); color: #fff; }
+.studio .tools .transport .b:active { background: rgba(255,255,255,.12); }
+.studio .tools .transport .b .ico { width: 15px; height: 15px; }
+.studio .tools .transport .b.play .ico { width: 16px; height: 16px; }
+.studio .tools .transport .b.play.on { color: #5fe08a; background: none; }
+.studio .tools .transport .b.rec { color: #c9c9ce; }
+.studio .tools .transport .b.rec:hover { color: #ff6a5e; }
+.studio .tools .transport .b.rec.on { color: #ff5a4e; background: none; filter: drop-shadow(0 0 5px rgba(255,90,78,.55)); }
+.studio .tools .transport .b.loop.on { color: var(--acc-text, #fff); background: none; filter: drop-shadow(0 0 4px rgba(255,255,255,.25)); }
 /* De plek: één regel, maten groot, tijd klein ernaast. */
 .studio .tools .counter { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 5px 12px; height: 32px; box-sizing: border-box; }
 .studio .tools .counter .big { font-size: 19px; }

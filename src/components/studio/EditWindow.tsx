@@ -3348,7 +3348,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             {playing || recording ? (
               <svg className="ico" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="currentColor" /></svg>
             ) : (
-              <svg className="ico" viewBox="0 0 12 12"><path d="M3 1.5v9l7-4.5z" fill="#5fe08a" /></svg>
+              <svg className="ico" viewBox="0 0 12 12"><path d="M3 1.5v9l7-4.5z" fill="currentColor" /></svg>
             )}
           </button>
           <button
@@ -3385,7 +3385,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           </button>
           <LowLatencyTag s={s} show={nativeAvailable} />
           <button
-            className={`b ${loop ? "on" : ""}`} {...hot.hk("loop")} title={`${s.loop}. ${s.rightClickHint}`} onClick={() => setLoop((v) => !v)}
+            className={`b loop ${loop ? "on" : ""}`} {...hot.hk("loop")} title={`${s.loop}. ${s.rightClickHint}`} onClick={() => setLoop((v) => !v)}
             onContextMenu={(e) =>
               ctx.open(e, [
                 { kind: "title", label: s.loopSettings },
