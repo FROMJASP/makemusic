@@ -71,6 +71,7 @@ import { FxWindow } from "./FxWindow";
 import { effectName, MAX_INSERTS, newEffect, newPluginEffect, type Effect, type EffectType } from "@/lib/effects";
 import { DrumClipView } from "./DrumClip";
 import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from "@/lib/drums";
+import { clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplicateRegions, duplicateRegionsIn, overlaps, placeClip } from "@/lib/rangeEdit";
 import { scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { isEffectPlugin, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
@@ -257,23 +258,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** De patroonblokken van een drumspoor wijzigen. */
   function editClips(trackId: string, fn: (list: DrumClip[]) => DrumClip[]) {
     update((d) => void (d.drumClips = { ...(d.drumClips ?? {}), [trackId]: fn([...(d.drumClips?.[trackId] ?? [])]) }));
-  }
-  /** Een blok neerleggen: wat eronder lag wordt ingekort of verdwijnt, zoals bij regions. */
-  function placeClip(list: DrumClip[], c: DrumClip): DrumClip[] {
-    const a = c.start;
-    const b = c.start + c.bars;
-    const out: DrumClip[] = [];
-    for (const x of list) {
-      if (x.id === c.id) continue;
-      const xa = x.start;
-      const xb = x.start + x.bars;
-      if (xb <= a + 1e-9 || xa >= b - 1e-9) out.push(x);
-      else {
-        if (xa < a) out.push({ ...x, bars: a - xa });
-        if (xb > b) out.push({ ...x, id: x.id + "-r", start: b, bars: xb - b, offset: (x.offset ?? 0) + (b - xa) });
-      }
-    }
-    return [...out, c].sort((p, q) => p.start - q.start);
   }
   /** De kit van een drumspoor wijzigen; blokken van een weggegooid patroon gaan mee. */
   function editKit(trackId: string, fn: (kit: DrumKit) => DrumKit) {
@@ -924,6 +908,111 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         }
       }
     });
+  }
+  // ---------------------------------------------------------------- bewerken op een tijdselectie
+  // Een tijdselectie geldt voor de geselecteerde sporen (slepen over meer banen kiest
+  // die banen erbij, zoals in Pro Tools en Ableton). Wat erin ligt licht op als
+  // geselecteerd; Ctrl/Cmd+D dupliceert het, Delete wist dat stuk tijd.
+  const rangeTracks = sel ? tracks.filter((t) => chosen.has(t.id) && t.kind !== "group") : [];
+  const inRange = (trackId: string, start: number, end: number) =>
+    !!sel && rangeTracks.some((t) => t.id === trackId) && overlaps(start, end, sel.from, sel.to);
+  /** Ligt er iets (region of drumblok) binnen de selectie op de geselecteerde sporen? */
+  const rangeHasContent = () =>
+    !!sel &&
+    rangeTracks.some((t) =>
+      t.kind === "drums"
+        ? (data.drumClips?.[t.id] ?? []).some((c) => overlaps(c.start, c.start + c.bars, sel.from, sel.to))
+        : regionsOf(data, takes, t.id, firstTrackId).some((r) => overlaps(r.start, regionEnd(r, rbpm), sel.from, sel.to)),
+    );
+  /**
+   * Ctrl/Cmd+D. Met een tijdselectie: wat erin ligt direct achter de selectie, en de
+   * selectie schuift mee (nog eens drukken herhaalt verder). Anders de geselecteerde
+   * regions en drumblokken, verschoven over hun eigen lengte.
+   */
+  function duplicateSelection() {
+    if (view !== "edit" || recordingRef.current) return;
+    const id = () => crypto.randomUUID();
+    if (sel) {
+      const len = sel.to - sel.from;
+      if (len <= 1e-6 || !rangeHasContent()) return;
+      const ids = rangeTracks.map((t) => t.id);
+      update((d) => {
+        const bpmD = rbpmOf(d);
+        for (const tid of ids) {
+          const tr = tracksOf(d).find((t) => t.id === tid);
+          if (tr?.kind === "drums") {
+            const res = duplicateClipsIn(d.drumClips?.[tid] ?? [], sel.from, sel.to, len, id);
+            if (res.ids.length) d.drumClips = { ...(d.drumClips ?? {}), [tid]: res.list };
+          } else {
+            const res = duplicateRegionsIn(regionsOf(d, takesRef.current, tid, firstTrackId), sel.from, sel.to, len, bpmD, id);
+            if (res.ids.length) d.regions = { ...(d.regions ?? {}), [tid]: res.list };
+          }
+        }
+      });
+      setSel({ from: sel.to, to: sel.to + len });
+      setCursor(sel.to);
+      setMulti(new Set());
+      setSelRegion(null);
+      setSelClip(null);
+      return;
+    }
+    // Losse stukken: de multi-selectie, of anders het ene geselecteerde stuk.
+    const keys = multi.size > 1 ? [...multi] : selRegion ? [keyR(selRegion.trackId, selRegion.id)] : selClip ? [keyC(selClip.trackId, selClip.id)] : [];
+    if (!keys.length) return;
+    const items = keys.flatMap((k) => {
+      const [kind, trackId, iid] = k.split(":");
+      if (kind === "c") {
+        const c = data.drumClips?.[trackId]?.find((x) => x.id === iid);
+        return c ? [{ kind, trackId, id: iid, start: c.start, end: c.start + c.bars }] : [];
+      }
+      const r = regionsOf(data, takes, trackId, firstTrackId).find((x) => x.id === iid);
+      return r ? [{ kind, trackId, id: iid, start: r.start, end: regionEnd(r, rbpm) }] : [];
+    });
+    if (!items.length) return;
+    const shift = Math.max(...items.map((x) => x.end)) - Math.min(...items.map((x) => x.start));
+    if (shift <= 1e-6) return;
+    const fresh: string[] = [];
+    update((d) => {
+      const bpmD = rbpmOf(d);
+      for (const tid of new Set(items.map((x) => x.trackId))) {
+        const regIds = items.filter((x) => x.trackId === tid && x.kind === "r").map((x) => x.id);
+        const clipIds = items.filter((x) => x.trackId === tid && x.kind === "c").map((x) => x.id);
+        if (regIds.length) {
+          const res = duplicateRegions(regionsOf(d, takesRef.current, tid, firstTrackId), regIds, shift, bpmD, id);
+          d.regions = { ...(d.regions ?? {}), [tid]: res.list };
+          fresh.push(...res.ids.map((x) => keyR(tid, x)));
+        }
+        if (clipIds.length) {
+          const res = duplicateClips(d.drumClips?.[tid] ?? [], clipIds, shift, id);
+          d.drumClips = { ...(d.drumClips ?? {}), [tid]: res.list };
+          fresh.push(...res.ids.map((x) => keyC(tid, x)));
+        }
+      }
+    });
+    // De kopieën zijn nu geselecteerd, zodat nog eens Ctrl+D verder herhaalt.
+    const [kind, trackId, first] = (fresh[0] ?? "").split(":");
+    setMulti(new Set(fresh));
+    setSelRegion(kind === "r" ? { trackId, id: first } : null);
+    setSelClip(kind === "c" ? { trackId, id: first } : null);
+  }
+  /** Delete met een tijdselectie: dat stuk tijd weg op de geselecteerde sporen. */
+  function clearRange() {
+    if (!sel) return;
+    const id = () => crypto.randomUUID();
+    const ids = rangeTracks.map((t) => t.id);
+    update((d) => {
+      const bpmD = rbpmOf(d);
+      for (const tid of ids) {
+        const tr = tracksOf(d).find((t) => t.id === tid);
+        if (tr?.kind === "drums") {
+          if (d.drumClips?.[tid]) d.drumClips = { ...d.drumClips, [tid]: clearClipsIn(d.drumClips[tid], sel.from, sel.to, id) };
+        } else {
+          d.regions = { ...(d.regions ?? {}), [tid]: clearRegionsIn(regionsOf(d, takesRef.current, tid, firstTrackId), sel.from, sel.to, bpmD, id) };
+        }
+      }
+    });
+    setSelRegion(null);
+    setSelClip(null);
   }
   /** Was de laatste klik op een spoor (kop of lijst)? Dan verwijdert Delete het spoor. */
   const [trackFocus, setTrackFocus] = useState(false);
@@ -2343,6 +2432,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...(hasX ? [{ label: s.removeCrossfade, onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, 0, rbpmOf(d), sourceSeconds)) }] : []),
       { label: s.removeFades, disabled: !r.fadeIn && !r.fadeOut, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? setFades(x, 0, 0) : x))) },
       { label: s.resetGain, disabled: !r.gainDb, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? regionGain(x, 0) : x))) },
+      {
+        label: s.duplicateItem,
+        hint: hot.label("duplicate"),
+        onClick: () => {
+          const nid = crypto.randomUUID();
+          editRegions(trackId, (l, d) => duplicateRegions(l, [r.id], regionEnd(r, rbpmOf(d)) - r.start, rbpmOf(d), () => nid).list);
+          setSelRegion({ trackId, id: nid });
+          setMulti(new Set());
+        },
+      },
       { kind: "sep" },
       {
         label: s.deleteRegion,
@@ -2472,6 +2571,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       toStart,
       record: toggleRecord,
       loop: () => setLoop((v) => !v),
+      loopSelection: () => loopSelection(),
+      duplicate: () => duplicateSelection(),
       click: () => setClick((v) => !v),
       countIn: () => toggleCountIn(),
       tapTempo: (e) => tap(e.timeStamp),
@@ -2525,6 +2626,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         // In de mixer: een geselecteerde strook (spoor) weg, terug te zetten met Ctrl+Z.
         if (view === "mix") {
           if (trackFocus) deleteTracks([...chosen]);
+          return;
+        }
+        // Een tijdselectie over regions of drumblokken: dat stuk tijd weg (anders de akkoorden).
+        if (sel && rangeHasContent()) {
+          clearRange();
           return;
         }
         // Meer stukken geselecteerd: allemaal weg, in één stap.
@@ -2624,7 +2730,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   // ---------------------------------------------------------------- selecteren
   // In maten, op het raster (of vrij als het raster uit staat of met Alt).
-  const drag = useRef<{ start: number; moved: boolean } | null>(null);
+  const drag = useRef<{ start: number; moved: boolean; track?: string } | null>(null);
+  /** Een sleep over meer banen koos zelf de sporen; de klik daarna op de baan laat die staan. */
+  const spanned = useRef(false);
   const barAt = (e: React.PointerEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     return Math.max(0, Math.min(total, (e.clientX - r.left) / barW));
@@ -2664,7 +2772,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { start: Math.min(total, snap(raw, e.altKey ? 0 : grid)), moved: false };
+    // In een baan geldt de selectie voor dat spoor (en wat je er al bij had met Ctrl/Cmd).
+    const lane = (e.currentTarget as HTMLElement).closest<HTMLElement>("[data-track]")?.dataset.track;
+    if (lane && !e.metaKey && !e.ctrlKey) {
+      setSelected(lane);
+      setSelTracks(new Set([lane]));
+    }
+    spanned.current = false;
+    drag.current = { start: Math.min(total, snap(raw, e.altKey ? 0 : grid)), moved: false, track: lane };
     // De cursor op het raster (of vrij met Alt), zodat je ook midden in een maat kunt knippen.
     setCursor(Math.min(total, snap(raw, e.altKey ? 0 : grid)));
     setSel(null);
@@ -2675,6 +2790,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (!drag.current) return;
     const b = Math.min(total, snap(barAt(e), e.altKey ? 0 : grid));
     const a = drag.current.start;
+    // Omhoog of omlaag over andere banen: die sporen horen er dan ook bij.
+    const from = drag.current.track;
+    if (from) {
+      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>(".lane[data-track]")?.dataset.track;
+      const ids = editRows.map((o) => o.tr.id);
+      const i = ids.indexOf(from);
+      const j = over ? ids.indexOf(over) : -1;
+      if (i >= 0 && j >= 0) {
+        const span = ids.slice(Math.min(i, j), Math.max(i, j) + 1);
+        if (span.length > 1) spanned.current = true;
+        if (span.length !== chosen.size || span.some((x) => !chosen.has(x))) setSelTracks(new Set(span));
+      }
+    }
     if (Math.abs(b - a) < 1e-6) {
       if (drag.current.moved) setSel(null);
       return;
@@ -2697,22 +2825,24 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   };
 
   // De Bars|Beats-liniaal: slepen zet de lus (en zet Loop aan), een klik zet de cursor.
+  // De lus volgt het raster (Alt is vrij), net als een selectie.
+  const loopSnap = (v: number, free: boolean) => Math.max(0, Math.min(total, snap(v, free ? 0 : grid)));
   const loopProps = {
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       if (recordingRef.current) return;
       e.currentTarget.setPointerCapture(e.pointerId);
-      const b = Math.min(total - 1, Math.floor(barAt(e)));
+      const b = loopSnap(barAt(e), e.altKey);
       setLoopDrag({ start: b, to: b, moved: false });
       onDown(e);
     },
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       if (!loopDrag) return;
-      const b = Math.max(0, Math.min(total - 1, Math.floor(barAt(e))));
-      if (b !== loopDrag.to || loopDrag.moved) setLoopDrag({ ...loopDrag, to: b, moved: loopDrag.moved || b !== loopDrag.start });
+      const b = loopSnap(barAt(e), e.altKey);
+      if (b !== loopDrag.to || loopDrag.moved) setLoopDrag({ ...loopDrag, to: b, moved: loopDrag.moved || Math.abs(b - loopDrag.start) > 1e-6 });
     },
     onPointerUp: () => {
       if (loopDrag?.moved) {
-        setLoopRange({ from: Math.min(loopDrag.start, loopDrag.to), to: Math.max(loopDrag.start, loopDrag.to) + 1 });
+        setLoopRange({ from: Math.min(loopDrag.start, loopDrag.to), to: Math.max(loopDrag.start, loopDrag.to) });
         setLoop(true);
         setSel(null);
       }
@@ -2720,7 +2850,46 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       onUp();
     },
   };
-
+  /** Mod+L (Ableton): de selectie, of anders de geselecteerde stukken, wordt de lus. */
+  function loopSelection() {
+    let r: { from: number; to: number } | null = sel;
+    if (!r) {
+      const keys = multi.size > 1 ? [...multi] : selRegion ? [keyR(selRegion.trackId, selRegion.id)] : selClip ? [keyC(selClip.trackId, selClip.id)] : [];
+      const spans = keys.flatMap((k) => {
+        const [kind, trackId, id] = k.split(":");
+        if (kind === "c") {
+          const c = data.drumClips?.[trackId]?.find((x) => x.id === id);
+          return c ? [[c.start, c.start + c.bars]] : [];
+        }
+        const x = regionsOf(data, takes, trackId, firstTrackId).find((q) => q.id === id);
+        return x ? [[x.start, regionEnd(x, rbpm)]] : [];
+      });
+      if (spans.length) r = { from: Math.min(...spans.map((q) => q[0])), to: Math.max(...spans.map((q) => q[1])) };
+    }
+    if (!r || r.to - r.from < 1e-6) return setLoop((v) => !v);
+    setLoopRange({ from: r.from, to: r.to });
+    setLoop(true);
+  }
+  // De lusbalk zelf, zoals in Ableton: het midden slepen verschuift hem, een rand slepen
+  // maakt hem langer of korter, een klik zet de lus aan of uit. Op het raster, Alt is vrij.
+  const [loopEdit, setLoopEdit] = useState<{ mode: "move" | "start" | "end"; x0: number; r0: { from: number; to: number }; moved: boolean } | null>(null);
+  useEffect(() => {
+    if (!loopEdit) return;
+    // Esc breekt het slepen af: de lus staat weer waar hij stond.
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setLoopRange(loopEdit.r0);
+      setLoopEdit(null);
+    };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [loopEdit]);
+  const loopEdgeAt = (e: React.PointerEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const edge = Math.min(8, r.width / 4);
+    return e.clientX - r.left < edge ? "start" : r.right - e.clientX < edge ? "end" : "move";
+  };
   /** Rechtermuisknop op de naam van een liniaal: welke linialen te zien zijn. */
   // De lusbalk zit op de bovenste tijdliniaal die aan staat (niet op Chords, die heeft eigen klikken).
   /** De tijdliniaal onderaan (zoals Ableton): dan telt hij bovenin niet mee. */
@@ -2730,17 +2899,50 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const topRulers = { ...rulers, minsec: rulers.minsec && !timeBottom };
   const firstRuler = (["bars", "minsec", "key", "chords", "markers"] as const).find((k) => topRulers[k]) ?? "bars";
   const loopBand = () => (loopDrag?.moved || loopRange) && (() => {
-                  const r = loopDrag?.moved ? { from: Math.min(loopDrag.start, loopDrag.to), to: Math.max(loopDrag.start, loopDrag.to) + 1 } : loopRange!;
-                  return (
-                    <div
-                      className={`loopbar ${loop ? "on" : ""}`}
-                      style={{ left: r.from * barW, width: (r.to - r.from) * barW }}
-                      title={s.loopBarHint}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => { e.stopPropagation(); setLoop((v) => !v); }}
-                      onContextMenu={(e) => ctx.open(e, [{ label: s.loopClear, onClick: () => { setLoopRange(null); setLoop(false); } }])}
-                    />
-                  );
+    const r = loopDrag?.moved ? { from: Math.min(loopDrag.start, loopDrag.to), to: Math.max(loopDrag.start, loopDrag.to) } : loopRange!;
+    return (
+      <div
+        className={`loopbar ${loop ? "on" : ""} ${loopEdit?.moved ? `drag-${loopEdit.mode}` : ""}`}
+        style={{ left: r.from * barW, width: Math.max(2, (r.to - r.from) * barW) }}
+        title={s.loopBarHint}
+        onPointerMove={(e) => {
+          if (!loopEdit) {
+            e.currentTarget.dataset.edge = loopEdgeAt(e);
+            return;
+          }
+          const d = (e.clientX - loopEdit.x0) / barW;
+          if (!loopEdit.moved && Math.abs(e.clientX - loopEdit.x0) < 3) return;
+          const { from, to } = loopEdit.r0;
+          const min = grid > 0 && !e.altKey ? grid : 1 / 16;
+          let next = { from, to };
+          if (loopEdit.mode === "move") {
+            const f = Math.max(0, Math.min(total - (to - from), snap(from + d, e.altKey ? 0 : grid)));
+            next = { from: f, to: f + (to - from) };
+          } else if (loopEdit.mode === "start") next = { from: Math.min(to - min, loopSnap(from + d, e.altKey)), to };
+          else next = { from, to: Math.max(from + min, loopSnap(to + d, e.altKey)) };
+          if (!loopEdit.moved) setLoopEdit({ ...loopEdit, moved: true });
+          if (next.from !== loopRange?.from || next.to !== loopRange?.to) setLoopRange(next);
+        }}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          if (e.button !== 0 || !loopRange || recordingRef.current) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setLoopEdit({ mode: loopEdgeAt(e), x0: e.clientX, r0: loopRange, moved: false });
+        }}
+        onPointerUp={(e) => {
+          e.stopPropagation();
+          if (loopEdit && !loopEdit.moved) setLoop((v) => !v);
+          setLoopEdit(null);
+        }}
+        onContextMenu={(e) =>
+          ctx.open(e, [
+            { label: s.loop, checked: loop, onClick: () => setLoop((v) => !v) },
+            ...(sel ? [{ label: s.loopSel, hint: hot.label("loopSelection"), onClick: () => { setLoopRange({ ...sel }); setLoop(true); } }] : []),
+            { label: s.loopClear, onClick: () => { setLoopRange(null); setLoop(false); } },
+          ])
+        }
+      />
+    );
   })();
   const rulerItems = (): MenuItem[] => [
       { kind: "title", label: s.rulersTitle },
@@ -3743,23 +3945,24 @@ tb("grid") && (
               ctx.open(e, [
                 { kind: "title", label: s.loopSettings },
                 { label: s.loop, checked: loop, onClick: () => setLoop((v) => !v) },
+                { label: s.loopSel, hint: hot.label("loopSelection"), disabled: !sel && !selRegion && !selClip, onClick: () => loopSelection() },
                 { kind: "sep" },
                 ...sections.map((x) => ({
                   label: s.loopSection(x.name),
-                  checked: loop && !!sel && sel.from === x.from && sel.to === x.from + x.len,
+                  checked: loop && loopRange?.from === x.from && loopRange?.to === x.from + x.len,
                   onClick: () => {
                     if (playing) stop();
-                    setSel({ from: x.from, to: x.from + x.len });
+                    setLoopRange({ from: x.from, to: x.from + x.len });
                     setCursor(x.from);
                     setLoop(true);
                   },
                 })),
                 {
                   label: s.loopWholeSong,
-                  checked: loop && !!sel && sel.from === 0 && sel.to === total,
+                  checked: loop && loopRange?.from === 0 && loopRange?.to === total,
                   onClick: () => {
                     if (playing) stop();
-                    setSel({ from: 0, to: total });
+                    setLoopRange({ from: 0, to: total });
                     setCursor(0);
                     setLoop(true);
                   },
@@ -4183,7 +4386,11 @@ tb("countIn") && (
                 <div data-track={tr.id} className={`lane trk ${laneDrag?.id === tr.id ? "lifted" : ""} ${isHiddenTrack(tr) ? "ghost" : ""} ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? `isgroup ${tr.collapsed ? "" : "open"}` : ""} ${depth ? "member" : ""} ${lastMember ? "glast" : ""}`} style={{
                   ...(groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : isGroup ? ({ "--gc": color } as React.CSSProperties) : {}),
                   ...(laneDrag?.id === tr.id ? { transform: `translateY(${laneDrag.dy}px)` } : {}),
-                }} onClick={(e) => selectTrack(tr.id, e)}>
+                }} onClick={(e) => {
+                  // Na een sleep over meer banen blijven die sporen gekozen.
+                  if (spanned.current) return void (spanned.current = false);
+                  selectTrack(tr.id, e);
+                }}>
                   <div
                     className={`hd th s-${headSize(heightOf(tr))}`}
                     style={{ height: heightOf(tr) }}
@@ -4450,7 +4657,7 @@ tb("countIn") && (
                         color={color}
                         barW={barW}
                         grid={grid}
-                        selected={selClip?.id === c.id || inMulti(keyC(tr.id, c.id))}
+                        selected={selClip?.id === c.id || inMulti(keyC(tr.id, c.id)) || inRange(tr.id, c.start, c.start + c.bars)}
                         follow={followOf(keyC(tr.id, c.id))}
                         onDrag={(d) => inMulti(keyC(tr.id, c.id)) && setGroupDrag(d === null ? null : { key: keyC(tr.id, c.id), d })}
                         hint={s.drumLaneHint}
@@ -4498,7 +4705,13 @@ tb("countIn") && (
                             { label: s.editPattern, onClick: () => { setPatternOf((m) => ({ ...m, [tr.id]: c.patternId })); setDrumEditor(tr.id); } },
                             {
                               label: s.duplicateBlock,
-                              onClick: () => editClips(tr.id, (l) => placeClip(l, { ...c, id: crypto.randomUUID(), start: c.start + c.bars })),
+                              hint: hot.label("duplicate"),
+                              onClick: () => {
+                                const nid = crypto.randomUUID();
+                                editClips(tr.id, (l) => placeClip(l, { ...c, id: nid, start: c.start + c.bars }));
+                                setSelClip({ trackId: tr.id, id: nid });
+                                setMulti(new Set());
+                              },
                             },
                             { label: s.deleteBlock, hint: hot.label("clear"), onClick: () => editClips(tr.id, (l) => l.filter((x) => x.id !== c.id)) },
                           ]);
@@ -4516,7 +4729,7 @@ tb("countIn") && (
                         h={heightOf(tr)}
                         grid={grid}
                         rev={audioRev}
-                        selected={selRegion?.id === r.id || inMulti(keyR(tr.id, r.id))}
+                        selected={selRegion?.id === r.id || inMulti(keyR(tr.id, r.id)) || inRange(tr.id, r.start, regionEnd(r, rbpm))}
                         follow={followOf(keyR(tr.id, r.id))}
                         onDrag={(d) => inMulti(keyR(tr.id, r.id)) && setGroupDrag(d === null ? null : { key: keyR(tr.id, r.id), d })}
                         hint={s.regionHint}

@@ -18,6 +18,7 @@ import { encodeWav } from "../src/lib/wav";
 import { moveTo, orderOf } from "../src/lib/trackOrder";
 import { growToFit, regionBpm, regionRate, rateOf, MAX_RATE } from "../src/lib/regions";
 import { resample } from "../src/lib/varispeed";
+import { cropRegion, clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplicateRegions, duplicateRegionsIn } from "../src/lib/rangeEdit";
 import { stepTime, hitsInRange, grooveHits, GROOVES, defaultKit, splitClip } from "../src/lib/drums";
 import { renderDrum, DRUM_SOUNDS } from "../src/lib/drumSynth";
 import { crc32, zipStore } from "../src/lib/zip";
@@ -927,6 +928,29 @@ check("pan midden", formatPan(0), "0");
   const [fold] = resample([high], 0, 2, 8000);
   check("varispeed: geen terugvouwen boven de helft", Math.max(...fold.slice(1000, 7000).map(Math.abs)) < 1e-3, true);
   check("varispeed: buiten het bestand stil", resample([tone], -500, 1.5, 4)[0].every((v) => v === 0), true);
+}
+
+// -------------------------------------------------------------------------
+// Dupliceren en wissen op een tijdselectie (src/lib/rangeEdit.ts). Op 120 bpm is een maat 2 seconden.
+{
+  let n = 0;
+  const id = () => `n${++n}`;
+  const A = { id: "a", takeId: "t", start: 8, offset: 0, length: 4, fadeIn: 0.1, fadeOut: 0.2 };
+  const P = { id: "p", patternId: "x", start: 8, bars: 16, offset: 0 };
+  // Selectie maat 8 tot 12 (het voorbeeld van Jasper): Take op 8-10, patroon op 8-24.
+  const dr = duplicateRegionsIn([A], 8, 12, 4, 120, id);
+  check("dupliceren: de take komt op maat 12, fades blijven", dr.list.map((r) => [r.start, r.offset, r.length, r.fadeIn, r.fadeOut]), [[8, 0, 4, 0.1, 0.2], [12, 0, 4, 0.1, 0.2]]);
+  const dc = duplicateClipsIn([P], 8, 12, 4, id);
+  check("dupliceren: 4 maten patroon op 12, het oude loopt door vanaf 16", dc.list.map((c) => [c.start, c.bars, c.offset ?? 0]), [[8, 4, 0], [12, 4, 0], [16, 8, 8]]);
+  // Half in de selectie: alleen het stuk erbinnen, zonder fades aan de knip.
+  const A2 = { ...A, length: 8 };
+  check("bijsnijden op 9-11", (({ start, offset, length, fadeIn, fadeOut }) => [start, offset, length, fadeIn, fadeOut])(cropRegion(A2, 9, 11, 120)!), [9, 2, 4, 0, 0]);
+  check("buiten de selectie: niets", cropRegion(A, 10, 12, 120), null);
+  check("wissen 9-11: links en rechts blijven", clearRegionsIn([A2], 9, 11, 120, id).map((r) => [r.start, r.offset, r.length, r.fadeIn, r.fadeOut]), [[8, 0, 2, 0.1, 0], [11, 6, 2, 0, 0.2]]);
+  check("wissen 10-12 in een patroon", clearClipsIn([P], 10, 12, id).map((c) => [c.start, c.bars, c.offset ?? 0]), [[8, 2, 0], [12, 12, 4]]);
+  // Zonder tijdselectie: het stuk zelf, direct erachter.
+  check("region dupliceren: op maat 10", duplicateRegions([A], ["a"], 2, 120, id).list.map((r) => r.start), [8, 10]);
+  check("blok dupliceren: op maat 24", duplicateClips([P], ["p"], 16, id).list.map((c) => c.start), [8, 24]);
 }
 
 // -------------------------------------------------------------------------

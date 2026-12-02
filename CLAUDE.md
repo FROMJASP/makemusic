@@ -346,6 +346,15 @@ nooit een tweede.
 - **Meer stukken tegelijk** (2-12-2026): Shift/Ctrl/Cmd-klik op regions en drumblokken (`multi`, sleutels
   `r:spoor:id`/`c:spoor:id`, `pickItem`); slepen meldt de verschuiving (`onDrag`), de rest schuift live
   mee (`follow`), loslaten verschuift alles in één `update` (`moveMulti`); Delete gooit ze samen weg.
+- **Dupliceren, tijdselectie en lus** (3-12-2026, Jasper: "gewoon een basis functie"): `src/lib/rangeEdit.ts`
+  (in `verify:theory`). Een tijdselectie geldt voor de gekozen sporen (`rangeTracks`); slepen in een baan kiest
+  dat spoor, omhoog/omlaag over andere banen neemt die mee (`spanned` laat de klik daarna de keuze staan). Wat
+  erin ligt licht op (`inRange`, afgeleid, geen state). Commando `duplicate` (Mod+D, Logic Mod+R): met selectie
+  `duplicateRegionsIn`/`duplicateClipsIn` (bijsnijden, achter de selectie, selectie schuift mee), anders de
+  geselecteerde stukken over hun eigen spanne. Delete met een selectie over stukken: `clearRange` (anders de
+  akkoorden). Commando `loopSelection` (Mod+L, Logic Mod+U, Cubase P): selectie of stukken worden `loopRange`.
+  Lusbalk (`loopEdit`): midden slepen verschuift, randen (8 px) maken langer/korter, klik aan/uit, Esc breekt af,
+  op het raster (Alt vrij); de lus mag nu op een deel van een maat. TEMPLATE_REV 8. Test: `.qa-out/site/rangedup.mjs <wav>`.
 - **Het stuk groeit mee** (2-12-2026): `growToFit` (regions.ts, in `verify:theory`) in `update()` en bij
   openen: komt een region of drumblok van een bestaand spoor voorbij het eind, dan krijgt het laatste
   deel lege maten erbij. Afspelen, motor en export volgen vanzelf. Krimpen nooit vanzelf.

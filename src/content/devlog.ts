@@ -13,6 +13,16 @@ export interface DevlogEntry {
 
 export const DEVLOG: DevlogEntry[] = [
   {
+    date: "2026-12-03",
+    title: "Duplicate, select by time, and an Ableton-style loop",
+    items: [
+      "Ctrl+D (Cmd+D on a Mac) duplicates. With a time selection it copies what is inside the selection right after it, and the selection moves along, so pressing it again keeps repeating. Without one it duplicates the selected regions and drum blocks right after themselves.",
+      "Dragging a time selection now selects the regions and drum blocks inside it. Drag up or down across lanes to take more tracks along. Delete clears that stretch of time on those tracks.",
+      "Ctrl+L (Cmd+L) turns the selection into the loop. Drag the loop bar to move it, drag an edge to make it longer or shorter, click it to turn the loop on or off. It follows the grid; hold Alt for free.",
+    ],
+    media: [{ src: "/devlog/duplicate.png", alt: "A time selection over a take and a drum pattern, duplicated twice after itself", caption: "Select bars 1 to 3, press Ctrl+D twice." }],
+  },
+  {
     date: "2026-12-02",
     version: "0.28.0",
     title: "Plugins in time, and in your export",

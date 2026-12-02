@@ -749,6 +749,18 @@ body:has(.studio)::after { display: none; }
 /* De lus in de Bars|Beats-liniaal (cycle) */
 .studio .ruler .tl .loopbar { position: absolute; top: 1px; bottom: 1px; background: rgba(140,140,140,.28); border: 1px solid #777; border-radius: 2px; cursor: var(--cur-pointer); z-index: 1; }
 .studio .ruler .tl .loopbar.on { background: rgba(240,168,60,.35); border-color: var(--amber); }
+/* Lusbalk zoals Ableton: randen zijn grepen (langer/korter), het midden verschuift. */
+.studio .ruler .tl .loopbar { cursor: var(--cur-grab); touch-action: none; }
+.studio .ruler .tl .loopbar[data-edge="start"] { cursor: var(--cur-trimstart); }
+.studio .ruler .tl .loopbar[data-edge="end"] { cursor: var(--cur-trimend); }
+.studio .ruler .tl .loopbar.drag-move { cursor: var(--cur-grabbing); }
+.studio .ruler .tl .loopbar::before, .studio .ruler .tl .loopbar::after {
+  content: ""; position: absolute; top: -1px; bottom: -1px; width: 4px; background: #8a8a8a; pointer-events: none;
+}
+.studio .ruler .tl .loopbar::before { left: -1px; border-radius: 2px 0 0 2px; }
+.studio .ruler .tl .loopbar::after { right: -1px; border-radius: 0 2px 2px 0; }
+.studio .ruler .tl .loopbar.on::before, .studio .ruler .tl .loopbar.on::after { background: var(--amber); }
+.studio .ruler .tl .loopbar.drag-start::before, .studio .ruler .tl .loopbar.drag-end::after { width: 6px; }
 
 /* Takes openklappen, comps en verborgen takes */
 .studio .info .takesbtn { all: unset; cursor: var(--cur-pointer); padding: 0 6px; border-radius: 3px; }

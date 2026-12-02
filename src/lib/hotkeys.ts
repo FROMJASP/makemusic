@@ -16,6 +16,7 @@ export const COMMANDS = [
   { id: "toStart", group: "transport" },
   { id: "record", group: "transport" },
   { id: "loop", group: "transport" },
+  { id: "loopSelection", group: "transport" },
   { id: "click", group: "transport" },
   { id: "countIn", group: "transport" },
   { id: "tapTempo", group: "transport" },
@@ -52,6 +53,7 @@ export const COMMANDS = [
   { id: "paste", group: "edit" },
   { id: "clear", group: "edit" },
   { id: "split", group: "edit" },
+  { id: "duplicate", group: "edit" },
   { id: "crossfade", group: "edit" },
   { id: "gridCycle", group: "edit" },
   { id: "groupTracks", group: "tracks" },
@@ -232,7 +234,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       zoomIn: ["Mod+]", "Mod+Shift+="], zoomOut: ["Mod+[", "Mod+-"], hotkeys: "Mod+/",
       split: "Mod+E", gridCycle: "Mod+Alt+G", groupTracks: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
       toggleTracks: "Mod+Alt+T", inspector: ["I", "Mod+Alt+I"], togglePanel: "Mod+Alt+P", showHidden: "H", hideTrack: "Shift+H",
-      lowLatency: "Mod+Alt+L",
+      lowLatency: "Mod+Alt+L", duplicate: "Mod+D", loopSelection: "Mod+L",
     },
   },
   protools: {
@@ -245,7 +247,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       // Met Commands Keyboard Focus aan (zoals de meeste Pro Tools-gebruikers werken): T en R zoomen,
       // B is Separate, F is Fades. B en F typen in deze set dus geen akkoord.
       zoomIn: ["Mod+]", "T"], zoomOut: ["Mod+[", "R"], split: ["Mod+E", "B"], importAudio: "Mod+Shift+I", crossfade: ["Mod+F", "F"], bounce: "Mod+Alt+B",
-      toggleTracks: "Mod+Alt+T", inspector: "Mod+Alt+I", togglePanel: "Mod+Alt+P", groupTracks: "Mod+G",
+      toggleTracks: "Mod+Alt+T", inspector: "Mod+Alt+I", togglePanel: "Mod+Alt+P", groupTracks: "Mod+G", duplicate: "Mod+D",
     },
   },
   logic: {
@@ -256,13 +258,14 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       toggleEditMix: "X", newMono: "Mod+Alt+N", inspector: "I", togglePanel: "Y", toggleTracks: "Mod+Alt+T",
       muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
       zoomIn: "Mod+Right", zoomOut: "Mod+Left", split: "Mod+T", importAudio: "Mod+Shift+I", bounce: "Mod+B",
+      duplicate: "Mod+R", loopSelection: "Mod+U",
     },
   },
   ableton: {
     name: "Ableton Live",
     bindings: {
       ...COMMON,
-      play: "Space", toStart: "Home", record: "F9", loop: "Mod+L",
+      play: "Space", toStart: "Home", record: "F9", loopSelection: "Mod+L", duplicate: "Mod+D",
       toggleEditMix: "Tab", newMono: "Mod+T", renameTrack: "Mod+R",
       taller: "Alt+=", shorter: "Alt+-", zoomIn: "=", zoomOut: "-", split: "Mod+E", bounce: "Mod+Shift+R",
       togglePanel: "Mod+Alt+B", inspector: "Mod+Alt+I", toggleTracks: "Mod+Alt+T",
@@ -274,7 +277,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       ...COMMON,
       play: "Space", toStart: "Num.", record: "Num*", loop: "Num/", click: "C",
       toggleEditMix: "F3", armTrack: "R", muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
-      zoomIn: "H", zoomOut: "G",
+      zoomIn: "H", zoomOut: "G", duplicate: "Mod+D", loopSelection: "P",
     },
   },
   reaper: {
@@ -282,7 +285,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
     bindings: {
       ...COMMON,
       play: "Space", toStart: "Home", record: "Mod+R", loop: "R",
-      toggleEditMix: "Mod+M", newMono: "Mod+T", split: "S", zoomIn: "=", zoomOut: "-", bounce: "Mod+Alt+R",
+      toggleEditMix: "Mod+M", newMono: "Mod+T", split: "S", zoomIn: "=", zoomOut: "-", bounce: "Mod+Alt+R", duplicate: "Mod+D",
     },
   },
 };
@@ -301,7 +304,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 7;
+export const TEMPLATE_REV = 8;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen
