@@ -1817,8 +1817,10 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .engset .llswitch.on .knob::after { transform: translateX(12px); background: #e0a040; }
 
 /* Knoppen boven de spoorkoppen (in de kop van de bovenste liniaal): spoor erbij, verborgen sporen tonen. */
-.studio .hdtools { position: absolute; left: 0; right: 0; top: 0; z-index: 3; display: flex; align-items: flex-end; gap: 4px; padding: 0 6px 3px 10px; background: #2a2a2c; border-bottom: 1px solid #111; box-sizing: border-box; }
-.studio .hdtools .b { height: 18px; padding: 0 7px; display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; line-height: 1; }
+.studio .hdtools { position: absolute; left: 0; right: 0; top: 0; z-index: 3; display: flex; align-items: flex-end; gap: 8px; padding: 0 12px 7px 14px; background: #2a2a2c; border-bottom: 1px solid #111; box-sizing: border-box; }
+.studio .hdtools .b { height: 22px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; line-height: 1; border-radius: 5px; }
+.studio .lane.ruler.hdpad > .hd { height: auto; align-self: stretch; border-bottom: 0; }
+.studio .lane.ruler.hdpad > .tl { border-bottom: 0; }
 .studio .hdtools .b:disabled { opacity: .4; }
 /* Het oogje in een spoorkop, alleen als verborgen sporen getoond worden (H). */
 .studio .lane.trk > .hd .name .eye { all: unset; cursor: var(--cur-pointer); flex: none; width: 18px; height: 18px; margin-right: 4px; display: inline-grid; place-items: center; border-radius: 3px; color: var(--ink2); }

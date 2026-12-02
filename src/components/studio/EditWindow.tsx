@@ -90,6 +90,8 @@ const ROLE_COLOR: Record<number, string> = { 1: "var(--root)", 3: "var(--third)"
 
 /** De kleur van een groep (aux), zoals de groene aux-sporen in Pro Tools. */
 const GROUP_GREEN = "#3fb468";
+/** Minimale hoogte van de knoppenbalk boven de spoorkoppen (px). */
+const HDTOOLS_H = 36;
 
 function keyName(k: Key, s: StudioDict) {
   return `${k.tonic} ${k.mode === "major" ? s.major : s.minor}`;
@@ -2654,8 +2656,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Knoppen boven de spoorkoppen, in de kop van de linialen: spoor erbij, verborgen sporen tonen. */
   const hiddenCount = tracks.filter((x) => x.hidden).length + hiddenLanes.length + (captureCfg.visible ? 0 : native ? 1 : 0);
   const nTop = (Object.values(topRulers) as boolean[]).filter(Boolean).length;
+  // De balk is minstens HDTOOLS_H hoog; zijn de linialen samen lager, dan komt er een lege strook boven.
+  const rulersH = Math.max(1, nTop) * 19 - 1;
+  const hdPad = Math.max(0, HDTOOLS_H - rulersH);
   const hdTools = (
-    <div className="hdtools" style={{ height: Math.max(1, nTop) * 19 - 1 }} onContextMenu={(e) => e.stopPropagation()}>
+    <div className="hdtools" style={{ top: -hdPad, height: rulersH + hdPad }} onContextMenu={(e) => e.stopPropagation()}>
       <button className="b dark" title={s.addTrack} disabled={recording} onClick={openAddMenu}>
         <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.6" /></svg>
         {s.trackShort}
@@ -3658,6 +3663,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           <div style={{ position: "relative", minWidth: "max-content", minHeight: "100%", display: "flex", flexDirection: "column" }}>
             {/* De linialen blijven bovenaan staan als je door de sporen scrolt, zoals in elke DAW. */}
             <div className="rulers">
+            {hdPad > 0 && <div className="lane ruler hdpad"><div className="hd" /><div className="tl" style={{ width, height: hdPad - 1 }} {...tlProps} /></div>}
             {rulers.bars && <div className={`lane ruler ${firstRuler === "bars" ? "first" : ""}`}>
               <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{firstRuler === "bars" && hdTools}</div>
               <div className="tl num" style={{ width }} title={`${s.barsBeats}. ${s.loopHint}`} onContextMenu={rulerMenu} {...loopProps}>
