@@ -378,6 +378,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [preRollSec, setPreRollSec] = useState(saved0.preRollSec ?? (saved0.preRoll ? Math.round(saved0.preRoll * barSecOf(song.data.bpm ?? 92) * 10) / 10 : 0));
   /** De pre-roll in maten op het huidige tempo, voor het rekenwerk van het opnemen. */
   const preRoll = preRollSec / barSecOf(bpm);
+  /**
+   * Count In of pre-roll, nooit allebei (Jasper, 2-12-2026: "anders is het dubbelop"):
+   * Count In telt af met alleen de klik, pre-roll speelt het stuk ervoor al af en neemt het
+   * verborgen op. Het een aanzetten zet het ander uit.
+   */
+  function toggleCountIn() {
+    setCountIn((v) => {
+      if (!v) setPreRollSec(0);
+      return !v;
+    });
+  }
   /** De laatst gekozen pre-roll, zodat aanzetten in het menu die lengte terugzet. */
   const lastPreRoll = useRef(preRollSec || 1);
   /** Opnemen als nieuwe take (de oude blijven in de takebanen) of over wat er lag heen. */
@@ -2376,7 +2387,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       record: toggleRecord,
       loop: () => setLoop((v) => !v),
       click: () => setClick((v) => !v),
-      countIn: () => setCountIn((v) => !v),
+      countIn: () => toggleCountIn(),
       tapTempo: (e) => tap(e.timeStamp),
       toggleEditMix: () => (detachedRef.current ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView((v) => (v === "edit" ? "mix" : "edit"))),
       showEdit: () => setView("edit"),
@@ -2741,8 +2752,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 ...(native
                   ? [{ kind: "choice" as const, label: s.preRoll, title: s.preRollHint, checked: preRollSec > 0, value: preRollSec || null,
                       // Net als Count In: de naam zet aan of uit (met de vorige lengte), een lengte kiezen zet hem aan.
-                      onToggle: () => setPreRollSec((v) => (v > 0 ? 0 : lastPreRoll.current)),
-                      onPick: (v: number | string) => { lastPreRoll.current = Number(v); setPreRollSec(Number(v)); },
+                      onToggle: () => { if (preRollSec > 0) setPreRollSec(0); else { setPreRollSec(lastPreRoll.current); setCountIn(false); } },
+                      onPick: (v: number | string) => { lastPreRoll.current = Number(v); setPreRollSec(Number(v)); setCountIn(false); },
                       options: [1, 2, 3, 5].map((n) => ({ value: n, label: `${n} s` })) }]
                   : []),
                 countInChoice,
@@ -2768,8 +2779,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const liveMenus: Record<string, () => MenuItem[]> = { record: recordMenu, countIn: countInMenu };
   /** Count In als één menuregel: de naam zet hem aan of uit, de maten staan ernaast (kiezen zet hem ook aan). */
   const countInChoice: MenuItem = {
-    kind: "choice", label: s.countIn, checked: countIn, onToggle: () => setCountIn((v) => !v), value: countIn ? countInBars : null,
-    onPick: (v) => { setCountInBars(Number(v)); setCountIn(true); },
+    kind: "choice", label: s.countIn, checked: countIn, onToggle: () => toggleCountIn(), value: countIn ? countInBars : null,
+    onPick: (v) => { setCountInBars(Number(v)); setCountIn(true); setPreRollSec(0); },
     options: [1, 2, 4].map((n) => ({ value: n, label: s.countInBarsN(n) })),
   };
   /** Knoppen boven de spoorkoppen, in de kop van de linialen: spoor erbij, verborgen sporen tonen. */
@@ -3506,7 +3517,7 @@ tb("countIn") && (
               className={`b cibtn ${countIn ? "on" : ""} ${countIn && countInRecOnly ? "reconly" : ""}`}
               {...hot.hk("countIn")}
               title={countIn && countInRecOnly ? `${s.countIn}: ${s.onlyRecording.toLowerCase()}` : s.countIn}
-              onClick={() => setCountIn((v) => !v)}
+              onClick={() => toggleCountIn()}
               onContextMenu={(e) =>
                 ctx.open(e, countInMenu(), undefined, "countIn")
               }
