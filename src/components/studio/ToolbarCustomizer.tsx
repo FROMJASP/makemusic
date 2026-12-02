@@ -4,7 +4,7 @@
 // klik erop en het gaat aan of uit. Eronder de plek van de balk, als vier kleine
 // schermpjes. Zo min mogelijk tekst (Jasper, 2-12-2026).
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import { layoutNow, setLayout, TOOLBAR_PLACES, type ToolbarPlace, type ToolItem } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
@@ -18,28 +18,9 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
     const cur = l.toolbar ?? { place: "top" as ToolbarPlace, hide: [] as ToolItem[] };
     setLayout({ ...l, toolbar: { ...cur, ...next } });
   };
-  // Het voorbeeld is de balk op zijn echte maat (zoals hij nu in het venster staat,
-  // liggend of staand) en wordt kleiner geschaald tot hij in het vak past.
+  // Het voorbeeld is de balk op ware grootte, met dezelfde indeling als de echte:
+  // liggend over de hele breedte (transport in het midden), staand een kolom.
   const vertical = place === "left" || place === "right";
-  const box = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState<{ w: number; h: number; k: number } | null>(null);
-  useLayoutEffect(() => {
-    const measure = () => {
-      const real = document.querySelector(".work > .tools") as HTMLElement | null;
-      const avail = box.current?.clientWidth ?? 800;
-      const w = real?.offsetWidth ?? (vertical ? 76 : 1200);
-      const h = real?.offsetHeight ?? (vertical ? 700 : 44);
-      const maxH = vertical ? 380 : 120;
-      setFit({ w, h, k: Math.min(1, avail / w, maxH / h) });
-    };
-    measure();
-    const id = requestAnimationFrame(measure); // na het verhuizen van de balk
-    window.addEventListener("resize", measure);
-    return () => {
-      cancelAnimationFrame(id);
-      window.removeEventListener("resize", measure);
-    };
-  }, [vertical, place]);
   const toggle = (k: ToolItem) => set({ hide: hide.includes(k) ? hide.filter((x) => x !== k) : [...hide, k] });
 
   useEffect(() => {
@@ -75,8 +56,8 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
         <div className="thc-h">
           <b>{s.customizeToolbar}</b>
         </div>
-        <div className="tbc-box" ref={box} style={fit ? { height: fit.h * fit.k } : undefined}>
-        <div className={`tools tbc-demo ${vertical ? "vert" : ""}`} style={fit ? { width: fit.w, height: fit.h, transform: `scale(${fit.k})` } : undefined}>
+        <div className={`tbc-box ${vertical ? "vert" : ""}`}>
+        <div className={`tools tbc-demo ${vertical ? "vert" : ""}`}>
           <div className="tgroup left">
             {item("views", (
               <span className="views seg intools">
