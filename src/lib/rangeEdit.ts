@@ -71,14 +71,14 @@ export function duplicateClipsIn(list: DrumClip[], from: number, to: number, shi
   return { list: copies.reduce((l, c) => placeClip(l, c), list), ids: copies.map((c) => c.id) };
 }
 
-/** Bepaalde regions (op id) `shift` maten verderop nog eens neerleggen. */
-export function duplicateRegions(list: Region[], ids: readonly string[], shift: number, bpm: BpmOf, newId: () => string) {
-  const copies = list.filter((r) => ids.includes(r.id)).map((r) => ({ ...r, id: newId(), start: r.start + shift }));
+/** Bepaalde regions (op id) `shift` maten verderop nog eens neerleggen; `newId` krijgt de id van het origineel. */
+export function duplicateRegions(list: Region[], ids: readonly string[], shift: number, bpm: BpmOf, newId: (of: string) => string) {
+  const copies = list.filter((r) => ids.includes(r.id)).map((r) => ({ ...r, id: newId(r.id), start: r.start + shift }));
   return { list: copies.reduce((l, c) => place(l, c, bpm), list), ids: copies.map((c) => c.id) };
 }
 
-export function duplicateClips(list: DrumClip[], ids: readonly string[], shift: number, newId: () => string) {
-  const copies = list.filter((c) => ids.includes(c.id)).map((c) => ({ ...c, id: newId(), start: c.start + shift }));
+export function duplicateClips(list: DrumClip[], ids: readonly string[], shift: number, newId: (of: string) => string) {
+  const copies = list.filter((c) => ids.includes(c.id)).map((c) => ({ ...c, id: newId(c.id), start: c.start + shift }));
   return { list: copies.reduce((l, c) => placeClip(l, c), list), ids: copies.map((c) => c.id) };
 }
 

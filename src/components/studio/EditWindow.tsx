@@ -971,21 +971,20 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (!items.length) return;
     const shift = Math.max(...items.map((x) => x.end)) - Math.min(...items.map((x) => x.start));
     if (shift <= 1e-6) return;
-    const fresh: string[] = [];
+    // De id's van de kopieën vooraf, zodat ze meteen geselecteerd kunnen worden
+    // (update rekent pas later, binnen de state-updater).
+    const copyId = new Map(items.map((x) => [`${x.kind}:${x.trackId}:${x.id}`, crypto.randomUUID()]));
+    const fresh = items.map((x) => `${x.kind}:${x.trackId}:${copyId.get(`${x.kind}:${x.trackId}:${x.id}`)}`);
     update((d) => {
       const bpmD = rbpmOf(d);
       for (const tid of new Set(items.map((x) => x.trackId))) {
         const regIds = items.filter((x) => x.trackId === tid && x.kind === "r").map((x) => x.id);
         const clipIds = items.filter((x) => x.trackId === tid && x.kind === "c").map((x) => x.id);
         if (regIds.length) {
-          const res = duplicateRegions(regionsOf(d, takesRef.current, tid, firstTrackId), regIds, shift, bpmD, id);
-          d.regions = { ...(d.regions ?? {}), [tid]: res.list };
-          fresh.push(...res.ids.map((x) => keyR(tid, x)));
+          d.regions = { ...(d.regions ?? {}), [tid]: duplicateRegions(regionsOf(d, takesRef.current, tid, firstTrackId), regIds, shift, bpmD, (o) => copyId.get(`r:${tid}:${o}`)!).list };
         }
         if (clipIds.length) {
-          const res = duplicateClips(d.drumClips?.[tid] ?? [], clipIds, shift, id);
-          d.drumClips = { ...(d.drumClips ?? {}), [tid]: res.list };
-          fresh.push(...res.ids.map((x) => keyC(tid, x)));
+          d.drumClips = { ...(d.drumClips ?? {}), [tid]: duplicateClips(d.drumClips?.[tid] ?? [], clipIds, shift, (o) => copyId.get(`c:${tid}:${o}`)!).list };
         }
       }
     });
