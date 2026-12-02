@@ -1953,7 +1953,7 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .tools.vert .tgroup.right { align-self: end; }
 
 /* Customize toolbar: de echte balk als voorbeeld (klik zet aan/uit), eronder vier schermpjes voor de plek. */
-.thc.tbc { width: min(860px, calc(100vw - 40px)); }
+.thc.tbc { width: min(1180px, calc(100vw - 40px)); }
 .studio .tools.tbc-demo { border: 1px solid #111; border-radius: 6px; padding: 0 12px; cursor: default; }
 .studio .tools.tbc-demo .b.play.fixed { cursor: var(--cur-default); opacity: .9; }
 .tbc-places { display: flex; gap: 10px; justify-content: center; }
@@ -1971,3 +1971,7 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .tools.tbc-demo .thc-p > * { cursor: var(--cur-pointer); }
 .studio .tools.tbc-demo .transport .thc-p > .b { border-left: 1px solid var(--tb-line); }
 .studio .tools.tbc-demo .thc-p:hover > * { outline: 2px solid var(--sel); outline-offset: -2px; }
+/* Het voorbeeld op echte maat, geschaald: midden in het vak. */
+.tbc-box { position: relative; display: flex; justify-content: center; overflow: hidden; }
+.studio .tools.tbc-demo { flex: none; transform-origin: top center; padding: 0 10px; border-radius: 0; box-shadow: 0 0 0 1px #111; }
+.studio .tools.tbc-demo.vert { padding: 10px 8px; }
