@@ -15,8 +15,9 @@ export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-02",
     version: "0.27.0",
-    title: "VST3 plugins",
+    title: "VST3 and Audio Units",
     items: [
+      "On a Mac, Audio Units are listed too, including the effects that come with macOS (AUDelay, AUGraphicEQ and more). An Audio Unit without its own window gets a simple one with a slider per setting.",
       "VST3 effects show up under Plugins too, next to your CLAP effects. Most plugins come as VST3, so this opens up most of what you own.",
       "Their own window, their settings in your project and undo work the same as for CLAP. Moving a knob in the plugin's window is heard straight away.",
       "Have the same plugin as CLAP and VST3? Both are listed, with the format next to the maker.",
@@ -25,7 +26,7 @@ export const DEVLOG: DevlogEntry[] = [
   },
   {
     date: "2026-12-02",
-    version: "0.26.0",
+    version: "0.27.0",
     title: "Plugin windows",
     items: [
       "Click a plugin in an insert slot and its own window opens, the way its maker designed it. A plugin you just added opens right away.",

@@ -492,8 +492,11 @@ nooit een tweede.
   apart of samen, `IConnectionPoint` heen en terug, knoppen uit het venster via `performEdit` naar
   `inputParameterChanges` bij de volgende `process`, toestand als "OMV3" + component + controller, venster
   via `IPlugView` in een winit-venster (`native_parent`), `IPlugFrame::resizeView`. Id = 32 hex van de
-  class-id. Linux-vensters voor VST3 (IRunLoop) nog niet. Nog niet: AU, PDC, export, instrumenten,
-  posix-fd voor Linux-plug-ins.
+  class-id. Linux-vensters voor VST3 (IRunLoop) nog niet. **AU** (0.27.0, `plugins/src/auhost.rs`, alleen macOS):
+  AudioComponent-API (soorten `aufx`, `aumf`, id "soort:sub:maker"), render-callback voor de ingang,
+  ClassInfo als binaire plist, venster via CocoaUI of `AUGenericView` (objc2; AudioUnit als `AuRef` met
+  de juiste type-encoding, anders weigert objc2). Gescand via het systeem, niet via bestanden (`scanning:
+  "au"`). Testplug-ins: Apple's eigen AU's. Nog niet: PDC, export, instrumenten, posix-fd voor Linux.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2
   of 4 maten, alleen bij opnemen) en regions.

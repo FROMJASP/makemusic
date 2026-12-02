@@ -258,6 +258,8 @@ fn send(r: &Reply) {
 enum Unit {
     Clap(Box<AudioUnit>),
     Vst3(Box<vst3host::Proc>),
+    #[cfg(target_os = "macos")]
+    Au(Box<crate::auhost::Proc>),
 }
 
 impl Unit {
@@ -265,6 +267,8 @@ impl Unit {
         match self {
             Unit::Clap(u) => u.process(shm, slot, frames),
             Unit::Vst3(u) => u.process(shm, slot, frames),
+            #[cfg(target_os = "macos")]
+            Unit::Au(u) => u.process(shm, slot, frames),
         }
     }
 }
@@ -299,6 +303,9 @@ struct App {
     vsts: HashMap<usize, vst3host::Inst>,
     vst_ids: HashMap<usize, String>,
     modules: HashMap<String, Arc<vst3host::Module>>,
+    /// Audio Units per vak (alleen op de Mac).
+    #[cfg(target_os = "macos")]
+    aus: HashMap<usize, crate::auhost::Inst>,
     editors: HashMap<usize, Editor>,
     /// Waar een venster van een plug-in (per id) het laatst stond.
     places: HashMap<String, winit::dpi::PhysicalPosition<i32>>,
@@ -320,6 +327,10 @@ impl App {
                 if let Some(v) = self.vsts.get_mut(&slot) {
                     v.close_view();
                 }
+                #[cfg(target_os = "macos")]
+                if let Some(a) = self.aus.get_mut(&slot) {
+                    a.close_view();
+                }
             }
         }
         drop(ed.window);
@@ -337,6 +348,10 @@ impl App {
         }
         if self.vsts.contains_key(&slot) {
             return self.open_vst_editor(el, slot, title);
+        }
+        #[cfg(target_os = "macos")]
+        if self.aus.contains_key(&slot) {
+            return self.open_au_editor(el, slot, title);
         }
         let inst = self.insts.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
         let gui = inst.instance.access_shared_handler(|s| s.gui.get().copied().flatten()).ok_or("deze plug-in heeft geen eigen venster")?;
@@ -384,6 +399,29 @@ impl App {
         let _ = gui.show(&mut h);
         window.focus_window();
         self.editors.insert(slot, Editor { window: Some(window), gui: Some(gui) });
+        Ok(())
+    }
+
+    /// Het venster van een Audio Unit: zijn Cocoa-view in een venster van ons.
+    #[cfg(target_os = "macos")]
+    fn open_au_editor(&mut self, el: &ActiveEventLoop, slot: usize, title: &str) -> Result<(), String> {
+        let pid = self.vst_ids.get(&slot).cloned().unwrap_or_default();
+        let mut attrs = winit::window::Window::default_attributes()
+            .with_title(title)
+            .with_inner_size(winit::dpi::LogicalSize::new(480u32, 320u32))
+            .with_resizable(false)
+            .with_window_level(winit::window::WindowLevel::AlwaysOnTop);
+        if let Some(p) = self.places.get(&pid) {
+            attrs = attrs.with_position(*p);
+        }
+        let window = el.create_window(attrs).map_err(|e| e.to_string())?;
+        let content = native_parent(&window).ok_or("geen venster")?;
+        let a = self.aus.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
+        // SAFETY: content is de view van een open venster, en we zijn op de hoofdthread.
+        let (w, h) = unsafe { a.open_view(content) }?;
+        let _ = window.request_inner_size(winit::dpi::LogicalSize::new(w, h));
+        window.focus_window();
+        self.editors.insert(slot, Editor { window: Some(window), gui: None });
         Ok(())
     }
 
@@ -435,6 +473,12 @@ impl App {
                 Unit::Vst3(p) => {
                     drop(p);
                     self.vsts.remove(&slot);
+                    self.vst_ids.remove(&slot);
+                }
+                #[cfg(target_os = "macos")]
+                Unit::Au(p) => {
+                    drop(p);
+                    self.aus.remove(&slot);
                     self.vst_ids.remove(&slot);
                 }
             }
@@ -522,6 +566,24 @@ impl App {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn load_au(&mut self, req: u64, slot: usize, id: &str, sample_rate: u32, max_frames: u32, state: Option<&str>) {
+        let bytes = state.and_then(b64::decode);
+        match crate::auhost::Inst::load(id, sample_rate, max_frames, bytes.as_deref()) {
+            Ok((inst, proc, name)) => {
+                let (ins, outs, latency) = (proc.in_ch as u32, proc.out_ch as u32, inst.latency());
+                self.shm.latency(slot).store(latency, Ordering::Release);
+                self.shm.ready(slot).store(1, Ordering::Release);
+                let _ = self.to_audio.send(ToAudio::Put(slot, Unit::Au(Box::new(proc))));
+                self.signal.post();
+                self.aus.insert(slot, inst);
+                self.vst_ids.insert(slot, id.to_string());
+                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency });
+            }
+            Err(message) => send(&Reply::Error { req, message }),
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn load_vst3(&mut self, req: u64, slot: usize, path: &str, id: &str, sample_rate: u32, max_frames: u32, state: Option<&str>) {
         let module = match self.modules.get(path) {
@@ -551,6 +613,23 @@ impl App {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn au_state(&self, slot: usize) -> Option<Vec<u8>> {
+        self.aus.get(&slot).and_then(|a| a.get_state())
+    }
+    #[cfg(not(target_os = "macos"))]
+    fn au_state(&self, _slot: usize) -> Option<Vec<u8>> {
+        None
+    }
+    #[cfg(target_os = "macos")]
+    fn au_set_state(&self, slot: usize, bytes: &[u8]) -> bool {
+        self.aus.get(&slot).is_some_and(|a| a.set_state(bytes))
+    }
+    #[cfg(not(target_os = "macos"))]
+    fn au_set_state(&self, _slot: usize, _bytes: &[u8]) -> bool {
+        false
+    }
+
     fn command(&mut self, el: &ActiveEventLoop, cmd: Command) {
         match cmd {
             Command::Quit => self.quit = true,
@@ -564,12 +643,17 @@ impl App {
                         Err(_) => failed.push(f.to_string_lossy().into_owned()),
                     }
                 }
+                plugins.extend(crate::auhost::scan());
                 send(&Reply::Plugins { req, plugins, failed });
             }
             Command::Load { req, slot, format, path, id, sample_rate, max_frames, state } => {
                 let slot = slot as usize;
                 if slot >= MAX_SLOTS || self.insts.contains_key(&slot) {
                     return send(&Reply::Error { req, message: format!("vak {slot} is bezet") });
+                }
+                #[cfg(target_os = "macos")]
+                if format == "au" {
+                    return self.load_au(req, slot, &id, sample_rate, max_frames, state.as_deref());
                 }
                 if format == "vst3" {
                     return self.load_vst3(req, slot, &path, &id, sample_rate, max_frames, state.as_deref());
@@ -600,7 +684,7 @@ impl App {
                 }
                 send(&Reply::Done { req });
             }
-            Command::GetState { req, slot } => match self.insts.get_mut(&(slot as usize)).and_then(|i| save_state(&mut i.instance)).or_else(|| self.vsts.get(&(slot as usize)).and_then(|v| v.get_state())) {
+            Command::GetState { req, slot } => match self.insts.get_mut(&(slot as usize)).and_then(|i| save_state(&mut i.instance)).or_else(|| self.vsts.get(&(slot as usize)).and_then(|v| v.get_state())).or_else(|| self.au_state(slot as usize)) {
                 Some(bytes) => send(&Reply::State { req, state: b64::encode(&bytes) }),
                 None => send(&Reply::Error { req, message: "geen toestand".into() }),
             },
@@ -608,6 +692,7 @@ impl App {
                 let ok = match (self.insts.get_mut(&(slot as usize)), self.vsts.get(&(slot as usize)), b64::decode(&state)) {
                     (Some(i), _, Some(bytes)) => load_state(&mut i.instance, &bytes),
                     (_, Some(v), Some(bytes)) => v.set_state(&bytes),
+                    (_, _, Some(bytes)) => self.au_set_state(slot as usize, &bytes),
                     _ => false,
                 };
                 send(&if ok { Reply::Done { req } } else { Reply::Error { req, message: "toestand niet gezet".into() } });
@@ -795,6 +880,8 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
         vsts: HashMap::new(),
         vst_ids: HashMap::new(),
         modules: HashMap::new(),
+        #[cfg(target_os = "macos")]
+        aus: HashMap::new(),
         editors: HashMap::new(),
         places: HashMap::new(),
         quit: false,
@@ -983,6 +1070,12 @@ pub fn run_scan(args: &[String]) -> i32 {
         };
         let _ = writeln!(out, "{line}");
         let _ = out.flush();
+    }
+    // Audio Units vraagt het systeem op (geen bestanden): in één keer.
+    if !skip.iter().any(|p| p == Path::new("au")) {
+        let _ = writeln!(out, "{}", serde_json::json!({ "scanning": "au" }));
+        let _ = out.flush();
+        let _ = writeln!(out, "{}", serde_json::json!({ "found": crate::auhost::scan() }));
     }
     let _ = writeln!(out, "{}", serde_json::json!({ "end": true }));
     0

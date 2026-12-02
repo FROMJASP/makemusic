@@ -10,6 +10,7 @@ pub mod proto;
 pub mod shm;
 pub mod signal;
 pub mod vst3host;
+pub mod auhost;
 
 /// Als dit proces als host of scanner gestart is: dat doen en de exitcode geven.
 /// De app roept dit aan het begin van `main` aan.
