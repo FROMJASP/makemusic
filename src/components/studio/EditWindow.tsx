@@ -376,6 +376,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [preRollSec, setPreRollSec] = useState(saved0.preRollSec ?? (saved0.preRoll ? Math.round(saved0.preRoll * barSecOf(song.data.bpm ?? 92) * 10) / 10 : 0));
   /** De pre-roll in maten op het huidige tempo, voor het rekenwerk van het opnemen. */
   const preRoll = preRollSec / barSecOf(bpm);
+  /** De laatst gekozen pre-roll, zodat aanzetten in het menu die lengte terugzet. */
+  const lastPreRoll = useRef(preRollSec || 1);
   /** Opnemen als nieuwe take (de oude blijven in de takebanen) of over wat er lag heen. */
   const [recMode, setRecMode] = useState<"takes" | "replace">(saved0.recMode ?? "takes");
   const recModeRef = useRef(recMode);
@@ -2725,6 +2727,42 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       </>
     );
   })();
+  // Menu's die openblijven en meelopen met wat je kiest (ContextMenu `live`): opnemen en Count In.
+  const recordMenu = (): MenuItem[] => [
+                { kind: "title", label: s.recordSettings },
+                { label: s.autoArm, checked: autoArm, onClick: () => setAutoArm((v) => !v) },
+                { kind: "sep" },
+                { label: s.recModeTakes, checked: recMode === "takes", onClick: () => setRecMode("takes") },
+                { label: s.recModeReplace, checked: recMode === "replace", onClick: () => setRecMode("replace") },
+                { kind: "sep" },
+                ...(native
+                  ? [{ kind: "choice" as const, label: s.preRoll, title: s.preRollHint, checked: preRollSec > 0, value: preRollSec || null,
+                      // Net als Count In: de naam zet aan of uit (met de vorige lengte), een lengte kiezen zet hem aan.
+                      onToggle: () => setPreRollSec((v) => (v > 0 ? 0 : lastPreRoll.current)),
+                      onPick: (v: number | string) => { lastPreRoll.current = Number(v); setPreRollSec(Number(v)); },
+                      options: [1, 2, 3, 5].map((n) => ({ value: n, label: `${n} s` })) }]
+                  : []),
+                countInChoice,
+                { kind: "sep" as const },
+                { label: s.click, checked: click, onClick: () => setClick((v) => !v) },
+                { label: `${s.click}: ${s.onlyRecording.toLowerCase()}`, checked: clickRecOnly, onClick: () => setClickRecOnly((v) => !v) },
+                ...(nativeAvailable
+                  ? [
+                      { kind: "sep" as const },
+                      { label: s.lowLatency, checked: lowLatency, hint: hot.label("lowLatency") || undefined, onClick: () => setLowLatency(!lowLatency) },
+                      ...((note) => (note ? [{ kind: "custom" as const, render: () => <p className="menunote num">{note}</p> }] : []))(
+                        lowLatency && llInfo?.lowLatencyRefused ? s.lowLatencyRefused : lowLatency ? lowLatencyNow(s, llInfo) : null,
+                      ),
+                    ]
+                  : []),
+              ];
+  const countInMenu = (): MenuItem[] => [
+                  { kind: "title", label: s.countInSettings },
+                  countInChoice,
+                  { kind: "sep" as const },
+                  { label: s.onlyRecording, checked: countInRecOnly, onClick: () => setCountInRecOnly((v) => !v) },
+                ];
+  const liveMenus: Record<string, () => MenuItem[]> = { record: recordMenu, countIn: countInMenu };
   /** Count In als één menuregel: de naam zet hem aan of uit, de maten staan ernaast (kiezen zet hem ook aan). */
   const countInChoice: MenuItem = {
     kind: "choice", label: s.countIn, checked: countIn, onToggle: () => setCountIn((v) => !v), value: countIn ? countInBars : null,
@@ -3449,31 +3487,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           <button
             className={`b rec ${recording ? "on" : ""}`} {...hot.hk("record")} title={`${s.record}. ${s.rightClickHint}`} onClick={toggleRecord}
             onContextMenu={(e) =>
-              ctx.open(e, [
-                { kind: "title", label: s.recordSettings },
-                { label: s.autoArm, checked: autoArm, onClick: () => setAutoArm((v) => !v) },
-                { kind: "sep" },
-                { label: s.recModeTakes, checked: recMode === "takes", onClick: () => setRecMode("takes") },
-                { label: s.recModeReplace, checked: recMode === "replace", onClick: () => setRecMode("replace") },
-                { kind: "sep" },
-                ...(native
-                  ? [{ kind: "choice" as const, label: s.preRoll, title: s.preRollHint, value: preRollSec, onPick: (v: number | string) => setPreRollSec(Number(v)),
-                      options: [0, 1, 2, 3, 5].map((n) => ({ value: n, label: n ? `${n} s` : s.off })) }]
-                  : []),
-                countInChoice,
-                { kind: "sep" as const },
-                { label: s.click, checked: click, onClick: () => setClick((v) => !v) },
-                { label: `${s.click}: ${s.onlyRecording.toLowerCase()}`, checked: clickRecOnly, onClick: () => setClickRecOnly((v) => !v) },
-                ...(nativeAvailable
-                  ? [
-                      { kind: "sep" as const },
-                      { label: s.lowLatency, checked: lowLatency, hint: hot.label("lowLatency") || undefined, onClick: () => setLowLatency(!lowLatency) },
-                      ...((note) => (note ? [{ kind: "custom" as const, render: () => <p className="menunote num">{note}</p> }] : []))(
-                        lowLatency && llInfo?.lowLatencyRefused ? s.lowLatencyRefused : lowLatency ? lowLatencyNow(s, llInfo) : null,
-                      ),
-                    ]
-                  : []),
-              ])
+              ctx.open(e, recordMenu(), undefined, "record")
             }
           >
             <svg className="ico" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="currentColor" /></svg>
@@ -3526,12 +3540,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               title={countIn && countInRecOnly ? `${s.countIn}: ${s.onlyRecording.toLowerCase()}` : s.countIn}
               onClick={() => setCountIn((v) => !v)}
               onContextMenu={(e) =>
-                ctx.open(e, [
-                  { kind: "title", label: s.countInSettings },
-                  countInChoice,
-                  { kind: "sep" as const },
-                  { label: s.onlyRecording, checked: countInRecOnly, onClick: () => setCountInRecOnly((v) => !v) },
-                ])
+                ctx.open(e, countInMenu(), undefined, "countIn")
               }
             >
               {/* Aftellen: drie streepjes die korter worden (3, 2, 1); het aantal maten ernaast, rood stipje = alleen bij opnemen. */}
@@ -4548,7 +4557,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           onClose={() => setOpenFx(null)}
         />
       )}
-      <ContextMenu menu={ctx.menu} onClose={ctx.close} />
+      <ContextMenu menu={ctx.menu} onClose={ctx.close} live={liveMenus} />
       {colorPick && (
         <ColorPicker
           x={colorPick.x}

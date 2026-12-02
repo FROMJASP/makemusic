@@ -24,22 +24,27 @@ export interface MenuState {
   /** Een tweede rechtermuisklik vlak na de eerste: de snelle handeling (zoals wissen). */
   onDouble?: () => void;
   at: number;
+  /**
+   * Een menu dat openblijft en meeloopt: de items worden bij elke tekening opnieuw
+   * gebouwd met `live[id]` van de ouder (dus met de staat van nu), en klikken sluit het niet.
+   */
+  live?: string;
 }
 
 export function useContextMenu() {
   const [menu, setMenu] = useState<MenuState | null>(null);
   return {
     menu,
-    open: (e: React.MouseEvent, items: MenuItem[], onDouble?: () => void) => {
+    open: (e: React.MouseEvent, items: MenuItem[], onDouble?: () => void, live?: string) => {
       e.preventDefault();
       e.stopPropagation();
-      setMenu({ x: e.clientX, y: e.clientY, items, onDouble, at: e.timeStamp });
+      setMenu({ x: e.clientX, y: e.clientY, items, onDouble, at: e.timeStamp, live });
     },
     close: () => setMenu(null),
   };
 }
 
-export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose(): void }) {
+export function ContextMenu({ menu, onClose, live }: { menu: MenuState | null; onClose(): void; live?: Record<string, () => MenuItem[]> }) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
 
@@ -70,6 +75,10 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose
 
   if (!menu) return null;
   const at = pos ?? { x: menu.x, y: menu.y };
+  const build = menu.live ? live?.[menu.live] : undefined;
+  const items = build ? build() : menu.items;
+  // Een levend menu blijft open; je ziet je keuze meteen.
+  const done = build ? () => {} : onClose;
   return (
     <div ref={box} className="ctxmenu" role="menu" style={{ left: at.x, top: at.y }} onContextMenu={(e) => {
         e.preventDefault();
@@ -79,7 +88,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose
           onClose();
         }
       }}>
-      {menu.items.map((it, i) => {
+      {items.map((it, i) => {
         if (it.kind === "sep") return <hr key={i} />;
         if (it.kind === "title") return <div key={i} className="ttl">{it.label}</div>;
         if (it.kind === "custom") return <div key={i} className="custom">{it.render()}</div>;
@@ -88,7 +97,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose
           return (
             <div key={i} className="choice" title={it.title}>
               {toggle ? (
-                <button role="menuitemcheckbox" aria-checked={!!it.checked} className={it.checked ? "checked" : ""} onClick={() => { toggle(); onClose(); }}>
+                <button role="menuitemcheckbox" aria-checked={!!it.checked} className={it.checked ? "checked" : ""} onClick={() => { toggle(); done(); }}>
                   <span className="mark">{it.checked ? "✓" : ""}</span>
                   <span>{it.label}</span>
                 </button>
@@ -97,7 +106,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose
               )}
               <span className="seg">
                 {it.options.map((o) => (
-                  <button key={o.value} role="menuitemradio" aria-checked={o.value === it.value} className={o.value === it.value ? "on" : ""} onClick={() => { it.onPick(o.value); onClose(); }}>
+                  <button key={o.value} role="menuitemradio" aria-checked={o.value === it.value} className={o.value === it.value ? "on" : ""} onClick={() => { it.onPick(o.value); done(); }}>
                     {o.label}
                   </button>
                 ))}
@@ -113,7 +122,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose
             className={it.checked ? "checked" : ""}
             onClick={() => {
               it.onClick();
-              onClose();
+              done();
             }}
           >
             <span className="mark">{it.checked ? "✓" : ""}</span>
