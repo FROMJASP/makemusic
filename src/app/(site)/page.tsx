@@ -133,76 +133,26 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         {s.devNote} <Link href="/devlog">devlog</Link>.
       </p>
 
-      <section id="download" className={`band ${own ? "dlcenter" : ""}`}>
+      <section id="download" className="band dlcenter">
         <div className="wrap">
           <h2>{s.downloadTitle}</h2>
           <p className="intro">{s.downloadIntro}</p>
           {soon && release && <p className="note">{s.downloadSoon}</p>}
-          {own ? (
-            <>
-              <div className="dlbox">
-                {(() => {
-                  const [main, ...rest] = groups[own].items;
-                  const asset = release?.assets.find((a) => a.platform === main.p);
-                  const restOk = rest.filter((it) => !release || release.assets.some((a) => a.platform === it.p));
-                  return (
-                    <>
-                      <a className="dlbig" href={release ? `/download/${main.p}` : RELEASES_PAGE}>
-                        <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                        {s.downloadFor(groups[own].title)}
-                      </a>
-                      <p className="meta num">
-                        {[release && `v${release.version}`, own === "mac" ? main.label : null, main.req, asset ? mb(asset.size) : null].filter(Boolean).join(" · ")}
-                      </p>
-                      {restOk.length > 0 && (
-                        <p className="alt">
-                          {restOk.map((it, k) => (
-                            <span key={it.p}>
-                              {k > 0 && " · "}
-                              <a href={release ? `/download/${it.p}` : RELEASES_PAGE}>{it.label}</a>
-                            </span>
-                          ))}
-                        </p>
-                      )}
-                      {groups[own].note && <p className="which">{groups[own].note}</p>}
-                    </>
-                  );
-                })()}
-                <details className="firsthelp">
-                  <summary>{own === "mac" ? s.macFixTitle : s.unsignedTitle}</summary>
-                  {own === "mac" ? (
-                    <MacFirstOpen title={s.macFixTitle} why={s.macFixWhy} steps={s.macFixSteps} copy={s.macFixCopy} copied={s.macFixCopied} />
-                  ) : (
-                    <p>{own === "windows" ? s.winFirstOpen : s.linuxFirstOpen}</p>
-                  )}
-                </details>
-              </div>
-              <div className="dlother">
-                <span className="lbl">{s.otherSystems}</span>
-                {(Object.keys(groups) as (keyof typeof groups)[]).filter((k) => k !== own).map((k) => (
-                  <span key={k} className="grp">
-                    <b>{groups[k].title}</b>
-                    {groups[k].items.map((it) => (
-                      <a key={it.p} href={release ? `/download/${it.p}` : RELEASES_PAGE}>{it.label}</a>
-                    ))}
-                  </span>
-                ))}
-              </div>
-            </>
-          ) : (
-            <>
-              {release && <p className="small">{s.version(release.version, release.prerelease)}</p>}
-              <div className="dl">
-                {(Object.keys(groups) as (keyof typeof groups)[]).map((k) => (
-                  <DownloadCard key={k} title={groups[k].title} highlight={false} items={groups[k].items} note={groups[k].note} release={release} notYet={s.notYet} />
-                ))}
-              </div>
-              <div className="unsigned">
-                <p>{s.winFirstOpen}</p>
-                <MacFirstOpen title={s.macFixTitle} why={s.macFixWhy} steps={s.macFixSteps} copy={s.macFixCopy} copied={s.macFixCopied} />
-              </div>
-            </>
-          )}
+          {release && <p className="dlver num">v{release.version}{release.prerelease ? " beta" : ""}</p>}
+          {/* Drie kaarten, je eigen systeem eerst en uitgelicht; per kaart alleen de knoppen. */}
+          <div className="dl">
+            {(own ? [own, ...(Object.keys(groups) as (keyof typeof groups)[]).filter((k) => k !== own)] : (Object.keys(groups) as (keyof typeof groups)[])).map((k) => (
+              <DownloadCard key={k} os={k} title={groups[k].title} highlight={k === own} mine={s.yourSystem} items={groups[k].items} note={groups[k].note} release={release} notYet={s.notYet} />
+            ))}
+          </div>
+          <details className="firsthelp">
+            <summary>{own === "mac" || !own ? s.macFixTitle : s.unsignedTitle}</summary>
+            {own === "mac" || !own ? (
+              <MacFirstOpen title={s.macFixTitle} why={s.macFixWhy} steps={s.macFixSteps} copy={s.macFixCopy} copied={s.macFixCopied} />
+            ) : (
+              <p>{own === "windows" ? s.winFirstOpen : s.linuxFirstOpen}</p>
+            )}
+          </details>
         </div>
       </section>
 
@@ -216,44 +166,54 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
   );
 }
 
+const OS_ICON: Record<"mac" | "windows" | "linux", React.ReactNode> = {
+  mac: <path d="M11.2 8.5c0-1.6 1.3-2.3 1.4-2.4-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6s-1.3-.6-2.2-.6C4.4 4.8 3.3 5.5 2.7 6.6c-1.2 2.1-.3 5.3.9 7 .6.8 1.2 1.8 2.1 1.7.9 0 1.2-.5 2.2-.5s1.3.5 2.2.5c.9 0 1.5-.9 2-1.7.6-.9.9-1.8.9-1.9 0 0-1.8-.7-1.8-3.2ZM9.6 3.6c.5-.6.8-1.4.7-2.2-.7 0-1.5.5-2 1.1-.4.5-.8 1.3-.7 2.1.8.1 1.5-.4 2-1Z" fill="currentColor" />,
+  windows: <path d="M1.5 3.2 7 2.4v5.2H1.5Zm6.4-.9 6.6-.9v6.2H7.9ZM1.5 8.4H7v5.3l-5.5-.8Zm6.4 0h6.6v6.2l-6.6-.9Z" fill="currentColor" />,
+  linux: <path d="M8 1.5c-1.7 0-2.6 1.4-2.6 3.2 0 1.2.3 1.8-.4 2.9-.8 1.2-2 2.6-2 4.4 0 .5.2.9.5 1.2l-.6.9c-.2.4.1.9.6.9h9c.5 0 .8-.5.6-.9l-.6-.9c.3-.3.5-.7.5-1.2 0-1.8-1.2-3.2-2-4.4-.7-1.1-.4-1.7-.4-2.9 0-1.8-.9-3.2-2.6-3.2Zm-1 3a.6.6 0 1 1 0 1.2.6.6 0 0 1 0-1.2Zm2 0a.6.6 0 1 1 0 1.2.6.6 0 0 1 0-1.2Z" fill="currentColor" />,
+};
+
 function DownloadCard({
+  os,
   title,
   items,
   note,
   release,
   highlight,
+  mine,
   notYet,
 }: {
+  os: "mac" | "windows" | "linux";
   title: string;
   items: { p: Platform; label: string; req?: string }[];
   note?: string;
   release: Release | null;
   highlight: boolean;
+  mine: string;
   notYet: string;
 }) {
   return (
     <div className={`card dlcard ${highlight ? "hl" : ""}`}>
-      <h3>{title}</h3>
-      {items.map((it) => {
+      <div className="dlh">
+        <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden>{OS_ICON[os]}</svg>
+        <h3>{title}</h3>
+        {highlight && <span className="mine">{mine}</span>}
+      </div>
+      {items.map((it, i) => {
         const asset = release?.assets.find((a) => a.platform === it.p);
+        const cls = `file ${highlight && i === 0 ? "main" : ""}`;
         // Konden we GitHub even niet vragen, dan gaat de link naar de releasepagina daar.
-        if (!release) {
+        if (!release || asset) {
           return (
-            <a key={it.p} href={RELEASES_PAGE} className="file">
+            <a key={it.p} href={release ? `/download/${it.p}` : RELEASES_PAGE} className={cls} title={it.req}>
               <b>{it.label}</b>
-              <span>{it.req ? `${it.req} · ` : ""}GitHub</span>
+              <span className="num">{asset ? mb(asset.size) : "GitHub"}</span>
             </a>
           );
         }
-        return asset ? (
-          <a key={it.p} href={`/download/${it.p}`} className="file">
-            <b>{it.label}</b>
-            <span>{it.req ? `${it.req} · ` : ""}{mb(asset.size)}</span>
-          </a>
-        ) : (
+        return (
           <div key={it.p} className="file off">
             <b>{it.label}</b>
-            <span>{it.req ? `${it.req} · ` : ""}{notYet}</span>
+            <span>{notYet}</span>
           </div>
         );
       })}

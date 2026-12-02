@@ -107,7 +107,18 @@ body:has(.site)::after { display: none; }
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.09), 0 24px 64px rgba(0,0,0,.45);
 }
 .site .dlcard.hl { box-shadow: inset 0 0 0 1px rgba(95,224,138,.5), 0 0 48px rgba(95,224,138,.08), 0 24px 64px rgba(0,0,0,.45); }
-.site .dlcard h3 { font-size: 19px; font-weight: 600; margin-bottom: 4px; }
+.site .dlcard { text-align: left; gap: 8px; padding: 22px; border-radius: 16px; }
+.site .dlcard h3 { font-size: 19px; font-weight: 600; }
+.site .dlh { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.site .dlh svg { color: var(--ink2); }
+.site .dlh .mine { margin-left: auto; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--green); }
+.site .dlcard .file { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 10px; }
+.site .dlcard .file.main { background: linear-gradient(180deg, #ffffff, #e6e6e8); color: #111; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+.site .dlcard .file.main span { color: #555; }
+.site .dlcard .file.main:hover { background: #fff; }
+.site .dlcard .small { margin-top: 2px; font-size: 12px; color: var(--ink3); }
+.site .dlcenter .dl { max-width: 920px; margin: 32px auto 0; }
+.site .dlver { margin-top: 10px; font: 600 12px/1 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink3); letter-spacing: .04em; }
 .site .file { display: flex; flex-direction: column; padding: 11px 14px; border-radius: 8px; text-decoration: none; background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); transition: background .14s; }
 .site .file:hover { background: rgba(255,255,255,.1); }
 .site .file b { font-size: 14.5px; font-weight: 600; }
