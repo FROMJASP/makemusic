@@ -54,7 +54,7 @@ export function EngineSettings({ s }: { s: StudioDict }) {
       shown = now;
       const out = Math.round(median(outs));
       const inp = ins.length ? Math.round(median(ins)) : null;
-      el.textContent = `${s.engineOut} ${out} ms${inp === null ? "" : ` · ${s.engineIn} ${inp} ms · ${s.engineRoundTrip} ${out + inp} ms`}`;
+      el.textContent = inp === null ? s.engineLatencyOut(out) : s.engineLatencyTotal(out + inp, out, inp);
     });
   }, [info, s]);
 
@@ -68,8 +68,13 @@ export function EngineSettings({ s }: { s: StudioDict }) {
   const single = host === "Asio"; // één driver tegelijk: in en uit zijn hetzelfde apparaat
   const inputs = ofHost.filter((d) => d.inputChannels > 0);
   const outputs = ofHost.filter((d) => d.outputChannels > 0);
-  const inDev = list.find((d) => d.id === choice.inputDevice);
-  const outDev = list.find((d) => d.id === choice.outputDevice) ?? (single ? inDev : undefined);
+  // Bij "System default" geldt het apparaat waar de motor echt op draait (of de
+  // standaard van het systeem), zodat samplerates en buffers kloppen met wat je hebt.
+  const running = (name: string | null | undefined, kind: "in" | "out") =>
+    ofHost.find((d) => d.name === name && (kind === "in" ? d.inputChannels : d.outputChannels) > 0) ??
+    ofHost.find((d) => (kind === "in" ? d.defaultInput && d.inputChannels > 0 : d.defaultOutput && d.outputChannels > 0));
+  const inDev = list.find((d) => d.id === choice.inputDevice) ?? (single ? undefined : running(info?.inputName, "in"));
+  const outDev = list.find((d) => d.id === choice.outputDevice) ?? (single ? inDev : running(info?.outputName, "out"));
   const rates = (outDev?.sampleRates ?? []).filter((r) => !inDev || inDev.sampleRates.includes(r));
   const lo = Math.max(outDev?.bufferMin ?? 0, inDev?.bufferMin ?? 0);
   const hi = Math.min(outDev?.bufferMax ?? Infinity, inDev?.bufferMax ?? Infinity);
@@ -169,7 +174,7 @@ export function EngineSettings({ s }: { s: StudioDict }) {
               <option value="">{s.engineDeviceDefault}</option>
               {buffers.map((b) => (
                 <option key={b} value={b}>
-                  {b} {s.engineSamples}{info ? ` (${ms(b, info.sampleRate)} ms)` : ""}
+                  {b} {s.engineSamples}{info ? ` · ${s.engineBufferMs(ms(b, info.sampleRate))}` : ""}
                 </option>
               ))}
             </Select>
@@ -185,12 +190,12 @@ export function EngineSettings({ s }: { s: StudioDict }) {
       {info && !busy && (
         <div className="now num">
           <b>{info.outputName}{runningHost ? ` · ${hostName(runningHost)}` : ""}</b>
+          <span ref={latEl} className="lat" />
           <span>
             {(info.sampleRate / 1000).toLocaleString("en", { maximumFractionDigits: 1 })} kHz
-            {info.bufferFrames ? ` · ${info.bufferFrames} ${s.engineSamples} (${ms(info.bufferFrames, info.sampleRate)} ms)` : ""}
+            {info.bufferFrames ? ` · ${info.bufferFrames} ${s.engineSamples}, ${s.engineBufferMs(ms(info.bufferFrames, info.sampleRate))}` : ""}
             {` · ${info.inputChannels} in / ${info.outputChannels} out`}
           </span>
-          <span ref={latEl} className="muted" />
           <span className="muted">{s.engineSmaller}</span>
         </div>
       )}

@@ -730,6 +730,7 @@ body:has(.studio)::after { display: none; }
 .studio .engset .err { color: var(--red); margin: 0; line-height: 1.45; }
 .studio .engset .now { display: grid; gap: 3px; padding: 9px 10px; background: var(--well); border: 1px solid #111; border-radius: 4px; }
 .studio .engset .now b { color: var(--green); font-weight: 600; }
+.studio .engset .now .lat { color: var(--ink); font-weight: 600; }
 
 /* Een gewone browser op ohmydaw.com: de studio is een app (AppOnly.tsx) */
 .studio.appgate { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
