@@ -23,6 +23,7 @@ export const DEVLOG: DevlogEntry[] = [
       "Groups look like one block, the time ruler sits at the bottom like in Ableton, and scrollbars are slim, without arrows.",
       "Your project grows with you: drag a region or drum block past the end and the song gets longer, so playback and export carry on.",
       "Shift- or Ctrl/Cmd-click regions and drum blocks to select several, even on different tracks. Drag one and the rest moves along; Delete removes them all, Undo brings them back.",
+      "Right-click a track to duplicate it: with the same settings (effects, fader, pan, input, group, color) and empty, or with its regions and drum blocks too.",
     ],
   },
   {

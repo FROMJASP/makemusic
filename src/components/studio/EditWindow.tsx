@@ -678,6 +678,43 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setSelTracks(new Set());
     setUndoNote(s.deletedTracks(all.filter((t) => gone.has(t.id)).map((t) => t.name).join(", ")));
   }
+  /**
+   * Sporen dupliceren, direct onder het origineel: dezelfde instellingen (kleur, effecten,
+   * fader, pan, fase, ingang, groep, hoogte, drumkit), leeg of met de regions en drumblokken.
+   */
+  function duplicateTracks(ids: string[], withContent: boolean) {
+    const made: string[] = [];
+    update((d) => {
+      const list = tracksOf(d);
+      const out = [...list];
+      const first = list[0]?.id ?? "";
+      for (const id of ids) {
+        const src = list.find((t) => t.id === id);
+        if (!src) continue;
+        const nid = crypto.randomUUID();
+        made.push(nid);
+        const copy = structuredClone(src) as TrackSpec;
+        copy.id = nid;
+        copy.name = s.copyName(src.name);
+        copy.armed = false;
+        delete copy.hiddenTakes;
+        delete copy.collapsed;
+        if (copy.inserts) copy.inserts = copy.inserts.map((fx) => ({ ...fx, id: crypto.randomUUID() }));
+        out.splice(out.findIndex((t) => t.id === id) + 1, 0, copy);
+        if (withContent && src.kind !== "group") {
+          const regs = d.regions?.[id] ?? regionsOf(d, takesRef.current, id, first);
+          if (regs.length) d.regions = { ...(d.regions ?? {}), [nid]: regs.map((r) => ({ ...r, id: crypto.randomUUID() })) };
+          const clips = d.drumClips?.[id];
+          if (clips?.length) d.drumClips = { ...(d.drumClips ?? {}), [nid]: clips.map((c) => ({ ...c, id: crypto.randomUUID() })) };
+        }
+      }
+      d.tracks = out;
+    });
+    if (made.length) {
+      setSelected(made[0]);
+      setSelTracks(new Set(made));
+    }
+  }
   function deleteTrack(id: string) {
     deleteTracks(chosen.has(id) ? [...chosen] : [id]);
   }
@@ -3587,6 +3624,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                               { label: s.newGroupWith, onClick: () => addTrack(false, "group", [tr.id]) },
                             ] as MenuItem[])),
                         { kind: "sep" },
+                        { kind: "sep" },
+                        (() => {
+                          const ids = chosen.has(tr.id) ? [...chosen] : [tr.id];
+                          return { label: ids.length > 1 ? s.duplicateTracks(ids.length) : s.duplicateTrack, hint: s.duplicateHint, onClick: () => duplicateTracks(ids, false) };
+                        })(),
+                        ...(isGroup ? [] : [(() => {
+                          const ids = chosen.has(tr.id) ? [...chosen] : [tr.id];
+                          return { label: s.duplicateWithRegions, onClick: () => duplicateTracks(ids, true) };
+                        })()]),
                         { kind: "sep" },
                         (() => {
                           const ids = chosen.has(tr.id) ? [...chosen] : [tr.id];
