@@ -2671,8 +2671,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       <button className="b dark ico" title={s.addTrack} disabled={recording} onClick={openAddMenu}>
         <svg viewBox="0 0 10 10" width="11" height="11" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.6" /></svg>
       </button>
-      <button className={`b dark ico hidtog ${revealHidden ? "on" : ""}`} disabled={!hiddenCount && !revealHidden} {...hot.hk("showHidden")}
-        title={revealHidden ? s.hideHiddenHint : hiddenCount ? `${s.showHiddenHint}: ${hiddenCount}` : s.noneHidden} onClick={() => setRevealHidden((v) => !v)}>
+      <button className={`b dark ico hidtog ${revealHidden ? "on" : ""}`} {...hot.hk("showHidden")}
+        title={revealHidden ? s.hideHiddenHint : s.showHiddenHint} onClick={() => setRevealHidden((v) => !v)}>
         <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
           <path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" strokeWidth="1.3" />
           <circle cx="8" cy="8" r="2" fill="currentColor" />
@@ -3436,9 +3436,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <div className="col">
           <div className="row">
             <button
-              className={`b ${countIn ? "on" : ""} ${countIn && countInRecOnly ? "reconly" : ""}`}
+              className={`b cibtn ${countIn ? "on" : ""} ${countIn && countInRecOnly ? "reconly" : ""}`}
               {...hot.hk("countIn")}
-              title={countIn && countInRecOnly ? `${s.onlyRecording}. ${s.rightClickHint}` : s.rightClickHint}
+              title={countIn && countInRecOnly ? `${s.countIn}: ${s.onlyRecording.toLowerCase()}` : s.countIn}
               onClick={() => setCountIn((v) => !v)}
               onContextMenu={(e) =>
                 ctx.open(e, [
@@ -3449,8 +3449,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 ])
               }
             >
-              {countIn && countInBars > 1 ? `${s.countIn} ${countInBars}` : s.countIn}
-              {countIn && countInRecOnly && <small className="recbadge">REC</small>}
+              {/* Aftellen: drie streepjes die korter worden (3, 2, 1); het aantal maten ernaast, rood stipje = alleen bij opnemen. */}
+              <svg className="ico" viewBox="0 0 14 14" width="14" height="14" aria-hidden>
+                <path d="M3 2.5v9M7 5v6.5M11 7.5v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+              {countIn && <span className="cnt">{countInBars}</span>}
+              {countIn && countInRecOnly && <i className="recdot" />}
             </button>
           </div>
         </div>

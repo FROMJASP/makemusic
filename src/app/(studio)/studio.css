@@ -1900,3 +1900,8 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .hdtools .b.ico { width: 30px; padding: 0; justify-content: center; gap: 3px; }
 .studio .hdtools .b.ico.hidtog:has(.cnt) { width: auto; padding: 0 8px; }
 .studio .hdtools .cnt { font-size: 10.5px; font-weight: 700; }
+/* Count In als icoonknop: streepjes, het aantal maten als hij aan staat, rood stipje = alleen bij opnemen. */
+.studio .tools .row .b.cibtn { min-width: 34px; padding: 0 9px; gap: 4px; position: relative; }
+.studio .tools .row .b.cibtn .cnt { font-size: 11px; font-weight: 700; }
+.studio .tools .row .b.cibtn .recdot { position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--red); }
+.studio .hdtools .b.on { background: linear-gradient(180deg, #505055, #424246); color: #fff; }
