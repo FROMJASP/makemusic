@@ -691,7 +691,7 @@ nooit een tweede.
   verbergen via `captureSettings.visible` (oogje, H toont hem gedimd); het meeopnemen loopt ook
   verborgen door (de component blijft gemount, `show` bepaalt alleen het spoor).
   **Systeemspoor en terugluisteren** (2-12-2026, 0.20.0): klassen `lane trk special special-capture`
-  (Click: `special-click`; de kop volgt de gedeelde `.special`-stijl), rode lijn links en een pulserend lampje (`cap-pulse`). Spatie of
+  (Click: `special-click`; de kop en gestreepte rand komen van `.special`), rode rand en een pulserend lampje (`cap-pulse`). Spatie of
   het knopje op de keuze (`.capplay`) luistert terug: `engine_capture_audition(from,to,channels)` leest
   het stuk (`Capture::read`, max 5 min) en de uitgang mengt het erbovenop (`Audition::render`, 4 ms
   fades, los van het project); `engine_capture_audition_stop`. Waar het is komt mee in de pieken

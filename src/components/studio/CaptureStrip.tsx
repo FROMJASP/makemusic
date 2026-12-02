@@ -664,6 +664,7 @@ export function CaptureStrip({ s, channels, dropAt, onPlace, openMenu, pxPerSec,
     <div className={`lane trk special special-capture caplane ${ghost ? "ghost" : ""}`}>
       <div className={`hd th s-${size}`} style={{ height }} onContextMenu={menu} title={s.captureOnHint}>
         {resizer}
+        <span className="cb" style={{ background: "#ff4b3e" }} />
         <TrackHeadBody
           size={size}
           name={<div className="name"><span className={`capdot ${want && !unsupported ? "on" : ""}`} aria-hidden /><span className="nm">{s.capture}</span></div>}

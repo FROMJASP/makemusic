@@ -1502,14 +1502,9 @@ body.panel-resizing, body.panel-resizing * { cursor: ew-resize !important; user-
    echte tijd: het canvas blijft staan als je de tijdlijn scrolt (sticky), zo breed als
    wat je ziet, met "nu" aan de rechterrand.
    Een systeemspoor (`special special-capture`, zoals Click `special-click`): donkerder
-   dan gewone sporen, geen kleurbalk maar een rode lijn en een lampje dat zacht pulseert
-   zolang hij meeneemt, de naam in kleine kapitalen. Accent: rood (--sp-acc). */
+   dan gewone sporen (de kop en de gestreepte kleurrand komen van `.special`), rood, met een
+   lampje dat zacht pulseert zolang hij meeneemt, de naam in kleine kapitalen. Accent: rood (--sp-acc). */
 .studio .lane.trk.special-capture { --sp-acc: #ff4b3e; }
-.studio .lane.trk.special-capture > .hd.th {
-  padding-left: 12px; position: relative;
-  background: linear-gradient(90deg, rgba(255, 75, 62, .10), rgba(255, 75, 62, 0) 55%), #141416;
-  box-shadow: inset 2px 0 0 var(--sp-acc), inset 0 -1px 0 rgba(0, 0, 0, .55);
-}
 .studio .lane.trk.special-capture > .hd.th .name .nm {
   font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: #d9d6d4;
 }
