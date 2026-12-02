@@ -22,6 +22,8 @@ mkdirSync(OUT, { recursive: true });
 async function project(p, { tracks = 4, drums = true } = {}) {
   await p.goto(`${BASE}/studio`, { waitUntil: "networkidle" });
   await p.evaluate(() => localStorage.removeItem("ohmydaw-layout"));
+  // Het formulier staat alleen open als er nog geen projecten zijn; anders eerst "New project".
+  if (!(await p.getByRole("button", { name: /create/i }).count())) await p.locator(".pj-btn.primary").click();
   await p.getByRole("button", { name: /create/i }).first().click();
   await p.waitForURL(/studio\/(local|file)/);
   await p.waitForTimeout(1500);

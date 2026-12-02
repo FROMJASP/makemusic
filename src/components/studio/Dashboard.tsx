@@ -224,9 +224,26 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
   const shown = projects.filter((p) => !p.local || p.title.toLowerCase().includes(q.toLowerCase()));
   // In de app: wat al naar een map ging, staat bij Recent en niet meer hier.
   const older = folders ? shown.filter((p) => !movedHere.has(p.id)) : shown;
-  const date = (iso: string) =>
-    new Date(iso).toLocaleString(lang === "nl" ? "nl-NL" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
 
+
+  // Kaarten: de projectmappen van deze computer (in de app), of de oude projecten (browser, dev).
+  // Het project bovenaan (laatst geopend) staat niet nog eens in het raster.
+  const recentShown = folders ? recents.filter((r) => r.title.toLowerCase().includes(q.toLowerCase()) && !(open && !q && fileHref(r.file) === open.href)) : [];
+  const count = recentShown.length + older.length;
+  const [creating, setCreating] = useState(false);
+  const formOpen = creating || (count === 0 && !q);
+  /** Een korte datum: vandaag alleen de tijd, anders dag en maand. */
+  const when = (iso: string) => {
+    const d = new Date(iso);
+    const loc = lang === "nl" ? "nl-NL" : "en-GB";
+    return d.toDateString() === new Date().toDateString()
+      ? d.toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleDateString(loc, { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  };
+  /** De map van een project, zonder het hele pad (dat staat in de tooltip). */
+  const folderOf = (file: string) => file.replace(/[\\/][^\\/]+$/, "").split(/[\\/]/).pop() ?? file;
+  const shortDir = (d: string | null) => (d ? d.split(/[\\/]/).filter(Boolean).slice(-2).join("/") : "...");
+  const openPath = open?.href.startsWith("/studio/file?path=") ? decodeURIComponent(open.href.split("path=")[1] ?? "") : null;
 
   return (
     <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
@@ -237,127 +254,66 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
         <WindowChrome />
       </div>
 
-      <div className="dash">
-        <section className="pane create">
-          <h2>{s.newProject}</h2>
-          <form action={account && !folders ? createProject : undefined} onSubmit={createHere} className="form">
-            <label>
-              <span>{s.projectName}</span>
-              <input name="title" placeholder={s.untitled} maxLength={120} autoFocus />
-            </label>
-            <label>
-              <span>{s.sampleRate}</span>
-              <Select name="sampleRate" defaultValue="48000">
-                {PROJECT_RATES.map((r) => (
-                  <option key={r} value={String(r)}>{(r / 1000).toLocaleString("en", { maximumFractionDigits: 1 })} kHz</option>
-                ))}
-              </Select>
-            </label>
-            <p className="hint">{s.sampleRateHint}</p>
-            {folders && (
-              <div className="where">
-                <span>{s.fileWhere}</span>
-                <span className="path" title={where ?? ""}><bdi>{where ?? "..."}</bdi></span>
-                <button type="button" className="b dark" onClick={() => void pickWhere()}>{s.fileChange}</button>
-              </div>
-            )}
-            {folderErr && <p className="hint err">{folderErr}</p>}
-            <button className="b on big" type="submit" disabled={folders && !where}>{s.create}</button>
-          </form>
+      <div className="projects">
+        <div className="pj-col">
+          <header className="pj-head">
+            <h1>{s.dashboard}</h1>
+            <span className="pj-actions">
+              {count > 6 && <input className="pj-search" placeholder={s.search} value={filter} onChange={(e) => setFilter(e.target.value)} />}
+              {folders && <button className="b dark pj-btn" onClick={() => void openFile()}>{s.fileOpen}</button>}
+              <button className={`b pj-btn primary ${formOpen ? "on" : ""}`} onClick={() => setCreating((v) => !v)}>
+                <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.6" /></svg>
+                {s.newProjectBtn}
+              </button>
+            </span>
+          </header>
 
-          <div className="community">
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden><path fill="currentColor" d="M20.3 4.4A19.6 19.6 0 0 0 15.4 3l-.6 1.3a18 18 0 0 0-5.6 0L8.6 3a19.5 19.5 0 0 0-4.9 1.4C.6 9 -.2 13.5.2 18a19.8 19.8 0 0 0 6 3l1.3-2a12.7 12.7 0 0 1-2-1l.5-.4a14 14 0 0 0 12 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.7 19.7 0 0 0 6-3c.5-5.2-.8-9.7-3.5-13.6ZM8 15.3c-1.2 0-2.1-1.1-2.1-2.4S6.8 10.5 8 10.5s2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Zm8 0c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Z" /></svg>
-            <div>
-              <b>{s.communityTitle}</b>
-              <p>{s.communityBody}</p>
-              <span className="links">
-                <a className="b on" href={DISCORD_URL} target="_blank" rel="noreferrer">{s.joinDiscord}</a>
-                <a href={SOURCE_URL} target="_blank" rel="noreferrer">{s.sourceCode}</a>
-                <Link href="/devlog">Devlog</Link>
-              </span>
-            </div>
-          </div>
-        </section>
+          {formOpen && (
+            <form action={account && !folders ? createProject : undefined} onSubmit={createHere} className="pj-new">
+              <label className="pj-name">
+                <input name="title" placeholder={s.untitled} maxLength={120} autoFocus />
+              </label>
+              <label className="pj-rate" title={s.sampleRateHint}>
+                <Select name="sampleRate" defaultValue="48000">
+                  {PROJECT_RATES.map((r) => (
+                    <option key={r} value={String(r)}>{(r / 1000).toLocaleString("en", { maximumFractionDigits: 1 })} kHz</option>
+                  ))}
+                </Select>
+              </label>
+              {folders && (
+                <button type="button" className="pj-where" title={`${where ?? ""}\n${s.fileChange}`} onClick={() => void pickWhere()}>
+                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden><path d="M1.5 4.5v8h13v-7h-6l-1.5-1.5h-5.5z" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" /></svg>
+                  <bdi>{shortDir(where)}</bdi>
+                </button>
+              )}
+              <button className="b on pj-btn" type="submit" disabled={folders && !where}>{s.create}</button>
+              {folderErr && <p className="pj-err">{folderErr}</p>}
+            </form>
+          )}
 
-        <section className="pane recent">
           {open && (
-            <Link className="backto" href={open.href}>
-              <span className="arr">←</span>
-              <span className="bt">
+            <Link className="pj-last" href={open.href}>
+              <span className="pj-last-l">
                 <small>{s.backTo}</small>
                 <b>{open.title}</b>
                 {open.info && (
-                  <span className="facts num">
-                    <span><i>{s.keyCol}</i>{open.info.key}</span>
-                    <span><i>{s.tempo}</i>{open.info.bpm} bpm</span>
-                    {open.info.rate && <span><i>{s.sampleRateCol}</i>{open.info.rate / 1000} kHz</span>}
-                    <span><i>{s.barsCol}</i>{open.info.bars}</span>
-                    <span><i>{s.tracksCol}</i>{open.info.tracks}</span>
+                  <span className="pj-facts num">
+                    <span>{open.info.key}</span>
+                    <span>{open.info.bpm} bpm</span>
+                    {open.info.rate && <span>{open.info.rate / 1000} kHz</span>}
+                    <span>{open.info.tracks} {s.tracksCol.toLowerCase()}</span>
+                    {openPath && folderOf(openPath) !== open.title && <span className="pj-dir" title={openPath}>{folderOf(openPath)}</span>}
                   </span>
                 )}
-                {open.href.startsWith("/studio/file?path=") && (
-                  <small className="where" title={decodeURIComponent(open.href.split("path=")[1] ?? "")}>
-                    <bdi>{decodeURIComponent(open.href.split("path=")[1] ?? "")}</bdi>
-                  </small>
-                )}
               </span>
-              <span className="go">{s.openProject}</span>
+              <span className="b on pj-btn">{s.openProject}</span>
             </Link>
           )}
-          <div className="rh">
-            <h2>{s.recent}</h2>
-            <span className="rhr">
-              {folders && <button className="b dark" onClick={() => void openFile()}>{s.fileOpen}</button>}
-              <input className="search" placeholder={s.search} value={filter} onChange={(e) => setFilter(e.target.value)} />
-            </span>
-          </div>
-          {folders && recents.length > 0 && (
-            <table className="recents">
-              <tbody>
-                {recents
-                  .filter((r) => r.title.toLowerCase().includes(q.toLowerCase()))
-                  .map((r) => (
-                    <tr key={r.file} className={r.here ? "" : "gone"} onDoubleClick={() => r.here && router.push(fileHref(r.file))}>
-                      <td>
-                        {r.here ? <Link href={fileHref(r.file)}>{r.title}</Link> : <span>{r.title}</span>}
-                        <small className="path" title={r.file}>{r.here ? r.file : s.fileGone}</small>
-                      </td>
-                      <td className="num">{date(r.openedAt)}</td>
-                      <td className="act">
-                        {r.here ? (
-                          <button className="b dark" title={s.fileReveal} onClick={() => void projectFiles.reveal(r.file)}>⌕</button>
-                        ) : (
-                          <button
-                            className="b dark"
-                            title={s.fileForget}
-                            onClick={() => {
-                              forgetRecent(r.file);
-                              setRecents((l) => l.filter((x) => x.file !== r.file));
-                            }}
-                          >
-                            ×
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          )}
-          {folders && older.length > 0 && (
-            <div className="older">
-              <h3>{s.fileOlder}</h3>
-              <button className="b dark" disabled={!!moving || !where} onClick={() => void moveRows(older)}>{s.moveAll}</button>
-            </div>
-          )}
-          {folders && older.length > 0 && <p className="hint olderhint">{s.fileOlderHint}</p>}
-          {folders && (moving || moveMsg) && <p className="note">{moving ?? moveMsg}</p>}
-          {/* Bij projectmappen gaat er niets naar een account; dan geen uitleg over accounts. */}
+
+          {(moving || moveMsg) && <p className="note">{moving ?? moveMsg}</p>}
           {!account && !folders && (
             <div className="note guest">
-              <p>
-                <b>{s.guestTitle}</b> {s.guestNote}
-              </p>
+              <p><b>{s.guestTitle}</b> {s.guestNote}</p>
               <Link className="b on" href="/login?next=/studio">{s.guestSignIn}</Link>
             </div>
           )}
@@ -367,65 +323,103 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
               <button className="b on" disabled={adopting} onClick={() => void adoptAll()}>{adopting ? s.adopting : s.adoptAll}</button>
             </p>
           )}
-          {older.length > 0 && (
-            <table>
-              <thead>
-                <tr>
-                  <th>{s.projectName}</th>
-                  <th>{s.key}</th>
-                  <th className="n">{s.tempo}</th>
-                  <th className="n">{s.barsCol}</th>
-                  <th className="n">Takes</th>
-                  <th>{s.modified}</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {older.map((p) => (
-                  <tr key={p.id} className={open?.id === p.id ? "open" : ""} onDoubleClick={() => !folders && router.push(href(p))}>
-                    <td>
-                      {folders ? <span>{p.title}</span> : <Link href={href(p)}>{p.title}</Link>}
-                      {open?.id === p.id && <small className="isopen">{s.lastOpen}</small>}
-                      {p.challenge && <small>{p.challenge}</small>}
-                      {p.local && account && <small className="here">{s.onThisComputer}</small>}
-                    </td>
-                    <td>{keyLabel(p.key)}</td>
-                    <td className="n num">{p.bpm}</td>
-                    <td className="n num">{p.bars}</td>
-                    <td className="n num">{p.takes}</td>
-                    <td className="num">{date(p.updatedAt)}</td>
-                    <td className="act">
-                      {folders && (
-                        <button className="b dark" title={s.moveOne} disabled={!!moving || !where} onClick={() => void moveRows([p])}>⇥</button>
+
+          {recentShown.length > 0 && (
+            <div className="pj-grid">
+              {recentShown.map((r) => {
+                const card = (
+                  <>
+                    <b className="pj-t">{r.title}</b>
+                    <span className="pj-m">
+                      <span className="num">{when(r.openedAt)}</span>
+                      {(!r.here || folderOf(r.file) !== r.title) && <span className="pj-dir" title={r.file}>{r.here ? folderOf(r.file) : s.fileGone}</span>}
+                    </span>
+                  </>
+                );
+                return (
+                  <div key={r.file} className={`pj-card ${r.here ? "" : "gone"}`}>
+                    {r.here ? <Link className="pj-hit" href={fileHref(r.file)}>{card}</Link> : <span className="pj-hit">{card}</span>}
+                    <span className="pj-act">
+                      {r.here ? (
+                        <button className="b dark" title={s.fileReveal} onClick={() => void projectFiles.reveal(r.file)}>
+                          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden><path d="M1.5 4.5v8h13v-7h-6l-1.5-1.5h-5.5z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg>
+                        </button>
+                      ) : (
+                        <button className="b dark" title={s.fileForget} onClick={() => { forgetRecent(r.file); setRecents((l) => l.filter((x) => x.file !== r.file)); }}>×</button>
                       )}
-                      <button
-                        className="b dark"
-                        title={s.deleteProject}
-                        onClick={async () => {
-                          if (!(await askConfirm(s.deleteProjectAsk(p.title), { danger: true, ok: s.askDelete, cancel: s.askCancel }))) return;
-                          if (p.local) void deleteLocalProject(p.id).then(loadLocal);
-                          else {
-                            setGone((g) => new Set(g).add(p.id));
-                            void deleteProject(p.id);
-                          }
-                        }}
-                      >
-                        ×
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {older.length > 0 && (
+            <>
+              {folders && (
+                <div className="pj-sub">
+                  <h2 title={s.fileOlderHint}>{s.fileOlder}</h2>
+                  <button className="b dark" disabled={!!moving || !where} onClick={() => void moveRows(older)}>{s.moveAll}</button>
+                </div>
+              )}
+              <div className="pj-grid">
+                {older.map((p) => {
+                  const card = (
+                    <>
+                      <b className="pj-t">{p.title}</b>
+                      <span className="pj-m num">
+                        <span>{when(p.updatedAt)}</span>
+                        <span>{keyLabel(p.key)}</span>
+                        <span>{p.bpm} bpm</span>
+                        {p.takes > 0 && <span>{p.takes} takes</span>}
+                      </span>
+                    </>
+                  );
+                  return (
+                    <div key={p.id} className={`pj-card ${folders ? "old" : ""}`}>
+                      {folders ? <span className="pj-hit">{card}</span> : <Link className="pj-hit" href={href(p)}>{card}</Link>}
+                      <span className="pj-act">
+                        {folders && (
+                          <button className="b dark" title={s.moveOne} disabled={!!moving || !where} onClick={() => void moveRows([p])}>⇥</button>
+                        )}
+                        <button
+                          className="b dark"
+                          title={s.deleteProject}
+                          onClick={async () => {
+                            if (!(await askConfirm(s.deleteProjectAsk(p.title), { danger: true, ok: s.askDelete, cancel: s.askCancel }))) return;
+                            if (p.local) void deleteLocalProject(p.id).then(loadLocal);
+                            else {
+                              setGone((g) => new Set(g).add(p.id));
+                              void deleteProject(p.id);
+                            }
+                          }}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           )}
           {nextCursor && (
             <button className="b dark more" disabled={loadingMore} onClick={() => void loadMore()}>
               {loadingMore ? s.loadingMore : s.loadMore}
             </button>
           )}
-        </section>
-      </div>
 
+          {/* De link naar de broncode moet zichtbaar blijven (AGPL). */}
+          <footer className="pj-foot">
+            <a className="pj-discord" href={DISCORD_URL} target="_blank" rel="noreferrer">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden><path fill="currentColor" d="M20.3 4.4A19.6 19.6 0 0 0 15.4 3l-.6 1.3a18 18 0 0 0-5.6 0L8.6 3a19.5 19.5 0 0 0-4.9 1.4C.6 9 -.2 13.5.2 18a19.8 19.8 0 0 0 6 3l1.3-2a12.7 12.7 0 0 1-2-1l.5-.4a14 14 0 0 0 12 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.7 19.7 0 0 0 6-3c.5-5.2-.8-9.7-3.5-13.6ZM8 15.3c-1.2 0-2.1-1.1-2.1-2.4S6.8 10.5 8 10.5s2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Zm8 0c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Z" /></svg>
+              {s.joinDiscord}
+            </a>
+            <a href={SOURCE_URL} target="_blank" rel="noreferrer">{s.sourceCode}</a>
+            <Link href="/devlog">Devlog</Link>
+          </footer>
+        </div>
+      </div>
     </div>
   );
 }

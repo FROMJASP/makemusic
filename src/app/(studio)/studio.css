@@ -2001,3 +2001,54 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .thw-lbl { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #77777c; }
 .studio .thw .thc-p > * { cursor: var(--cur-pointer) !important; }
 .studio .thw .thc-p:hover > * { outline: 2px solid var(--sel); outline-offset: 1px; border-radius: 3px; }
+
+/* ===== Projects (Dashboard.tsx, 2-12-2026): één rustige kolom ===== */
+.studio .projects { flex: 1; min-height: 0; overflow: auto; background: radial-gradient(1200px 500px at 50% -10%, #343438, #262628 60%); user-select: text; }
+.studio .pj-col { max-width: 1040px; margin: 0 auto; padding: 34px 32px 26px; display: flex; flex-direction: column; gap: 18px; min-height: 100%; }
+.studio .pj-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.studio .pj-head h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; color: #f0f0f2; }
+.studio .pj-actions { display: flex; align-items: center; gap: 8px; }
+.studio .pj-btn { height: 30px; padding: 0 14px; border-radius: 6px; font-size: 12.5px; gap: 6px; }
+.studio .pj-btn.primary { background: linear-gradient(180deg, #f2f2f4, #d6d6da); color: #111; border-color: #0d0d0e; }
+.studio .pj-btn.primary.on { background: linear-gradient(180deg, #505055, #424246); color: #fff; }
+.studio .pj-search { height: 30px; width: 200px; padding: 0 10px; border-radius: 6px; background: #1d1d1f; border: 1px solid #111; color: var(--ink); font: inherit; font-size: 12.5px; }
+.studio .pj-search:focus { outline: 1px solid var(--sel); }
+/* Nieuw project: één regel, alleen als je erom vraagt (of als er nog niets is). */
+.studio .pj-new { display: grid; grid-template-columns: minmax(0, 1fr) 120px auto auto; gap: 8px; align-items: center; padding: 12px; border-radius: 10px; background: #1f1f21; border: 1px solid #111; box-shadow: inset 0 1px 0 rgba(255,255,255,.04); animation: askpop .14s cubic-bezier(.2,.8,.2,1); }
+.studio .pj-new input { width: 100%; height: 32px; padding: 0 10px; border-radius: 6px; background: #2a2a2c; border: 1px solid #111; color: #fff; font: inherit; font-size: 14px; font-weight: 600; }
+.studio .pj-new input:focus { outline: 1px solid var(--sel); }
+.studio .pj-new .osel { height: 32px; border-radius: 6px; }
+.studio .pj-where { all: unset; cursor: var(--cur-pointer); display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 6px; background: #2a2a2c; border: 1px solid #111; color: var(--ink2); font-size: 12px; max-width: 220px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.studio .pj-where:hover { color: #fff; }
+.studio .pj-new .pj-btn { height: 32px; }
+.studio .pj-err { grid-column: 1 / -1; margin: 0; color: #ff8a80; font-size: 12px; }
+/* Laatst geopend: één grote kaart, helemaal klikbaar. */
+.studio .pj-last { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; border-radius: 12px; text-decoration: none; color: inherit; background: linear-gradient(180deg, #3a3a3e, #303033); border: 1px solid #141415; box-shadow: 0 8px 24px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.06); transition: transform .12s, box-shadow .12s; }
+.studio .pj-last:hover { transform: translateY(-1px); box-shadow: 0 12px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08); }
+.studio .pj-last-l { display: grid; gap: 4px; min-width: 0; }
+.studio .pj-last small { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--ink3); }
+.studio .pj-last b { font-size: 20px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .pj-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.studio .pj-facts > span { padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.25); color: var(--ink2); font-size: 11.5px; }
+/* Kaarten */
+.studio .pj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.studio .pj-card { position: relative; border-radius: 10px; background: #2f2f32; border: 1px solid #18181a; transition: background .12s, transform .12s; }
+.studio .pj-card:hover { background: #38383c; transform: translateY(-1px); }
+.studio .pj-hit { display: grid; gap: 6px; padding: 14px 14px 12px; text-decoration: none; color: inherit; min-height: 74px; }
+.studio .pj-t { font-size: 13.5px; color: #f0f0f2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 26px; }
+.studio .pj-m { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--ink3); font-size: 11.5px; }
+.studio .pj-dir { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.studio .pj-card.gone .pj-t, .studio .pj-card.old .pj-t { color: var(--ink2); }
+.studio .pj-card.gone { opacity: .6; }
+.studio .pj-act { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; opacity: 0; transition: opacity .12s; }
+.studio .pj-card:hover .pj-act { opacity: 1; }
+.studio .pj-act .b { width: 24px; height: 22px; padding: 0; border-radius: 5px; }
+.studio .pj-sub { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.studio .pj-sub h2 { margin: 0; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink3); }
+.studio .projects .note { margin: 0; }
+.studio .projects .b.more { align-self: center; }
+/* Onderaan: Discord, broncode (AGPL) en devlog, klein. */
+.studio .pj-foot { margin-top: auto; padding-top: 24px; display: flex; justify-content: center; gap: 18px; font-size: 12px; }
+.studio .pj-foot a { color: var(--ink3); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+.studio .pj-foot a:hover { color: #fff; }
+.studio .pj-foot .pj-discord { color: #a5adff; }

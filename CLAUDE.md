@@ -116,7 +116,9 @@ nooit een tweede.
 
 ## De studio is de app
 
-- `/studio` is **Projects** (`src/components/studio/Dashboard.tsx`, heette Dashboard): nieuw
+- `/studio` is **Projects** (`src/components/studio/Dashboard.tsx`, heette Dashboard; 2-12-2026 één
+  kolom: kop met Open... en New project (formulier klapt open, open zonder projecten), het laatst geopende
+  project als grote kaart, de rest als kaarten in een raster, Discord/broncode/devlog als voetregel): nieuw
   project en je projecten; bovenaan "Back to" het laatst open project
   (`src/lib/lastProject.ts`). Challenges staan er voorlopig niet in (30-11-2026). Projecten maken en weggooien in
   `src/app/(studio)/studio/actions.ts`. Een project zonder challenge heeft
