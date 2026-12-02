@@ -55,7 +55,7 @@ export function MeterFader({
   const mode: MeterMode = layout.meter?.mode ?? "peak";
   const hold: PeakHold = layout.meter?.hold ?? "short";
   const covers = useRef<(HTMLSpanElement | null)[]>([]);
-  const pcovers = useRef<(HTMLSpanElement | null)[]>([]);
+  const fills = useRef<(HTMLSpanElement | null)[]>([]);
   const peaks = useRef<(HTMLSpanElement | null)[]>([]);
   const clip = useRef<HTMLSpanElement>(null);
   const src = useRef(sources);
@@ -115,6 +115,13 @@ export function MeterFader({
       const f = 1 - mfPos(d);
       el.style.transform = vert.current ? `scaleY(${f})` : `scaleX(${f})`;
     };
+    // De kleurbalk zelf afknippen op het niveau, in plaats van hem af te dekken: een
+    // afdekking liet na verslepen naar een ander scherm de hele balk in kleur zien.
+    const clipTo = (el: HTMLSpanElement | null, d: number) => {
+      if (!el) return;
+      const f = ((1 - mfPos(d)) * 100).toFixed(2);
+      el.style.clipPath = vert.current ? `inset(${f}% 0 0 0)` : `inset(0 ${f}% 0 0)`;
+    };
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
       const dt = Math.min(0.1, (now - last) / 1000);
@@ -141,9 +148,9 @@ export function MeterFader({
         power[i] = (power[i] ?? 0) + ((sq || p * p * 0.5) - (power[i] ?? 0)) * k;
         const rms = toDb(Math.sqrt(power[i]));
         const main = m === "peak" ? peakLvl[i] : m === "vu" ? rms + VU_REF : rms;
-        place(covers.current[i], main);
-        // Piek en RMS samen: de piek licht erboven, de RMS vol eronder.
-        place(pcovers.current[i], m === "peakrms" ? peakLvl[i] : FLOOR - 1);
+        // Piek en RMS samen: de balk tot de piek, en boven de RMS half afgedekt.
+        clipTo(fills.current[i], m === "peakrms" ? Math.max(peakLvl[i], main) : main);
+        if (m === "peakrms") place(covers.current[i], main);
         const ref = m === "vu" || m === "rms" ? main : peakLvl[i];
         if (ref >= (line[i] ?? FLOOR)) {
           line[i] = ref;
@@ -220,8 +227,7 @@ export function MeterFader({
         <span className="lanes">
           {Array.from({ length: lanes }, (_, i) => (
             <span key={i} className="lane">
-              <span className="fill" />
-              <span className="pcover" ref={(el) => void (pcovers.current[i] = el)} />
+              <span className="fill" ref={(el) => void (fills.current[i] = el)} />
               <span className="cover" ref={(el) => void (covers.current[i] = el)} />
               <span className="peak" ref={(el) => void (peaks.current[i] = el)} />
             </span>

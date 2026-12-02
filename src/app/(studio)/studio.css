@@ -1905,3 +1905,10 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .tools .row .b.cibtn .cnt { font-size: 11px; font-weight: 700; }
 .studio .tools .row .b.cibtn .recdot { position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--red); }
 .studio .hdtools .b.on { background: linear-gradient(180deg, #505055, #424246); color: #fff; }
+/* De meter knipt de kleurbalk af op het niveau (clip-path, MeterFader.tsx). Vroeger dekte .cover
+   hem af; na verslepen naar een tweede scherm bleef die afdekking soms weg en waren alle faders
+   gekleurd. .cover is er nu alleen nog voor Peak + RMS (half afgedekt boven de RMS). */
+.studio .mfader .lane .fill { clip-path: inset(100% 0 0 0); }
+.studio .mfader:not(.v) .lane .fill { clip-path: inset(0 100% 0 0); }
+.studio .mfader:not(.m-peakrms) .lane .cover { display: none; }
+.studio .mfader .lane .cover { inset: -1px; background: inherit; }
