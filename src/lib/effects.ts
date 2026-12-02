@@ -222,3 +222,6 @@ export function connectChain(ctx: BaseAudioContext, effects: Effect[], from: Aud
   at.connect(to);
   return built;
 }
+
+/** Zoveel inserts per spoor en op de master (het Mix-venster toont plekken A tot J). */
+export const MAX_INSERTS = 10;

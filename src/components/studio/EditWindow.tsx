@@ -67,7 +67,7 @@ import { RegionClip } from "./RegionClip";
 import { bounce, saveFile } from "@/lib/bounce";
 import { DrumEditor, type FloatBox } from "./DrumEditor";
 import { FxWindow } from "./FxWindow";
-import { newEffect, type Effect, type EffectType } from "@/lib/effects";
+import { MAX_INSERTS, newEffect, type Effect, type EffectType } from "@/lib/effects";
 import { DrumClipView } from "./DrumClip";
 import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from "@/lib/drums";
 import { scheduleDrums } from "@/lib/drumPlay";
@@ -2956,7 +2956,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           label: s.fxNames[t],
           onClick: () => {
             const fx = newEffect(t);
-            editInserts(strip, (l) => [...l, fx].slice(0, 5));
+            editInserts(strip, (l) => [...l, fx].slice(0, MAX_INSERTS));
             setOpenFx({ strip, id: fx.id });
           },
         })),
@@ -5154,7 +5154,7 @@ function TrackInserts({ inserts = [], onAddInsert, onOpenInsert, onInsertMenu, s
           {s.fxNames[fx.type]}
         </button>
       ))}
-      {inserts.length < 5 && (
+      {inserts.length < MAX_INSERTS && (
         <button className="slot fx add" title={s.fxAdd} onClick={(e) => onAddInsert(e)}>+</button>
       )}
     </div>

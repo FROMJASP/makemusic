@@ -10,7 +10,7 @@ import type { StudioDict } from "@/i18n/studio";
 import { dbToFader, faderToDb, formatDb, formatPan } from "@/lib/mixer";
 import { MeterFader, mfPos } from "./MeterFader";
 import { useFlip } from "./useFlip";
-import type { Effect } from "@/lib/effects";
+import { MAX_INSERTS, type Effect } from "@/lib/effects";
 
 export interface StripSpec {
   id: string;
@@ -171,7 +171,7 @@ function Strip({ st, s, dx = 0, onPlateDown, wasDragged }: {
       }}
     >
       <div className="sec ins">
-        {["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].map((x, i) => {
+        {["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].slice(0, MAX_INSERTS).map((x, i) => {
           const fx = st.inserts?.[i];
           if (!st.inserts) return <span key={x} className="slot off" />;
           if (!fx) {
