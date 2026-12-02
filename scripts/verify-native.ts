@@ -192,6 +192,49 @@ check("lus: een take per ronde", takeSegments({ ...base, to: 4, looping: true, s
   check("lijn van een lid verandert de groepsstem", stemKey(lidAuto, takes, "g", ["gtr"]) !== stemKey(fx, takes, "g", ["gtr"]), true);
 }
 
+// 12. Inserts in de motor (app 0.24.0 en later, `fx`): de motor rekent de effecten
+// zelf. Geen stems meer voor effecten; drums blijven een stem, maar droog.
+{
+  const eq = song.tracks![1].inserts![0];
+  const off = newEffect("delay");
+  off.bypass = true;
+  const comp = newEffect("comp");
+  comp.params.threshold = -30;
+  const lim = newEffect("limiter");
+  const live: SongData = {
+    ...fx,
+    tracks: fx.tracks!.map((t) =>
+      t.id === "voc"
+        ? { ...t, inserts: [eq, off], automation: { [fxKey(eq.id, "high")]: [{ at: 2, v: -6 }, { at: 1, v: 3 }], [fxKey(off.id, "mix")]: [{ at: 0, v: 50 }] } }
+        : t.id === "drm"
+          ? { ...t, inserts: [comp] }
+          : t,
+    ),
+    mix: { ...fx.mix, masterInserts: [lim], masterAutomation: { [fxKey(lim.id, "gain")]: [{ at: 0, v: 3 }] } },
+  };
+  check("met fx alleen drums een stem", stemsNeeded(live, new Set(), true), ["drm"]);
+  check("met fx is een spoor met effecten geen stem", needsStem(live.tracks!.find((t) => t.id === "voc")!, true), false);
+  const lstems = Object.fromEntries(stemsNeeded(live, new Set(), true).map((id) => [id, { sampleId: `S-${id}`, start: 0, length: 10 }]));
+  const lspec = buildSpec({ song: live, takes, audible: () => true, stems: lstems, fx: true });
+  const lt = (id: string) => lspec.tracks.find((t) => t.id === id);
+  // Alle sporen los, de groep is een bus (met zijn compressor als insert), de leden in de bus.
+  check("met fx: elk spoor los en de groep een bus", [lspec.tracks.map((t) => t.id), lt("g")?.isBus, lt("gtr")?.bus, lt("drm")?.bus], [["gtr", "voc", "drm", "g"], true, "g", "g"]);
+  // De zang: zijn regions, en alleen de EQ (de uitgezette delay valt weg), met alle
+  // vijf parameters ingevuld en de lijn in seconden op volgorde (maat 1 = 2 s).
+  check("zang speelt zijn regions", lt("voc")?.regions.map((r) => r.takeId), ["t2"]);
+  check("inserts van de zang", lt("voc")?.inserts, [
+    { id: eq.id, type: "eq", params: { low: 0, mid: 0, midFreq: 1000, high: 0, lowCut: 20 }, auto: { high: [[2, 3], [4, -6]] } },
+  ]);
+  check("drums: een stem met de compressor erachter", [lt("drm")?.regions[0]?.raw, lt("drm")?.inserts?.map((e) => [e.type, e.params.threshold])], [true, [["comp", -30]]]);
+  check("groep heeft zijn compressor", lt("g")?.inserts?.map((e) => e.type), ["comp"]);
+  check("master-inserts met lijn", lspec.masterInserts, [{ id: lim.id, type: "limiter", params: { ceiling: -1, gain: 0 }, auto: { gain: [[0, 3]] } }]);
+  check("zonder fx geen inserts in het arrangement", [spec.tracks.some((t) => "inserts" in t), "masterInserts" in buildSpec({ song: live, takes, audible: () => true, stems: lstems })], [false, false]);
+  // De drumstem is droog: zijn effecten veranderen hem niet, wel zijn noten.
+  const louder = { ...live, tracks: live.tracks!.map((t) => (t.id === "drm" ? { ...t, inserts: [{ ...comp, params: { ...comp.params, ratio: 9 } }] } : t)) };
+  check("droge stem hangt niet af van de inserts", stemKey(louder, takes, "drm", [], true), stemKey(live, takes, "drm", [], true));
+  check("een stem met effecten wel", stemKey(louder, takes, "drm") !== stemKey(live, takes, "drm"), true);
+}
+
 if (failures) {
   console.log(`\n${failures} controle(s) fout.`);
   process.exit(1);

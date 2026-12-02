@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
+use crate::fx::{run_chain, FxPass, FxPlan, FxSpec, Rack};
 use crate::varispeed::Kernel;
 
 /// Een take, uitgepakt op de samplerate van de motor. Per kanaal een rij.
@@ -80,6 +81,9 @@ pub struct TrackSpec {
     /// Automation van de pan: (seconden, -1..1). Leeg: de knop.
     #[serde(default)]
     pub pan_auto: Vec<(f64, f64)>,
+    /// De inserts, van boven naar beneden (de ingebouwde effecten, zie fx/).
+    #[serde(default)]
+    pub inserts: Vec<FxSpec>,
     pub regions: Vec<RegionSpec>,
 }
 
@@ -91,6 +95,9 @@ pub struct ArrangementSpec {
     /// Automation van het mastervolume: (seconden, dB). Leeg: de masterfader.
     #[serde(default)]
     pub master_auto: Vec<(f64, f64)>,
+    /// De inserts van de master.
+    #[serde(default)]
+    pub master_inserts: Vec<FxSpec>,
     pub click_db: f64,
     pub click_pan: f64,
     pub click_audible: bool,
@@ -124,6 +131,11 @@ pub struct TrackPlan {
     pub bus_slot: Option<usize>,
     /// Bij een lid: de busbuffer van zijn groep.
     pub to_bus: Option<usize>,
+    /// De inserts (leeg: geen).
+    pub fx: Vec<FxPlan>,
+    /// Er staat een stereo-region op: de inserts rekenen dan altijd in stereo
+    /// (een mono-region klinkt links en rechts), anders mono tot een effect breder maakt.
+    stereo_src: bool,
 }
 
 /// Het arrangement zoals de audiothread het leest. Wordt nooit gewijzigd, alleen vervangen.
@@ -132,6 +144,8 @@ pub struct Arrangement {
     pub master: f32,
     /// Automation van het mastervolume (in plaats van `master`).
     pub master_curve: Option<Curve>,
+    /// De inserts van de master.
+    pub master_fx: Vec<FxPlan>,
     pub click_gain: f32,
     pub click_pan: f32,
     /// Hoeveel monsters de afronding aan de randen van een region duurt.
@@ -310,12 +324,20 @@ impl RegionPlan {
 
 impl Arrangement {
     pub fn empty() -> Arrangement {
-        Arrangement { tracks: vec![], master: 1.0, master_curve: None, click_gain: 1.0, click_pan: 0.0, edge: 0.0 }
+        Arrangement { tracks: vec![], master: 1.0, master_curve: None, master_fx: vec![], click_gain: 1.0, click_pan: 0.0, edge: 0.0 }
+    }
+
+    /// Zonder effecten in het rek (tests, en wie de inserts niet nodig heeft):
+    /// de plannen wijzen naar vakken die leeg blijven, dus het geluid gaat erlangs.
+    pub fn build(spec: &ArrangementSpec, samples: &HashMap<String, Arc<Sample>>, sample_rate: u32) -> Arrangement {
+        let mut b = crate::fx::FxBuilder::new(sample_rate);
+        let mut pass = b.pass();
+        Arrangement::build_fx(spec, samples, sample_rate, &mut pass)
     }
 
     /// Bouwen buiten de audiothread. Een region waarvan het geluid er (nog)
     /// niet is, wordt overgeslagen.
-    pub fn build(spec: &ArrangementSpec, samples: &HashMap<String, Arc<Sample>>, sample_rate: u32) -> Arrangement {
+    pub fn build_fx(spec: &ArrangementSpec, samples: &HashMap<String, Arc<Sample>>, sample_rate: u32, fx: &mut FxPass) -> Arrangement {
         let sr = sample_rate as f64;
         // Elke groep een eigen busbuffer; een lid speelt daarin, als die groep bestaat.
         let mut slots: HashMap<&str, usize> = HashMap::new();
@@ -329,6 +351,8 @@ impl Arrangement {
             .tracks
             .iter()
             .map(|t| TrackPlan {
+                fx: fx.chain(&t.inserts),
+                stereo_src: t.regions.iter().any(|r| samples.get(&r.take_id).is_some_and(|s| s.channels.len() >= 2)),
                 bus_slot: if t.is_bus { slots.get(t.id.as_str()).copied() } else { None },
                 to_bus: if t.is_bus { None } else { t.bus.as_deref().and_then(|b| slots.get(b).copied()) },
                 gain: if !t.audible { 0.0 } else if t.invert { -db_to_gain(t.volume_db) } else { db_to_gain(t.volume_db) },
@@ -390,6 +414,7 @@ impl Arrangement {
             tracks,
             master: db_to_gain(spec.master_db),
             master_curve: Curve::new(&spec.master_auto, sample_rate, true),
+            master_fx: fx.chain(&spec.master_inserts),
             click_gain: if spec.click_audible { db_to_gain(spec.click_db) } else { 0.0 },
             click_pan: spec.click_pan as f32,
             // 4 ms, net als de webkant.
@@ -518,6 +543,11 @@ impl Mixdown {
     /// Eerst de sporen (een lid van een groep in de bus van die groep), dan elke
     /// groep door zijn fader en pan, zoals een StereoPannerNode op een stereobus.
     pub fn mix(&mut self, arr: &Arrangement, from: u64, entry: u64, out_l: &mut [f32], out_r: &mut [f32]) {
+        self.mix_fx(arr, from, entry, out_l, out_r, &mut []);
+    }
+
+    /// Zoals `mix`, met de effecten van de inserts uit `rack`.
+    pub fn mix_fx(&mut self, arr: &Arrangement, from: u64, entry: u64, out_l: &mut [f32], out_r: &mut [f32], rack: &mut Rack) {
         let n = out_l.len();
         self.ensure(n);
         for t in &arr.tracks {
@@ -532,8 +562,27 @@ impl Mixdown {
             }
             let (mono, left, right) = (&mut self.mono[..n], &mut self.left[..n], &mut self.right[..n]);
             let (has_mono, has_stereo) = arr.render_track(ti, from, entry, mono, left, right);
-            if !has_mono && !has_stereo {
-                continue;
+            if t.fx.is_empty() {
+                if !has_mono && !has_stereo {
+                    continue;
+                }
+            } else {
+                // Door de inserts: ook in stilte, want een galm of echo klinkt na.
+                if t.stereo_src {
+                    for i in 0..n {
+                        left[i] += mono[i];
+                        right[i] += mono[i];
+                    }
+                    mono.fill(0.0);
+                } else {
+                    left.copy_from_slice(mono);
+                    mono.fill(0.0);
+                }
+                if !run_chain(&t.fx, rack, from, left, right, t.stereo_src) {
+                    mono.copy_from_slice(left);
+                    left.fill(0.0);
+                    right.fill(0.0);
+                }
             }
             let (dl, dr): (&mut [f32], &mut [f32]) = match t.to_bus {
                 Some(b) => (&mut self.bus_l[b][..n], &mut self.bus_r[b][..n]),
@@ -588,6 +637,9 @@ impl Mixdown {
         // De groepen: hun bus door fader en pan naar de master.
         for (ti, t) in arr.tracks.iter().enumerate().take(MAX_TRACKS) {
             let Some(b) = t.bus_slot else { continue };
+            if !t.fx.is_empty() {
+                run_chain(&t.fx, rack, from, &mut self.bus_l[b][..n], &mut self.bus_r[b][..n], true);
+            }
             let (bl, br) = (&self.bus_l[b][..n], &self.bus_r[b][..n]);
             let pk = &mut self.peaks[ti];
             if t.vol.is_some() || t.pan_curve.is_some() {
@@ -700,8 +752,8 @@ mod tests {
     fn fase_omgedraaid_is_min_de_fader() {
         let samples = HashMap::from([("t".to_string(), ramp(10))]);
         let mut spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: true, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![region(0.0, 0.0, 0.01)] }],
-            master_db: 0.0, master_auto: vec![],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: true, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![region(0.0, 0.0, 0.01)] }],
+            master_db: 0.0, master_auto: vec![], master_inserts: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: true,
@@ -721,10 +773,10 @@ mod tests {
         let samples = HashMap::from([("t".to_string(), ramp(100))]);
         let lid = |id: &str, bus: Option<&str>| TrackSpec {
             id: id.into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, is_bus: false,
-            bus: bus.map(String::from), volume_auto: vec![], pan_auto: vec![], regions: vec![region(0.0, 0.0, 0.05)],
+            bus: bus.map(String::from), volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![region(0.0, 0.0, 0.05)],
         };
-        let groep = TrackSpec { id: "g".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: false, is_bus: true, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![] };
-        let spec = |tracks: Vec<TrackSpec>| ArrangementSpec { tracks, master_db: 0.0, master_auto: vec![], click_db: 0.0, click_pan: 0.0, click_audible: false };
+        let groep = TrackSpec { id: "g".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: false, is_bus: true, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![] };
+        let spec = |tracks: Vec<TrackSpec>| ArrangementSpec { tracks, master_db: 0.0, master_auto: vec![], master_inserts: vec![], click_db: 0.0, click_pan: 0.0, click_audible: false };
         let mix = |a: &Arrangement| {
             let mut m = Mixdown::new(64);
             let (mut l, mut r) = (vec![0.0; 50], vec![0.0; 50]);
@@ -751,7 +803,7 @@ mod tests {
     }
 
     fn groep_kopie() -> TrackSpec {
-        TrackSpec { id: "g".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: false, is_bus: true, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![] }
+        TrackSpec { id: "g".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: false, is_bus: true, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![] }
     }
 
     fn ramp(frames: usize) -> Arc<Sample> {
@@ -760,8 +812,8 @@ mod tests {
 
     fn one(region: RegionSpec, samples: &HashMap<String, Arc<Sample>>) -> Arrangement {
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![region] }],
-            master_db: 0.0, master_auto: vec![],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![region] }],
+            master_db: 0.0, master_auto: vec![], master_inserts: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: true,
@@ -889,7 +941,7 @@ mod tests {
         ]);
         let spec = ArrangementSpec {
             tracks: vec![
-                TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![region(0.2, 0.0, 1.5)] },
+                TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![region(0.2, 0.0, 1.5)] },
                 TrackSpec {
                     id: "b".into(),
                     volume_db: 0.0,
@@ -900,10 +952,11 @@ mod tests {
                     bus: None,
                     volume_auto: vec![],
                     pan_auto: vec![],
+                    inserts: vec![],
                     regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 2.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false, rate: None }],
                 },
             ],
-            master_db: 0.0, master_auto: vec![],
+            master_db: 0.0, master_auto: vec![], master_inserts: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: true,
@@ -992,7 +1045,7 @@ mod tests {
         ra.rate = Some(1.37);
         let spec = ArrangementSpec {
             tracks: vec![
-                TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![ra] },
+                TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![ra] },
                 TrackSpec {
                     id: "b".into(),
                     volume_db: 0.0,
@@ -1003,10 +1056,11 @@ mod tests {
                     bus: None,
                     volume_auto: vec![],
                     pan_auto: vec![],
+                    inserts: vec![],
                     regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 1.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false, rate: Some(0.6) }],
                 },
             ],
-            master_db: 0.0, master_auto: vec![],
+            master_db: 0.0, master_auto: vec![], master_inserts: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: true,
@@ -1034,8 +1088,8 @@ mod tests {
     fn gedempt_spoor_is_stil() {
         let samples = HashMap::from([("t".to_string(), ramp(1000))]);
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: false, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![region(0.0, 0.0, 1.0)] }],
-            master_db: 0.0, master_auto: vec![],
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: false, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![region(0.0, 0.0, 1.0)] }],
+            master_db: 0.0, master_auto: vec![], master_inserts: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: true,
@@ -1050,10 +1104,10 @@ mod tests {
         ArrangementSpec {
             tracks: vec![TrackSpec {
                 id: "a".into(), volume_db: -40.0, pan: 0.9, audible: true, invert: false, is_bus: false, bus: None,
-                volume_auto, pan_auto,
+                volume_auto, pan_auto, inserts: vec![],
                 regions: vec![RegionSpec { take_id: "een".into(), start: 0.0, offset: 0.0, length: 3.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None }],
             }],
-            master_db: 0.0, master_auto: vec![],
+            master_db: 0.0, master_auto: vec![], master_inserts: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: false,

@@ -27,9 +27,10 @@ fn main() {
             bus: None,
             volume_auto: vec![],
             pan_auto: vec![],
+            inserts: vec![],
             regions: vec![RegionSpec { take_id: "t".into(), start: 0.5, offset: 0.0, length: 2.0, fade_in: 0.1, fade_out: 0.1, gain_db: 0.0, raw: false, rate: None }],
         }],
-        master_db: -100.0, master_auto: vec![], // stil
+        master_db: -100.0, master_auto: vec![], master_inserts: vec![], // stil
         click_db: 0.0,
         click_pan: 0.0,
         click_audible: false,

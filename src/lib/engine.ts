@@ -60,6 +60,14 @@ export interface EngineStatus {
 /** Een spoor waarnaar je meeluistert: ingang (vanaf 0), rechts voor stereo, fader, pan. */
 export type MonitorSpec = { channel: number; right: number | null; volumeDb: number; pan: number; audible: boolean; invert?: boolean };
 
+/** Een ingebouwd effect zoals de motor hem krijgt: alle parameters, en de lijnen in seconden. */
+export interface FxSpec {
+  id: string;
+  type: string;
+  params: Record<string, number>;
+  auto?: Record<string, [number, number][]>;
+}
+
 export interface ArrangementSpec {
   tracks: {
     id: string;
@@ -75,11 +83,15 @@ export interface ArrangementSpec {
     /** Automation: [seconden, dB] en [seconden, pan], op volgorde (vanaf 0.23.0). */
     volumeAuto?: [number, number][];
     panAuto?: [number, number][];
+    /** De inserts, live in de motor (vanaf 0.24.0; daarvoor een stem met effecten). */
+    inserts?: FxSpec[];
     regions: { takeId: string; start: number; offset: number; length: number; fadeIn: number; fadeOut: number; gainDb: number; raw?: boolean; rate?: number }[];
   }[];
   masterDb: number;
   /** Automation van het mastervolume: [seconden, dB]. */
   masterAuto?: [number, number][];
+  /** De inserts van de master (vanaf 0.24.0). */
+  masterInserts?: FxSpec[];
   clickDb: number;
   clickPan: number;
   clickAudible: boolean;

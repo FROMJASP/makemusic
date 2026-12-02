@@ -91,6 +91,37 @@ async function glide(p, from, to, ms = 700) {
 }
 
 const SHOTS = {
+  // 2026-12-02: de ingebouwde effecten rekent de motor live (0.24.0)
+  inserts: () =>
+    still("inserts", async (p) => {
+      await project(p, { tracks: 4 });
+      await p.locator(".views.seg .b", { hasText: "Mix" }).click();
+      await p.waitForTimeout(500);
+      const add = async (strip, name) => {
+        const st = strip === "master" ? p.locator(".mixer .strip.master") : p.locator(".mixer .strip:not(.master)").filter({ has: p.locator(".slot.fx.add") }).nth(strip);
+        await st.locator(".slot.fx.add").click();
+        await p.getByRole("menuitem", { name }).click();
+        await p.waitForTimeout(250);
+        // Het effectvenster dat opengaat weer dicht, behalve het laatste.
+        await p.locator(".fxwin button[aria-label]").last().click();
+        await p.waitForTimeout(150);
+      };
+      await add(0, "Compressor");
+      await add(1, "EQ");
+      await add(1, "Compressor");
+      await add(1, "Reverb");
+      await add(2, "Delay");
+      await add(3, "EQ");
+      await add("master", "EQ");
+      await add("master", "Limiter");
+      // Het venster van de limiter op de master open, naast de stroken.
+      await p.locator(".mixer .strip.master .slot.fx.on", { hasText: "Limiter" }).click();
+      await p.waitForTimeout(400);
+      await p.mouse.move(1300, 845);
+      const m = await p.locator(".mixer").first().boundingBox();
+      return { x: m.x, y: m.y, width: m.width, height: Math.min(m.height, 860 - m.y) };
+    }),
+
   // 2026-12-02: automation (volume, pan, effecten)
   automation: () =>
     clip(

@@ -14,6 +14,19 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-02",
+    version: "0.24.0",
+    title: "Effects run live in the app",
+    items: [
+      "EQ, Compressor, Reverb, Delay and Limiter now run inside the app's own audio engine, buffer by buffer, instead of being rendered ahead of time. Move a slider while the song plays and you hear it straight away.",
+      "Effects on the master work in the app too, and so do effects on a group: the group's members stay live tracks of their own.",
+      "Automation of effect settings plays live as well, sample for sample the same as your export.",
+      "Light on your computer: a long reverb takes a few percent of one core, the rest far less.",
+      "This is the first step towards your own plugins (CLAP, VST3 and Audio Units) in the same chain.",
+    ],
+    media: [{ src: "/devlog/inserts.jpg", alt: "The Mix window with effects in the insert slots of several tracks and EQ and Limiter on the master, the Limiter window open", caption: "Effects on tracks and the master, all live." }],
+  },
+  {
+    date: "2026-12-02",
     version: "0.23.0",
     title: "Automation",
     items: [

@@ -20,6 +20,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwap;
+
+use crate::fx::{FxBuilder, FxMsg, FxUnit};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use serde::{Deserialize, Serialize};
@@ -226,6 +228,8 @@ pub struct Engine {
     capture: Arc<Capture>,
     /// Het geluid van de takes, op de samplerate van de motor.
     samples: Mutex<HashMap<String, Arc<Sample>>>,
+    /// Welke effecten in welk vak zitten, en de weg naar de audiothread.
+    fx: Mutex<(FxBuilder, FxLink)>,
     /// Vervangen arrangementen blijven hier even bestaan, zodat de audiothread
     /// nooit degene is die ze opruimt (dat zou geheugen vrijgeven in de callback).
     retired: Mutex<Vec<(Instant, Arc<Arrangement>)>>,
@@ -239,7 +243,7 @@ fn f32_bits(v: f32) -> u32 {
 
 impl Engine {
     pub fn start(cfg: EngineConfig) -> Result<Engine, String> {
-        let (ready_tx, ready_rx) = mpsc::channel::<Result<(RunningInfo, Arc<Shared>, rtrb::Consumer<f32>, rtrb::Consumer<f32>), String>>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(RunningInfo, Arc<Shared>, rtrb::Consumer<f32>, rtrb::Consumer<f32>, FxLink), String>>();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
 
         // cpal-streams zijn niet op elk platform tussen threads te verplaatsen.
@@ -248,14 +252,14 @@ impl Engine {
             .name("makemusic-audio".into())
             .spawn(move || {
                 match open_streams(&cfg) {
-                    Ok((streams, info, shared, consumer, cap)) => {
+                    Ok((streams, info, shared, consumer, cap, fx)) => {
                         for s in &streams {
                             if let Err(e) = s.play() {
                                 let _ = ready_tx.send(Err(format!("kan niet starten: {e}")));
                                 return;
                             }
                         }
-                        let _ = ready_tx.send(Ok((info, shared, consumer, cap)));
+                        let _ = ready_tx.send(Ok((info, shared, consumer, cap, fx)));
                         let _ = stop_rx.recv();
                         drop(streams);
                     }
@@ -266,10 +270,11 @@ impl Engine {
             })
             .map_err(|e| e.to_string())?;
 
-        let (info, shared, mut consumer, mut cap_rx) = ready_rx
+        let (info, shared, mut consumer, mut cap_rx, fx_link) = ready_rx
             .recv_timeout(Duration::from_secs(10))
             .map_err(|_| "de geluidskaart reageert niet".to_string())??;
 
+        let sample_rate = info.sample_rate;
         let writer = Arc::new(Writer { job: Mutex::new(None), carry: Mutex::new(vec![]) });
         let writer_stop = Arc::new(AtomicBool::new(false));
         let in_ch = info.input_channels as usize;
@@ -310,6 +315,7 @@ impl Engine {
             writer_stop,
             capture,
             samples: Mutex::new(HashMap::new()),
+            fx: Mutex::new((FxBuilder::new(sample_rate), fx_link)),
             retired: Mutex::new(vec![]),
             retired_audition: Mutex::new(vec![]),
         })
@@ -387,10 +393,19 @@ impl Engine {
     /// Een nieuw arrangement: wat er klinkt en hoe het gemengd wordt. Mag
     /// tijdens het afspelen; de fader glijdt naar zijn nieuwe stand.
     pub fn set_arrangement(&self, spec: &ArrangementSpec) {
+        let mut fx = self.fx.lock().unwrap();
+        let (builder, link) = &mut *fx;
+        // Wat de audiothread teruggaf hier opruimen.
+        while link.back.pop().is_ok() {}
+        let mut pass = builder.pass();
         let arr = {
             let samples = self.samples.lock().unwrap();
-            Arc::new(Arrangement::build(spec, &samples, self.info.sample_rate))
+            Arc::new(Arrangement::build_fx(spec, &samples, self.info.sample_rate, &mut pass))
         };
+        // Eerst de effecten erheen, dan pas het arrangement dat ze gebruikt.
+        for msg in pass.finish() {
+            let _ = link.tx.push(msg);
+        }
         let old = self.shared.arrangement.swap(arr);
         let mut retired = self.retired.lock().unwrap();
         let now = Instant::now();
@@ -657,7 +672,17 @@ fn drain(c: &mut rtrb::Consumer<f32>, into: &mut [f32]) -> usize {
     0
 }
 
-type Opened = (Vec<cpal::Stream>, RunningInfo, Arc<Shared>, rtrb::Consumer<f32>, rtrb::Consumer<f32>);
+type Opened = (Vec<cpal::Stream>, RunningInfo, Arc<Shared>, rtrb::Consumer<f32>, rtrb::Consumer<f32>, FxLink);
+
+/// De weg naar de effecten in de audiothread: nieuwe en lege vakken erheen,
+/// oude effecten terug (opruimen gebeurt nooit in de callback).
+struct FxLink {
+    tx: rtrb::Producer<FxMsg>,
+    back: rtrb::Consumer<Box<FxUnit>>,
+}
+
+/// Ruimte voor zoveel berichten tegelijk (een project met honderden inserts openen).
+const FX_QUEUE: usize = 16384;
 
 /// In- en uitgang openen. Windows (WASAPI) neemt in de gewone stand alleen het
 /// eigen formaat van een apparaat aan: zijn samplerate en zijn aantal kanalen.
@@ -854,11 +879,14 @@ fn open_at(
 
     let out_config = cpal::StreamConfig { channels: out_channels, sample_rate, buffer_size: buffer };
     let low = cfg.low_latency && buffer_frames.is_some();
+    let (fx_tx, fx_rx) = rtrb::RingBuffer::<FxMsg>::new(FX_QUEUE);
+    let (back_tx, back_rx) = rtrb::RingBuffer::<Box<FxUnit>>::new(FX_QUEUE);
+    let fx = (fx_rx, back_tx);
     let out_stream = match out_default.sample_format() {
-        SampleFormat::F32 => build_output::<f32>(out_dev, &out_config, shared.clone(), mon_rx, low, on_err.clone()),
-        SampleFormat::I16 => build_output::<i16>(out_dev, &out_config, shared.clone(), mon_rx, low, on_err.clone()),
-        SampleFormat::I32 => build_output::<i32>(out_dev, &out_config, shared.clone(), mon_rx, low, on_err.clone()),
-        SampleFormat::F64 => build_output::<f64>(out_dev, &out_config, shared.clone(), mon_rx, low, on_err.clone()),
+        SampleFormat::F32 => build_output::<f32>(out_dev, &out_config, shared.clone(), mon_rx, fx, low, on_err.clone()),
+        SampleFormat::I16 => build_output::<i16>(out_dev, &out_config, shared.clone(), mon_rx, fx, low, on_err.clone()),
+        SampleFormat::I32 => build_output::<i32>(out_dev, &out_config, shared.clone(), mon_rx, fx, low, on_err.clone()),
+        SampleFormat::F64 => build_output::<f64>(out_dev, &out_config, shared.clone(), mon_rx, fx, low, on_err.clone()),
         f => Err(format!("output format {f:?} is not supported yet")),
     }?;
     streams.push(out_stream);
@@ -873,7 +901,7 @@ fn open_at(
         low_latency: false,
         low_latency_refused: false,
     };
-    Ok((streams, info, shared, rec_rx, cap_rx))
+    Ok((streams, info, shared, rec_rx, cap_rx, FxLink { tx: fx_tx, back: back_rx }))
 }
 
 fn build_output<T>(
@@ -881,6 +909,7 @@ fn build_output<T>(
     config: &cpal::StreamConfig,
     shared: Arc<Shared>,
     mut monitor: rtrb::Consumer<f32>,
+    (mut fx_rx, mut fx_back): (rtrb::Consumer<FxMsg>, rtrb::Producer<Box<FxUnit>>),
     low_latency: bool,
     on_err: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream, String>
@@ -899,6 +928,15 @@ where
         move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
             let frames = data.len() / channels;
             shared.out_frames.store(frames as u32, Ordering::Relaxed);
+            // Nieuwe effecten in hun vak; wat eruit gaat terug naar de motor.
+            while let Ok((slot, unit)) = fx_rx.pop() {
+                if let Some(old) = player.install(slot, unit) {
+                    if let Err(rtrb::PushError::Full(v)) = fx_back.push(old) {
+                        // Liever een lek dan geheugen vrijgeven in de callback.
+                        std::mem::forget(v);
+                    }
+                }
+            }
             if mix.len() < data.len() {
                 // Alleen als de kaart ineens een grotere buffer vraagt.
                 mix.resize(data.len(), 0.0);

@@ -54,7 +54,10 @@ export function ParityRunner() {
       // ?tape=1: tape-stand aan, en de opnames op een ander tempo dan het stuk (120):
       // de gitaar op 97 (1,237 keer zo snel, de motor resamplet), de zang op 150
       // (0,8 keer, door zijn inserts een stem die de export resamplet).
-      const tape = new URLSearchParams(location.search).get("tape") === "1";
+      const params = new URLSearchParams(location.search);
+      const tape = params.get("tape") === "1";
+      // ?legacy=1: zoals een app van voor 0.24.0 (sporen met effecten als stem, geen effecten in de motor).
+      const engineFx = params.get("legacy") !== "1";
       const takes = [take("parity-t1", "gtr", 5000), take("parity-t2", "voc", 6000)];
       if (tape) {
         takes[0].bpm = 97;
@@ -89,6 +92,32 @@ export function ParityRunner() {
         bus.automation = { pan: [{ at: 0, v: -0.5 }, { at: 4, v: 0.5 }] };
         song.mix!.masterAutomation = { volume: [{ at: 4, v: 0 }, { at: 6, v: -40 }] };
       }
+      // ?fx=1: alle vijf ingebouwde effecten, live in de motor: mono en stereo sporen,
+      // een groep met effecten, de master, en lijnen op effectparameters.
+      if (params.get("fx") === "1") {
+        const [gtr, voc, drm, bus] = song.tracks!;
+        const fx = (type: Parameters<typeof newEffect>[0], p: Record<string, number>) => {
+          const e = newEffect(type);
+          Object.assign(e.params, p);
+          return e;
+        };
+        const comp = fx("comp", { threshold: -24, ratio: 6, attack: 5, release: 120, makeup: 4 });
+        gtr.inserts = [comp, fx("reverb", { size: 1.2, predelay: 30, tone: 5000, mix: 35 })];
+        const dly = fx("delay", { time: 250, feedback: 45, tone: 3000, mix: 40 });
+        voc.inserts = [fx("eq", { low: 4, mid: -3, midFreq: 800, high: 5, lowCut: 80 }), dly, fx("limiter", { ceiling: -6, gain: 6 })];
+        drm.inserts = [fx("eq", { low: -6, high: 3 }), fx("comp", { threshold: -30, ratio: 3, attack: 20, release: 300 })];
+        bus.inserts = [fx("reverb", { size: 0.6, predelay: 0, tone: 9000, mix: 20 })];
+        const bypassed = fx("eq", { low: 15 });
+        bypassed.bypass = true;
+        const keys = { id: "keys", name: "Keys", channel: 0, armed: false, volumeDb: -4, pan: 0.6, inserts: [fx("delay", { time: 180, feedback: 60, tone: 6000, mix: 50 }), bypassed, fx("eq", { mid: 6, midFreq: 2000 })] };
+        song.tracks!.push(keys);
+        song.regions!.keys = [{ id: "r3", takeId: "parity-t1", start: 3, offset: 1, length: 1.5, fadeIn: 0.05, fadeOut: 0.3 }];
+        const lim = fx("limiter", { ceiling: -3, gain: 3 });
+        song.mix!.masterInserts = [fx("eq", { low: 2, lowCut: 40 }), lim];
+        gtr.automation = { ...gtr.automation, [fxKey(comp.id, "threshold")]: [{ at: 0.5, v: -10 }, { at: 3, v: -40 }] };
+        voc.automation = { ...voc.automation, [fxKey(dly.id, "time")]: [{ at: 2, v: 250 }, { at: 5, v: 400 }], [fxKey(dly.id, "mix")]: [{ at: 3, v: 10 }, { at: 4, v: 80 }] };
+        song.mix!.masterAutomation = { ...song.mix!.masterAutomation, [fxKey(lim.id, "gain")]: [{ at: 1, v: 0 }, { at: 4, v: 9 }] };
+      }
       ["C", "Am", "F", "G"].forEach((c, i) => (song.sections[0].bars[i].chord = c));
       // ?only=<spoor> rekent één spoor (of __chords) uit, om een verschil te vinden.
       const only = new URLSearchParams(location.search).get("only");
@@ -100,8 +129,8 @@ export function ParityRunner() {
       // Wat de motor krijgt.
       const stems: Record<string, Stem | null> = {};
       const samples: { id: string; channels: string[] }[] = [];
-      for (const id of stemsNeeded(song)) {
-        const buf = await renderStem(song, takes, id, SR);
+      for (const id of stemsNeeded(song, new Set(), engineFx)) {
+        const buf = await renderStem(song, takes, id, SR, 2, [], engineFx);
         const t = trimStem(buf.getChannelData(0), buf.getChannelData(1), SR, `stem-${id}`, stemIsStereo(song, id));
         stems[id] = t?.stem ?? null;
         if (t) samples.push({ id: t.stem.sampleId, channels: t.channels.map(b64) });
@@ -109,7 +138,7 @@ export function ParityRunner() {
       for (const [id, src] of [["parity-t1", t1], ["parity-t2", t2]] as const) {
         samples.push({ id, channels: Array.from({ length: src.numberOfChannels }, (_, c) => b64(src.getChannelData(c))) });
       }
-      const spec = buildSpec({ song, takes, audible, stems });
+      const spec = buildSpec({ song, takes, audible, stems, fx: engineFx });
       (window as unknown as { __parity: unknown }).__parity = {
         sampleRate: SR,
         frames: mix.length,

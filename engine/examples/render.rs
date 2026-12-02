@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ohmydaw_engine::arrange::{Arrangement, ArrangementSpec, Sample};
+use ohmydaw_engine::fx::FxBuilder;
 use ohmydaw_engine::playback::{Controls, Player, NONE};
 use ohmydaw_engine::tempo::TempoMap;
 
@@ -31,9 +32,15 @@ fn main() {
         let channels = (0..n).map(|c| floats(&dir.join(format!("{i}-{c}.f32")))).collect();
         samples.insert(s["id"].as_str().unwrap().to_string(), Arc::new(Sample { channels }));
     }
-    let arr = Arrangement::build(&spec, &samples, sr);
+    // De inserts: effecten maken en in het rek van de speler zetten, zoals de motor doet.
+    let mut fx = FxBuilder::new(sr);
+    let mut pass = fx.pass();
+    let arr = Arrangement::build_fx(&spec, &samples, sr, &mut pass);
     let map = TempoMap::new(120.0, 4, 4);
     let mut p = Player::new(sr, 512);
+    for (slot, unit) in pass.finish() {
+        p.install(slot, unit);
+    }
     p.restart(0);
     let ctl = Controls { click_on: false, loop_start: 0, loop_end: NONE, end: NONE, stopping: false };
     let (mut l, mut r) = (vec![0f32; frames], vec![0f32; frames]);

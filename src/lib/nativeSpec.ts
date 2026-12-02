@@ -4,20 +4,24 @@
 //
 // - Een audiospoor zonder effecten: zijn regions, die de motor zelf afspeelt
 //   (fades en volume live, zonder iets uit te rekenen).
-// - Een drumspoor, een audiospoor met effecten en de akkoordbegeleiding: als
-//   "stem", vooraf uitgerekend met dezelfde code als de export, vóór fader en
-//   pan. De motor speelt die af als één region.
+// - Een drumspoor: als "stem", vooraf uitgerekend met dezelfde code als de
+//   export, vóór inserts, fader en pan. De motor speelt die af als één region.
 // - De klik rekent de motor zelf.
 // - Automation: volume en pan (ook van de master) speelt de motor zelf per
-//   monster (`volumeAuto`, `panAuto`, `masterAuto`, in seconden). De lijnen van
-//   effecten zitten in de stem (renderStem), net als de effecten zelf.
-// Nog niet: effecten op de master (en dus ook hun automation).
+//   monster (`volumeAuto`, `panAuto`, `masterAuto`, in seconden).
+// - Inserts (de ingebouwde effecten) rekent de motor live, per spoor, groep en
+//   op de master, met hun lijnen (`inserts`, `masterInserts`), vanaf app 0.24.0
+//   (`fx`). Een oudere app krijgt het oude: een spoor met effecten als stem met
+//   de effecten erin, een groep met effecten als stem van al zijn leden, en
+//   geen effecten op de master.
 
 import type { Take } from "@/db/schema";
 import type { ArrangementSpec } from "@/lib/engine";
 import { rateOf, regionsOf } from "@/lib/regions";
 import { tracksOf, type SongData, type TrackSpec } from "@/lib/song";
-import { fxLanes, inSeconds, PAN, VOLUME, type Automation } from "@/lib/automation";
+import { fxKey, fxLanes, inSeconds, PAN, VOLUME, type Automation } from "@/lib/automation";
+import { EFFECTS, type Effect, type EffectType } from "@/lib/effects";
+import type { FxSpec } from "@/lib/engine";
 
 /** Een vooraf uitgerekend spoor zoals de motor het kent. */
 export interface Stem {
@@ -39,7 +43,8 @@ function playedAs(kind: NonNullable<TrackSpec["kind"]>): "regions" | "stem" | "b
     case "drums":
       return "stem";
     case "group":
-      // Een bus in de motor; met effecten als stem van al zijn leden (zie isStemGroup).
+      // Een bus in de motor, met zijn inserts live (een app van voor 0.24.0: met
+      // effecten een stem van al zijn leden, zie isStemGroup).
       return "bus";
     default: {
       const nieuw: never = kind;
@@ -60,21 +65,67 @@ export function groupOf(song: SongData, tr: TrackSpec): TrackSpec | null {
   return tracksOf(song).find((t) => t.id === tr.group && t.kind === "group") ?? null;
 }
 
-/** Een groep met effecten rekent de motor vooraf uit: alle leden door de inserts van de groep. */
-export const isStemGroup = (tr: TrackSpec) => tr.kind === "group" && (tr.inserts?.length ?? 0) > 0;
+/**
+ * Een groep met effecten rekent een oudere motor (zonder `fx`) vooraf uit: alle
+ * leden door de inserts van de groep. Met `fx` is een groep altijd een bus.
+ */
+export const isStemGroup = (tr: TrackSpec, fx = false) => !fx && tr.kind === "group" && (tr.inserts?.length ?? 0) > 0;
 
 /** Of een spoor in zo'n groep zit: dan klinkt het via de stem van de groep, niet los. */
-export const inStemGroup = (song: SongData, tr: TrackSpec) => {
+export const inStemGroup = (song: SongData, tr: TrackSpec, fx = false) => {
   const g = groupOf(song, tr);
-  return !!g && isStemGroup(g);
+  return !!g && isStemGroup(g, fx);
 };
 
-/** Of een spoor als stem moet: alles wat de motor niet zelf uit regions kan spelen. */
-export const needsStem = (tr: TrackSpec) => {
+/**
+ * Of een spoor als stem moet: alles wat de motor niet zelf uit regions kan
+ * spelen. Met `fx` rekent de motor de inserts zelf, dan is alleen drums een
+ * (droge) stem.
+ */
+export const needsStem = (tr: TrackSpec, fx = false) => {
   const how = playedAs(tr.kind ?? "audio");
-  if (how === "bus") return isStemGroup(tr);
-  return how === "stem" || (tr.inserts?.length ?? 0) > 0;
+  if (how === "bus") return isStemGroup(tr, fx);
+  return how === "stem" || (!fx && (tr.inserts?.length ?? 0) > 0);
 };
+
+/**
+ * Of de motor een insertsoort zelf rekent (engine/src/fx). Komt er een soort bij
+ * in effects.ts, dan weigert de compiler tot hier staat hoe de motor hem speelt.
+ */
+function fxInEngine(type: EffectType): boolean {
+  switch (type) {
+    case "eq":
+    case "comp":
+    case "reverb":
+    case "delay":
+    case "limiter":
+      return true;
+    default: {
+      const nieuw: never = type;
+      throw new Error(`geen motorweg voor effect ${String(nieuw)}`);
+    }
+  }
+}
+
+/** De inserts zoals de motor ze krijgt: alle parameters ingevuld, lijnen in seconden. Uitgezette vallen weg. */
+export function insertSpecs(inserts: Effect[] | undefined, lanes: Automation | undefined, barDur: number): FxSpec[] {
+  return (inserts ?? [])
+    .filter((e) => !e.bypass && EFFECTS[e.type] && fxInEngine(e.type))
+    .map((e) => {
+      const auto: Record<string, [number, number][]> = {};
+      for (const p of EFFECTS[e.type]) {
+        if (p.auto === false) continue;
+        const pts = inSeconds(lanes?.[fxKey(e.id, p.key)], barDur);
+        if (pts) auto[p.key] = pts;
+      }
+      return {
+        id: e.id,
+        type: e.type,
+        params: Object.fromEntries(EFFECTS[e.type].map((p) => [p.key, e.params[p.key] ?? p.def])),
+        ...(Object.keys(auto).length ? { auto } : {}),
+      };
+    });
+}
 
 /** De leden die in de stem van een groep meeklinken: wat te horen is en niet opgenomen wordt. */
 export function stemMembers(song: SongData, groupId: string, audible: (id: string) => boolean, skip: ReadonlySet<string> = new Set()): string[] {
@@ -83,8 +134,8 @@ export function stemMembers(song: SongData, groupId: string, audible: (id: strin
     .map((t) => t.id);
 }
 
-/** Een vingerafdruk van alles wat het geluid van een stem bepaalt. */
-export function stemKey(song: SongData, takes: Take[], id: string, members: string[] = []): string {
+/** Een vingerafdruk van alles wat het geluid van een stem bepaalt (`dry`: zonder inserts). */
+export function stemKey(song: SongData, takes: Take[], id: string, members: string[] = [], dry = false): string {
   const bpm = song.bpm ?? 92;
   if (id === "__chords") return hash(JSON.stringify(["chords", bpm, song.sections.map((s) => s.bars.map((b) => b.chord))]));
   const tracks = tracksOf(song);
@@ -102,7 +153,8 @@ export function stemKey(song: SongData, takes: Take[], id: string, members: stri
     tr.kind === "drums"
       ? [tr.drums, song.drumClips?.[tr.id] ?? []]
       : [regionsOf(song, takes, tr.id, tracks[0].id), takes.filter((t) => t.trackId === tr.id || !t.trackId).map((t) => t.id)];
-  return hash(JSON.stringify(["track", bpm, !!song.tape, tr.kind ?? "audio", tr.inserts ?? [], fxLanes(tr.automation), sound, song.sections.map((s) => s.bars.length)]));
+  const fx = dry ? "dry" : [tr.inserts ?? [], fxLanes(tr.automation)];
+  return hash(JSON.stringify(["track", bpm, !!song.tape, tr.kind ?? "audio", fx, sound, song.sections.map((s) => s.bars.length)]));
 }
 
 function hash(s: string): string {
@@ -125,15 +177,17 @@ export interface SpecInput {
   skip?: ReadonlySet<string>;
   /** De uitgerekende stems, per id (een spoor-id of `__chords`). */
   stems: Record<string, Stem | null>;
+  /** De motor rekent de inserts zelf (app 0.24.0 en later); de stems zijn dan droog. */
+  fx?: boolean;
 }
 
 /** Welke stems er voor dit project nodig zijn. */
-export function stemsNeeded(song: SongData, skip: ReadonlySet<string> = new Set()): string[] {
+export function stemsNeeded(song: SongData, skip: ReadonlySet<string> = new Set(), fx = false): string[] {
   // De akkoorden zijn een liniaal, geen geluid (Jasper, 30-11-2026): geen begeleidingsstem meer.
-  return tracksOf(song).filter((t) => needsStem(t) && !skip.has(t.id) && !inStemGroup(song, t)).map((t) => t.id);
+  return tracksOf(song).filter((t) => needsStem(t, fx) && !skip.has(t.id) && !inStemGroup(song, t, fx)).map((t) => t.id);
 }
 
-export function buildSpec({ song, takes, audible, skip = new Set(), stems }: SpecInput): ArrangementSpec {
+export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = false }: SpecInput): ArrangementSpec {
   const barDur = 240 / (song.bpm ?? 92);
   const tracks = tracksOf(song);
   // Tape-stand: de motor resamplet zelf, met dezelfde sinc als de webkant.
@@ -143,6 +197,12 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems }: Spe
     const volumeAuto = inSeconds(lanes?.[VOLUME], barDur);
     const panAuto = inSeconds(lanes?.[PAN], barDur);
     return { ...(volumeAuto ? { volumeAuto } : {}), ...(panAuto ? { panAuto } : {}) };
+  };
+  // De inserts van een spoor, alleen voor een motor die ze kent (en alleen als er zijn).
+  const fxOf = (tr: TrackSpec) => {
+    if (!fx) return {};
+    const inserts = insertSpecs(tr.inserts, tr.automation, barDur);
+    return inserts.length ? { inserts } : {};
   };
   const stemTrack = (id: string, volumeDb: number, pan: number, invert = false, lanes?: Automation) => {
     const st = stems[id];
@@ -159,12 +219,12 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems }: Spe
   return {
     tracks: [
       ...tracks
-        .filter((tr) => !skip.has(tr.id) && !inStemGroup(song, tr))
+        .filter((tr) => !skip.has(tr.id) && !inStemGroup(song, tr, fx))
         .map((tr) =>
-          needsStem(tr)
-            ? { ...stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase, tr.automation), bus: groupOf(song, tr)?.id }
+          needsStem(tr, fx)
+            ? { ...stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase, tr.automation), ...fxOf(tr), bus: groupOf(song, tr)?.id }
             : tr.kind === "group"
-              ? { id: tr.id, volumeDb: tr.volumeDb ?? 0, pan: tr.pan ?? 0, audible: audible(tr.id), invert: !!tr.phase, ...auto(tr.automation), isBus: true, regions: [] }
+              ? { id: tr.id, volumeDb: tr.volumeDb ?? 0, pan: tr.pan ?? 0, audible: audible(tr.id), invert: !!tr.phase, ...auto(tr.automation), ...fxOf(tr), isBus: true, regions: [] }
               : {
                 id: tr.id,
                 volumeDb: tr.volumeDb ?? 0,
@@ -172,6 +232,7 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems }: Spe
                 audible: audible(tr.id),
                 invert: !!tr.phase,
                 ...auto(tr.automation),
+                ...fxOf(tr),
                 bus: groupOf(song, tr)?.id,
                 regions: regionsOf(song, takes, tr.id, tracks[0].id).map((r) => ({
                   takeId: r.takeId,
@@ -188,6 +249,10 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems }: Spe
         ),
     ],
     masterDb: song.mix?.masterDb ?? 0,
+    ...(() => {
+      const masterInserts = fx ? insertSpecs(song.mix?.masterInserts, song.mix?.masterAutomation, barDur) : [];
+      return masterInserts.length ? { masterInserts } : {};
+    })(),
     ...(() => {
       const masterAuto = inSeconds(song.mix?.masterAutomation?.[VOLUME], barDur);
       return masterAuto ? { masterAuto } : {};

@@ -6,6 +6,9 @@
 // Twee keer: het gewone proefproject en hetzelfde met de tape-stand aan op een
 // ander tempo dan de opnames (varispeed: de motor en de export resamplen allebei).
 // En een derde keer met automation: volume, pan, een EQ-parameter, een groep en de master.
+// Een vierde met alle vijf ingebouwde effecten op sporen, een groep en de master, live
+// in de motor (app 0.24.0 en later), en een vijfde zoals een oudere app het krijgt
+// (sporen met effecten als vooraf uitgerekende stem).
 //
 // node scripts/parity.mjs [adres]      (standaard http://localhost:4027)
 // Playwright: PLAYWRIGHT=<pad naar node_modules/playwright> als hij niet in dit project staat.
@@ -30,6 +33,8 @@ page.on("pageerror", (e) => errors.push(e.message));
 const q = new URLSearchParams(only.slice(1));
 if (variant === "tape") q.set("tape", "1");
 if (variant === "automation") q.set("auto", "1");
+if (variant === "effecten") q.set("fx", "1");
+if (variant === "oud") q.set("legacy", "1");
 await page.goto(`${base}/dev/parity${q.size ? `?${q}` : ""}`, { waitUntil: "networkidle" });
 await page.waitForFunction(() => /klaar|fout/.test(document.querySelector("#parity")?.textContent ?? ""), null, { timeout: 120000 });
 const state = await page.textContent("#parity");
@@ -70,7 +75,7 @@ return fail;
 }
 
 let failed = false;
-for (const variant of ["gewoon", "tape", "automation"]) {
+for (const variant of ["gewoon", "tape", "automation", "effecten", "oud"]) {
   console.log(`Proefproject ${variant}:`);
   if (await run(variant)) failed = true;
 }

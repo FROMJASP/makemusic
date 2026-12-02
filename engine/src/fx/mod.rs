@@ -1,0 +1,621 @@
+//! De ingebouwde effecten in de motor: EQ, compressor, reverb, delay en
+//! limiter, live per buffer, per spoor, per groep en op de master. Dezelfde
+//! parameters als `EFFECTS` in src/lib/effects.ts en dezelfde klank als de
+//! Web Audio-keten daar (`buildEffect`), zodat de export en de motor gelijk
+//! blijven (`pnpm verify:parity`).
+//!
+//! Hoe het in elkaar zit:
+//! - Het scherm stuurt per spoor de inserts (`FxSpec`) mee in het arrangement.
+//! - `FxPass` maakt daar plannen van (`FxPlan`: welk vak, welke waarden en
+//!   lijnen) en, buiten de audiothread, een nieuw effect (`FxUnit`) voor elk
+//!   effect dat er nog niet was. Een effect houdt zijn vak zolang zijn id
+//!   blijft; schuiven verzetten verandert alleen het plan.
+//! - De audiothread bezit de effecten in een rek met vaste vakken (`Rack`).
+//!   Nieuwe en weggehaalde effecten komen via een ringbuffer binnen; wat eruit
+//!   gaat, gaat terug om buiten de audiothread opgeruimd te worden.
+
+pub mod biquad;
+pub mod compressor;
+pub mod delay;
+pub mod reverb;
+
+use std::collections::{HashMap, HashSet};
+
+use serde::Deserialize;
+
+use crate::arrange::Curve;
+use biquad::{Biquad, Coefs, Shape};
+use compressor::{Compressor, Settings};
+use delay::DelayLine;
+use reverb::Convolver;
+
+/// Zoveel effecten kan de motor tegelijk hebben (512 sporen met tien inserts, plus wat ruimte).
+pub const MAX_FX_SLOTS: usize = 8192;
+const MAX_PARAMS: usize = 5;
+
+/// Een insert zoals het scherm hem stuurt.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FxSpec {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub bypass: bool,
+    #[serde(default)]
+    pub params: HashMap<String, f64>,
+    /// Automation per parameter: (seconden, waarde), op volgorde.
+    #[serde(default)]
+    pub auto: HashMap<String, Vec<(f64, f64)>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Kind {
+    Eq,
+    Comp,
+    Reverb,
+    Delay,
+    Limiter,
+}
+
+impl Kind {
+    pub fn parse(s: &str) -> Option<Kind> {
+        Some(match s {
+            "eq" => Kind::Eq,
+            "comp" => Kind::Comp,
+            "reverb" => Kind::Reverb,
+            "delay" => Kind::Delay,
+            "limiter" => Kind::Limiter,
+            _ => return None,
+        })
+    }
+
+    /// De parameters op volgorde, met hun standaardwaarde (zoals `EFFECTS`).
+    pub fn params(self) -> &'static [(&'static str, f64)] {
+        match self {
+            Kind::Eq => &[("low", 0.0), ("mid", 0.0), ("midFreq", 1000.0), ("high", 0.0), ("lowCut", 20.0)],
+            Kind::Comp => &[("threshold", -18.0), ("ratio", 4.0), ("attack", 10.0), ("release", 200.0), ("makeup", 0.0)],
+            Kind::Reverb => &[("size", 2.2), ("predelay", 20.0), ("tone", 6000.0), ("mix", 25.0)],
+            Kind::Delay => &[("time", 375.0), ("feedback", 35.0), ("tone", 4000.0), ("mix", 25.0)],
+            Kind::Limiter => &[("ceiling", -1.0), ("gain", 0.0)],
+        }
+    }
+}
+
+/// Wat de audiothread over één insert weet: welk vak, de waarden en de lijnen.
+pub struct FxPlan {
+    pub slot: usize,
+    pub kind: Kind,
+    vals: [f64; MAX_PARAMS],
+    curves: [Option<Curve>; MAX_PARAMS],
+    moving: bool,
+}
+
+impl FxPlan {
+    /// Parameter `i` op monster `at` van de tijdbalk, in de eenheid van het scherm.
+    #[inline]
+    pub fn at(&self, i: usize, at: u64) -> f64 {
+        match &self.curves[i] {
+            Some(c) => c.raw_at(at as f64),
+            None => self.vals[i],
+        }
+    }
+
+    /// Of er een lijn op een parameter staat.
+    pub fn moving(&self) -> bool {
+        self.moving
+    }
+}
+
+// Hoe de webkant een waarde in een AudioParam zet (`lin` en `gainDb` in effects.ts).
+#[inline]
+fn lin(v: f64, a: f64, b: f64) -> f32 {
+    (a * v + b) as f32
+}
+#[inline]
+fn db_gain(db: f64) -> f32 {
+    10f64.powf(db / 20.0) as f32
+}
+
+struct Eq {
+    f: [[Biquad; 4]; 2],
+    last: [f32; MAX_PARAMS],
+    sr: f64,
+}
+
+impl Eq {
+    fn set(&mut self, p: [f32; MAX_PARAMS]) {
+        if p == self.last {
+            return;
+        }
+        self.last = p;
+        let [low, mid, mid_freq, high, low_cut] = p;
+        let c = [
+            Coefs::new(Shape::Highpass, low_cut, 1.0, 0.0, self.sr),
+            Coefs::new(Shape::LowShelf, 120.0, 1.0, low, self.sr),
+            Coefs::new(Shape::Peaking, mid_freq, 0.9, mid, self.sr),
+            Coefs::new(Shape::HighShelf, 8000.0, 1.0, high, self.sr),
+        ];
+        for ch in self.f.iter_mut() {
+            for (b, c) in ch.iter_mut().zip(c) {
+                b.c = c;
+            }
+        }
+    }
+
+    fn params(p: &FxPlan, at: u64) -> [f32; MAX_PARAMS] {
+        std::array::from_fn(|i| p.at(i, at) as f32)
+    }
+
+    fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool) {
+        let chans = if stereo { 2 } else { 1 };
+        if !p.moving() {
+            self.set(Self::params(p, from));
+        }
+        for i in 0..l.len() {
+            if p.moving() {
+                self.set(Self::params(p, from + i as u64));
+            }
+            for c in 0..chans {
+                let x = if c == 0 { &mut l[i] } else { &mut r[i] };
+                let mut v = *x;
+                for b in self.f[c].iter_mut() {
+                    v = b.tick(v);
+                }
+                *x = v;
+            }
+        }
+        for ch in self.f.iter_mut() {
+            for b in ch.iter_mut() {
+                b.flush();
+            }
+        }
+    }
+}
+
+struct Dyn {
+    c: Compressor,
+    limiter: bool,
+}
+
+impl Dyn {
+    fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool) {
+        let n = l.len();
+        // Limiter: een versterker ervoor (gain), plafond als drempel, vaste rest.
+        if self.limiter {
+            for i in 0..n {
+                let g = db_gain(p.at(1, from + i as u64));
+                l[i] *= g;
+                if stereo {
+                    r[i] *= g;
+                }
+            }
+        }
+        let limiter = self.limiter;
+        self.c.process(from, l, r, stereo, |at| {
+            if limiter {
+                Settings { threshold: p.at(0, at) as f32, knee: 0.0, ratio: 20.0, attack: 0.001, release: 0.08 }
+            } else {
+                Settings {
+                    threshold: p.at(0, at) as f32,
+                    knee: 6.0,
+                    ratio: p.at(1, at) as f32,
+                    attack: lin(p.at(2, at), 1.0 / 1000.0, 0.0),
+                    release: lin(p.at(3, at), 1.0 / 1000.0, 0.0),
+                }
+            }
+        });
+        if !self.limiter {
+            for i in 0..n {
+                let g = db_gain(p.at(4, from + i as u64));
+                l[i] *= g;
+                r[i] *= g;
+            }
+        }
+    }
+}
+
+struct Rev {
+    conv: Convolver,
+    pre: [DelayLine; 2],
+}
+
+impl Rev {
+    fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool) {
+        for i in 0..l.len() {
+            let at = from + i as u64;
+            let mix = p.at(3, at);
+            let (dry, wet) = (lin(mix, -0.5 / 100.0, 1.0), lin(mix, 1.0 / 100.0, 0.0));
+            let pd = lin(p.at(1, at), 1.0 / 1000.0, 0.0);
+            let xl = l[i];
+            let xr = if stereo { r[i] } else { xl };
+            let pl = self.pre[0].tick(xl, pd);
+            let pr = if stereo { self.pre[1].tick(xr, pd) } else { 0.0 };
+            let (wl, wr) = self.conv.tick(pl, pr, stereo);
+            l[i] = xl * dry + wl * wet;
+            r[i] = xr * dry + wr * wet;
+        }
+    }
+}
+
+/// Hoeveel monsters de terugkoppeling van de delay later komt dan de vertraging:
+/// in Chromium leest de terugkoppellus de toonregeling van het vorige blok van 128.
+const FEEDBACK_LAG: usize = 128;
+
+struct Echo {
+    line: [DelayLine; 2],
+    lp: [Biquad; 2],
+    tone: f32,
+    hist: [[f32; FEEDBACK_LAG]; 2],
+    h: usize,
+    sr: f64,
+}
+
+impl Echo {
+    fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool) {
+        let chans = if stereo { 2 } else { 1 };
+        for i in 0..l.len() {
+            let at = from + i as u64;
+            let time = lin(p.at(0, at), 1.0 / 1000.0, 0.0);
+            let fb = lin(p.at(1, at), 1.0 / 100.0, 0.0);
+            let tone = lin(p.at(2, at), 1.0, 0.0);
+            let mix = p.at(3, at);
+            let (dry, wet) = (lin(mix, -0.5 / 100.0, 1.0), lin(mix, 1.0 / 100.0, 0.0));
+            if tone != self.tone {
+                self.tone = tone;
+                let c = Coefs::new(Shape::Lowpass, tone, 1.0, 0.0, self.sr);
+                self.lp[0].c = c;
+                self.lp[1].c = c;
+            }
+            for c in 0..chans {
+                let x = if c == 0 { l[i] } else { r[i] };
+                let back = fb * self.hist[c][self.h];
+                let d = self.line[c].tick(x + back, time);
+                let t = self.lp[c].tick(d);
+                self.hist[c][self.h] = t;
+                let y = x * dry + t * wet;
+                if c == 0 {
+                    l[i] = y;
+                } else {
+                    r[i] = y;
+                }
+            }
+            self.h = (self.h + 1) % FEEDBACK_LAG;
+        }
+        for b in self.lp.iter_mut() {
+            b.flush();
+        }
+    }
+
+    /// Hoe lang hij nog naklinkt: tot de echo's onder -100 dB zijn.
+    fn tail(&self, p: &FxPlan, at: u64) -> u64 {
+        let time = (p.at(0, at) / 1000.0).max(0.0) * self.sr + FEEDBACK_LAG as f64;
+        let fb = (p.at(1, at) / 100.0).clamp(0.0, 0.99);
+        let echoes = if fb <= 1e-6 { 1.0 } else { (1e-5f64).ln() / fb.ln() + 1.0 };
+        (echoes * time + self.sr) as u64
+    }
+}
+
+enum Body {
+    Eq(Box<Eq>),
+    Dyn(Box<Dyn>),
+    Rev(Box<Rev>),
+    Echo(Box<Echo>),
+}
+
+/// Eén effect met zijn toestand. Gemaakt buiten de audiothread.
+pub struct FxUnit {
+    pub kind: Kind,
+    body: Body,
+    /// Zoveel monsters stilte kwam er binnen; na de naklank rekent hij niet meer.
+    idle: u64,
+    tail: u64,
+}
+
+impl FxUnit {
+    pub fn new(kind: Kind, params: &[f64; MAX_PARAMS], sample_rate: u32) -> FxUnit {
+        let sr = sample_rate as f64;
+        let (body, tail) = match kind {
+            Kind::Eq => (Body::Eq(Box::new(Eq { f: Default::default(), last: [f32::NAN; MAX_PARAMS], sr })), sample_rate as u64),
+            Kind::Comp | Kind::Limiter => {
+                let c = Compressor::new(sample_rate);
+                let tail = sample_rate as u64 + c.latency() as u64;
+                (Body::Dyn(Box::new(Dyn { c, limiter: kind == Kind::Limiter })), tail)
+            }
+            Kind::Reverb => {
+                let ir = reverb::impulse(params[0], params[2], sample_rate);
+                let scale = reverb::normalization(&ir, sample_rate);
+                let conv = Convolver::new(&ir, scale);
+                let tail = (conv.frames() + 512) as u64 + (0.5 * sr) as u64;
+                (Body::Rev(Box::new(Rev { conv, pre: [DelayLine::new(0.5, sample_rate), DelayLine::new(0.5, sample_rate)] })), tail)
+            }
+            Kind::Delay => (
+                Body::Echo(Box::new(Echo {
+                    line: [DelayLine::new(2.5, sample_rate), DelayLine::new(2.5, sample_rate)],
+                    lp: Default::default(),
+                    tone: f32::NAN,
+                    hist: [[0.0; FEEDBACK_LAG]; 2],
+                    h: 0,
+                    sr,
+                })),
+                0,
+            ),
+        };
+        FxUnit { kind, body, idle: 0, tail }
+    }
+
+    /// Terug naar stilte (bij het starten van afspelen of springen).
+    pub fn reset(&mut self) {
+        self.idle = 0;
+        match &mut self.body {
+            Body::Eq(e) => {
+                for ch in e.f.iter_mut() {
+                    for b in ch.iter_mut() {
+                        b.reset();
+                    }
+                }
+            }
+            Body::Dyn(d) => d.c.reset(),
+            Body::Rev(r) => {
+                r.conv.reset();
+                r.pre.iter_mut().for_each(|d| d.reset());
+            }
+            Body::Echo(e) => {
+                e.line.iter_mut().for_each(|d| d.reset());
+                e.lp.iter_mut().for_each(|b| b.reset());
+                e.hist = [[0.0; FEEDBACK_LAG]; 2];
+                e.h = 0;
+            }
+        }
+    }
+
+    /// Of de uitgang twee kanalen is als de ingang `stereo` is.
+    fn widens(&self) -> bool {
+        matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb)
+    }
+
+    /// `l` (en `r` bij stereo) in plaats doorrekenen; monster i ligt op `from + i`.
+    /// Geeft terug of het daarna stereo is.
+    pub fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool) -> bool {
+        let n = l.len() as u64;
+        let out_stereo = stereo || self.widens();
+        let silent = l.iter().all(|v| *v == 0.0) && (!stereo || r.iter().all(|v| *v == 0.0));
+        if silent {
+            let tail = match &self.body {
+                Body::Echo(e) => e.tail(p, from),
+                _ => self.tail,
+            };
+            if self.idle >= tail {
+                if out_stereo && !stereo {
+                    r.fill(0.0);
+                }
+                return out_stereo;
+            }
+            self.idle += n;
+        } else {
+            self.idle = 0;
+        }
+        match &mut self.body {
+            Body::Eq(e) => e.process(p, from, l, r, stereo),
+            Body::Dyn(d) => d.process(p, from, l, r, stereo),
+            Body::Rev(v) => v.process(p, from, l, r, stereo),
+            Body::Echo(e) => e.process(p, from, l, r, stereo),
+        }
+        out_stereo
+    }
+}
+
+/// De effecten zoals de audiothread ze bezit: een vast aantal vakken.
+pub type Rack = [Option<Box<FxUnit>>];
+
+/// Een keten door: elk plan met zijn effect uit het rek (ontbreekt het, of is
+/// het van een andere soort, dan gaat het geluid er ongemoeid langs).
+pub fn run_chain(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f32], r: &mut [f32], mut stereo: bool) -> bool {
+    for p in chain {
+        if let Some(Some(u)) = rack.get_mut(p.slot) {
+            if u.kind == p.kind {
+                stereo = u.process(p, from, l, r, stereo);
+            }
+        }
+    }
+    stereo
+}
+
+/// Wat een effect uniek maakt: alleen de galm wordt opnieuw gemaakt als zijn
+/// grootte of klank verandert (dan is het een andere impuls).
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Sig {
+    kind: Kind,
+    a: u64,
+    b: u64,
+}
+
+/// Houdt bij welk effect in welk vak zit. Leeft naast de motor, buiten de audiothread.
+pub struct FxBuilder {
+    sample_rate: u32,
+    live: HashMap<String, (usize, Sig)>,
+    free: Vec<usize>,
+    /// Vakken die net vrijkwamen: pas bij de volgende ronde weer uit te delen,
+    /// zodat een oud arrangement nooit een nieuw effect in zijn vak vindt.
+    cooling: Vec<usize>,
+    next: usize,
+}
+
+/// Een bericht voor de audiothread: vak `slot` krijgt dit effect (of wordt leeg).
+pub type FxMsg = (usize, Option<Box<FxUnit>>);
+
+impl FxBuilder {
+    pub fn new(sample_rate: u32) -> FxBuilder {
+        FxBuilder { sample_rate, live: HashMap::new(), free: vec![], cooling: vec![], next: 0 }
+    }
+
+    /// Een ronde: alle inserts van een nieuw arrangement langs.
+    pub fn pass(&mut self) -> FxPass<'_> {
+        let free = std::mem::take(&mut self.cooling);
+        self.free.extend(free);
+        FxPass { b: self, seen: HashMap::new(), used: HashSet::new(), msgs: vec![] }
+    }
+}
+
+pub struct FxPass<'a> {
+    b: &'a mut FxBuilder,
+    seen: HashMap<String, usize>,
+    used: HashSet<String>,
+    msgs: Vec<FxMsg>,
+}
+
+impl FxPass<'_> {
+    /// De plannen voor een keten inserts. Uitgezette (bypass) en onbekende
+    /// effecten tellen niet mee, net als in `connectChain`.
+    pub fn chain(&mut self, specs: &[FxSpec]) -> Vec<FxPlan> {
+        let sr = self.b.sample_rate;
+        let mut out = vec![];
+        for s in specs {
+            if s.bypass {
+                continue;
+            }
+            let Some(kind) = Kind::parse(&s.kind) else { continue };
+            // Hetzelfde id twee keer (zou niet mogen): elk een eigen effect.
+            let n = self.seen.entry(s.id.clone()).or_insert(0);
+            *n += 1;
+            let key = if *n == 1 { s.id.clone() } else { format!("{}#{}", s.id, n) };
+            self.used.insert(key.clone());
+            let names = kind.params();
+            let mut vals = [0f64; MAX_PARAMS];
+            for (i, (name, def)) in names.iter().enumerate() {
+                vals[i] = s.params.get(*name).copied().filter(|v| v.is_finite()).unwrap_or(*def);
+            }
+            let curves: [Option<Curve>; MAX_PARAMS] =
+                std::array::from_fn(|i| names.get(i).and_then(|(name, _)| s.auto.get(*name)).and_then(|pts| Curve::new(pts, sr, false)));
+            let sig = match kind {
+                Kind::Reverb => Sig { kind, a: vals[0].to_bits(), b: vals[2].to_bits() },
+                _ => Sig { kind, a: 0, b: 0 },
+            };
+            let slot = match self.b.live.get(&key) {
+                Some((slot, old)) if *old == sig => Some(*slot),
+                found => {
+                    if let Some((slot, _)) = found {
+                        // Zelfde effect, andere impuls: het oude vak gaat leeg.
+                        let slot = *slot;
+                        self.msgs.push((slot, None));
+                        self.b.cooling.push(slot);
+                        self.b.live.remove(&key);
+                    }
+                    let slot = self.b.free.pop().or_else(|| {
+                        (self.b.next < MAX_FX_SLOTS).then(|| {
+                            self.b.next += 1;
+                            self.b.next - 1
+                        })
+                    });
+                    if let Some(slot) = slot {
+                        self.msgs.push((slot, Some(Box::new(FxUnit::new(kind, &vals, sr)))));
+                        self.b.live.insert(key.clone(), (slot, sig));
+                    }
+                    slot
+                }
+            };
+            if let Some(slot) = slot {
+                let moving = curves.iter().any(|c| c.is_some());
+                out.push(FxPlan { slot, kind, vals, curves, moving });
+            }
+        }
+        out
+    }
+
+    /// Klaar: effecten die niet meer voorkwamen gaan uit hun vak. Geeft de
+    /// berichten voor de audiothread, in volgorde.
+    pub fn finish(mut self) -> Vec<FxMsg> {
+        let gone: Vec<String> = self.b.live.keys().filter(|k| !self.used.contains(*k)).cloned().collect();
+        for k in gone {
+            if let Some((slot, _)) = self.b.live.remove(&k) {
+                self.msgs.push((slot, None));
+                self.b.cooling.push(slot);
+            }
+        }
+        self.msgs
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(id: &str, kind: &str, params: &[(&str, f64)]) -> FxSpec {
+        FxSpec { id: id.into(), kind: kind.into(), bypass: false, params: params.iter().map(|(k, v)| (k.to_string(), *v)).collect(), auto: HashMap::new() }
+    }
+
+    #[test]
+    fn een_effect_houdt_zijn_vak_zolang_het_bestaat() {
+        let mut b = FxBuilder::new(48000);
+        let mut p = b.pass();
+        let plans = p.chain(&[spec("a", "eq", &[]), spec("b", "delay", &[])]);
+        let msgs = p.finish();
+        assert_eq!(plans.iter().map(|p| p.slot).collect::<Vec<_>>(), vec![0, 1]);
+        assert_eq!(msgs.len(), 2);
+        // Schuif verzet: zelfde vak, geen nieuw effect.
+        let mut p = b.pass();
+        let plans = p.chain(&[spec("a", "eq", &[("low", 6.0)]), spec("b", "delay", &[])]);
+        assert!(p.finish().is_empty());
+        assert_eq!(plans[0].slot, 0);
+        assert_eq!(plans[0].at(0, 0), 6.0);
+        // "a" weg: zijn vak gaat leeg en wordt pas een ronde later weer gebruikt.
+        let mut p = b.pass();
+        p.chain(&[spec("b", "delay", &[]), spec("c", "comp", &[])]);
+        let msgs = p.finish();
+        assert!(msgs.iter().any(|(s, u)| *s == 0 && u.is_none()));
+        assert!(msgs.iter().any(|(s, u)| *s == 2 && u.is_some()));
+        let mut p = b.pass();
+        let plans = p.chain(&[spec("b", "delay", &[]), spec("c", "comp", &[]), spec("d", "eq", &[])]);
+        p.finish();
+        assert_eq!(plans[2].slot, 0);
+    }
+
+    #[test]
+    fn een_andere_galm_is_een_nieuw_effect() {
+        let mut b = FxBuilder::new(48000);
+        let mut p = b.pass();
+        p.chain(&[spec("r", "reverb", &[("size", 1.0)])]);
+        p.finish();
+        let mut p = b.pass();
+        // Alleen mix: zelfde effect.
+        p.chain(&[spec("r", "reverb", &[("size", 1.0), ("mix", 50.0)])]);
+        assert!(p.finish().is_empty());
+        // Grootte: nieuw vak, oude leeg.
+        let mut p = b.pass();
+        let plans = p.chain(&[spec("r", "reverb", &[("size", 2.0)])]);
+        let msgs = p.finish();
+        assert_eq!(plans[0].slot, 1);
+        assert!(msgs.iter().any(|(s, u)| *s == 0 && u.is_none()));
+    }
+
+    #[test]
+    fn uitgezet_effect_doet_niet_mee() {
+        let mut b = FxBuilder::new(48000);
+        let mut p = b.pass();
+        let mut s = spec("a", "eq", &[]);
+        s.bypass = true;
+        assert!(p.chain(&[s, spec("x", "onbekend", &[])]).is_empty());
+    }
+
+    #[test]
+    fn eq_met_alles_op_nul_laat_het_volume_gelijk() {
+        // Lage snee op 20 Hz met Q 1 (+1 dB daar), planken en piek op 0 dB:
+        // een toon van 1 kHz komt er (na het inschakelen) vrijwel gelijk uit.
+        let mut b = FxBuilder::new(48000);
+        let mut p = b.pass();
+        let plans = p.chain(&[spec("a", "eq", &[])]);
+        let msgs = p.finish();
+        let mut rack: Vec<Option<Box<FxUnit>>> = (0..4).map(|_| None).collect();
+        for (s, u) in msgs {
+            rack[s] = u;
+        }
+        let n = 48000;
+        let x: Vec<f32> = (0..n).map(|i| (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / 48000.0).sin() * 0.5).collect();
+        let (mut l, mut r) = (x.clone(), vec![0.0; n]);
+        assert!(!run_chain(&plans, &mut rack, 0, &mut l, &mut r, false));
+        // Even hard (de lage snee schuift de fase op 1 kHz een beetje, niet het volume).
+        let rms = |v: &[f32]| (v.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / v.len() as f64).sqrt();
+        let ratio = rms(&l[n / 2..]) / rms(&x[n / 2..]);
+        assert!((ratio - 1.0).abs() < 0.001, "{ratio}");
+    }
+}

@@ -1,6 +1,8 @@
 # Plan: externe plug-ins (VST3, AU, CLAP) in de motor
 
-Stand: 2-12-2026. Nog niets gebouwd; dit is een plan, Jasper beslist.
+Stand: 2-12-2026. Jasper koos het advies (apart hostproces, eerst de eigen effecten naar Rust,
+CLAP dan VST3 dan AU). Stap 1 is klaar (app 0.24.0): de vijf eigen effecten draaien live in
+`engine/src/fx/`, `verify:parity` -86 dB.
 
 ## Samenvatting
 

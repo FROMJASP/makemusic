@@ -458,6 +458,16 @@ nooit een tweede.
   (`setInserts`); een schuif verzetten werkt de knopen bij zonder herbouw. De
   export bouwt dezelfde keten (`connectChain`). De reverb rekent zijn eigen
   galm uit, zonder impulsbestanden van anderen.
+  **In de motor** (2-12-2026, app 0.24.0, stap 1 van `docs/plugins.md`): dezelfde vijf
+  effecten als Rust in `engine/src/fx/`, live per buffer, per spoor, groep en master, met
+  hun automation. Regel voor regel naar Chromium (biquad, compressor met 6 ms vooruitkijken
+  en stukken van 32, delay met de terugkoppeling een blok van 128 later, galm genormaliseerd
+  als een ConvolverNode), zodat export en motor gelijk klinken (`verify:parity` variant
+  "effecten", -86 dB). Effecten zitten in vaste vakken (`FxBuilder`/`FxPass`, `Player::install`,
+  ringbuffer, oude terug via `fx_back`); een id houdt zijn vak, alleen een andere galm (grootte,
+  toon) is een nieuw effect. Na de naklank rekent een effect in stilte niet. Zwaarte meten:
+  `cargo run --release -p ohmydaw-engine --example fxbench`. Licenties in `THIRD-PARTY-LICENSES.md`.
+  Een nieuwe effectsoort: `fxInEngine` in nativeSpec.ts weigert de compiler tot hij er staat.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2
   of 4 maten, alleen bij opnemen) en regions.
@@ -606,11 +616,13 @@ nooit een tweede.
   30-11-2026, "ja" op het voorstel): alles nieuw gaat in de motor. De site wordt
   de plek voor downloaden; de studio in de browser gaat weg zodra de motor alles
   kan. Tot dan blijft hij staan zoals hij is.
-- **Drums, begeleiding en effecten in de motor** gaan als "stem": per spoor
-  vooraf uitgerekend met de code van de export (`renderStem` in bounce.ts),
-  vóór fader en pan, en als één region (`raw`, niet afgerond) in de motor.
-  Opnieuw alleen als dat spoor verandert (`stemKey`). Audiosporen zonder
-  effecten speelt de motor zelf uit regions. Nog niet: effecten op de master.
+- **Drums in de motor** gaan als "stem": per spoor vooraf uitgerekend met de code
+  van de export (`renderStem` in bounce.ts), vóór inserts, fader en pan, en als één
+  region (`raw`, niet afgerond) in de motor. Opnieuw alleen als dat spoor verandert
+  (`stemKey`). De inserts rekent de motor zelf (`fx` in `buildSpec`, `engineFx()`,
+  `FX_MIN_VERSION` 0.24.0, stems dan `dry`). Een app van voor 0.24.0 krijgt het oude:
+  sporen met effecten en groepen met effecten als stem met de effecten erin, geen
+  effecten op de master (`verify:parity` variant "oud").
   De motor volgt de afronding en fades van `scheduleRegion` punt voor punt.
 - **Elk geluid moet door twee controles** (Jasper, 30-11-2026: "zorg dat dit
   soort dingen zonder mijn testen voorkomen kunnen worden"):

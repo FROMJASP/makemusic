@@ -56,7 +56,7 @@ const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: tru
 import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
 import { keepStorage } from "@/lib/takeStore";
 import { localBackend, serverBackend, type ProjectBackend } from "@/lib/projectStore";
-import { engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
+import { engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
 import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
 import { buildSpec, takeSegments } from "@/lib/nativeSpec";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
@@ -1505,13 +1505,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
 
   /**
-   * Wat de motor moet spelen, uit de huidige stand van het project. Drums,
-   * sporen met effecten en de begeleiding worden eerst uitgerekend (stems);
-   * het geluid van takes gaat mee als de motor het nog niet heeft.
+   * Wat de motor moet spelen, uit de huidige stand van het project. Drums (en
+   * bij een app van voor 0.24.0 ook sporen met effecten) worden eerst
+   * uitgerekend (stems); het geluid van takes gaat mee als de motor het nog niet heeft.
    */
   async function nativeSpec(sr: number, skip: ReadonlySet<string> = new Set()): Promise<ArrangementSpec> {
-    const stems = await stemsFor(data, takes, sr, skip, audible);
-    const spec = buildSpec({ song: data, takes, audible, skip, stems });
+    const fx = engineFx();
+    const stems = await stemsFor(data, takes, sr, skip, audible, fx);
+    const spec = buildSpec({ song: data, takes, audible, skip, stems, fx });
     const stemIds = new Set(Object.values(stems).flatMap((x) => (x ? [x.sampleId] : [])));
     await syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)).filter((id) => !stemIds.has(id)), sr);
     return spec;

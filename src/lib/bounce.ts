@@ -223,9 +223,10 @@ export function saveFile(file: Blob, name: string) {
  * Eén spoor offline uitgerekend vóór zijn fader en pan: de regions of de drums,
  * door de inserts van het spoor. Of de akkoordbegeleiding (`__chords`). Voor de
  * eigen motor van de app: die speelt dit af en doet fader, pan, dempen en solo
- * zelf, zodat het precies klinkt als hier en in de browser.
+ * zelf, zodat het precies klinkt als hier en in de browser. Met `dry` zonder de
+ * inserts: die rekent een motor vanaf app 0.24.0 zelf.
  */
-export async function renderStem(song: SongData, takes: Take[], id: string, sampleRate: number, tail = 2, members: string[] = []): Promise<AudioBuffer> {
+export async function renderStem(song: SongData, takes: Take[], id: string, sampleRate: number, tail = 2, members: string[] = [], dry = false): Promise<AudioBuffer> {
   const bpm = song.bpm ?? 92;
   const barDur = barSec(bpm);
   const bars = flatBars(song);
@@ -247,10 +248,10 @@ export async function renderStem(song: SongData, takes: Take[], id: string, samp
   const win: AutoWindow = { startAt: 0, originBar: 0, barDur, from: 0, to: total + tail / barDur };
   const input = ctx.createGain();
   const out = ctx.createGain();
-  const built = connectChain(ctx, tr.inserts ?? [], input, out);
+  const built = connectChain(ctx, dry ? [] : (tr.inserts ?? []), input, out);
   out.connect(ctx.destination);
   // Volume en pan van dit spoor doet de motor; de lijnen van zijn effecten horen in de stem.
-  automateChannel({ gain: null, pan: null, built }, tr.automation, win);
+  if (!dry) automateChannel({ gain: null, pan: null, built }, tr.automation, win);
   if (tr.kind === "group") {
     // Een groep met effecten: elk lid door zijn eigen inserts, fader, fase en pan
     // (met hun automation), samen door de inserts van de groep, vóór de
