@@ -12,7 +12,7 @@
 
 import type { Take } from "@/db/schema";
 import type { ArrangementSpec } from "@/lib/engine";
-import { regionsOf } from "@/lib/regions";
+import { rateOf, regionsOf } from "@/lib/regions";
 import { tracksOf, type SongData, type TrackSpec } from "@/lib/song";
 
 /** Een vooraf uitgerekend spoor zoals de motor het kent. */
@@ -92,13 +92,13 @@ export function stemKey(song: SongData, takes: Take[], id: string, members: stri
       const mt = tracks.find((t) => t.id === m);
       return [stemKey(song, takes, m), mt?.volumeDb ?? 0, mt?.pan ?? 0, !!mt?.phase];
     });
-    return hash(JSON.stringify(["group", bpm, tr.inserts ?? [], parts]));
+    return hash(JSON.stringify(["group", bpm, !!song.tape, tr.inserts ?? [], parts]));
   }
   const sound =
     tr.kind === "drums"
       ? [tr.drums, song.drumClips?.[tr.id] ?? []]
       : [regionsOf(song, takes, tr.id, tracks[0].id), takes.filter((t) => t.trackId === tr.id || !t.trackId).map((t) => t.id)];
-  return hash(JSON.stringify(["track", bpm, tr.kind ?? "audio", tr.inserts ?? [], sound, song.sections.map((s) => s.bars.length)]));
+  return hash(JSON.stringify(["track", bpm, !!song.tape, tr.kind ?? "audio", tr.inserts ?? [], sound, song.sections.map((s) => s.bars.length)]));
 }
 
 function hash(s: string): string {
@@ -132,6 +132,8 @@ export function stemsNeeded(song: SongData, skip: ReadonlySet<string> = new Set(
 export function buildSpec({ song, takes, audible, skip = new Set(), stems }: SpecInput): ArrangementSpec {
   const barDur = 240 / (song.bpm ?? 92);
   const tracks = tracksOf(song);
+  // Tape-stand: de motor resamplet zelf, met dezelfde sinc als de webkant.
+  const speed = rateOf(song, takes);
   const stemTrack = (id: string, volumeDb: number, pan: number, invert = false) => {
     const st = stems[id];
     return {
@@ -167,6 +169,8 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems }: Spe
                   fadeIn: r.fadeIn,
                   fadeOut: r.fadeOut,
                   gainDb: r.gainDb ?? 0,
+                  // Alleen als hij afwijkt: een motor van voor de tape-stand kent het veld niet.
+                  ...(Math.abs(speed(r) - 1) > 1e-9 ? { rate: speed(r) } : {}),
                 })),
               },
         ),

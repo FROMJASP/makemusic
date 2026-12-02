@@ -5,6 +5,7 @@
 import { audioContext } from "./audio";
 import { getTake, hasTake } from "./takeStore";
 import type { Take } from "@/db/schema";
+import { resample } from "./varispeed";
 
 /** Een aaneengesloten stuk uit één opname, in maten van het hele stuk. */
 export interface Slice {
@@ -341,18 +342,23 @@ export async function decodedTake(id: string): Promise<AudioBuffer | null> {
 export function scheduleRegion(
   ctx: BaseAudioContext,
   buffer: AudioBuffer,
-  r: import("./regions").Region,
-  o: { startAt: number; originBar: number; barDur: number; from: number; to: number; now: number },
+  region: import("./regions").Region,
+  o: { startAt: number; originBar: number; barDur: number; from: number; to: number; now: number; rate?: number },
   out: AudioNode,
 ): AudioBufferSourceNode | null {
   const edge = 0.004; // een paar milliseconden, tegen tikken aan de randen
+  // Tape-stand: de region duurt op de tijdlijn `length / rate`, en zijn fades ook.
+  // Alles hieronder rekent in seconden op de tijdlijn; `r.offset` blijft in het bestand.
+  const rate = o.rate && o.rate > 0 ? o.rate : 1;
+  const tape = Math.abs(rate - 1) > 1e-9;
+  const r = tape ? { ...region, length: region.length / rate, fadeIn: region.fadeIn / rate, fadeOut: region.fadeOut / rate } : region;
   const into = Math.max(0, (o.from - r.start) * o.barDur);
   const until = Math.min(r.length, (o.to - r.start) * o.barDur);
   if (until - into <= 0.005) return null;
   const at = o.startAt + (r.start - o.originBar) * o.barDur + into;
-  const offset = r.offset + into;
+  const offset = r.offset + into * rate;
   if (offset >= buffer.duration) return null;
-  const dur = Math.min(until - into, buffer.duration - offset);
+  const dur = Math.min(until - into, (buffer.duration - offset) / rate);
   const begin = Math.max(at, o.now);
   const skip = begin - at;
 
@@ -375,20 +381,44 @@ export function scheduleRegion(
   g.gain.linearRampToValueAtTime(0, begin + (t1 - t0));
 
   const src = ctx.createBufferSource();
-  src.buffer = buffer;
+  if (!tape) {
+    src.buffer = buffer;
+    src.connect(g);
+    g.connect(out);
+    src.start(begin, offset + skip, Math.max(0.005, dur - skip));
+    return src;
+  }
+  // Tape-stand: zelf resamplen met dezelfde sinc als de motor, op het raster van
+  // monsters van deze context. Monster F op de tijdlijn komt van plek
+  // offset + (F - begin van de region) * rate in het bestand, net als in arrange.rs.
+  const sr = ctx.sampleRate;
+  const regionFrame = Math.round((o.startAt + (r.start - o.originBar) * o.barDur) * sr);
+  const first = Math.round(begin * sr);
+  const frames = Math.max(1, Math.ceil((t1 - t0) * sr) + 1);
+  const fileSr = buffer.sampleRate;
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+  // Een bestand op een andere samplerate dan de context: dat telt mee in de snelheid.
+  const step = (rate * fileSr) / sr;
+  const p0 = region.offset * fileSr + (first - regionFrame) * step;
+  const data = resample(channels, p0, step, frames);
+  const res = ctx.createBuffer(data.length, frames, sr);
+  data.forEach((d, c) => res.copyToChannel(d as Float32Array<ArrayBuffer>, c));
+  src.buffer = res;
   src.connect(g);
   g.connect(out);
-  src.start(begin, offset + skip, Math.max(0.005, dur - skip));
+  src.start(first / sr);
+  src.stop(begin + (t1 - t0));
   return src;
 }
 
 /** Regions van één spoor afspelen, van maat `from` tot maat `to`. */
 export async function playRegions(
   regions: import("./regions").Region[],
-  opts: { startAt: number; originBar: number; barDur: number; from: number; to: number; out: AudioNode },
+  opts: { startAt: number; originBar: number; barDur: number; from: number; to: number; out: AudioNode; rateOf?: (r: import("./regions").Region) => number },
 ): Promise<CompTransport | null> {
   const ctx = await audioContext();
-  const live = regions.filter((r) => r.start < opts.to && r.start + r.length / opts.barDur > opts.from);
+  const rateOf = opts.rateOf ?? (() => 1);
+  const live = regions.filter((r) => r.start < opts.to && r.start + r.length / rateOf(r) / opts.barDur > opts.from);
   if (!live.length) return null;
   const decoded = await Promise.all(live.map((r) => bufferFor(ctx, r.takeId).catch(() => null)));
   const master = ctx.createGain();
@@ -398,7 +428,7 @@ export async function playRegions(
   live.forEach((r, i) => {
     const buffer = decoded[i];
     if (!buffer) return;
-    const src = scheduleRegion(ctx, buffer, r, { ...opts, now }, master);
+    const src = scheduleRegion(ctx, buffer, r, { ...opts, now, rate: rateOf(r) }, master);
     if (src) sources.push(src);
   });
 

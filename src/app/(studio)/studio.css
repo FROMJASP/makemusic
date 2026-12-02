@@ -1688,3 +1688,23 @@ body.strip-dragging, body.strip-dragging * { cursor: var(--cur-grabbing) !import
 /* Tempo, maatsoort en toonsoort: één regel. */
 .studio .tools .lcdbox.mini { display: flex; align-items: center; gap: 6px 8px; height: 32px; box-sizing: border-box; padding: 0 10px; flex-wrap: nowrap; }
 .studio .tools .lcdbox.mini .k { font-size: 9.5px; }
+
+/* Tape-stand (varispeed): een label naast het tempo zolang hij aan staat, zodat je
+   nooit vergeet dat opnames het tempo volgen in snelheid en toonhoogte. */
+.studio .lcdbox .tempowrap { display: contents; }
+.studio .lcdbox .tapetag {
+  all: unset;
+  cursor: var(--cur-pointer);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  padding: 3px 5px 2px;
+  border-radius: 3px;
+  color: #1a1206;
+  background: #e0a040;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4) inset;
+}
+.studio .lcdbox .tapetag:hover { background: #f0b458; }
+.studio .lcdbox .tapetag:disabled { cursor: var(--cur-default); opacity: 0.6; }
+.studio .ctxmenu .menunote { margin: 2px 12px 6px; max-width: 250px; font-size: 11px; line-height: 1.4; color: var(--ink3); white-space: normal; }

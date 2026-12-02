@@ -71,7 +71,7 @@ import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from 
 import { scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { dbToFader, faderToDb } from "@/lib/mixer";
-import { barSec as barSecOf, growToFit, crossfade, leftNeighbour, MIN_LENGTH, place, Region, regionEnd, regionsOf, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
+import { barSec as barSecOf, bpmFor, growToFit, crossfade, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionBpm, regionEnd, regionsOf, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
 import { useHotkeys } from "./Hotkeys";
 import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
@@ -123,7 +123,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Een project waar al iets voorbij het eind staat, groeit bij openen meteen mee.
   const [data, setData] = useState<SongData>(() => {
     const d = structuredClone(song.data) as SongData;
-    growToFit(d);
+    growToFit(d, initialTakes);
     return d;
   });
   /** Alle takes van het project, ook weggegooide (die blijven tot opruimen, voor Ctrl+Z). */
@@ -134,6 +134,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }, [allTakes, data.removedTakes]);
   const [title, setTitle] = useState(song.title);
   const bpm = data.bpm ?? 92;
+  /** Het tempo per region: met tape-stand dat van de opname (zie regions.ts). */
+  const rbpm = useMemo(() => regionBpm({ bpm, tape: data.tape } as SongData, takes), [bpm, data.tape, takes]);
+  /** Met tape-stand: in een callback met de nieuwste stand van het stuk. */
+  const rbpmOf = (d: SongData) => regionBpm(d, takesRef.current);
   const bars = useMemo(() => flatBars(data), [data]);
   const total = Math.max(1, totalBars(data));
   const tracks = tracksOf(data);
@@ -173,7 +177,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const next = structuredClone(prev) as SongData;
       fn(next);
       // Komt er iets voorbij het eind, dan wordt het stuk langer (afspelen, motor en export volgen).
-      growToFit(next);
+      growToFit(next, takesRef.current);
       return next;
     });
   }
@@ -1282,7 +1286,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         }
         const list = regionsOf(data, takes, tr.id, firstTrackId);
         if (!list.length) continue;
-        void playRegions(list, { startAt: at, originBar: a, barDur, from: a, to: b, out: mixer.input(tr.id) }).then(
+        void playRegions(list, { startAt: at, originBar: a, barDur, from: a, to: b, out: mixer.input(tr.id), rateOf: rateOf(data, takes) }).then(
           (c) => c && comps.current.push(c),
         );
       }
@@ -1473,7 +1477,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         const list = regs[tid] ?? regionsOf(d, all, tid, first);
         const offset = row.offsetMs / 1000;
         const length = Math.min(row.barCount * barSecOf(songBpm), Math.max(MIN_LENGTH, row.durationMs / 1000 - offset));
-        regs[tid] = place(list, { id: crypto.randomUUID(), takeId: row.id, start: at ?? row.startBar, offset, length, fadeIn: 0, fadeOut: 0 }, songBpm);
+        regs[tid] = place(list, { id: crypto.randomUUID(), takeId: row.id, start: at ?? row.startBar, offset, length, fadeIn: 0, fadeOut: 0 }, regionBpm(d, all));
       }
       d.regions = regs;
       // Vervangen: wat nergens meer klinkt (niet in de regions en niet in een andere
@@ -1851,9 +1855,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     editRegions(p.trackId, (list, d) => {
       const songBpm = d.bpm ?? 92;
       const offset = take.offsetMs / 1000 + (a - take.startBar) * barSecOf(take.bpm || songBpm);
-      const length = Math.min((end - a) * barSecOf(songBpm), takeSeconds(take) - offset);
+      // Met tape-stand is een maat op de tijdlijn een maat van de opname.
+      const length = Math.min((end - a) * barSecOf(d.tape ? take.bpm || songBpm : songBpm), takeSeconds(take) - offset);
       if (length <= MIN_LENGTH) return list;
-      return place(list, { id: crypto.randomUUID(), takeId: take.id, start: a, offset, length, fadeIn: 0, fadeOut: 0 }, songBpm);
+      return place(list, { id: crypto.randomUUID(), takeId: take.id, start: a, offset, length, fadeIn: 0, fadeOut: 0 }, rbpmOf(d));
     });
   }
 
@@ -1931,7 +1936,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const start = pos;
       editRegions(
         trackId,
-        (list, d) => place(list, { id: crypto.randomUUID(), takeId: row.id, start, offset: 0, length: seconds, fadeIn: 0, fadeOut: 0 }, d.bpm ?? 92),
+        (list, d) => place(list, { id: crypto.randomUUID(), takeId: row.id, start, offset: 0, length: seconds, fadeIn: 0, fadeOut: 0 }, regionBpm(d, [...takesRef.current, row])),
         [row],
       );
       // Meerdere bestanden komen achter elkaar.
@@ -1994,7 +1999,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Waar het stuk eindigt: de laatste maat, of later als er een region doorloopt. */
   function songEnd(): number {
     let end = total;
-    for (const tr of tracks) for (const r of regionsOf(data, takes, tr.id, firstTrackId)) end = Math.max(end, regionEnd(r, bpm));
+    for (const tr of tracks) for (const r of regionsOf(data, takes, tr.id, firstTrackId)) end = Math.max(end, regionEnd(r, rbpm));
     for (const list of Object.values(data.drumClips ?? {})) for (const c of list) end = Math.max(end, c.start + c.bars);
     return Math.ceil(end - 1e-6);
   }
@@ -2040,15 +2045,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const XFADE = 0.1;
   function crossfadeSelected(seconds = XFADE) {
     if (!selRegion) return;
-    editRegions(selRegion.trackId, (l, d) => crossfade(l, selRegion.id, seconds, d.bpm ?? 92, sourceSeconds));
+    editRegions(selRegion.trackId, (l, d) => crossfade(l, selRegion.id, seconds, rbpmOf(d), sourceSeconds));
   }
 
   /** Het rechtermuisknop-menu van een region. */
   function regionMenu(trackId: string, r: Region): MenuItem[] {
     const list = regionsOf(data, takes, trackId, firstTrackId);
-    const left = leftNeighbour(list, r, bpm);
-    const inside = cursor > r.start + 1e-6 && cursor < regionEnd(r, bpm) - 1e-6;
-    const hasX = !!left && regionEnd(left, bpm) > r.start + 1e-6;
+    const left = leftNeighbour(list, r, rbpm);
+    const inside = cursor > r.start + 1e-6 && cursor < regionEnd(r, rbpm) - 1e-6;
+    const hasX = !!left && regionEnd(left, rbpm) > r.start + 1e-6;
     return [
       { kind: "title", label: s.regionMenu },
       { label: s.cmds.split, disabled: !inside, hint: hot.label("split"), onClick: () => splitAtCursor() },
@@ -2056,9 +2061,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         label: s.cmds.crossfade,
         disabled: !left,
         hint: hot.label("crossfade"),
-        onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, XFADE, d.bpm ?? 92, sourceSeconds)),
+        onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, XFADE, rbpmOf(d), sourceSeconds)),
       },
-      ...(hasX ? [{ label: s.removeCrossfade, onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, 0, d.bpm ?? 92, sourceSeconds)) }] : []),
+      ...(hasX ? [{ label: s.removeCrossfade, onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, 0, rbpmOf(d), sourceSeconds)) }] : []),
       { label: s.removeFades, disabled: !r.fadeIn && !r.fadeOut, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? setFades(x, 0, 0) : x))) },
       { label: s.resetGain, disabled: !r.gainDb, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? regionGain(x, 0) : x))) },
       { kind: "sep" },
@@ -2090,11 +2095,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       let changed = false;
       for (const at of cuts) {
         const hit = list.find((r) =>
-          (!sel && selRegion ? r.id === selRegion.id : true) && at > r.start + 1e-9 && at < regionEnd(r, bpm) - 1e-9,
+          (!sel && selRegion ? r.id === selRegion.id : true) && at > r.start + 1e-9 && at < regionEnd(r, rbpm) - 1e-9,
         );
         if (!hit) continue;
         const newId = crypto.randomUUID();
-        list = splitRegion(list, hit.id, at, bpm, newId);
+        list = splitRegion(list, hit.id, at, rbpm, newId);
         changed = true;
         // Het stuk na de eerste knip is wat je eruit knipt (of rechts van de cursor).
         if (at === cuts[0] && (!middle || tr.id === selected)) middle = { trackId: tr.id, id: newId };
@@ -3076,14 +3081,30 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               {tapped && tapped > 0 ? tapped.toFixed(2) : "- - -"}
             </button>
           ) : (
-            <TempoField
-              bpm={bpm}
-              disabled={recording}
-              editing={meta === "tempo"}
-              title={s.tempoHint}
-              onEdit={(on) => setMeta(on ? "tempo" : null)}
-              onSet={(n) => n !== bpm && update((d) => void (d.bpm = n))}
-            />
+            <span
+              className="tempowrap"
+              onContextMenu={(e) =>
+                ctx.open(e, [
+                  { kind: "title", label: s.tempoSettings },
+                  { label: s.tapeMode, checked: !!data.tape, disabled: recording, onClick: () => update((d) => void (d.tape = !d.tape || undefined)) },
+                  { kind: "custom", render: () => <p className="menunote">{s.tapeExplain}</p> },
+                ])
+              }
+            >
+              <TempoField
+                bpm={bpm}
+                disabled={recording}
+                editing={meta === "tempo"}
+                title={s.tempoHint}
+                onEdit={(on) => setMeta(on ? "tempo" : null)}
+                onSet={(n) => n !== bpm && update((d) => void (d.bpm = n))}
+              />
+            </span>
+          )}
+          {data.tape && (
+            <button className="tapetag" disabled={recording} title={s.tapeTagHint} onClick={() => update((d) => void delete d.tape)}>
+              {s.tapeTag}
+            </button>
           )}
           <span className="k">{s.meter}</span>
           <span className="v">4/4</span>
@@ -3435,6 +3456,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               shown={Math.max(total + 4, shown)}
               total={total}
               bpm={bpm}
+              regionBpm={rbpm}
               grid={grid}
               cursor={cursor}
               sel={sel}
@@ -3467,7 +3489,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               }}
               onMoveRegion={(tid, next) => {
                 setSelRegion({ trackId: tid, id: next.id });
-                editRegions(tid, (l, d) => place(l.filter((x) => x.id !== next.id), next, d.bpm ?? 92));
+                editRegions(tid, (l, d) => place(l.filter((x) => x.id !== next.id), next, rbpmOf(d)));
               }}
               onRegionMenu={(e, tid, r) => {
                 setSelected(tid);
@@ -3816,12 +3838,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                       const members = ordered.filter((o) => o.tr.group === tr.id);
                       const n = Math.max(1, members.length);
                       const rowH = heightOf(tr) / n;
-                      const spb = barSecOf(bpm);
                       return members.map(({ tr: m, i: mi }, k) => {
                         const mc = m.color ?? TRACK_COLORS[mi % TRACK_COLORS.length];
                         const blocks = m.kind === "drums"
                           ? (data.drumClips?.[m.id] ?? []).map((c) => ({ id: c.id, at: c.start, len: c.bars }))
-                          : m.kind === "group" ? [] : regionsOf(data, takes, m.id, firstTrackId).map((r) => ({ id: r.id, at: r.start, len: r.length / spb }));
+                          : m.kind === "group" ? [] : regionsOf(data, takes, m.id, firstTrackId).map((r) => ({ id: r.id, at: r.start, len: regionEnd(r, rbpm) - r.start }));
                         return blocks.map((bl) => (
                           <span
                             key={`${m.id}-${bl.id}`}
@@ -3918,7 +3939,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                         take={takes.find((t) => t.id === r.takeId)}
                         color={color}
                         barW={barW}
-                        bpm={bpm}
+                        bpm={bpmFor(rbpm, r)}
                         h={heightOf(tr)}
                         grid={grid}
                         rev={audioRev}
@@ -3947,7 +3968,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                           // Verplaatsen en bijsnijden schuiven wat eronder ligt opzij; fades en
                           // volume veranderen alleen deze region, zodat een crossfade blijft staan.
                           if (mode === "move" || mode === "trimStart" || mode === "trimEnd") {
-                            editRegions(tr.id, (l, d) => place(l.filter((x) => x.id !== next.id), next, d.bpm ?? 92));
+                            editRegions(tr.id, (l, d) => place(l.filter((x) => x.id !== next.id), next, rbpmOf(d)));
                           } else {
                             editRegions(tr.id, (l) => l.map((x) => (x.id === next.id ? next : x)));
                           }
@@ -4030,7 +4051,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                   // Een maat is in gebruik als een region uit deze take hem op het spoor laat klinken.
                   const lit = (bar: number) =>
                     pv ? bar >= Math.min(pv.from, pv.to) && bar <= Math.max(pv.from, pv.to)
-                      : regs.some((rg) => rg.takeId === tk.id && rg.start <= bar + 0.5 && regionEnd(rg, bpm) >= bar + 0.5);
+                      : regs.some((rg) => rg.takeId === tk.id && rg.start <= bar + 0.5 && regionEnd(rg, rbpm) >= bar + 0.5);
                   const barOf = (e: React.PointerEvent<HTMLElement>) => {
                     const box = e.currentTarget.getBoundingClientRect();
                     return Math.max(r.from, Math.min(r.to, r.from + Math.floor((e.clientX - box.left) / barW)));

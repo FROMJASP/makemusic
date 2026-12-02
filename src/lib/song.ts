@@ -82,6 +82,12 @@ export interface SongData {
   key: Key;
   /** Tempo voor het afspelen. */
   bpm?: number;
+  /**
+   * Tape-stand (varispeed), zoals een bandrecorder: opnames spelen met snelheid
+   * `bpm / tempo van de opname`, dus sneller en hoger als je het tempo verhoogt,
+   * en ze blijven op hun maten staan. Uit (of afwezig): een seconde is een seconde.
+   */
+  tape?: boolean;
   /** De gekozen metgezel(len) van de quest, als toonsoort. */
   questKeys?: Key[];
   sections: Section[];

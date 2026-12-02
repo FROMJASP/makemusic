@@ -7,7 +7,7 @@
 
 import { chromium } from "playwright";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -208,6 +208,60 @@ const SHOTS = {
       { x: 0, y: 0, width: 1440, height: 860 },
     );
   },
+
+  // 2026-12-02: tape-stand (varispeed)
+  tape: () =>
+    clip(
+      "tape",
+      async (p) => {
+        await project(p, { tracks: 1, drums: false });
+        // Twee maten op 80 bpm met een tik op elke tel, zodat je ziet dat ze op het raster blijven.
+        const SR = 48000, bpm = 80, beat = 60 / bpm, n = Math.round(SR * beat * 8);
+        const wav = Buffer.alloc(44 + n * 2);
+        wav.write("RIFF", 0); wav.writeUInt32LE(36 + n * 2, 4); wav.write("WAVE", 8); wav.write("fmt ", 12);
+        wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(SR, 24);
+        wav.writeUInt32LE(SR * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write("data", 36); wav.writeUInt32LE(n * 2, 40);
+        for (let i = 0; i < n; i++) {
+          const t = (i / SR) % beat;
+          const v = Math.exp(-t * 9) * Math.sin(2 * Math.PI * 196 * (i / SR)) * ((i / SR / beat) % 4 < 1 ? 0.9 : 0.55);
+          wav.writeInt16LE(Math.round(v * 32000), 44 + i * 2);
+        }
+        const file = join(mkdtempSync(join(tmpdir(), "devlog-tape-")), "Riff.wav");
+        writeFileSync(file, wav);
+        await p.locator(".lcdbox .v.click.tempo").click();
+        await p.locator(".lcdbox input.v.edit.tempo").fill(String(bpm));
+        await p.keyboard.press("Enter");
+        await p.locator('input[type="file"][accept^="audio"]').first().setInputFiles(file);
+        await p.waitForSelector(".clip.rg");
+        await p.mouse.click(1000, 600);
+        await p.waitForTimeout(1200);
+      },
+      async (p) => {
+        const tempo = p.locator(".lcdbox .v.click.tempo");
+        const tb = await tempo.boundingBox();
+        const at = { x: tb.x + tb.width / 2, y: tb.y + tb.height / 2 };
+        await glide(p, { x: 700, y: 300 }, at, 600);
+        await tempo.click({ button: "right" });
+        await p.waitForTimeout(900);
+        const item = p.locator(".ctxmenu button", { hasText: "Tape mode" });
+        const ib = await item.boundingBox();
+        await glide(p, at, { x: ib.x + 60, y: ib.y + ib.height / 2 }, 400);
+        await item.click();
+        await p.waitForTimeout(700);
+        // Tempo omhoog slepen: de opname blijft op zijn maten en speelt sneller (en hoger).
+        await glide(p, { x: ib.x + 60, y: ib.y + 10 }, at, 400);
+        await p.mouse.down();
+        await glide(p, at, { x: at.x, y: at.y - 120 }, 1500);
+        await p.mouse.up();
+        await p.waitForTimeout(700);
+        await p.mouse.down();
+        await glide(p, at, { x: at.x, y: at.y + 60 }, 1200);
+        await p.mouse.up();
+        await p.mouse.move(900, 600);
+        await p.waitForTimeout(900);
+      },
+      { x: 0, y: 30, width: 1140, height: 240 },
+    ),
 
   // 2026-12-01: Edit | Mix
   "edit-mix": () =>

@@ -18,6 +18,8 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
+use crate::varispeed::Kernel;
+
 /// Een take, uitgepakt op de samplerate van de motor. Per kanaal een rij.
 pub struct Sample {
     pub channels: Vec<Vec<f32>>,
@@ -47,6 +49,11 @@ pub struct RegionSpec {
     /// verliest de eerste klap van een drumspoor zijn aanslag.
     #[serde(default)]
     pub raw: bool,
+    /// Tape-stand: afspeelsnelheid (2 is twee keer zo snel en een octaaf hoger).
+    /// `length` en de fades blijven seconden in het bestand; op de tijdbalk duurt
+    /// de region `length / rate`. Zonder (of 1): zoals altijd.
+    #[serde(default)]
+    pub rate: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -86,7 +93,10 @@ pub struct RegionPlan {
     start: i64,
     /// In monsters in het bestand.
     offset: i64,
+    /// Op de tijdbalk, in monsters (met tape-stand dus niet die van het bestand).
     length: i64,
+    /// Tape-stand: de resampler, en waar in het bestand de region begint (een breuk mag).
+    tape: Option<(Kernel, f64)>,
     fade_in: f64,
     fade_out: f64,
     gain: f32,
@@ -228,6 +238,29 @@ impl Arrangement {
                     .iter()
                     .filter_map(|r| {
                         let sample = samples.get(&r.take_id)?.clone();
+                        let rate = r.rate.filter(|v| v.is_finite() && *v > 0.0 && (v - 1.0).abs() > 1e-9);
+                        if let Some(rate) = rate {
+                            // Tape-stand: alles op de tijdbalk is `rate` keer korter.
+                            let kernel = Kernel::new(rate);
+                            let rate = kernel.rate;
+                            let pos = r.offset.max(0.0) * sr;
+                            let room = ((sample.frames() as f64 - pos) / rate).floor() as i64;
+                            let length = ((r.length / rate * sr).round() as i64).min(room);
+                            if length <= 0 {
+                                return None;
+                            }
+                            return Some(RegionPlan {
+                                sample,
+                                start: (r.start * sr).round() as i64,
+                                offset: pos.floor() as i64,
+                                length,
+                                tape: Some((kernel, pos)),
+                                fade_in: r.fade_in.max(0.0) / rate * sr,
+                                fade_out: r.fade_out.max(0.0) / rate * sr,
+                                gain: db_to_gain(r.gain_db),
+                                raw: r.raw,
+                            });
+                        }
                         let offset = (r.offset.max(0.0) * sr).round() as i64;
                         // Niet langer dan wat er in het bestand staat.
                         let room = sample.frames() as i64 - offset;
@@ -240,6 +273,7 @@ impl Arrangement {
                             start: (r.start * sr).round() as i64,
                             offset,
                             length,
+                            tape: None,
                             fade_in: r.fade_in.max(0.0) * sr,
                             fade_out: r.fade_out.max(0.0) * sr,
                             gain: db_to_gain(r.gain_db),
@@ -281,10 +315,10 @@ impl Arrangement {
             }
             let chans = &r.sample.channels;
             let stereo = chans.len() >= 2;
+            let mut tv = [0f64; 2];
             for at in a..b {
                 let i = (at - from) as usize;
                 let into = at - r.start;
-                let src = (r.offset + into) as usize;
                 // Waar het afspelen in deze region instapte.
                 let t0 = (entry - r.start).max(0) as f64;
                 let mut g = r.envelope(into as f64, t0, self.edge);
@@ -292,6 +326,20 @@ impl Arrangement {
                 if r.raw && r.start < entry && self.edge > 0.0 {
                     g *= ((at - entry) as f64 / self.edge).min(1.0) as f32;
                 }
+                if let Some((k, pos)) = &r.tape {
+                    // Tape-stand: monster `into` van de region komt van plek pos + into * rate.
+                    if g != 0.0 {
+                        k.read(chans, pos + into as f64 * k.rate, &mut tv);
+                        if stereo {
+                            left[i] += tv[0] as f32 * g;
+                            right[i] += tv[1] as f32 * g;
+                        } else {
+                            mono[i] += tv[0] as f32 * g;
+                        }
+                    }
+                    continue;
+                }
+                let src = (r.offset + into) as usize;
                 if stereo {
                     left[i] += chans[0][src] * g;
                     right[i] += chans[1][src] * g;
@@ -553,7 +601,7 @@ mod tests {
     }
 
     fn region(start: f64, offset: f64, length: f64) -> RegionSpec {
-        RegionSpec { take_id: "t".into(), start, offset, length, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false }
+        RegionSpec { take_id: "t".into(), start, offset, length, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None }
     }
 
     #[test]
@@ -679,7 +727,7 @@ mod tests {
                     invert: false,
                     is_bus: false,
                     bus: None,
-                    regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 2.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false }],
+                    regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 2.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false, rate: None }],
                 },
             ],
             master_db: 0.0,
@@ -692,6 +740,108 @@ mod tests {
         let (mut wl, mut wr) = (vec![0.0; total], vec![0.0; total]);
         Mixdown::new(total).mix(&a, 0, 0, &mut wl, &mut wr);
         for chunk in [128usize, 97] {
+            let mut md = Mixdown::new(chunk);
+            let (mut pl, mut pr) = (vec![0.0; total], vec![0.0; total]);
+            let mut f = 0;
+            while f < total {
+                let n = chunk.min(total - f);
+                md.mix(&a, f as u64, 0, &mut pl[f..f + n], &mut pr[f..f + n]);
+                f += n;
+            }
+            assert_eq!(pl, wl, "links, buffer van {chunk}");
+            assert_eq!(pr, wr, "rechts, buffer van {chunk}");
+        }
+    }
+
+    fn sine(freq: f64, frames: usize) -> Arc<Sample> {
+        Arc::new(Sample { channels: vec![(0..frames).map(|i| (2.0 * std::f64::consts::PI * freq * i as f64 / SR as f64).sin() as f32).collect()] })
+    }
+
+    /// Hoe vaak het signaal van onder naar boven door nul gaat.
+    fn doorgangen(x: &[f32]) -> usize {
+        x.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count()
+    }
+
+    #[test]
+    fn tape_twee_keer_zo_snel_is_half_zo_lang_met_het_dubbele_aantal_doorgangen() {
+        // Een toon van 10 Hz, 2 s lang (2000 monsters): 20 doorgangen in het bestand.
+        let samples = HashMap::from([("t".to_string(), sine(10.0, 2000))]);
+        let mut spec = region(0.0, 0.0, 2.0);
+        let (mut m, mut l, mut r) = (vec![0.0; 2000], vec![0.0; 2000], vec![0.0; 2000]);
+        one(spec.clone(), &samples).render_track(0, 0, 0, &mut m, &mut l, &mut r);
+        let gewoon = doorgangen(&m[..2000]);
+        // Met de hand: 10 Hz over 2 s, de eerste begint op nul (niet meegeteld): 19.
+        assert_eq!(gewoon, 19);
+        spec.rate = Some(2.0);
+        one(spec.clone(), &samples).render_track(0, 0, 0, &mut m, &mut l, &mut r);
+        // Op de tijdbalk 1 s (1000 monsters), daarna stil.
+        assert!(m[1000..].iter().all(|v| *v == 0.0));
+        assert!(m[990].abs() > 0.0 || m[995].abs() > 0.0);
+        // 20 Hz over 1 s: weer 19 doorgangen, maar in de helft van de tijd. Per seconde
+        // het dubbele: tot en met 0,5 s (een paar monsters speling rond nul) 10 tegen 5.
+        assert_eq!(doorgangen(&m[..1000]), 19);
+        assert_eq!(doorgangen(&m[..511]), 10);
+        // De golf klopt: monster 250 is sin(2 pi 20 * 0,25) = 0 en 262 is sin(2 pi 20 * 0,2625) = 1.
+        assert!(m[262] > 0.99 && m[262] < 1.01, "{}", m[262]);
+        // Half zo snel: twee keer zo lang (4000 monsters) en een octaaf lager.
+        spec.rate = Some(0.5);
+        let (mut m, mut l, mut r) = (vec![0.0; 5000], vec![0.0; 5000], vec![0.0; 5000]);
+        one(spec, &samples).render_track(0, 0, 0, &mut m, &mut l, &mut r);
+        assert!(m[3990].abs() > 0.0 || m[3980].abs() > 0.0);
+        assert!(m[4000..].iter().all(|v| *v == 0.0));
+        // 5 Hz: tot en met 1 s doorgangen op 0,2, 0,4, 0,6, 0,8 en 1 s.
+        assert_eq!(doorgangen(&m[..1011]), 5);
+        assert_eq!(doorgangen(&m[..4000]), 19);
+    }
+
+    #[test]
+    fn tape_fades_en_offset_rekenen_in_het_bestand() {
+        // Constant 1, 1 s fade in in het bestand: twee keer zo snel is dat 0,5 s op de tijdbalk.
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 4000]] }))]);
+        let mut spec = region(0.0, 0.5, 2.0);
+        spec.fade_in = 1.0;
+        spec.rate = Some(2.0);
+        let (mut m, mut l, mut r) = (vec![0.0; 1200], vec![0.0; 1200], vec![0.0; 1200]);
+        one(spec, &samples).render_track(0, 0, 0, &mut m, &mut l, &mut r);
+        // Halverwege de fade (monster 250) de helft, daarna vol, na 1000 monsters stil.
+        assert!((m[250] - 0.5).abs() < 2e-3, "{}", m[250]);
+        assert!((m[700] - 1.0).abs() < 2e-3, "{}", m[700]);
+        assert_eq!(m[1000], 0.0);
+    }
+
+    #[test]
+    fn tape_in_stukjes_is_hetzelfde_als_in_een_keer() {
+        let samples = HashMap::from([
+            ("t".to_string(), sine(37.0, 3000)),
+            ("s".to_string(), Arc::new(Sample { channels: vec![(0..3000).map(|i| ((i as f32) * 0.01).sin()).collect(), (0..3000).map(|i| ((i as f32) * 0.023).cos()).collect()] })),
+        ]);
+        let mut ra = region(0.2, 0.1, 1.5);
+        ra.rate = Some(1.37);
+        let spec = ArrangementSpec {
+            tracks: vec![
+                TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, regions: vec![ra] },
+                TrackSpec {
+                    id: "b".into(),
+                    volume_db: 0.0,
+                    pan: 0.6,
+                    audible: true,
+                    invert: false,
+                    is_bus: false,
+                    bus: None,
+                    regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 1.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false, rate: Some(0.6) }],
+                },
+            ],
+            master_db: 0.0,
+            click_db: 0.0,
+            click_pan: 0.0,
+            click_audible: true,
+        };
+        let a = Arrangement::build(&spec, &samples, SR);
+        let total = 3000;
+        let (mut wl, mut wr) = (vec![0.0; total], vec![0.0; total]);
+        Mixdown::new(total).mix(&a, 0, 0, &mut wl, &mut wr);
+        assert!(wl.iter().any(|v| v.abs() > 0.1));
+        for chunk in [128usize, 97, 1] {
             let mut md = Mixdown::new(chunk);
             let (mut pl, mut pr) = (vec![0.0; total], vec![0.0; total]);
             let mut f = 0;

@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Take } from "@/db/schema";
 import type { TrackSpec } from "@/lib/song";
-import { barSec, snap, type Region } from "@/lib/regions";
+import { barSec, bpmFor, snap, type BpmOf, type Region } from "@/lib/regions";
 import type { DrumClip } from "@/lib/drums";
 import { peaksFor } from "@/lib/comp";
 import { takeSeconds } from "@/lib/regions";
@@ -25,7 +25,7 @@ export interface VColumn {
 }
 
 export function VerticalEdit({
-  columns, takes, barH, shown, total, bpm, grid, cursor, sel, selRegion, sections, headRef,
+  columns, takes, barH, shown, total, bpm, regionBpm, grid, cursor, sel, selRegion, sections, headRef,
   renderHead, onCursor, onSel, onSelectRegion, onMoveRegion, onRegionMenu, playing,
 }: {
   columns: VColumn[];
@@ -35,6 +35,8 @@ export function VerticalEdit({
   shown: number;
   total: number;
   bpm: number;
+  /** Tempo per region (tape-stand); zonder het tempo van het stuk. */
+  regionBpm?: BpmOf;
   grid: number;
   cursor: number;
   sel: { from: number; to: number } | null;
@@ -109,7 +111,7 @@ export function VerticalEdit({
                   take={takes.find((t) => t.id === r.takeId)}
                   color={c.color}
                   barH={barH}
-                  bpm={bpm}
+                  bpm={bpmFor(regionBpm ?? bpm, r)}
                   grid={grid}
                   selected={selRegion?.id === r.id}
                   onSelect={() => onSelectRegion(c.tr.id, r)}

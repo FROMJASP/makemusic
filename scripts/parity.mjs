@@ -3,6 +3,9 @@
 // (cargo example render), en vergelijkt het geluid monster voor monster.
 // Faalt als het verschil boven de drempel komt.
 //
+// Twee keer: het gewone proefproject en hetzelfde met de tape-stand aan op een
+// ander tempo dan de opnames (varispeed: de motor en de export resamplen allebei).
+//
 // node scripts/parity.mjs [adres]      (standaard http://localhost:4027)
 // Playwright: PLAYWRIGHT=<pad naar node_modules/playwright> als hij niet in dit project staat.
 
@@ -18,11 +21,14 @@ const base = process.argv[2] ?? "http://localhost:4027";
 const only = process.env.ONLY ? `?only=${process.env.ONLY}` : "";
 const LIMIT_DB = -50; // verschil ten opzichte van het signaal, als RMS
 
+async function run(variant) {
 const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] });
 const page = await b.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
-await page.goto(`${base}/dev/parity${only}`, { waitUntil: "networkidle" });
+const q = new URLSearchParams(only.slice(1));
+if (variant === "tape") q.set("tape", "1");
+await page.goto(`${base}/dev/parity${q.size ? `?${q}` : ""}`, { waitUntil: "networkidle" });
 await page.waitForFunction(() => /klaar|fout/.test(document.querySelector("#parity")?.textContent ?? ""), null, { timeout: 120000 });
 const state = await page.textContent("#parity");
 if (state !== "klaar") throw new Error(`pagina: ${state} ${errors.join(" ")}`);
@@ -58,7 +64,15 @@ for (const c of [0, 1]) {
   if (!(rel < LIMIT_DB)) fail = true;
 }
 fs.rmSync(dir, { recursive: true, force: true });
-if (fail) {
+return fail;
+}
+
+let failed = false;
+for (const variant of ["gewoon", "tape"]) {
+  console.log(`Proefproject ${variant}:`);
+  if (await run(variant)) failed = true;
+}
+if (failed) {
   console.log(`Motor en browser klinken niet gelijk (drempel ${LIMIT_DB} dB).`);
   process.exit(1);
 }

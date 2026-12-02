@@ -14,6 +14,20 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-02",
+    version: "0.19.0",
+    title: "Tape mode: record slow, play it back fast",
+    items: [
+      "Right-click the tempo and turn on Tape mode (varispeed). Now your recordings behave like tape: record a hard part at a slow tempo, raise the tempo, and it plays back faster and higher, right on the bars where you played it. Lower the tempo and it gets slower and deeper.",
+      "A TAPE label next to the tempo shows it's on; click it to turn tape mode off. It's saved with your project.",
+      "Every recording keeps the tempo it was recorded at, so you can mix takes from different tempos. Speed goes from a quarter to four times the original.",
+      "It sounds the same when you play, export or bounce stems. The speed change uses a high-quality resampler (no zipper or aliasing when you speed up), in the app's own engine and in the export.",
+    ],
+    media: [
+      { src: "/devlog/tape.mp4", alt: "Turning on Tape mode from the tempo menu and dragging the tempo up; the recording stays on its bars", caption: "Tape mode on, tempo up: the riff stays on its bars and plays faster." },
+    ],
+  },
+  {
+    date: "2026-12-02",
     title: "A cleaner toolbar, a mixer you can rearrange",
     items: [
       "The toolbar is one low row: zoom, grid and tempo on the left, the transport and your position in the middle, Click and Count In on the right.",

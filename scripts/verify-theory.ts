@@ -16,7 +16,8 @@ import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../sr
 import { detectPitch } from "../src/lib/pitch";
 import { encodeWav } from "../src/lib/wav";
 import { moveTo, orderOf } from "../src/lib/trackOrder";
-import { growToFit } from "../src/lib/regions";
+import { growToFit, regionBpm, regionRate, rateOf, MAX_RATE } from "../src/lib/regions";
+import { resample } from "../src/lib/varispeed";
 import { stepTime, hitsInRange, grooveHits, GROOVES, defaultKit, splitClip } from "../src/lib/drums";
 import { renderDrum, DRUM_SOUNDS } from "../src/lib/drumSynth";
 import { crc32, zipStore } from "../src/lib/zip";
@@ -851,6 +852,81 @@ check("pan midden", formatPan(0), "0");
   const d4 = mk();
   d4.regions = { gone: [{ id: "r", takeId: "x", start: 10, offset: 0, length: 2 } as never] };
   check("regions van een verwijderd spoor tellen niet", (growToFit(d4), d4.sections[0].bars.length), 4);
+}
+
+// ------------------------------------------------------------------------- tape-stand (varispeed)
+{
+  // Met de hand. Het stuk staat op 120 bpm (een maat is 2 s). Take x is op 60 bpm
+  // opgenomen (een maat is 4 s in het bestand), take y op 120. Met tape-stand speelt
+  // x twee keer zo snel (en een octaaf hoger) en blijft hij op zijn maten.
+  const takes = [
+    { id: "x", bpm: 60, trackId: "t", startBar: 0, offsetMs: 0, durationMs: 100000, barCount: 25 },
+    { id: "y", bpm: 120, trackId: "t", startBar: 0, offsetMs: 0, durationMs: 100000, barCount: 50 },
+    { id: "z", bpm: 10, trackId: "t", startBar: 0, offsetMs: 0, durationMs: 100000, barCount: 4 },
+  ] as unknown as Parameters<typeof regionsOf>[1];
+  const mk = (tape: boolean) => ({
+    bpm: 120,
+    tape,
+    key: { tonic: "C", mode: "major" },
+    sections: [{ id: "a", name: "A", bars: Array.from({ length: 4 }, () => ({ chord: "" })) }],
+    tracks: [{ id: "t", name: "T", channel: 0, armed: false }],
+  }) as unknown as Parameters<typeof growToFit>[0];
+  const T = (id: string, takeId: string, start: number, offset: number, length: number, fadeIn = 0, fadeOut = 0) =>
+    ({ id, takeId, start, offset, length, fadeIn, fadeOut });
+  const on = regionBpm(mk(true), takes);
+  const off = regionBpm(mk(false), takes);
+  const x = T("a", "x", 1, 0, 8);
+  check("tape: uit is gewoon het tempo van het stuk", off, 120);
+  check("tape: snelheid 120/60", regionRate(120, on, x), 2);
+  check("tape: take op het tempo van het stuk", regionRate(120, on, T("b", "y", 0, 0, 1)), 1);
+  check("tape: niet sneller dan vier keer", regionRate(120, on, T("c", "z", 0, 0, 1)), MAX_RATE);
+  check("tape: rateOf zonder tape is 1", rateOf(mk(false), takes)(x), 1);
+  check("tape: eind (8 s in het bestand is 2 maten)", regionEnd(x, on), 3);
+  check("tape: zonder tape-stand 4 maten", regionEnd(x, off), 5);
+  check("tape: knippen op maat 2", splitRegion([x], "a", 2, on, "n"), [T("a", "x", 1, 0, 4), T("n", "x", 2, 4, 4)]);
+  check("tape: eind verleggen naar 2,5", trimEnd(x, 2.5, on, 100), T("a", "x", 1, 0, 6));
+  check("tape: begin verleggen naar 1,5", trimStart(x, 1.5, on), T("a", "x", 1.5, 2, 6));
+  check(
+    "tape: neerleggen over een snellere take",
+    place([T("A", "x", 0, 0, 16)], T("B", "y", 1, 0, 2), on),
+    [T("A", "x", 0, 0, 4), T("B", "y", 1, 0, 2), T("A-r2000", "x", 2, 8, 8)],
+  );
+  // Crossfade van 1 s, een halve seconde uit elk bestand: links 0,5 s van x is
+  // 0,125 maat, rechts 0,5 s van y is 0,25 maat; samen 0,375 maat. Die fade is
+  // in het bestand van x 1,5 s en in dat van y 0,75 s.
+  check(
+    "tape: crossfade tussen twee snelheden",
+    crossfade([T("A", "x", 0, 0, 8), T("B", "y", 2, 2, 4)], "B", 1, on, () => 100),
+    [T("A", "x", 0, 0, 8.5, 0, 1.5), T("B", "y", 1.75, 1.5, 4.5, 0.75, 0)],
+  );
+  // Het stuk groeit mee: van maat 3, 10 s uit x is 2,5 maten, tot 5,5: 6 maten.
+  const g1 = mk(true);
+  g1.regions = { t: [T("r", "x", 3, 0, 10)] };
+  check("tape: stuk groeit tot 6 maten", (growToFit(g1, takes), g1.sections[0].bars.length), 6);
+  const g2 = mk(false);
+  g2.regions = { t: [T("r", "x", 3, 0, 10)] };
+  check("tape uit: 10 s is 5 maten, tot maat 8", (growToFit(g2, takes), g2.sections[0].bars.length), 8);
+  // Uit een oud stuk met een comp: maat 0 en 1 uit x zijn 8 s van het bestand.
+  const old = { ...mk(true), compByTrack: { t: { "0": "x", "1": "x" } } } as unknown as Parameters<typeof regionsOf>[0];
+  check("tape: regions uit de comp", regionsOf(old, takes, "t", "t").map((r) => [r.start, r.offset, r.length]), [[0, 0, 8]]);
+
+  // De resampler: een toon van 1000 Hz op 48 kHz twee keer zo snel is 2000 Hz.
+  const sr = 48000;
+  const tone = new Float32Array(20000).map((_, i) => Math.sin((2 * Math.PI * 1000 * i) / sr));
+  const [fast] = resample([tone], 0, 2, 8000);
+  let err = 0;
+  for (let n = 1000; n < 7000; n++) err = Math.max(err, Math.abs(fast[n] - Math.sin((2 * Math.PI * 2000 * n) / sr)));
+  check("varispeed: 2x is een octaaf hoger (afwijking onder 0,003)", err < 0.003, true);
+  // Tussen twee monsters (half zo snel): de golf zelf, niet een rechte lijn.
+  const [slow] = resample([tone], 0.5, 0.5, 8000);
+  let err2 = 0;
+  for (let n = 1000; n < 7000; n++) err2 = Math.max(err2, Math.abs(slow[n] - Math.sin((2 * Math.PI * 1000 * (0.5 + n * 0.5)) / sr)));
+  check("varispeed: half zo snel volgt de golf (afwijking onder 0,003)", err2 < 0.003, true);
+  // 18 kHz twee keer zo snel past niet meer onder 24 kHz: weg, niet teruggevouwen.
+  const high = new Float32Array(20000).map((_, i) => Math.sin((2 * Math.PI * 18000 * i) / sr));
+  const [fold] = resample([high], 0, 2, 8000);
+  check("varispeed: geen terugvouwen boven de helft", Math.max(...fold.slice(1000, 7000).map(Math.abs)) < 1e-3, true);
+  check("varispeed: buiten het bestand stil", resample([tone], -500, 1.5, 4)[0].every((v) => v === 0), true);
 }
 
 // -------------------------------------------------------------------------

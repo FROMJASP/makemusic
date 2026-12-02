@@ -50,7 +50,15 @@ export function ParityRunner() {
         id, songId: "parity", name: id, storage: "local", file: "", mime: "audio/wav", durationMs: ms, offsetMs: 0,
         startBar: 0, barCount: 2, bpm: 120, lap: 0, trackId, createdAt: new Date(0),
       });
+      // ?tape=1: tape-stand aan, en de opnames op een ander tempo dan het stuk (120):
+      // de gitaar op 97 (1,237 keer zo snel, de motor resamplet), de zang op 150
+      // (0,8 keer, door zijn inserts een stem die de export resamplet).
+      const tape = new URLSearchParams(location.search).get("tape") === "1";
       const takes = [take("parity-t1", "gtr", 5000), take("parity-t2", "voc", 6000)];
+      if (tape) {
+        takes[0].bpm = 97;
+        takes[1].bpm = 150;
+      }
       const kit = defaultKit("Beat");
       const song: SongData = {
         key: { tonic: "C", mode: "major" },
@@ -68,6 +76,7 @@ export function ParityRunner() {
         },
         drumClips: { drm: [{ id: "c1", patternId: kit.patterns[0].id, start: 0, bars: 4 }] },
         mix: { masterDb: -1, chords: { volumeDb: -8, pan: -0.1 } },
+        tape,
       };
       ["C", "Am", "F", "G"].forEach((c, i) => (song.sections[0].bars[i].chord = c));
       // ?only=<spoor> rekent één spoor (of __chords) uit, om een verschil te vinden.

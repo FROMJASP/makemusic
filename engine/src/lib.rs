@@ -12,5 +12,6 @@ pub mod engine;
 pub mod monitor;
 pub mod playback;
 pub mod tempo;
+pub mod varispeed;
 
 pub use engine::{Engine, EngineConfig, Recording, RunningInfo, Status};

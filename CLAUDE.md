@@ -678,6 +678,17 @@ nooit een tweede.
   rechterrand; scrollen van de tijdlijn verschuift hem niet. Hoogte via `pseudoHeights.__capture`,
   verbergen via `captureSettings.visible` (oogje, H toont hem gedimd); het meeopnemen loopt ook
   verborgen door (de component blijft gemount, `show` bepaalt alleen het spoor).
+- **Tape-stand (varispeed)** (2-12-2026, 0.19.0, Jasper: "lage bpm opnemen dan bpm verhogen en dan
+  speelt die het gewoon sneller af zoals tape machine"): `SongData.tape`, rechtsklik op het tempo
+  (`.tempowrap`), oranje TAPE-label ernaast zolang hij aan staat (klik zet uit). Een region speelt dan
+  met snelheid `bpm / Take.bpm` (`rateOf`, begrensd 0,25 tot 4) en blijft op zijn maten. `offset`,
+  `length` en fades blijven seconden in het bestand; alles in `regions.ts` rekent met een tempo per
+  region (`BpmOf`, `regionBpm`): zonder tape-stand het getal van het stuk (precies als vroeger), met
+  tape-stand het opnametempo. Geef dus nooit kaal `bpm` aan regionfuncties maar `rbpm`/`rbpmOf(d)`.
+  Resamplen: één gevensterde sinc (Kaiser, 16 doorgangen, smaller bij versnellen), gelijk in
+  `src/lib/varispeed.ts` (export, stems, webafspelen: `scheduleRegion` met `rate` rekent zelf, geen
+  `playbackRate`) en `engine/src/varispeed.rs` (`RegionSpec.rate`, tabel vooraf, geen allocatie).
+  `verify:parity` draait een tweede proefproject met tape-stand (`?tape=1`), haalt -127 dB.
 - **Audiothreads**: geen slot, geen allocatie, geen bestanden in de callbacks.
   Alleen atomics en ringbuffers; wav schrijven gebeurt in een eigen thread.
 

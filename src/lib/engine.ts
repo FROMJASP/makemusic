@@ -64,7 +64,7 @@ export interface ArrangementSpec {
     isBus?: boolean;
     /** De groep waar dit spoor in speelt. */
     bus?: string;
-    regions: { takeId: string; start: number; offset: number; length: number; fadeIn: number; fadeOut: number; gainDb: number; raw?: boolean }[];
+    regions: { takeId: string; start: number; offset: number; length: number; fadeIn: number; fadeOut: number; gainDb: number; raw?: boolean; rate?: number }[];
   }[];
   masterDb: number;
   clickDb: number;
