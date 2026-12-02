@@ -23,7 +23,12 @@ use std::time::Duration;
 use clack_extensions::audio_ports::{AudioPortInfoBuffer, PluginAudioPorts};
 use clack_extensions::latency::{HostLatency, HostLatencyImpl, PluginLatency};
 use clack_extensions::log::{HostLog, HostLogImpl, LogSeverity};
+use clack_extensions::gui::{GuiApiType, GuiConfiguration, GuiSize, HostGui, HostGuiImpl, PluginGui, Window as ClapWindow};
 use clack_extensions::state::{HostState, HostStateImpl, PluginState};
+use clack_extensions::timer::{HostTimer, HostTimerImpl, PluginTimer, TimerId};
+use winit::application::ApplicationHandler;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use clack_host::prelude::*;
 
 use crate::proto::{b64, Command, PluginInfo, Reply};
@@ -40,6 +45,14 @@ struct Shared {
     state: OnceLock<Option<PluginState>>,
     latency: OnceLock<Option<PluginLatency>>,
     ports: OnceLock<Option<PluginAudioPorts>>,
+    gui: OnceLock<Option<PluginGui>>,
+    timer: OnceLock<Option<PluginTimer>>,
+    /// Het venster van de plug-in wil een andere maat.
+    resize: std::sync::Mutex<Option<GuiSize>>,
+    /// Het zwevende venster van de plug-in ging dicht.
+    gui_closed: AtomicBool,
+    /// Timers van de plug-in: (id, periode in ms, laatste keer).
+    timers: std::sync::Mutex<Vec<(u32, u32, std::time::Instant)>>,
 }
 
 impl<'a> SharedHandler<'a> for Shared {
@@ -47,6 +60,8 @@ impl<'a> SharedHandler<'a> for Shared {
         let _ = self.state.set(instance.get_extension());
         let _ = self.latency.set(instance.get_extension());
         let _ = self.ports.set(instance.get_extension());
+        let _ = self.gui.set(instance.get_extension());
+        let _ = self.timer.set(instance.get_extension());
     }
     fn request_restart(&self) {}
     fn request_process(&self) {}
@@ -71,6 +86,37 @@ impl HostStateImpl for Main<'_> {
     }
 }
 
+impl HostGuiImpl for Shared {
+    fn resize_hints_changed(&self) {}
+    fn request_resize(&self, new_size: GuiSize) -> Result<(), HostError> {
+        *self.resize.lock().unwrap() = Some(new_size);
+        Ok(())
+    }
+    fn request_show(&self) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn request_hide(&self) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn closed(&self, _was_destroyed: bool) {
+        self.gui_closed.store(true, Ordering::Release);
+    }
+}
+
+impl HostTimerImpl for Main<'_> {
+    fn register_timer(&self, period_ms: u32) -> Result<TimerId, HostError> {
+        let mut t = self.shared.timers.lock().unwrap();
+        let id = t.iter().map(|x| x.0 + 1).max().unwrap_or(1);
+        // Niet sneller dan 60 keer per seconde.
+        t.push((id, period_ms.max(16), std::time::Instant::now()));
+        Ok(TimerId(id))
+    }
+    fn unregister_timer(&self, timer_id: TimerId) -> Result<(), HostError> {
+        self.shared.timers.lock().unwrap().retain(|x| x.0 != timer_id.0);
+        Ok(())
+    }
+}
+
 impl HostLatencyImpl for Main<'_> {
     fn changed(&self) {
         self.shared.latency_changed.store(true, Ordering::Release);
@@ -85,7 +131,7 @@ impl HostHandlers for Omd {
     type AudioProcessor<'a> = ();
 
     fn declare_extensions(builder: &mut HostExtensions<Self>, _shared: &Self::Shared<'_>) {
-        builder.register::<HostLog>().register::<HostState>().register::<HostLatency>();
+        builder.register::<HostLog>().register::<HostState>().register::<HostLatency>().register::<HostGui>().register::<HostTimer>();
     }
 }
 
@@ -151,8 +197,8 @@ impl AudioUnit {
 
 struct Inst {
     instance: PluginInstance<Omd>,
-    /// Ligt de processor in de audiothread (dan is hij hier None).
-    stopped: Option<StoppedPluginAudioProcessor<Omd>>,
+    /// De id van de plug-in (om de plek van zijn venster te onthouden).
+    plugin_id: String,
 }
 
 /// Het hoofdkanaal in en uit (aantal kanalen), uit de audio-ports-uitbreiding.
@@ -195,6 +241,11 @@ fn load_state(instance: &mut PluginInstance<Omd>, bytes: &[u8]) -> bool {
 
 // ------------------------------------------------------------ het proces
 
+/// Naar de foutuitvoer, alleen met OHMYDAW_PLUGHOST_LOG (de motor laat die dan door).
+fn log(m: &str) {
+    eprintln!("plughost: {m}");
+}
+
 fn send(r: &Reply) {
     let mut out = std::io::stdout().lock();
     let _ = serde_json::to_writer(&mut out, r);
@@ -205,6 +256,298 @@ fn send(r: &Reply) {
 enum ToAudio {
     Put(usize, Box<AudioUnit>),
     Take(usize),
+}
+
+/// Wat de hoofdthread binnenkrijgt: een opdracht van de motor, of: de motor is weg.
+enum HostEvent {
+    Cmd(Command),
+    Gone,
+}
+
+/// Het eigen venster van een plug-in.
+struct Editor {
+    /// Ingebed in een venster van ons; bij een zwevend venster maakt de plug-in het zelf.
+    window: Option<winit::window::Window>,
+    gui: PluginGui,
+}
+
+struct App {
+    shm: Arc<Shm>,
+    signal: Arc<Signal>,
+    to_audio: mpsc::Sender<ToAudio>,
+    back: mpsc::Receiver<(usize, Box<AudioUnit>)>,
+    entries: std::cell::RefCell<HashMap<String, PluginEntry>>,
+    insts: HashMap<usize, Inst>,
+    editors: HashMap<usize, Editor>,
+    /// Waar een venster van een plug-in (per id) het laatst stond.
+    places: HashMap<String, winit::dpi::PhysicalPosition<i32>>,
+    quit: bool,
+}
+
+impl App {
+    fn close_editor(&mut self, slot: usize, tell: bool) {
+        let Some(ed) = self.editors.remove(&slot) else { return };
+        if let (Some(w), Some(inst)) = (&ed.window, self.insts.get(&slot)) {
+            if let Ok(pos) = w.outer_position() {
+                self.places.insert(inst.plugin_id.clone(), pos);
+            }
+        }
+        if let Some(inst) = self.insts.get_mut(&slot) {
+            ed.gui.destroy(&mut inst.instance.plugin_handle());
+        }
+        drop(ed.window);
+        if tell {
+            send(&Reply::EditorClosed { slot: slot as u32 });
+        }
+    }
+
+    fn open_editor(&mut self, el: &ActiveEventLoop, slot: usize, title: &str) -> Result<(), String> {
+        if let Some(ed) = self.editors.get(&slot) {
+            if let Some(w) = &ed.window {
+                w.focus_window();
+            }
+            return Ok(());
+        }
+        let inst = self.insts.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
+        let gui = inst.instance.access_shared_handler(|s| s.gui.get().copied().flatten()).ok_or("deze plug-in heeft geen eigen venster")?;
+        let mut h = inst.instance.plugin_handle();
+        let api = GuiApiType::default_for_current_platform().ok_or("geen venstersoort op dit systeem")?;
+        let embedded = gui.is_api_supported(&mut h, GuiConfiguration { api_type: api, is_floating: false });
+        log(&format!("venster {slot}: ingebed {embedded}"));
+        if !embedded {
+            // Alleen zwevend: de plug-in maakt zijn eigen venster.
+            if !gui.is_api_supported(&mut h, GuiConfiguration { api_type: api, is_floating: true }) {
+                return Err("deze plug-in heeft geen venster voor dit systeem".into());
+            }
+            gui.create(&mut h, GuiConfiguration { api_type: api, is_floating: true }).map_err(|e| format!("{e:?}"))?;
+            if let Ok(t) = CString::new(title) {
+                gui.suggest_title(&mut h, &t);
+            }
+            gui.show(&mut h).map_err(|e| format!("{e:?}"))?;
+            self.editors.insert(slot, Editor { window: None, gui });
+            return Ok(());
+        }
+        gui.create(&mut h, GuiConfiguration { api_type: api, is_floating: false }).map_err(|e| format!("{e:?}"))?;
+        let size = gui.get_size(&mut h).unwrap_or(GuiSize { width: 640, height: 480 });
+        let resizable = gui.can_resize(&mut h);
+        let inner: winit::dpi::Size = if api.uses_logical_size() {
+            winit::dpi::LogicalSize::new(size.width, size.height).into()
+        } else {
+            winit::dpi::PhysicalSize::new(size.width, size.height).into()
+        };
+        let mut attrs = winit::window::Window::default_attributes()
+            .with_title(title)
+            .with_inner_size(inner)
+            .with_resizable(resizable)
+            .with_window_level(winit::window::WindowLevel::AlwaysOnTop);
+        if let Some(pos) = self.places.get(&inst.plugin_id) {
+            attrs = attrs.with_position(*pos);
+        }
+        let window = el.create_window(attrs).map_err(|e| e.to_string())?;
+        log(&format!("venster {slot}: {}x{} {:?}", size.width, size.height, window.inner_size()));
+        if !api.uses_logical_size() {
+            let _ = gui.set_scale(&mut h, window.scale_factor());
+        }
+        let parent = ClapWindow::from_window(&window).ok_or("geen venster")?;
+        // SAFETY: het venster leeft tot `destroy` (close_editor ruimt eerst de gui op).
+        unsafe { gui.set_parent(&mut h, parent) }.map_err(|e| format!("{e:?}"))?;
+        let _ = gui.show(&mut h);
+        window.focus_window();
+        self.editors.insert(slot, Editor { window: Some(window), gui });
+        Ok(())
+    }
+
+    /// Wat elke 15 ms gebeurt: plug-ins hun verzoeken, timers, gewijzigde toestand.
+    fn tick(&mut self) {
+        self.shm.alive().fetch_add(1, Ordering::Relaxed);
+        if self.shm.quit().load(Ordering::Acquire) == 1 {
+            self.quit = true;
+        }
+        // Teruggekomen processors (na Unload): venster dicht, stoppen en uitzetten.
+        while let Ok((slot, u)) = self.back.try_recv() {
+            self.close_editor(slot, false);
+            if let Some(mut inst) = self.insts.remove(&slot) {
+                let stopped = u.proc.stop_processing();
+                inst.instance.deactivate(stopped);
+            }
+        }
+        let now = std::time::Instant::now();
+        let mut closed = vec![];
+        for (slot, inst) in self.insts.iter_mut() {
+            let (cb, dirty, lat, resize, gone) = inst.instance.access_shared_handler(|s| {
+                (
+                    s.callback.swap(false, Ordering::AcqRel),
+                    s.dirty.swap(false, Ordering::AcqRel),
+                    s.latency_changed.swap(false, Ordering::AcqRel),
+                    s.resize.lock().unwrap().take(),
+                    s.gui_closed.swap(false, Ordering::AcqRel),
+                )
+            });
+            if cb {
+                inst.instance.call_on_main_thread_callback();
+            }
+            // Timers van de plug-in (veel vensters tekenen daarmee).
+            let due: Vec<u32> = inst.instance.access_shared_handler(|s| {
+                let mut t = s.timers.lock().unwrap();
+                t.iter_mut()
+                    .filter(|(_, period, last)| now.duration_since(*last).as_millis() as u32 >= *period)
+                    .map(|(id, _, last)| {
+                        *last = now;
+                        *id
+                    })
+                    .collect()
+            });
+            if !due.is_empty() {
+                if let Some(timer) = inst.instance.access_shared_handler(|s| s.timer.get().copied().flatten()) {
+                    let mut h = inst.instance.plugin_handle();
+                    for id in due {
+                        timer.on_timer(&mut h, TimerId(id));
+                    }
+                }
+            }
+            if dirty {
+                send(&Reply::Dirty { slot: *slot as u32 });
+            }
+            if lat {
+                let frames = latency_of(&mut inst.instance);
+                self.shm.latency(*slot).store(frames, Ordering::Release);
+                send(&Reply::Latency { slot: *slot as u32, frames });
+            }
+            if let (Some(size), Some(ed)) = (resize, self.editors.get(slot)) {
+                if let Some(w) = &ed.window {
+                    let api = GuiApiType::default_for_current_platform();
+                    let s: winit::dpi::Size = if api.is_some_and(|a| a.uses_logical_size()) {
+                        winit::dpi::LogicalSize::new(size.width, size.height).into()
+                    } else {
+                        winit::dpi::PhysicalSize::new(size.width, size.height).into()
+                    };
+                    let _ = w.request_inner_size(s);
+                }
+            }
+            if gone {
+                closed.push(*slot);
+            }
+        }
+        for slot in closed {
+            self.close_editor(slot, true);
+        }
+    }
+
+    fn command(&mut self, el: &ActiveEventLoop, cmd: Command) {
+        match cmd {
+            Command::Quit => self.quit = true,
+            Command::Ping { req } => send(&Reply::Done { req }),
+            Command::Scan { req, paths } => {
+                let mut plugins = vec![];
+                let mut failed = vec![];
+                for f in clap_files(&paths) {
+                    match describe(&f) {
+                        Ok(mut list) => plugins.append(&mut list),
+                        Err(_) => failed.push(f.to_string_lossy().into_owned()),
+                    }
+                }
+                send(&Reply::Plugins { req, plugins, failed });
+            }
+            Command::Load { req, slot, format, path, id, sample_rate, max_frames, state } => {
+                let slot = slot as usize;
+                if slot >= MAX_SLOTS || self.insts.contains_key(&slot) {
+                    return send(&Reply::Error { req, message: format!("vak {slot} is bezet") });
+                }
+                if format != "clap" {
+                    return send(&Reply::Error { req, message: format!("{format} kan nog niet") });
+                }
+                match load(&self.entries, &path, &id, sample_rate, max_frames, state.as_deref()) {
+                    Ok((mut instance, unit, name)) => {
+                        let (ins, outs, latency) = (unit.in_ch as u32, unit.out_ch as u32, latency_of(&mut instance));
+                        self.shm.latency(slot).store(latency, Ordering::Release);
+                        self.shm.ready(slot).store(1, Ordering::Release);
+                        let _ = self.to_audio.send(ToAudio::Put(slot, unit));
+                        self.signal.post();
+                        self.insts.insert(slot, Inst { instance, plugin_id: id });
+                        send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency });
+                    }
+                    Err(message) => send(&Reply::Error { req, message }),
+                }
+            }
+            Command::Unload { req, slot } => {
+                let slot = slot as usize;
+                if slot < MAX_SLOTS {
+                    self.close_editor(slot, false);
+                    self.shm.ready(slot).store(0, Ordering::Release);
+                    let _ = self.to_audio.send(ToAudio::Take(slot));
+                    self.signal.post();
+                }
+                send(&Reply::Done { req });
+            }
+            Command::GetState { req, slot } => match self.insts.get_mut(&(slot as usize)).and_then(|i| save_state(&mut i.instance)) {
+                Some(bytes) => send(&Reply::State { req, state: b64::encode(&bytes) }),
+                None => send(&Reply::Error { req, message: "geen toestand".into() }),
+            },
+            Command::SetState { req, slot, state } => {
+                let ok = match (self.insts.get_mut(&(slot as usize)), b64::decode(&state)) {
+                    (Some(i), Some(bytes)) => load_state(&mut i.instance, &bytes),
+                    _ => false,
+                };
+                send(&if ok { Reply::Done { req } } else { Reply::Error { req, message: "toestand niet gezet".into() } });
+            }
+            Command::OpenEditor { req, slot, title } => match self.open_editor(el, slot as usize, &title) {
+                Ok(()) => send(&Reply::Done { req }),
+                Err(message) => send(&Reply::Error { req, message }),
+            },
+            Command::CloseEditor { req, slot } => {
+                self.close_editor(slot as usize, false);
+                send(&Reply::Done { req });
+            }
+        }
+    }
+}
+
+impl ApplicationHandler<HostEvent> for App {
+    fn resumed(&mut self, _el: &ActiveEventLoop) {}
+
+    fn user_event(&mut self, el: &ActiveEventLoop, ev: HostEvent) {
+        match ev {
+            HostEvent::Cmd(c) => self.command(el, c),
+            HostEvent::Gone => self.quit = true,
+        }
+        if self.quit {
+            el.exit();
+        }
+    }
+
+    fn window_event(&mut self, _el: &ActiveEventLoop, id: winit::window::WindowId, ev: WindowEvent) {
+        let Some(slot) = self.editors.iter().find(|(_, e)| e.window.as_ref().is_some_and(|w| w.id() == id)).map(|(s, _)| *s) else { return };
+        match ev {
+            WindowEvent::CloseRequested => self.close_editor(slot, true),
+            WindowEvent::Resized(size) => {
+                let (Some(ed), Some(inst)) = (self.editors.get(&slot), self.insts.get_mut(&slot)) else { return };
+                let mut h = inst.instance.plugin_handle();
+                if !ed.gui.can_resize(&mut h) {
+                    return;
+                }
+                let logical = GuiApiType::default_for_current_platform().is_some_and(|a| a.uses_logical_size());
+                let want = if logical {
+                    let scale = ed.window.as_ref().map(|w| w.scale_factor()).unwrap_or(1.0);
+                    let l = size.to_logical::<u32>(scale);
+                    GuiSize { width: l.width, height: l.height }
+                } else {
+                    GuiSize { width: size.width, height: size.height }
+                };
+                let got = ed.gui.adjust_size(&mut h, want).unwrap_or(want);
+                let _ = ed.gui.set_size(&mut h, got);
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        self.tick();
+        if self.quit {
+            el.exit();
+            return;
+        }
+        el.set_control_flow(ControlFlow::WaitUntil(std::time::Instant::now() + Duration::from_millis(15)));
+    }
 }
 
 /// Het hostproces. Komt terug als de motor stopt (of weg is).
@@ -272,120 +615,55 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
             .expect("audiothread");
     }
 
-    // Opdrachten lezen in een eigen thread, zodat de hoofdthread ook de plug-ins kan bedienen.
-    let (cmd_tx, cmds) = mpsc::channel::<Option<Command>>();
+    // De hoofdthread is een venster-eventloop (plug-ins tekenen hun venster op de hoofdthread).
+    let mut builder = EventLoop::<HostEvent>::with_user_event();
+    #[cfg(target_os = "macos")]
+    {
+        use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+        // Geen eigen icoon in het Dock: dit proces hoort bij OhMyDAW.
+        builder.with_activation_policy(ActivationPolicy::Accessory);
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        // Plug-ins kennen op Linux alleen X11 (onder Wayland via XWayland).
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        builder.with_x11();
+    }
+    let event_loop = match builder.build() {
+        Ok(e) => e,
+        Err(e) => {
+            eprintln!("plughost: {e}");
+            return 2;
+        }
+    };
+    let proxy = event_loop.create_proxy();
     std::thread::spawn(move || {
         let stdin = std::io::stdin();
         for line in stdin.lock().lines() {
             let Ok(line) = line else { break };
             match serde_json::from_str::<Command>(&line) {
                 Ok(c) => {
-                    if cmd_tx.send(Some(c)).is_err() {
+                    if proxy.send_event(HostEvent::Cmd(c)).is_err() {
                         break;
                     }
                 }
                 Err(e) => send(&Reply::Log { message: format!("onbekende opdracht: {e}") }),
             }
         }
-        let _ = cmd_tx.send(None);
+        let _ = proxy.send_event(HostEvent::Gone);
     });
-
-    let entries: std::cell::RefCell<HashMap<String, PluginEntry>> = Default::default();
-    let mut insts: HashMap<usize, Inst> = HashMap::new();
-    loop {
-        shm.alive().fetch_add(1, Ordering::Relaxed);
-        if shm.quit().load(Ordering::Acquire) == 1 {
-            break;
-        }
-        // Teruggekomen processors (na Unload): stoppen en uitzetten.
-        while let Ok((slot, u)) = back.try_recv() {
-            if let Some(mut inst) = insts.remove(&slot) {
-                let stopped = u.proc.stop_processing();
-                inst.instance.deactivate(stopped);
-            }
-        }
-        for (slot, inst) in insts.iter_mut() {
-            let (cb, dirty, lat) = inst.instance.access_shared_handler(|s| {
-                (s.callback.swap(false, Ordering::AcqRel), s.dirty.swap(false, Ordering::AcqRel), s.latency_changed.swap(false, Ordering::AcqRel))
-            });
-            if cb {
-                inst.instance.call_on_main_thread_callback();
-            }
-            if dirty {
-                send(&Reply::Dirty { slot: *slot as u32 });
-            }
-            if lat {
-                let frames = latency_of(&mut inst.instance);
-                shm.latency(*slot).store(frames, Ordering::Release);
-                send(&Reply::Latency { slot: *slot as u32, frames });
-            }
-            let _ = &inst.stopped;
-        }
-        let cmd = match cmds.recv_timeout(Duration::from_millis(15)) {
-            Ok(Some(c)) => c,
-            Ok(None) => break,
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(_) => break,
-        };
-        match cmd {
-            Command::Quit => break,
-            Command::Ping { req } => send(&Reply::Done { req }),
-            Command::Scan { req, paths } => {
-                let mut plugins = vec![];
-                let mut failed = vec![];
-                for f in clap_files(&paths) {
-                    match describe(&f) {
-                        Ok(mut list) => plugins.append(&mut list),
-                        Err(_) => failed.push(f.to_string_lossy().into_owned()),
-                    }
-                }
-                send(&Reply::Plugins { req, plugins, failed });
-            }
-            Command::Load { req, slot, format, path, id, sample_rate, max_frames, state } => {
-                let slot = slot as usize;
-                if slot >= MAX_SLOTS || insts.contains_key(&slot) {
-                    send(&Reply::Error { req, message: format!("vak {slot} is bezet") });
-                    continue;
-                }
-                if format != "clap" {
-                    send(&Reply::Error { req, message: format!("{format} kan nog niet") });
-                    continue;
-                }
-                match load(&entries, &path, &id, sample_rate, max_frames, state.as_deref()) {
-                    Ok((mut instance, unit, name)) => {
-                        let (ins, outs, latency) = (unit.in_ch as u32, unit.out_ch as u32, latency_of(&mut instance));
-                        shm.latency(slot).store(latency, Ordering::Release);
-                        shm.ready(slot).store(1, Ordering::Release);
-                        let _ = to_audio.send(ToAudio::Put(slot, unit));
-                        signal.post();
-                        insts.insert(slot, Inst { instance, stopped: None });
-                        send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency });
-                    }
-                    Err(message) => send(&Reply::Error { req, message }),
-                }
-            }
-            Command::Unload { req, slot } => {
-                let slot = slot as usize;
-                if slot < MAX_SLOTS {
-                    shm.ready(slot).store(0, Ordering::Release);
-                    let _ = to_audio.send(ToAudio::Take(slot));
-                    signal.post();
-                }
-                send(&Reply::Done { req });
-            }
-            Command::GetState { req, slot } => match insts.get_mut(&(slot as usize)).and_then(|i| save_state(&mut i.instance)) {
-                Some(bytes) => send(&Reply::State { req, state: b64::encode(&bytes) }),
-                None => send(&Reply::Error { req, message: "geen toestand".into() }),
-            },
-            Command::SetState { req, slot, state } => {
-                let ok = match (insts.get_mut(&(slot as usize)), b64::decode(&state)) {
-                    (Some(i), Some(bytes)) => load_state(&mut i.instance, &bytes),
-                    _ => false,
-                };
-                send(&if ok { Reply::Done { req } } else { Reply::Error { req, message: "toestand niet gezet".into() } });
-            }
-        }
-    }
+    let mut app = App {
+        shm: shm.clone(),
+        signal: signal.clone(),
+        to_audio,
+        back,
+        entries: Default::default(),
+        insts: HashMap::new(),
+        editors: HashMap::new(),
+        places: HashMap::new(),
+        quit: false,
+    };
+    let _ = event_loop.run_app(&mut app);
     shm.quit().store(1, Ordering::Release);
     signal.post();
     0

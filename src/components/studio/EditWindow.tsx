@@ -992,6 +992,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // de plug-in, en een crash van de host krijgt een melding.
   const [pluginStatus, setPluginStatus] = useState<PluginStatus | null>(null);
   const pluginSynced = useRef(new Map<string, string | undefined>());
+  const pendingEditor = useRef<{ strip: string; id: string; at: number } | null>(null);
   const pluginInserts = (d: SongData) =>
     [...tracksOf(d).flatMap((t) => (t.inserts ?? []).map((e) => [t.id, e] as const)), ...(d.mix?.masterInserts ?? []).map((e) => ["__master", e] as const)].filter(([, e]) => e.type === "plugin");
   const hasPlugins = pluginInserts(data).length > 0;
@@ -1017,6 +1018,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         if (!p.error && !pluginSynced.current.has(p.id)) pluginSynced.current.set(p.id, pluginInserts(dataRef.current).find(([, e]) => e.id === p.id)?.[1].state);
       }
       for (const id of st.dirty) if (live) await fetchPluginState(id);
+      const want = pendingEditor.current;
+      if (want && Date.now() - want.at < 30_000) {
+        const p = st.plugins.find((x) => x.id === want.id);
+        if (p) {
+          pendingEditor.current = null;
+          if (p.error) setOpenFx({ strip: want.strip, id: want.id });
+          else openInsert(want.strip, want.id);
+        }
+      }
     };
     const t = setInterval(() => void tick(), 1000);
     void tick();
@@ -3001,6 +3011,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       window.removeEventListener("focus", wake);
     };
   }, [native]);
+  // Een plug-in erbij of eraf terwijl er niet gespeeld wordt: de motor laadt hem
+  // meteen (en zo kan zijn venster open), in plaats van pas bij Play.
+  const pluginPlan = JSON.stringify(pluginInserts(data).map(([strip, e]) => [strip, e.id, e.plugin?.path, e.plugin?.id]));
+  useEffect(() => {
+    if (!native || !enginePlugins() || nativeRun.current || recordingRef.current || pluginPlan === "[]") return;
+    void ensureEngine(false)
+      .then((info) => nativeSpecRef.current(info.sampleRate))
+      .then((spec) => (nativeRun.current ? undefined : setEngineArrangement(spec)))
+      .catch(() => {});
+  }, [native, pluginPlan]);
   const regionPlan = JSON.stringify(data.regions ?? null);
   const drumPlan = JSON.stringify([data.drumClips ?? null, tracks.map((t) => t.drums ?? null), bars.map((b) => b.chord)]);
   useEffect(() => {
@@ -3053,7 +3073,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         onClick: () => {
           const fx = newPluginEffect({ format: p.format, path: p.path, id: p.id, name: p.name, vendor: p.vendor, version: p.version });
           editInserts(strip, (l) => [...l, fx].slice(0, MAX_INSERTS));
-          setOpenFx({ strip, id: fx.id });
+          // Zijn venster zodra de motor hem geladen heeft (bij het volgende arrangement).
+          pendingEditor.current = { strip, id: fx.id, at: Date.now() };
         },
       })),
       plugins.scanning
@@ -3061,6 +3082,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         : { label: s.fxScan, onClick: () => void scanPlugins().catch(() => {}) },
     ];
   };
+  // Een plug-in van anderen opent zijn eigen venster (in het hostproces); lukt dat
+  // niet (geen venster, nog niet geladen), dan ons eigen effectvenster.
+  function openInsert(strip: string, id: string) {
+    const fx = insertsOf(strip).find((x) => x.id === id);
+    if (fx?.type !== "plugin" || !native || !enginePlugins()) return setOpenFx({ strip, id });
+    const where = strip === "__master" ? s.master : (tracks.find((t) => t.id === strip)?.name ?? "");
+    void engine.pluginEditor(id, true, `${where}: ${effectName(fx, s.fxNames)}`).catch(() => setOpenFx({ strip, id }));
+  }
   const insertProps = (strip: string) => ({
     inserts: insertsOf(strip),
     onAddInsert: (e: React.MouseEvent) =>
@@ -3076,12 +3105,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         })),
         ...pluginMenu(strip),
       ]),
-    onOpenInsert: (id: string) => setOpenFx({ strip, id }),
+    onOpenInsert: (id: string) => openInsert(strip, id),
     onInsertMenu: (id: string, e: React.MouseEvent) => {
       const fx = insertsOf(strip).find((x) => x.id === id);
       ctx.open(e, [
         { kind: "title", label: s.fxMenu },
-        { label: s.fxOpen, onClick: () => setOpenFx({ strip, id }) },
+        { label: s.fxOpen, onClick: () => openInsert(strip, id) },
         { label: s.fxBypassAction, checked: !!fx?.bypass, onClick: () => editInserts(strip, (l) => l.map((x) => (x.id === id ? { ...x, bypass: !x.bypass } : x))) },
         { kind: "sep" },
         { label: s.fxRemove, onClick: () => editInserts(strip, (l) => l.filter((x) => x.id !== id)) },

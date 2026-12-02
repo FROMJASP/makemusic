@@ -36,6 +36,9 @@ pub enum Command {
     /// Plug-ins zoeken in deze mappen (en de standaardmappen).
     Scan { req: u64, paths: Vec<String> },
     Ping { req: u64 },
+    /// Het eigen venster van de plug-in openen (of naar voren halen) en sluiten.
+    OpenEditor { req: u64, slot: u32, title: String },
+    CloseEditor { req: u64, slot: u32 },
     Quit,
 }
 
@@ -51,6 +54,8 @@ pub enum Reply {
     /// Uit zichzelf: de plug-in meldt een nieuwe vertraging, of dat zijn toestand veranderde.
     Latency { slot: u32, frames: u32 },
     Dirty { slot: u32 },
+    /// Het venster van de plug-in ging dicht (de gebruiker sloot het).
+    EditorClosed { slot: u32 },
     Log { message: String },
 }
 

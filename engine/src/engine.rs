@@ -441,6 +441,18 @@ impl Engine {
         bridge.get_state(loaded.slot)
     }
 
+    /// Het eigen venster van de plug-in achter een insert openen of sluiten.
+    pub fn plugin_editor(&self, effect_id: &str, open: bool, title: &str) -> Result<(), String> {
+        let found = self.fx.lock().unwrap().0.plugin(effect_id);
+        let (bridge, loaded) = found.ok_or("deze plug-in is niet geladen")?;
+        if open {
+            bridge.open_editor(loaded.slot, title)
+        } else {
+            bridge.close_editor(loaded.slot);
+            Ok(())
+        }
+    }
+
     /// Een toestand terugzetten (undo, preset).
     pub fn plugin_set_state(&self, effect_id: &str, state: &str) -> bool {
         let found = self.fx.lock().unwrap().0.plugin(effect_id);
@@ -467,7 +479,8 @@ impl Engine {
             match ev {
                 ohmydaw_plugins::bridge::Event::Crashed => crashed = true,
                 ohmydaw_plugins::bridge::Event::Restarted => restarted = true,
-                ohmydaw_plugins::bridge::Event::Dirty(slot) => dirty.push(*slot),
+                // Venster dicht: dan ook de toestand ophalen (niet elke plug-in meldt elke wijziging).
+                ohmydaw_plugins::bridge::Event::Dirty(slot) | ohmydaw_plugins::bridge::Event::EditorClosed(slot) => dirty.push(*slot),
                 _ => {}
             }
         }

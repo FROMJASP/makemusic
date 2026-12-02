@@ -482,7 +482,13 @@ nooit een tweede.
   `cargo run -p ohmydaw-plugins --example proefrit` (laden, toestand, crash), `cargo run --release -p
   ohmydaw-engine --example plugin_chain`, headless `.qa-out/site/plugins.mjs` (localStorage
   `ohmydaw-dev-engine=new` doet op localhost/mini alsof de app nieuw is). Testplug-ins op de Mini: Surge XT
-  (CLAP, VST3, AU in `~/Library/Audio/Plug-Ins`). Nog niet: vensters, VST3, AU, PDC, export, instrumenten.
+  (CLAP, VST3, AU in `~/Library/Audio/Plug-Ins`). **Vensters** (0.26.0): de hoofdthread van de host is een winit-eventloop (macOS
+  Accessory, Linux X11); `OpenEditor` bedt de CLAP-gui in een eigen venster (altijd boven, plek per plug-in-id
+  zolang de host leeft) of laat een zwevende plug-in zelf tekenen; timers (`HostTimer`) en `request_resize`
+  draaien in `tick`. Klik op een plug-in-insert opent zijn venster (`openInsert`), sluiten haalt de toestand
+  op. Een nieuwe plug-in laadt meteen (`pluginPlan`), niet pas bij Play. `screencapture` vanuit een script
+  ziet de vensters niet (geen schermopname-toestemming); controleren met CGWindowList. Nog niet: VST3, AU,
+  PDC, export, instrumenten, posix-fd voor Linux-plug-ins.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2
   of 4 maten, alleen bij opnemen) en regions.

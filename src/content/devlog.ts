@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-02",
+    version: "0.26.0",
+    title: "Plugin windows",
+    items: [
+      "Click a plugin in an insert slot and its own window opens, the way its maker designed it. A plugin you just added opens right away.",
+      "The window stays on top while you work and remembers where you put it. Closing it saves the plugin's settings in your project.",
+      "Plugins load as soon as you add them, not only when you press Play.",
+    ],
+    media: [{ src: "/devlog/plugins.png", alt: "The add-an-effect menu of an insert slot with Surge XT Effects under Plugins", caption: "Pick a plugin; its window opens." }],
+  },
+  {
+    date: "2026-12-02",
     version: "0.25.0",
     title: "Your own plugins (CLAP, beta)",
     items: [

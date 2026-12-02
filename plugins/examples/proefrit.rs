@@ -45,6 +45,20 @@ fn main() {
         println!("  400 buffers: zwaarste {:?} (budget bij 512 is 10,7 ms), {} gemist, energie {:.1}", worst, missed, energy);
     };
     run(&b);
+    // Het eigen venster: open, even laten staan (met geluid erdoor), schermafdruk, dicht.
+    match b.open_editor(loaded.slot, &format!("Proefrit: {}", loaded.name)) {
+        Ok(()) => {
+            println!("venster open");
+            std::thread::sleep(Duration::from_millis(std::env::var("HOLD_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(1500)));
+            if let Some(shot) = std::env::var_os("SHOT") {
+                let _ = std::process::Command::new("screencapture").args(["-x"]).arg(shot).status();
+            }
+            run(&b);
+            b.close_editor(loaded.slot);
+            println!("venster dicht");
+        }
+        Err(e) => println!("venster: {e}"),
+    }
     let st = b.get_state(loaded.slot);
     println!("toestand: {} bytes base64", st.as_ref().map(|s| s.len()).unwrap_or(0));
     // Crash: de host hard doodmaken.

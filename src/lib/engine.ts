@@ -207,6 +207,8 @@ export const engine = {
   pluginState: (id: string) => call<string | null>("engine_plugin_state", { id }),
   pluginSetState: (id: string, state: string) => call<boolean>("engine_plugin_set_state", { id, state }),
   pluginStatus: () => call<PluginStatus>("engine_plugin_status"),
+  /** Het eigen venster van een plug-in openen of sluiten. */
+  pluginEditor: (id: string, open: boolean, title: string) => call<void>("engine_plugin_editor", { id, open, title }),
   playRange: (start: number, end: number | null, loop: [number, number] | null, countIn = 0) =>
     call<void>("engine_play_range", { start, end, loopStart: loop?.[0] ?? null, loopEnd: loop?.[1] ?? null, countIn }),
   setInputGain: (channel: number, db: number) => call<void>("engine_set_input_gain", { channel, db }),

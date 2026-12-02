@@ -44,6 +44,8 @@ pub enum Event {
     Latency(usize, u32),
     Restarted,
     Crashed,
+    /// De gebruiker sloot het venster van de plug-in.
+    EditorClosed(usize),
 }
 
 struct Proc_ {
@@ -144,7 +146,8 @@ impl Bridge {
             .arg(&self.signal_name)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            // OHMYDAW_PLUGHOST_LOG=1: wat de host (en de plug-ins) zeggen, in de eigen uitvoer.
+            .stderr(if std::env::var_os("OHMYDAW_PLUGHOST_LOG").is_some() { Stdio::inherit() } else { Stdio::null() })
             .spawn()?;
         let stdin = child.stdin.take().expect("stdin");
         let stdout = child.stdout.take().expect("stdout");
@@ -163,6 +166,7 @@ impl Bridge {
                     None => match r {
                         Reply::Dirty { slot } => events.lock().unwrap().push(Event::Dirty(slot as usize)),
                         Reply::Latency { slot, frames } => events.lock().unwrap().push(Event::Latency(slot as usize, frames)),
+                        Reply::EditorClosed { slot } => events.lock().unwrap().push(Event::EditorClosed(slot as usize)),
                         _ => {}
                     },
                 }
@@ -255,6 +259,15 @@ impl Bridge {
             }
         }
         ok
+    }
+
+    /// Het eigen venster van de plug-in openen (of naar voren halen).
+    pub fn open_editor(&self, slot: usize, title: &str) -> Result<(), String> {
+        self.ask(|req| Command::OpenEditor { req, slot: slot as u32, title: title.to_string() }, Duration::from_secs(15)).map(|_| ())
+    }
+
+    pub fn close_editor(&self, slot: usize) {
+        let _ = self.ask(|req| Command::CloseEditor { req, slot: slot as u32 }, Duration::from_secs(5));
     }
 
     pub fn latency(&self, slot: usize) -> u32 {

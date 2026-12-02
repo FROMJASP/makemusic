@@ -8,7 +8,8 @@ description = "Plug-ins van anderen (CLAP, later VST3 en AU) in een eigen proces
 
 [dependencies]
 clack-host = "0.2"
-clack-extensions = { version = "0.2", features = ["clack-host", "audio-ports", "latency", "params", "state", "gui", "log", "timer"] }
+clack-extensions = { version = "0.2", features = ["clack-host", "audio-ports", "latency", "params", "state", "gui", "log", "timer", "raw-window-handle_06"] }
+winit = "0.30"
 memmap2 = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
