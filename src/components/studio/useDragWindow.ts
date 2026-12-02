@@ -31,10 +31,10 @@ function clamp(p: { x: number; y: number }, w: number) {
   };
 }
 
-export function useDragWindow(kind: string, width: number) {
-  // De eerste keer: waar hij de vorige keer stond, of rechtsboven in beeld.
+export function useDragWindow(kind: string, width: number, first?: () => { x: number; y: number }) {
+  // De eerste keer: waar hij de vorige keer stond, of `first`, of rechtsboven in beeld.
   const [pos, setPos] = useState<{ x: number; y: number } | null>(() =>
-    typeof window === "undefined" ? null : clamp(load(kind) ?? { x: window.innerWidth - width - 130, y: 120 }, width),
+    typeof window === "undefined" ? null : clamp(load(kind) ?? first?.() ?? { x: window.innerWidth - width - 130, y: 120 }, width),
   );
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   const handle = {

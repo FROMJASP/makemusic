@@ -1977,3 +1977,9 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .tbc-box.vert { justify-content: center; }
 .studio .tools.tbc-demo.vert { flex: none; width: 76px; height: 440px; padding: 10px 8px; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto 1fr; }
 .studio .tools.tbc-demo.vert .transport .thc-p > .b { border-left: 0; border-top: 1px solid var(--tb-line); }
+/* Customize toolbar als los venster: zweeft boven de studio, slepen aan de kop. */
+.thc.tbwin { position: fixed; z-index: 1400; }
+.thc.tbwin .tbwin-h { display: flex; align-items: center; justify-content: space-between; cursor: var(--cur-grab, grab); margin: -18px -20px 0; padding: 14px 20px 6px; touch-action: none; }
+.thc.tbwin .tbwin-h:active { cursor: var(--cur-grabbing, grabbing); }
+.thc.tbwin .tbwin-h .x { all: unset; cursor: var(--cur-pointer); width: 24px; height: 24px; display: grid; place-items: center; border-radius: 4px; color: #a9a9ae; font-size: 16px; }
+.thc.tbwin .tbwin-h .x:hover { background: rgba(255,255,255,.08); color: #fff; }

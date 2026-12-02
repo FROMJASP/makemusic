@@ -8,6 +8,7 @@ import { useEffect } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import { layoutNow, setLayout, TOOLBAR_PLACES, type ToolbarPlace, type ToolItem } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
+import { useDragWindow } from "./useDragWindow";
 
 export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): void }) {
   const layout = useLayout();
@@ -21,6 +22,9 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
   // Het voorbeeld is de balk op ware grootte, met dezelfde indeling als de echte:
   // liggend over de hele breedte (transport in het midden), staand een kolom.
   const vertical = place === "left" || place === "right";
+  // Een los venster dat je overal heen sleept (aan zijn kop), zodat je de echte balk ernaast ziet veranderen.
+  const width = typeof window === "undefined" ? 1180 : Math.min(1180, window.innerWidth - 40);
+  const win = useDragWindow("toolbar", width, () => ({ x: Math.round((window.innerWidth - width) / 2), y: 110 }));
   const toggle = (k: ToolItem) => set({ hide: hide.includes(k) ? hide.filter((x) => x !== k) : [...hide, k] });
 
   useEffect(() => {
@@ -51,10 +55,10 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
   const chev = <svg className="schev" viewBox="0 0 10 10" width="8" height="8" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>;
 
   return (
-    <div className="askover thc-over" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="thc tbc" role="dialog" aria-modal="true">
-        <div className="thc-h">
+    <div className="thc tbc tbwin" role="dialog" style={{ ...win.style, width }}>
+        <div className="thc-h tbwin-h" {...win.handle}>
           <b>{s.customizeToolbar}</b>
+          <button className="x" title={s.close} onClick={onClose}>×</button>
         </div>
         <div className={`tbc-box ${vertical ? "vert" : ""}`}>
         <div className={`tools tbc-demo ${vertical ? "vert" : ""}`}>
@@ -112,7 +116,6 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
           <button className="b dark" onClick={() => set({ place: "top", hide: [] })}>{s.thReset}</button>
           <button className="b on" onClick={onClose}>{s.thDone}</button>
         </div>
-      </div>
     </div>
   );
 }
