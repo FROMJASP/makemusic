@@ -395,8 +395,13 @@ nooit een tweede.
   begeleidingsspoor (bewerken, wissen, kopiëren, plakken, akkoorden uit de
   toonsoort); dubbel rechts klikken (`onDouble` in `ContextMenu.tsx`) of Alt-klik
   wist meteen.
-- **Tap tempo**: de TAP-knop of zijn toets; het tempo loopt live mee en wordt
-  gezet na anderhalve seconde zonder tik (`tapBpm`, in `verify:theory`).
+- **Tap tempo**: de TAP-knop is zelf het tikvlak (elke klik bij het indrukken is een tik), ook
+  zijn toets; het tempo loopt live mee en wordt gezet na `TAP_RESET_MS` (2 s) zonder tik
+  (`tapBpm`, in `verify:theory`).
+- **Gereedschapsbalk, één stijl** (2-12-2026): elk vak 28 px, zelfde donkere vulling, rand en
+  ronding (`--tb-*` op `.tools`); delen in een vak gescheiden door een streepje (Edit|Mix,
+  tempo|TAP, transport). Aan = lichter vlak (`--tb-on`), transport kleurt het icoon. Nieuwe
+  knoppen in de balk volgen dit. **Zo min mogelijk uitlegtekst** (Jasper): iconen waar het kan.
 - **Spoornamen**: dubbelklik in de sporenlijst, in de spoorkop of op het
   naambordje in de mixer.
 - **Regions** (`src/lib/regions.ts`, `studio/RegionClip.tsx`): een stuk uit een

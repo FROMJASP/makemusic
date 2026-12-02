@@ -1854,3 +1854,49 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .tools .tempobox .tapin:hover { color: #fff; background: rgba(255,255,255,.06); }
 .studio .tools .tempobox .tapin:disabled { cursor: var(--cur-default); opacity: .5; }
 .studio .tools .tempobox .tapin.on { background: linear-gradient(180deg, var(--acc-hi), var(--acc-lo)); color: var(--acc-ink); }
+
+/* ===== Gereedschapsbalk: één stijl voor alles (Jasper, 2-12-2026) =====
+   Elk vak 28 px hoog, dezelfde donkere vulling, rand en ronding. Delen binnen een vak
+   worden gescheiden door een dun streepje. Aan: lichter vlak met witte tekst; bij
+   transport en lus kleurt het icoon. */
+.studio .tools { --tb-h: 28px; --tb-bg: linear-gradient(180deg, #2c2c2e, #232325); --tb-line: #1a1a1a; --tb-on: linear-gradient(180deg, #505055, #424246); }
+.studio .tools .views.seg,
+.studio .tools .tempobox,
+.studio .tools .transport {
+  display: inline-flex; align-items: stretch; gap: 0; padding: 0; height: var(--tb-h); box-sizing: border-box;
+  border: 1px solid var(--tb-line); border-radius: 5px; background: var(--tb-bg); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); overflow: hidden;
+}
+.studio .tools .views.seg .b,
+.studio .tools .transport .b {
+  all: unset; cursor: var(--cur-pointer); display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 100%; padding: 0 12px; font-size: 11.5px; font-weight: 600; color: var(--ink2);
+}
+.studio .tools .views.seg .b + .b,
+.studio .tools .transport .b + .b { border-left: 1px solid var(--tb-line); }
+.studio .tools .views.seg .b:hover:not(.on),
+.studio .tools .transport .b:hover { background: rgba(255,255,255,.06); color: #fff; filter: none; }
+.studio .tools .views.seg .b.on { background: var(--tb-on); color: #fff; }
+.studio .tools .views.seg .b.on.away { background: rgba(255,255,255,.06); color: var(--ink2); }
+.studio .tools .gridbtn,
+.studio .tools .row .b {
+  height: var(--tb-h); box-sizing: border-box; padding: 0 11px; border: 1px solid var(--tb-line); border-radius: 5px;
+  background: var(--tb-bg); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); color: var(--ink2); font-size: 11.5px; font-weight: 600;
+}
+.studio .tools .gridbtn:hover, .studio .tools .row .b:hover { filter: none; background: linear-gradient(180deg, #343437, #2a2a2c); color: #fff; }
+.studio .tools .row .b.on { background: var(--tb-on); color: #fff; }
+.studio .tools .tempobox .tapin { padding: 0 11px; border-left-color: var(--tb-line); }
+.studio .tools .tempobox .tapin.on { background: var(--tb-on); color: #fff; }
+/* Transport: alleen iconen in één vak, aan is een kleur. */
+.studio .tools .transport .b { width: 38px; padding: 0; color: #c9c9ce; }
+.studio .tools .transport .b .ico { width: 13px; height: 13px; }
+.studio .tools .transport .b.play .ico { width: 14px; height: 14px; }
+.studio .tools .transport .b.play.on { color: #5fe08a; background: rgba(95,224,138,.1); }
+.studio .tools .transport .b.rec { color: #c9c9ce; }
+.studio .tools .transport .b.rec:hover { color: #ff6a5e; }
+.studio .tools .transport .b.rec.on { color: #ff5a4e; background: rgba(255,90,78,.14); filter: none; }
+.studio .tools .transport .b.loop.on { color: #fff; background: var(--tb-on); filter: none; }
+
+/* Knoppen boven de spoorkoppen: alleen iconen, het aantal verborgen als klein getal. */
+.studio .hdtools .b.ico { width: 30px; padding: 0; justify-content: center; gap: 3px; }
+.studio .hdtools .b.ico.hidtog:has(.cnt) { width: auto; padding: 0 8px; }
+.studio .hdtools .cnt { font-size: 10.5px; font-weight: 700; }

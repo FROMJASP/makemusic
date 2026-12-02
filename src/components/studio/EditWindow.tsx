@@ -2319,6 +2319,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [tapMode, setTapMode] = useState(false);
   const [tapped, setTapped] = useState<number | null>(null);
   /** `now` is de tijdstempel van de toets (Event.timeStamp, in ms). */
+  const tapIdle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const endTapRef = useRef<() => void>(() => {});
   function tap(now: number) {
     if (recordingRef.current) return;
     if (!tapMode) setTapMode(true);
@@ -2326,14 +2328,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (last !== undefined && now - last > TAP_RESET_MS) taps.current = [];
     taps.current = [...taps.current.slice(-8), now];
     setTapped(tapBpm(taps.current) ?? -1);
+    // Even niet meer getikt: het tempo staat (de TAP-knop is zelf het tikvlak).
+    clearTimeout(tapIdle.current);
+    tapIdle.current = setTimeout(() => endTapRef.current(), TAP_RESET_MS);
   }
   function endTap() {
+    clearTimeout(tapIdle.current);
     const final = tapBpm(taps.current);
     taps.current = [];
     setTapped(null);
     setTapMode(false);
     if (final && final !== bpm) update((d) => void (d.bpm = final));
   }
+  endTapRef.current = endTap;
   useEffect(() => {
     if (!tapMode) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && endTap();
@@ -2661,17 +2668,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const hdPad = Math.max(0, HDTOOLS_H - rulersH);
   const hdTools = (
     <div className="hdtools" style={{ top: -hdPad, height: rulersH + hdPad }} onContextMenu={(e) => e.stopPropagation()}>
-      <button className="b dark" title={s.addTrack} disabled={recording} onClick={openAddMenu}>
-        <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.6" /></svg>
-        {s.trackShort}
+      <button className="b dark ico" title={s.addTrack} disabled={recording} onClick={openAddMenu}>
+        <svg viewBox="0 0 10 10" width="11" height="11" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.6" /></svg>
       </button>
-      <button className={`b dark hidtog ${revealHidden ? "on" : ""}`} disabled={!hiddenCount && !revealHidden} {...hot.hk("showHidden")}
-        title={revealHidden ? s.hideHiddenHint : s.showHiddenHint} onClick={() => setRevealHidden((v) => !v)}>
-        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden>
+      <button className={`b dark ico hidtog ${revealHidden ? "on" : ""}`} disabled={!hiddenCount && !revealHidden} {...hot.hk("showHidden")}
+        title={revealHidden ? s.hideHiddenHint : hiddenCount ? `${s.showHiddenHint}: ${hiddenCount}` : s.noneHidden} onClick={() => setRevealHidden((v) => !v)}>
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
           <path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" strokeWidth="1.3" />
           <circle cx="8" cy="8" r="2" fill="currentColor" />
         </svg>
-        {hiddenCount > 0 ? s.hiddenTracksCount(hiddenCount) : s.noneHidden}
+        {hiddenCount > 0 && <span className="cnt">{hiddenCount}</span>}
       </button>
     </div>
   );
@@ -3316,7 +3322,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               {...hot.hk("tapTempo")}
               title={tapMode ? s.tapMode : s.tapHint}
               disabled={recording}
-              onClick={() => (tapMode ? endTap() : setTapMode(true))}
+              // Elke klik is een tik (bij het indrukken, voor de timing); stoppen zet het tempo.
+              onPointerDown={(e) => { if (e.button === 0) { e.preventDefault(); tap(e.timeStamp); } }}
+              onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); tap(e.timeStamp); } }}
             >{s.tap}</button>
           </div>
         </div>
@@ -3389,7 +3397,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           >
             <svg className="ico" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="currentColor" /></svg>
           </button>
-          <LowLatencyTag s={s} show={nativeAvailable} />
           <button
             className={`b loop ${loop ? "on" : ""}`} {...hot.hk("loop")} title={`${s.loop}. ${s.rightClickHint}`} onClick={() => setLoop((v) => !v)}
             onContextMenu={(e) =>
@@ -3423,6 +3430,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             <svg className="ico" viewBox="0 0 14 12"><path d="M2 8V5a2 2 0 0 1 2-2h7l-2-2M12 4v3a2 2 0 0 1-2 2H3l2 2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
           </button>
         </div>
+        <LowLatencyTag s={s} show={nativeAvailable} />
         </div>
         <div className="tgroup right">
         <div className="col">
