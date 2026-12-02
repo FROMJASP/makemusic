@@ -703,6 +703,14 @@ const en = {
   fxOpen: "Open",
   fxMenu: "INSERT",
   fxReset: "Defaults",
+  autoShow: "Show automation",
+  autoTitle: "AUTOMATION",
+  autoVolume: "Volume",
+  autoPan: "Pan",
+  autoClear: "Clear this line",
+  autoDeletePoint: "Delete point",
+  autoClose: "Hide automation",
+  autoHint: "Click: add a point. Drag: move it (Alt off the grid, Shift fine). Double-click: delete.",
 };
 
 export type StudioDict = typeof en;
@@ -1362,6 +1370,14 @@ const nl: StudioDict = {
   fxRemove: "Weghalen",
   fxOpen: "Openen",
   fxReset: "Standaard",
+  autoShow: "Automation tonen",
+  autoTitle: "AUTOMATION",
+  autoVolume: "Volume",
+  autoPan: "Pan",
+  autoClear: "Deze lijn wissen",
+  autoDeletePoint: "Punt weggooien",
+  autoClose: "Automation verbergen",
+  autoHint: "Klik: punt erbij. Slepen: verplaatsen (Alt los van het raster, Shift fijn). Dubbelklik: weg.",
 };
 
 export const STUDIO: Record<Lang, StudioDict> = { en, nl };

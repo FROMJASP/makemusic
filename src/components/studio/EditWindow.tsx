@@ -40,6 +40,7 @@ import { Inspector, Knob, MixWindow, StripSpec } from "./MixWindow";
 import { VerticalEdit } from "./VerticalEdit";
 import { ColorPicker } from "./ColorPicker";
 import { headSize, TakesChip, TrackHeadBody } from "./TrackHead";
+import { AutomationLane } from "./AutomationLane";
 import { moveTo, orderOf } from "@/lib/trackOrder";
 import { useFlip } from "./useFlip";
 import { setCapture, useCaptureSettings } from "@/lib/captureSettings";
@@ -73,6 +74,7 @@ import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from 
 import { scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { dbToFader, faderToDb } from "@/lib/mixer";
+import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoPoint } from "@/lib/automation";
 import { barSec as barSecOf, bpmFor, growToFit, crossfade, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionBpm, regionEnd, regionsOf, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
 import { useHotkeys } from "./Hotkeys";
 import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
@@ -763,7 +765,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         copy.armed = false;
         delete copy.hiddenTakes;
         delete copy.collapsed;
-        if (copy.inserts) copy.inserts = copy.inserts.map((fx) => ({ ...fx, id: crypto.randomUUID() }));
+        if (copy.inserts) {
+          // Nieuwe id's voor de effecten; hun automationlijnen gaan mee.
+          const ren = new Map<string, string>();
+          copy.inserts = copy.inserts.map((fx) => {
+            const fid = crypto.randomUUID();
+            ren.set(fx.id, fid);
+            return { ...fx, id: fid };
+          });
+          if (copy.automation) {
+            copy.automation = Object.fromEntries(Object.entries(copy.automation).map(([k, v]) => {
+              const fx = parseFx(k);
+              return [fx && ren.has(fx.id) ? fxKey(ren.get(fx.id)!, fx.param) : k, v];
+            }));
+          }
+        }
         out.splice(out.findIndex((t) => t.id === id) + 1, 0, copy);
         if (withContent && src.kind !== "group") {
           const regs = d.regions?.[id] ?? regionsOf(d, takesRef.current, id, first);
@@ -1361,6 +1377,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   function stopComps() {
     comps.current.forEach((c) => c.stop());
     comps.current = [];
+    // Automation: stilstaan op de waarde bij de cursor.
+    mixerNow()?.hold(cursorRef.current);
   }
 
   function stop() {
@@ -1464,6 +1482,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     return true;
 
     function startComps(a: number, b: number, at: number, barDur: number) {
+      // Automation volgt dit stuk van de tijdbalk (een volgende ronde komt erbij).
+      mixer.play({ startAt: at, originBar: a, barDur, from: a, to: b }, at === t.startsAt);
       for (const tr of tracks) {
         if (skip.has(tr.id)) continue;
         if (tr.kind === "drums" && tr.drums) {
@@ -2022,6 +2042,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Elk spoor klapt open in een baan per take, zoals de playlists in Pro Tools.
   // Klik of sleep over de maten van een take: die maten klinken dan uit die take.
   const [openTakes, setOpenTakes] = useState<Record<string, boolean>>(saved0.openTakes ?? {});
+  /** Per spoor (of `__master`) de automationlijn die open staat. */
+  const [autoLanes, setAutoLanes] = useState<Record<string, string>>(saved0.autoLanes ?? {});
   /** Per spoor: ook de verborgen takes tonen (alleen nu, niet bewaard). */
   const [showHidden, setShowHidden] = useState<Record<string, boolean>>({});
   const [renamingComp, setRenamingComp] = useState<string | null>(null);
@@ -2858,6 +2880,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
+    autoLanes,
   });
   const firstStudio = useRef(studioState);
   useEffect(() => {
@@ -2892,6 +2915,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     // Een lid van een groep gaat naar de ingang van die groep, de rest naar de master.
     routes: Object.fromEntries(tracks.map((tr) => [tr.id, groupIdOf(tr.id)])),
     masterInserts: data.mix?.masterInserts ?? [],
+    auto: Object.fromEntries([...tracks.map((tr) => [tr.id, tr.automation ?? null]), ["__master", data.mix?.masterAutomation ?? null]]),
   });
   // Speelt de motor, dan krijgt hij elke wijziging in de mix of de regions meteen mee.
   const nativeSpecRef = useRef(nativeSpec);
@@ -2937,15 +2961,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
   }, [mixPlan, regionPlan, drumPlan]);
   useEffect(() => {
-    const plan = JSON.parse(mixPlan) as { ch: [string, number, number, boolean][]; master: number; inserts: Record<string, Effect[]>; masterInserts: Effect[]; routes: Record<string, string | null> };
+    const plan = JSON.parse(mixPlan) as { ch: [string, number, number, boolean][]; master: number; inserts: Record<string, Effect[]>; masterInserts: Effect[]; routes: Record<string, string | null>; auto: Record<string, Automation | null> };
     void getMixer().then((m) => {
       for (const [id, to] of Object.entries(plan.routes)) m.route(id, to);
       for (const [id, db, pan, inv] of plan.ch) m.set(id, db, pan, inv);
       for (const [id, list] of Object.entries(plan.inserts)) m.setInserts(id, list);
       m.setMasterInserts(plan.masterInserts);
       m.setMaster(plan.master);
+      for (const [id, lanes] of Object.entries(plan.auto)) m.setAutomation(id, lanes ?? undefined);
     });
   }, [mixPlan]);
+
+  // Stilstand: elke automationlijn op zijn waarde bij de cursor (in de browsermixer).
+  useEffect(() => {
+    if (!playing) mixerNow()?.hold(cursor);
+  }, [playing, cursor]);
 
   // ---------------------------------------------------------------- inserts
   const [openFx, setOpenFx] = useState<{ strip: string; id: string } | null>(null);
@@ -3150,12 +3180,138 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * onderaan vastgezet boven het eerste spoor. Laag: één rij met de balk voor volume
    * en meter; hoger: een staande fader met de meter erin, en de inserts als die aan staan.
    */
+  // ---------------------------------------------------------------- automation
+  // Per spoor een baan eronder met de lijn van één parameter; bij de master de
+  // lijn in zijn eigen baan. Welke baan open staat hoort bij de studiostand, de
+  // punten bij het project (en dus bij Ctrl+Z).
+  const AUTO_H = 64;
+  const autoOwner = (owner: string) => {
+    if (owner === "__master") return { inserts: data.mix?.masterInserts ?? [], lanes: data.mix?.masterAutomation, pan: false, db: data.mix?.masterDb ?? 0, panV: 0 };
+    const tr = tracks.find((t) => t.id === owner);
+    return { inserts: tr?.inserts ?? [], lanes: tr?.automation, pan: true, db: tr?.volumeDb ?? 0, panV: tr?.pan ?? 0 };
+  };
+  const autoLabel = (owner: string, key: string): string => {
+    if (key === "volume") return s.autoVolume;
+    if (key === "pan") return s.autoPan;
+    const fx = parseFx(key);
+    const list = autoOwner(owner).inserts;
+    const e = fx && list.find((x) => x.id === fx.id);
+    if (!fx || !e) return key;
+    const same = list.filter((x) => x.type === e.type);
+    return `${s.fxNames[e.type]}${same.length > 1 ? ` ${same.indexOf(e) + 1}` : ""}: ${s.fxParams[fx.param] ?? fx.param}`;
+  };
+  const autoFormat = (key: string, unit: string, step: number, v: number) => {
+    if (key === "volume") return `${formatDb(v)} dB`;
+    if (key === "pan") return formatPan(v);
+    const dec = step >= 1 ? 0 : step >= 0.1 ? 1 : 2;
+    return `${v.toFixed(dec)}${["dB", "Hz", "ms", "s"].includes(unit) ? " " : ""}${unit}`;
+  };
+  /** De lijn van een parameter wijzigen; zonder punten gaat hij weg (dan geldt de knop weer). */
+  function editAutomation(owner: string, key: string, points: AutoPoint[]) {
+    const put = (lanes: Automation | undefined): Automation | undefined => {
+      const n = { ...(lanes ?? {}) };
+      if (points.length) n[key] = points;
+      else delete n[key];
+      return Object.keys(n).length ? n : undefined;
+    };
+    update((d) => {
+      if (owner === "__master") {
+        const mix = { ...(d.mix ?? {}), masterAutomation: put(d.mix?.masterAutomation) };
+        if (!mix.masterAutomation) delete mix.masterAutomation;
+        d.mix = mix;
+        return;
+      }
+      d.tracks = tracksOf(d).map((t) => {
+        if (t.id !== owner) return t;
+        const c = { ...t, automation: put(t.automation) };
+        if (!c.automation) delete c.automation;
+        return c;
+      });
+    });
+  }
+  /** Welke lijn een baan toont: de gekozen, als die (nog) bestaat, anders volume. */
+  const autoKeyOf = (owner: string) => {
+    const want = autoLanes[owner];
+    const o = autoOwner(owner);
+    return paramsOf(o.inserts, o.pan).some((p) => p.key === want) ? want : "volume";
+  };
+  function toggleAuto(owner: string, show?: boolean) {
+    setAutoLanes((m) => {
+      const n = { ...m };
+      const on = show ?? !n[owner];
+      if (!on) delete n[owner];
+      else if (!n[owner]) {
+        // De eerste lijn met punten, anders volume.
+        const lanes = autoOwner(owner).lanes ?? {};
+        n[owner] = Object.keys(lanes).find((k) => isActive(lanes[k])) ?? "volume";
+      }
+      return n;
+    });
+  }
+  const autoChoices = (owner: string): MenuItem[] => {
+    const o = autoOwner(owner);
+    const cur = autoLanes[owner] ? autoKeyOf(owner) : null;
+    return paramsOf(o.inserts, o.pan).map((p) => ({
+      label: `${autoLabel(owner, p.key)}${isActive(o.lanes?.[p.key]) ? " •" : ""}`,
+      checked: cur === p.key,
+      onClick: () => setAutoLanes((m) => ({ ...m, [owner]: p.key })),
+    }));
+  };
+  function autoLaneEl(owner: string, color: string, height: number) {
+    const o = autoOwner(owner);
+    const key = autoKeyOf(owner);
+    const param = paramsOf(o.inserts, o.pan).find((p) => p.key === key)!;
+    const fallback = key === "volume" ? o.db : key === "pan" ? o.panV : param.def;
+    const fmt = (v: number) => autoFormat(key, param.unit, param.step, v);
+    return (
+      <>
+        <span className="autoname">{autoLabel(owner, key)}</span>
+        <AutomationLane
+          points={o.lanes?.[key] ?? []}
+          param={param}
+          fallback={fallback}
+          width={width}
+          height={height}
+          barW={barW}
+          grid={grid}
+          color={color}
+          format={fmt}
+          hint={s.autoHint}
+          onCommit={(pts) => editAutomation(owner, key, pts)}
+          onMenu={(e, point) => {
+            const pts = [...(o.lanes?.[key] ?? [])].sort((a, b) => a.at - b.at);
+            ctx.open(e, [
+              { kind: "title", label: `${s.autoTitle}: ${autoLabel(owner, key).toUpperCase()}` },
+              ...(point !== null ? [{ label: `${s.autoDeletePoint} (${fmt(pts[point]?.v ?? 0)})`, onClick: () => editAutomation(owner, key, pts.filter((_, k) => k !== point)) }] : []),
+              { label: s.autoClear, disabled: !pts.length, onClick: () => editAutomation(owner, key, []) },
+              { kind: "sep" },
+              ...autoChoices(owner),
+              { kind: "sep" },
+              { label: s.autoClose, onClick: () => toggleAuto(owner, false) },
+            ]);
+          }}
+        />
+      </>
+    );
+  }
+
   // De master staat onderaan het Edit-venster vast, zoals in Ableton; hoogte slepen aan
   // zijn bovenrand (dubbelklik terug), bewaard in de studiostand.
   const masterH = dragH?.id === "__master" ? dragH.h : (pseudoHeights.__master ?? DEFAULT_H);
   const masterLane = (
     <div className={`lane trk masterlane ${laneHidden("__master") ? "ghost" : ""}`}>
-      <div className={`hd th s-${headSize(masterH)}`} style={{ height: masterH }} onContextMenu={(e) => e.stopPropagation()}>
+      <div
+        className={`hd th s-${headSize(masterH)}`}
+        style={{ height: masterH }}
+        onContextMenu={(e) => {
+          if ((e.target as Element).closest("button, input, select, .mslider")) return e.stopPropagation();
+          ctx.open(e, [
+            { kind: "title", label: s.master.toUpperCase() },
+            { label: s.autoShow, checked: !!autoLanes.__master, onClick: () => toggleAuto("__master") },
+            ...(autoLanes.__master ? ([{ kind: "sep" }, { kind: "title", label: s.autoTitle }, ...autoChoices("__master")] as MenuItem[]) : []),
+          ]);
+        }}
+      >
         <div
           className="resize top"
           title={s.resizeHint}
@@ -3197,7 +3353,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           }}
         />
       </div>
-      <div className="tl" style={{ width, height: masterH }} />
+      <div className="tl" style={{ width, height: masterH }}>
+        {autoLanes.__master && autoLaneEl("__master", "#e4e4e4", masterH)}
+      </div>
     </div>
   );
 
@@ -3933,6 +4091,7 @@ tb("countIn") && (
                       if ((e.target as Element).closest("button, input, select, .mslider")) return;
                       ctx.open(e, [
                         { kind: "title", label: `${s.trackMenuTitle.toUpperCase()}: ${tr.name}` },
+                        { label: s.autoShow, checked: !!autoLanes[tr.id], onClick: () => toggleAuto(tr.id) },
                         { label: s.partNames.phase, checked: !!tr.phase, onClick: () => updateTrack(tr.id, (x) => void (x.phase ? delete x.phase : (x.phase = true))) },
                         ...((tr.kind ?? "audio") === "audio" ? [{ label: s.recSafe, checked: !!tr.recSafe, onClick: () => updateTrack(tr.id, (x) => { if (x.recSafe) delete x.recSafe; else { x.recSafe = true; x.armed = false; } }) }] : []),
                         { label: s.soloSafe, checked: !!data.soloSafe?.includes(tr.id), onClick: () => update((d) => {
@@ -4298,6 +4457,27 @@ tb("countIn") && (
                     <canvas className="livewave" ref={(el) => void liveCanvas.current.set(tr.id, el)} style={{ width }} />
                   </div>
                 </div>
+                {autoLanes[tr.id] && (() => {
+                  const o = autoOwner(tr.id);
+                  const key = autoKeyOf(tr.id);
+                  return (
+                    <div className="lane trk autolane" data-auto={tr.id}>
+                      <div className="hd">
+                        <span className="cb" style={{ background: color, opacity: 0.45 }} />
+                        <Select className="autosel" value={key} title={s.autoTitle} onChange={(e) => setAutoLanes((m) => ({ ...m, [tr.id]: e.target.value }))}>
+                          {paramsOf(o.inserts, o.pan).map((p) => (
+                            <option key={p.key} value={p.key}>{`${autoLabel(tr.id, p.key)}${isActive(o.lanes?.[p.key]) ? " •" : ""}`}</option>
+                          ))}
+                        </Select>
+                        <button className="b" title={s.autoClose} onClick={() => toggleAuto(tr.id, false)}>×</button>
+                      </div>
+                      <div className="tl" style={{ width, height: AUTO_H }}>
+                        <div className="grid" style={{ background: gridBg }} />
+                        {autoLaneEl(tr.id, color, AUTO_H)}
+                      </div>
+                    </div>
+                  );
+                })()}
                 {openTakes[tr.id] && (
                     <div className="lane trk take compbar">
                       <div className="hd">

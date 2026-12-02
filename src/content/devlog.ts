@@ -14,6 +14,19 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-02",
+    version: "0.23.0",
+    title: "Automation",
+    items: [
+      "Right-click a track header and choose Show automation. A lane opens under the track with a line for its volume. Pick Pan or any setting of the effects on that track (EQ, compressor, delay, limiter) in the lane.",
+      "Click to add a point, drag it to move it (Alt ignores the grid, Shift moves finely), double-click to remove it. Ctrl/Cmd+Z undoes a whole drag at once.",
+      "The master has a volume line too: right-click the master and choose Show automation. Its line runs right in the master lane.",
+      "What you draw sounds the same while you play, in your export and in your stems, sample for sample.",
+      "The size and tone of the reverb cannot be automated yet.",
+    ],
+    media: [{ src: "/devlog/automation.mp4", alt: "A volume line drawn under a track with four points, one dragged higher, then a pan line from left to right", caption: "Draw a swell, then pan it across." }],
+  },
+  {
+    date: "2026-12-02",
     title: "Your toolbar, your way",
     items: [
       "Right-click an empty spot in the toolbar and choose Customize toolbar (also under View). You see the toolbar itself: click a control to hide it or bring it back.",

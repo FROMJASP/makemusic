@@ -91,6 +91,56 @@ async function glide(p, from, to, ms = 700) {
 }
 
 const SHOTS = {
+  // 2026-12-02: automation (volume, pan, effecten)
+  automation: () =>
+    clip(
+      "automation",
+      async (p) => {
+        await project(p, { tracks: 3, drums: false });
+        const hd = await p.locator(".edit .lane.trk[data-track] > .hd").first().boundingBox();
+        await p.mouse.click(hd.x + hd.width - 12, hd.y + hd.height - 6, { button: "right" });
+        await p.locator(".ctxmenu button", { hasText: "Show automation" }).click();
+        await p.waitForTimeout(300);
+        await p.mouse.move(900, 600);
+      },
+      async (p) => {
+        const box = await p.locator(".lane.trk.autolane .autobox svg").first().boundingBox();
+        const pt = (bar, f) => ({ x: box.x + bar * 72, y: box.y + 5 + f * (box.height - 10) });
+        let at = { x: 900, y: 600 };
+        // Een paar punten: zacht beginnen, aanzwellen, terug.
+        for (const [bar, f] of [[0.5, 0.75], [2, 0.22], [3.5, 0.3], [5, 0.7]]) {
+          const to = pt(bar, f);
+          await glide(p, at, to, 450);
+          await p.mouse.click(to.x, to.y);
+          await p.waitForTimeout(250);
+          at = to;
+        }
+        // Een punt slepen.
+        const grab = pt(2, 0.22);
+        await glide(p, at, grab, 500);
+        await p.mouse.down();
+        await glide(p, grab, pt(2.5, 0.1), 700);
+        await p.waitForTimeout(200);
+        await p.mouse.up();
+        await p.waitForTimeout(500);
+        // Een andere lijn: pan.
+        await p.locator(".lane.trk.autolane .autosel").first().click();
+        await p.waitForTimeout(400);
+        await p.locator(".selmenu [role=option]", { hasText: /^\s*Pan/ }).first().click();
+        await p.waitForTimeout(300);
+        at = pt(2.5, 0.1);
+        for (const [bar, f] of [[1, 0.1], [3, 0.9], [5, 0.5]]) {
+          const to = pt(bar, f);
+          await glide(p, at, to, 450);
+          await p.mouse.click(to.x, to.y);
+          await p.waitForTimeout(250);
+          at = to;
+        }
+        await p.waitForTimeout(500);
+      },
+      { x: 404, y: 140, width: 736, height: 320 },
+    ),
+
   // 2026-12-01: Customize track headers
   "track-headers": () =>
     still("track-headers", async (p) => {

@@ -43,6 +43,8 @@ pub struct Player {
     count_total: u64,
     mixdown: Mixdown,
     tick: Vec<f32>,
+    /// Per monster de versterking van de master (met automation).
+    mgain: Vec<f32>,
     fade: f32,
     fade_step: f32,
     /// Waar het afspelen begon of de lus opnieuw begon.
@@ -60,6 +62,7 @@ impl Player {
             count_total: 0,
             mixdown: Mixdown::new(max_frames),
             tick: vec![0.0; max_frames],
+            mgain: vec![0.0; max_frames],
             fade: 1.0,
             entry: 0,
             master_peaks: [0.0; 2],
@@ -109,6 +112,13 @@ impl Player {
         if self.tick.len() < frames {
             self.tick.resize(frames, 0.0);
         }
+        if self.mgain.len() < frames {
+            self.mgain.resize(frames, 0.0);
+        }
+        // De master: vast, of de lijn op elk monster van de tijdbalk (ook over de lusgrens).
+        let curve = arr.master_curve.as_ref();
+        let first = curve.map(|c| c.at(start)).unwrap_or(arr.master);
+        self.mgain[..frames].fill(first);
         let (cl, cr) = pan_mono(arr.click_pan);
         let mut pos = start;
         let mut done = 0usize;
@@ -145,6 +155,12 @@ impl Player {
                 self.click.render(map, pos, t, 1);
             }
             self.mixdown.mix(arr, pos, self.entry, &mut l[done..done + seg], &mut r[done..done + seg]);
+            if let Some(c) = curve {
+                c.fill(pos, &mut self.mgain[done..done + seg]);
+                // Na het eind van dit stuk (uitfaden) blijft de laatste waarde staan.
+                let last = self.mgain[done + seg - 1];
+                self.mgain[done + seg..frames].fill(last);
+            }
             for i in 0..seg {
                 let c = t[i] * arr.click_gain;
                 l[done + i] += c * cl;
@@ -163,7 +179,7 @@ impl Player {
             if ctl.stopping || i >= done {
                 self.fade = (self.fade - self.fade_step).max(0.0);
             }
-            let g = arr.master * self.fade;
+            let g = self.mgain[i] * self.fade;
             l[i] *= g;
             r[i] *= g;
             self.master_peaks[0] = self.master_peaks[0].max(l[i].abs());
@@ -195,8 +211,8 @@ mod tests {
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![(0..5000).map(|i| i as f32).collect()] }))]);
         let spec = ArrangementSpec {
             // Helemaal links, zodat links precies het bestand is (pan_mono(-1) = (1, 0)).
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None }] }],
-            master_db: 0.0,
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None }] }],
+            master_db: 0.0, master_auto: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: false,
@@ -246,8 +262,8 @@ mod tests {
     fn opkomen_midden_in_een_region_en_uitfaden_bij_stoppen() {
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 5000]] }))]);
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None }] }],
-            master_db: 0.0,
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None }] }],
+            master_db: 0.0, master_auto: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: false,
@@ -322,8 +338,8 @@ mod tests {
         // Tape-stand op 1,5 keer: een lus over het midden, in een keer en in stukjes van 97.
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![(0..6000).map(|i| ((i as f32) * 0.05).sin()).collect()] }))]);
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, regions: vec![RegionSpec { take_id: "t".into(), start: 0.1, offset: 0.2, length: 5.0, fade_in: 0.1, fade_out: 0.3, gain_db: 0.0, raw: false, rate: Some(1.5) }] }],
-            master_db: 0.0,
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.1, offset: 0.2, length: 5.0, fade_in: 0.1, fade_out: 0.3, gain_db: 0.0, raw: false, rate: Some(1.5) }] }],
+            master_db: 0.0, master_auto: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: false,
@@ -355,8 +371,8 @@ mod tests {
     fn vanaf_het_begin_van_een_region_klinkt_hij_meteen() {
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 5000]] }))]);
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, regions: vec![RegionSpec { take_id: "t".into(), start: 0.01, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None }] }],
-            master_db: 0.0,
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.01, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None }] }],
+            master_db: 0.0, master_auto: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: false,
@@ -376,8 +392,8 @@ mod tests {
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![0.5; 5000]] }))]);
         let spec = ArrangementSpec {
             // Fader -6,0206 dB (de helft), helemaal links: links 0,5 * 0,5 = 0,25, rechts niets.
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: -6.020_6, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None }] }],
-            master_db: -6.020_6,
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: -6.020_6, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None }] }],
+            master_db: -6.020_6, master_auto: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: false,
@@ -421,5 +437,34 @@ mod tests {
             assert_eq!(pl, wl, "links, buffer van {chunk}");
             assert_eq!(pr, wr, "rechts, buffer van {chunk}");
         }
+    }
+
+    #[test]
+    fn mastervolume_volgt_zijn_lijn_ook_over_de_lusgrens() {
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 5000]] }))]);
+        let spec = ArrangementSpec {
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None }] }],
+            // Masterfader op -40 dB, maar de lijn gaat van 0 dB (0 s) naar -20 dB (2 s).
+            master_db: -40.0, master_auto: vec![(0.0, 0.0), (2.0, -20.0)],
+            click_db: 0.0,
+            click_pan: 0.0,
+            click_audible: false,
+        };
+        let arr = Arrangement::build(&spec, &samples, SR);
+        let map = TempoMap::new(120.0, 4, 4);
+        // Lus van 0,4 s tot 0,6 s (monster 400 tot 600), beginnend op 500.
+        let c = Controls { loop_start: 400, loop_end: 600, ..ctl() };
+        let mut p = Player::new(SR, 300);
+        p.restart(500);
+        let (mut l, mut r) = (vec![0.0; 300], vec![0.0; 300]);
+        p.render(&arr, &map, c, 500, &mut l, &mut r);
+        let close = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        // De lijn zakt 10 dB per seconde. Index 50 is monster 550 (0,55 s): -5,5 dB. Na de
+        // lusgrens (index 100) weer monster 400: index 120 is monster 420, -4,2 dB; index 150
+        // is monster 450, -4,5 dB. (De eerste monsters na een start komen kort op.)
+        let db = |x: f32| 10f32.powf(x / 20.0);
+        assert!(close(l[50], db(-5.5)), "{}", l[50]);
+        assert!(close(l[120], db(-4.2)), "{}", l[120]);
+        assert!(close(l[150], db(-4.5)), "{}", l[150]);
     }
 }

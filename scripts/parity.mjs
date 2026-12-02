@@ -5,6 +5,7 @@
 //
 // Twee keer: het gewone proefproject en hetzelfde met de tape-stand aan op een
 // ander tempo dan de opnames (varispeed: de motor en de export resamplen allebei).
+// En een derde keer met automation: volume, pan, een EQ-parameter, een groep en de master.
 //
 // node scripts/parity.mjs [adres]      (standaard http://localhost:4027)
 // Playwright: PLAYWRIGHT=<pad naar node_modules/playwright> als hij niet in dit project staat.
@@ -28,6 +29,7 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const q = new URLSearchParams(only.slice(1));
 if (variant === "tape") q.set("tape", "1");
+if (variant === "automation") q.set("auto", "1");
 await page.goto(`${base}/dev/parity${q.size ? `?${q}` : ""}`, { waitUntil: "networkidle" });
 await page.waitForFunction(() => /klaar|fout/.test(document.querySelector("#parity")?.textContent ?? ""), null, { timeout: 120000 });
 const state = await page.textContent("#parity");
@@ -68,7 +70,7 @@ return fail;
 }
 
 let failed = false;
-for (const variant of ["gewoon", "tape"]) {
+for (const variant of ["gewoon", "tape", "automation"]) {
   console.log(`Proefproject ${variant}:`);
   if (await run(variant)) failed = true;
 }

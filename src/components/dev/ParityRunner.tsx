@@ -10,6 +10,7 @@ import type { Take } from "@/db/schema";
 import { renderMix, renderStem } from "@/lib/bounce";
 import { defaultKit } from "@/lib/drums";
 import { newEffect } from "@/lib/effects";
+import { fxKey } from "@/lib/automation";
 import { buildSpec, stemIsStereo, stemsNeeded, trimStem, type Stem } from "@/lib/nativeSpec";
 import { bars, type SongData } from "@/lib/song";
 import { putTake } from "@/lib/takeStore";
@@ -78,6 +79,16 @@ export function ParityRunner() {
         mix: { masterDb: -1, chords: { volumeDb: -8, pan: -0.1 } },
         tape,
       };
+      // ?auto=1: automation op volume, pan, een EQ-parameter (in de stem), de groep en de master.
+      if (new URLSearchParams(location.search).get("auto") === "1") {
+        const [gtr, voc, drm, bus] = song.tracks!;
+        const eq = voc.inserts![0];
+        gtr.automation = { volume: [{ at: 0.5, v: -3 }, { at: 1.4, v: -24 }, { at: 2.2, v: 2 }], pan: [{ at: 1, v: -1 }, { at: 3, v: 0.8 }] };
+        voc.automation = { pan: [{ at: 2.5, v: 0.9 }, { at: 4.5, v: -0.6 }], volume: [{ at: 3, v: 0 }, { at: 5.5, v: -18 }], [fxKey(eq.id, "high")]: [{ at: 2, v: -12 }, { at: 4, v: 9 }] };
+        drm.automation = { volume: [{ at: 0, v: -30 }, { at: 2, v: 0 }] };
+        bus.automation = { pan: [{ at: 0, v: -0.5 }, { at: 4, v: 0.5 }] };
+        song.mix!.masterAutomation = { volume: [{ at: 4, v: 0 }, { at: 6, v: -40 }] };
+      }
       ["C", "Am", "F", "G"].forEach((c, i) => (song.sections[0].bars[i].chord = c));
       // ?only=<spoor> rekent één spoor (of __chords) uit, om een verschil te vinden.
       const only = new URLSearchParams(location.search).get("only");

@@ -5,6 +5,7 @@
 
 import { audioContext } from "./audio";
 import { chainShape, connectChain, type Built, type Effect } from "./effects";
+import { automatedParams, holdLane, isActive, PAN, scheduleLane, targetsOf, VOLUME, type Automation, type AutoWindow } from "./automation";
 
 /** Zoals Pro Tools: bovenaan +12 dB, onderaan niets. */
 export const FADER_MAX_DB = 12;
@@ -72,11 +73,19 @@ interface Channel {
   to?: string | null;
   input: GainNode;
   fader: GainNode;
+  /** Na de fader: de volumelijn (1 zonder automation). */
+  auto: GainNode;
   panner: StereoPannerNode;
   meter: AnalyserNode;
   /** De effecten in de inserts, tussen de ingang en de fader. */
   shape: string;
   built: Map<string, Built>;
+  /** De automation van dit kanaal, en de laatste stand van fader en pan. */
+  lanes?: Automation;
+  db: number;
+  pan: number;
+  invert: boolean;
+  effects: Effect[];
 }
 
 export class Mixer {
@@ -87,19 +96,32 @@ export class Mixer {
   readonly master: GainNode;
   private masterShape = "";
   private masterBuilt = new Map<string, Built>();
+  /** Na de masterfader: de volumelijn van de master. */
+  private masterAuto: GainNode;
+  private masterDb = 0;
+  private masterEffects: Effect[] = [];
+  private masterLanes?: Automation;
+  /**
+   * Wat er nu speelt (en de volgende ronde van een lus, al ingepland): daarin
+   * volgt alles zijn automation. Leeg: stilstand, de waarden op `holdAt`.
+   */
+  private windows: AutoWindow[] = [];
+  private holdAt = 0;
   /** Links en rechts apart, voor de stereometer van de master. */
   readonly masterMeters: [AnalyserNode, AnalyserNode];
 
   constructor(private ctx: AudioContext) {
     this.masterIn = ctx.createGain();
     this.master = ctx.createGain();
+    this.masterAuto = ctx.createGain();
     this.masterIn.connect(this.master);
     const split = ctx.createChannelSplitter(2);
     const l = ctx.createAnalyser();
     const r = ctx.createAnalyser();
     l.fftSize = r.fftSize = 1024;
-    this.master.connect(ctx.destination);
-    this.master.connect(split);
+    this.master.connect(this.masterAuto);
+    this.masterAuto.connect(ctx.destination);
+    this.masterAuto.connect(split);
     split.connect(l, 0);
     split.connect(r, 1);
     this.masterMeters = [l, r];
@@ -109,10 +131,11 @@ export class Mixer {
     let ch = this.channels.get(id);
     if (!ch) {
       const c = this.ctx;
-      ch = { input: c.createGain(), fader: c.createGain(), panner: c.createStereoPanner(), meter: c.createAnalyser(), shape: "", built: new Map() };
+      ch = { input: c.createGain(), fader: c.createGain(), auto: c.createGain(), panner: c.createStereoPanner(), meter: c.createAnalyser(), shape: "", built: new Map(), db: 0, pan: 0, invert: false, effects: [] };
       ch.meter.fftSize = 1024;
       ch.input.connect(ch.fader);
-      ch.fader.connect(ch.panner);
+      ch.fader.connect(ch.auto);
+      ch.auto.connect(ch.panner);
       ch.panner.connect(ch.meter);
       ch.panner.connect(this.masterIn);
       this.channels.set(id, ch);
@@ -151,10 +174,14 @@ export class Mixer {
   /** Fader en pan zetten. Een kort glijden, anders tikt het bij elke stap. */
   set(id: string, db: number, pan: number, invert = false) {
     const ch = this.channel(id);
+    Object.assign(ch, { db, pan, invert });
     const now = this.ctx.currentTime;
+    // Met een volumelijn is de fader alleen nog aan/uit en fase; de lijn doet het volume.
+    const vol = isActive(ch.lanes?.[VOLUME]);
+    const level = vol ? (db <= -100 ? 0 : 1) : toGain(db);
     // Fase omgedraaid: de fader maal min een (een GainNode mag negatief).
-    ch.fader.gain.setTargetAtTime(toGain(db) * (invert ? -1 : 1), now, 0.015);
-    ch.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.015);
+    ch.fader.gain.setTargetAtTime(level * (invert ? -1 : 1), now, 0.015);
+    if (!isActive(ch.lanes?.[PAN])) ch.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.015);
   }
 
   /**
@@ -163,31 +190,123 @@ export class Mixer {
    */
   setInserts(id: string, effects: Effect[]) {
     const ch = this.channel(id);
+    ch.effects = effects;
     const shape = chainShape(effects);
     if (shape === ch.shape) {
-      for (const e of effects) ch.built.get(e.id)?.update(e);
+      for (const e of effects) ch.built.get(e.id)?.update(e, automatedParams(ch.lanes, e.id));
       return;
     }
     ch.input.disconnect();
     ch.built.forEach((b) => b.output.disconnect());
     ch.built = connectChain(this.ctx, effects, ch.input, ch.fader);
     ch.shape = shape;
+    // Nieuwe knopen: de automation opnieuw inplannen.
+    if (ch.lanes) this.applyLanes(this.nodesOf(id), ch.lanes);
   }
 
   setMasterInserts(effects: Effect[]) {
+    this.masterEffects = effects;
     const shape = chainShape(effects);
     if (shape === this.masterShape) {
-      for (const e of effects) this.masterBuilt.get(e.id)?.update(e);
+      for (const e of effects) this.masterBuilt.get(e.id)?.update(e, automatedParams(this.masterLanes, e.id));
       return;
     }
     this.masterIn.disconnect();
     this.masterBuilt.forEach((b) => b.output.disconnect());
     this.masterBuilt = connectChain(this.ctx, effects, this.masterIn, this.master);
     this.masterShape = shape;
+    if (this.masterLanes) this.applyLanes(this.nodesOf("__master"), this.masterLanes);
   }
 
   setMaster(db: number) {
-    this.master.gain.setTargetAtTime(toGain(db), this.ctx.currentTime, 0.015);
+    this.masterDb = db;
+    const vol = isActive(this.masterLanes?.[VOLUME]);
+    this.master.gain.setTargetAtTime(vol ? 1 : toGain(db), this.ctx.currentTime, 0.015);
+  }
+
+  // ------------------------------------------------------------ automation
+
+  private nodesOf(id: string) {
+    if (id === "__master") return { gain: this.masterAuto.gain, pan: null, built: this.masterBuilt };
+    const ch = this.channel(id);
+    return { gain: ch.auto.gain, pan: ch.panner.pan, built: ch.built };
+  }
+
+  /** De lijnen inplannen in wat er speelt, of vastzetten op de stilstand. */
+  private applyLanes(nodes: ReturnType<Mixer["nodesOf"]>, lanes: Automation) {
+    for (const [key, points] of Object.entries(lanes)) {
+      if (!isActive(points)) continue;
+      const targets = targetsOf(nodes, key);
+      if (!this.windows.length) {
+        holdLane(targets, points, this.holdAt, this.ctx.currentTime);
+        continue;
+      }
+      this.windows.forEach((w, i) => scheduleLane(targets, points, w, i === 0));
+    }
+  }
+
+  /** Terug naar de waarde zonder automation (een lijn is weg of leeg). */
+  private release(id: string, before: Automation | undefined, now: Automation | undefined) {
+    const nodes = this.nodesOf(id);
+    for (const [key, points] of Object.entries(before ?? {})) {
+      if (!isActive(points) || isActive(now?.[key])) continue;
+      for (const t of targetsOf(nodes, key)) t.param.cancelScheduledValues(0);
+      if (key === VOLUME) nodes.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015);
+    }
+  }
+
+  /**
+   * De automation van een kanaal (of `__master`). Alleen opnieuw als het echt
+   * verandert; tijdens het spelen meteen in wat er klinkt.
+   */
+  setAutomation(id: string, lanes: Automation | undefined) {
+    const isMaster = id === "__master";
+    const before = isMaster ? this.masterLanes : this.channels.get(id)?.lanes;
+    if (JSON.stringify(before ?? null) === JSON.stringify(lanes ?? null)) return;
+    if (isMaster) this.masterLanes = lanes;
+    else this.channel(id).lanes = lanes;
+    this.release(id, before, lanes);
+    // Fader, pan en effecten opnieuw: wat nu een lijn heeft laat de lijn het werk doen.
+    if (isMaster) {
+      this.setMaster(this.masterDb);
+      this.setMasterInserts(this.masterEffects);
+    } else {
+      const ch = this.channel(id);
+      this.set(id, ch.db, ch.pan, ch.invert);
+      for (const e of ch.effects) ch.built.get(e.id)?.update(e, automatedParams(lanes, e.id));
+    }
+    if (lanes) this.applyLanes(this.nodesOf(id), lanes);
+  }
+
+  private everyLane(fn: (id: string, lanes: Automation) => void) {
+    for (const [id, ch] of this.channels) if (ch.lanes) fn(id, ch.lanes);
+    if (this.masterLanes) fn("__master", this.masterLanes);
+  }
+
+  /**
+   * Afspelen begint (of een volgende ronde van een lus): alle lijnen in dit
+   * stuk van de tijdbalk. `fresh` bij een nieuwe start, niet bij een ronde erbij.
+   */
+  play(w: AutoWindow, fresh: boolean) {
+    this.windows = fresh ? [w] : [...this.windows.slice(-1), w];
+    this.everyLane((id, lanes) => {
+      const nodes = this.nodesOf(id);
+      for (const [key, points] of Object.entries(lanes)) {
+        if (isActive(points)) scheduleLane(targetsOf(nodes, key), points, w, fresh);
+      }
+    });
+  }
+
+  /** Gestopt: elke lijn op zijn waarde bij `bar` (de cursor). */
+  hold(bar: number) {
+    this.windows = [];
+    this.holdAt = bar;
+    this.everyLane((id, lanes) => this.applyLanes(this.nodesOf(id), lanes));
+  }
+
+  /** Of er nu iets speelt volgens de automation. */
+  get automating() {
+    return this.windows.length > 0;
   }
 }
 

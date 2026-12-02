@@ -2052,3 +2052,19 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .pj-foot a { color: var(--ink3); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 .studio .pj-foot a:hover { color: #fff; }
 .studio .pj-foot .pj-discord { color: #a5adff; }
+
+/* automation (2-12-2026): een baan onder het spoor, of de lijn in de masterbaan */
+.studio .lane.trk.autolane > .hd { height: 64px; display: flex; align-items: flex-start; gap: 4px; padding: 6px 6px 0 0; background: #2c2c2f; }
+.studio .lane.trk.autolane > .hd > .cb { margin: -6px 0 0 0; width: 6px; align-self: stretch; }
+.studio .lane.trk.autolane .autosel { flex: 1; min-width: 0; height: 22px; margin-left: 12px; font-size: 11px; }
+.studio .lane.trk.autolane > .tl { background: #1c1c1e; }
+.studio .lane.trk.autolane .autoname { display: none; }
+.studio .autobox { position: absolute; left: 0; top: 0; z-index: 2; }
+.studio .autobox svg { display: block; cursor: var(--cur-pointer); overflow: visible; }
+.studio .autobox .aline { fill: none; stroke-width: 1.6; }
+.studio .autobox .aline.empty { stroke-dasharray: 4 4; opacity: .5; }
+.studio .autobox .afill { opacity: .1; }
+.studio .autobox .adots circle { stroke: #111; stroke-width: 1; }
+.studio .autobox .adots circle.on { stroke: #fff; stroke-width: 1.5; }
+.studio .autobox .atip { display: none; position: absolute; pointer-events: none; padding: 1px 5px; font-size: 10.5px; line-height: 16px; background: #111; color: #fff; border-radius: 3px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.studio .autoname { position: sticky; left: calc(var(--hdl) + 6px); top: 0; z-index: 3; display: inline-block; margin: 3px 0 0 6px; padding: 0 5px; font-size: 10px; line-height: 15px; color: var(--ink2); background: rgba(0,0,0,.35); border-radius: 3px; pointer-events: none; }

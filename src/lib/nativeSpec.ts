@@ -8,12 +8,16 @@
 //   "stem", vooraf uitgerekend met dezelfde code als de export, vóór fader en
 //   pan. De motor speelt die af als één region.
 // - De klik rekent de motor zelf.
-// Nog niet: effecten op de master.
+// - Automation: volume en pan (ook van de master) speelt de motor zelf per
+//   monster (`volumeAuto`, `panAuto`, `masterAuto`, in seconden). De lijnen van
+//   effecten zitten in de stem (renderStem), net als de effecten zelf.
+// Nog niet: effecten op de master (en dus ook hun automation).
 
 import type { Take } from "@/db/schema";
 import type { ArrangementSpec } from "@/lib/engine";
 import { rateOf, regionsOf } from "@/lib/regions";
 import { tracksOf, type SongData, type TrackSpec } from "@/lib/song";
+import { fxLanes, inSeconds, PAN, VOLUME, type Automation } from "@/lib/automation";
 
 /** Een vooraf uitgerekend spoor zoals de motor het kent. */
 export interface Stem {
@@ -90,15 +94,15 @@ export function stemKey(song: SongData, takes: Take[], id: string, members: stri
     // Wat de groep laat horen: elk lid zoals het klinkt, met zijn fader, pan en fase.
     const parts = members.map((m) => {
       const mt = tracks.find((t) => t.id === m);
-      return [stemKey(song, takes, m), mt?.volumeDb ?? 0, mt?.pan ?? 0, !!mt?.phase];
+      return [stemKey(song, takes, m), mt?.volumeDb ?? 0, mt?.pan ?? 0, !!mt?.phase, mt?.automation ?? null];
     });
-    return hash(JSON.stringify(["group", bpm, !!song.tape, tr.inserts ?? [], parts]));
+    return hash(JSON.stringify(["group", bpm, !!song.tape, tr.inserts ?? [], fxLanes(tr.automation), parts]));
   }
   const sound =
     tr.kind === "drums"
       ? [tr.drums, song.drumClips?.[tr.id] ?? []]
       : [regionsOf(song, takes, tr.id, tracks[0].id), takes.filter((t) => t.trackId === tr.id || !t.trackId).map((t) => t.id)];
-  return hash(JSON.stringify(["track", bpm, !!song.tape, tr.kind ?? "audio", tr.inserts ?? [], sound, song.sections.map((s) => s.bars.length)]));
+  return hash(JSON.stringify(["track", bpm, !!song.tape, tr.kind ?? "audio", tr.inserts ?? [], fxLanes(tr.automation), sound, song.sections.map((s) => s.bars.length)]));
 }
 
 function hash(s: string): string {
@@ -134,7 +138,13 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems }: Spe
   const tracks = tracksOf(song);
   // Tape-stand: de motor resamplet zelf, met dezelfde sinc als de webkant.
   const speed = rateOf(song, takes);
-  const stemTrack = (id: string, volumeDb: number, pan: number, invert = false) => {
+  // Volume en pan als lijnen in seconden; alleen als er punten zijn (een oudere motor kent de velden niet).
+  const auto = (lanes: Automation | undefined) => {
+    const volumeAuto = inSeconds(lanes?.[VOLUME], barDur);
+    const panAuto = inSeconds(lanes?.[PAN], barDur);
+    return { ...(volumeAuto ? { volumeAuto } : {}), ...(panAuto ? { panAuto } : {}) };
+  };
+  const stemTrack = (id: string, volumeDb: number, pan: number, invert = false, lanes?: Automation) => {
     const st = stems[id];
     return {
       id,
@@ -142,6 +152,7 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems }: Spe
       pan,
       audible: audible(id),
       invert,
+      ...auto(lanes),
       regions: st ? [{ takeId: st.sampleId, start: st.start, offset: 0, length: st.length, fadeIn: 0, fadeOut: 0, gainDb: 0, raw: true }] : [],
     };
   };
@@ -151,15 +162,16 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems }: Spe
         .filter((tr) => !skip.has(tr.id) && !inStemGroup(song, tr))
         .map((tr) =>
           needsStem(tr)
-            ? { ...stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase), bus: groupOf(song, tr)?.id }
+            ? { ...stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase, tr.automation), bus: groupOf(song, tr)?.id }
             : tr.kind === "group"
-              ? { id: tr.id, volumeDb: tr.volumeDb ?? 0, pan: tr.pan ?? 0, audible: audible(tr.id), invert: !!tr.phase, isBus: true, regions: [] }
+              ? { id: tr.id, volumeDb: tr.volumeDb ?? 0, pan: tr.pan ?? 0, audible: audible(tr.id), invert: !!tr.phase, ...auto(tr.automation), isBus: true, regions: [] }
               : {
                 id: tr.id,
                 volumeDb: tr.volumeDb ?? 0,
                 pan: tr.pan ?? 0,
                 audible: audible(tr.id),
                 invert: !!tr.phase,
+                ...auto(tr.automation),
                 bus: groupOf(song, tr)?.id,
                 regions: regionsOf(song, takes, tr.id, tracks[0].id).map((r) => ({
                   takeId: r.takeId,
@@ -176,6 +188,10 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems }: Spe
         ),
     ],
     masterDb: song.mix?.masterDb ?? 0,
+    ...(() => {
+      const masterAuto = inSeconds(song.mix?.masterAutomation?.[VOLUME], barDur);
+      return masterAuto ? { masterAuto } : {};
+    })(),
     clickDb: song.mix?.click?.volumeDb ?? 0,
     clickPan: song.mix?.click?.pan ?? 0,
     clickAudible: audible("__click"),

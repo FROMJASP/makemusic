@@ -11,6 +11,7 @@ import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } fr
 import { defaultKit } from "../src/lib/drums";
 import { bars, type SongData } from "../src/lib/song";
 import { newEffect } from "../src/lib/effects";
+import { fxKey, paramsOf, sorted, valueAt } from "../src/lib/automation";
 
 let failures = 0;
 function check(name: string, actual: unknown, expected: unknown) {
@@ -154,6 +155,41 @@ check("lus: een take per ronde", takeSegments({ ...base, to: 4, looping: true, s
   check("actieve comp weg, vorige actief", [del.comps!.gtr.active, del.regions!.gtr.map((x) => x.start)], [0, [0]]);
   check("laatste comp blijft", deleteComp(s0, "gtr", s0.regions!.gtr, 0), s0);
   check("verbergen en tonen", [toggleHidden(undefined, "x"), toggleHidden(["x", "y"], "x")], [["x"], ["y"]]);
+}
+
+// 11. Automation. 120 bpm: een maat is 2 seconden.
+{
+  const eq = song.tracks![1].inserts![0];
+  const auto: SongData = {
+    ...song,
+    tracks: song.tracks!.map((t) =>
+      t.id === "gtr" ? { ...t, automation: { volume: [{ at: 2, v: -12 }, { at: 1, v: 0 }], pan: [] } }
+        : t.id === "voc" ? { ...t, automation: { pan: [{ at: 0.5, v: 1 }], [fxKey(eq.id, "high")]: [{ at: 1, v: 6 }] } }
+          : t,
+    ),
+    mix: { ...song.mix, masterAutomation: { volume: [{ at: 3, v: -6 }] } },
+  };
+  const aspec = buildSpec({ song: auto, takes, audible: () => true, stems });
+  // Volume in seconden en op volgorde; een lege lijn gaat niet mee (dan geldt de knop).
+  check("volumelijn van de gitaar in seconden", [aspec.tracks[0].volumeAuto, aspec.tracks[0].panAuto], [[[2, 0], [4, -12]], undefined]);
+  // Een stem (de zang met een EQ): de motor doet volume en pan, dus de panlijn gaat mee.
+  check("panlijn van een stem", aspec.tracks[1].panAuto, [[1, 1]]);
+  check("mastervolume", aspec.masterAuto, [[6, -6]]);
+  check("zonder automation geen velden", [spec.tracks[0].volumeAuto, spec.masterAuto], [undefined, undefined]);
+  // Een lijn van een effect zit in de stem: een andere lijn is een andere stem, een panlijn niet.
+  check("effectlijn verandert de stem", stemKey(auto, takes, "voc") !== stemKey(song, takes, "voc"), true);
+  const panOnly: SongData = { ...song, tracks: song.tracks!.map((t) => (t.id === "voc" ? { ...t, automation: { pan: [{ at: 0, v: 1 }] } } : t)) };
+  check("panlijn verandert de stem niet", stemKey(panOnly, takes, "voc"), stemKey(song, takes, "voc"));
+  // De lijn tussen de punten, met de hand: van 0 op maat 1 naar -12 op maat 2.
+  const pts = sorted(auto.tracks![0].automation!.volume);
+  check("lijn: voor, tussen, na", [valueAt(pts, 0), valueAt(pts, 1.25), valueAt(pts, 1.5), valueAt(pts, 9)], [0, -3, -6, -12]);
+  // Wat te automatiseren is: volume, pan en de EQ (vijf knoppen); de galm niet in grootte en toon.
+  check("parameters van een spoor met EQ", paramsOf([eq], true).map((p) => p.key), ["volume", "pan", ...["low", "mid", "midFreq", "high", "lowCut"].map((k) => fxKey(eq.id, k))]);
+  const rev = newEffect("reverb");
+  check("galm: alleen pre-delay en mix", paramsOf([rev], false).map((p) => p.key), ["volume", fxKey(rev.id, "predelay"), fxKey(rev.id, "mix")]);
+  // Een groep met effecten: de lijnen van een lid zitten in zijn stem.
+  const lidAuto = { ...fx, tracks: fx.tracks!.map((t) => (t.id === "gtr" ? { ...t, automation: { volume: [{ at: 0, v: -6 }] } } : t)) };
+  check("lijn van een lid verandert de groepsstem", stemKey(lidAuto, takes, "g", ["gtr"]) !== stemKey(fx, takes, "g", ["gtr"]), true);
 }
 
 if (failures) {

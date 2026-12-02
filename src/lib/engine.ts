@@ -72,9 +72,14 @@ export interface ArrangementSpec {
     isBus?: boolean;
     /** De groep waar dit spoor in speelt. */
     bus?: string;
+    /** Automation: [seconden, dB] en [seconden, pan], op volgorde (vanaf 0.23.0). */
+    volumeAuto?: [number, number][];
+    panAuto?: [number, number][];
     regions: { takeId: string; start: number; offset: number; length: number; fadeIn: number; fadeOut: number; gainDb: number; raw?: boolean; rate?: number }[];
   }[];
   masterDb: number;
+  /** Automation van het mastervolume: [seconden, dB]. */
+  masterAuto?: [number, number][];
   clickDb: number;
   clickPan: number;
   clickAudible: boolean;

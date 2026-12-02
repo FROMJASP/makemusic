@@ -11,6 +11,7 @@ import { decodedTake, scheduleRegion } from "./comp";
 import { guideBar } from "./audio";
 import { scheduleDrums } from "./drumPlay";
 import { connectChain, type Effect } from "./effects";
+import { automateChannel, isActive, VOLUME, type Automation, type AutoWindow } from "./automation";
 import { encodeWav } from "./wav";
 import { zipStore } from "./zip";
 
@@ -33,6 +34,38 @@ export interface BounceOptions {
 
 const gainOf = (db: number | undefined) => (db === undefined ? 1 : db <= -100 ? 0 : Math.pow(10, db / 20));
 
+/** Met een volumelijn een eigen versterker na `from` (de fader is dan alleen fase); anders `from` zelf. */
+function autoGainNode(ctx: BaseAudioContext, from: AudioNode, on: boolean): AudioNode {
+  if (!on) return from;
+  const a = ctx.createGain();
+  from.connect(a);
+  return a;
+}
+
+/**
+ * Een kanaal zoals in de mixer: ingang, inserts, fader (met fase), de volumelijn,
+ * pan, naar `dest`. Met automation over `win`. Geeft de ingang terug.
+ */
+function channelIn(
+  ctx: BaseAudioContext,
+  c: { db: number | undefined; pan: number | undefined; inserts?: Effect[]; invert?: boolean; lanes?: Automation },
+  dest: AudioNode,
+  win: AutoWindow,
+): AudioNode {
+  const input = ctx.createGain();
+  const g = ctx.createGain();
+  const vol = isActive(c.lanes?.[VOLUME]);
+  g.gain.value = (vol ? 1 : gainOf(c.db)) * (c.invert ? -1 : 1);
+  const built = connectChain(ctx, c.inserts ?? [], input, g);
+  const out = autoGainNode(ctx, g, vol);
+  const p = ctx.createStereoPanner();
+  p.pan.value = Math.max(-1, Math.min(1, c.pan ?? 0));
+  out.connect(p);
+  p.connect(dest);
+  automateChannel({ gain: vol ? (out as GainNode).gain : null, pan: p.pan, built }, c.lanes, win);
+  return input;
+}
+
 /** Eén weergave: de hele mix, of alleen het kanaal `only` (voor een stem). */
 async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   const bpm = o.song.bpm ?? 92;
@@ -40,23 +73,19 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   const seconds = (o.to - o.from) * barDur + o.tail;
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(seconds * o.sampleRate)), o.sampleRate);
   // Dezelfde weg als in de mixer: kanalen, inserts van de master, masterfader.
+  // Automation loopt door tot in de staart: daar geldt de waarde van na het eind.
+  const win: AutoWindow = { startAt: 0, originBar: o.from, barDur, from: o.from, to: o.to + o.tail / barDur };
   const masterIn = ctx.createGain();
   const master = ctx.createGain();
-  master.gain.value = gainOf(o.song.mix?.masterDb);
-  connectChain(ctx, o.song.mix?.masterInserts ?? [], masterIn, master);
-  master.connect(ctx.destination);
+  const mAuto = o.song.mix?.masterAutomation;
+  const masterBuilt = connectChain(ctx, o.song.mix?.masterInserts ?? [], masterIn, master);
+  master.gain.value = isActive(mAuto?.[VOLUME]) ? 1 : gainOf(o.song.mix?.masterDb);
+  const masterOut = autoGainNode(ctx, master, isActive(mAuto?.[VOLUME]));
+  masterOut.connect(ctx.destination);
+  automateChannel({ gain: masterOut === master ? null : (masterOut as GainNode).gain, pan: null, built: masterBuilt }, mAuto, win);
 
-  const channel = (db: number | undefined, pan: number | undefined, inserts: Effect[] = [], invert = false, dest: AudioNode = masterIn) => {
-    const input = ctx.createGain();
-    const g = ctx.createGain();
-    g.gain.value = gainOf(db) * (invert ? -1 : 1);
-    connectChain(ctx, inserts, input, g);
-    const p = ctx.createStereoPanner();
-    p.pan.value = Math.max(-1, Math.min(1, pan ?? 0));
-    g.connect(p);
-    p.connect(dest);
-    return input;
-  };
+  const channel = (db: number | undefined, pan: number | undefined, inserts: Effect[] = [], invert = false, dest: AudioNode = masterIn, lanes?: Automation) =>
+    channelIn(ctx, { db, pan, inserts, invert, lanes }, dest, win);
   const tracks = tracksOf(o.song);
   const first = tracks[0].id;
   const speed = rateOf(o.song, o.takes);
@@ -73,12 +102,12 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   const groupIn = new Map<string, AudioNode>();
   for (const g of tracks) {
     if (g.kind !== "group" || !wants(g.id)) continue;
-    groupIn.set(g.id, channel(g.volumeDb, g.pan, g.inserts, !!g.phase));
+    groupIn.set(g.id, channel(g.volumeDb, g.pan, g.inserts, !!g.phase, masterIn, g.automation));
   }
   for (const tr of tracks) {
     if (tr.kind === "group" || !wants(tr.id)) continue;
     const g = groupOfTrack(tr.id);
-    const ch = channel(tr.volumeDb, tr.pan, tr.inserts, !!tr.phase, (g && groupIn.get(g)) || masterIn);
+    const ch = channel(tr.volumeDb, tr.pan, tr.inserts, !!tr.phase, (g && groupIn.get(g)) || masterIn, tr.automation);
     if (tr.kind === "drums" && tr.drums) {
       scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, bpm, now: 0 }, ch);
       continue;
@@ -215,22 +244,19 @@ export async function renderStem(song: SongData, takes: Take[], id: string, samp
   const tr = tracks.find((t) => t.id === id);
   if (!tr) return ctx.startRendering();
   const speed = rateOf(song, takes);
+  const win: AutoWindow = { startAt: 0, originBar: 0, barDur, from: 0, to: total + tail / barDur };
   const input = ctx.createGain();
   const out = ctx.createGain();
-  connectChain(ctx, tr.inserts ?? [], input, out);
+  const built = connectChain(ctx, tr.inserts ?? [], input, out);
   out.connect(ctx.destination);
+  // Volume en pan van dit spoor doet de motor; de lijnen van zijn effecten horen in de stem.
+  automateChannel({ gain: null, pan: null, built }, tr.automation, win);
   if (tr.kind === "group") {
-    // Een groep met effecten: elk lid door zijn eigen inserts, fader, fase en pan,
-    // samen door de inserts van de groep, vóór de groepsfader (die doet de motor).
+    // Een groep met effecten: elk lid door zijn eigen inserts, fader, fase en pan
+    // (met hun automation), samen door de inserts van de groep, vóór de
+    // groepsfader (die doet de motor).
     for (const m of tracks.filter((t) => members.includes(t.id))) {
-      const min = ctx.createGain();
-      const g = ctx.createGain();
-      g.gain.value = gainOf(m.volumeDb) * (m.phase ? -1 : 1);
-      connectChain(ctx, m.inserts ?? [], min, g);
-      const p = ctx.createStereoPanner();
-      p.pan.value = Math.max(-1, Math.min(1, m.pan ?? 0));
-      g.connect(p);
-      p.connect(input);
+      const min = channelIn(ctx, { db: m.volumeDb, pan: m.pan, inserts: m.inserts, invert: !!m.phase, lanes: m.automation }, input, win);
       if (m.kind === "drums" && m.drums) {
         scheduleDrums(ctx, m.drums, song.drumClips?.[m.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, bpm, now: 0 }, min);
       } else {

@@ -3,6 +3,7 @@ import { Inversion, StringSet } from "./fretboard";
 import type { Region } from "./regions";
 import type { DrumClip, DrumKit } from "./drums";
 import type { Effect } from "./effects";
+import type { Automation } from "./automation";
 
 export interface Bar {
   chord: string;
@@ -49,6 +50,11 @@ export interface TrackSpec {
   phase?: boolean;
   /** De effecten in de inserts, van boven naar beneden. */
   inserts?: Effect[];
+  /**
+   * Automation: per parameter (`volume`, `pan`, `fx:<effect>:<parameter>`) punten
+   * in maten. Een lijn met punten gaat voor de fader of knop (zie automation.ts).
+   */
+  automation?: Automation;
   /** Takes die je niet meer wilt zien maar niet weggooit (hun id's). */
   hiddenTakes?: string[];
   /** Verborgen in het Edit-venster (en de mixer); in de Tracks-lijst grijs, H laat hem even zien. */
@@ -147,6 +153,8 @@ export interface SongData {
     masterDb?: number;
     /** De effecten op de master, bijvoorbeeld een limiter. */
     masterInserts?: Effect[];
+    /** Automation van de master: `volume` en de parameters van zijn effecten. */
+    masterAutomation?: Automation;
   };
 }
 
@@ -175,6 +183,8 @@ export interface StudioState {
   view?: "edit" | "mix";
   tab?: "theory" | "key" | "song" | "challenge" | "files";
   openTakes?: Record<string, boolean>;
+  /** Per spoor (of `__master`) welke automationlijn open staat. */
+  autoLanes?: Record<string, string>;
   selected?: string;
   /** Het raster in maten (1, 0.25, 0.125), 0 is uit. */
   grid?: number;

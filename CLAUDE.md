@@ -751,6 +751,20 @@ nooit een tweede.
   `useEngineEpoch` laat EditWindow meeluisteren, ingangen en gains opnieuw sturen. `Status.bufferFrames` is
   de echte callbackgrootte. cpal kent geen WASAPI-exclusief: op Windows is ASIO de weg naar kleine buffers.
   Test: `.qa-out/site/lowlatency.mjs`; `cargo run -p ohmydaw-engine --example probe` (Mini: 32 frames, 2,9 ms uit).
+- **Automation** (2-12-2026, 0.23.0): `src/lib/automation.ts`. Per spoor `TrackSpec.automation`, master
+  `mix.masterAutomation`: sleutel `volume`, `pan` of `fx:<effect-id>:<param>`, punten `{ at, v }` in maten
+  (volgen het tempo, net als regions). Rechte lijn tussen punten; volume in dB (dus exponentieel in
+  versterking, `exponentialRampToValueAtTime`), de rest lineair; voor het eerste en na het laatste punt
+  vlak. Een lijn zonder punten doet niets (dan de fader/knop). Galm `size` en `tone` niet (`auto: false` in
+  `EFFECTS`). Effecten hebben `Built.targets(key)` en `update(e, skip)`: een geautomatiseerde parameter wordt
+  niet door `update` gezet. Paden: mixer (`auto`-GainNode na de fader, `play(window)` per ronde, `hold(bar)`
+  bij stilstand), export en stems (`channelIn` in bounce.ts), motor (`Curve` in arrange.rs per monster,
+  `volumeAuto`/`panAuto`/`masterAuto` in seconden; effectlijnen zitten in de stem, `stemKey` kent ze).
+  UI: rechtsklik spoorkop of master "Show automation" (`StudioState.autoLanes`), `AutomationLane.tsx` (SVG,
+  tekent zelf tijdens slepen, één `update` bij loslaten). `verify:parity` heeft een derde proefproject
+  (`?auto=1`, haalt -138 dB); `verify:native` controleert de spec. Test: `.qa-out/site/automation.mjs`.
+  Nog niet: fader/knop die meebeweegt met de lijn, opnemen van automation (write/latch), effectlijnen op
+  de master in de motor (master-inserts zitten nog niet in de motor).
 - **Audiothreads**: geen slot, geen allocatie, geen bestanden in de callbacks.
   Alleen atomics en ringbuffers; wav schrijven gebeurt in een eigen thread.
 

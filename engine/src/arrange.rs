@@ -74,6 +74,12 @@ pub struct TrackSpec {
     /// Het id van de groep (bus) waar dit spoor in speelt, in plaats van de master.
     #[serde(default)]
     pub bus: Option<String>,
+    /// Automation van het volume: (seconden, dB), op volgorde. Leeg: de fader.
+    #[serde(default)]
+    pub volume_auto: Vec<(f64, f64)>,
+    /// Automation van de pan: (seconden, -1..1). Leeg: de knop.
+    #[serde(default)]
+    pub pan_auto: Vec<(f64, f64)>,
     pub regions: Vec<RegionSpec>,
 }
 
@@ -82,6 +88,9 @@ pub struct TrackSpec {
 pub struct ArrangementSpec {
     pub tracks: Vec<TrackSpec>,
     pub master_db: f64,
+    /// Automation van het mastervolume: (seconden, dB). Leeg: de masterfader.
+    #[serde(default)]
+    pub master_auto: Vec<(f64, f64)>,
     pub click_db: f64,
     pub click_pan: f64,
     pub click_audible: bool,
@@ -106,6 +115,10 @@ pub struct RegionPlan {
 pub struct TrackPlan {
     pub gain: f32,
     pub pan: f32,
+    /// Met een volumelijn: 0 (stil), 1 of -1 (fase); de lijn geeft de versterking.
+    sign: f32,
+    vol: Option<Curve>,
+    pan_curve: Option<Curve>,
     regions: Vec<RegionPlan>,
     /// Bij een groep: welke busbuffer (0 tot MAX_BUSES).
     pub bus_slot: Option<usize>,
@@ -117,6 +130,8 @@ pub struct TrackPlan {
 pub struct Arrangement {
     pub tracks: Vec<TrackPlan>,
     pub master: f32,
+    /// Automation van het mastervolume (in plaats van `master`).
+    pub master_curve: Option<Curve>,
     pub click_gain: f32,
     pub click_pan: f32,
     /// Hoeveel monsters de afronding aan de randen van een region duurt.
@@ -149,6 +164,91 @@ pub fn pan_stereo(pan: f32, l: f32, r: f32) -> (f32, f32) {
     } else {
         let a = p * std::f32::consts::FRAC_PI_2;
         (l * a.cos(), r + l * a.sin())
+    }
+}
+
+/// Een automationlijn: rechte lijnen tussen punten, op monsters van de tijdbalk.
+/// Voor het eerste punt geldt het eerste, na het laatste het laatste, net als
+/// `valueAt` in src/lib/automation.ts. Een volumelijn rekent in dB en geeft een
+/// versterking (een rechte lijn in dB, zoals exponentialRampToValueAtTime).
+pub struct Curve {
+    /// (monster, waarde), op volgorde; nooit leeg.
+    pts: Vec<(f64, f64)>,
+    db: bool,
+}
+
+/// Zo zacht kan automation (src/lib/automation.ts, AUTO_MIN_DB); geen harde nul.
+const AUTO_MIN_DB: f64 = -100.0;
+const AUTO_MAX_DB: f64 = 12.0;
+
+impl Curve {
+    /// Uit (seconden, waarde). None zonder punten.
+    pub fn new(points: &[(f64, f64)], sample_rate: u32, db: bool) -> Option<Curve> {
+        if points.is_empty() {
+            return None;
+        }
+        let sr = sample_rate as f64;
+        let mut pts: Vec<(f64, f64)> = points.iter().map(|&(t, v)| (t * sr, v)).collect();
+        // Stabiel: gelijke plekken houden hun volgorde (een sprong).
+        pts.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        Some(Curve { pts, db })
+    }
+
+    fn out(&self, v: f64) -> f32 {
+        if self.db {
+            10f64.powf(v.clamp(AUTO_MIN_DB, AUTO_MAX_DB) / 20.0) as f32
+        } else {
+            v as f32
+        }
+    }
+
+    /// De waarde op monster `at` (in dB of -1..1, nog niet omgerekend).
+    pub fn raw_at(&self, at: f64) -> f64 {
+        let p = &self.pts;
+        let n = p.len();
+        if at <= p[0].0 {
+            return p[0].1;
+        }
+        if at >= p[n - 1].0 {
+            return p[n - 1].1;
+        }
+        // Het laatste punt op of voor `at`.
+        let i = p.partition_point(|q| q.0 <= at) - 1;
+        let (a, b) = (p[i], p[i + 1]);
+        if b.0 > a.0 {
+            a.1 + (b.1 - a.1) * (at - a.0) / (b.0 - a.0)
+        } else {
+            b.1
+        }
+    }
+
+    /// De waarde (versterking bij volume) op monster `at`.
+    pub fn at(&self, at: u64) -> f32 {
+        self.out(self.raw_at(at as f64))
+    }
+
+    /// `out[i]` wordt de waarde op monster `from + i`. Zoekt één keer, loopt dan
+    /// door de punten mee; alloceert niets.
+    pub fn fill(&self, from: u64, out: &mut [f32]) {
+        let p = &self.pts;
+        let n = p.len();
+        let start = from as f64;
+        let mut i = p.partition_point(|q| q.0 <= start);
+        for (k, o) in out.iter_mut().enumerate() {
+            let t = start + k as f64;
+            while i < n && p[i].0 <= t {
+                i += 1;
+            }
+            let v = if i == 0 {
+                p[0].1
+            } else if i == n {
+                p[n - 1].1
+            } else {
+                let (a, b) = (p[i - 1], p[i]);
+                if b.0 > a.0 { a.1 + (b.1 - a.1) * (t - a.0) / (b.0 - a.0) } else { b.1 }
+            };
+            *o = self.out(v);
+        }
     }
 }
 
@@ -210,7 +310,7 @@ impl RegionPlan {
 
 impl Arrangement {
     pub fn empty() -> Arrangement {
-        Arrangement { tracks: vec![], master: 1.0, click_gain: 1.0, click_pan: 0.0, edge: 0.0 }
+        Arrangement { tracks: vec![], master: 1.0, master_curve: None, click_gain: 1.0, click_pan: 0.0, edge: 0.0 }
     }
 
     /// Bouwen buiten de audiothread. Een region waarvan het geluid er (nog)
@@ -233,6 +333,9 @@ impl Arrangement {
                 to_bus: if t.is_bus { None } else { t.bus.as_deref().and_then(|b| slots.get(b).copied()) },
                 gain: if !t.audible { 0.0 } else if t.invert { -db_to_gain(t.volume_db) } else { db_to_gain(t.volume_db) },
                 pan: t.pan as f32,
+                sign: if !t.audible { 0.0 } else if t.invert { -1.0 } else { 1.0 },
+                vol: Curve::new(&t.volume_auto, sample_rate, true),
+                pan_curve: Curve::new(&t.pan_auto, sample_rate, false),
                 regions: t
                     .regions
                     .iter()
@@ -286,6 +389,7 @@ impl Arrangement {
         Arrangement {
             tracks,
             master: db_to_gain(spec.master_db),
+            master_curve: Curve::new(&spec.master_auto, sample_rate, true),
             click_gain: if spec.click_audible { db_to_gain(spec.click_db) } else { 0.0 },
             click_pan: spec.click_pan as f32,
             // 4 ms, net als de webkant.
@@ -369,6 +473,9 @@ pub struct Mixdown {
     bus_r: Vec<Vec<f32>>,
     /// Per spoor de versterking van de vorige buffer (fader maal pan), links en rechts.
     last: Vec<[f32; 4]>,
+    /// Kladblokken voor automation: versterking en pan per monster.
+    auto_g: Vec<f32>,
+    auto_p: Vec<f32>,
     /// Per spoor de hoogste uitslag na fader en pan, links en rechts, sinds de
     /// meters het laatst gelezen werden.
     pub peaks: Vec<[f32; 2]>,
@@ -387,6 +494,8 @@ impl Mixdown {
             bus_l: vec![vec![0.0; max_frames]; MAX_BUSES],
             bus_r: vec![vec![0.0; max_frames]; MAX_BUSES],
             last: vec![[f32::NAN; 4]; MAX_TRACKS],
+            auto_g: vec![0.0; max_frames],
+            auto_p: vec![0.0; max_frames],
             peaks: vec![[0.0; 2]; MAX_TRACKS],
         }
     }
@@ -397,6 +506,8 @@ impl Mixdown {
             self.mono.resize(frames, 0.0);
             self.left.resize(frames, 0.0);
             self.right.resize(frames, 0.0);
+            self.auto_g.resize(frames, 0.0);
+            self.auto_p.resize(frames, 0.0);
             for b in self.bus_l.iter_mut().chain(self.bus_r.iter_mut()) {
                 b.resize(frames, 0.0);
             }
@@ -419,13 +530,6 @@ impl Mixdown {
             if t.bus_slot.is_some() {
                 continue;
             }
-            let (pm_l, pm_r) = pan_mono(t.pan);
-            // Stereo: versterking van links naar links en rechts, en van rechts.
-            let (sl_l, sl_r) = pan_stereo(t.pan, 1.0, 0.0);
-            let (sr_l, sr_r) = pan_stereo(t.pan, 0.0, 1.0);
-            let target = [t.gain * pm_l, t.gain * pm_r, t.gain, 0.0];
-            let prev = if self.last[ti][0].is_nan() { target } else { self.last[ti] };
-            self.last[ti] = target;
             let (mono, left, right) = (&mut self.mono[..n], &mut self.left[..n], &mut self.right[..n]);
             let (has_mono, has_stereo) = arr.render_track(ti, from, entry, mono, left, right);
             if !has_mono && !has_stereo {
@@ -435,6 +539,38 @@ impl Mixdown {
                 Some(b) => (&mut self.bus_l[b][..n], &mut self.bus_r[b][..n]),
                 None => (&mut out_l[..], &mut out_r[..]),
             };
+            let pk = &mut self.peaks[ti];
+            if t.vol.is_some() || t.pan_curve.is_some() {
+                // Automation: versterking en pan per monster, precies op de tijdbalk.
+                let (ag, ap) = (&mut self.auto_g[..n], &mut self.auto_p[..n]);
+                fill_auto(t, from, ag, ap);
+                let fixed = t.pan_curve.is_none();
+                let (fm, fs) = (pan_mono(t.pan), (pan_stereo(t.pan, 1.0, 0.0), pan_stereo(t.pan, 0.0, 1.0)));
+                for i in 0..n {
+                    let g = ag[i];
+                    let ((pm_l, pm_r), ((sl_l, sl_r), (sr_l, sr_r))) =
+                        if fixed { (fm, fs) } else { (pan_mono(ap[i]), (pan_stereo(ap[i], 1.0, 0.0), pan_stereo(ap[i], 0.0, 1.0))) };
+                    let (l, r) = (left[i] * g, right[i] * g);
+                    let ol = mono[i] * g * pm_l + l * sl_l + r * sr_l;
+                    let or = mono[i] * g * pm_r + l * sl_r + r * sr_r;
+                    dl[i] += ol;
+                    dr[i] += or;
+                    pk[0] = pk[0].max(ol.abs());
+                    pk[1] = pk[1].max(or.abs());
+                }
+                // Gaat de lijn weg, dan glijdt de fader vanaf hier.
+                let (g, p) = (ag[n - 1], ap[n - 1]);
+                let (pl, pr) = pan_mono(p);
+                self.last[ti] = [g * pl, g * pr, g, 0.0];
+                continue;
+            }
+            let (pm_l, pm_r) = pan_mono(t.pan);
+            // Stereo: versterking van links naar links en rechts, en van rechts.
+            let (sl_l, sl_r) = pan_stereo(t.pan, 1.0, 0.0);
+            let (sr_l, sr_r) = pan_stereo(t.pan, 0.0, 1.0);
+            let target = [t.gain * pm_l, t.gain * pm_r, t.gain, 0.0];
+            let prev = if self.last[ti][0].is_nan() { target } else { self.last[ti] };
+            self.last[ti] = target;
             for i in 0..n {
                 let k = (i + 1) as f32 / n as f32;
                 let ml = prev[0] + (target[0] - prev[0]) * k;
@@ -445,7 +581,6 @@ impl Mixdown {
                 let or = mono[i] * mr + l * sl_r + r * sr_r;
                 dl[i] += ol;
                 dr[i] += or;
-                let pk = &mut self.peaks[ti];
                 pk[0] = pk[0].max(ol.abs());
                 pk[1] = pk[1].max(or.abs());
             }
@@ -453,12 +588,31 @@ impl Mixdown {
         // De groepen: hun bus door fader en pan naar de master.
         for (ti, t) in arr.tracks.iter().enumerate().take(MAX_TRACKS) {
             let Some(b) = t.bus_slot else { continue };
+            let (bl, br) = (&self.bus_l[b][..n], &self.bus_r[b][..n]);
+            let pk = &mut self.peaks[ti];
+            if t.vol.is_some() || t.pan_curve.is_some() {
+                let (ag, ap) = (&mut self.auto_g[..n], &mut self.auto_p[..n]);
+                fill_auto(t, from, ag, ap);
+                let fixed = t.pan_curve.is_none();
+                let fs = (pan_stereo(t.pan, 1.0, 0.0), pan_stereo(t.pan, 0.0, 1.0));
+                for i in 0..n {
+                    let ((sl_l, sl_r), (sr_l, sr_r)) = if fixed { fs } else { (pan_stereo(ap[i], 1.0, 0.0), pan_stereo(ap[i], 0.0, 1.0)) };
+                    let (l, r) = (bl[i] * ag[i], br[i] * ag[i]);
+                    let ol = l * sl_l + r * sr_l;
+                    let or = l * sl_r + r * sr_r;
+                    out_l[i] += ol;
+                    out_r[i] += or;
+                    pk[0] = pk[0].max(ol.abs());
+                    pk[1] = pk[1].max(or.abs());
+                }
+                self.last[ti] = [ag[n - 1], 0.0, 0.0, 0.0];
+                continue;
+            }
             let (sl_l, sl_r) = pan_stereo(t.pan, 1.0, 0.0);
             let (sr_l, sr_r) = pan_stereo(t.pan, 0.0, 1.0);
             let target = [t.gain, 0.0, 0.0, 0.0];
             let prev = if self.last[ti][0].is_nan() { target } else { self.last[ti] };
             self.last[ti] = target;
-            let (bl, br) = (&self.bus_l[b][..n], &self.bus_r[b][..n]);
             for i in 0..n {
                 let k = (i + 1) as f32 / n as f32;
                 let g = prev[0] + (target[0] - prev[0]) * k;
@@ -467,11 +621,28 @@ impl Mixdown {
                 let or = l * sl_r + r * sr_r;
                 out_l[i] += ol;
                 out_r[i] += or;
-                let pk = &mut self.peaks[ti];
                 pk[0] = pk[0].max(ol.abs());
                 pk[1] = pk[1].max(or.abs());
             }
         }
+    }
+}
+
+/// De automation van een spoor in de kladblokken: versterking (met demp en
+/// fase) en pan per monster vanaf `from`. Zonder lijn de vaste waarde.
+fn fill_auto(t: &TrackPlan, from: u64, ag: &mut [f32], ap: &mut [f32]) {
+    match &t.vol {
+        Some(c) => {
+            c.fill(from, ag);
+            for g in ag.iter_mut() {
+                *g *= t.sign;
+            }
+        }
+        None => ag.fill(t.gain),
+    }
+    match &t.pan_curve {
+        Some(c) => c.fill(from, ap),
+        None => ap.fill(t.pan),
     }
 }
 
@@ -529,8 +700,8 @@ mod tests {
     fn fase_omgedraaid_is_min_de_fader() {
         let samples = HashMap::from([("t".to_string(), ramp(10))]);
         let mut spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: true, is_bus: false, bus: None, regions: vec![region(0.0, 0.0, 0.01)] }],
-            master_db: 0.0,
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: true, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![region(0.0, 0.0, 0.01)] }],
+            master_db: 0.0, master_auto: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: true,
@@ -550,10 +721,10 @@ mod tests {
         let samples = HashMap::from([("t".to_string(), ramp(100))]);
         let lid = |id: &str, bus: Option<&str>| TrackSpec {
             id: id.into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, is_bus: false,
-            bus: bus.map(String::from), regions: vec![region(0.0, 0.0, 0.05)],
+            bus: bus.map(String::from), volume_auto: vec![], pan_auto: vec![], regions: vec![region(0.0, 0.0, 0.05)],
         };
-        let groep = TrackSpec { id: "g".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: false, is_bus: true, bus: None, regions: vec![] };
-        let spec = |tracks: Vec<TrackSpec>| ArrangementSpec { tracks, master_db: 0.0, click_db: 0.0, click_pan: 0.0, click_audible: false };
+        let groep = TrackSpec { id: "g".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: false, is_bus: true, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![] };
+        let spec = |tracks: Vec<TrackSpec>| ArrangementSpec { tracks, master_db: 0.0, master_auto: vec![], click_db: 0.0, click_pan: 0.0, click_audible: false };
         let mix = |a: &Arrangement| {
             let mut m = Mixdown::new(64);
             let (mut l, mut r) = (vec![0.0; 50], vec![0.0; 50]);
@@ -580,7 +751,7 @@ mod tests {
     }
 
     fn groep_kopie() -> TrackSpec {
-        TrackSpec { id: "g".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: false, is_bus: true, bus: None, regions: vec![] }
+        TrackSpec { id: "g".into(), volume_db: -6.0, pan: 0.0, audible: true, invert: false, is_bus: true, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![] }
     }
 
     fn ramp(frames: usize) -> Arc<Sample> {
@@ -589,8 +760,8 @@ mod tests {
 
     fn one(region: RegionSpec, samples: &HashMap<String, Arc<Sample>>) -> Arrangement {
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, is_bus: false, bus: None, regions: vec![region] }],
-            master_db: 0.0,
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![region] }],
+            master_db: 0.0, master_auto: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: true,
@@ -718,7 +889,7 @@ mod tests {
         ]);
         let spec = ArrangementSpec {
             tracks: vec![
-                TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, regions: vec![region(0.2, 0.0, 1.5)] },
+                TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![region(0.2, 0.0, 1.5)] },
                 TrackSpec {
                     id: "b".into(),
                     volume_db: 0.0,
@@ -727,10 +898,12 @@ mod tests {
                     invert: false,
                     is_bus: false,
                     bus: None,
+                    volume_auto: vec![],
+                    pan_auto: vec![],
                     regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 2.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false, rate: None }],
                 },
             ],
-            master_db: 0.0,
+            master_db: 0.0, master_auto: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: true,
@@ -819,7 +992,7 @@ mod tests {
         ra.rate = Some(1.37);
         let spec = ArrangementSpec {
             tracks: vec![
-                TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, regions: vec![ra] },
+                TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![ra] },
                 TrackSpec {
                     id: "b".into(),
                     volume_db: 0.0,
@@ -828,10 +1001,12 @@ mod tests {
                     invert: false,
                     is_bus: false,
                     bus: None,
+                    volume_auto: vec![],
+                    pan_auto: vec![],
                     regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 1.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false, rate: Some(0.6) }],
                 },
             ],
-            master_db: 0.0,
+            master_db: 0.0, master_auto: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: true,
@@ -859,8 +1034,8 @@ mod tests {
     fn gedempt_spoor_is_stil() {
         let samples = HashMap::from([("t".to_string(), ramp(1000))]);
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: false, invert: false, is_bus: false, bus: None, regions: vec![region(0.0, 0.0, 1.0)] }],
-            master_db: 0.0,
+            tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: 0.0, audible: false, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], regions: vec![region(0.0, 0.0, 1.0)] }],
+            master_db: 0.0, master_auto: vec![],
             click_db: 0.0,
             click_pan: 0.0,
             click_audible: true,
@@ -869,5 +1044,104 @@ mod tests {
         let (mut l, mut r) = (vec![0.0; 1000], vec![0.0; 1000]);
         Mixdown::new(1000).mix(&a, 0, 0, &mut l, &mut r);
         assert!(l.iter().chain(r.iter()).all(|v| *v == 0.0));
+    }
+
+    fn auto_spoor(volume_auto: Vec<(f64, f64)>, pan_auto: Vec<(f64, f64)>) -> ArrangementSpec {
+        ArrangementSpec {
+            tracks: vec![TrackSpec {
+                id: "a".into(), volume_db: -40.0, pan: 0.9, audible: true, invert: false, is_bus: false, bus: None,
+                volume_auto, pan_auto,
+                regions: vec![RegionSpec { take_id: "een".into(), start: 0.0, offset: 0.0, length: 3.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None }],
+            }],
+            master_db: 0.0, master_auto: vec![],
+            click_db: 0.0,
+            click_pan: 0.0,
+            click_audible: false,
+        }
+    }
+
+    fn enen() -> HashMap<String, Arc<Sample>> {
+        HashMap::from([("een".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 3000]] }))])
+    }
+
+    #[test]
+    fn een_lijn_is_recht_tussen_de_punten_en_vlak_ervoor_en_erna() {
+        // Pan van -1 op 0,5 s naar 1 op 1,5 s (monster 500 en 1500, bij 1000 Hz).
+        let c = Curve::new(&[(0.5, -1.0), (1.5, 1.0)], SR, false).unwrap();
+        assert_eq!(c.at(0), -1.0);
+        assert_eq!(c.at(500), -1.0);
+        assert_eq!(c.at(1000), 0.0);
+        assert_eq!(c.at(1250), 0.5);
+        assert_eq!(c.at(2000), 1.0);
+        // Volume rekent in dB: halverwege 0 en -20 dB is -10 dB = 0,3162278 (10^(-10/20), met de hand).
+        let v = Curve::new(&[(0.0, 0.0), (1.0, -20.0)], SR, true).unwrap();
+        assert!(close(v.at(0), 1.0));
+        assert!(close(v.at(500), 0.316_227_8));
+        assert!(close(v.at(1000), 0.1));
+        assert!(close(v.at(5000), 0.1));
+        // Twee punten op dezelfde plek: een sprong, daarna geldt de tweede.
+        let j = Curve::new(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (2.0, 1.0)], SR, false).unwrap();
+        assert_eq!(j.at(999), 0.0);
+        assert_eq!(j.at(1001), 1.0);
+        // Vullen is hetzelfde als los vragen, ook in stukjes.
+        let mut buf = vec![0f32; 700];
+        c.fill(900, &mut buf);
+        for (k, x) in buf.iter().enumerate() {
+            assert_eq!(*x, c.at(900 + k as u64), "monster {}", 900 + k);
+        }
+    }
+
+    #[test]
+    fn volumelijn_gaat_voor_de_fader_en_pan_volgt_zijn_lijn() {
+        // Fader op -40 dB en pan op 0,9, maar de lijnen zeggen 0 dB naar -20 dB en pan -1 naar 1.
+        let spec = auto_spoor(vec![(0.0, 0.0), (2.0, -20.0)], vec![(0.0, -1.0), (2.0, 1.0)]);
+        let a = Arrangement::build(&spec, &enen(), SR);
+        let (mut l, mut r) = (vec![0.0; 2000], vec![0.0; 2000]);
+        Mixdown::new(2000).mix(&a, 0, 0, &mut l, &mut r);
+        // Monster 0: 0 dB, helemaal links.
+        assert!(close(l[0], 1.0) && close(r[0], 0.0));
+        // Monster 1000: -10 dB (0,3162278), pan 0: per kant cos 45° (0,7071068): 0,2236068.
+        assert!(close(l[1000], 0.223_606_8) && close(r[1000], 0.223_606_8), "{} {}", l[1000], r[1000]);
+    }
+
+    #[test]
+    fn gedempt_blijft_stil_en_fase_draait_om_met_een_lijn() {
+        let mut spec = auto_spoor(vec![(0.0, 0.0)], vec![]);
+        spec.tracks[0].pan = -1.0;
+        spec.tracks[0].invert = true;
+        let a = Arrangement::build(&spec, &enen(), SR);
+        let (mut l, mut r) = (vec![0.0; 10], vec![0.0; 10]);
+        Mixdown::new(10).mix(&a, 0, 0, &mut l, &mut r);
+        assert!(close(l[5], -1.0));
+        spec.tracks[0].audible = false;
+        let a = Arrangement::build(&spec, &enen(), SR);
+        let (mut l, mut r) = (vec![0.0; 10], vec![0.0; 10]);
+        Mixdown::new(10).mix(&a, 0, 0, &mut l, &mut r);
+        assert!(l.iter().chain(r.iter()).all(|v| *v == 0.0));
+    }
+
+    #[test]
+    fn automation_in_stukjes_is_hetzelfde_als_in_een_keer() {
+        let mut spec = auto_spoor(vec![(0.1, -3.0), (0.9, -30.0), (1.7, 6.0)], vec![(0.0, 0.5), (2.5, -0.5)]);
+        // Ook een groep met een lijn, met het spoor erin.
+        spec.tracks[0].bus = Some("g".into());
+        spec.tracks.push(TrackSpec { volume_auto: vec![(0.3, 0.0), (2.0, -12.0)], pan_auto: vec![(1.0, 0.7)], ..groep_kopie() });
+        let a = Arrangement::build(&spec, &enen(), SR);
+        let total = 3000;
+        let (mut wl, mut wr) = (vec![0.0; total], vec![0.0; total]);
+        Mixdown::new(total).mix(&a, 0, 0, &mut wl, &mut wr);
+        assert!(wl.iter().any(|v| *v != 0.0));
+        for chunk in [128usize, 97] {
+            let mut md = Mixdown::new(chunk);
+            let (mut pl, mut pr) = (vec![0.0; total], vec![0.0; total]);
+            let mut f = 0;
+            while f < total {
+                let n = chunk.min(total - f);
+                md.mix(&a, f as u64, 0, &mut pl[f..f + n], &mut pr[f..f + n]);
+                f += n;
+            }
+            assert_eq!(pl, wl, "links, buffer van {chunk}");
+            assert_eq!(pr, wr, "rechts, buffer van {chunk}");
+        }
     }
 }

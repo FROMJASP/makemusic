@@ -20,6 +20,8 @@ export interface ParamSpec {
   step: number;
   def: number;
   unit: "dB" | "Hz" | "ms" | "%" | ":1" | "s";
+  /** Niet te automatiseren (de galm wordt dan opnieuw uitgerekend). */
+  auto?: false;
 }
 
 export const EFFECTS: Record<EffectType, ParamSpec[]> = {
@@ -38,9 +40,9 @@ export const EFFECTS: Record<EffectType, ParamSpec[]> = {
     { key: "makeup", min: 0, max: 24, step: 0.5, def: 0, unit: "dB" },
   ],
   reverb: [
-    { key: "size", min: 0.3, max: 6, step: 0.1, def: 2.2, unit: "s" },
+    { key: "size", min: 0.3, max: 6, step: 0.1, def: 2.2, unit: "s", auto: false },
     { key: "predelay", min: 0, max: 120, step: 1, def: 20, unit: "ms" },
-    { key: "tone", min: 1000, max: 14000, step: 100, def: 6000, unit: "Hz" },
+    { key: "tone", min: 1000, max: 14000, step: 100, def: 6000, unit: "Hz", auto: false },
     { key: "mix", min: 0, max: 100, step: 1, def: 25, unit: "%" },
   ],
   delay: [
@@ -98,8 +100,41 @@ function impulse(ctx: BaseAudioContext, size: number, tone: number): AudioBuffer
 export interface Built {
   input: AudioNode;
   output: AudioNode;
-  /** Nieuwe instellingen, zonder de keten opnieuw te bouwen. */
-  update(e: Effect): void;
+  /**
+   * Nieuwe instellingen, zonder de keten opnieuw te bouwen. Parameters in
+   * `skip` worden door automation bestuurd en blijven staan.
+   */
+  update(e: Effect, skip?: ReadonlySet<string>): void;
+  /** Waar een parameter in de knopen terechtkomt, voor automation. */
+  targets(key: string): Target[];
+}
+
+/** Een AudioParam en hoe de waarde van een parameter erin gaat (zie automation.ts). */
+export interface Target {
+  param: AudioParam;
+  map: (v: number) => number;
+  /** Exponentieel: een waarde in dB die een versterking wordt. */
+  exp?: boolean;
+}
+
+const lin = (param: AudioParam, a = 1, b = 0): Target => ({ param, map: a === 1 && b === 0 ? (v) => v : (v) => a * v + b });
+const gainDb = (param: AudioParam): Target => ({ param, map: dbGain, exp: true });
+
+/**
+ * Een effect uit een tabel: per parameter de AudioParams waar hij in gaat.
+ * Bijwerken zet `map(waarde)`, automation plant dezelfde `map` in.
+ */
+function bound(input: AudioNode, output: AudioNode, e: Effect, table: Record<string, Target[]>, extra?: (x: Effect, skip: ReadonlySet<string>) => void): Built {
+  const update = (x: Effect, skip: ReadonlySet<string> = new Set()) => {
+    for (const [key, list] of Object.entries(table)) {
+      if (skip.has(key)) continue;
+      const v = p(x, key);
+      for (const t of list) t.param.value = t.map(v);
+    }
+    extra?.(x, skip);
+  };
+  update(e);
+  return { input, output, update, targets: (key) => table[key] ?? [] };
 }
 
 export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
@@ -118,43 +153,37 @@ export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
     high.type = "highshelf";
     high.frequency.value = 8000;
     input.connect(cut).connect(low).connect(mid).connect(high).connect(output);
-    const update = (x: Effect) => {
-      cut.frequency.value = p(x, "lowCut");
-      low.gain.value = p(x, "low");
-      mid.gain.value = p(x, "mid");
-      mid.frequency.value = p(x, "midFreq");
-      high.gain.value = p(x, "high");
-    };
-    update(e);
-    return { input, output, update };
+    return bound(input, output, e, {
+      lowCut: [lin(cut.frequency)],
+      low: [lin(low.gain)],
+      mid: [lin(mid.gain)],
+      midFreq: [lin(mid.frequency)],
+      high: [lin(high.gain)],
+    });
   }
   if (e.type === "comp" || e.type === "limiter") {
     const comp = ctx.createDynamicsCompressor();
     const pre = ctx.createGain();
     const makeup = ctx.createGain();
     input.connect(pre).connect(comp).connect(makeup).connect(output);
-    const update = (x: Effect) => {
-      if (x.type === "limiter") {
-        // Een limiter: zo hard mogelijk dichtknijpen boven het plafond.
-        pre.gain.value = dbGain(p(x, "gain"));
-        comp.threshold.value = p(x, "ceiling");
-        comp.knee.value = 0;
-        comp.ratio.value = 20;
-        comp.attack.value = 0.001;
-        comp.release.value = 0.08;
-        makeup.gain.value = 1;
-      } else {
-        pre.gain.value = 1;
-        comp.threshold.value = p(x, "threshold");
-        comp.knee.value = 6;
-        comp.ratio.value = p(x, "ratio");
-        comp.attack.value = p(x, "attack") / 1000;
-        comp.release.value = p(x, "release") / 1000;
-        makeup.gain.value = dbGain(p(x, "makeup"));
-      }
-    };
-    update(e);
-    return { input, output, update };
+    if (e.type === "limiter") {
+      // Een limiter: zo hard mogelijk dichtknijpen boven het plafond.
+      comp.knee.value = 0;
+      comp.ratio.value = 20;
+      comp.attack.value = 0.001;
+      comp.release.value = 0.08;
+      makeup.gain.value = 1;
+      return bound(input, output, e, { gain: [gainDb(pre.gain)], ceiling: [lin(comp.threshold)] });
+    }
+    pre.gain.value = 1;
+    comp.knee.value = 6;
+    return bound(input, output, e, {
+      threshold: [lin(comp.threshold)],
+      ratio: [lin(comp.ratio)],
+      attack: [lin(comp.attack, 1 / 1000)],
+      release: [lin(comp.release, 1 / 1000)],
+      makeup: [gainDb(makeup.gain)],
+    });
   }
   if (e.type === "reverb") {
     const dry = ctx.createGain();
@@ -164,19 +193,19 @@ export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
     input.connect(dry).connect(output);
     input.connect(pre).connect(conv).connect(wet).connect(output);
     let shape = "";
-    const update = (x: Effect) => {
-      const mix = p(x, "mix") / 100;
-      dry.gain.value = 1 - mix * 0.5;
-      wet.gain.value = mix;
-      pre.delayTime.value = p(x, "predelay") / 1000;
-      const next = `${p(x, "size")}:${p(x, "tone")}`;
-      if (next !== shape) {
-        shape = next;
-        conv.buffer = impulse(ctx, p(x, "size"), p(x, "tone"));
-      }
-    };
-    update(e);
-    return { input, output, update };
+    return bound(
+      input,
+      output,
+      e,
+      { mix: [lin(dry.gain, -0.5 / 100, 1), lin(wet.gain, 1 / 100)], predelay: [lin(pre.delayTime, 1 / 1000)] },
+      (x) => {
+        const next = `${p(x, "size")}:${p(x, "tone")}`;
+        if (next !== shape) {
+          shape = next;
+          conv.buffer = impulse(ctx, p(x, "size"), p(x, "tone"));
+        }
+      },
+    );
   }
   // delay
   const dry = ctx.createGain();
@@ -188,16 +217,12 @@ export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
   input.connect(dry).connect(output);
   input.connect(delay).connect(tone).connect(wet).connect(output);
   tone.connect(fb).connect(delay);
-  const update = (x: Effect) => {
-    const mix = p(x, "mix") / 100;
-    dry.gain.value = 1 - mix * 0.5;
-    wet.gain.value = mix;
-    delay.delayTime.value = p(x, "time") / 1000;
-    fb.gain.value = p(x, "feedback") / 100;
-    tone.frequency.value = p(x, "tone");
-  };
-  update(e);
-  return { input, output, update };
+  return bound(input, output, e, {
+    mix: [lin(dry.gain, -0.5 / 100, 1), lin(wet.gain, 1 / 100)],
+    time: [lin(delay.delayTime, 1 / 1000)],
+    feedback: [lin(fb.gain, 1 / 100)],
+    tone: [lin(tone.frequency)],
+  });
 }
 
 /** Wat bepaalt of een keten opnieuw gebouwd moet worden: welke effecten, in welke volgorde, en wat overgeslagen wordt. */
