@@ -402,7 +402,7 @@ nooit een tweede.
   `hide` uit `TOOL_ITEMS`). Rechtsklik op een lege plek (`emptyToolbarSpot`): `ToolbarPicker` (blijft open)
   met aan/uit per onderdeel en Position; slepen aan een lege plek (`startToolbarDrag`, `.tbdrop` licht de
   rand op, Esc breekt af). Balk en werkgebied staan in `.work.tb-<plek>` (flex), links/rechts `.tools.vert`
-  (76 px, alles onder elkaar). Een nieuw onderdeel in de balk: in `TOOL_ITEMS`, `toolItems` en `tb("...")`.
+  (76 px, drie groepen boven/midden/onder zoals liggend links/midden/rechts: transport in het midden). Een nieuw onderdeel in de balk: in `TOOL_ITEMS`, `toolItems` en `tb("...")`.
 - **Gereedschapsbalk, één stijl** (2-12-2026): elk vak 28 px, zelfde donkere vulling, rand en
   ronding (`--tb-*` op `.tools`); delen in een vak gescheiden door een streepje (Edit|Mix,
   tempo|TAP, transport). Aan = lichter vlak (`--tb-on`), transport kleurt het icoon. Nieuwe

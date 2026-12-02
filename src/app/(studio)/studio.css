@@ -1945,3 +1945,9 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 /* Het menu van de balk */
 .ctxmenu .custom:has(.tbpick) { padding: 0; }
 .ctxmenu .tbpick { display: grid; }
+/* Staande balk: dezelfde drie groepen als liggend, links/midden/rechts wordt boven/midden/onder,
+   dus het transport staat in het midden en Count In onderaan. */
+.studio .tools.vert { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto 1fr; gap: 18px; }
+.studio .tools.vert .tgroup.left { align-self: start; }
+.studio .tools.vert .tgroup.mid { align-self: center; }
+.studio .tools.vert .tgroup.right { align-self: end; }
