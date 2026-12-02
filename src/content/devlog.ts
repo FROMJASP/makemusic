@@ -14,6 +14,14 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-02",
+    version: "0.22.0",
+    title: "Project files open OhMyDAW",
+    items: [
+      "A .ohmydaw project file now shows the OhMyDAW icon in Finder and Explorer, and double-clicking it opens the project, also when OhMyDAW is already running.",
+    ],
+  },
+  {
+    date: "2026-12-02",
     version: "0.21.0",
     title: "Low Latency Mode for tight monitoring",
     items: [

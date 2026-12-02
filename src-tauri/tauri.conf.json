@@ -49,7 +49,18 @@
     "macOS": {
       "minimumSystemVersion": "10.15"
     },
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "fileAssociations": [
+      {
+        "ext": ["ohmydaw"],
+        "name": "OhMyDAW Project",
+        "description": "OhMyDAW Project",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "application/x-ohmydaw",
+        "exportedType": { "identifier": "com.ohmydaw.project", "conformsTo": ["public.json", "public.data"] }
+      }
+    ]
   },
   "plugins": {
     "updater": {

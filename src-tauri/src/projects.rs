@@ -249,3 +249,34 @@ mod tests {
         assert_eq!(percent_decode("%zz"), "%zz");
     }
 }
+
+/// Een projectbestand dat het systeem aan de app geeft (dubbelklik in Finder of
+/// Verkenner, of erop slepen). De map wordt een gekozen map, en het hoofdvenster
+/// gaat naar `/studio/file?path=`. De pagina kiest het pad dus nog steeds niet zelf.
+pub fn open_from_system(app: &AppHandle, file: &Path) {
+    if file.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("ohmydaw")) != Some(true) || !file.is_file() {
+        return;
+    }
+    if let (Some(p), Some(dir)) = (app.try_state::<Projects>(), file.parent()) {
+        let _ = p.add(dir);
+    }
+    let Some(w) = app.get_webview_window("main") else { return };
+    let Ok(mut url) = w.url() else { return };
+    url.set_path("/studio/file");
+    url.query_pairs_mut().clear().append_pair("path", &file.to_string_lossy());
+    url.set_fragment(None);
+    let _ = w.navigate(url);
+    let _ = w.unminimize();
+    let _ = w.set_focus();
+}
+
+/// Projectbestanden in de argumenten van het programma (Windows en Linux).
+pub fn open_from_args(app: &AppHandle, args: &[String]) {
+    for a in args.iter().skip(1) {
+        let path = Path::new(a);
+        if path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("ohmydaw")) == Some(true) {
+            open_from_system(app, path);
+            break;
+        }
+    }
+}

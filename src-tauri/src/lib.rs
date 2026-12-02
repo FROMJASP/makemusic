@@ -409,6 +409,9 @@ const SERVER_GUARD: &str = r##"(function () {
 
 pub fn run() {
     tauri::Builder::default()
+        // Eén app tegelijk: een tweede start (dubbelklik op een projectbestand terwijl
+        // de app al open is) geeft zijn bestand aan het open venster.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| projects::open_from_args(app, &args)))
         // Geeft de server even een foutpagina (bijvoorbeeld tijdens een deploy), dan
         // nooit die kale tekst maar ons eigen scherm, en vanzelf opnieuw proberen.
         .plugin(tauri::plugin::Builder::<tauri::Wry, ()>::new("server-guard").js_init_script(SERVER_GUARD).build())
@@ -438,6 +441,9 @@ pub fn run() {
                 }
                 Err(e) => eprintln!("projectmappen niet beschikbaar: {e}"),
             }
+            // Geopend met een projectbestand (Windows en Linux geven het als argument).
+            let args: Vec<String> = std::env::args().collect();
+            projects::open_from_args(app.handle(), &args);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -490,6 +496,16 @@ pub fn run() {
             projects::project_unlock,
             projects::project_reveal,
         ])
-        .run(tauri::generate_context!())
-        .expect("OhMyDAW kon niet starten");
+        .build(tauri::generate_context!())
+        .expect("OhMyDAW kon niet starten")
+        .run(|app, event| {
+            // Op de Mac komt een geopend projectbestand als gebeurtenis, ook bij de start.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                if let Some(path) = urls.iter().find_map(|u| u.to_file_path().ok()) {
+                    projects::open_from_system(app, &path);
+                }
+            }
+            let _ = (app, event);
+        });
 }
