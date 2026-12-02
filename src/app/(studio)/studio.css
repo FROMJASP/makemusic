@@ -1650,7 +1650,6 @@ body.panning, body.panning * { cursor: var(--cur-grabbing, grabbing) !important;
 .studio ::-webkit-scrollbar-thumb { background: #48484d; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
 .studio ::-webkit-scrollbar-thumb:hover { background: #5c5c62; background-clip: padding-box; }
 .studio ::-webkit-scrollbar-corner { background: transparent; }
-.studio .lane { scrollbar-width: auto; }
 
 /* Mixer: geselecteerde strook, slepen aan het naambordje, de lijn waar hij landt. */
 .studio .mixer { position: relative; }

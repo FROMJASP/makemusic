@@ -316,7 +316,9 @@ nooit een tweede.
   right`): zoom, raster, tempo/maat/toonsoort; transport plus de plek (zonder Main/Sub-labels);
   Click, Count In, TAP. Het selectievak is weg. **Shift-klik** in de tijdlijn selecteert van de
   cursor (of de vorige selectie) tot hier. **Scrollbars** alleen via `::-webkit-scrollbar` (zonder
-  pijltjes; `scrollbar-width` niet zetten, dan negeert Chromium de webkit-regels).
+  pijltjes; `scrollbar-width`/`scrollbar-color` nergens zetten, ook niet op html: dat erft en dan negeert
+  Chromium de webkit-regels). De oude perkament-scrollbalken in globals.css zijn weg. Geen naar-begin-knop
+  meer in de balk (Enter blijft).
 - **Mixer**: strook aanklikken selecteert (`StripSpec.selected/onSelect`, Shift/Ctrl zoals de lijst,
   Ctrl+G groepeert, Delete verwijdert), slepen aan het naambordje (`movable`, lijn `.stripdrop`,
   `reorderTrack` met `moveTo`, `useFlip` op de x-as). De + strook staat voor de master, alleen

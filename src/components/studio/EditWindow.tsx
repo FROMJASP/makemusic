@@ -3128,9 +3128,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         </div>
         <div className="tgroup mid">
         <div className="transport">
-          <button className="b" {...hot.hk("toStart")} title={s.toStart} onClick={() => keys.current.stop()}>
-            <svg className="ico" viewBox="0 0 12 12"><path d="M2 2v8M10 2 4 6l6 4z" fill="currentColor" /></svg>
-          </button>
+          {/* Naar het begin: alleen nog via zijn toets (Enter), niet als knop (Jasper, 2-12-2026). */}
           {/* Eén knop: afspelen, en tijdens afspelen of opnemen stoppen. */}
           <button
             className={`b play ${playing || recording ? "on" : ""}`} {...hot.hk("play")} title={`${playing || recording ? s.stop : s.play}. ${s.rightClickHint}`} onClick={play}
