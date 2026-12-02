@@ -45,8 +45,9 @@ import { useFlip } from "./useFlip";
 import { setCapture, useCaptureSettings } from "@/lib/captureSettings";
 import { CaptureStrip, type CaptureDrop } from "./CaptureStrip";
 import { HeaderCustomizer } from "./HeaderCustomizer";
+import { ToolbarCustomizer } from "./ToolbarCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
-import { layoutNow, pullLayout, setLayout, togglePanel, TOOL_ITEMS, TOOLBAR_PLACES, type PanelId, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
+import { layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
 import { MeterFader } from "./MeterFader";
 
 /** Elders (mixer, inspector) staan alle knoppen er altijd. */
@@ -321,6 +322,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Tijdens het verslepen van een paneel: de voorlopige indeling, zodat de rest al opzij schuift.
   /** Het venster "Customize track headers". */
   const [headCustom, setHeadCustom] = useState(false);
+  const [tbCustom, setTbCustom] = useState(false);
   /** Verborgen sporen even tonen (H), zoals in Pro Tools; niet bewaard. */
   const [revealHidden, setRevealHidden] = useState(false);
   /** Verborgen vaste sporen (Click, Master), bewaard in de studiostand. */
@@ -2669,7 +2671,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const emptyToolbarSpot = (el: EventTarget) => el instanceof Element && (el.classList.contains("tools") || el.classList.contains("tgroup") || el.classList.contains("col"));
   const toolsMenu = (e: React.MouseEvent) => {
     if (!emptyToolbarSpot(e.target)) return;
-    ctx.open(e, [{ kind: "title", label: s.toolbarTitle }, { kind: "custom", render: () => <ToolbarPicker s={s} setToolbar={setToolbar} /> }]);
+    ctx.open(e, [{ label: `${s.customizeToolbar}…`, onClick: () => setTbCustom(true) }]);
   };
   const [tbDrag, setTbDrag] = useState<{ x: number; y: number; edge: ToolbarPlace; rect: DOMRect } | null>(null);
   function startToolbarDrag(e: React.PointerEvent) {
@@ -3308,7 +3310,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         <Brand />
         <StudioMenus lang={lang} account={account} setupItems={<button data-close onClick={() => setCleanOpen(true)}>{s.cleanup}…</button>}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
-          <ViewMenu s={s} onCustomize={() => setCustomizing(true)} onHeaders={() => setHeadCustom(true)} mixWindow={{ on: detached, toggle: () => void detachMix() }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
+          <ViewMenu s={s} onCustomize={() => setCustomizing(true)} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} mixWindow={{ on: detached, toggle: () => void detachMix() }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
         </StudioMenus>
         {meta === "title" ? (
           <input
@@ -3571,6 +3573,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       <div className={`main ${customizing ? "customizing" : ""}`}>
         {panelDrag.ghost}
         {headCustom && <HeaderCustomizer s={s} onClose={() => setHeadCustom(false)} />}
+        {tbCustom && <ToolbarCustomizer s={s} onClose={() => setTbCustom(false)} />}
         {customizing && (
           <>
             <DropZone side="left" s={s} />
@@ -5174,35 +5177,5 @@ function Eye({ on, title, onToggle }: { on: boolean; title: string; onToggle(): 
         {!on && <path d="M2.5 13.5 13.5 2.5" stroke="currentColor" strokeWidth="1.4" />}
       </svg>
     </button>
-  );
-}
-
-/** De inhoud van het rechtsklikmenu van de gereedschapsbalk: blijft open terwijl je kiest. */
-function ToolbarPicker({ s, setToolbar }: { s: StudioDict; setToolbar: (fn: (t: { place: ToolbarPlace; hide: ToolItem[] }) => { place: ToolbarPlace; hide: ToolItem[] }) => void }) {
-  const l = useLayout();
-  const hide = l.toolbar?.hide ?? [];
-  const place = l.toolbar?.place ?? "top";
-  return (
-    <div className="tbpick">
-      {TOOL_ITEMS.map((k) => {
-        const on = !hide.includes(k);
-        return (
-          <button key={k} role="menuitemcheckbox" aria-checked={on} className={on ? "checked" : ""}
-            onClick={() => setToolbar((t) => ({ ...t, hide: on ? [...t.hide, k] : t.hide.filter((x) => x !== k) }))}>
-            <span className="mark">{on ? "✓" : ""}</span>
-            <span>{s.toolItems[k]}</span>
-          </button>
-        );
-      })}
-      <hr />
-      <div className="choice">
-        <span className="lbl"><span className="mark" /><span>{s.toolbarPlace}</span></span>
-        <span className="seg">
-          {TOOLBAR_PLACES.map((p) => (
-            <button key={p} className={p === place ? "on" : ""} onClick={() => setToolbar((t) => ({ ...t, place: p }))}>{s.toolbarPlaces[p]}</button>
-          ))}
-        </span>
-      </div>
-    </div>
   );
 }

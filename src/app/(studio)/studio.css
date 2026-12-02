@@ -1951,3 +1951,23 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .tools.vert .tgroup.left { align-self: start; }
 .studio .tools.vert .tgroup.mid { align-self: center; }
 .studio .tools.vert .tgroup.right { align-self: end; }
+
+/* Customize toolbar: de echte balk als voorbeeld (klik zet aan/uit), eronder vier schermpjes voor de plek. */
+.thc.tbc { width: min(860px, calc(100vw - 40px)); }
+.studio .tools.tbc-demo { border: 1px solid #111; border-radius: 6px; padding: 0 12px; cursor: default; }
+.studio .tools.tbc-demo .b.play.fixed { cursor: var(--cur-default); opacity: .9; }
+.tbc-places { display: flex; gap: 10px; justify-content: center; }
+.tbc-place { all: unset; cursor: var(--cur-pointer); display: grid; justify-items: center; gap: 6px; padding: 8px 10px; border-radius: 6px; font-size: 11.5px; color: #a9a9ae; }
+.tbc-place:hover { background: rgba(255,255,255,.05); color: #e4e4e4; }
+.tbc-place.on { background: rgba(255,255,255,.09); color: #fff; }
+.tbc-place .scr { position: relative; width: 64px; height: 42px; border-radius: 4px; background: #1b1b1d; border: 1px solid #0d0d0e; overflow: hidden; }
+.tbc-place .scr i { position: absolute; background: #6a6a70; }
+.tbc-place.on .scr i { background: #fff; }
+.tbc-place .scr.at-top i { left: 0; right: 0; top: 0; height: 7px; }
+.tbc-place .scr.at-bottom i { left: 0; right: 0; bottom: 0; height: 7px; }
+.tbc-place .scr.at-left i { top: 0; bottom: 0; left: 0; width: 9px; }
+.tbc-place .scr.at-right i { top: 0; bottom: 0; right: 0; width: 9px; }
+.studio .tools.tbc-demo .thc-p.off > * { opacity: .22 !important; filter: grayscale(1); }
+.studio .tools.tbc-demo .thc-p > * { cursor: var(--cur-pointer); }
+.studio .tools.tbc-demo .transport .thc-p > .b { border-left: 1px solid var(--tb-line); }
+.studio .tools.tbc-demo .thc-p:hover > * { outline: 2px solid var(--sel); outline-offset: -2px; }

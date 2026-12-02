@@ -399,8 +399,8 @@ nooit een tweede.
   zijn toets; het tempo loopt live mee en wordt gezet na `TAP_RESET_MS` (2 s) zonder tik
   (`tapBpm`, in `verify:theory`).
 - **Gereedschapsbalk naar je hand** (2-12-2026): `Layout.toolbar` (`place` top/bottom/left/right,
-  `hide` uit `TOOL_ITEMS`). Rechtsklik op een lege plek (`emptyToolbarSpot`): `ToolbarPicker` (blijft open)
-  met aan/uit per onderdeel en Position; slepen aan een lege plek (`startToolbarDrag`, `.tbdrop` licht de
+  `hide` uit `TOOL_ITEMS`). Rechtsklik op een lege plek (`emptyToolbarSpot`) of View: "Customize toolbar"
+  (`ToolbarCustomizer.tsx`: de echte balk als voorbeeld, klik zet aan/uit, vier schermpjes voor de plek); slepen aan een lege plek (`startToolbarDrag`, `.tbdrop` licht de
   rand op, Esc breekt af). Balk en werkgebied staan in `.work.tb-<plek>` (flex), links/rechts `.tools.vert`
   (76 px, drie groepen boven/midden/onder zoals liggend links/midden/rechts: transport in het midden). Een nieuw onderdeel in de balk: in `TOOL_ITEMS`, `toolItems` en `tb("...")`.
 - **Gereedschapsbalk, één stijl** (2-12-2026): elk vak 28 px, zelfde donkere vulling, rand en

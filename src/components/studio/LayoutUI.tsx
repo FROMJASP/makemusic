@@ -29,7 +29,7 @@ function panelName(p: PanelId, s: StudioDict) {
 }
 
 /** Het View-menu in de kopbalk. */
-export function ViewMenu({ s, onCustomize, onHeaders, mixWindow, capture, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; mixWindow?: { on: boolean; toggle(): void }; capture?: { on: boolean; toggle(): void }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
+export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capture, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; onToolbar(): void; mixWindow?: { on: boolean; toggle(): void }; capture?: { on: boolean; toggle(): void }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
   const l = useLayout();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -93,6 +93,10 @@ export function ViewMenu({ s, onCustomize, onHeaders, mixWindow, capture, hk }: 
           <button onClick={onHeaders}>
             <span className="chk" />
             {s.customizeHeaders}…
+          </button>
+          <button onClick={onToolbar}>
+            <span className="chk" />
+            {s.customizeToolbar}…
           </button>
           <hr />
           <button {...cz.props} onClick={onCustomize}>

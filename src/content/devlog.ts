@@ -16,12 +16,12 @@ export const DEVLOG: DevlogEntry[] = [
     date: "2026-12-02",
     title: "Your toolbar, your way",
     items: [
-      "Right-click an empty spot in the toolbar to choose what is in it: Edit and Mix, the grid, tempo, tap, record, loop and Count In. The menu stays open while you pick.",
-      "Put the toolbar at the top, the bottom, or down the left or right side: choose it in the same menu, or grab an empty spot and drag it to an edge.",
+      "Right-click an empty spot in the toolbar and choose Customize toolbar (also under View). You see the toolbar itself: click a control to hide it or bring it back.",
+      "Put the toolbar at the top, the bottom, or down the left or right side: pick it in the same window, or grab an empty spot and drag it to an edge. Play, Record and Loop stay in the middle.",
       "The toolbar is one consistent set of controls now, with icon buttons for the transport and Count In. Click TAP in time with the music; the tempo is set when you stop.",
       "Your toolbar is part of your layout, so it follows you to another computer when you are signed in.",
     ],
-    media: [{ src: "/devlog/toolbar.png", alt: "The toolbar menu with checkboxes for each control and Top, Bottom, Left, Right", caption: "Right-click an empty spot in the toolbar." }],
+    media: [{ src: "/devlog/toolbar.png", alt: "The Customize toolbar window: the toolbar with the grid and Tap greyed out, and four small screens for Top, Bottom, Left and Right", caption: "Click what you do not need; it turns grey." }],
   },
   {
     date: "2026-12-02",
