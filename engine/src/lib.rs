@@ -14,6 +14,7 @@ pub mod fx;
 pub mod monitor;
 pub mod playback;
 pub mod recfile;
+pub use ohmydaw_plugins::rt;
 pub mod tempo;
 pub mod varispeed;
 

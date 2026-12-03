@@ -31,6 +31,9 @@ use crate::arrange::{Arrangement, ArrangementSpec, Sample};
 use crate::capture::{audition_fade, Audition, Capture, CaptureExport, CapturePeaks};
 use crate::monitor::{MonitorSpec, Monitors};
 use crate::playback::{Controls, Player};
+
+mod anticipate;
+use anticipate::{Feed, Renderer};
 use crate::devices;
 use crate::tempo::{Position, TempoMap};
 
@@ -130,6 +133,11 @@ pub struct Status {
     /// en hoeveel MB er nu van schijf in het geheugen staat.
     pub disk_misses: u64,
     pub disk_mb: f64,
+    /// Stap 7: hoe ver de motor vooruit rekent (monsters per blok; 0 = in de callback),
+    /// of zijn rekenthread realtime-voorrang kreeg, en hoe vaak hij te laat was (een gat).
+    pub render_block: u32,
+    pub render_rt: bool,
+    pub render_late: u64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -206,6 +214,241 @@ struct Shared {
     audition: ArcSwap<Audition>,
     audition_pos: AtomicU64,
     audition_stop: AtomicBool,
+    /// Stap 7: elke start of sprong telt op; de rekenthread zet `served` als hij die
+    /// start verwerkt heeft. Zolang ze verschillen is wat vooruit klaarstaat ongeldig.
+    starts: AtomicU64,
+    served: AtomicU64,
+    /// De rekenthread was te laat (de uitgang vond de ring leeg midden in het afspelen).
+    render_late: AtomicU64,
+    render_rt: AtomicBool,
+    render_block: AtomicU32,
+    /// Meetlat: hoeveel blokken de rekenthread rekende, hoe lang samen en het zwaarste.
+    render_blocks: AtomicU64,
+    render_busy_ns: AtomicU64,
+    render_max_ns: AtomicU64,
+}
+
+impl Shared {
+    fn new(sample_rate: u32) -> Shared {
+        Shared {
+            sample_rate,
+            playing: AtomicBool::new(false),
+            rolling: AtomicBool::new(false),
+            click_on: AtomicBool::new(true),
+            monitors: Monitors::new(),
+            frame: AtomicU64::new(0),
+            seek_to: AtomicU64::new(NONE),
+            tempo: ArcSwap::from_pointee(TempoMap::new(120.0, 4, 4)),
+            clock: OutputClock::default(),
+            peaks: (0..MAX_CHANNELS).map(|_| AtomicU32::new(0)).collect(),
+            recording: AtomicBool::new(false),
+            record_start: AtomicU64::new(NONE),
+            record_start_pos: AtomicU64::new(NONE),
+            rec_expected: AtomicU64::new(0),
+            rec_lost: AtomicU64::new(0),
+            counting_left: AtomicU64::new(0),
+            track_peaks: (0..crate::arrange::MAX_TRACKS * 2).map(|_| AtomicU32::new(0)).collect(),
+            master_peaks: [AtomicU32::new(0), AtomicU32::new(0)],
+            extra_latency_frames: AtomicI64::new(0),
+            out_latency_ns: AtomicU64::new(0),
+            in_latency_ns: AtomicU64::new(0),
+            out_frames: AtomicU32::new(0),
+            dropouts: AtomicU64::new(0),
+            arrangement: ArcSwap::from_pointee(Arrangement::empty()),
+            loop_start: AtomicU64::new(0),
+            loop_end: AtomicU64::new(NONE),
+            end_frame: AtomicU64::new(NONE),
+            stop_request: AtomicBool::new(false),
+            laps: AtomicU64::new(0),
+            count_in: AtomicU64::new(0),
+            input_gain: (0..MAX_CHANNELS).map(|_| AtomicU32::new(f32_bits(1.0))).collect(),
+            capture_on: AtomicBool::new(false),
+            audition: ArcSwap::from_pointee(Audition::empty()),
+            audition_pos: AtomicU64::new(NONE),
+            audition_stop: AtomicBool::new(false),
+            starts: AtomicU64::new(0),
+            served: AtomicU64::new(u64::MAX),
+            render_late: AtomicU64::new(0),
+            render_rt: AtomicBool::new(false),
+            render_block: AtomicU32::new(0),
+            render_blocks: AtomicU64::new(0),
+            render_busy_ns: AtomicU64::new(0),
+            render_max_ns: AtomicU64::new(0),
+        }
+    }
+}
+
+/// De meetlat van stap 7 zonder geluidskaart: de rekenthread echt (met realtime-voorrang),
+/// de callback van de kaart nagebootst door wie `callback` aanroept. Met `ahead` uit
+/// rekent `callback` zelf, zoals de motor zonder vooruit rekenen.
+pub struct Simulated {
+    shared: Arc<Shared>,
+    feed: Feed,
+    renderer: Option<Renderer>,
+    thread: Option<JoinHandle<()>>,
+    stop: Arc<AtomicBool>,
+    _fx: rtrb::Producer<FxMsg>,
+}
+
+/// Een realtime-rit van `Simulated::run`: rekentijd van de callback (deel van een buffer),
+/// gaten, hoeveel buffers het duurde tot het eerste geluid, en wat de rekenthread deed.
+#[derive(Debug, Clone, Copy)]
+pub struct RunReport {
+    pub buffers: usize,
+    pub median: f64,
+    pub p99: f64,
+    pub max: f64,
+    pub gaps: usize,
+    pub waited: usize,
+    pub realtime: bool,
+    pub render: RenderStats,
+}
+
+impl std::fmt::Display for RunReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let st = &self.render;
+        let mode = if st.block > 0 { format!("vooruit (blok {}, rekenthread realtime: {})", st.block, st.realtime) } else { "in de callback".to_string() };
+        write!(
+            f,
+            "{mode}: callback mediaan {:.1}%, 99% {:.1}%, zwaarste {:.0}%; {} gaten van {} buffers, eerste geluid na {} buffers",
+            self.median * 100.0,
+            self.p99 * 100.0,
+            self.max * 100.0,
+            self.gaps,
+            self.buffers,
+            self.waited
+        )?;
+        if st.block > 0 {
+            write!(f, "\nrekenthread: {} blokken, gemiddeld {:.0}% van een blok, zwaarste {:.0}%; ring leeg {} keer", st.blocks, st.mean * 100.0, st.max * 100.0, st.late)?;
+        }
+        Ok(())
+    }
+}
+
+/// Wat de rekenthread deed: blokken, gemiddelde en zwaarste rekentijd als deel van een blok,
+/// en hoe vaak de uitgang de ring leeg vond (een gat).
+#[derive(Debug, Clone, Copy)]
+pub struct RenderStats {
+    pub block: usize,
+    pub blocks: u64,
+    pub mean: f64,
+    pub max: f64,
+    pub late: u64,
+    pub realtime: bool,
+}
+
+impl Simulated {
+    pub fn start(sample_rate: u32, arr: Arrangement, tempo: TempoMap, units: Vec<FxMsg>, ahead: bool) -> Simulated {
+        let shared = Arc::new(Shared::new(sample_rate));
+        shared.arrangement.store(Arc::new(arr));
+        shared.tempo.store(Arc::new(tempo));
+        shared.click_on.store(false, Ordering::Release);
+        let (mut fx_tx, fx_rx) = rtrb::RingBuffer::<FxMsg>::new(FX_QUEUE.max(units.len() + 1));
+        let (back_tx, _back_rx) = rtrb::RingBuffer::<Box<FxUnit>>::new(FX_QUEUE);
+        for u in units {
+            let _ = fx_tx.push(u);
+        }
+        let (renderer, feed) = anticipate::pair(sample_rate, (fx_rx, back_tx), if ahead { anticipate::block_for(sample_rate) } else { 0 });
+        shared.render_block.store(if ahead { renderer.block() as u32 } else { 0 }, Ordering::Relaxed);
+        let stop = Arc::new(AtomicBool::new(false));
+        let (renderer, thread) = if ahead {
+            (None, Some(anticipate::spawn(renderer, shared.clone(), stop.clone()).expect("rekenthread")))
+        } else {
+            (Some(renderer), None)
+        };
+        Simulated { shared, feed, renderer, thread, stop, _fx: fx_tx }
+    }
+
+    pub fn play_from(&self, at: u64) {
+        let s = &self.shared;
+        s.seek_to.store(at, Ordering::Release);
+        s.starts.fetch_add(1, Ordering::AcqRel);
+        s.playing.store(true, Ordering::Release);
+        if let Some(t) = &self.thread {
+            t.thread().unpark();
+        }
+    }
+
+    /// Eén buffer van de kaart: `l` en `r` worden gevuld. Geeft terug of er geluid uit de ring kwam.
+    pub fn callback(&mut self, l: &mut [f32], r: &mut [f32]) -> bool {
+        l.fill(0.0);
+        r.fill(0.0);
+        self.shared.out_frames.store(l.len() as u32, Ordering::Relaxed);
+        if let Some(rd) = self.renderer.as_mut() {
+            rd.sync(&self.shared, l.len());
+        }
+        self.feed.pull(&self.shared, l, r).first.is_some()
+    }
+
+    /// Hoeveel monsters er vooruit klaarstaan.
+    pub fn available(&self) -> usize {
+        self.feed.available()
+    }
+
+    /// `seconds` in echte tijd afspelen met een nagebootste kaart van `buf` monsters: een
+    /// thread met realtime-voorrang die elke buffer op de klok ophaalt. `sum` krijgt elke buffer.
+    pub fn run(&mut self, buf: usize, seconds: f64, mut sum: impl FnMut(&[f32], &[f32])) -> RunReport {
+        let sr = self.shared.sample_rate;
+        let (mut l, mut r) = (vec![0f32; buf], vec![0f32; buf]);
+        let n = (sr as f64 * seconds) as usize / buf;
+        let period = Duration::from_secs_f64(buf as f64 / sr as f64);
+        let realtime = crate::rt::promote(period, period / 2);
+        let mut times = Vec::with_capacity(n);
+        let (mut gaps, mut waited, mut heard) = (0usize, 0usize, false);
+        self.play_from(0);
+        let begin = Instant::now();
+        for k in 0..n {
+            let at = begin + period * k as u32;
+            while Instant::now() < at {
+                if at.saturating_duration_since(Instant::now()) > Duration::from_micros(300) {
+                    std::thread::sleep(Duration::from_micros(100));
+                } else {
+                    std::hint::spin_loop();
+                }
+            }
+            let t = Instant::now();
+            let got = self.callback(&mut l, &mut r);
+            let took = t.elapsed().as_secs_f64() / period.as_secs_f64();
+            times.push(took);
+            // Een gat: de callback te laat (in de callback rekenen) of de ring leeg (vooruit).
+            // Voor het eerste geluid telt het apart: dan rekent het eerste blok nog.
+            if took > 1.0 || (!got && heard) {
+                gaps += 1;
+            }
+            if !got && !heard {
+                waited += 1;
+            }
+            heard |= got;
+            sum(&l, &r);
+        }
+        times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        RunReport { buffers: n, median: times[n / 2], p99: times[n * 99 / 100], max: times[n - 1], gaps, waited, realtime, render: self.stats() }
+    }
+
+    pub fn stats(&self) -> RenderStats {
+        let s = &self.shared;
+        let block = s.render_block.load(Ordering::Relaxed) as usize;
+        let blocks = s.render_blocks.load(Ordering::Relaxed);
+        let dur = block.max(1) as f64 / s.sample_rate as f64 * 1e9;
+        RenderStats {
+            block,
+            blocks,
+            mean: if blocks > 0 { s.render_busy_ns.load(Ordering::Relaxed) as f64 / blocks as f64 / dur } else { 0.0 },
+            max: s.render_max_ns.load(Ordering::Relaxed) as f64 / dur,
+            late: s.render_late.load(Ordering::Relaxed),
+            realtime: s.render_rt.load(Ordering::Relaxed),
+        }
+    }
+}
+
+impl Drop for Simulated {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(t) = self.thread.take() {
+            t.thread().unpark();
+            let _ = t.join();
+        }
+    }
 }
 
 /// Een opname die loopt: per ingang een eigen bestand in de map `dir` (recfile.rs).
@@ -233,6 +476,9 @@ pub struct Engine {
     /// Afspelen van schijf: de leesthread en wat er geladen is.
     disk_thread: Option<JoinHandle<()>>,
     disk_stop: Arc<AtomicBool>,
+    /// Stap 7: de thread die het afspelen vooruit rekent (None: de callback rekent zelf).
+    render_thread: Option<JoinHandle<()>>,
+    render_stop: Arc<AtomicBool>,
     prefetch: Arc<Mutex<Prefetcher>>,
     /// Altijd meeopnemen: segmenten op schijf en pieken voor het scherm.
     capture: Arc<Capture>,
@@ -319,7 +565,7 @@ fn f32_bits(v: f32) -> u32 {
 
 impl Engine {
     pub fn start(cfg: EngineConfig) -> Result<Engine, String> {
-        let (ready_tx, ready_rx) = mpsc::channel::<Result<(RunningInfo, Arc<Shared>, rtrb::Consumer<f32>, rtrb::Consumer<f32>, FxLink), String>>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(RunningInfo, Arc<Shared>, rtrb::Consumer<f32>, rtrb::Consumer<f32>, FxLink, Option<Renderer>), String>>();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
 
         // cpal-streams zijn niet op elk platform tussen threads te verplaatsen.
@@ -328,14 +574,14 @@ impl Engine {
             .name("makemusic-audio".into())
             .spawn(move || {
                 match open_streams(&cfg) {
-                    Ok((streams, info, shared, consumer, cap, fx)) => {
+                    Ok((streams, info, shared, consumer, cap, fx, renderer)) => {
                         for s in &streams {
                             if let Err(e) = s.play() {
                                 let _ = ready_tx.send(Err(format!("kan niet starten: {e}")));
                                 return;
                             }
                         }
-                        let _ = ready_tx.send(Ok((info, shared, consumer, cap, fx)));
+                        let _ = ready_tx.send(Ok((info, shared, consumer, cap, fx, renderer)));
                         let _ = stop_rx.recv();
                         drop(streams);
                     }
@@ -346,7 +592,7 @@ impl Engine {
             })
             .map_err(|e| e.to_string())?;
 
-        let (info, shared, mut consumer, mut cap_rx, fx_link) = ready_rx
+        let (info, shared, mut consumer, mut cap_rx, fx_link, renderer) = ready_rx
             .recv_timeout(Duration::from_secs(10))
             .map_err(|_| "de geluidskaart reageert niet".to_string())??;
 
@@ -403,7 +649,16 @@ impl Engine {
                 .map_err(|e| e.to_string())?
         };
 
+        // Stap 7: het afspelen vooruit rekenen op een eigen realtime-thread.
+        let render_stop = Arc::new(AtomicBool::new(false));
+        let render_thread = match renderer {
+            Some(r) => Some(anticipate::spawn(r, shared.clone(), render_stop.clone()).map_err(|e| e.to_string())?),
+            None => None,
+        };
+
         Ok(Engine {
+            render_thread,
+            render_stop,
             shared,
             writer,
             info,
@@ -428,7 +683,16 @@ impl Engine {
 
     pub fn play(&self) {
         self.shared.stop_request.store(false, Ordering::Release);
+        self.shared.starts.fetch_add(1, Ordering::AcqRel);
         self.shared.playing.store(true, Ordering::Release);
+        self.wake();
+    }
+
+    /// De rekenthread meteen laten kijken (start of sprong).
+    fn wake(&self) {
+        if let Some(t) = &self.render_thread {
+            t.thread().unpark();
+        }
     }
 
     /// Afspelen vanaf `start`, tot `end` of in een lus. Alles in monsters op de tijdbalk.
@@ -454,7 +718,9 @@ impl Engine {
         // Eerst niet "rollend": de ingang wacht tot de uitgang deze start heeft gezien.
         s.rolling.store(false, Ordering::Release);
         s.seek_to.store(start, Ordering::Release);
+        s.starts.fetch_add(1, Ordering::AcqRel);
         s.playing.store(true, Ordering::Release);
+        self.wake();
     }
 
     /// Stopt het afspelen, met een uitfade van een paar milliseconden. Loopt er
@@ -595,6 +861,13 @@ impl Engine {
     pub fn seek(&self, frame: u64) {
         self.prefetch_at(frame, None);
         self.shared.seek_to.store(frame, Ordering::Release);
+        if self.shared.playing.load(Ordering::Acquire) {
+            self.shared.starts.fetch_add(1, Ordering::AcqRel);
+        } else if self.render_thread.is_some() {
+            // Stilstaand: de plek meteen, de rekenthread ruimt seek_to op.
+            self.shared.frame.store(frame, Ordering::Release);
+        }
+        self.wake();
     }
 
     /// De eerste seconde vanaf `at` (en het begin van een lus) nu meteen van schijf laden.
@@ -827,6 +1100,9 @@ impl Engine {
             laps: s.laps.load(Ordering::Acquire),
             disk_misses: crate::disk::MISSES.load(Ordering::Relaxed),
             disk_mb: crate::disk::LOADED_BYTES.load(Ordering::Relaxed) as f64 / 1e6,
+            render_block: s.render_block.load(Ordering::Relaxed),
+            render_rt: s.render_rt.load(Ordering::Relaxed),
+            render_late: s.render_late.load(Ordering::Relaxed),
         }
     }
 }
@@ -838,6 +1114,11 @@ impl Drop for Engine {
             let _ = tx.send(());
         }
         if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+        self.render_stop.store(true, Ordering::Release);
+        if let Some(t) = self.render_thread.take() {
+            t.thread().unpark();
             let _ = t.join();
         }
         self.writer_stop.store(true, Ordering::Release);
@@ -957,7 +1238,7 @@ fn drain(c: &mut rtrb::Consumer<f32>, into: &mut [f32]) -> usize {
     0
 }
 
-type Opened = (Vec<cpal::Stream>, RunningInfo, Arc<Shared>, rtrb::Consumer<f32>, rtrb::Consumer<f32>, FxLink);
+type Opened = (Vec<cpal::Stream>, RunningInfo, Arc<Shared>, rtrb::Consumer<f32>, rtrb::Consumer<f32>, FxLink, Option<Renderer>);
 
 /// De weg naar de effecten in de audiothread: nieuwe en lege vakken erheen,
 /// oude effecten terug (opruimen gebeurt nooit in de callback).
@@ -1078,43 +1359,7 @@ fn open_at(
         }
     }
 
-    let shared = Arc::new(Shared {
-        sample_rate,
-        playing: AtomicBool::new(false),
-        rolling: AtomicBool::new(false),
-        click_on: AtomicBool::new(true),
-        monitors: Monitors::new(),
-        frame: AtomicU64::new(0),
-        seek_to: AtomicU64::new(NONE),
-        tempo: ArcSwap::from_pointee(TempoMap::new(120.0, 4, 4)),
-        clock: OutputClock::default(),
-        peaks: (0..MAX_CHANNELS).map(|_| AtomicU32::new(0)).collect(),
-        recording: AtomicBool::new(false),
-        record_start: AtomicU64::new(NONE),
-        record_start_pos: AtomicU64::new(NONE),
-        rec_expected: AtomicU64::new(0),
-        rec_lost: AtomicU64::new(0),
-        counting_left: AtomicU64::new(0),
-        track_peaks: (0..crate::arrange::MAX_TRACKS * 2).map(|_| AtomicU32::new(0)).collect(),
-        master_peaks: [AtomicU32::new(0), AtomicU32::new(0)],
-        extra_latency_frames: AtomicI64::new(0),
-        out_latency_ns: AtomicU64::new(0),
-        in_latency_ns: AtomicU64::new(0),
-        out_frames: AtomicU32::new(0),
-        dropouts: AtomicU64::new(0),
-        arrangement: ArcSwap::from_pointee(Arrangement::empty()),
-        loop_start: AtomicU64::new(0),
-        loop_end: AtomicU64::new(NONE),
-        end_frame: AtomicU64::new(NONE),
-        stop_request: AtomicBool::new(false),
-        laps: AtomicU64::new(0),
-        count_in: AtomicU64::new(0),
-        input_gain: (0..MAX_CHANNELS).map(|_| AtomicU32::new(f32_bits(1.0))).collect(),
-        capture_on: AtomicBool::new(false),
-        audition: ArcSwap::from_pointee(Audition::empty()),
-        audition_pos: AtomicU64::new(NONE),
-        audition_stop: AtomicBool::new(false),
-    });
+    let shared = Arc::new(Shared::new(sample_rate));
 
     let mut streams = vec![];
     let err_shared = shared.clone();
@@ -1166,7 +1411,12 @@ fn open_at(
     let low = cfg.low_latency && buffer_frames.is_some();
     let (fx_tx, fx_rx) = rtrb::RingBuffer::<FxMsg>::new(FX_QUEUE);
     let (back_tx, back_rx) = rtrb::RingBuffer::<Box<FxUnit>>::new(FX_QUEUE);
-    let fx = (fx_rx, back_tx);
+    // Stap 7: vooruit rekenen op een eigen thread, of (OHMYDAW_NO_ANTICIPATE=1) in de callback.
+    let ahead = anticipate::enabled();
+    let (renderer, feed) = anticipate::pair(sample_rate, (fx_rx, back_tx), if ahead { anticipate::block_for(sample_rate) } else { 0 });
+    shared.render_block.store(if ahead { renderer.block() as u32 } else { 0 }, Ordering::Relaxed);
+    let (in_cb, renderer) = if ahead { (None, Some(renderer)) } else { (Some(renderer), None) };
+    let fx = (feed, in_cb);
     let out_stream = match out_default.sample_format() {
         SampleFormat::F32 => build_output::<f32>(out_dev, &out_config, shared.clone(), mon_rx, fx, low, on_err.clone()),
         SampleFormat::I16 => build_output::<i16>(out_dev, &out_config, shared.clone(), mon_rx, fx, low, on_err.clone()),
@@ -1186,7 +1436,7 @@ fn open_at(
         low_latency: false,
         low_latency_refused: false,
     };
-    Ok((streams, info, shared, rec_rx, cap_rx, FxLink { tx: fx_tx, back: back_rx }))
+    Ok((streams, info, shared, rec_rx, cap_rx, FxLink { tx: fx_tx, back: back_rx }, renderer))
 }
 
 fn build_output<T>(
@@ -1194,7 +1444,7 @@ fn build_output<T>(
     config: &cpal::StreamConfig,
     shared: Arc<Shared>,
     mut monitor: rtrb::Consumer<f32>,
-    (mut fx_rx, mut fx_back): (rtrb::Consumer<FxMsg>, rtrb::Producer<Box<FxUnit>>),
+    (mut feed, mut renderer): (Feed, Option<Renderer>),
     low_latency: bool,
     on_err: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream, String>
@@ -1206,22 +1456,11 @@ where
     let mut mix: Vec<f32> = vec![0.0; 8192 * channels];
     let mut left: Vec<f32> = vec![0.0; 8192];
     let mut right: Vec<f32> = vec![0.0; 8192];
-    let mut player = Player::new(config.sample_rate, 8192);
-    let mut was_playing = false;
     dev.build_output_stream::<T, _, _>(
         *config,
         move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
             let frames = data.len() / channels;
             shared.out_frames.store(frames as u32, Ordering::Relaxed);
-            // Nieuwe effecten in hun vak; wat eruit gaat terug naar de motor.
-            while let Ok((slot, unit)) = fx_rx.pop() {
-                if let Some(old) = player.install(slot, unit) {
-                    if let Err(rtrb::PushError::Full(v)) = fx_back.push(old) {
-                        // Liever een lek dan geheugen vrijgeven in de callback.
-                        std::mem::forget(v);
-                    }
-                }
-            }
             if mix.len() < data.len() {
                 // Alleen als de kaart ineens een grotere buffer vraagt.
                 mix.resize(data.len(), 0.0);
@@ -1241,59 +1480,36 @@ where
                 shared.out_latency_ns.store(lat.as_nanos() as u64, Ordering::Relaxed);
             }
 
-            let seek = shared.seek_to.swap(NONE, Ordering::AcqRel);
+            // Zonder rekenthread (OHMYDAW_NO_ANTICIPATE=1): hier deze buffer rekenen, zoals vroeger.
+            if let Some(rd) = renderer.as_mut() {
+                rd.sync(&shared, frames);
+            }
+            // Wat er klaarstaat ophalen (stap 7): met per monster zijn plek op de tijdbalk.
+            let got = feed.pull(&shared, l, r);
             let playing = shared.playing.load(Ordering::Acquire);
-            if seek != NONE {
-                shared.frame.store(seek, Ordering::Release);
-            }
-            if playing && (!was_playing || seek != NONE) {
-                player.restart(shared.frame.load(Ordering::Acquire));
-                let c = shared.count_in.swap(0, Ordering::AcqRel);
-                if c > 0 {
-                    player.count_in(c);
-                }
-            }
-            was_playing = playing;
-            let start = shared.frame.load(Ordering::Acquire);
+            let (start, counting) = match got.first {
+                Some(m) => (m.pos, m.count as u64),
+                None => (shared.frame.load(Ordering::Acquire), 0),
+            };
             // De klok: het eerste monster van de tijdbalk klinkt pas na wat er nog af te tellen is.
-            shared.counting_left.store(player.counting_left(), Ordering::Release);
+            shared.counting_left.store(counting, Ordering::Release);
             if playing && shared.recording.load(Ordering::Acquire) {
                 shared.rec_expected.fetch_add(frames as u64, Ordering::AcqRel);
             }
-            let wait_ns = player.counting_left() as f64 * 1e9 / sample_rate as f64;
+            let wait_ns = counting as f64 * 1e9 / sample_rate as f64;
             shared.clock.write(ts.playback.as_nanos() as u64 + wait_ns as u64, start);
+            if let Some(m) = got.last {
+                shared.frame.store(m.next, Ordering::Release);
+            }
+            if got.laps > 0 {
+                shared.laps.fetch_add(got.laps, Ordering::AcqRel);
+            }
             // Plek, aftellen en klok kloppen nu voor deze start: de ingang mag opnemen.
-            shared.rolling.store(playing, Ordering::Release);
-
-            if playing {
-                let ctl = Controls {
-                    click_on: shared.click_on.load(Ordering::Acquire),
-                    loop_start: shared.loop_start.load(Ordering::Acquire),
-                    loop_end: shared.loop_end.load(Ordering::Acquire),
-                    end: shared.end_frame.load(Ordering::Acquire),
-                    stopping: shared.stop_request.load(Ordering::Acquire),
-                };
-                let arr = shared.arrangement.load();
-                let o = player.render(&arr, &shared.tempo.load(), ctl, start, l, r);
-                // Meters: positieve floats sorteren als hun bits, dus fetch_max werkt.
-                player.take_peaks(arr.tracks.len(), |i, pl, pr| {
-                    if i == usize::MAX {
-                        shared.master_peaks[0].fetch_max(pl.to_bits(), Ordering::Relaxed);
-                        shared.master_peaks[1].fetch_max(pr.to_bits(), Ordering::Relaxed);
-                    } else {
-                        shared.track_peaks[i * 2].fetch_max(pl.to_bits(), Ordering::Relaxed);
-                        shared.track_peaks[i * 2 + 1].fetch_max(pr.to_bits(), Ordering::Relaxed);
-                    }
-                });
-                shared.frame.store(o.pos, Ordering::Release);
-                if o.laps > 0 {
-                    shared.laps.fetch_add(o.laps, Ordering::AcqRel);
-                }
-                if o.stopped {
-                    shared.playing.store(false, Ordering::Release);
-                    shared.stop_request.store(false, Ordering::Release);
-                    was_playing = false;
-                }
+            shared.rolling.store(playing && feed.started, Ordering::Release);
+            if got.ended {
+                shared.playing.store(false, Ordering::Release);
+                shared.stop_request.store(false, Ordering::Release);
+                shared.rolling.store(false, Ordering::Release);
             }
 
             // Terugluisteren uit de capture, bovenop wat er speelt.

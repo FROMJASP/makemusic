@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.34.0",
+    title: "Your mix is ready before you hear it",
+    items: [
+      "The engine now works out the mix a few milliseconds ahead on its own high-priority thread. The tiny buffer your audio interface asks for only has to carry what you're listening to live, so Low Latency Mode stays low even with a heavy mix and hundreds of plugins around it.",
+      "A plugin that's a little slow no longer means a gap: it has the whole head start to finish. In our test with 450 plugins, the number of moments without plugins dropped from hundreds to zero.",
+      "Stop and jumping around still react instantly; fader, mute and solo changes come through within about 25 ms.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.33.0",
     title: "The studio now lives inside the app",
     items: [

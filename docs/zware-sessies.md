@@ -111,13 +111,67 @@ buffers, bij kleinere sessies 0 tot 4. De oude versie telde dat niet, maar liet 
 wachten per verzoek ook veel plug-ins vallen. Les uit het meten: de meetlat zette de buffers niet op
 nul (`render` telt op), dus het controlegetal van 6a en 6b zei niets; de tijden wel.
 
-Nog niet: hosts rekenen hun ketens nog achter elkaar (een host met meer threads), en vooruit rekenen
-(stap 7) zodat een te late host niet meteen een gat geeft.
+Nog niet: hosts rekenen hun ketens nog achter elkaar (een host met meer threads). Vooruit rekenen is
+stap 7 (zie hieronder).
 
 Losse uitschieters in de zwaarste buffer komen even vaak voor als alles in het geheugen staat
 (`MEM=1`): dat is een gewone thread op een drukke Mini, niet de schijf. De audiothread van de motor
 draait met realtime-voorrang. Let op: de bestanden staan na het opnemen nog in de cache van het
 systeem; een koude harde schijf is trager. Daarom laadt de leesthread 4 s vooruit.
+
+### Stap 7: vooruit rekenen (3-12-2026, app 0.34.0)
+
+Het afspelen (sporen, eigen effecten, plug-ins, groepen, master, klik) rekent niet meer in de callback
+van de kaart, maar op een eigen thread (`ohmydaw-render`, `engine/src/engine/anticipate.rs`) met
+realtime-voorrang (`plugins/src/rt.rs`: Mach time-constraint op macOS, MMCSS "Pro Audio" op Windows,
+SCHED_FIFO op Linux als dat mag). Hij rekent blokken van ongeveer 8 ms (`block_for`: 384 monsters bij
+44,1/48 kHz) en houdt 3 blokken plus een kaartbuffer klaar in een ring. Het meeluisteren was al een
+eigen pad (ingang naar uitgang, `monitor.rs`) en blijft op de kleine buffer: dat is het "live spoor".
+Ook de audiothread van elk plug-in-hostproces krijgt nu realtime-voorrang.
+
+- **Elk monster in de ring draagt zijn plek** (`playback::Meta`: plek, volgende plek, aftellen, lus
+  rond, klaar). De callback meldt dus klok, aftellen, lusrondes, de plek voor het scherm en het begin
+  van een opname van wat je hoort, niet van wat al klaar is. `rolling` (de ingang mag opnemen) gaat
+  pas aan als er geluid van deze start uit de ring kwam.
+- **Starten en springen** tellen `starts` op; tot de rekenthread die start verwerkt (`served`) gooit
+  de callback weg wat klaarstond. **Stoppen** doet de callback zelf met de fade van 4 ms: meteen, ook
+  met een volle ring. Fader, demp, solo en inserts komen via het arrangement en zijn er hooguit de
+  vooruit-afstand later (3 blokken plus een buffer, rond 25 ms); automation hangt aan de tijdbalk.
+- **Wachtgrens voor plug-ins** (`Mixdown::budget`): tot de uitgang bij het laatst klaargezette monster
+  is, min een buffer, maal 0,8 (rond 13 ms in plaats van 60% van 2,7 ms). Na een start (lege ring) vier
+  blokken: dan klinkt er nog niets en hosts die net wakker worden zijn trager.
+- **De ring leeg midden in het afspelen** telt als `renderLate` in de status (een echt gat).
+- `OHMYDAW_NO_ANTICIPATE=1` rekent weer in de callback, met dezelfde code (`Renderer::sync`);
+  `OHMYDAW_ANTICIPATE_BLOCK=<n>` voor een andere blokgrootte.
+- **Meetlat**: `engine::Simulated` speelt in echte tijd door dezelfde motor met een nagebootste kaart
+  (thread met realtime-voorrang die elke buffer op de klok ophaalt): `SIM=ahead|sync [BUF=32]` bij
+  `plugin_load` en `orchestra`. `render` (dus `verify:parity`) gaat nu ook door de rekenthread
+  (`DIRECT=<buffer>` voor de oude weg).
+
+Klank: `verify:parity` gelijk aan voor stap 7 (ook `DISK=1`); de uitvoer van `render` via de
+rekenthread is bit voor bit die van de speler rechtstreeks in vier van de vijf proefprojecten. Het
+effectenproject verschilt hooguit 3e-8 (-150 dB): dat doet het ook tussen twee buffergroottes zonder
+stap 7 (afronding in een effect). `plugin_load` offline: controlegetal gelijk in alle drie de standen.
+
+Gemeten op een drukke Mini (load 7 tot 13: headless Chrome van andere sessies), AUBandpass, 3 s in
+echte tijd, om en om. "Host te laat" is een blok of buffer dat zonder de plug-ins van die host klonk:
+
+| | in de callback (0.33) | vooruit (0.34) |
+|---|---|---|
+| 32 x 3, buffer 128 | callback mediaan 5%, 0 te laat | callback 0,1%, rekenthread 5% van een blok, 0 te laat |
+| 32 x 3, buffer 32 | callback 6%, 99% 22%, 7 keer te laat | callback 0,1%, 0 te laat |
+| 128 x 1, buffer 128 | callback 11%, 99% 64%, 68 keer te laat | callback 0,0%, rekenthread 10%, 0 te laat |
+| 128 x 1, buffer 32 | callback 14%, zwaarste 177%, 1 gat, 83 keer te laat | 0 gaten, 0 te laat |
+| 150 x 3, buffer 128 | callback 13 tot 19%, 13 tot 372 keer te laat | callback 0,1%, rekenthread 12 tot 17%, 0 gaten, 0 te laat (drie keer)* |
+| 150 x 3, buffer 32 | callback 18%, zwaarste 241%, 3 gaten, 353 keer te laat | 0 gaten, 0 te laat |
+| `orchestra`, 150 sporen EQ+comp, 16 groepen, buffer 32 | callback 27%, zwaarste 51% | callback 0,1%, rekenthread 24% van een blok, 0 gaten |
+
+\* Zonder realtime-voorrang voor de hosts nog 11 tot 56 keer te laat (de hosts moesten met Chrome
+concurreren); met voorrang drie ritten op rij 0.
+
+De rekenthread kost evenveel als de callback eerst (een kern; stap 5 verdeelt hem over de kernen),
+maar hij mag een blok uitlopen zonder dat je het hoort: de zwaarste blokken waren 130 tot 160% van
+een blok zonder één gat.
 
 ## Wat er nu misgaat (gemeten in de code)
 
@@ -204,7 +258,7 @@ gedaan.
 5. **Rekenen op alle kernen** (graaf en werkthreads).
 6. **Plug-ins per keten en meer hostprocessen.** (Af, 3-12-2026: 6a meer hosts 0.30.2, 6b een keten in één
    verzoek 0.31.0, 6c alle hosts tegelijk met één wachtgrens per buffer 0.32.0.)
-7. **Vooruit rekenen** voor sporen zonder live ingang.
+7. **Vooruit rekenen** voor sporen zonder live ingang. (Af, 3-12-2026, app 0.34.0.)
 8. **Tijdlijn en meters op canvas.**
 9. **Status en meters via gedeeld geheugen.**
 

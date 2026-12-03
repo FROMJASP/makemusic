@@ -70,7 +70,9 @@ for (const c of [0, 1]) {
   console.log(`${side}: verschil ${rel.toFixed(1)} dB t.o.v. het signaal, grootste afwijking ${max.toFixed(5)} op ${(at / data.sampleRate).toFixed(3)} s`);
   if (!(rel < LIMIT_DB)) fail = true;
 }
-fs.rmSync(dir, { recursive: true, force: true });
+// KEEP=1: de map laten staan (om de motor er los opnieuw op te draaien).
+if (!process.env.KEEP) fs.rmSync(dir, { recursive: true, force: true });
+else console.log(`map: ${dir}`);
 return fail;
 }
 

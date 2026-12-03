@@ -828,6 +828,10 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
         std::thread::Builder::new()
             .name("ohmydaw-plughost-audio".into())
             .spawn(move || {
+                // Realtime-voorrang (stap 7): zonder duwt een gewone taak de host weg terwijl de
+                // motor wacht, en klinkt het blok zonder zijn plug-ins. Een blok van de motor is
+                // rond 8 ms; de host rekent er een deel van.
+                crate::rt::promote(std::time::Duration::from_millis(8), std::time::Duration::from_millis(4));
                 let mut units: Vec<Option<Unit>> = (0..MAX_SLOTS).map(|_| None).collect();
                 let mut last = shm.done().load(Ordering::Acquire);
                 loop {

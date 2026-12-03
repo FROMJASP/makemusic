@@ -8,6 +8,7 @@ pub mod bridge;
 pub mod host;
 pub mod proto;
 pub mod shm;
+pub mod rt;
 pub mod signal;
 pub mod vst3host;
 pub mod auhost;

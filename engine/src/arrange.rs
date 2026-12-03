@@ -576,6 +576,8 @@ pub struct Mixdown {
     pend: Vec<Option<Pending>>,
     hosts: Hosts,
     pub deadline: Option<std::time::Instant>,
+    /// Stap 7: hoe lang plug-ins van anderen mogen rekenen (None: 60% van de buffer).
+    pub budget: Option<std::time::Duration>,
 }
 
 pub const MAX_TRACKS: usize = 512;
@@ -598,6 +600,7 @@ impl Mixdown {
             pend: vec![None; MAX_TRACKS],
             hosts: Hosts::default(),
             deadline: None,
+            budget: None,
         }
     }
 
@@ -644,7 +647,13 @@ impl Mixdown {
         }
         // Stap 6c: één wachtgrens voor de hele buffer (sporen, groepen en master).
         let start = std::time::Instant::now();
-        self.deadline = arr.tracks.iter().take(MAX_TRACKS).map(|t| &t.fx).chain(std::iter::once(&arr.master_fx)).find_map(|c| chain_deadline(c, rack, start, n));
+        self.deadline = arr.tracks.iter().take(MAX_TRACKS).map(|t| &t.fx).chain(std::iter::once(&arr.master_fx)).find_map(|c| chain_deadline(c, rack, start, n))
+            .map(|d| match self.budget {
+                // Vooruit rekenen: de tijd tot de uitgang dit stuk nodig heeft (alleen live;
+                // offline geeft chain_deadline al een ruime grens).
+                Some(b) if d < start + std::time::Duration::from_secs(5) => start + b,
+                _ => d,
+            });
         // Eerst elk spoor met plug-ins van anderen tot aan die plug-ins rekenen en in de
         // bundel van zijn host zetten; dan elke host één seintje, en ze rekenen tegelijk
         // terwijl de motor hieronder de rest mengt.

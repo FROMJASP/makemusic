@@ -5,6 +5,13 @@
 //!
 //! cargo run --release -p ohmydaw-engine --example plugin_load [-- <sporen> <per spoor> <naamdeel>]
 //!
+//! Stap 7 (vooruit rekenen): `SIM=ahead` of `SIM=sync` speelt 3 s in echte tijd door de
+//! motor zoals in de app, met een nagebootste geluidskaart: een thread met realtime-voorrang
+//! die elke buffer (`BUF`, standaard 128; Low Latency 32) op de klok ophaalt. `sync` rekent in
+//! die callback (zoals voor stap 7), `ahead` op de rekenthread. Telt de gaten (een buffer die
+//! te laat of leeg was) en hoe vaak een host te laat was. Met `OFFLINE=1` erbij: zonder klok,
+//! en het controlegetal moet gelijk zijn aan dat van de gewone stand.
+//!
 //! Vergelijken: `OFFLINE=1` (geen wachtgrens, dus nooit te laat) geeft een controlegetal dat
 //! met en zonder bundels (`OHMYDAW_NO_BATCH=1`) en ketens (`OHMYDAW_NO_CHAIN=1`) gelijk moet
 //! zijn. `OHMYDAW_PER_HOST=<n>` zet hoeveel plug-ins een host krijgt voor de volgende komt.
@@ -13,6 +20,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
+use ohmydaw_engine::engine::Simulated;
 use ohmydaw_engine::arrange::{Arrangement, ArrangementSpec, RegionSpec, Sample, TrackSpec};
 use ohmydaw_engine::fx::{host_from_args, scan_plugins, FxBuilder, FxSpec, PluginRef};
 use ohmydaw_engine::playback::{Controls, Player, NONE};
@@ -29,7 +37,7 @@ fn main() {
     let (list, _) = scan_plugins(&[]);
     let p = list.iter().find(|p| p.name.to_lowercase().contains(&want.to_lowercase())).expect("plug-in niet gevonden");
     let sr = 48000u32;
-    let buf = 128usize;
+    let buf: usize = std::env::var("BUF").ok().and_then(|v| v.parse().ok()).unwrap_or(128);
     let tone: Vec<f32> = (0..sr as usize * 4).map(|i| (i as f32 * 220.0 * 2.0 * std::f32::consts::PI / sr as f32).sin() * 0.3).collect();
     let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![tone])))]);
     let plug = |id: String| FxSpec {
@@ -69,11 +77,16 @@ fn main() {
     let t = Instant::now();
     let mut pass = b.pass();
     let arr = Arrangement::build_fx(&spec, &samples, sr, &mut pass);
+    let units = pass.finish();
+    println!("{} x {} ({}), geladen in {:?}, fouten: {}", tracks, per, p.name, t.elapsed(), b.errors.len());
+    if let Ok(mode) = std::env::var("SIM") {
+        simulate(&mut b, arr, units, sr, buf, mode == "ahead");
+        return;
+    }
     let mut player = Player::new(sr, buf);
-    for (slot, unit) in pass.finish() {
+    for (slot, unit) in units {
         player.install(slot, unit);
     }
-    println!("{} x {} ({}), geladen in {:?}, fouten: {}", tracks, per, p.name, t.elapsed(), b.errors.len());
     player.restart(0);
     let ctl = Controls { click_on: false, loop_start: 0, loop_end: NONE, end: NONE, stopping: false };
     let map = TempoMap::new(120.0, 4, 4);
@@ -102,6 +115,33 @@ fn main() {
         times[n * 99 / 100],
         times[n - 1]
     );
+    let (host_late, hosts) = b.plugin_late();
+    println!("{hosts} hosts, {host_late} keer een host te laat (die buffer zonder zijn plug-ins)");
+}
+
+/// Echte tijd door de motor zoals in de app (zie boven): `ahead` met de rekenthread.
+fn simulate(b: &mut FxBuilder, arr: Arrangement, units: Vec<ohmydaw_engine::fx::FxMsg>, sr: u32, buf: usize, ahead: bool) {
+    let mut sim = Simulated::start(sr, arr, TempoMap::new(120.0, 4, 4), units, ahead);
+    let check = |l: &[f32], r: &[f32]| l.iter().chain(r.iter()).enumerate().map(|(i, v)| *v as f64 * (1.0 + (i % 7) as f64)).sum::<f64>();
+    if std::env::var_os("OFFLINE").is_some() {
+        // Zonder klok: wachten tot er een hele buffer klaarstaat; het controlegetal moet gelijk
+        // zijn aan dat zonder SIM.
+        sim.play_from(0);
+        let (mut l, mut r) = (vec![0f32; buf], vec![0f32; buf]);
+        let mut sum = 0f64;
+        for _ in 0..sr as usize * 3 / buf {
+            while ahead && sim.available() < buf {
+                std::thread::yield_now();
+            }
+            sim.callback(&mut l, &mut r);
+            sum += check(&l, &r);
+        }
+        println!("controlegetal {sum:.9}");
+    } else {
+        let rep = sim.run(buf, 3.0, |_, _| {});
+        println!("buffer {buf}, kaart realtime: {}; {rep}", rep.realtime);
+    }
+    drop(sim);
     let (host_late, hosts) = b.plugin_late();
     println!("{hosts} hosts, {host_late} keer een host te laat (die buffer zonder zijn plug-ins)");
 }

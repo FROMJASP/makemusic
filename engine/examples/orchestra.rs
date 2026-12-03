@@ -130,8 +130,21 @@ fn main() {
     let mut pass = b.pass();
     let arr = Arrangement::build_fx(&spec, &samples, SR, &mut pass);
     let buffer = 128usize;
+    let units = pass.finish();
+    // SIM=ahead of SIM=sync (stap 7): in echte tijd met een nagebootste kaart (BUF, standaard
+    // 128; Low Latency 32), vooruit rekenen of in de callback.
+    if let Ok(mode) = std::env::var("SIM") {
+        let buf: usize = std::env::var("BUF").ok().and_then(|v| v.parse().ok()).unwrap_or(128);
+        let mut b2 = FxBuilder::new(SR);
+        let mut pass2 = b2.pass();
+        let arr2 = Arrangement::build_fx(&spec, &samples, SR, &mut pass2);
+        let mut sim = ohmydaw_engine::engine::Simulated::start(SR, arr2, TempoMap::new(120.0, 4, 4), pass2.finish(), mode == "ahead");
+        let rep = sim.run(buf, 10.0, |_, _| {});
+        println!("Afspelen in echte tijd, {n_tracks} sporen, {groups} groepen, buffer {buf}: {rep}");
+        drop(sim);
+    }
     let mut pl = Player::new(SR, buffer);
-    for (slot, u) in pass.finish() {
+    for (slot, u) in units {
         pl.install(slot, u);
     }
     pl.restart(0);

@@ -6,10 +6,15 @@
 //! In de map: meta.json ({ sampleRate, frames, samples: [{ id, channels }] }),
 //! spec.json (het arrangement) en per sample <nummer>-<kanaal>.f32 (32-bit
 //! float, little-endian). Schrijft engine-0.f32 en engine-1.f32 (links, rechts).
+//!
+//! Het stuk gaat zoals in de app door de rekenthread die vooruit rekent (stap 7) en
+//! wordt per nagebootste kaartbuffer van 97 monsters opgehaald. `DIRECT=1`: rechtstreeks
+//! door een speler in buffers van 437, zoals voor stap 7.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ohmydaw_engine::engine::Simulated;
 use ohmydaw_engine::arrange::{Arrangement, ArrangementSpec, Sample};
 use ohmydaw_engine::fx::FxBuilder;
 use ohmydaw_engine::playback::{Controls, Player, NONE};
@@ -60,19 +65,36 @@ fn main() {
     let mut arr = Arrangement::build_fx(&spec, &samples, sr, &mut pass);
     arr.sync_disk = true;
     let map = TempoMap::new(120.0, 4, 4);
-    let mut p = Player::new(sr, 512);
-    for (slot, unit) in pass.finish() {
-        p.install(slot, unit);
-    }
-    p.restart(0);
-    let ctl = Controls { click_on: false, loop_start: 0, loop_end: NONE, end: NONE, stopping: false };
     let (mut l, mut r) = (vec![0f32; frames], vec![0f32; frames]);
-    let mut f = 0;
-    while f < frames {
-        // Rare buffergroottes, zoals een echte kaart.
-        let n = 437.min(frames - f);
-        p.render(&arr, &map, ctl, f as u64, &mut l[f..f + n], &mut r[f..f + n]);
-        f += n;
+    if std::env::var_os("DIRECT").is_some() {
+        let mut p = Player::new(sr, 512);
+        for (slot, unit) in pass.finish() {
+            p.install(slot, unit);
+        }
+        p.restart(0);
+        let ctl = Controls { click_on: false, loop_start: 0, loop_end: NONE, end: NONE, stopping: false };
+        let mut f = 0;
+        while f < frames {
+            // Rare buffergroottes, zoals een echte kaart.
+            let n = std::env::var("DIRECT").ok().and_then(|v| v.parse().ok()).unwrap_or(437usize).min(frames - f);
+            p.render(&arr, &map, ctl, f as u64, &mut l[f..f + n], &mut r[f..f + n]);
+            f += n;
+        }
+    } else {
+        let mut sim = Simulated::start(sr, arr, map, pass.finish(), true);
+        sim.play_from(0);
+        let mut f = 0;
+        while f < frames {
+            let n = 97.min(frames - f);
+            // Offline: wachten tot de rekenthread zo ver is (in de app is hij vooruit).
+            while sim.available() < n {
+                std::thread::yield_now();
+            }
+            sim.callback(&mut l[f..f + n], &mut r[f..f + n]);
+            f += n;
+        }
+        let st = sim.stats();
+        assert_eq!(st.late, 0, "de ring was leeg");
     }
     for (i, ch) in [l, r].iter().enumerate() {
         let bytes: Vec<u8> = ch.iter().flat_map(|v| v.to_le_bytes()).collect();

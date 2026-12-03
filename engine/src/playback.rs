@@ -35,6 +35,24 @@ pub struct Outcome {
     pub laps: u64,
 }
 
+/// Per monster van een buffer: waar het op de tijdbalk staat (stap 7, vooruit rekenen).
+/// Zo weet de uitgang van elk monster dat hij later laat horen wat de klok, de lus en
+/// het aftellen op dat moment waren, ook al is het eerder uitgerekend.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Meta {
+    /// De plek op de tijdbalk (tijdens het aftellen: waar de tijdbalk straks begint).
+    pub pos: u64,
+    /// Waar de tijdbalk na dit monster staat (bij een lus: weer het begin).
+    pub next: u64,
+    /// Nog af te tellen monsters, dit monster meegeteld (0: geen aftellen).
+    pub count: u32,
+    /// `LAP`: na dit monster gaat de lus rond. `STOP`: na dit monster is het afspelen klaar.
+    pub flags: u16,
+}
+
+pub const LAP: u16 = 1;
+pub const STOP: u16 = 2;
+
 pub struct Player {
     click: ClickRenderer,
     /// De klik van het aftellen, op een eigen tijdbalk die bij nul begint.
@@ -54,6 +72,8 @@ pub struct Player {
     pub master_peaks: [f32; 2],
     /// De effecten van de inserts, per vak (zie fx/). Alleen de audiothread raakt ze aan.
     rack: Vec<Option<Box<FxUnit>>>,
+    /// Per monster van de laatste buffer: zie `Meta`.
+    pub meta: Vec<Meta>,
 }
 
 impl Player {
@@ -70,6 +90,7 @@ impl Player {
             entry: 0,
             master_peaks: [0.0; 2],
             rack: (0..MAX_FX_SLOTS).map(|_| None).collect(),
+            meta: vec![Meta::default(); max_frames],
             // 4 ms
             fade_step: 1.0 / (0.004 * sample_rate as f32),
         }
@@ -110,6 +131,12 @@ impl Player {
         }
     }
 
+    /// Hoe lang plug-ins van anderen deze buffer mogen rekenen (None: 60% van de buffer).
+    /// Bij vooruit rekenen is dat de tijd tot de uitgang het geluid nodig heeft.
+    pub fn set_budget(&mut self, budget: Option<std::time::Duration>) {
+        self.mixdown.budget = budget;
+    }
+
     /// Hoeveel er nog af te tellen is.
     pub fn counting_left(&self) -> u64 {
         self.counting
@@ -132,6 +159,9 @@ impl Player {
         if self.mgain.len() < frames {
             self.mgain.resize(frames, 0.0);
         }
+        if self.meta.len() < frames {
+            self.meta.resize(frames, Meta::default());
+        }
         // De master: vast, of de lijn op elk monster van de tijdbalk (ook over de lusgrens).
         let curve = arr.master_curve.as_ref();
         let first = curve.map(|c| c.at(start)).unwrap_or(arr.master);
@@ -141,6 +171,9 @@ impl Player {
         let mut done = 0usize;
         // Eerst het aftellen: alleen de klik, altijd, ook als de klik verder uit staat.
         let counted = (self.counting.min(frames as u64)) as usize;
+        for (i, m) in self.meta[..counted].iter_mut().enumerate() {
+            *m = Meta { pos: start, next: start, count: (self.counting - i as u64).min(u32::MAX as u64) as u32, flags: 0 };
+        }
         if counted > 0 {
             let t = &mut self.tick[..counted];
             t.fill(0.0);
@@ -190,9 +223,15 @@ impl Player {
                 let deadline = self.mixdown.deadline;
                 run_chain(&arr.master_fx, &mut self.rack, pos + master_lat, &mut l[done..done + seg], &mut r[done..done + seg], true, deadline);
             }
+            for (i, m) in self.meta[done..done + seg].iter_mut().enumerate() {
+                let at = pos + i as u64;
+                *m = Meta { pos: at, next: at + 1, count: 0, flags: 0 };
+            }
             done += seg;
             pos += seg as u64;
             if ctl.loop_end != NONE && pos >= ctl.loop_end {
+                self.meta[done - 1].next = ctl.loop_start;
+                self.meta[done - 1].flags |= LAP;
                 pos = ctl.loop_start;
                 self.entry = pos;
                 self.click.reset();
@@ -210,8 +249,14 @@ impl Player {
             self.master_peaks[1] = self.master_peaks[1].max(r[i].abs());
         }
         let stopped = finished || (ctl.stopping && self.fade <= 0.0);
+        for m in &mut self.meta[done..frames] {
+            *m = Meta { pos, next: pos, count: 0, flags: 0 };
+        }
         if stopped {
             self.click.reset();
+            if frames > 0 {
+                self.meta[frames - 1].flags |= STOP;
+            }
         }
         Outcome { pos, counted, stopped, laps }
     }

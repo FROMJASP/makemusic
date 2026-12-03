@@ -665,6 +665,16 @@ nooit een tweede.
   op Play, "Native audio engine (beta)", alleen in de app. Nog niet in de
   motor: drums, akkoordbegeleiding, inserts, export, meters per spoor.
   Proefrit zonder geluid: `cargo run -p ohmydaw-engine --example playback`.
+- **Vooruit rekenen** (3-12-2026, 0.34.0, stap 7 van `docs/zware-sessies.md`): de `Player` draait niet meer in
+  de kaart-callback maar op de thread `ohmydaw-render` (`engine/src/engine/anticipate.rs`, realtime-voorrang via
+  `plugins/src/rt.rs`, ook voor de audiothread van elke plug-in-host): blokken van ~8 ms (`block_for`), 3 blokken
+  plus een buffer vooruit in een ring. Elk monster draagt zijn plek (`playback::Meta`), zodat klok, aftellen,
+  lusrondes, `frame` en het opnamebegin van wat je hoort komen. Start/sprong: `starts`/`served` (de callback gooit
+  weg wat klaarstond); stoppen doet de callback zelf (fade 4 ms, meteen). Meeluisteren bleef het live pad op de
+  kleine buffer. Plug-ins mogen wachten tot de ring bijna leeg is (`Mixdown::budget`). `renderLate` in de status
+  is een echt gat. `OHMYDAW_NO_ANTICIPATE=1` rekent weer in de callback. Nieuwe bediening die het afspelen
+  herstart: `starts` ophogen. Meetlat: `engine::Simulated` (`SIM=ahead|sync`, `BUF=32` bij `plugin_load` en
+  `orchestra`); `render` en dus `verify:parity` gaan door de rekenthread (`DIRECT=<n>` voor de oude weg).
 - **Plug-ins in zware sessies** (3-12-2026, 0.30.2, 0.31.0 en 0.32.0, stap 6a, 6b en 6c): meer hostprocessen
   (`FxBuilder::bridges`, een nieuwe na `per_host()` = 32 plug-ins, tot één per kern; een keten houdt zijn plug-ins in
   één host via `chain_host`). `run_chain` stuurt plug-ins die achter elkaar staan in dezelfde host in één verzoek
