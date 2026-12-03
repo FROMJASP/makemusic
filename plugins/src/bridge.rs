@@ -311,6 +311,7 @@ impl Bridge {
                 }
             }
             self.shm.in_channels(slot).store(if stereo { 2 } else { 1 }, Ordering::Release);
+            self.shm.next(slot).store(0, Ordering::Release);
             let gen = self.gen.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
             self.shm.request().store(pack(gen, slot as u16, n as u16), Ordering::Release);
             self.signal.post();
@@ -330,6 +331,57 @@ impl Bridge {
                 l[at..at + n].copy_from_slice(&self.shm.audio(slot, 2)[..n]);
                 if out_stereo {
                     r[at..at + n].copy_from_slice(&self.shm.audio(slot, 3)[..n]);
+                }
+            }
+            at += n;
+        }
+        Some(out_stereo)
+    }
+}
+
+impl Bridge {
+    /// Een rij plug-ins in deze host in één verzoek (stap 6b van docs/zware-sessies.md):
+    /// de host geeft de uitgang van de een als ingang aan de volgende, en wordt maar één
+    /// keer gewekt. Mag in de audiothread. Zoals `process`: None = ongemoeid (dan rekent
+    /// de motor ze los, of niet).
+    pub fn process_chain(&self, slots: &[usize], l: &mut [f32], r: &mut [f32], stereo: bool, budget: Duration) -> Option<bool> {
+        let (&first, &last) = (slots.first()?, slots.last()?);
+        if self.down.load(Ordering::Acquire) || slots.iter().any(|&s| s >= MAX_SLOTS || self.shm.ready(s).load(Ordering::Acquire) == 0) {
+            return None;
+        }
+        for w in slots.windows(2) {
+            self.shm.next(w[0]).store(w[1] as u32 + 1, Ordering::Release);
+        }
+        self.shm.next(last).store(0, Ordering::Release);
+        let start = Instant::now();
+        let mut out_stereo = stereo;
+        let mut at = 0;
+        while at < l.len() {
+            let n = (l.len() - at).min(MAX_FRAMES);
+            // SAFETY: de motor is aan de beurt tot hij het verzoek schrijft.
+            unsafe {
+                self.shm.audio(first, 0)[..n].copy_from_slice(&l[at..at + n]);
+                self.shm.audio(first, 1)[..n].copy_from_slice(if stereo { &r[at..at + n] } else { &l[at..at + n] });
+            }
+            self.shm.in_channels(first).store(if stereo { 2 } else { 1 }, Ordering::Release);
+            let gen = self.gen.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+            self.shm.request().store(pack(gen, first as u16, n as u16), Ordering::Release);
+            self.signal.post();
+            loop {
+                if self.shm.done().load(Ordering::Acquire) == gen {
+                    break;
+                }
+                if start.elapsed() > budget {
+                    self.late.fetch_add(1, Ordering::Relaxed);
+                    return None;
+                }
+                std::hint::spin_loop();
+            }
+            out_stereo = self.shm.out_channels(last).load(Ordering::Acquire) >= 2;
+            unsafe {
+                l[at..at + n].copy_from_slice(&self.shm.audio(last, 2)[..n]);
+                if out_stereo {
+                    r[at..at + n].copy_from_slice(&self.shm.audio(last, 3)[..n]);
                 }
             }
             at += n;

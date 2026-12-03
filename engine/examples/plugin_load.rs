@@ -75,11 +75,14 @@ fn main() {
     let budget = buf as f64 / sr as f64;
     let n = sr as usize * 3 / buf;
     let mut times = vec![];
+    let mut sum = 0f64;
     for k in 0..n {
         let t = Instant::now();
         player.render(&arr, &map, ctl, (k * buf) as u64, &mut l, &mut r);
         times.push(t.elapsed().as_secs_f64() / budget * 100.0);
+        sum += l.iter().chain(r.iter()).enumerate().map(|(i, v)| *v as f64 * (1.0 + (i % 7) as f64)).sum::<f64>();
     }
+    println!("controlegetal {sum:.9}");
     let late = times.iter().filter(|v| **v > 100.0).count();
     times.sort_by(|a, b| a.partial_cmp(b).unwrap());
     println!(

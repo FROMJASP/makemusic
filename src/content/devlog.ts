@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.31.0",
+    title: "Room for hundreds of plugins",
+    items: [
+      "No more limit of 256 plugins: when one plugin process is full, the next one starts, and a track keeps its plugins together.",
+      "Plugins that sit next to each other on a track are now handled in one go, which takes about half the time per buffer and gives fewer clicks and dropouts in big sessions.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.30.0",
     title: "Long sessions without filling your memory",
     items: [

@@ -816,16 +816,32 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
                         continue;
                     }
                     last = gen;
-                    let (slot, frames) = (slot as usize, (frames as usize).min(MAX_FRAMES));
-                    match units.get_mut(slot).and_then(|u| u.as_mut()) {
-                        Some(u) => u.process(&shm, slot, frames),
-                        None => {
-                            // Nog niet geladen: ongemoeid door.
-                            let (il, ir, ol, or) = unsafe { (shm.audio(slot, 0), shm.audio(slot, 1), shm.audio(slot, 2), shm.audio(slot, 3)) };
-                            ol[..frames].copy_from_slice(&il[..frames]);
-                            or[..frames].copy_from_slice(&ir[..frames]);
-                            shm.out_channels(slot).store(shm.in_channels(slot).load(Ordering::Acquire), Ordering::Release);
+                    let (mut slot, frames) = (slot as usize, (frames as usize).min(MAX_FRAMES));
+                    // Een keten: na dit vak het volgende, met de uitgang als ingang (stap 6b).
+                    for _ in 0..MAX_SLOTS {
+                        match units.get_mut(slot).and_then(|u| u.as_mut()) {
+                            Some(u) => u.process(&shm, slot, frames),
+                            None => {
+                                // Nog niet geladen: ongemoeid door.
+                                let (il, ir, ol, or) = unsafe { (shm.audio(slot, 0), shm.audio(slot, 1), shm.audio(slot, 2), shm.audio(slot, 3)) };
+                                ol[..frames].copy_from_slice(&il[..frames]);
+                                or[..frames].copy_from_slice(&ir[..frames]);
+                                shm.out_channels(slot).store(shm.in_channels(slot).load(Ordering::Acquire), Ordering::Release);
+                            }
                         }
+                        let next = shm.next(slot).load(Ordering::Acquire) as usize;
+                        if next == 0 || next > MAX_SLOTS {
+                            break;
+                        }
+                        let to = next - 1;
+                        // SAFETY: de host is aan de beurt tot hij `done` zet; elk vak heeft eigen geheugen.
+                        unsafe {
+                            let (ol, or) = (shm.audio(slot, 2), shm.audio(slot, 3));
+                            shm.audio(to, 0)[..frames].copy_from_slice(&ol[..frames]);
+                            shm.audio(to, 1)[..frames].copy_from_slice(&or[..frames]);
+                        }
+                        shm.in_channels(to).store(shm.out_channels(slot).load(Ordering::Acquire), Ordering::Release);
+                        slot = to;
                     }
                     shm.done().store(gen, Ordering::Release);
                 }

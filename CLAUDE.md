@@ -652,6 +652,11 @@ nooit een tweede.
   op Play, "Native audio engine (beta)", alleen in de app. Nog niet in de
   motor: drums, akkoordbegeleiding, inserts, export, meters per spoor.
   Proefrit zonder geluid: `cargo run -p ohmydaw-engine --example playback`.
+- **Plug-ins in zware sessies** (3-12-2026, 0.30.2 en 0.31.0, stap 6a en 6b): meer hostprocessen (`FxBuilder::bridges`,
+  een nieuwe als de vorige vol is, tot één per kern; een keten houdt zijn plug-ins in één host via `chain_host`).
+  `run_chain` stuurt plug-ins die achter elkaar staan in dezelfde host in één verzoek (`Bridge::process_chain`,
+  `Shm::next`, shm VERSION 2); de host rekent ze achter elkaar. `OHMYDAW_NO_CHAIN=1` zet dat uit. Meten:
+  `cargo run --release -p ohmydaw-engine --example plugin_load -- <sporen> <per spoor> [naam]` op een rustige Mini.
 - **Golfvormen uit de motor** (3-12-2026, 0.30.1, stap 4): `rangePeaks` (`src/lib/wavePeaks.ts`) vraagt in de app
   `engine_take_peaks` (take, monster van/tot, aantal stapjes = pixels): de motor rekent per bestand één keer een
   peaktabel (`DiskSource::peaks`, hop 256, grootste uitslag; bij een verse opname meteen uit het geheugen,

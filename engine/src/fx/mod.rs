@@ -463,6 +463,14 @@ impl FxUnit {
 
     /// `l` (en `r` bij stereo) in plaats doorrekenen; monster i ligt op `from + i`.
     /// Geeft terug of het daarna stereo is.
+    /// Bij een plug-in van anderen: zijn host, zijn vak, live of offline, en de samplerate.
+    fn plug(&self) -> Option<(&Arc<Bridge>, usize, bool, f64)> {
+        match &self.body {
+            Body::Plug(p) => Some((&p.bridge, p.slot, p.realtime, p.sr)),
+            _ => None,
+        }
+    }
+
     pub fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool) -> bool {
         if let Body::Plug(pl) = &mut self.body {
             // Van een plug-in weten we niet hoe lang hij naklinkt: altijd rekenen.
@@ -522,14 +530,52 @@ pub const MAX_COMPENSATION: u32 = 96_000;
 /// Een keten door: elk plan met zijn effect uit het rek (ontbreekt het, of is
 /// het van een andere soort, dan gaat het geluid er ongemoeid langs).
 pub fn run_chain(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f32], r: &mut [f32], mut stereo: bool) -> bool {
-    for p in chain {
+    let mut i = 0;
+    while i < chain.len() {
+        let p = &chain[i];
+        // Plug-ins van anderen die achter elkaar staan en in dezelfde host zitten: in één
+        // verzoek (stap 6b). Lukt dat niet, dan zoals altijd één voor één.
+        if let Some((bridge, first, realtime, sr)) = rack.get(p.slot).and_then(|u| u.as_ref()).filter(|u| u.kind == p.kind).and_then(|u| u.plug()) {
+            let mut slots = [0usize; MAX_RUN];
+            slots[0] = first;
+            let mut n = 1;
+            while n < MAX_RUN && i + n < chain.len() {
+                let q = &chain[i + n];
+                match rack.get(q.slot).and_then(|u| u.as_ref()).filter(|u| u.kind == q.kind).and_then(|u| u.plug()) {
+                    Some((b, s, _, _)) if Arc::ptr_eq(b, bridge) => {
+                        slots[n] = s;
+                        n += 1;
+                    }
+                    _ => break,
+                }
+            }
+            if n > 1 && !no_chain() {
+                let budget = if realtime { Duration::from_secs_f64(l.len() as f64 / sr * 0.6) } else { Duration::from_secs(10) };
+                let bridge = bridge.clone();
+                if let Some(st) = bridge.process_chain(&slots[..n], l, r, stereo, budget) {
+                    stereo = st;
+                    i += n;
+                    continue;
+                }
+            }
+        }
         if let Some(Some(u)) = rack.get_mut(p.slot) {
             if u.kind == p.kind {
                 stereo = u.process(p, from, l, r, stereo);
             }
         }
+        i += 1;
     }
     stereo
+}
+
+/// Zoveel plug-ins hoogstens in één verzoek.
+const MAX_RUN: usize = 16;
+
+/// `OHMYDAW_NO_CHAIN=1`: plug-ins altijd één voor één (om te vergelijken).
+fn no_chain() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var_os("OHMYDAW_NO_CHAIN").is_some())
 }
 
 /// Wat een effect uniek maakt: alleen de galm wordt opnieuw gemaakt als zijn

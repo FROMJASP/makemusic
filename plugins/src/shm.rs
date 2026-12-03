@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use memmap2::MmapMut;
 
 pub const MAGIC: u32 = 0x4f4d_4450; // "OMDP"
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Zoveel plug-ins tegelijk.
 pub const MAX_SLOTS: usize = 256;
 /// Zoveel monsters per verzoek; een grotere buffer gaat in stukken.
@@ -120,6 +120,11 @@ impl Shm {
     /// Hoeveel monsters de plug-in het geluid later geeft (de host zet dit).
     pub fn latency(&self, slot: usize) -> &AtomicU32 {
         self.flag(slot, 4)
+    }
+    /// Een keten in één verzoek (stap 6b): het vak dat hierna komt plus één, 0 = dit is
+    /// de laatste. De host geeft de uitgang van dit vak als ingang aan het volgende.
+    pub fn next(&self, slot: usize) -> &AtomicU32 {
+        self.flag(slot, 5)
     }
 
     /// Het geluid van een vak: 0 = in links, 1 = in rechts, 2 = uit links, 3 = uit rechts.

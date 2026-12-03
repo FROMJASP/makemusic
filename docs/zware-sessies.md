@@ -75,6 +75,13 @@ hosts (een nieuwe als de vorige vol is, een spoor houdt zijn plug-ins in één h
 hosts vroeg vullen maakt het zonder batching trager (elke host moet per verzoek wakker worden); dat
 komt met 6b (een keten in één verzoek) en 6c (alle hosts tegelijk, één keer wachten per buffer).
 
+Stap 6b (0.31.0): plug-ins die achter elkaar op een spoor staan (in dezelfde host) gaan in één verzoek;
+de host geeft de uitgang van de een door aan de volgende (`next` per vak in het gedeelde geheugen) en
+wordt één keer gewekt. Uitvoer bit voor bit gelijk aan één voor één (`OHMYDAW_NO_CHAIN=1` om te
+vergelijken). 32 sporen x 3: mediaan 7% in plaats van 12%, zwaarste buffer 36% in plaats van 66 tot
+124%. 150 x 3 (op een drukke Mini): mediaan 91% in plaats van 253%. Nog niet: 6c (hosts tegelijk laten
+rekenen) en de wachtgrens per verzoek in plaats van per buffer.
+
 Losse uitschieters in de zwaarste buffer komen even vaak voor als alles in het geheugen staat
 (`MEM=1`): dat is een gewone thread op een drukke Mini, niet de schijf. De audiothread van de motor
 draait met realtime-voorrang. Let op: de bestanden staan na het opnemen nog in de cache van het
