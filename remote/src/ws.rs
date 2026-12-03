@@ -3,8 +3,9 @@
 
 use std::io::{self, Read, Write};
 
-/// Grootste bericht dat we aannemen (docs/remote.md).
-pub const MAX_MSG: usize = 64 * 1024;
+/// Grootste bericht dat we van een apparaat aannemen (docs/remote.md): een bewerking van de
+/// tablet (plakken, dupliceren) kan groot zijn. Van de app naar een apparaat geldt geen grens.
+pub const MAX_MSG: usize = 4 * 1024 * 1024;
 
 pub enum Frame {
     Text(String),

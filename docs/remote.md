@@ -55,7 +55,7 @@ meters, geen handelingen.
 | Pad | Wat |
 |---|---|
 | `GET /` | de telefoonpagina (`/remote/` uit de studio-build in de app) |
-| `GET /_next/...`, `/remote/...`, iconen | de bestanden van die pagina |
+| `GET /_next/...`, `/remote/...`, `/studio/tablet/...`, `/cursors/...`, iconen | de bestanden van de telefoon- en tabletpagina |
 | `GET /manifest.webmanifest` | PWA-manifest (op het beginscherm zetten) |
 | `POST /pair` | koppelen, zie boven |
 | `GET /ws` | de WebSocket |
@@ -69,7 +69,8 @@ Na het openen stuurt het apparaat binnen 5 s als eerste tekstbericht
 Goed: de server stuurt `{ "t": "ok", "id": "<apparaat>", "name": "..." }` en daarna de laatst
 bekende `state`, `tx` en `cmds` van de app (zodat een nieuw apparaat meteen alles heeft).
 
-Tekst is JSON met een veld `t`; binair is het meterframe. Berichten hooguit 64 KB.
+Tekst is JSON met een veld `t`; binair is het meterframe. Van een apparaat hooguit 4 MB per bericht;
+van de app naar een apparaat geen grens (een heel project met takes past).
 
 ### Van de app naar het apparaat
 

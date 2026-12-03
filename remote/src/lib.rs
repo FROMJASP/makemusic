@@ -472,7 +472,7 @@ fn handle(sh: &Arc<Shared>, mut s: TcpStream) -> io::Result<()> {
             let p = path.trim_start_matches('/');
             let p = if p.is_empty() { "remote/index.html".to_string() } else if p.ends_with('/') { format!("{p}index.html") } else { p.to_string() };
             let allowed = !p.contains("..")
-                && (p.starts_with("_next/") || p.starts_with("remote/") || matches!(p.as_str(), "icon.svg" | "apple-icon.png" | "favicon.ico"));
+                && (p.starts_with("_next/") || p.starts_with("remote/") || p.starts_with("studio/tablet/") || p.starts_with("cursors/") || matches!(p.as_str(), "icon.svg" | "apple-icon.png" | "favicon.ico"));
             match allowed.then(|| sh.files.get(&p)).flatten() {
                 Some((body, mime)) => {
                     let cache = if p.starts_with("_next/static/") { "Cache-Control: public, max-age=31536000, immutable\r\n" } else { "Cache-Control: no-cache\r\n" };
@@ -480,6 +480,7 @@ fn handle(sh: &Arc<Shared>, mut s: TcpStream) -> io::Result<()> {
                     respond(&mut s, "200 OK", &mime, cache, &body)
                 }
                 None if p == "remote" => respond(&mut s, "302 Found", "text/plain", "Location: /remote/\r\n", b""),
+                None if p == "studio/tablet" => respond(&mut s, "302 Found", "text/plain", "Location: /studio/tablet/\r\n", b""),
                 None => respond(&mut s, "404 Not Found", "text/plain", "", b"not found"),
             }
         }
