@@ -245,6 +245,9 @@ struct Shared {
     midi_rec: AtomicBool,
     midi_in: AtomicU64,
     midi_side: Mutex<Option<MidiSide>>,
+    /// Zoals `clock`, maar in de tijd van `midictl::base` (Instant): welk monster je op welk
+    /// moment hoort. Voor de MIDI-uitgang (klok, MTC, externe instrumenten).
+    wall: OutputClock,
 }
 
 impl Shared {
@@ -302,6 +305,7 @@ impl Shared {
             midi_rec: AtomicBool::new(false),
             midi_in: AtomicU64::new(0),
             midi_side: Mutex::new(None),
+            wall: OutputClock::default(),
         }
     }
 }
@@ -538,6 +542,10 @@ struct Midi {
     retired: Mutex<Vec<(Instant, Arc<LiveTargets>)>>,
     thread: Option<JoinHandle<()>>,
     stop: Arc<AtomicBool>,
+    /// Bediening en uitgang (midictl.rs).
+    outputs: Option<Arc<crate::midictl::MidiOutputs>>,
+    out: Arc<crate::midictl::OutShared>,
+    out_thread: Option<JoinHandle<()>>,
 }
 
 /// Een spoor dat live noten wil (scherp of meeluisteren), en van welke ingang.
@@ -548,6 +556,19 @@ pub struct MidiTarget {
     /// Naam van de ingang; None: alle.
     #[serde(default)]
     pub port: Option<String>,
+}
+
+/// Bediening van de ingangen (midictl.rs).
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MidiPoll {
+    pub events: Vec<crate::midictl::CtlMsg>,
+    /// Zoveel berichten vielen weg omdat niemand ze ophaalde.
+    pub dropped: u64,
+    /// Ingangen waar MIDI-klok binnenkomt, met het tempo.
+    pub clocks: Vec<(String, f64)>,
+    /// Ingangen met MTC, en de plek in seconden.
+    pub mtc: Vec<(String, f64)>,
 }
 
 /// Wat er sinds het aanzetten van MIDI-opnemen gespeeld is, als noten.
@@ -766,14 +787,19 @@ impl Engine {
             None => None,
         };
 
-        // MIDI-invoer: alle ingangen open, en elke twee seconden kijken of er een bij kwam.
+        // MIDI: alle in- en uitgangen open, en elke seconde kijken wat er bij kwam of weg ging
+        // (aansluiten en loskoppelen tijdens het draaien). De uitgaande thread stuurt klok, MTC
+        // en de noten van externe instrumenten (midictl.rs).
         let mut midi = Midi::default();
         if let Some(side) = shared.midi_side.lock().unwrap().take() {
             let inputs = Arc::new(MidiInputs::new(side.tx.clone()));
+            let outputs = Arc::new(crate::midictl::MidiOutputs::new(inputs.ctl.clone()));
+            inputs.ctl.set_outputs(outputs.clone());
             inputs.refresh();
+            outputs.refresh();
             *midi.rec_rx.lock().unwrap() = Some(side.rec_rx);
             let stop = midi.stop.clone();
-            let ins = inputs.clone();
+            let (ins, outs) = (inputs.clone(), outputs.clone());
             midi.thread = std::thread::Builder::new()
                 .name("ohmydaw-midi".into())
                 .spawn(move || {
@@ -781,13 +807,34 @@ impl Engine {
                     while !stop.load(Ordering::Acquire) {
                         std::thread::sleep(Duration::from_millis(100));
                         n += 1;
-                        if n % 20 == 0 {
+                        if n % 10 == 0 {
                             ins.refresh();
+                            outs.refresh();
                         }
                     }
                 })
                 .ok();
+            let (sh, sh2) = (shared.clone(), shared.clone());
+            midi.out_thread = crate::midictl::spawn_out(
+                midi.out.clone(),
+                outputs.clone(),
+                move || {
+                    let off = crate::midictl::Transport { playing: false, sec: 0.0 };
+                    if !sh.playing.load(Ordering::Acquire) || !sh.rolling.load(Ordering::Acquire) {
+                        return off;
+                    }
+                    let Some((wn, wf)) = sh.wall.read() else { return off };
+                    let now = crate::midictl::nanos_at(Instant::now());
+                    let f = transport_frame_at(now, wn, wf, sh.sample_rate);
+                    if f < 0.0 {
+                        return off;
+                    }
+                    crate::midictl::Transport { playing: true, sec: f / sh.sample_rate as f64 }
+                },
+                move |t| sh2.tempo.load().q_of_sec(t),
+            );
             midi.inputs = Some(inputs);
+            midi.outputs = Some(outputs);
         }
 
         Ok(Engine {
@@ -926,6 +973,25 @@ impl Engine {
         drop(retired);
         drop(fx);
         *self.midi.tracks.lock().unwrap() = spec.tracks.iter().map(|t| (t.id.clone(), t.instrument.clone())).collect();
+        // Sporen met een extern instrument: hun noten naar de uitgaande thread.
+        let ext = spec
+            .tracks
+            .iter()
+            .filter_map(|t| match &t.instrument {
+                Some(crate::arrange::InstrumentSpec::External { port, channel }) if t.audible => {
+                    let mut notes: Vec<(f64, f64, u8, u8)> = t
+                        .notes
+                        .iter()
+                        .filter(|n| n.length > 0.0)
+                        .map(|n| (n.start, n.start + n.length, n.pitch.round().clamp(0.0, 127.0) as u8, n.vel.round().clamp(1.0, 127.0) as u8))
+                        .collect();
+                    notes.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    Some(crate::midictl::OutTrack { port: port.clone(), channel: *channel, notes })
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        *self.midi.out.tracks.lock().unwrap() = Arc::new(ext);
         self.rebuild_targets();
     }
 
@@ -947,17 +1013,27 @@ impl Engine {
         let tracks = self.midi.tracks.lock().unwrap();
         let wants = self.midi.wants.lock().unwrap();
         let mut list = vec![];
+        let mut thru = vec![];
         for w in wants.iter() {
             let Some((ti, (_, inst))) = tracks.iter().enumerate().find(|(_, (id, _))| *id == w.track) else { continue };
             let synth = match inst {
                 Some(InstrumentSpec::Synth { preset }) => Some(crate::synth::preset(preset)),
                 Some(InstrumentSpec::Plugin { .. }) => None,
+                Some(InstrumentSpec::External { port, channel }) => {
+                    // Doorvoer: wat je speelt gaat meteen naar het externe instrument.
+                    let from = w.port.as_deref().and_then(|p| self.midi.inputs.as_ref().map(|i| i.port_id(p)));
+                    thru.push(crate::midictl::Thru { from, to: port.clone(), channel: *channel });
+                    continue;
+                }
                 None => continue,
             };
             let port = w.port.as_deref().and_then(|p| self.midi.inputs.as_ref().map(|i| i.port_id(p)));
             if list.len() < crate::midiin::MAX_TARGETS {
                 list.push(crate::midiin::LiveTarget { track: ti, port, synth });
             }
+        }
+        if let Some(i) = self.midi.inputs.as_ref() {
+            i.ctl.set_thru(thru);
         }
         let old = self.shared.live_targets.swap(Arc::new(LiveTargets { list }));
         let mut retired = self.midi.retired.lock().unwrap();
@@ -1008,6 +1084,61 @@ impl Engine {
     /// Hoeveel MIDI-berichten de uitgang tot nu toe las (voor een lampje).
     pub fn midi_activity(&self) -> u64 {
         self.shared.midi_in.load(Ordering::Relaxed)
+    }
+
+    // ------------------------------------------------------------ bediening en uitgang (midictl.rs)
+
+    /// Wat er sinds de vorige keer binnenkwam voor bediening, plus klok en MTC per ingang.
+    pub fn midi_poll(&self) -> MidiPoll {
+        let Some(i) = self.midi.inputs.as_ref() else { return MidiPoll::default() };
+        let events = i.ctl.poll();
+        let mut clocks = vec![];
+        let mut mtc = vec![];
+        for p in 0..crate::midiin::MAX_PORTS as u8 {
+            let Some(name) = i.port_name(p) else { break };
+            if let Some(bpm) = i.ctl.clock_bpm(p) {
+                clocks.push((name.clone(), bpm));
+            }
+            if let Some(sec) = i.ctl.mtc_seconds(p) {
+                mtc.push((name, sec));
+            }
+        }
+        MidiPoll { events, dropped: i.ctl.dropped(), clocks, mtc }
+    }
+
+    /// De naam van een ingang bij zijn nummer (zoals in `midi_poll`).
+    pub fn midi_port_name(&self, id: u8) -> Option<String> {
+        self.midi.inputs.as_ref().and_then(|i| i.port_name(id))
+    }
+
+    pub fn midi_outputs(&self) -> Vec<crate::midictl::OutInfo> {
+        self.midi.outputs.as_ref().map(|o| o.refresh()).unwrap_or_default()
+    }
+
+    /// Bytes naar een uitgang (een bedieningspaneel terugmelden, een paniek, een test).
+    pub fn midi_send(&self, port: &str, bytes: &[u8]) -> bool {
+        self.midi.outputs.as_ref().is_some_and(|o| o.send(port, bytes))
+    }
+
+    pub fn midi_out_activity(&self, port: &str) -> u64 {
+        self.midi.outputs.as_ref().map(|o| o.activity(port)).unwrap_or(0)
+    }
+
+    /// Wat aan een knop hangt en dus geen instrument speelt; welke ingangen alleen bedienen; leren.
+    pub fn midi_control(&self, swallow: &[crate::midictl::Swallow], control_ports: &[String], learning: bool) {
+        let Some(i) = self.midi.inputs.as_ref() else { return };
+        i.ctl.set_swallow(swallow);
+        for p in 0..crate::midiin::MAX_PORTS as u8 {
+            i.ctl.set_role(p, crate::midictl::ROLE_PLAY);
+        }
+        for name in control_ports {
+            i.ctl.set_role(i.port_id(name), crate::midictl::ROLE_CONTROL);
+        }
+        i.ctl.set_learning(learning);
+    }
+
+    pub fn midi_out_config(&self, cfg: crate::midictl::OutConfig) {
+        *self.midi.out.config.lock().unwrap() = cfg;
     }
 
     /// Een export klaarzetten: alles wat nodig is om het stuk offline te rekenen,
@@ -1363,6 +1494,10 @@ impl Drop for Engine {
     fn drop(&mut self) {
         self.midi.stop.store(true, Ordering::Release);
         if let Some(t) = self.midi.thread.take() {
+            let _ = t.join();
+        }
+        self.midi.out.stop.store(true, Ordering::Release);
+        if let Some(t) = self.midi.out_thread.take() {
             let _ = t.join();
         }
         let _ = self.record_stop();
@@ -1763,6 +1898,8 @@ where
             }
             let wait_ns = counting as f64 * 1e9 / sample_rate as f64;
             shared.clock.write(ts.playback.as_nanos() as u64 + wait_ns as u64, start);
+            let lat_ns = ts.playback.checked_duration_since(ts.callback).map(|d| d.as_nanos() as u64).unwrap_or(0);
+            shared.wall.write(crate::midictl::nanos_at(now) + lat_ns + wait_ns as u64, start);
             if let Some(m) = got.last {
                 shared.frame.store(m.next, Ordering::Release);
             }

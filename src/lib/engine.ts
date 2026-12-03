@@ -126,7 +126,10 @@ export interface ArrangementSpec {
     /** Een MIDI-spoor: de noten in seconden (vanaf 0.39.0). */
     notes?: { start: number; length: number; pitch: number; vel: number }[];
     /** Wat de noten speelt: het eigen instrument of een plug-in (vanaf 0.39.0). */
-    instrument?: { type: "synth"; preset: string } | { type: "plugin"; plugin: { format: string; path: string; id: string; state?: string } };
+    instrument?:
+      | { type: "synth"; preset: string }
+      | { type: "plugin"; plugin: { format: string; path: string; id: string; state?: string } }
+      | { type: "external"; port: string; channel: number };
     /** De sends naar de ingang van een ander spoor (docs/sends.md); `auto` is [seconden, dB]. */
     sends?: { to: string; db: number; pan: number; pre: boolean; auto?: [number, number][] }[];
   }[];
@@ -269,6 +272,14 @@ export const engine = {
   midiTake: () => call<MidiTake>("engine_midi_take"),
   midiInject: (bytes: number[], port: string | null = null) => call<boolean>("engine_midi_inject", { bytes, port }),
   midiActivity: () => call<number>("engine_midi_activity"),
+  /** Bediening (vanaf 0.70.0): kanaalberichten, MMC, klok en MTC van alle ingangen sinds de vorige keer. */
+  midiPoll: () => call<MidiPoll>("engine_midi_poll"),
+  midiOutputs: () => call<MidiOutPort[]>("engine_midi_outputs"),
+  midiSend: (port: string, bytes: number[]) => call<boolean>("engine_midi_send", { port, bytes }),
+  /** Wat aan een knop hangt (speelt geen instrument), welke ingangen alleen bedienen, en of er geleerd wordt. */
+  midiControl: (swallow: { port: number; kind: "note" | "cc"; channel: number; number: number }[], controlPorts: string[], learning: boolean) =>
+    call<void>("engine_midi_control", { swallow, controlPorts, learning }),
+  midiOutConfig: (config: { clock: string[]; mtc: string[]; mtcKind: number }) => call<void>("engine_midi_out_config", { config }),
   /**
    * Freeze en bounce in place (vanaf 0.56.0): spoor `track` uit `spec` na zijn inserts, als nieuwe take
    * `take`. Met `keep` zonder de stilte achteraan (minstens `keep` monsters). Met `dir` in `Audio Files` van die
@@ -294,6 +305,22 @@ export type EditOp =
 export interface MidiPort {
   name: string;
   open: boolean;
+  /** Vanaf 0.70.0: het nummer in de berichten van midiPoll, en berichten tot nu toe (het lampje). */
+  id?: number;
+  activity?: number;
+}
+
+export interface MidiOutPort {
+  name: string;
+  open: boolean;
+  activity: number;
+}
+
+export interface MidiPoll {
+  events: { port: number; bytes: [number, number, number]; ms: number }[];
+  dropped: number;
+  clocks: [string, number][];
+  mtc: [string, number][];
 }
 
 /** Een opgenomen noot: begin en lengte in monsters op de tijdbalk, lusronde, ingang (index in `ports`). */

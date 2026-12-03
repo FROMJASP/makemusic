@@ -61,6 +61,9 @@ import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, 
 import { VOICE } from "@/i18n/voice";
 import { activeWorkspace, allWorkspaces, applyWorkspace, pullWorkspaces, saveWorkspace, useWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
 import { dropMenuOwner, setMenuOwner } from "@/lib/appMenu";
+import { setControlHost } from "@/lib/controlHost";
+import { midiStatusNow } from "./MidiControl";
+import { MIDI_CTL } from "@/i18n/midiCtl";
 import { DEFAULT_ZONES, layoutNow, pullLayout, setLayout, togglePanel, TOOL_HIDDEN, type PanelId, type ToolBlock, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
 import { MeterFader } from "./MeterFader";
 
@@ -1445,6 +1448,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { kind: "title" as const, label: s.instrumentPlugins.toUpperCase() },
       ...(cur.type === "plugin" ? [{ label: cur.plugin.name, hint: cur.plugin.format.toUpperCase(), checked: true, onClick: () => openInsert(tr.id, `inst:${tr.id}`) }] : []),
       { label: `${s.instrumentPlugins}…`, hint: plugins.scanning ? s.fxScanning : plugs.length ? String(plugs.length) : undefined, onClick: () => setPluginPick({ mode: "instrument", strip: tr.id }) },
+      ]),
+      // Hardware: de noten naar een MIDI-uitgang (midictl.rs), met het kanaal ernaast.
+      ...(!native || !midiStatusNow().outputs.length ? [] : [
+      { kind: "sep" as const },
+      { kind: "title" as const, label: MIDI_CTL.externalOut.toUpperCase() },
+      ...midiStatusNow().outputs.map((o) => ({ label: o.name, checked: cur.type === "external" && cur.port === o.name, onClick: () => setInstrument(tr.id, { type: "external", port: o.name, channel: cur.type === "external" ? cur.channel : 0 }) })),
+      ...(cur.type === "external" ? [{ kind: "choice" as const, label: MIDI_CTL.channel, options: Array.from({ length: 16 }, (_, i) => ({ label: String(i + 1), value: i })), value: cur.channel, onPick: (v: number | string) => setInstrument(tr.id, { ...cur, channel: Number(v) }) }] : []),
       ]),
       ...(tr.instrument ? [{ kind: "sep" as const }, { label: s.removeInstrument, onClick: () => updateTrack(tr.id, (x) => void delete x.instrument) }] : []),
     ] as MenuItem[]);
@@ -5283,6 +5293,31 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }
     };
   });
+  // MIDI-bediening (MidiControl.tsx): MIDI learn, Mackie Control en HUI vinden de studio hier.
+  const remoteStripsRef = useRef(remoteStrips);
+  remoteStripsRef.current = remoteStrips;
+  const hostNow = useRef({ playing, recording, loop, click, cursorBpm, tmap, setTempoAtCursor });
+  hostNow.current = { playing, recording, loop, click, cursorBpm, tmap, setTempoAtCursor };
+  useEffect(() => {
+    const ev = { shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {}, stopPropagation() {} } as unknown as React.MouseEvent;
+    setControlHost({
+      strips: () =>
+        remoteStripsRef.current
+          .filter((x) => x.kind === "track" || x.kind === "group")
+          .map((x) => ({ ...x, selected: !!stripsRef.current.find((y) => y.id === x.id)?.selected })),
+      master: () => remoteStripsRef.current.find((x) => x.kind === "master") ?? null,
+      act: (a) => remoteAct.current(a),
+      select: (id) => stripsRef.current.find((y) => y.id === id)?.onSelect?.(ev),
+      sendDb: (strip, send, db) => stripsRef.current.find((y) => y.id === strip)?.onSendDb?.(send, db),
+      tempo: () => hostNow.current.cursorBpm,
+      setTempo: (n) => n !== hostNow.current.cursorBpm && hostNow.current.setTempoAtCursor(n),
+      transport: () => ({ playing: hostNow.current.playing, recording: hostNow.current.recording, loop: hostNow.current.loop, click: hostNow.current.click }),
+      bbt: () => hostNow.current.tmap.bbt(autoBar()),
+      play: () => !hostNow.current.playing && cmdRun.current.play?.(new KeyboardEvent("keydown")),
+      stop: () => hostNow.current.playing && cmdRun.current.stop?.(new KeyboardEvent("keydown")),
+    });
+    return () => setControlHost(null);
+  }, []);
   // De menubalk van macOS (AppMenu.tsx): wat deze studio kan, met de vinkjes van nu.
   useEffect(() => {
     const run = (cmd: CommandId) => () => cmdRun.current[cmd]?.(new KeyboardEvent("keydown"));

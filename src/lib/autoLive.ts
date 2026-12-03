@@ -113,7 +113,12 @@ export function subscribe(id: string, fn: (v: number | null) => void): () => voi
   };
 }
 
+/** MIDI learn: een knop aanraken kiest hem (MidiControl.tsx). True: de aanraking is daarmee op. */
+let probe: ((id: string) => boolean) | null = null;
+export const setTouchProbe = (p: ((id: string) => boolean) | null) => void (probe = p);
+
 export function touchStart(id: string, v: number) {
+  if (probe?.(id)) return;
   if (!modes[splitId(id)[0]]) return;
   touched.set(id, null);
   sink?.start(id, v);

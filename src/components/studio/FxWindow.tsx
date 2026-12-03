@@ -142,7 +142,7 @@ function FxParam({ label, p, value, disabled, fmt, auto, onChange }: {
     if (input.current) input.current.value = String(ctl.shown());
   });
   return (
-    <label className="fxp">
+    <label className="fxp" data-midi={auto}>
       <span>{label}</span>
       <input
         ref={input}

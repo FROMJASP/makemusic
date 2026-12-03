@@ -14,6 +14,7 @@ pub mod engine;
 pub mod fx;
 pub mod instrument;
 pub mod loudness;
+pub mod midictl;
 pub mod midiin;
 pub mod monitor;
 pub mod playback;

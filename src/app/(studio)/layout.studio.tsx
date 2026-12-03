@@ -2,6 +2,7 @@
 // AppOnly: deze bestanden zitten alleen in de app.
 import { Inter } from "next/font/google";
 import "./studio.css";
+import "./midi.css";
 import { HotkeysProvider } from "@/components/studio/Hotkeys";
 import { StaticShell } from "@/components/studio/StaticStudio";
 import { CarryOver } from "@/components/studio/CarryOver";

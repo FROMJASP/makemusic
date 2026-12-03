@@ -14,6 +14,25 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.70.0",
+    title: "MIDI learn, Mackie Control and HUI, MIDI clock out",
+    items: [
+      "MIDI learn works just like your key commands: press Keys, switch to MIDI, click any button, fader, pan knob, send, effect slider or the tempo, and move something on your controller. Every mapping shows as a label next to its control.",
+      "Knobs, faders, buttons and pads all work: CC, high-resolution 14-bit CC, NRPN, pitch bend and notes. Endless encoders are recognised by themselves, and faders pick up the current value instead of jumping.",
+      "Moving a mapped control writes automation in Touch and Latch, just like the mouse.",
+      "Mappings live in sets on your computer, per controller. Unplug it and plug it back in: the mappings are still there. Start from a template, or map a fader to whichever track is selected.",
+      "Mackie Control and HUI: pick them for a controller in Setup > Audio. Motorized faders follow your mix, banks of 8 tracks, select, solo, mute, record, pan on the V-pots, the transport and the scribble strips with track names.",
+      "Transport buttons on your keyboard (MMC) work without mapping anything.",
+      "Send MIDI clock and MTC to other gear, or follow an external clock. A track can play an external synth: pick its MIDI output and channel under External MIDI in the instrument menu.",
+      "Setup > Audio lists every MIDI device with a light that flashes when something comes in or goes out. Devices can come and go while OhMyDAW runs.",
+    ],
+    media: [
+      { src: "/devlog/midi-learn.jpg", alt: "The studio in MIDI mapping mode with green labels C1 on the play button and CC 7 on the track fader, and the bar at the bottom saying CC 7 to T1 Vol, Absolute", caption: "MIDI mapping: C1 on Play, CC 7 on the fader of track 1." },
+      { src: "/devlog/midi-devices.jpg", alt: "Setup Audio with a MIDI section: inputs nanoKONTROL2 as Notes and X-Touch as Mackie Control, outputs with Clock and MTC buttons, MTC rate and Follow clock", caption: "Every MIDI device with its light; X-Touch as Mackie Control." },
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.69.0",
     title: "The browser, like in Ableton",
     items: [

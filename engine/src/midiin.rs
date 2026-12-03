@@ -464,6 +464,8 @@ pub struct MidiInputs {
     tx: Arc<Mutex<rtrb::Producer<LiveMsg>>>,
     names: Mutex<Vec<String>>,
     open: Mutex<Vec<(String, midir::MidiInputConnection<()>)>>,
+    /// Bediening, klok en MTC (midictl.rs): elk bericht gaat eerst daarheen.
+    pub ctl: Arc<crate::midictl::Ctl>,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -471,13 +473,19 @@ pub struct MidiInputs {
 pub struct PortInfo {
     pub name: String,
     pub open: bool,
+    /// Het nummer van de poort (zoals in de berichten van `Ctl::poll`).
+    #[serde(default)]
+    pub id: u8,
+    /// Berichten tot nu toe (het lampje: verandert het, dan komt er iets binnen).
+    #[serde(default)]
+    pub activity: u64,
 }
 
 const CLIENT: &str = "OhMyDAW";
 
 impl MidiInputs {
     pub fn new(tx: Arc<Mutex<rtrb::Producer<LiveMsg>>>) -> MidiInputs {
-        MidiInputs { tx, names: Mutex::new(vec![]), open: Mutex::new(vec![]) }
+        MidiInputs { tx, names: Mutex::new(vec![]), open: Mutex::new(vec![]), ctl: Arc::new(crate::midictl::Ctl::default()) }
     }
 
     /// Het nummer van een poort (een nieuwe naam krijgt het volgende).
@@ -511,12 +519,18 @@ impl MidiInputs {
             if !open.iter().any(|(n, _)| n == name) {
                 let id = self.port_id(name);
                 let tx = self.tx.clone();
+                let ctl = self.ctl.clone();
                 if let Ok(mut input) = midir::MidiInput::new(CLIENT) {
-                    input.ignore(midir::Ignore::All);
+                    // Klok, MTC en MMC (sysex) wel (midictl.rs), active sensing niet.
+                    input.ignore(midir::Ignore::ActiveSense);
                     let cb = move |_: u64, bytes: &[u8], _: &mut ()| {
+                        let at = Instant::now();
+                        if !ctl.feed(id, bytes, at) {
+                            return;
+                        }
                         if let Some(kind) = parse(bytes) {
                             if let Ok(mut t) = tx.lock() {
-                                let _ = t.push(LiveMsg { port: id, kind, at: Instant::now() });
+                                let _ = t.push(LiveMsg { port: id, kind, at });
                             }
                         }
                     };
@@ -525,7 +539,9 @@ impl MidiInputs {
                     }
                 }
             }
-            out.push(PortInfo { name: name.clone(), open: open.iter().any(|(n, _)| n == name) });
+            let id = self.port_id(name);
+            let activity = self.ctl.act_in[id as usize].load(std::sync::atomic::Ordering::Relaxed);
+            out.push(PortInfo { name: name.clone(), open: open.iter().any(|(n, _)| n == name), id, activity });
         }
         out
     }
@@ -533,6 +549,10 @@ impl MidiInputs {
     /// Een bericht alsof het van poort `port` kwam (proeven, en later een toetsenbord op het scherm).
     pub fn inject(&self, port: Option<&str>, bytes: &[u8]) -> bool {
         let id = port.map(|p| self.port_id(p)).unwrap_or(0);
+        if !self.ctl.feed(id, bytes, Instant::now()) {
+            // Alleen bediening (of ingeslikt): wel aangekomen.
+            return true;
+        }
         match parse(bytes) {
             Some(kind) => self.tx.lock().map(|mut t| t.push(LiveMsg { port: id, kind, at: Instant::now() }).is_ok()).unwrap_or(false),
             None => false,

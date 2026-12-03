@@ -30,6 +30,10 @@ import {
   TEMPLATES,
 } from "@/lib/hotkeys";
 import { STUDIO, type StudioDict } from "@/i18n/studio";
+import { MidiControl, midiLearn, idOfTarget, useMidiLearn, useMidiMap } from "./MidiControl";
+import { activeSet, midiSets, MIDI_TEMPLATES, removeBinding as removeMidiBinding, updateBinding, type MidiTemplateId } from "@/lib/midiMap";
+import { MODE_NAMES, sourceLabel, targetLabel, type MidiBinding, type MidiMode, type MidiTarget } from "@/lib/midiLearn";
+import { MIDI_CTL } from "@/i18n/midiCtl";
 import type { Lang } from "@/i18n/dict";
 
 // ---------------------------------------------------------------- opslag
@@ -205,6 +209,7 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
 
   const setMapping = useCallback((on: boolean) => {
     setMappingState(on);
+    if (!on) midiLearn.setOn(false);
     setListening(null);
     setPending(null);
     setNotice(null);
@@ -243,6 +248,17 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
   useEffect(() => {
     if (!mapping) return;
     const onClick = (e: MouseEvent) => {
+      if (midiLearn.get().on) {
+        const t = e.target as HTMLElement;
+        if (t.closest?.("[data-hk-ui]")) return;
+        const cmd = (t.closest?.("[data-cmd]") as HTMLElement | null)?.dataset.cmd;
+        const tempo = t.closest?.(".tempobox, .tempowrap");
+        if (!cmd && !tempo) return;
+        e.preventDefault();
+        e.stopPropagation();
+        midiLearn.listen(cmd ? { type: "cmd", cmd } : { type: "param", param: { scope: "song", key: "tempo" } });
+        return;
+      }
       const el = (e.target as HTMLElement).closest?.("[data-cmd]") as HTMLElement | null;
       if (!el || el.closest("[data-hk-ui]")) return;
       e.preventDefault();
@@ -255,9 +271,32 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
     return () => window.removeEventListener("click", onClick, true);
   }, [mapping]);
 
+  // MIDI-stand: Escape stopt met luisteren, Delete of Backspace haalt de koppelingen van de gekozen knop weg.
+  const midi = useMidiLearn();
+  useEffect(() => {
+    if (!midi.on) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (e.code === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (midi.target) midiLearn.listen(null);
+        else setMapping(false);
+      } else if ((e.code === "Delete" || e.code === "Backspace") && midi.target) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        bindingsOf(midi.target).forEach((b) => removeMidiBinding(b.id));
+        midiLearn.listen(null);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [midi.on, midi.target, setMapping]);
+
   // Luisteren naar de nieuwe toets. Escape annuleert, Backspace haalt hem weg.
   useEffect(() => {
-    if (!listening || pending) return;
+    if (!listening || pending || midi.on) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
@@ -269,7 +308,7 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [listening, pending, mac, offer, setBinding, s]);
+  }, [listening, pending, mac, offer, setBinding, s, midi.on]);
 
   const api = useMemo<HotkeysApi>(
     () => ({
@@ -318,7 +357,8 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
       {children}
       <DialogHost />
       <AppMenu s={s} hot={api} />
-      {mapping && <KeyBadges listening={listening} />}
+      <MidiControl />
+      {mapping && <KeyBadges listening={listening} midi={midi.on} />}
       {(mapping || listening) && (
         <MapBar
           s={s}
@@ -413,13 +453,40 @@ export function placeBadges(
   return out;
 }
 
-function KeyBadges({ listening }: { listening: CommandId | null }) {
+/** Welke MIDI-koppelingen bij een doel horen (een commando, of de knop met dit id). */
+function bindingsOf(t: MidiTarget): MidiBinding[] {
+  const set = activeSet();
+  if (t.type === "cmd") return set.bindings.filter((b) => b.target.type === "cmd" && b.target.cmd === t.cmd);
+  const want = idOfTarget(t) ?? JSON.stringify(t.param);
+  return set.bindings.filter((b) => b.target.type === "param" && (idOfTarget(b.target) ?? JSON.stringify(b.target.param)) === want);
+}
+
+/** In de MIDI-stand: per knop de labels van zijn koppelingen ("CC 7", "C3"). */
+function midiLabels(): { cmd: Map<string, string>; id: Map<string, string> } {
+  const cmd = new Map<string, string>();
+  const id = new Map<string, string>();
+  const add = (m: Map<string, string>, k: string, v: string) => m.set(k, m.has(k) ? `${m.get(k)} ${v}` : v);
+  for (const b of activeSet().bindings) {
+    const label = sourceLabel(b.src);
+    if (b.target.type === "cmd") add(cmd, b.target.cmd, label);
+    else {
+      const k = idOfTarget(b.target);
+      if (k) add(id, k, label);
+    }
+  }
+  return { cmd, id };
+}
+
+function KeyBadges({ listening, midi }: { listening: CommandId | null; midi: boolean }) {
   const [badges, setBadges] = useState<Badge[]>([]);
+  const learning = useMidiLearn();
+  const want = learning.target ? (learning.target.type === "cmd" ? `cmd:${learning.target.cmd}` : `id:${idOfTarget(learning.target)}`) : null;
   useEffect(() => {
     let raf = 0;
     let last = "";
     const tick = () => {
       raf = requestAnimationFrame(tick);
+      if (midi) return midiTick();
       const els = [...document.querySelectorAll<HTMLElement>(".studio [data-cmd], .remote-mix [data-cmd]")].filter((el) => !el.closest("[data-hk-ui]"));
       const items: Parameters<typeof placeBadges>[0] = [];
       const meta = new Map<string, { text: string; on: boolean; empty: boolean }>();
@@ -446,11 +513,39 @@ function KeyBadges({ listening }: { listening: CommandId | null }) {
         setBadges(next);
       }
     };
+    // De MIDI-stand: knoppen met een commando, knoppen met een waarde (data-midi) en het tempo.
+    const midiTick = () => {
+      const labels = midiLabels();
+      const els = [...document.querySelectorAll<HTMLElement>(".studio [data-cmd], .studio [data-midi], .studio .tempobox")].filter((el) => !el.closest("[data-hk-ui]"));
+      const items: Parameters<typeof placeBadges>[0] = [];
+      const meta = new Map<string, { text: string; on: boolean; empty: boolean }>();
+      els.forEach((el, i) => {
+        const b = el.getBoundingClientRect();
+        if (b.width < 2 || b.height < 2 || b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) return;
+        const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, b.left + b.width / 2)), Math.min(innerHeight - 1, Math.max(0, b.top + b.height / 2)));
+        if (top && !el.contains(top) && !top.contains(el) && !top.closest("[data-hk-badges]")) return;
+        const key = el.dataset.cmd ? `cmd:${el.dataset.cmd}` : `id:${el.dataset.midi ?? "__song|tempo"}`;
+        const text = el.dataset.cmd ? labels.cmd.get(el.dataset.cmd) : labels.id.get(el.dataset.midi ?? "__song|tempo");
+        const id = `${key}#${i}`;
+        meta.set(id, { text: text ?? "+", on: key === want, empty: !text });
+        items.push({ id, text: text ?? "+", w: textW(text ?? "+"), r: { x: b.left, y: b.top, w: b.width, h: b.height } });
+      });
+      const placed = placeBadges(items, { w: innerWidth, h: innerHeight });
+      const next = placed.map((p) => {
+        const m = meta.get(p.id)!;
+        return { key: p.id, text: m.text, x: p.x, y: p.y, w: items.find((x) => x.id === p.id)!.w, on: m.on, empty: m.empty };
+      });
+      const sig = JSON.stringify(next);
+      if (sig !== last) {
+        last = sig;
+        setBadges(next);
+      }
+    };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [listening]);
+  }, [listening, midi, want]);
   return (
-    <div className="hkbadges" data-hk-badges aria-hidden>
+    <div className={`hkbadges ${midi ? "midi" : ""}`} data-hk-badges aria-hidden>
       {badges.map((b) => (
         <span key={b.key} className={`hkb ${b.on ? "on" : ""} ${b.empty ? "empty" : ""}`} style={{ left: b.x, top: b.y, width: b.w }}>
           {b.text}
@@ -465,9 +560,57 @@ function MapBar({ s, api, pending, notice, onAccept, onCancel }: {
   s: StudioDict; api: HotkeysApi; pending: Pending | null; notice: string | null; onAccept(): void; onCancel(): void;
 }) {
   const key = pending ? formatCombo(pending.combo, api.mac) : "";
+  const midi = useMidiLearn();
+  const map = useMidiMap();
+  const modeToggle = api.mapping && (
+    <span className="seg mapmode">
+      <button className={`b ${midi.on ? "" : "on"}`} onClick={() => midiLearn.setOn(false)}>{MIDI_CTL.keys}</button>
+      <button className={`b ${midi.on ? "on" : ""}`} onClick={() => { api.listen(null); midiLearn.setOn(true); }}>{MIDI_CTL.midi}</button>
+    </span>
+  );
+  if (midi.on) {
+    const cmdName = (c: string) => s.cmds[c as CommandId] ?? c;
+    const existing = midi.target ? bindingsOf(midi.target) : [];
+    return (
+      <div className="mapbar" data-hk-ui>
+        <span className="mtag">{s.hkMapping}</span>
+        {modeToggle}
+        <Select value={map.active} onChange={(e) => midiSets.setActive(e.target.value)} title={MIDI_CTL.set}>
+          {map.sets.map((x) => (
+            <option key={x.id} value={x.id}>{x.name}</option>
+          ))}
+        </Select>
+        {midi.target ? (
+          <span className="msg live">
+            {MIDI_CTL.move(targetLabel(midi.target, cmdName))}
+            {existing.length > 0 && (
+              <button className="b" onClick={() => { existing.forEach((b) => removeMidiBinding(b.id)); midiLearn.listen(null); }}>{MIDI_CTL.remove}</button>
+            )}
+          </span>
+        ) : midi.last ? (
+          <span className="msg">
+            {MIDI_CTL.learned(sourceLabel(midi.last.src), targetLabel(midi.last.target, cmdName))}
+            {midi.last.target.type === "param" && (
+              <Select value={midi.last.mode} title={MIDI_CTL.mode} onChange={(e) => { updateBinding(midi.last!.id, { mode: e.target.value as MidiMode }); midiLearn.listen(null); }}>
+                {(Object.keys(MODE_NAMES) as MidiMode[]).map((m) => (
+                  <option key={m} value={m}>{MODE_NAMES[m]}</option>
+                ))}
+              </Select>
+            )}
+          </span>
+        ) : (
+          <span className="msg">{MIDI_CTL.intro}</span>
+        )}
+        <span className="sp" />
+        <button className="b dark" onClick={() => window.dispatchEvent(new CustomEvent("studio:open", { detail: "hotkeys" }))}>{s.hkAll}</button>
+        <button className="b on" onClick={() => api.setMapping(false)}>{s.hkDone}</button>
+      </div>
+    );
+  }
   return (
     <div className="mapbar" data-hk-ui>
       <span className="mtag">{s.hkMapping}</span>
+      {modeToggle}
       <Select value={api.active.id} onChange={(e) => api.setActive(e.target.value)} title={s.hkSet}>
         {api.sets.map((x) => (
           <option key={x.id} value={x.id}>{x.name}</option>
@@ -565,6 +708,7 @@ export function HotkeysPanel({ s }: { s: StudioDict }) {
             ))}
           </section>
         ))}
+        <MidiMappings s={s} />
         <section>
           <h3>{s.cmdGroups.fixed}</h3>
           <div className="row"><span>{s.hkTypeChord}</span><span className="key fixed">A … G</span></div>
@@ -572,5 +716,75 @@ export function HotkeysPanel({ s }: { s: StudioDict }) {
         </section>
       </div>
     </div>
+  );
+}
+
+/** Alle MIDI-koppelingen van de actieve set, met hun bron, modus en pickup; sets en templates. */
+function MidiMappings({ s }: { s: StudioDict }) {
+  const map = useMidiMap();
+  const set = map.sets.find((x) => x.id === map.active) ?? map.sets[0];
+  const [template, setTemplate] = useState<MidiTemplateId>("selected");
+  const cmdName = (c: string) => s.cmds[c as CommandId] ?? c;
+  return (
+    <section className="midimaps" data-hk-ui>
+      <h3>{MIDI_CTL.mappings}</h3>
+      <div className="sets">
+        <Select value={set.id} onChange={(e) => midiSets.setActive(e.target.value)} title={MIDI_CTL.set}>
+          {map.sets.map((x) => (
+            <option key={x.id} value={x.id}>{x.name}</option>
+          ))}
+        </Select>
+        <input key={set.id} className="name" defaultValue={set.name} onBlur={(e) => e.target.value.trim() && midiSets.rename(set.id, e.target.value.trim())} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+        <button className="b dark" onClick={async () => (await askConfirm(MIDI_CTL.resetAsk, { ok: MIDI_CTL.reset, cancel: s.askCancel })) && midiSets.reset(set.id)}>{MIDI_CTL.reset}</button>
+        <button className="b dark" disabled={map.sets.length < 2} onClick={async () => (await askConfirm(MIDI_CTL.deleteAsk(set.name), { danger: true, ok: s.askDelete, cancel: s.askCancel })) && midiSets.remove(set.id)}>{MIDI_CTL.delete}</button>
+      </div>
+      <div className="sets">
+        <span>{MIDI_CTL.newFrom}</span>
+        <Select value={template} onChange={(e) => setTemplate(e.target.value as MidiTemplateId)}>
+          {(Object.keys(MIDI_TEMPLATES) as MidiTemplateId[]).map((t) => (
+            <option key={t} value={t}>{MIDI_TEMPLATES[t].name}</option>
+          ))}
+        </Select>
+        <button className="b" onClick={() => midiSets.create(MIDI_TEMPLATES[template].name, template)}>{MIDI_CTL.create}</button>
+      </div>
+      {set.bindings.length === 0 ? (
+        <p className="hint">{MIDI_CTL.none}</p>
+      ) : (
+        set.bindings.map((b) => (
+          <div key={b.id} className="row midirow">
+            <span>{targetLabel(b.target, cmdName)}</span>
+            <span className="chips">
+              <span className="chip"><span className="key" title={b.port === "*" ? MIDI_CTL.anyPort : b.port}>{sourceLabel(b.src)}</span></span>
+              {b.target.type === "param" && b.target.param.scope !== "song" && b.target.param.scope !== "master" && (
+                <Select
+                  value={b.target.param.scope}
+                  onChange={(e) => {
+                    const t = b.target as Extract<MidiTarget, { type: "param" }>;
+                    updateBinding(b.id, { target: { type: "param", param: { ...t.param, scope: e.target.value as "sel" | "pos", pos: t.param.pos ?? 0 } } });
+                  }}
+                >
+                  <option value="pos">{MIDI_CTL.scopePos}</option>
+                  <option value="sel">{MIDI_CTL.scopeSel}</option>
+                </Select>
+              )}
+              {b.target.type === "param" && (b.src.kind === "cc" ? (
+                <Select value={b.mode} title={MIDI_CTL.mode} onChange={(e) => updateBinding(b.id, { mode: e.target.value as MidiMode })}>
+                  {(Object.keys(MODE_NAMES) as MidiMode[]).map((m) => (
+                    <option key={m} value={m}>{MODE_NAMES[m]}</option>
+                  ))}
+                </Select>
+              ) : null)}
+              {b.target.type === "param" && b.mode === "abs" && b.src.kind !== "note" && (
+                <label className="add" title={MIDI_CTL.pickupHint}>
+                  <input type="checkbox" checked={b.pickup !== false} onChange={(e) => updateBinding(b.id, { pickup: e.target.checked })} />
+                  {MIDI_CTL.pickup}
+                </label>
+              )}
+              <button className="x" title={MIDI_CTL.remove} onClick={() => removeMidiBinding(b.id)}>×</button>
+            </span>
+          </div>
+        ))
+      )}
+    </section>
   );
 }

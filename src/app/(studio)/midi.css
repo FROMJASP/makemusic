@@ -1,0 +1,20 @@
+/* MIDI learn, MIDI-apparaten in Setup en de MIDI-koppelingen (MidiControl.tsx, MidiDevices.tsx, Hotkeys.tsx). */
+html.midimap .studio [data-midi], html.midimap .studio .tempobox { outline: 1px dashed color-mix(in srgb, var(--hl) 75%, transparent); outline-offset: 1px; }
+html.midimap .studio.mapping [data-cmd] { outline-style: dotted; }
+.hkbadges.midi .hkb:not(.empty):not(.on) { background: #101411; color: var(--hl); box-shadow: 0 1px 3px rgba(0,0,0,.6), 0 0 0 1px var(--hl); }
+.mapbar .mapmode { display: inline-flex; }
+.mapbar .mapmode .b { border-radius: 0; }
+.mapbar .mapmode .b:first-child { border-radius: 3px 0 0 3px; }
+.mapbar .mapmode .b:last-child { border-radius: 0 3px 3px 0; border-left: 0; }
+
+.studio .engset .mididev { gap: 3px; }
+.studio .engset .mididev .mcap { margin-top: 4px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink3); }
+.studio .engset .mididev .mrow { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.studio .engset .mididev .mrow.muted { opacity: .5; }
+.studio .engset .mididev .mname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .engset .mididev .mclock { font-variant-numeric: tabular-nums; color: var(--ink3); font-size: 11px; }
+.studio .engset .mididev .b.mini { height: 20px; padding: 0 7px; font-size: 11px; }
+.studio .engset .mididev .lamp { flex: none; }
+
+.hkpanel .midimaps .midirow .chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hkpanel .midimaps .midirow .key { font-variant-numeric: tabular-nums; }

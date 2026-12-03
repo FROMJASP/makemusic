@@ -168,6 +168,7 @@ export function trackNotes(song: SongData, tr: TrackSpec, map: TimeMap) {
 export function instrumentSpec(i: Exclude<Instrument, { type: "drums" }>): NonNullable<ArrangementSpec["tracks"][number]["instrument"]> {
 
   if (i.type === "synth") return { type: "synth", preset: i.preset };
+  if (i.type === "external") return { type: "external", port: i.port, channel: i.channel };
   return { type: "plugin", plugin: { format: i.plugin.format, path: i.plugin.path, id: i.plugin.id, ...(i.state ? { state: i.state } : {}) } };
 }
 

@@ -42,7 +42,9 @@ export const PRESET_NAMES: Record<SynthPreset, string> = { keys: "Keys", bass: "
 export type Instrument =
   | { type: "synth"; preset: SynthPreset }
   | { type: "drums" }
-  | { type: "plugin"; plugin: { format: "clap" | "vst3" | "au"; path: string; id: string; name: string; vendor?: string }; state?: string };
+  | { type: "plugin"; plugin: { format: "clap" | "vst3" | "au"; path: string; id: string; name: string; vendor?: string }; state?: string }
+  /** Hardware buiten de computer (vanaf app 0.70.0): de noten gaan naar een MIDI-uitgang, kanaal 0..15. */
+  | { type: "external"; port: string; channel: number };
 
 export const DEFAULT_INSTRUMENT: Instrument = { type: "synth", preset: "keys" };
 export const DRUM_KIT: Instrument = { type: "drums" };
@@ -107,7 +109,7 @@ export function adoptDrumKind(d: { tracks?: { id: string; kind?: string; instrum
 
 export const instrumentName = (i: Instrument | undefined) => {
   const x = i ?? DEFAULT_INSTRUMENT;
-  return x.type === "synth" ? PRESET_NAMES[x.preset] ?? "Keys" : x.type === "drums" ? "Drums" : x.plugin.name;
+  return x.type === "synth" ? PRESET_NAMES[x.preset] ?? "Keys" : x.type === "drums" ? "Drums" : x.type === "external" ? `${x.port} ${x.channel + 1}` : x.plugin.name;
 };
 
 let seq = 0;

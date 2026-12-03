@@ -615,6 +615,39 @@ fn engine_midi_inject(audio: State<Audio>, port: Option<String>, bytes: Vec<u8>)
     with(&audio, |e| Ok(e.midi_inject(port.as_deref(), &bytes)))
 }
 
+/// Bediening (MIDI learn, Mackie Control, HUI): wat er binnenkwam, plus klok en MTC per ingang.
+#[tauri::command]
+fn engine_midi_poll(audio: State<Audio>) -> Result<ohmydaw_engine::engine::MidiPoll, String> {
+    with(&audio, |e| Ok(e.midi_poll()))
+}
+
+/// De MIDI-uitgangen van nu (nieuw aangesloten gaan open).
+#[tauri::command]
+fn engine_midi_outputs(audio: State<Audio>) -> Result<Vec<ohmydaw_engine::midictl::OutInfo>, String> {
+    with(&audio, |e| Ok(e.midi_outputs()))
+}
+
+#[tauri::command]
+fn engine_midi_send(audio: State<Audio>, port: String, bytes: Vec<u8>) -> Result<bool, String> {
+    with(&audio, |e| Ok(e.midi_send(&port, &bytes)))
+}
+
+#[tauri::command]
+fn engine_midi_control(audio: State<Audio>, swallow: Vec<ohmydaw_engine::midictl::Swallow>, control_ports: Vec<String>, learning: bool) -> Result<(), String> {
+    with(&audio, |e| {
+        e.midi_control(&swallow, &control_ports, learning);
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn engine_midi_out_config(audio: State<Audio>, config: ohmydaw_engine::midictl::OutConfig) -> Result<(), String> {
+    with(&audio, |e| {
+        e.midi_out_config(config);
+        Ok(())
+    })
+}
+
 #[tauri::command]
 fn engine_midi_activity(audio: State<Audio>) -> Result<u64, String> {
     with(&audio, |e| Ok(e.midi_activity()))
@@ -722,6 +755,11 @@ pub fn run() {
             engine_midi_take,
             engine_midi_inject,
             engine_midi_activity,
+            engine_midi_poll,
+            engine_midi_outputs,
+            engine_midi_send,
+            engine_midi_control,
+            engine_midi_out_config,
             engine_devices,
             engine_start,
             engine_ensure,

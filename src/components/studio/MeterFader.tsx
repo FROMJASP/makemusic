@@ -269,6 +269,7 @@ export function MeterFader({
       <div
         ref={box}
         className={`mfader ${vertical ? "v" : ""} m-${mode} ${showMeter ? "" : "nometer"}`}
+        data-midi={auto}
         title={title}
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => {

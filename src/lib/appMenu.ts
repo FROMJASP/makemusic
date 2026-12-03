@@ -90,6 +90,14 @@ export function runMenu(id: string): boolean {
   return true;
 }
 
+/** Een handeling uitvoeren zonder toets (MIDI-bediening, MidiControl.tsx). False als niemand hem kent. */
+export function runCommand(id: string): boolean {
+  const h = handlerFor(id);
+  if (!h) return false;
+  h(id);
+  return true;
+}
+
 /** Hooggeschreven sneltoets ("Mod+Shift+Z") als accelerator voor het systeemmenu; null zonder Cmd/Ctrl/Alt. */
 export function accelOf(combo: string | undefined): string | null {
   if (!combo) return null;

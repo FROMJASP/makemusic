@@ -35,6 +35,8 @@ import { mergeWorkspaces, cleanSync } from "../src/lib/workspaceClean";
 import { diff as songDiff, apply as songApply, rebase as songRebase, validOps } from "../src/lib/songPatch";
 import { placePoint, thinPoints, tidy, writeSegment, paramsOf } from "../src/lib/automation";
 import { AutoWriter } from "../src/lib/autoWrite";
+// MIDI learn en bedieningspanelen: eigen bestand, draait hier mee.
+import "./verify-midilearn";
 import { audibleOf, canKey, canSend, isAux, liveSends, parseSendKey, routedInserts, routedKeys, routedSends, routeOrder, sendKey, withNewAux } from "../src/lib/sends";
 
 let failures = 0;

@@ -590,6 +590,20 @@ nooit een tweede.
   (lus: alle rondes samen). `.mid` slepen of importeren (`readSmf`) en "Export as .mid" op een blok (`writeSmf`,
   `src/lib/smf.ts`). Teksten in `src/i18n/midiIn.ts`. Testen: `--example midi_live [-- plugin]` (virtuele poort),
   `.qa-out/site/midiin.mjs`, `.qa-out/site/smf.mjs`.
+- **MIDI learn, bedieningspanelen, MIDI naar buiten** (3-12-2026, app 0.70.0, alles in `docs/midi.md` onder
+  "Bediening"; Jasper: "net als dat je elke knop aan een key kan mappen dit ook voor midi learn"). Motor
+  `engine/src/midictl.rs`: elk bericht gaat door `Ctl::feed` (callback van midir, nooit de audiothread) naar een rij
+  voor het scherm (`engine_midi_poll`), inslikken wat aan een knop hangt (`engine_midi_control`), klok/MTC/MMC als
+  ingang, uitgangen met hot-plug (`engine_midi_outputs`/`engine_midi_send`), thread `ohmydaw-midi-out` voor klok, MTC
+  en een **extern instrument** (`{ type: "external", port, channel }`) op wat je hoort (`Shared.wall`). Scherm:
+  `midiLearn.ts` (CC, CC14, NRPN, pitch bend, noten; relatief raden; pickup), `midiParams.ts`, `midiMap.ts` (sets in
+  `ohmydaw-midimap`, per ingangsnaam, templates), `surface.ts` (MCU en HUI), `controlHost.ts` (EditWindow meldt zich:
+  `setControlHost`, handelingen via `remoteAct`), `MidiControl.tsx` (runtime in `HotkeysProvider`), `MidiDevices.tsx`
+  (Setup > Audio, lampjes, rol per ingang, klok/MTC per uitgang). Leren: Keys, dan MIDI in de balk; een knop met een
+  waarde draagt `data-midi={autoId}` (label) en wordt gekozen via `setTouchProbe` in autoLive. Doelen zonder spoor-id
+  (`scope` pos/sel/master/song). Een parameter zetten gaat via touchStart/Move/End: automation schrijft mee. Nieuwe knop
+  met een waarde: `useAutoValue` plus `data-midi`; dan kan hij ook MIDI. Testen: `cargo test -p ohmydaw-engine midictl`,
+  `--example midi_control` (virtuele poorten), `verify:theory` (`scripts/verify-midilearn.ts`), `.qa-out/site/midilearn.mjs`.
 - **Sends en aux-sporen** (3-12-2026, app 0.42.0, plan en keuzes in `docs/sends.md`): `TrackSpec.sends` (`id`, `to`,
   `db`, `pan`, `pre`, `off`), regels in `src/lib/sends.ts` (in `verify:theory`): `routedSends`/`liveSends` (kringen en
   verdwenen doelen tellen niet, uitgezet telt wel voor kringen), `canSend`, `routeOrder` (lagen), `audibleOf` (solo

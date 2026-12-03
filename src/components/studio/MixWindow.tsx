@@ -394,6 +394,7 @@ function SendSlot({ x, st }: { x: SendView; st: StripSpec }) {
   return (
     <div
       className={`slot snd ${x.off ? "isoff" : ""} ${x.pre ? "pre" : ""}`}
+      data-midi={st.auto && autoId(st.auto, `send:${x.id}`)}
       style={{ "--sc": x.color ?? "var(--hl)" } as React.CSSProperties}
       title={SENDS.slotTitle(x.name, formatDb(x.db), formatPan(x.pan), !!x.pre, !!x.off)}
       onContextMenu={(e) => st.onSendMenu?.(x.id, e)}
@@ -505,6 +506,7 @@ export function Knob({ value, onChange, title, auto }: { value: number; onChange
   return (
     <svg
       className="knob"
+      data-midi={auto}
       viewBox="0 0 30 30"
       width={30}
       height={30}

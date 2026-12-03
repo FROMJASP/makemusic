@@ -181,6 +181,9 @@ pub enum InstrumentSpec {
     Synth { preset: String },
     /// Een instrument-plug-in van anderen (in het hostproces).
     Plugin { plugin: crate::fx::PluginRef },
+    /// Hardware buiten de computer: de noten gaan naar een MIDI-uitgang (midictl.rs), het
+    /// spoor zelf klinkt niet (het geluid komt terug via een ingang).
+    External { port: String, #[serde(default)] channel: u8 },
 }
 
 #[derive(Clone, Debug, Deserialize)]

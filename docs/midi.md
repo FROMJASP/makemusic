@@ -182,3 +182,101 @@ een nieuw instrumentspoor eronder met zijn naam. `writeSmf`: rechtsklik op een b
   Surge XT.
 - `.qa-out/site/midiin.mjs` (nagebootste motor: doelen, ingang kiezen, opnemen, Setup) en `.qa-out/site/smf.mjs`
   (.mid slepen en exporteren).
+
+## Bediening: MIDI learn, bedieningspanelen en MIDI naar buiten (0.70.0)
+
+Jasper (3-12-2026): "net als dat je elke knop aan een key kan mappen dit ook voor midi learn mogelijk maken
+en rete goeie stabiele support hebben voor midi".
+
+### Opzet
+
+- **Motor** (`engine/src/midictl.rs`, `Ctl`): elk bericht van elke ingang gaat eerst door `Ctl::feed` (in de
+  callback van midir, nooit in de audiothread). Kanaalberichten gaan met poortnummer en tijd in een rij voor
+  het scherm (`engine_midi_poll`, hoogstens 8192, daarna vallen de oudste weg en telt `dropped`). Noten en
+  CC 64/120/123 gaan daarna nog naar de instrumenten, tenzij ze aan een knop hangen (`swallow`: een bit per
+  poort, kanaal en noot of CC), er geleerd wordt, of de poort alleen bedient (`ROLE_CONTROL`, ook elk
+  bedieningspaneel). `engine_midi_control(swallow, controlPorts, learning)` zet dat.
+- **Klok en MTC als ingang**: tikken (F8) worden per poort een tempo (gemiddelde van de laatste 24 tussentijden,
+  na 0,5 s stilte opnieuw); start, verder en stop (FA/FB/FC) gaan naar het scherm; MTC-kwartframes worden een plek
+  in seconden (`mtc_seconds`, met de twee beelden die het sturen duurt en drop frame). `engine_midi_poll` geeft
+  `clocks` en `mtc` per ingang. **MMC** (F0 7F .. 06 cmd F7, de transportknoppen van veel keyboards) gaat als
+  `[F0, 06, cmd]` naar het scherm en werkt altijd (stop, play, terug, opnemen).
+- **Uitgangen** (`MidiOutputs`): elke uitgang open, net als de ingangen; elke seconde kijkt `ohmydaw-midi` wat er
+  bij kwam of verdween (beide kanten). `engine_midi_outputs` (met een teller voor het lampje), `engine_midi_send`.
+- **De uitgaande thread** `ohmydaw-midi-out` (realtime-voorrang, stap van 0,5 ms tijdens afspelen): MIDI-klok
+  (songpositie, start of verder, 24 tikken per kwart volgens de tempokaart, stop), MTC (volledig bericht bij een
+  sprong, daarna kwartframes; 24, 25, 29,97 drop of 30) en de noten van sporen met een **extern instrument**
+  (`InstrumentSpec::External { port, channel }`, in het scherm `{ type: "external", port, channel }` onder
+  EXTERNAL MIDI in het instrumentmenu). Alles op het moment dat je het geluid hoort: de uitgang schrijft een
+  tweede klok (`Shared.wall`, in de tijd van `midictl::base`) met de uitgangsvertraging erbij. Het rekenwerk
+  (`OutState::step`) staat los van poorten en klok, met tests. Live spelen op een extern spoor: doorvoer in de
+  callback van de ingang (`Thru`), zonder audiothread.
+- **Scherm**: `src/lib/midiLearn.ts` (bronnen, decoder, relatief, pickup, toepassen), `midiParams.ts` (0..1 en
+  terug: fadercurve, pan, tempo, logaritmisch voor Hz), `midiMap.ts` (sets), `surface.ts` (MCU en HUI),
+  `controlHost.ts` (waar de studio zich meldt), `MidiControl.tsx` (de runtime in `HotkeysProvider`, alleen in het
+  hoofdvenster), `MidiDevices.tsx` (Setup), de MIDI-stand in `Hotkeys.tsx`. Teksten `src/i18n/midiCtl.ts`.
+
+### MIDI learn
+
+- **Bronnen**: CC (7 bit), CC 14 bit (MSB 0-31 met LSB +32: zodra een LSB komt is die CC 14 bit), NRPN
+  (99/98 kiest, 6/38 zet, 96/97 een stap; RPN 101/100 zet hem uit), pitch bend, noten.
+- **Modus**: absoluut, of relatief in drie vormen (two's complement, binary offset, sign magnitude).
+  `guessMode`: een fader stuurt nooit twee keer dezelfde waarde achter elkaar, een draaiknop zonder eind wel;
+  dan zegt de plek van de waarden welke vorm. Tijdens het leren (tot 1,5 s na de eerste beweging) wordt de modus
+  bijgesteld; daarna in de lijst te kiezen.
+- **Pickup** (soft takeover, standaard aan voor absolute bronnen): een fader neemt pas over als hij binnen 2% komt
+  of erlangs gaat; zet iets anders de waarde (muis, automation), dan opnieuw.
+- **Doelen** zonder spoor-id's, zodat een set in elk project werkt: commando's (alles uit `COMMANDS`, uitgevoerd
+  via `runCommand` van de menubalk, dus in Edit en Mix en de vensters), en parameters met `scope` `pos` (spoor op
+  plek n), `sel` (het geselecteerde spoor), `master` of `song` (tempo). Volume, pan, sends (op plek) en de
+  schuiven van de eigen effecten (insert op plek, schuif op naam). Een CC als knop werkt bij indrukken (boven de
+  helft); een noot op een parameter wisselt tussen boven en onder.
+- **Leren**: Keys (Mod+K), dan MIDI in de balk onderin. Klik een knop met een commando (`data-cmd`), een fader,
+  pan, send of effectschuif (aanraken: `setTouchProbe` in autoLive vangt `touchStart`), of het tempo, en beweeg
+  iets op de controller. Labels bij elke knop (`data-midi`, `KeyBadges` met `midi`), Esc stopt, Delete haalt de
+  koppelingen van de gekozen knop weg. Alles in Hotkeys > MIDI mappings: bron, Selected/This track, modus,
+  pickup, ×.
+- **Automation**: een parameter zetten gaat zoals de muis: `touchStart`, `touchMove` (blijft hij bij de lijn, dan
+  zet hij het project niet) en `touchEnd` na 300 ms zonder beweging (een paneel met aanraakgevoelige faders: bij
+  loslaten). Touch en Latch schrijven dus mee.
+- **Opslag**: per computer in `ohmydaw-midimap`, in sets met templates (Empty, Selected track op CC 7/10, GM-mixer
+  met kanaal n op spoor n; poort `*` is elke ingang). Een koppeling bewaart de naam van de ingang: opnieuw
+  aansluiten geeft dezelfde koppelingen (de motor geeft een naam ook hetzelfde nummer zolang hij draait).
+
+### Bedieningspanelen
+
+In Setup > Audio kies je per ingang Mackie Control of HUI, met de uitgang erbij (zelfde naam, anders de beste
+gelijkenis). `surface.ts` vertaalt beide kanten, `MidiControl.tsx` doet de rest:
+
+- **Mackie Control**: faders (pitch bend kanaal 0-7, master 8) met touch (noot 0x68-0x70: zolang je vasthoudt
+  geen stand terug, en het schrijft automation); V-pots (CC 0x10-0x17, sign magnitude) op pan of de eerste send
+  (Pan/Send-knop), ring terug (CC 0x30+, vorm 1); rec, solo, mute, select, V-pot-druk (pan midden); bank en kanaal
+  links/rechts (banken van 8); transport, Cycle, Click, Undo, Save, zoom met de jog; display twee regels (naam,
+  pan of send) via sysex 66 14 12; tijd in maat, tel en tick op CC 0x40-0x49. Alleen wat verandert wordt
+  gestuurd; komt de uitgang terug, dan alles opnieuw.
+- **HUI**: faders (CC 0-7 + 0x20-0x27), schakelaars via zone (CC 0x0F) en poort (CC 0x2F), lampjes via CC 0x0C/0x2C,
+  V-pots (CC 0x40+), naam van 4 tekens (sysex 66 05 00 10), ping elke seconde.
+- **Nog niet**: meters naar het paneel, de extender (MCU XT, sysex 0x15), plug-in-parameters op de V-pots,
+  Flip, automation-modus-knoppen, HUI-tijddisplay.
+
+### Testen
+
+- `cargo test -p ohmydaw-engine midictl`: MTC heen en terug (alle vier de soorten, drop frame), klok als ingang,
+  inslikken en rollen, MMC, de uitgaande stap (klok, MTC, noten, sprong met songpositie).
+- `cargo run --release -p ohmydaw-engine --example midi_control`: de echte motor met virtuele poorten: aansluiten,
+  loskoppelen en terug (zelfde nummer), bediening via poll, inslikken, poort die alleen bedient, klok als ingang
+  (119,85 bpm), sturen, klok uit (start, 47 tikken in een seconde, stop), MTC (98 kwartframes), extern instrument
+  (noten 350,3 ms uit elkaar, verwacht 350).
+- `verify:theory` draait `scripts/verify-midilearn.ts`: decoder, relatief, raden, pickup, toepassen, parameters,
+  MCU en HUI in en uit (met de hand uit de protocollen).
+- `.qa-out/site/midilearn.mjs`: headless met een nagebootste motor: leren in Edit (noot op Play, CC 7 op de
+  fader) en in Mix (draaiknop op pan, modus herkend), pickup, relatief, MMC, inslikken, Mackie Control (display,
+  fader, mute met lampje terug, play), Setup met lampjes.
+
+### Nog niet (bediening)
+
+- Parameters van plug-ins van anderen (die zijn ook nog niet te automatiseren).
+- MTC als ingang volgen (de plek komt binnen, de studio springt nog niet mee); de klok volgen doet tempo, start
+  en stop.
+- Een MIDI-uitgang per spoor voor andere data dan noten (CC, pitch bend uit blokken), en meerdere externe
+  instrumenten op een spoor.
