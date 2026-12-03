@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ohmydaw_engine::arrange::{Arrangement, ArrangementSpec, RegionSpec, Sample, TrackSpec};
+use ohmydaw_engine::arrange::{Arrangement, ArrangementSpec, RegionSpec, Sample, SendSpec, TrackSpec};
 use ohmydaw_engine::fx::{host_from_args, scan_plugins, FxBuilder, FxSpec, PluginRef};
 use ohmydaw_engine::playback::{Controls, Player, NONE};
 use ohmydaw_engine::tempo::TempoMap;
@@ -51,7 +51,18 @@ fn main() {
     let group = TrackSpec { notes: vec![], instrument: None, sends: vec![], id: "g".into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, is_bus: true, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![plug("pg")], regions: vec![] };
     let render = |solo: &str, master: bool| -> Vec<usize> {
         let spec = ArrangementSpec {
-            tracks: vec![track("a", solo == "a", vec![], None), track("b", solo == "b", vec![plug("pb")], Some("g")), group.clone()],
+            tracks: {
+                // Sends (docs/sends.md): "c" stuurt pre fader naar aux "x" met een plug-in, met de
+                // fader dicht ("c") of open ("d": ook direct, dus twee wegen die gelijk moeten aankomen).
+                let mut c = track("c", solo == "c" || solo == "d", vec![], None);
+                if solo == "c" {
+                    c.volume_db = -100.0;
+                }
+                c.sends = vec![SendSpec { to: "x".into(), pre: true, ..Default::default() }];
+                let mut x = track("x", true, vec![plug("px")], None);
+                x.regions.clear();
+                vec![track("a", solo == "a", vec![], None), track("b", solo == "b", vec![plug("pb")], Some("g")), group.clone(), c, x]
+            },
             master_db: 0.0,
             master_auto: vec![],
             master_inserts: if master { vec![plug("pm")] } else { vec![] },
@@ -122,5 +133,10 @@ fn main() {
         let b = render("b", master);
         let diff: Vec<i64> = a.iter().zip(&b).map(|(x, y)| *y as i64 - *x as i64).collect();
         println!("master-insert {master}: zonder plug-ins {:?}, door twee plug-ins (spoor + groep) {:?}, verschil {:?}", &a[..3], &b[..3], diff);
+        let c = render("c", master);
+        let d = render("d", master);
+        let dc: Vec<i64> = a.iter().zip(&c).map(|(x, y)| *y as i64 - *x as i64).collect();
+        let dd: Vec<i64> = a.iter().zip(&d).map(|(x, y)| *y as i64 - *x as i64).collect();
+        println!("  send naar een aux met plug-in: verschil {dc:?}; direct en via de aux samen: verschil {dd:?}");
     }
 }
