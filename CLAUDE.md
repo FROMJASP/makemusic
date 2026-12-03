@@ -162,7 +162,9 @@ nooit een tweede.
   popup). `src/lib/mixLink.ts`: Tauri-events of BroadcastChannel. Het hoofdvenster
   is de baas: stuurt `state` (stroken) en `meters` (25/s), krijgt `action` terug
   (fader, pan, mute, solo, arm, I, hernoemen, insert openen, sneltoetsen).
-  Effecten toevoegen en openen gebeurt nog in het hoofdvenster. Het losse venster
+  Insertmenu's (effect erbij, bypass, weg) werken ook in het losse venster (3-12-2026): het vraagt
+  `menu` en het hoofdvenster stuurt de regels (`addInsertItems`/`insertItems`, `RemoteItem`), een keuze gaat
+  terug als `pick`. Een effectvenster opent in het hoofdvenster. Test: `.qa-out/site/remotefx.mjs`. Het losse venster
   stuurt elke seconde `ping`; drie seconden niets is dicht. Dezelfde knop haalt de
   Mix terug (`close`), Mix en de wisseltoets halen het losse venster naar voren.
   Edit los: het hoofdvenster is dan Edit, dus dat sleep je zelf naar een scherm.

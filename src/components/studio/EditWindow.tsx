@@ -58,7 +58,7 @@ import { MeterFader } from "./MeterFader";
 
 /** Elders (mixer, inspector) staan alle knoppen er altijd. */
 const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: true, solo: true, mute: true };
-import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
+import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteItem, type RemoteStrip } from "@/lib/mixLink";
 import { keepStorage } from "@/lib/takeStore";
 import { localBackend, serverBackend, type ProjectBackend } from "@/lib/projectStore";
 import { diff as songDiff, apply as songApply } from "@/lib/songPatch";
@@ -3608,10 +3608,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const where = strip === "__master" ? s.master : (tracks.find((t) => t.id === strip)?.name ?? "");
     void engine.pluginEditor(id, true, `${where}: ${effectName(fx, s.fxNames)}`).catch(() => setOpenFx({ strip, id }));
   }
-  const insertProps = (strip: string) => ({
-    inserts: insertsOf(strip),
-    onAddInsert: (e: React.MouseEvent) =>
-      ctx.open(e, [
+  /** Het menu van een leeg insertvak (ook voor het losse Mix-venster). */
+  const addInsertItems = (strip: string): MenuItem[] => [
         // Een instrument vooraan in de keten maakt van een gewoon spoor een instrumentspoor.
         ...(() => {
           const tr = tracks.find((t) => t.id === strip);
@@ -3645,18 +3643,23 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           },
         })),
         ...pluginMenu(strip),
-      ]),
+  ];
+  /** Het menu van een effect in een insertvak. */
+  const insertItems = (strip: string, id: string): MenuItem[] => {
+    const fx = insertsOf(strip).find((x) => x.id === id);
+    return [
+      { kind: "title", label: s.fxMenu },
+      { label: s.fxOpen, onClick: () => openInsert(strip, id) },
+      { label: s.fxBypassAction, checked: !!fx?.bypass, onClick: () => editInserts(strip, (l) => l.map((x) => (x.id === id ? { ...x, bypass: !x.bypass } : x))) },
+      { kind: "sep" },
+      { label: s.fxRemove, onClick: () => editInserts(strip, (l) => l.filter((x) => x.id !== id)) },
+    ];
+  };
+  const insertProps = (strip: string) => ({
+    inserts: insertsOf(strip),
+    onAddInsert: (e: React.MouseEvent) => ctx.open(e, addInsertItems(strip)),
     onOpenInsert: (id: string) => openInsert(strip, id),
-    onInsertMenu: (id: string, e: React.MouseEvent) => {
-      const fx = insertsOf(strip).find((x) => x.id === id);
-      ctx.open(e, [
-        { kind: "title", label: s.fxMenu },
-        { label: s.fxOpen, onClick: () => openInsert(strip, id) },
-        { label: s.fxBypassAction, checked: !!fx?.bypass, onClick: () => editInserts(strip, (l) => l.map((x) => (x.id === id ? { ...x, bypass: !x.bypass } : x))) },
-        { kind: "sep" },
-        { label: s.fxRemove, onClick: () => editInserts(strip, (l) => l.filter((x) => x.id !== id)) },
-      ]);
-    },
+    onInsertMenu: (id: string, e: React.MouseEvent) => ctx.open(e, insertItems(strip, id)),
   });
 
   function setMix(part: "click" | "chords", fn: (x: { volumeDb?: number; pan?: number }) => void) {
@@ -4239,7 +4242,26 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         else touchEnd(a.id);
       } else if (a.kind === "autoMode") setAutoMode(a.id, a.mode);
       else if (a.kind === "cmd") cmdRun.current[a.cmd as CommandId]?.(new KeyboardEvent("keydown"));
+      else if (a.kind === "menu" || a.kind === "pick") {
+        const items = a.which === "add" ? addInsertItemsRef.current(a.id) : insertItemsRef.current(a.id, a.fx ?? "");
+        if (a.kind === "pick") {
+          const it = items[a.index];
+          if (it && (it.kind ?? "item") === "item" && "onClick" in it && !it.disabled) it.onClick();
+          // Een nieuw effect opent zijn venster hier; in het losse venster zie je het in de strook.
+          return;
+        }
+        const out: RemoteItem[] = items.map((it) =>
+          it.kind === "sep" ? { kind: "sep" } : it.kind === "title" ? { kind: "title", label: it.label } : "onClick" in it ? { label: it.label, hint: it.hint, checked: it.checked, disabled: it.disabled } : { kind: "sep" },
+        );
+        mixLink.current?.send({ t: "menu", song: song.id, req: a.req, items: out });
+      }
     };
+  });
+  const addInsertItemsRef = useRef(addInsertItems);
+  const insertItemsRef = useRef(insertItems);
+  useEffect(() => {
+    addInsertItemsRef.current = addInsertItems;
+    insertItemsRef.current = insertItems;
   });
 
   // Geen hartslag meer: het losse venster is dicht, ook als het afscheid niet aankwam.

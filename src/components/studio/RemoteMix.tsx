@@ -9,11 +9,11 @@ import type { Lang } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
 import { comboOf } from "@/lib/hotkeys";
 import { hasEngine } from "@/lib/engine";
-import { openMixLink, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
+import { openMixLink, type MixAction, type MixLink, type RemoteItem, type RemoteStrip } from "@/lib/mixLink";
 import type { Effect } from "@/lib/effects";
 import { MixWindow, type StripSpec } from "./MixWindow";
 import { useHotkeys } from "./Hotkeys";
-import { ContextMenu, useContextMenu } from "./ContextMenu";
+import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { addSendMenu, sendMenu, type SendOp } from "./sendMenu";
 import { setAutoBar, setAutoLanes, setAutoPlaying, setTouchSink } from "@/lib/autoLive";
 import type { AutoMode } from "@/lib/automation";
@@ -34,6 +34,9 @@ export function RemoteMix({ lang }: { lang: Lang }) {
   const [state, setState] = useState<{ title: string; strips: RemoteStrip[]; recording: boolean } | null>(null);
   const meters = useRef<Record<string, number[]>>({});
   const link = useRef<MixLink | null>(null);
+  const menuReq = useRef<{ req: number; x: number; y: number; id: string; which: "add" | "fx"; fx?: string; anchor: Element | null } | null>(null);
+  const menuReplyRef = useRef<(req: number, items: RemoteItem[]) => void>(() => {});
+  const reqSeq = useRef(0);
 
   useEffect(() => {
     if (!song) return;
@@ -52,6 +55,7 @@ export function RemoteMix({ lang }: { lang: Lang }) {
           setAutoBar(msg.at[0]);
         }
       }
+      if (msg.t === "menu") menuReplyRef.current(msg.req, msg.items);
       if (msg.t === "close") void closeSelf();
     });
     link.current = l;
@@ -90,6 +94,16 @@ export function RemoteMix({ lang }: { lang: Lang }) {
 
   const act = (a: MixAction) => link.current?.send({ t: "action", song, a });
 
+  // Insertmenu's komen van het hoofdvenster (daar staan de plug-ins en de handelingen);
+  // hier tekenen we ze op de plek van de klik en sturen de gekozen regel terug.
+  const askMenu = (e: React.MouseEvent, id: string, which: "add" | "fx", fx?: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const req = ++reqSeq.current;
+    menuReq.current = { req, x: e.clientX, y: e.clientY, id, which, fx, anchor: e.currentTarget instanceof Element ? e.currentTarget : null };
+    act({ kind: "menu", id, which, fx, req });
+  };
+
   // Sneltoetsen naar het hoofdvenster.
   const hotRef = useRef(hot);
   useEffect(() => {
@@ -113,6 +127,21 @@ export function RemoteMix({ lang }: { lang: Lang }) {
     ({ fftSize: 32, getFloatTimeDomainData: (buf: Float32Array) => buf.fill(meters.current[id]?.[i] ?? 0) }) as unknown as AnalyserNode;
 
   const ctx = useContextMenu();
+  useEffect(() => {
+    menuReplyRef.current = (req, items) => {
+      const m = menuReq.current;
+      if (!m || m.req !== req) return;
+      const list: MenuItem[] = items.map((it, index) =>
+        it.kind === "sep"
+          ? { kind: "sep" }
+          : it.kind === "title"
+            ? { kind: "title", label: it.label ?? "" }
+            : { label: it.label ?? "", hint: it.hint, checked: it.checked, disabled: it.disabled, onClick: () => act({ kind: "pick", id: m.id, which: m.which, fx: m.fx, index }) },
+      );
+      const fake = { preventDefault() {}, stopPropagation() {}, currentTarget: m.anchor, clientX: m.x, clientY: m.y, type: "contextmenu", timeStamp: performance.now() } as unknown as React.MouseEvent;
+      ctx.open(fake, list);
+    };
+  });
   const sendOp = (id: string) => (op: SendOp) => act({ kind: "send", id, op });
   const strips: StripSpec[] = (state?.strips ?? []).map((st) => ({
     id: st.id,
@@ -129,6 +158,8 @@ export function RemoteMix({ lang }: { lang: Lang }) {
     input: st.input ? <span className="slot">{st.input}</span> : undefined,
     inserts: st.inserts as Effect[] | undefined,
     onOpenInsert: (fx) => act({ kind: "openInsert", id: st.id, value: fx }),
+    onAddInsert: st.kind === "click" ? undefined : (e) => askMenu(e, st.id, "add"),
+    onInsertMenu: (fx, e) => askMenu(e, st.id, "fx", fx),
     sends: st.sends,
     aux: st.aux,
     auto: st.autoMode ? st.id : undefined,

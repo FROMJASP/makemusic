@@ -14,6 +14,13 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    title: "Effects from the second-screen mixer",
+    items: [
+      "The mixer in its own window can now add effects, bypass them and remove them. The menu is the same as in the main window, plug-ins included.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.46.0",
     title: "Record automation",
     items: [

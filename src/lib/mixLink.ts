@@ -29,6 +29,15 @@ export interface RemoteStrip {
   aux?: boolean;
 }
 
+/** Een menuregel zoals het hoofdvenster hem bouwt, zonder de handeling (die blijft daar). */
+export interface RemoteItem {
+  kind?: "item" | "sep" | "title";
+  label?: string;
+  hint?: string;
+  checked?: boolean;
+  disabled?: boolean;
+}
+
 export type MixAction =
   /** Een knop aangeraakt, verzet of losgelaten (automation schrijven); id is `<spoor>|<parameter>`. */
   | { kind: "touch"; id: string; phase: "start" | "move" | "end"; value: number }
@@ -39,7 +48,10 @@ export type MixAction =
   | { kind: "mute" | "solo" | "arm" | "monitor" | "phase"; id: string }
   | { kind: "openInsert"; id: string; value: string }
   | { kind: "send"; id: string; op: import("@/components/studio/sendMenu").SendOp }
-  | { kind: "cmd"; cmd: string };
+  | { kind: "cmd"; cmd: string }
+  /** Een insertmenu vragen (add: een effect erbij; fx: het menu van een effect) en een regel kiezen. */
+  | { kind: "menu"; id: string; which: "add" | "fx"; fx?: string; req: number }
+  | { kind: "pick"; id: string; which: "add" | "fx"; fx?: string; index: number };
 
 export type MixMsg =
   | { t: "hello"; song: string }
@@ -50,7 +62,9 @@ export type MixMsg =
   | { t: "close"; song: string }
   | { t: "state"; song: string; title: string; strips: RemoteStrip[]; recording: boolean }
   | { t: "meters"; song: string; m: Record<string, number[]>; at?: [number, boolean] }
-  | { t: "action"; song: string; a: MixAction };
+  | { t: "action"; song: string; a: MixAction }
+  /** Het antwoord op een menuvraag: de regels, in dezelfde volgorde als hier. */
+  | { t: "menu"; song: string; req: number; items: RemoteItem[] };
 
 const EVENT = "ohmydaw-mix";
 const me = Math.random().toString(36).slice(2);
