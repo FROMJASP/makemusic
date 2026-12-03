@@ -68,6 +68,13 @@ een handvol keer). Op de dev-server is zoomen 0,7 s per beeld: dat zijn de ontwi
 Next, niet de app. Wel gevonden: snel achter elkaar sporen toevoegen liep bij 53 tot 148 sporen vast op
 "Maximum update depth" (een extra tekening per spoor door `setMonitor`); opgelost in useRecorder.
 
+Plug-ins van anderen (`--example plugin_load <sporen> <per spoor>`, AUBandpass, buffer 128, 3-12-2026
+op een rustige Mini): 8 plug-ins mediaan 2%; 128 plug-ins mediaan 37% en 9 van 1125 buffers te laat;
+450 plug-ins mediaan 82%, 145 te laat, en 194 laadden niet (één host had plek voor 256). Stap 6a: meer
+hosts (een nieuwe als de vorige vol is, een spoor houdt zijn plug-ins in één host): alle 450 laden. Meer
+hosts vroeg vullen maakt het zonder batching trager (elke host moet per verzoek wakker worden); dat
+komt met 6b (een keten in één verzoek) en 6c (alle hosts tegelijk, één keer wachten per buffer).
+
 Losse uitschieters in de zwaarste buffer komen even vaak voor als alles in het geheugen staat
 (`MEM=1`): dat is een gewone thread op een drukke Mini, niet de schijf. De audiothread van de motor
 draait met realtime-voorrang. Let op: de bestanden staan na het opnemen nog in de cache van het

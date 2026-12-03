@@ -54,6 +54,17 @@ pub fn scan_plugins(extra: &[String]) -> (Vec<ohmydaw_plugins::proto::PluginInfo
 
 /// Zoveel effecten kan de motor tegelijk hebben (512 sporen met tien inserts, plus wat ruimte).
 pub const MAX_FX_SLOTS: usize = 8192;
+
+/// Zoveel plug-ins per hostproces voordat er een volgende bij komt. Nu nog "pas als hij
+/// vol is": zolang de motor elke plug-in los vraagt, maakt verdelen het trager (elke host
+/// moet per verzoek wakker worden). Met verzoeken per keten en per host (stap 6b en 6c)
+/// gaat dit omlaag, zodat hosts naast elkaar rekenen.
+const PER_HOST: usize = ohmydaw_plugins::shm::MAX_SLOTS;
+
+/// Hoogstens zoveel hostprocessen: één per kern (min één voor de motor), tussen 2 en 16.
+fn max_hosts() -> usize {
+    std::thread::available_parallelism().map(|n| n.get().saturating_sub(1)).unwrap_or(4).clamp(2, 16)
+}
 const MAX_PARAMS: usize = 5;
 
 /// Een insert zoals het scherm hem stuurt.
@@ -537,7 +548,11 @@ pub struct FxBuilder {
     pub plughost: Option<PathBuf>,
     /// Live (een geluidskaart wacht) of offline (exporteren: wachten mag).
     pub realtime: bool,
-    bridge: Option<Arc<Bridge>>,
+    /// De hostprocessen (docs/zware-sessies.md, stap 6): meer dan één, zodat er geen grens
+    /// van 256 plug-ins is, een crash maar een deel raakt, en ze op meer kernen rekenen.
+    bridges: Vec<Arc<Bridge>>,
+    /// De host voor de keten die nu gebouwd wordt: een spoor houdt zijn plug-ins bij elkaar.
+    chain_host: Option<Arc<Bridge>>,
     /// Per insert-id: in welk vak van de host zijn plug-in zit.
     plugins: HashMap<String, (Arc<Bridge>, Loaded)>,
     /// Per insert-id: waarom zijn plug-in niet laadde.
@@ -559,7 +574,8 @@ impl FxBuilder {
             sample_rate,
             plughost: std::env::var_os("OHMYDAW_PLUGHOST").map(PathBuf::from),
             realtime: true,
-            bridge: None,
+            bridges: vec![],
+            chain_host: None,
             plugins: HashMap::new(),
             errors: HashMap::new(),
             live: HashMap::new(),
@@ -569,17 +585,28 @@ impl FxBuilder {
         }
     }
 
-    /// De host, gestart bij de eerste plug-in.
+    /// De host voor een nieuwe plug-in: die van de keten die nu gebouwd wordt, anders de
+    /// minst drukke; zitten ze allemaal op `PER_HOST`, dan een nieuwe (tot `max_hosts`).
     fn bridge(&mut self) -> Result<Arc<Bridge>, String> {
-        if let Some(b) = &self.bridge {
-            return Ok(b.clone());
+        if let Some(b) = &self.chain_host {
+            if b.count() < ohmydaw_plugins::shm::MAX_SLOTS {
+                return Ok(b.clone());
+            }
         }
-        let exe = match &self.plughost {
-            Some(p) => p.clone(),
-            None => std::env::current_exe().map_err(|e| e.to_string())?,
+        let least = self.bridges.iter().min_by_key(|b| b.count()).cloned();
+        let b = match least {
+            Some(b) if b.count() < PER_HOST || (self.bridges.len() >= max_hosts() && b.count() < ohmydaw_plugins::shm::MAX_SLOTS) => b,
+            _ => {
+                let exe = match &self.plughost {
+                    Some(p) => p.clone(),
+                    None => std::env::current_exe().map_err(|e| e.to_string())?,
+                };
+                let b = Bridge::start(&exe, self.sample_rate, ohmydaw_plugins::shm::MAX_FRAMES as u32).map_err(|e| e.to_string())?;
+                self.bridges.push(b.clone());
+                b
+            }
         };
-        let b = Bridge::start(&exe, self.sample_rate, ohmydaw_plugins::shm::MAX_FRAMES as u32).map_err(|e| e.to_string())?;
-        self.bridge = Some(b.clone());
+        self.chain_host = Some(b.clone());
         Ok(b)
     }
 
@@ -595,7 +622,7 @@ impl FxBuilder {
 
     /// Wat de host uit zichzelf meldde (gecrasht, opnieuw, toestand veranderd).
     pub fn plugin_events(&self) -> Vec<ohmydaw_plugins::bridge::Event> {
-        self.bridge.as_ref().map(|b| b.take_events()).unwrap_or_default()
+        self.bridges.iter().flat_map(|b| b.take_events()).collect()
     }
 
     fn make_plugin(&mut self, key: &str, r: &PluginRef) -> Option<FxUnit> {
@@ -637,6 +664,8 @@ impl FxPass<'_> {
     /// effecten tellen niet mee, net als in `connectChain`.
     pub fn chain(&mut self, specs: &[FxSpec]) -> Vec<FxPlan> {
         let sr = self.b.sample_rate;
+        // Een nieuwe keten: zijn plug-ins komen samen in één host (zie FxBuilder::bridge).
+        self.b.chain_host = None;
         let mut out = vec![];
         for s in specs {
             if s.bypass {

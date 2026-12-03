@@ -218,6 +218,11 @@ impl Bridge {
     }
 
     /// Een plug-in laden in een vrij vak.
+    /// Hoeveel plug-ins deze host nu heeft.
+    pub fn count(&self) -> usize {
+        self.slots.lock().unwrap().len()
+    }
+
     pub fn load(&self, spec: LoadSpec) -> Result<Loaded, String> {
         let slot = {
             let mut slots = self.slots.lock().unwrap();
