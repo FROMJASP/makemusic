@@ -677,6 +677,13 @@ nooit een tweede.
   `orchestra`); `render` en dus `verify:parity` gaan door de rekenthread (`DIRECT=<n>` voor de oude weg).
 - **Plug-ins in zware sessies** (3-12-2026, 0.30.2, 0.31.0 en 0.32.0, stap 6a, 6b en 6c): meer hostprocessen
   (`FxBuilder::bridges`, een nieuwe na `per_host()` = 32 plug-ins, tot één per kern; een keten houdt zijn plug-ins in
+- **Alle kernen** (3-12-2026, 0.36.0, stap 5): de rekenthread heeft werkthreads (`engine/src/pool.rs`,
+  `OHMYDAW_WORKERS`); sporen met `TrackPlan::parallel` (geen groep, geen plug-in van anderen, geen gedeeld
+  effectvak) rekenen daar tot na fader en pan in een eigen buffer (`fader_pan` met `assign`, effecten via
+  `run_local`), daarna telt de rekenthread ze in spoorvolgorde op: bit voor bit gelijk aan één thread. Iets
+  nieuws per spoor dat toestand heeft: zorg dat het per spoor eigen geheugen heeft (of zet `parallel` uit).
+  macOS-workgroup (`rt::Group`) staat uit tot `OHMYDAW_WORKGROUP=1` (maakte het trager). Een plug-in-host
+  rekent de ketens van een bundel met helperthreads (`Helpers` in host.rs, `OHMYDAW_HOST_THREADS`).
   één host via `chain_host`). `run_chain` stuurt plug-ins die achter elkaar staan in dezelfde host in één verzoek
   (`Bridge::process_chain`, `Shm::next`); de host rekent ze achter elkaar. `OHMYDAW_NO_CHAIN=1` zet dat uit.
   **Alle hosts tegelijk** (6c): `mix_fx` zet per buffer eerst elk spoor met plug-ins klaar (`begin_chain`,

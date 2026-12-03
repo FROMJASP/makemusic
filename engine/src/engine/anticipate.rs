@@ -343,6 +343,15 @@ pub fn spawn(mut r: Renderer, s: std::sync::Arc<Shared>, stop: std::sync::Arc<st
         let period = Duration::from_secs_f64(r.block() as f64 / r.sr);
         let promoted = crate::rt::promote(period, period / 2);
         s.render_rt.store(promoted, Ordering::Release);
+        // Stap 5: werkthreads voor de sporen (hier gemaakt, zodat deze thread bij hun
+        // workgroup hoort). Blokken tot 1024 monsters, of het blok als dat groter is.
+        let workers = crate::pool::default_workers();
+        if workers > 0 {
+            let pool = crate::pool::Pool::new(workers, r.block().max(1024), period);
+            s.render_workers.store(pool.workers() as u32, Ordering::Release);
+            s.render_group.store(pool.in_group(), Ordering::Release);
+            r.player.set_pool(pool);
+        }
         while !stop.load(Ordering::Acquire) {
             if let Some(wait) = r.ahead(&s) {
                 std::thread::park_timeout(wait);
@@ -364,7 +373,7 @@ mod tests {
     fn arrangement() -> Arrangement {
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![(0..20_000).map(|i| (i as f32 * 0.37).sin()).collect()])))]);
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![(1.0, 0.0), (6.0, -12.0)], pan_auto: vec![], inserts: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.2, offset: 0.1, length: 15.0, fade_in: 0.05, fade_out: 0.1, gain_db: 0.0, raw: false, rate: None }] }],
+            tracks: vec![TrackSpec { notes: vec![], instrument: None, id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![(1.0, 0.0), (6.0, -12.0)], pan_auto: vec![], inserts: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.2, offset: 0.1, length: 15.0, fade_in: 0.05, fade_out: 0.1, gain_db: 0.0, raw: false, rate: None }] }],
             master_db: -1.0,
             master_auto: vec![],
             master_inserts: vec![],

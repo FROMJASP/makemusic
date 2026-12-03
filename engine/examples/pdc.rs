@@ -35,7 +35,7 @@ fn main() {
         auto: HashMap::new(),
         plugin: Some(PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None }),
     };
-    let track = |id: &str, audible: bool, inserts: Vec<FxSpec>, bus: Option<&str>| TrackSpec {
+    let track = |id: &str, audible: bool, inserts: Vec<FxSpec>, bus: Option<&str>| TrackSpec { notes: vec![], instrument: None,
         id: id.into(),
         volume_db: 0.0,
         pan: 0.0,
@@ -48,7 +48,7 @@ fn main() {
         inserts,
         regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 3.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None }],
     };
-    let group = TrackSpec { id: "g".into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, is_bus: true, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![plug("pg")], regions: vec![] };
+    let group = TrackSpec { notes: vec![], instrument: None, id: "g".into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, is_bus: true, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![plug("pg")], regions: vec![] };
     let render = |solo: &str, master: bool| -> Vec<usize> {
         let spec = ArrangementSpec {
             tracks: vec![track("a", solo == "a", vec![], None), track("b", solo == "b", vec![plug("pb")], Some("g")), group.clone()],

@@ -111,8 +111,7 @@ buffers, bij kleinere sessies 0 tot 4. De oude versie telde dat niet, maar liet 
 wachten per verzoek ook veel plug-ins vallen. Les uit het meten: de meetlat zette de buffers niet op
 nul (`render` telt op), dus het controlegetal van 6a en 6b zei niets; de tijden wel.
 
-Nog niet: hosts rekenen hun ketens nog achter elkaar (een host met meer threads). Vooruit rekenen is
-stap 7 (zie hieronder).
+Een host met meer threads en vooruit rekenen kwamen later (0.36.0 en 0.34.0, zie hieronder).
 
 Losse uitschieters in de zwaarste buffer komen even vaak voor als alles in het geheugen staat
 (`MEM=1`): dat is een gewone thread op een drukke Mini, niet de schijf. De audiothread van de motor
@@ -172,6 +171,41 @@ concurreren); met voorrang drie ritten op rij 0.
 De rekenthread kost evenveel als de callback eerst (een kern; stap 5 verdeelt hem over de kernen),
 maar hij mag een blok uitlopen zonder dat je het hoort: de zwaarste blokken waren 130 tot 160% van
 een blok zonder één gat.
+
+### Stap 5: rekenen op alle kernen (3-12-2026, app 0.36.0)
+
+De rekenthread van stap 7 heeft een vaste groep werkthreads (`engine/src/pool.rs`, standaard de helft
+van de kernen min één, hooguit 7; `OHMYDAW_WORKERS=<n>`), elk met realtime-voorrang. Per blok zet hij
+de sporen die los van elkaar kunnen klaar (`TrackPlan::parallel`: geen groep, geen plug-in van anderen,
+geen effectvak dat ook bij een ander spoor staat); de werkthreads en hij pakken er om de beurt een
+(compare-and-swap op `ticket`: ronde << 32 | volgende spoor, zodat een late werkthread niets van de
+volgende ronde pakt) en rekenen het spoor tot na fader en pan in een eigen buffer (`fader_pan` met
+`assign`). Daarna telt de gewone lus alle sporen in de vaste volgorde op, dus de mix is bit voor bit die
+van één thread (test `met_werkthreads_bit_voor_bit_als_een_thread`: 40 sporen met EQ, compressor,
+delay, galm, automation, tape-stand en groepen). Effecten van een parallel spoor gaan via `run_local`
+(alleen de eigen vakken, niet het hele rek). Sporen met plug-ins van anderen rekenen al tegelijk in de
+hosts en blijven op de rekenthread, net als de groepen en de master. Geen slot, geen allocatie per blok.
+
+De audio-workgroup van macOS (`rt::Group`, `AudioWorkIntervalCreate`, via `dlsym` zodat macOS 10.15
+blijft starten) staat er wel in maar standaard uit (`OHMYDAW_WORKGROUP=1`): met een interval per blok
+werd de rekenthread trager (31 tot 36% van een blok in plaats van 6%) en de start later. Nog uitzoeken.
+
+Gemeten (150 sporen met EQ en compressor, 16 groepen, limiter op de master, blok 384):
+
+| | 1 thread | met werkthreads |
+|---|---|---|
+| offline, mediaan per blok | 22% | 12% (1), 8% (3), 6% (5 werkthreads) |
+| in echte tijd (`SIM=ahead`), rekenthread per blok | 21 tot 23%, zwaarste 25% | 6%, zwaarste 8 tot 19% (5) |
+| plug-in-sessies (`plugin_load` 150 x 3, 32 x 3) | 9 tot 11%, 3% | gelijk (die sporen rekenen in de hosts) |
+
+### Restpunt van stap 6: een host rekent zijn ketens tegelijk (3-12-2026, app 0.36.0)
+
+Een hostproces heeft helperthreads (`Helpers` in `plugins/src/host.rs`, standaard 1 op een computer met
+8 kernen of meer, `OHMYDAW_HOST_THREADS=<n>`), met realtime-voorrang. Een bundel met twee of meer
+ketens wordt verdeeld zoals in stap 5 (dezelfde claim op `ticket`); elke keten heeft eigen vakken, dus
+eigen plug-ins en geheugen. Controlegetal (`OFFLINE=1`) gelijk met 0, 1 en 3 helpers. Het helpt als er
+weinig hosts zijn: 150 x 3 in 2 volle hosts (`OHMYDAW_PER_HOST=256`) van 20% naar 11% van een blok met
+3 helpers; met 11 hosts (de standaard, die rekenen al tegelijk) geen verschil.
 
 ## Wat er nu misgaat (gemeten in de code)
 
@@ -255,7 +289,8 @@ gedaan.
    hoeft te worden.
 4. **Golfvormen uit peakbestanden**, ook voor oude takes: die worden één keer op de achtergrond
    uitgerekend.
-5. **Rekenen op alle kernen** (graaf en werkthreads).
+5. **Rekenen op alle kernen** (graaf en werkthreads). (Af, 3-12-2026, app 0.36.0; de audio-workgroup
+   van macOS staat nog uit.)
 6. **Plug-ins per keten en meer hostprocessen.** (Af, 3-12-2026: 6a meer hosts 0.30.2, 6b een keten in één
    verzoek 0.31.0, 6c alle hosts tegelijk met één wachtgrens per buffer 0.32.0.)
 7. **Vooruit rekenen** voor sporen zonder live ingang. (Af, 3-12-2026, app 0.34.0.)

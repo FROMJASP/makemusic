@@ -89,7 +89,7 @@ fn main() {
     };
     let groups = 16usize;
     let mut tracks: Vec<TrackSpec> = (0..n_tracks)
-        .map(|i| TrackSpec {
+        .map(|i| TrackSpec { notes: vec![], instrument: None,
             id: format!("s{i}"),
             volume_db: -12.0,
             pan: (i as f64 / n_tracks as f64) * 2.0 - 1.0,
@@ -103,7 +103,7 @@ fn main() {
             regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: (i % 7) as f64 * 0.1, length: len as f64 - 1.0, fade_in: 0.01, fade_out: 0.01, gain_db: 0.0, raw: false, rate: None }],
         })
         .collect();
-    tracks.extend((0..groups).map(|k| TrackSpec {
+    tracks.extend((0..groups).map(|k| TrackSpec { notes: vec![], instrument: None,
         id: format!("g{k}"),
         volume_db: 0.0,
         pan: 0.0,
@@ -143,9 +143,19 @@ fn main() {
         println!("Afspelen in echte tijd, {n_tracks} sporen, {groups} groepen, buffer {buf}: {rep}");
         drop(sim);
     }
+    // POOL=<n>: de meting hieronder met n werkthreads (stap 5) en blokken van BLOCK (standaard 384).
+    let buffer: usize = std::env::var("BLOCK").ok().and_then(|v| v.parse().ok()).unwrap_or(buffer);
     let mut pl = Player::new(SR, buffer);
     for (slot, u) in units {
         pl.install(slot, u);
+    }
+    if let Some(w) = std::env::var("POOL").ok().and_then(|v| v.parse::<usize>().ok()) {
+        let period = std::time::Duration::from_secs_f64(buffer as f64 / SR as f64);
+        ohmydaw_engine::rt::promote(period, period / 2);
+        let pool = ohmydaw_engine::pool::Pool::new(w, buffer.max(1024), period);
+        println!("pool: {} werkthreads, realtime {}, workgroup {}", pool.workers(), pool.realtime, pool.in_group());
+        pl.set_pool(pool);
+        pl.set_budget(Some(period));
     }
     pl.restart(0);
     let ctl = Controls { click_on: false, loop_start: 0, loop_end: NONE, end: NONE, stopping: false };
@@ -191,7 +201,7 @@ fn disk_playback(dir: &std::path::Path, inputs: usize, frames: usize) {
     }
     let secs = frames as f64 / SR as f64;
     let tracks = (0..inputs)
-        .map(|k| TrackSpec {
+        .map(|k| TrackSpec { notes: vec![], instrument: None,
             id: format!("t{k}"),
             volume_db: -18.0,
             pan: 0.0,

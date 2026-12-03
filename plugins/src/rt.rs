@@ -79,3 +79,159 @@ mod imp {
         false
     }
 }
+
+/// Een audio-workgroup (macOS 11 en nieuwer, voorlopig alleen met `OHMYDAW_WORKGROUP=1`): de rekenthread en de werkthreads van stap 5
+/// samen, zodat het systeem weet dat ze per blok samen klaar moeten zijn en ze op de snelle
+/// kernen zet. De rekenthread meldt per blok het begin en de deadline (`start`, `finish`).
+/// Elders, of als het systeem het niet kent: None, dan gewoon de voorrang van `promote`.
+#[derive(Clone)]
+pub struct Group(std::sync::Arc<imp_group::Inner>);
+
+/// Lid van een groep zolang dit bestaat (op dezelfde thread loslaten).
+pub struct Member {
+    group: Group,
+    token: Box<imp_group::Token>,
+}
+
+impl Group {
+    pub fn new() -> Option<Group> {
+        imp_group::Inner::new().map(|i| Group(std::sync::Arc::new(i)))
+    }
+
+    /// De huidige thread erbij.
+    pub fn join(&self) -> Option<Member> {
+        let mut token = Box::new(imp_group::Token::default());
+        self.0.join(&mut token).then(|| Member { group: self.clone(), token })
+    }
+
+    /// Een blok begint nu en moet over `deadline` klaar zijn (alleen vanaf een lid).
+    pub fn start(&self, deadline: Duration) -> bool {
+        self.0.start(deadline)
+    }
+
+    pub fn finish(&self) {
+        self.0.finish()
+    }
+}
+
+impl Drop for Member {
+    fn drop(&mut self) {
+        self.group.0.leave(&mut self.token);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[allow(deprecated)]
+mod imp_group {
+    use std::ffi::{c_char, c_int, c_void};
+    use std::time::Duration;
+
+    type Wg = *mut c_void;
+    /// os_workgroup_join_token_opaque_s: een u32 en 36 bytes.
+    #[repr(C)]
+    pub struct Token {
+        sig: u32,
+        opaque: [u8; 36],
+    }
+    impl Default for Token {
+        fn default() -> Token {
+            Token { sig: 0, opaque: [0; 36] }
+        }
+    }
+
+    type Create = unsafe extern "C" fn(*const c_char, u32, *const c_void) -> Wg;
+    type Join = unsafe extern "C" fn(Wg, *mut Token) -> c_int;
+    type Leave = unsafe extern "C" fn(Wg, *mut Token);
+    type Start = unsafe extern "C" fn(Wg, u64, u64, *mut c_void) -> c_int;
+    type Finish = unsafe extern "C" fn(Wg, *mut c_void) -> c_int;
+
+    pub struct Inner {
+        wg: Wg,
+        join: Join,
+        leave: Leave,
+        start: Start,
+        finish: Finish,
+        numer: u32,
+        denom: u32,
+    }
+    unsafe impl Send for Inner {}
+    unsafe impl Sync for Inner {}
+
+    const OS_CLOCK_MACH_ABSOLUTE_TIME: u32 = 32;
+
+    unsafe fn sym<T>(handle: *mut c_void, name: &[u8]) -> Option<T> {
+        let p = libc::dlsym(handle, name.as_ptr() as *const c_char);
+        (!p.is_null()).then(|| std::mem::transmute_copy(&p))
+    }
+
+    impl Inner {
+        pub fn new() -> Option<Inner> {
+            // Standaard uit: gemeten (3-12-2026, 150 sporen) maakte de workgroup met een interval
+            // per blok de rekenthread trager (31 tot 36% van een blok in plaats van 6% zonder) en
+            // de start later. `OHMYDAW_WORKGROUP=1` om hem aan te zetten.
+            if std::env::var_os("OHMYDAW_WORKGROUP").is_none() {
+                return None;
+            }
+            unsafe {
+                let at = libc::dlopen(b"/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox\0".as_ptr() as *const c_char, libc::RTLD_LAZY);
+                if at.is_null() {
+                    return None;
+                }
+                let create: Create = sym(at, b"AudioWorkIntervalCreate\0")?;
+                let all = libc::RTLD_DEFAULT;
+                let join: Join = sym(all, b"os_workgroup_join\0")?;
+                let leave: Leave = sym(all, b"os_workgroup_leave\0")?;
+                let start: Start = sym(all, b"os_workgroup_interval_start\0")?;
+                let finish: Finish = sym(all, b"os_workgroup_interval_finish\0")?;
+                let wg = create(b"ohmydaw-render\0".as_ptr() as *const c_char, OS_CLOCK_MACH_ABSOLUTE_TIME, std::ptr::null());
+                if wg.is_null() {
+                    return None;
+                }
+                let mut tb = libc::mach_timebase_info { numer: 0, denom: 0 };
+                if libc::mach_timebase_info(&mut tb) != 0 || tb.numer == 0 {
+                    return None;
+                }
+                Some(Inner { wg, join, leave, start, finish, numer: tb.numer, denom: tb.denom })
+            }
+        }
+        pub fn join(&self, t: &mut Token) -> bool {
+            unsafe { (self.join)(self.wg, t) == 0 }
+        }
+        pub fn leave(&self, t: &mut Token) {
+            unsafe { (self.leave)(self.wg, t) }
+        }
+        pub fn start(&self, deadline: Duration) -> bool {
+            unsafe {
+                let now = libc::mach_absolute_time();
+                let d = (deadline.as_nanos() as f64 * self.denom as f64 / self.numer as f64) as u64;
+                (self.start)(self.wg, now, now + d.max(1), std::ptr::null_mut()) == 0
+            }
+        }
+        pub fn finish(&self) {
+            unsafe {
+                (self.finish)(self.wg, std::ptr::null_mut());
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod imp_group {
+    use std::time::Duration;
+    #[derive(Default)]
+    pub struct Token;
+    pub struct Inner;
+    impl Inner {
+        pub fn new() -> Option<Inner> {
+            None
+        }
+        pub fn join(&self, _t: &mut Token) -> bool {
+            false
+        }
+        pub fn leave(&self, _t: &mut Token) {}
+        pub fn start(&self, _d: Duration) -> bool {
+            false
+        }
+        pub fn finish(&self) {}
+    }
+}

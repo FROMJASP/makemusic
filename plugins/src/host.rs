@@ -802,6 +802,143 @@ fn run_chain(shm: &Shm, units: &mut [Option<Unit>], mut slot: usize, frames: usi
     }
 }
 
+/// Hoeveel helperthreads een host krijgt om de ketens van een bundel tegelijk te rekenen:
+/// `OHMYDAW_HOST_THREADS=<n>`, anders 1 als de computer 8 kernen of meer heeft (er zijn
+/// vaak al meerdere hosts, één per 32 plug-ins), anders 0.
+fn helper_count() -> usize {
+    if let Some(n) = std::env::var("OHMYDAW_HOST_THREADS").ok().and_then(|v| v.parse::<usize>().ok()) {
+        return n.min(15);
+    }
+    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+    usize::from(cores >= 8)
+}
+
+/// De helpers van een host (restpunt van stap 6): per bundel pakken zij en de audiothread
+/// om de beurt een keten (compare-and-swap op `ticket`: ronde << 32 | volgende), tot ze op
+/// zijn. Elke keten heeft eigen vakken, dus eigen plug-ins en eigen geheugen. Geen slot,
+/// geen allocatie per bundel.
+struct Helpers {
+    shared: Arc<HelperShared>,
+    threads: Vec<std::thread::JoinHandle<()>>,
+    round: u32,
+}
+
+struct HelperShared {
+    shm: std::sync::atomic::AtomicPtr<Shm>,
+    units: std::sync::atomic::AtomicPtr<Option<Unit>>,
+    frames: std::sync::atomic::AtomicUsize,
+    count: std::sync::atomic::AtomicUsize,
+    ticket: std::sync::atomic::AtomicU64,
+    done: std::sync::atomic::AtomicUsize,
+    quit: std::sync::atomic::AtomicBool,
+}
+
+impl Helpers {
+    fn new(n: usize) -> Helpers {
+        use std::sync::atomic::*;
+        let shared = Arc::new(HelperShared {
+            shm: AtomicPtr::new(std::ptr::null_mut()),
+            units: AtomicPtr::new(std::ptr::null_mut()),
+            frames: AtomicUsize::new(0),
+            count: AtomicUsize::new(0),
+            ticket: AtomicU64::new(0),
+            done: AtomicUsize::new(0),
+            quit: AtomicBool::new(false),
+        });
+        let threads = (0..n)
+            .filter_map(|i| {
+                let sh = shared.clone();
+                std::thread::Builder::new()
+                    .name(format!("ohmydaw-plughost-helper-{i}"))
+                    .spawn(move || {
+                        crate::rt::promote(std::time::Duration::from_millis(8), std::time::Duration::from_millis(4));
+                        let mut seen = 0u32;
+                        loop {
+                            if sh.quit.load(Ordering::Acquire) {
+                                return;
+                            }
+                            let round = (sh.ticket.load(Ordering::Acquire) >> 32) as u32;
+                            if round == seen {
+                                std::thread::park_timeout(std::time::Duration::from_millis(50));
+                                continue;
+                            }
+                            seen = round;
+                            Helpers::work(&sh, round);
+                        }
+                    })
+                    .ok()
+            })
+            .collect();
+        Helpers { shared, threads, round: 0 }
+    }
+
+    fn active(&self) -> bool {
+        !self.threads.is_empty()
+    }
+
+    fn claim(sh: &HelperShared, round: u32) -> Option<usize> {
+        let count = sh.count.load(Ordering::Acquire) as u64;
+        let mut t = sh.ticket.load(Ordering::Acquire);
+        loop {
+            if (t >> 32) as u32 != round || (t & 0xffff_ffff) >= count {
+                return None;
+            }
+            match sh.ticket.compare_exchange_weak(t, t + 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return Some((t & 0xffff_ffff) as usize),
+                Err(now) => t = now,
+            }
+        }
+    }
+
+    fn work(sh: &HelperShared, round: u32) {
+        while let Some(i) = Helpers::claim(sh, round) {
+            // SAFETY: de audiothread wacht tot `done` alle ketens telt; shm en vakken leven
+            // zo lang, en elke keten raakt alleen zijn eigen vakken.
+            unsafe {
+                let shm = &*sh.shm.load(Ordering::Acquire);
+                let units = std::slice::from_raw_parts_mut(sh.units.load(Ordering::Acquire), MAX_SLOTS);
+                let first = shm.batch(i).load(Ordering::Acquire) as usize;
+                run_chain(shm, units, first, sh.frames.load(Ordering::Acquire));
+            }
+            sh.done.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+
+    fn run(&mut self, shm: &Shm, units: &mut [Option<Unit>], frames: usize, count: usize) {
+        let sh = &*self.shared;
+        self.round = self.round.wrapping_add(1).max(1);
+        sh.shm.store(shm as *const Shm as *mut Shm, Ordering::Release);
+        sh.units.store(units.as_mut_ptr(), Ordering::Release);
+        sh.frames.store(frames, Ordering::Release);
+        sh.count.store(count, Ordering::Release);
+        sh.done.store(0, Ordering::Release);
+        sh.ticket.store((self.round as u64) << 32, Ordering::Release);
+        for t in &self.threads {
+            t.thread().unpark();
+        }
+        Helpers::work(sh, self.round);
+        let mut spins = 0u32;
+        while sh.done.load(Ordering::Acquire) < count {
+            spins += 1;
+            if spins < 4000 {
+                std::hint::spin_loop();
+            } else {
+                std::thread::yield_now();
+            }
+        }
+    }
+}
+
+impl Drop for Helpers {
+    fn drop(&mut self) {
+        self.shared.quit.store(true, Ordering::Release);
+        for t in self.threads.drain(..) {
+            t.thread().unpark();
+            let _ = t.join();
+        }
+    }
+}
+
 /// Het hostproces. Komt terug als de motor stopt (of weg is).
 pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
     let shm = match Shm::open(shm_path) {
@@ -833,6 +970,7 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
                 // rond 8 ms; de host rekent er een deel van.
                 crate::rt::promote(std::time::Duration::from_millis(8), std::time::Duration::from_millis(4));
                 let mut units: Vec<Option<Unit>> = (0..MAX_SLOTS).map(|_| None).collect();
+                let mut helpers = Helpers::new(helper_count());
                 let mut last = shm.done().load(Ordering::Acquire);
                 loop {
                     signal.wait();
@@ -857,10 +995,15 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
                     let frames = (frames as usize).min(MAX_FRAMES);
                     if head & BATCH != 0 {
                         // Een bundel (stap 6c): elke keten uit de lijst, dan één keer klaar.
+                        // Met helpers (restpunt van stap 6) rekenen ze de ketens tegelijk.
                         let count = ((head & !BATCH) as usize).min(MAX_SLOTS);
-                        for i in 0..count {
-                            let first = shm.batch(i).load(Ordering::Acquire) as usize;
-                            run_chain(&shm, &mut units, first, frames);
+                        if helpers.active() && count >= 2 {
+                            helpers.run(&shm, &mut units, frames, count);
+                        } else {
+                            for i in 0..count {
+                                let first = shm.batch(i).load(Ordering::Acquire) as usize;
+                                run_chain(&shm, &mut units, first, frames);
+                            }
                         }
                     } else {
                         run_chain(&shm, &mut units, head as usize, frames);

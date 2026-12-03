@@ -593,6 +593,27 @@ pub fn run_chain(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f32], r:
     stereo
 }
 
+/// Stap 5: een keten zonder plug-ins van anderen vanaf een werkthread. Raakt alleen de
+/// vakken van deze keten aan (via de wijzer, niet via het hele rek), zodat sporen met
+/// eigen vakken tegelijk kunnen. Zelfde uitkomst als `run_chain` voor zo'n keten.
+///
+/// # Safety
+/// `rack` wijst naar `len` vakken die geldig blijven, en geen andere thread raakt de
+/// vakken van deze keten tegelijk aan.
+pub(crate) unsafe fn run_local(chain: &[FxPlan], rack: *mut Option<Box<FxUnit>>, len: usize, from: u64, l: &mut [f32], r: &mut [f32], mut stereo: bool) -> bool {
+    for p in chain {
+        if p.slot >= len {
+            continue;
+        }
+        if let Some(u) = (*rack.add(p.slot)).as_mut() {
+            if u.kind == p.kind && u.plug().is_none() {
+                stereo = u.process(p, from, l, r, stereo);
+            }
+        }
+    }
+    stereo
+}
+
 /// Een keten die in de bundel van deze buffer staat (stap 6c): tot `at` is gerekend,
 /// de rij plug-ins `at..at + n` ligt bij de host.
 #[derive(Clone, Copy, Debug)]

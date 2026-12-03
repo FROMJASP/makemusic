@@ -138,6 +138,9 @@ pub struct Status {
     pub render_block: u32,
     pub render_rt: bool,
     pub render_late: u64,
+    /// Stap 5: werkthreads naast de rekenthread, en of ze in een audio-workgroup zitten.
+    pub render_workers: u32,
+    pub render_group: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -226,6 +229,9 @@ struct Shared {
     render_blocks: AtomicU64,
     render_busy_ns: AtomicU64,
     render_max_ns: AtomicU64,
+    /// Stap 5: zoveel werkthreads, en of ze in een audio-workgroup zitten.
+    render_workers: AtomicU32,
+    render_group: AtomicBool,
 }
 
 impl Shared {
@@ -274,6 +280,8 @@ impl Shared {
             render_blocks: AtomicU64::new(0),
             render_busy_ns: AtomicU64::new(0),
             render_max_ns: AtomicU64::new(0),
+            render_workers: AtomicU32::new(0),
+            render_group: AtomicBool::new(false),
         }
     }
 }
@@ -307,7 +315,7 @@ pub struct RunReport {
 impl std::fmt::Display for RunReport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let st = &self.render;
-        let mode = if st.block > 0 { format!("vooruit (blok {}, rekenthread realtime: {})", st.block, st.realtime) } else { "in de callback".to_string() };
+        let mode = if st.block > 0 { format!("vooruit (blok {}, rekenthread realtime: {}, {} werkthreads{})", st.block, st.realtime, st.workers, if st.group { " in een workgroup" } else { "" }) } else { "in de callback".to_string() };
         write!(
             f,
             "{mode}: callback mediaan {:.1}%, 99% {:.1}%, zwaarste {:.0}%; {} gaten van {} buffers, eerste geluid na {} buffers",
@@ -335,6 +343,8 @@ pub struct RenderStats {
     pub max: f64,
     pub late: u64,
     pub realtime: bool,
+    pub workers: u32,
+    pub group: bool,
 }
 
 impl Simulated {
@@ -437,6 +447,8 @@ impl Simulated {
             max: s.render_max_ns.load(Ordering::Relaxed) as f64 / dur,
             late: s.render_late.load(Ordering::Relaxed),
             realtime: s.render_rt.load(Ordering::Relaxed),
+            workers: s.render_workers.load(Ordering::Relaxed),
+            group: s.render_group.load(Ordering::Relaxed),
         }
     }
 }
@@ -1103,6 +1115,8 @@ impl Engine {
             render_block: s.render_block.load(Ordering::Relaxed),
             render_rt: s.render_rt.load(Ordering::Relaxed),
             render_late: s.render_late.load(Ordering::Relaxed),
+            render_workers: s.render_workers.load(Ordering::Relaxed),
+            render_group: s.render_group.load(Ordering::Relaxed),
         }
     }
 }

@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.36.0",
+    title: "Every core of your computer joins the mix",
+    items: [
+      "Tracks are now mixed on several cores at once instead of one. In a session of 150 tracks with EQ and compression, mixing takes about a quarter of the time it did, which leaves more room for plugins, smaller buffers and the rest of your computer.",
+      "Plugin helper processes now spread their work over more than one core too, so a lot of plugins in one process no longer wait for each other.",
+      "Nothing changes in how it sounds: the mix comes out exactly the same, sample for sample.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.34.0",
     title: "Your mix is ready before you hear it",
     items: [

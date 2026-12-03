@@ -13,8 +13,10 @@ pub mod engine;
 pub mod fx;
 pub mod monitor;
 pub mod playback;
+pub mod pool;
 pub mod recfile;
 pub use ohmydaw_plugins::rt;
+pub mod synth;
 pub mod tempo;
 pub mod varispeed;
 
