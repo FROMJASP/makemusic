@@ -69,6 +69,31 @@ een offset; de scanner neemt AU `aumu` mee. De plug-in is het eerste vak van de 
 `inst:<spoor>`), zo werken bundels, PDC, export, vensters en toestand zoals bij effecten. Getest met
 `--example instrument`: Surge XT als CLAP en VST3, Apple DLSMusicDevice als AU.
 
+## Stap 4: ontwerp (nog te bouwen)
+
+- **Invoer**: `midir` (MIT) in de motor, alle MIDI-ingangen open (later een keuze onder Setup >
+  MIDI). De callback van midir zet berichten met een tijdstempel in een `rtrb`-ring; geen slot.
+- **Doel**: het spoor dat scherp staat (of anders het geselecteerde instrumentspoor) krijgt de live
+  noten. Een instrumentspoor krijgt daarvoor weer een opnameknop en I (meeluisteren); de ingang is
+  "MIDI: alle" of een gekozen poort.
+- **Ook bij stilstand spelen**: het afspelen rekent vooruit (stap 7 van zware-sessies) en draait niet
+  als het transport stilstaat. Live spelen hoort daarom op het live pad naast meeluisteren, zoals
+  `Audition` bij Always recording: een eigen klok van de uitgang. Voor het eigen instrument is dat
+  eenvoudig (stateloos: een live noot is begin plus, na loslaten, een eind; `Preset::sample` met een
+  open lengte). Voor een instrument-plug-in: een tweede vak met dezelfde plug-in alleen voor live
+  spelen kost dubbel; beter is dat het vak van de keten ook bij stilstand een verzoek per buffer
+  krijgt (alleen live events, stilte in) en de uitgang dat erbovenop mengt.
+- **Tijdens afspelen** gaan live noten mee in de events van `InstPlan` (op monster 0 van het
+  eerstvolgende blok; vertraging is de vooruitreken-marge plus de buffer, meten en zo nodig het
+  blok voor dat spoor kleiner).
+- **Opnemen**: de rekenthread zet elke live noot met zijn plek op de tijdlijn (het monster van wat
+  je hoort, zoals `Meta` bij audio-opname) in een tweede ring; een gewone thread verzamelt. Na stop
+  haalt het scherm de noten op (`engine_midi_take`) en maakt er een MIDI-blok van op het spoor
+  (lus: per ronde een blok, of samenvoegen). Count-in en pre-roll zoals bij audio.
+- **Controles**: `cargo test` voor de omzetting van berichten naar noten (aan zonder uit, dubbel aan,
+  sustain-pedaal later), een voorbeeld met een nagebootste invoer, en een headless test met een
+  nagebootste `engine_midi_take`.
+
 ## Controles
 
 - `verify:theory`: blokken knippen, noten binnen een blok, quantize, naar seconden.
