@@ -590,6 +590,13 @@ nooit een tweede.
   naar een spoor zet hem erin via `importFiles` (kopie in het project). De
   mappen horen bij de computer, niet bij het project. Desktop kan hier later
   een bron met echte schijftoegang naast zetten.
+- **Clips** (3-12-2026, Jasper: "een scherm met alle opnames gemaakt in de sessie zoals Pro Tools"): tab CLIPS
+  in het zijpaneel (`ClipsList.tsx`, rijen `clipRows` in EditWindow): alle takes (niet `removedTakes`), nieuwste
+  bovenaan, spoor en lengte, gedimd als hij nergens op de tijdlijn ligt (teller ernaast filtert die), rood als het
+  geluid hier ontbreekt. Pijltje of spatie luistert voor (`playTake`), slepen naar een spoor (`TAKE_DRAG`, drop op
+  `.tl`) of dubbelklik/Enter (geselecteerd spoor, cursor) legt de hele take neer via `placeTakeAt` (zelfde take,
+  geen kopie, offset = `offsetMs`). Nog niet: hernoemen, meer kolommen, stukken (regions) als eigen clips.
+  Test: `.qa-out/site/clips.mjs`.
 - **Golfvormen in een worker** (`peaksFor` in `comp.ts`), zodat lange opnames
   het beeld niet ophouden.
 - **Audio importeren** (+ in de sporenlijst, Mod+Shift+I, of slepen op een

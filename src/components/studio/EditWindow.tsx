@@ -90,6 +90,7 @@ import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
 import { SampleBrowser } from "./SampleBrowser";
 import { fileAt, SAMPLE_DRAG } from "@/lib/sampleLibrary";
+import { ClipsList, TAKE_DRAG, type ClipRow } from "./ClipsList";
 import { checkAll, type Constraint } from "@/lib/constraints";
 import { DICTS } from "@/i18n/dict";
 import { audibleOf, canSend, isAux, liveSends, MAX_SENDS, sendKey, withNewAux, type Send } from "@/lib/sends";
@@ -600,7 +601,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     el.scrollLeft = Math.max(0, a.bar * barW - a.x);
   }, [barW]);
   /** Welk paneel rechts open staat. */
-  const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge" | "files">(
+  const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge" | "files" | "clips">(
     saved0.tab && (saved0.tab !== "challenge" || challenge) ? saved0.tab : challenge ? "challenge" : "theory",
   );
   /** Welk spoor hernoemd wordt, en waar: in de sporenlijst of in de spoorkop. */
@@ -2511,6 +2512,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     await refreshTakes();
   }
 
+  // ---------------------------------------------------------------- Clips-lijst
+  /** Een hele take op een spoor leggen (uit de Clips-lijst), zonder kopie: dezelfde opname. */
+  function placeTakeAt(take: Take, trackId: string, at: number) {
+    if (recording) return;
+    const offset = Math.max(0, take.offsetMs / 1000);
+    const length = Math.max(0.05, takeSeconds(take) - offset);
+    const start = Math.max(0, snap(at, grid));
+    editRegions(trackId, (list, d) => place(list, { id: crypto.randomUUID(), takeId: take.id, start, offset, length, fadeIn: 0, fadeOut: 0 }, regionBpm(d, takesRef.current)));
+    setSelected(trackId);
+  }
+
   // ---------------------------------------------------------------- ontbrekende audio
   // Een take waarvan het geluid niet op deze computer staat: duidelijk tonen en
   // het bestand eenvoudig laten aanwijzen. Het project bewaart dan een kopie.
@@ -2527,6 +2539,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       alive = false;
     };
   }, [takes, audioRev]);
+  /** De rijen van de Clips-lijst: welke take, op welk spoor, of hij ergens ligt en of hij hier is. */
+  const clipRows = useMemo((): ClipRow[] => {
+    const used = new Set<string>();
+    for (const t of tracks) for (const r of regionsOf(data, takes, t.id, firstTrackId)) used.add(r.takeId);
+    const miss = new Set(missing);
+    return takes.map((take) => {
+      const i = tracks.findIndex((t) => t.id === take.trackId);
+      const tr = i >= 0 ? tracks[i] : null;
+      return { take, track: tr ? { name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] } : null, used: used.has(take.id), missing: miss.has(take.id) };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [takes, data, missing]);
   const locateFor = useRef<string | null>(null);
   const relinkInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
@@ -4908,7 +4932,7 @@ tb("countIn") && (
                       setMidiEdit({ trackId: tr.id, clipId: id });
                     }}
                     onDragOver={(e) => {
-                      if (recording || !(e.dataTransfer.types.includes("Files") || e.dataTransfer.types.includes(SAMPLE_DRAG))) return;
+                      if (recording || !(e.dataTransfer.types.includes("Files") || e.dataTransfer.types.includes(SAMPLE_DRAG) || e.dataTransfer.types.includes(TAKE_DRAG))) return;
                       e.preventDefault();
                       setDropLane(tr.id);
                     }}
@@ -4916,6 +4940,13 @@ tb("countIn") && (
                     onDrop={(e) => {
                       e.preventDefault();
                       setDropLane(null);
+                      const takeId = e.dataTransfer.getData(TAKE_DRAG);
+                      if (takeId) {
+                        const take = takes.find((t) => t.id === takeId);
+                        const box = e.currentTarget.getBoundingClientRect();
+                        if (take) placeTakeAt(take, tr.id, Math.max(0, (e.clientX - box.left) / barW));
+                        return;
+                      }
                       const sample = e.dataTransfer.getData(SAMPLE_DRAG);
                       if (sample) {
                         const box = e.currentTarget.getBoundingClientRect();
@@ -5367,6 +5398,7 @@ tb("countIn") && (
             <button className={tab === "theory" ? "on" : ""} onClick={() => setTab("theory")}>{s.theory}</button>
             <button className={tab === "key" ? "on" : ""} onClick={() => setTab("key")}>{s.keyTab}</button>
             <button className={tab === "song" ? "on" : ""} onClick={() => setTab("song")}>{s.songTab}</button>
+            <button className={tab === "clips" ? "on" : ""} onClick={() => setTab("clips")}>{s.clipsTab}</button>
             <button className={tab === "files" ? "on" : ""} onClick={() => setTab("files")}>{s.filesTab}</button>
             <button className="hidep" title={s.hidePanel(s.layPanel)} onClick={() => setLayout(togglePanel(layout, "panel"))}>
               <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d={panelAt("panel") === "at-right" ? "M3.5 1.5 7 5 3.5 8.5" : "M6.5 1.5 3 5l3.5 3.5"} fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
@@ -5398,6 +5430,7 @@ tb("countIn") && (
             <SongPanel data={data} update={update} s={s}
               onBarsChanged={() => { setSel(null); setCursor((c) => Math.min(c, Math.max(0, totalBars(data) - 2))); }} />
           )}
+          {tab === "clips" && <ClipsList s={s} rows={clipRows} onPlace={(t) => placeTakeAt(t, selected, cursor)} />}
           {tab === "files" && <SampleBrowser s={s} onAdd={(f) => !recording && void importFiles([f], selected, cursor)} />}
           {tab === "challenge" && challenge && <ChallengePanel title={challenge.title} brief={challenge.brief} results={results} s={s} />}
         </div>

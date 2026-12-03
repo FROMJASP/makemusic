@@ -2154,3 +2154,23 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .appbar .drop.viewdrop .wsrow:hover .wsdel { opacity: 1; }
 .studio .appbar .drop.viewdrop .wsdel:hover { color: #fff; }
 .ask .asktext { display: block; width: 100%; margin: 8px 0 4px; padding: 6px 8px; background: #151517; color: #e8e8e8; border: 1px solid #000; border-radius: 4px; font: 500 13px/1.3 system-ui, sans-serif; }
+
+/* Clips-lijst (3-12-2026): alle opnames van het project, zoals in Pro Tools */
+.studio .clipslist { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: none; }
+.studio .clipslist .clh { display: flex; gap: 4px; padding: 8px 10px 6px; }
+.studio .clipslist .clh .field { flex: 1; }
+.studio .clipslist .clh .clu { min-width: 28px; height: 22px; padding: 0 6px; flex: none; font-size: 11px; }
+.studio .clipslist .clrows { flex: 1; min-height: 0; overflow: auto; padding: 2px 0 6px; background: var(--well); border-top: 1px solid #111; border-bottom: 1px solid #111; }
+.studio .clipslist .clempty { padding: 14px 12px; color: var(--ink3, #8a8a90); font-size: 12px; }
+.studio .clipslist .clrow { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 4px; color: var(--ink2); cursor: var(--cur-default); white-space: nowrap; user-select: none; }
+.studio .clipslist .clrow:hover { background: var(--hi); }
+.studio .clipslist .clrow.on { background: var(--selbg); color: var(--ink); }
+.studio .clipslist .clrow.unused .clname, .studio .clipslist .clrow.unused .cldot { opacity: .5; }
+.studio .clipslist .clrow.missing .clname { color: var(--warn, #e06a5a); }
+.studio .clipslist .clplay { all: unset; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 3px; color: var(--ink3, #8a8a90); cursor: var(--cur-pointer); flex: none; }
+.studio .clipslist .clplay:hover, .studio .clipslist .clplay.on { color: var(--ink); background: rgba(255,255,255,.08); }
+.studio .clipslist .clplay:disabled { opacity: .3; cursor: var(--cur-default); }
+.studio .clipslist .cldot { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.studio .clipslist .clname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.studio .clipslist .cltrack { max-width: 34%; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--ink3, #8a8a90); }
+.studio .clipslist .cllen { font-size: 11px; color: var(--ink3, #8a8a90); min-width: 32px; text-align: right; }

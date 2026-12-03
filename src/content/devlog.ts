@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    title: "Clips list",
+    items: [
+      "A new Clips tab in the side panel lists every recording and imported file in your project, newest first, like the Clips list in Pro Tools.",
+      "Click the arrow to hear one, or select it and press Space. Arrow keys move through the list.",
+      "Drag a clip onto any track to place it there, or double-click (or Enter) to put it on the selected track at the cursor.",
+      "Clips that aren't on the timeline anywhere are dimmed; the counter next to the search shows only those. Audio that's not on this computer shows in red.",
+    ],
+    media: [{ src: "/devlog/clips.jpg", alt: "The Clips tab next to the timeline with three recordings", caption: "Every recording in one list" }],
+  },
+  {
+    date: "2026-12-03",
     title: "Workspaces",
     items: [
       "View > Workspace switches how OhMyDAW looks and what's on, without touching your project: Default for making music, Voice-over for recording voice.",
