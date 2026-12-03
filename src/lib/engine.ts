@@ -110,9 +110,9 @@ export interface ArrangementSpec {
     /** De inserts, live in de motor (vanaf 0.24.0; daarvoor een stem met effecten). */
     inserts?: FxSpec[];
     regions: { takeId: string; start: number; offset: number; length: number; fadeIn: number; fadeOut: number; gainDb: number; raw?: boolean; rate?: number }[];
-    /** Een MIDI-spoor: de noten in seconden (vanaf 0.35.0). */
+    /** Een MIDI-spoor: de noten in seconden (vanaf 0.39.0). */
     notes?: { start: number; length: number; pitch: number; vel: number }[];
-    /** Wat de noten speelt: het eigen instrument of een plug-in (vanaf 0.35.0). */
+    /** Wat de noten speelt: het eigen instrument of een plug-in (vanaf 0.39.0). */
     instrument?: { type: "synth"; preset: string } | { type: "plugin"; plugin: { format: string; path: string; id: string; state?: string } };
   }[];
   masterDb: number;

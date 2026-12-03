@@ -454,7 +454,7 @@ nooit een tweede.
   dezelfde begeleiding (`guideBar`) als het afspelen, naar WAV 16 of 24 bit
   (`wav.ts`), of een zip met de mix en per spoor een stem (`zip.ts`). De
   instellingen blijven per project bewaard.
-- **MIDI-sporen** (3-12-2026, app 0.37.0, plan en stappen in `docs/midi.md`): `TrackSpec.kind: "midi"` met
+- **MIDI-sporen** (3-12-2026, app 0.39.0, plan en stappen in `docs/midi.md`): `TrackSpec.kind: "midi"` met
   `TrackSpec.instrument` (`{ type: "synth", preset }` of een plug-in), blokken in `SongData.midiClips[spoor]`
   (`start`/`bars`/`offset` in maten zoals drumblokken, noten in tellen vanaf de inhoud, `src/lib/midi.ts`, in
   `verify:theory`). Knippen, dupliceren, wissen en verplaatsen delen de code van drumblokken (`ClipBase`,

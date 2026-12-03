@@ -1,7 +1,7 @@
 # Plan: MIDI-sporen met instrumenten
 
 Stand: 3-12-2026. Jasper koos MIDI-sporen als volgende grote functie: het grootste wat
-OhMyDAW nog mist om een volledige DAW te zijn. Stap 1 en 2 zijn af (app 0.37.0): MIDI-sporen,
+OhMyDAW nog mist om een volledige DAW te zijn. Stap 1 en 2 zijn af (app 0.39.0): MIDI-sporen,
 piano roll en het eigen instrument in de motor. Stap 3 tot 5 staan nog open.
 
 ## Uitgangspunten
