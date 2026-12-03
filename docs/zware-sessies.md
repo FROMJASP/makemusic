@@ -62,6 +62,12 @@ Stap 4 (golfvormen uit peakbestanden, 0.30.1): het scherm vraagt de motor alleen
 resolutie van het scherm; de motor rekent per bestand één keer een peaktabel (een paar MB per uur) en
 leest bij ver inzoomen de monsters zelf. De browser pakt in de app geen takes meer uit om te tekenen.
 
+Scherm met 150 sporen (productiebuild, `.qa-out/site/heavyui.mjs` tegen dev.ohmydaw.com): scrollen,
+zoomen, een spoor kiezen en afspelen lopen op 60 beelden per seconde (zwaarste beeld 66 tot 100 ms,
+een handvol keer). Op de dev-server is zoomen 0,7 s per beeld: dat zijn de ontwikkeltools van React en
+Next, niet de app. Wel gevonden: snel achter elkaar sporen toevoegen liep bij 53 tot 148 sporen vast op
+"Maximum update depth" (een extra tekening per spoor door `setMonitor`); opgelost in useRecorder.
+
 Losse uitschieters in de zwaarste buffer komen even vaak voor als alles in het geheugen staat
 (`MEM=1`): dat is een gewone thread op een drukke Mini, niet de schijf. De audiothread van de motor
 draait met realtime-voorrang. Let op: de bestanden staan na het opnemen nog in de cache van het

@@ -76,7 +76,17 @@ export function useRecorder() {
   const [channels, setChannels] = useState(1);
   const [error, setError] = useState<string | null>(null);
   /** De kanalen die nu echt aan je uitgang hangen. Niet wat je aanklikte. */
-  const [live_monitors, setLiveMonitors] = useState<ReadonlySet<number>>(new Set());
+  const [live_monitors, setLiveMonitorsState] = useState<ReadonlySet<number>>(new Set());
+  // Alleen state zetten als er echt iets verandert. Een updater die `prev` teruggeeft
+  // laat React toch opnieuw tekenen, en na elk nieuw spoor liep zo een extra ronde;
+  // met veel sporen en snel toetsen stapelde dat op tot "Maximum update depth" (3-12-2026).
+  const liveRef = useRef<ReadonlySet<number>>(live_monitors);
+  const setLiveMonitors = useCallback((fn: ReadonlySet<number> | ((prev: ReadonlySet<number>) => ReadonlySet<number>)) => {
+    const next = typeof fn === "function" ? fn(liveRef.current) : fn;
+    if (next === liveRef.current) return;
+    liveRef.current = next;
+    setLiveMonitorsState(next);
+  }, []);
 
   const deviceId = settings.inputDeviceId;
 
@@ -134,7 +144,7 @@ export function useRecorder() {
     splitter.current = null;
     taps.current.clear();
     setOpen(false);
-  }, []);
+  }, [setLiveMonitors]);
 
   /**
    * De ingang openzetten. Dat gebeurt vanzelf zodra je een spoor scherpstelt;
@@ -316,7 +326,7 @@ export function useRecorder() {
       // Terugmelden wat er nu echt hangt, zodat de knop de waarheid toont.
       setLiveMonitors((prev) => (tap.monitor ? with_(prev, at) : without(prev, at)));
     },
-    [tapFor],
+    [tapFor, setLiveMonitors],
   );
 
   const begin = useCallback(
