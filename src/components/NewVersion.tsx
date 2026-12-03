@@ -15,6 +15,7 @@ const TEXT = {
     ready: "Er staat een nieuwe versie van OhMyDAW klaar.",
     reload: "Bijwerken",
     saving: "Je project wordt opgeslagen, daarna werkt hij bij…",
+    updating: "Bijwerken…",
     stuck: "Opslaan lukt nu niet. Toch bijwerken? Je laatste wijzigingen kunnen dan weg zijn.",
     anyway: "Toch bijwerken",
     later: "Later",
@@ -23,6 +24,7 @@ const TEXT = {
     ready: "A new version of OhMyDAW is ready.",
     reload: "Update",
     saving: "Saving your project, then updating…",
+    updating: "Updating…",
     stuck: "Saving doesn't work right now. Update anyway? Your latest changes may be lost.",
     anyway: "Update anyway",
     later: "Later",
@@ -50,7 +52,8 @@ export function NewVersion() {
   const { lang } = useT();
   const t = TEXT[lang];
   const [ready, setReady] = useState(false);
-  const [waiting, setWaiting] = useState(false);
+  /** Bezig met bijwerken: "saving" zolang de studio nog opslaat, daarna "updating". */
+  const [waiting, setWaiting] = useState<false | "saving" | "updating">(false);
   const [stuck, setStuck] = useState(false);
   /** Later: weg tot de volgende versie. */
   const [later, setLater] = useState(false);
@@ -110,13 +113,14 @@ export function NewVersion() {
   }
 
   function reload() {
-    setWaiting(true);
+    setWaiting(window.__makemusicSaving ? "saving" : "updating");
     // Wachten tot je project opgeslagen is. Lukt dat na twintig seconden nog
     // niet, dan niet stilletjes herladen (dan was je werk weg), maar vragen.
     const until = Date.now() + 20_000;
     const go = () => {
       if (window.__makemusicSaving && Date.now() < until) return void window.setTimeout(go, 150);
       if (window.__makemusicSaving) return setStuck(true);
+      setWaiting("updating");
       void reloadWhenUp();
     };
     go();
@@ -137,7 +141,7 @@ export function NewVersion() {
         boxShadow: "0 8px 24px rgba(0,0,0,.45)", font: "500 13px/1.4 system-ui, sans-serif",
       }}
     >
-      <div>{stuck ? t.stuck : waiting ? t.saving : t.ready}</div>
+      <div>{stuck ? t.stuck : waiting ? t[waiting] : t.ready}</div>
       {(!waiting || stuck) && (
         <div style={{ display: "flex", gap: 8, marginTop: 10, justifyContent: "flex-end" }}>
           {!stuck && <button onClick={() => setLater(true)} style={btn(false)}>{t.later}</button>}
