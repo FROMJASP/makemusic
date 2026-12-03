@@ -196,8 +196,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [allTakes, setTakes] = useState<Take[]>(initialTakes);
   const takes = useMemo(() => {
     const gone = new Set(data.removedTakes ?? []);
-    return gone.size ? allTakes.filter((t) => !gone.has(t.id)) : allTakes;
-  }, [allTakes, data.removedTakes]);
+    const named = data.clipNames;
+    const list = gone.size ? allTakes.filter((t) => !gone.has(t.id)) : allTakes;
+    // Hernoemd in de Clips-lijst: die naam overal (regions, takebanen, export).
+    return named ? list.map((t) => (named[t.id] ? { ...t, name: named[t.id] } : t)) : list;
+  }, [allTakes, data.removedTakes, data.clipNames]);
   const [title, setTitle] = useState(song.title);
   const bpm = data.bpm ?? 92;
   /** Het tempo per region: met tape-stand dat van de opname (zie regions.ts). */
@@ -4580,6 +4583,10 @@ tb("countIn") && (
                 setSelRegion({ trackId: tid, id: next.id });
                 editRegions(tid, (l, d) => place(l.filter((x) => x.id !== next.id), next, rbpmOf(d)));
               }}
+              onChangeRegion={(tid, next) => {
+                setSelRegion({ trackId: tid, id: next.id });
+                editRegions(tid, (l) => l.map((x) => (x.id === next.id ? next : x)));
+              }}
               onRegionMenu={(e, tid, r) => {
                 setSelected(tid);
                 setSelRegion({ trackId: tid, id: r.id });
@@ -4619,10 +4626,6 @@ tb("countIn") && (
               </div>
             </div>}
             {rulers.chords && <div className={`lane ruler ${firstRuler === "chords" ? "first" : ""}`}>
-              onChangeRegion={(tid, next) => {
-                setSelRegion({ trackId: tid, id: next.id });
-                editRegions(tid, (l) => l.map((x) => (x.id === next.id ? next : x)));
-              }}
               <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "chords" && hdTools}</div>
               <div
                 className="tl" style={{ width }} {...tlProps} title={s.chordEditHint}
@@ -5434,7 +5437,21 @@ tb("countIn") && (
             <SongPanel data={data} update={update} s={s}
               onBarsChanged={() => { setSel(null); setCursor((c) => Math.min(c, Math.max(0, totalBars(data) - 2))); }} />
           )}
-          {tab === "clips" && <ClipsList s={s} rows={clipRows} onPlace={(t) => placeTakeAt(t, selected, cursor)} />}
+          {tab === "clips" && (
+            <ClipsList
+              s={s}
+              rows={clipRows}
+              onPlace={(t) => placeTakeAt(t, selected, cursor)}
+              openMenu={(e, items) => ctx.open(e, items)}
+              onRename={(id, name) => update((d) => {
+                const next = { ...(d.clipNames ?? {}) };
+                const orig = allTakes.find((t) => t.id === id)?.name;
+                if (!name.trim() || name.trim() === orig) delete next[id];
+                else next[id] = name.trim().slice(0, 120);
+                d.clipNames = next;
+              })}
+            />
+          )}
           {tab === "files" && <SampleBrowser s={s} onAdd={(f) => !recording && void importFiles([f], selected, cursor)} />}
           {tab === "challenge" && challenge && <ChallengePanel title={challenge.title} brief={challenge.brief} results={results} s={s} />}
         </div>

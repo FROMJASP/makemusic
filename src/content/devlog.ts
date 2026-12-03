@@ -27,6 +27,7 @@ export const DEVLOG: DevlogEntry[] = [
       "Click the arrow to hear one, or select it and press Space. Arrow keys move through the list.",
       "Drag a clip onto any track to place it there, or double-click (or Enter) to put it on the selected track at the cursor.",
       "Clips that aren't on the timeline anywhere are dimmed; the counter next to the search shows only those. Audio that's not on this computer shows in red.",
+      "Double-click a clip's name (or press F2) to rename it. The new name shows everywhere and undo brings the old one back. Right-click for place, listen and rename.",
     ],
     media: [{ src: "/devlog/clips.jpg", alt: "The Clips tab next to the timeline with three recordings", caption: "Every recording in one list" }],
   },

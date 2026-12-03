@@ -595,7 +595,9 @@ nooit een tweede.
   bovenaan, spoor en lengte, gedimd als hij nergens op de tijdlijn ligt (teller ernaast filtert die), rood als het
   geluid hier ontbreekt. Pijltje of spatie luistert voor (`playTake`), slepen naar een spoor (`TAKE_DRAG`, drop op
   `.tl`) of dubbelklik/Enter (geselecteerd spoor, cursor) legt de hele take neer via `placeTakeAt` (zelfde take,
-  geen kopie, offset = `offsetMs`). Nog niet: hernoemen, meer kolommen, stukken (regions) als eigen clips.
+  geen kopie, offset = `offsetMs`). Hernoemen (dubbelklik op de naam, F2, rechtsklik) zet een naam in
+  `SongData.clipNames`; de `takes` in EditWindow nemen die over, dus overal dezelfde naam, met undo. Nog niet:
+  meer kolommen, stukken (regions) als eigen clips.
   Test: `.qa-out/site/clips.mjs`.
 - **Golfvormen in een worker** (`peaksFor` in `comp.ts`), zodat lange opnames
   het beeld niet ophouden.

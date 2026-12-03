@@ -2172,6 +2172,7 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .clipslist .clplay:disabled { opacity: .3; cursor: var(--cur-default); }
 .studio .clipslist .cldot { width: 8px; height: 8px; border-radius: 2px; flex: none; }
 .studio .clipslist .clname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.studio .clipslist input.clname.edit { height: 18px; padding: 0 4px; background: #151517; color: var(--ink); border: 1px solid var(--sel); border-radius: 3px; font: inherit; outline: none; }
 .studio .clipslist .cltrack { max-width: 34%; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--ink3, #8a8a90); }
 .studio .clipslist .cllen { font-size: 11px; color: var(--ink3, #8a8a90); min-width: 32px; text-align: right; }
 

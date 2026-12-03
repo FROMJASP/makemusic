@@ -147,6 +147,8 @@ export interface SongData {
    * zodat Ctrl+Z ze altijd terugzet.
    */
   removedTakes?: string[];
+  /** Een eigen naam per take (hernoemd in de Clips-lijst); het bestand en de opslag blijven zoals ze zijn. */
+  clipNames?: Record<string, string>;
   /**
    * Per spoor meerdere comps om tussen te kiezen (zie src/lib/comps.ts). De
    * actieve comp staat altijd in `regions`; hier staan de andere bewaard.

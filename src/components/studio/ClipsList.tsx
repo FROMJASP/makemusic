@@ -11,6 +11,7 @@ import type { Take } from "@/db/schema";
 import type { StudioDict } from "@/i18n/studio";
 import { playTake, type CompTransport } from "@/lib/comp";
 import { takeSeconds } from "@/lib/regions";
+import type { MenuItem } from "./ContextMenu";
 
 /** Het type bij slepen uit de lijst naar een spoor. */
 export const TAKE_DRAG = "application/x-ohmydaw-take";
@@ -28,7 +29,8 @@ const time = (sec: number) => {
   return `${m}:${String(s).padStart(2, "0")}`;
 };
 
-export function ClipsList({ s, rows, onPlace }: { s: StudioDict; rows: ClipRow[]; onPlace(take: Take): void }) {
+export function ClipsList({ s, rows, onPlace, onRename, openMenu }: { s: StudioDict; rows: ClipRow[]; onPlace(take: Take): void; onRename(id: string, name: string): void; openMenu(e: React.MouseEvent, items: MenuItem[]): void }) {
+  const [editing, setEditing] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
@@ -70,6 +72,9 @@ export function ClipsList({ s, rows, onPlace }: { s: StudioDict; rows: ClipRow[]
       e.preventDefault();
       e.stopPropagation();
       void listen(sel);
+    } else if (e.key === "F2" && sel) {
+      e.preventDefault();
+      setEditing(sel);
     } else if (e.key === "Enter" && sel) {
       e.preventDefault();
       e.stopPropagation();
@@ -97,13 +102,26 @@ export function ClipsList({ s, rows, onPlace }: { s: StudioDict; rows: ClipRow[]
             <div
               key={id}
               className={`clrow ${sel === id ? "on" : ""} ${r.used ? "" : "unused"} ${r.missing ? "missing" : ""}`}
-              draggable={!r.missing}
+              draggable={!r.missing && editing !== id}
               title={r.missing ? s.clipsMissing : r.used ? undefined : s.clipsUnused}
               onClick={() => {
                 setSel(id);
                 listRef.current?.focus();
               }}
-              onDoubleClick={() => !r.missing && onPlace(r.take)}
+              onDoubleClick={(e) => {
+                // Dubbelklik op de naam hernoemt, elders legt hem op de tijdlijn.
+                if ((e.target as Element).closest(".clname")) return setEditing(id);
+                if (!r.missing) onPlace(r.take);
+              }}
+              onContextMenu={(e) => {
+                setSel(id);
+                openMenu(e, [
+                  { kind: "title", label: r.take.name },
+                  { label: s.clipsPlace, disabled: r.missing, onClick: () => onPlace(r.take) },
+                  { label: s.clipsListen, disabled: r.missing, onClick: () => void listen(id) },
+                  { label: s.clipsRename, hint: "F2", onClick: () => setEditing(id) },
+                ]);
+              }}
               onDragStart={(e) => {
                 setSel(id);
                 e.dataTransfer.setData(TAKE_DRAG, id);
@@ -126,7 +144,30 @@ export function ClipsList({ s, rows, onPlace }: { s: StudioDict; rows: ClipRow[]
                 )}
               </button>
               <span className="cldot" style={{ background: r.track?.color ?? "#777" }} />
-              <span className="clname">{r.take.name}</span>
+              {editing === id ? (
+                <input
+                  className="clname edit"
+                  autoFocus
+                  defaultValue={r.take.name}
+                  maxLength={120}
+                  onClick={(e) => e.stopPropagation()}
+                  onBlur={(e) => {
+                    onRename(id, e.target.value);
+                    setEditing(null);
+                    listRef.current?.focus();
+                  }}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    if (e.key === "Escape") {
+                      setEditing(null);
+                      listRef.current?.focus();
+                    }
+                  }}
+                />
+              ) : (
+                <span className="clname">{r.take.name}</span>
+              )}
               <span className="cltrack">{r.track?.name ?? ""}</span>
               <span className="cllen num">{time(takeSeconds(r.take))}</span>
             </div>
