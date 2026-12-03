@@ -91,6 +91,20 @@ export interface TrackSpec {
   height?: number;
   /** Kleur in de studio. */
   color?: string;
+  /**
+   * Bevroren (freeze, docs/offline.md): het spoor na zijn inserts en instrument, vooraf uitgerekend
+   * als take. De motor speelt die in plaats van de keten; fader, pan en sends blijven live. Geldt
+   * alleen zolang `key` klopt (`frozenOf` in nativeSpec.ts), anders klinkt het spoor gewoon live.
+   */
+  freeze?: Freeze;
+}
+
+/** Een bevroren spoor: welke take, waarvan (vingerafdruk) en hoe lang. */
+export interface Freeze {
+  takeId: string;
+  key: string;
+  /** Lengte van de take in seconden, vanaf het begin van het stuk. */
+  seconds: number;
 }
 
 /**

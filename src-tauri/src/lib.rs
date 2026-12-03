@@ -319,6 +319,113 @@ fn engine_load_file(audio: State<Audio>, projects: State<Projects>, take: String
     with(&audio, |e| e.load_sample(take, data))
 }
 
+/// Nieuw geluid van de motor (freeze, bounce in place, bewerken) als take: in de motor en
+/// bewaard. Met `dir` als wav in `Audio Files` van het project (de motor leest hem van
+/// schijf), anders krijgt het scherm de wav voor zijn eigen opslag. Vooraan altijd 8 bytes:
+/// het aantal monsters en kanalen (u32, little-endian); daarna de wav of het pad in het project.
+fn deliver(audio: &State<'_, Audio>, projects: &State<'_, Projects>, take: String, data: Vec<Vec<f32>>, dir: Option<String>, name: Option<String>) -> Result<tauri::ipc::Response, String> {
+    let rate = with(audio, |e| Ok(e.info().sample_rate))?;
+    let frames = data.first().map(|c| c.len()).unwrap_or(0) as u32;
+    let mut out = Vec::with_capacity(8);
+    out.extend_from_slice(&frames.to_le_bytes());
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    let bytes = ohmydaw_engine::edit::wav_float(&data, rate)?;
+    match dir {
+        Some(dir) => {
+            let d = PathBuf::from(dir);
+            projects::check_dir(projects, &d)?;
+            let rel = ohmydaw_project::audio_write(&d, ohmydaw_project::AUDIO, name.as_deref().unwrap_or("Bounce"), "wav", &bytes)?;
+            drop(bytes);
+            let file = ohmydaw_project::inside(&d, &rel)?;
+            with(audio, |e| e.load_disk_with_peaks(take.clone(), &file, &data).or_else(|_| e.load_sample(take, data)))?;
+            out.extend_from_slice(rel.as_bytes());
+        }
+        None => {
+            with(audio, |e| e.load_sample(take, data))?;
+            out.extend_from_slice(&bytes);
+        }
+    }
+    Ok(tauri::ipc::Response::new(out))
+}
+
+/// Freeze en bounce in place: spoor `track` uit `spec` offline uitgerekend, na zijn inserts en
+/// instrument en vóór fader en pan, van monster `from`, `frames` lang (met `keep` zonder de
+/// stilte achteraan, maar minstens `keep` monsters). Wordt take `take` (zie `deliver`).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn engine_render_take(
+    audio: State<'_, Audio>,
+    projects: State<'_, Projects>,
+    spec: ArrangementSpec,
+    from: u64,
+    frames: u64,
+    track: String,
+    keep: Option<u64>,
+    take: String,
+    dir: Option<String>,
+    name: Option<String>,
+) -> Result<tauri::ipc::Response, String> {
+    let job = with(&audio, |e| Ok(e.bounce_job(spec, from, frames, false)))?;
+    let data = tauri::async_runtime::spawn_blocking(move || {
+        job.run_tap(&track).map(|mut d| {
+            if let Some(k) = keep {
+                ohmydaw_engine::edit::trim_tail(&mut d, k.max(1) as usize);
+            }
+            d
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .ok_or("dat spoor staat niet in het stuk")?;
+    deliver(&audio, &projects, take, data, dir, name)
+}
+
+/// Bewerken zoals AudioSuite: monster `from` tot `to` van take `source`, met `ops` op volgorde
+/// (edit.rs). Het origineel blijft; de uitkomst wordt take `take` (zie `deliver`).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn engine_edit_take(
+    audio: State<'_, Audio>,
+    projects: State<'_, Projects>,
+    source: String,
+    from: i64,
+    to: i64,
+    ops: Vec<ohmydaw_engine::edit::EditOp>,
+    take: String,
+    dir: Option<String>,
+    name: Option<String>,
+) -> Result<tauri::ipc::Response, String> {
+    let (sample, rate) = with(&audio, |e| Ok((e.sample(&source).ok_or_else(|| "die take heeft de motor niet".to_string())?, e.info().sample_rate)))?;
+    if to <= from || to - from > rate as i64 * 3600 {
+        return Err("dat stuk klopt niet".into());
+    }
+    let data = tauri::async_runtime::spawn_blocking(move || {
+        let mut d = ohmydaw_engine::edit::read(&sample, from, to);
+        ohmydaw_engine::edit::apply(&mut d, &ops, rate);
+        d
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    deliver(&audio, &projects, take, data, dir, name)
+}
+
+/// Stilte weghalen: de stukken met geluid in monster `from` tot `to` van een take, als
+/// (van, tot) in monsters van de take (edit::sound_parts).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn engine_take_sound_parts(audio: State<'_, Audio>, take: String, from: i64, to: i64, threshold_db: f64, min_silence: f64, min_sound: f64, pad: f64) -> Result<Vec<(i64, i64)>, String> {
+    let (sample, rate) = with(&audio, |e| Ok((e.sample(&take).ok_or_else(|| "die take heeft de motor niet".to_string())?, e.info().sample_rate)))?;
+    if to <= from || to - from > rate as i64 * 3600 {
+        return Err("dat stuk klopt niet".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let d = ohmydaw_engine::edit::read(&sample, from, to);
+        ohmydaw_engine::edit::sound_parts(&d, rate, threshold_db, min_silence, min_sound, pad).into_iter().map(|(a, b)| (from + a as i64, from + b as i64)).collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// Een opname weggooien als alle takes eruit zijn.
 #[tauri::command]
 fn engine_discard_recording(app: tauri::AppHandle, path: String) -> Result<(), String> {
@@ -600,6 +707,9 @@ pub fn run() {
             engine_take_from_recording,
             engine_take_to_project,
             engine_load_file,
+            engine_render_take,
+            engine_edit_take,
+            engine_take_sound_parts,
             engine_discard_recording,
             engine_shutdown,
             engine_status,

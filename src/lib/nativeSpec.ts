@@ -23,12 +23,12 @@ import { timeMap, type TimeMap } from "./tempoMap";
 import type { Take } from "@/db/schema";
 import type { ArrangementSpec } from "@/lib/engine";
 import { rateOf, regionsOf } from "@/lib/regions";
-import { tracksOf, type SongData, type TrackSpec } from "@/lib/song";
+import { tracksOf, type Freeze, type SongData, type TrackSpec } from "@/lib/song";
 import { fxKey, fxLanes, inSeconds, PAN, VOLUME, type Automation } from "@/lib/automation";
 import { EFFECTS, takesKey, type Effect, type EffectType } from "@/lib/effects";
 import type { FxSpec } from "@/lib/engine";
-import { liveSends, routedInserts, sendKey } from "@/lib/sends";
-import { engineInstrument, notesInSeconds, playsKit, type Instrument } from "@/lib/midi";
+import { isAux, liveSends, routedInserts, sendKey } from "@/lib/sends";
+import { engineInstrument, instrumentOf, notesInSeconds, playsKit, type Instrument } from "@/lib/midi";
 import { drumNotes } from "@/lib/drums";
 
 /** Een vooraf uitgerekend spoor zoals de motor het kent. */
@@ -225,7 +225,68 @@ export interface SpecInput {
 /** Welke stems er voor dit project nodig zijn. */
 export function stemsNeeded(song: SongData, skip: ReadonlySet<string> = new Set(), fx = false): string[] {
   // De akkoorden zijn een liniaal, geen geluid (Jasper, 30-11-2026): geen begeleidingsstem meer.
-  return tracksOf(song).filter((t) => needsStem(t, fx, song) && !skip.has(t.id) && !inStemGroup(song, t, fx)).map((t) => t.id);
+  return tracksOf(song).filter((t) => needsStem(t, fx, song) && !skip.has(t.id) && !inStemGroup(song, t, fx) && !(fx && t.freeze && frozenOf(song, t))).map((t) => t.id);
+}
+
+// ---------------------------------------------------------------- freeze (docs/offline.md)
+
+/** Zonder de toestand van plug-ins: die meldt zich soms vanzelf anders, ook als er niets verandert. */
+const noState = <T extends object>(x: T | undefined) => (x ? JSON.parse(JSON.stringify(x, (k, v) => (k === "state" ? undefined : v))) : null);
+
+/**
+ * Een vingerafdruk van alles wat een bevroren spoor bepaalt: zijn regions of drumblokken, MIDI,
+ * instrument, inserts met hun lijnen, en de tempokaart. Fader, pan, sends en volume horen er
+ * niet bij: die blijven live, net als de lengte van het stuk (een langer stuk zonder nieuwe noten of
+ * regions klinkt hetzelfde). Takes doen er alleen toe via de regions (geluid verandert nooit).
+ */
+export function freezeKey(song: SongData, tr: TrackSpec): string {
+  const tracks = tracksOf(song);
+  const sound = [tr.drums ?? null, song.drumClips?.[tr.id] ?? [], song.regions?.[tr.id] ?? null, song.compByTrack?.[tr.id] ?? null, song.midiClips?.[tr.id] ?? []];
+  return hash(
+    JSON.stringify([
+      "freeze",
+      tr.kind ?? "audio",
+      song.bpm ?? 92,
+      song.tempos ?? null,
+      song.meters ?? null,
+      !!song.tape,
+      sound,
+      noState(tr.inserts),
+      fxLanes(tr.automation),
+      noState(tr.instrument),
+      tracks[0]?.id === tr.id,
+    ]),
+  );
+}
+
+/** De freeze van een spoor als die nog klopt (anders klinkt het gewoon live). */
+export function frozenOf(song: SongData, tr: TrackSpec): Freeze | null {
+  const f = tr.freeze;
+  return f && f.key === freezeKey(song, tr) ? f : null;
+}
+
+/** Of een spoor bevroren kan worden: het heeft eigen geluid door een keten of instrument, en geen sidechain. */
+export function canFreeze(song: SongData, tr: TrackSpec): boolean {
+  if (tr.kind === "group" || isAux(song, tr)) return false;
+  if ((tr.inserts ?? []).some((e) => !!e.sidechain)) return false;
+  return tr.kind === "drums" || !!tr.drums || (tr.inserts ?? []).some((e) => !e.bypass) || !!instrumentOf(tr, song);
+}
+
+/**
+ * Wat de motor voor een freeze of bounce in place uitrekent: alleen dit spoor, op 0 dB in het
+ * midden, zonder sends, groep, volume- en panlijn, recht naar een lege master. De motor vangt het
+ * op na de inserts (`engine_render_take`), dus fader en pan doen er hier niet toe, maar zo is het
+ * ook als mix gelijk.
+ */
+export function tapSpec(spec: ArrangementSpec, trackId: string): ArrangementSpec {
+  const t = spec.tracks.find((x) => x.id === trackId);
+  return {
+    tracks: t ? [{ ...t, volumeDb: 0, pan: 0, audible: true, invert: false, bus: undefined, sends: undefined, volumeAuto: undefined, panAuto: undefined }] : [],
+    masterDb: 0,
+    clickDb: -100,
+    clickPan: 0,
+    clickAudible: false,
+  };
 }
 
 export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = false }: SpecInput): ArrangementSpec {
@@ -290,7 +351,19 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
       ...tracks
         .filter((tr) => !skip.has(tr.id) && !inStemGroup(song, tr, fx))
         .map((tr) =>
-          needsStem(tr, fx, song)
+          fx && frozenOf(song, tr)
+            ? {
+              // Bevroren: de take in plaats van de keten; fader, pan, fase, lijnen, groep en sends blijven.
+              id: tr.id,
+              volumeDb: tr.volumeDb ?? 0,
+              pan: tr.pan ?? 0,
+              audible: audible(tr.id),
+              invert: !!tr.phase,
+              ...auto(tr.automation),
+              bus: groupOf(song, tr)?.id,
+              regions: [{ takeId: tr.freeze!.takeId, start: 0, offset: 0, length: tr.freeze!.seconds, fadeIn: 0, fadeOut: 0, gainDb: 0, raw: true }],
+            }
+            : needsStem(tr, fx, song)
             ? // Met `fx` is dit alleen de drumkit: zijn stem naast de eigen regions. Zonder: het hele spoor als stem.
               { ...stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase, tr.automation, fx ? regionSpecs(tr) : []), ...fxOf(tr), bus: groupOf(song, tr)?.id }
             : tr.kind === "group"

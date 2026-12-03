@@ -28,6 +28,8 @@ export interface RemoteStrip {
   sends?: import("@/components/studio/sendMenu").SendView[];
   targets?: { id: string; name: string }[];
   aux?: boolean;
+  /** Bevroren (freeze): dan opent een klik op de inserts het menu van de strook. */
+  frozen?: "frozen" | "stale";
 }
 
 /** Een menuregel zoals het hoofdvenster hem bouwt, zonder de handeling (die blijft daar). */
@@ -51,8 +53,8 @@ export type MixAction =
   | { kind: "send"; id: string; op: import("@/components/studio/sendMenu").SendOp }
   | { kind: "cmd"; cmd: string }
   /** Een insertmenu vragen (add: een effect erbij; fx: het menu van een effect) en een regel kiezen. */
-  | { kind: "menu"; id: string; which: "add" | "fx"; fx?: string; req: number }
-  | { kind: "pick"; id: string; which: "add" | "fx"; fx?: string; index: number }
+  | { kind: "menu"; id: string; which: "add" | "fx" | "track"; fx?: string; req: number }
+  | { kind: "pick"; id: string; which: "add" | "fx" | "track"; fx?: string; index: number }
   /** Een effect bijwerken (null: weghalen) vanuit het effectvenster in het losse venster. */
   | { kind: "fxSet"; id: string; fx: string; effect: import("./effects").Effect | null };
 

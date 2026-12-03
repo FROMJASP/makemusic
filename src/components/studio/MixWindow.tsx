@@ -5,6 +5,7 @@
 // Rechts de master. Alles werkt meteen, ook tijdens het afspelen: elk kanaal is
 // een vaste weg in het mengpaneel (src/lib/mixer.ts).
 
+import { FrozenMark } from "./FrozenMark";
 import { useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import { dbToFader, faderToDb, formatDb, formatPan } from "@/lib/mixer";
@@ -40,7 +41,7 @@ export interface StripSpec {
   /** Een leeg vakje aangeklikt: kies een effect. */
   onAddInsert?(e: React.MouseEvent): void;
   /** Een effect aangeklikt: open het. */
-  onOpenInsert?(id: string): void;
+  onOpenInsert?(id: string, e?: React.MouseEvent): void;
   /** Rechtermuisknop op een effect. */
   onInsertMenu?(id: string, e: React.MouseEvent): void;
   /** Geselecteerd (zoals in de sporenlijst); klik selecteert, Shift reeks, Ctrl/Cmd erbij. */
@@ -59,6 +60,10 @@ export interface StripSpec {
   onSendPan?(id: string, pan: number): void;
   /** Een aux (ontvangt sends, geen eigen geluid): een klein teken op het naambordje. */
   aux?: boolean;
+  /** Bevroren (freeze): een sneeuwvlok op het naambordje, de inserts staan vast. */
+  frozen?: "frozen" | "stale";
+  /** Rechtsklik op het naambordje: het menu van het spoor (freeze, bounce in place). */
+  onMenu?(e: React.MouseEvent): void;
   /** Automation: van wie de lijnen zijn (spoor-id of `__master`), en de modus met zijn menu. */
   auto?: string;
   autoMode?: AutoMode;
@@ -202,7 +207,7 @@ function Strip({ st, s, rows, dx = 0, onPlateDown, wasDragged }: {
         st.onSelect?.(e);
       }}
     >
-      <div className="sec ins">
+      <div className={`sec ins ${st.frozen === "frozen" ? "frozen" : ""}`}>
         {["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].slice(0, MAX_INSERTS).map((x, i) => {
           const fx = st.inserts?.[i];
           if (!st.inserts) return <span key={x} className="slot off" />;
@@ -220,7 +225,7 @@ function Strip({ st, s, rows, dx = 0, onPlateDown, wasDragged }: {
               key={x}
               className={`slot fx on ${fx.bypass ? "bypass" : ""}`}
               title={`${effectName(fx, s.fxNames)}${fx.bypass ? ` (${s.fxBypass})` : ""}`}
-              onClick={() => st.onOpenInsert?.(fx.id)}
+              onClick={(e) => st.onOpenInsert?.(fx.id, e)}
               onContextMenu={(e) => st.onInsertMenu?.(fx.id, e)}
             >
               {effectName(fx, s.fxNames)}
@@ -298,8 +303,10 @@ function Strip({ st, s, rows, dx = 0, onPlateDown, wasDragged }: {
           title={st.onRename ? `${st.name}. ${s.renameHint}` : st.name}
           onDoubleClick={() => st.onRename && setRenaming(true)}
           onPointerDown={onPlateDown}
+          onContextMenu={st.onMenu && ((e) => { e.preventDefault(); st.onMenu!(e); })}
         >
           <span>{st.name}</span>
+          {st.frozen && <FrozenMark state={st.frozen} onClick={st.onMenu} />}
           {st.aux && <em className="auxmark">{SENDS.aux}</em>}
         </div>
       )}

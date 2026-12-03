@@ -6,7 +6,7 @@
 // pnpm verify:native
 
 import type { Take } from "../src/db/schema";
-import { buildSpec, needsStem, stemMembers, stemsNeeded, stemKey, takeSegments } from "../src/lib/nativeSpec";
+import { buildSpec, canFreeze, freezeKey, frozenOf, needsStem, stemMembers, stemsNeeded, stemKey, takeSegments, tapSpec } from "../src/lib/nativeSpec";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "../src/lib/comps";
 import { defaultKit } from "../src/lib/drums";
 import { constantMap, TimeMap } from "../src/lib/tempoMap";
@@ -345,6 +345,40 @@ check("tempokaart: lus in 3/4", takeSegments({ ...base, map: meter, to: 4, loopi
   const bn = buildSpec({ song: both, takes: [], audible: () => true, stems: {}, fx: true }).tracks[0].notes ?? [];
   check("MIDI-blok en patroon samen", [bn.length, bn[0]], [14, { start: 0, length: 0.5, pitch: 49, vel: 80 }]);
   check("export via de motor bij een plug-in met patronen", [usesMidi(plug), usesMidi(auto)], [true, false]);
+}
+
+// Freeze (docs/offline.md): een bevroren spoor speelt zijn take in plaats van zijn keten; fader,
+// pan, fase, lijnen en sends blijven. Verandert er iets aan wat erin ging, dan klinkt het weer live.
+{
+  const fsong: SongData = {
+    key: { tonic: "C", mode: "major" },
+    bpm: 120,
+    sections: [{ id: "a", name: "A", bars: bars(4) }],
+    tracks: [
+      { id: "v", name: "Vocal", channel: 0, armed: false, volumeDb: -2, pan: 0.3, phase: true, inserts: [newEffect("reverb")], sends: [{ id: "s1", to: "x", db: -6 }], automation: { volume: [{ at: 0, v: -2 }, { at: 2, v: -8 }] } },
+      { id: "x", name: "Aux", channel: 0, armed: false },
+    ],
+    regions: { v: [{ id: "r", takeId: "t1", start: 0, offset: 0, length: 4, fadeIn: 0, fadeOut: 0 }] },
+  };
+  const ftakes = [take("t1", "v")];
+  const live = buildSpec({ song: fsong, takes: ftakes, audible: () => true, stems: {}, fx: true }).tracks[0];
+  check("freeze: kan (inserts), aux niet", [canFreeze(fsong, fsong.tracks![0]), canFreeze(fsong, fsong.tracks![1])], [true, false]);
+  const key = freezeKey(fsong, fsong.tracks![0]);
+  const frozen: SongData = { ...fsong, tracks: [{ ...fsong.tracks![0], freeze: { takeId: "F", key, seconds: 13 } }, fsong.tracks![1]] };
+  const fs = buildSpec({ song: frozen, takes: ftakes, audible: () => true, stems: {}, fx: true }).tracks[0];
+  check("freeze: de take als ruwe region vanaf nul", fs.regions, [{ takeId: "F", start: 0, offset: 0, length: 13, fadeIn: 0, fadeOut: 0, gainDb: 0, raw: true }]);
+  check("freeze: geen inserts, instrument of noten", [fs.inserts, fs.instrument, fs.notes], [undefined, undefined, undefined]);
+  check("freeze: fader, pan, fase, volumelijn en send blijven", [fs.volumeDb, fs.pan, fs.invert, fs.volumeAuto, fs.sends], [live.volumeDb, live.pan, live.invert, live.volumeAuto, live.sends]);
+  check("freeze: fader en pan horen niet bij de afdruk", freezeKey({ ...frozen, tracks: [{ ...frozen.tracks![0], volumeDb: 4, pan: -1 }, frozen.tracks![1]] }, { ...frozen.tracks![0], volumeDb: 4, pan: -1 }), key);
+  const moved: SongData = { ...frozen, regions: { v: [{ id: "r", takeId: "t1", start: 1, offset: 0, length: 4, fadeIn: 0, fadeOut: 0 }] } };
+  check("freeze: region verplaatst, dan weer live", frozenOf(moved, moved.tracks![0]), null);
+  check("freeze: live met zijn inserts", buildSpec({ song: moved, takes: ftakes, audible: () => true, stems: {}, fx: true }).tracks[0].inserts?.length, 1);
+  const tap = tapSpec(buildSpec({ song: fsong, takes: ftakes, audible: () => true, stems: {}, fx: true }), "v");
+  check("freeze: tap-spec is alleen het spoor, 0 dB, midden, zonder sends", [tap.tracks.length, tap.tracks[0].volumeDb, tap.tracks[0].pan, tap.tracks[0].invert, tap.tracks[0].sends, tap.tracks[0].volumeAuto, tap.masterDb, tap.masterInserts, tap.clickAudible], [1, 0, 0, false, undefined, undefined, 0, undefined, false]);
+  // Een plug-in die zijn toestand opnieuw meldt maakt de freeze niet ongeldig.
+  const plugged: SongData = { ...fsong, tracks: [{ ...fsong.tracks![0], inserts: [{ ...newPluginEffect({ format: "clap", path: "/p.clap", id: "p", name: "P", vendor: "" }), id: "pp" }] }, fsong.tracks![1]] };
+  const restated: SongData = { ...plugged, tracks: [{ ...plugged.tracks![0], inserts: [{ ...plugged.tracks![0].inserts![0], state: "QUJD" }] }, plugged.tracks![1]] };
+  check("freeze: toestand van een plug-in telt niet", freezeKey(restated, restated.tracks![0]), freezeKey(plugged, plugged.tracks![0]));
 }
 
 if (failures) {

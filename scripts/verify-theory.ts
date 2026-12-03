@@ -16,7 +16,7 @@ import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../sr
 import { detectPitch } from "../src/lib/pitch";
 import { encodeWav } from "../src/lib/wav";
 import { moveTo, orderOf } from "../src/lib/trackOrder";
-import { growToFit, regionTime, plainTime, rateOf, MAX_RATE } from "../src/lib/regions";
+import { growToFit, keepParts, regionTime, plainTime, rateOf, MAX_RATE } from "../src/lib/regions";
 import { TimeMap, constantMap, cleanTempos, cleanMeters } from "../src/lib/tempoMap";
 import { resample } from "../src/lib/varispeed";
 import { audibleNotes, notesInSeconds, splitMidiClip, quantize as quantizeNotes, barsFor, pitchName, isBlackKey, recordedClip } from "../src/lib/midi";
@@ -1444,6 +1444,23 @@ check("pan midden", formatPan(0), "0");
 }
 
 // -------------------------------------------------------------------------
+// Stilte weghalen (keepParts, docs/offline.md). Met de hand: 120 bpm is 2 s per maat. Region op maat 1,
+// uit het bestand van 0,5 tot 4,5 s, fade in 0,1 en uit 0,2. Geluid op 0,3-1,0 / 2,0-2,6 / 4,4-5,0 s.
+{
+  const T = plainTime(constantMap(120));
+  const r = { id: "a", takeId: "t", start: 1, offset: 0.5, length: 4, fadeIn: 0.1, fadeOut: 0.2 };
+  let n = 0;
+  const parts = keepParts(r, [[0.3, 1.0], [2.0, 2.6], [4.4, 5.0]], T, () => `n${++n}`);
+  // Geknipt op de region: 0,5-1,0 (begint op de oude rand: zijn fade in), 2,0-2,6, 4,4-4,5 (eindigt op de oude rand).
+  check("stilte weghalen: id's", parts.map((x) => x.id), ["a", "n1", "n2"]);
+  check("stilte weghalen: plek in maten (1 + (van - 0,5) / 2)", parts.map((x) => Math.round(x.start * 1000) / 1000), [1, 1.75, 2.95]);
+  check("stilte weghalen: offset en lengte", parts.map((x) => [x.offset, Math.round(x.length * 1000) / 1000]), [[0.5, 0.5], [2.0, 0.6], [4.4, 0.1]]);
+  // Fades: aan een oude rand de oude fade, elders 5 ms. Het laatste stuk is 0,1 s maar wordt minstens MIN_LENGTH (0,05) lang: blijft 0,1.
+  // Zijn fade uit is 0,2 maar niet langer dan de helft (0,05).
+  check("stilte weghalen: fades", parts.map((x) => [Math.round(x.fadeIn * 1000) / 1000, Math.round(x.fadeOut * 1000) / 1000]), [[0.1, 0.005], [0.005, 0.005], [0.005, 0.05]]);
+  check("stilte weghalen: niets gevonden", keepParts(r, [[6, 7]], T, () => "x"), []);
+}
+
 if (failures > 0) {
   console.log(`\n${failures} controle(s) mislukt.`);
   process.exit(1);

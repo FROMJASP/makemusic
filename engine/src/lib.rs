@@ -9,6 +9,7 @@ pub mod capture;
 pub mod click;
 pub mod devices;
 pub mod disk;
+pub mod edit;
 pub mod engine;
 pub mod fx;
 pub mod instrument;

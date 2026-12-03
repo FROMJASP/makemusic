@@ -64,12 +64,15 @@ import { keepStorage } from "@/lib/takeStore";
 import { localBackend, serverBackend, type ProjectBackend } from "@/lib/projectStore";
 import { diff as songDiff, apply as songApply } from "@/lib/songPatch";
 import { clearUnsaved, stashUnsaved, unsavedFor } from "@/lib/saveRescue";
-import { engineBounce, enginePlugins, engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, runningSampleRate, watchEngine } from "@/lib/nativePlayback";
+import { engineBounce, engineOffline, enginePlugins, engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, runningSampleRate, watchEngine } from "@/lib/nativePlayback";
 import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
-import { buildSpec, takeSegments } from "@/lib/nativeSpec";
+import { buildSpec, canFreeze, frozenOf, takeSegments } from "@/lib/nativeSpec";
+import { bounceTrack, editRegionAudio, FREEZE_TAIL, FREEZE_TRACK, freezeTrack, soundParts, STRIP_DEFAULT, type EditKind, type OfflineCtx } from "@/lib/offline";
+import { OFFLINE } from "@/i18n/offline";
+import { FrozenMark } from "./FrozenMark";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
 import { rememberProject } from "@/lib/lastProject";
-import { engine, type ArrangementSpec, type MidiPort, type MidiTake, type MonitorSpec, type PluginStatus, type Recording as EngineRecording } from "@/lib/engine";
+import { engine, hasEngine, type EditOp, type ArrangementSpec, type MidiPort, type MidiTake, type MonitorSpec, type PluginStatus, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
@@ -91,7 +94,7 @@ import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/
 import { bounceViaEngine, usesMidi, usesPlugins } from "@/lib/engineBounce";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
-import { growToFit, crossfade, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
+import { growToFit, crossfade, keepParts, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
 import { timeMap, type TimeMap } from "@/lib/tempoMap";
 import { TEMPO } from "@/i18n/tempo";
 import { MeterRuler, meterGrid, TempoRuler } from "./TempoRulers";
@@ -956,6 +959,263 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setSelTracks(new Set(made));
     }
   }
+  // ---------------------------------------------------------------- freeze, bounce in place, bewerken
+  // Alles rekent de motor (src/lib/offline.ts, docs/offline.md). Het origineel blijft: een freeze
+  // laat de keten staan, een bounce legt een nieuw spoor neer, een bewerking een nieuwe take.
+  const offlineOk = () => hasEngine() && engineOffline();
+  const offlineCtx = (): OfflineCtx => ({ song: dataRef.current, takes: takesRef.current, store, songId: song.id });
+  const [offlineBusy, setOfflineBusy] = useState(false);
+  async function offlineRun<T>(label: string, job: () => Promise<T>): Promise<T | null> {
+    if (offlineBusy) return null;
+    if (!offlineOk()) {
+      setNotice(OFFLINE.needsApp);
+      return null;
+    }
+    if (transport.current) stop();
+    setOfflineBusy(true);
+    setNotice(label);
+    try {
+      const out = await job();
+      setNotice(null);
+      return out;
+    } catch (e) {
+      console.error("offline", e);
+      setNotice(OFFLINE.failed(e instanceof Error ? e.message : String(e)));
+      return null;
+    } finally {
+      setOfflineBusy(false);
+    }
+  }
+  /** Bevroren en nog geldig, bevroren maar veranderd, of niet. */
+  const freezeState = (tr: TrackSpec): "frozen" | "stale" | null => (!tr.freeze ? null : frozenOf(data, tr) ? "frozen" : "stale");
+  async function freezeTracks(ids: string[]) {
+    for (const id of ids) {
+      const tr = tracksOf(dataRef.current).find((t) => t.id === id);
+      if (!tr || !canFreeze(dataRef.current, tr)) continue;
+      const old = tr.freeze?.takeId;
+      const got = await offlineRun(OFFLINE.freezing(tr.name), () => freezeTrack(offlineCtx(), id, `${tr.name} (freeze)`));
+      if (!got) return;
+      update((d) => {
+        d.tracks = tracksOf(d).map((t) => (t.id === id ? { ...t, freeze: got.freeze } : t));
+        // Een oude freeze telt als weggegooid (opruimen haalt hem weg, Ctrl+Z zet hem terug).
+        if (old) d.removedTakes = [...new Set([...(d.removedTakes ?? []), old])];
+      });
+      await refreshTakes();
+    }
+  }
+  function unfreezeTracks(ids: string[]) {
+    update((d) => {
+      const gone: string[] = [];
+      d.tracks = tracksOf(d).map((t) => {
+        if (!ids.includes(t.id) || !t.freeze) return t;
+        gone.push(t.freeze.takeId);
+        const c = { ...t };
+        delete c.freeze;
+        return c;
+      });
+      if (gone.length) d.removedTakes = [...new Set([...(d.removedTakes ?? []), ...gone])];
+    });
+  }
+  /** De freeze-regels voor een spoor (spoorkop, mixer). */
+  function freezeItems(tr: TrackSpec): MenuItem[] {
+    if (tr.kind === "group") return [];
+    const ids = (chosen.has(tr.id) ? [...chosen] : [tr.id]).filter((id) => {
+      const t = tracks.find((x) => x.id === id);
+      return !!t && t.kind !== "group";
+    });
+    const st = freezeState(tr);
+    const can = canFreeze(data, tr) && offlineOk() && !offlineBusy;
+    return [
+      st
+        ? { label: OFFLINE.unfreeze, onClick: () => unfreezeTracks(ids) }
+        : { label: ids.length > 1 ? OFFLINE.freezeTracks(ids.length) : OFFLINE.freeze, disabled: !can, hint: offlineOk() ? undefined : OFFLINE.needsApp, onClick: () => void freezeTracks(ids) },
+      ...(st === "stale" ? [{ label: OFFLINE.refreeze, disabled: !can, onClick: () => void freezeTracks([tr.id]) }] : []),
+      { label: OFFLINE.bounce, disabled: !offlineOk() || offlineBusy || isAux(data, tr), onClick: () => void bounceTrackInPlace(tr.id) },
+    ];
+  }
+  /**
+   * Bounce in place: het spoor (of `regionIds`, van maat `from` tot `to`) met zijn inserts als
+   * nieuwe take op een nieuw spoor eronder, met dezelfde fader, pan, sends en groep. Het origineel:
+   * een heel spoor wordt gedempt, gekozen stukken gaan van het spoor af (hun takes blijven, Ctrl+Z).
+   */
+  async function bounceTrackInPlace(trackId: string, part?: { from: number; to: number; regionIds: ReadonlySet<string>; list?: Region[] }) {
+    const tr = tracksOf(dataRef.current).find((t) => t.id === trackId);
+    // Met net geknipte stukken: rekenen met de lijst na het knippen.
+    const ctx0 = offlineCtx();
+    if (part?.list) ctx0.song = { ...ctx0.song, regions: { ...(ctx0.song.regions ?? {}), [trackId]: part.list } };
+    if (!tr) return;
+    const from = part?.from ?? 0;
+    const to = part?.to ?? Math.max(1, songEnd());
+    const name = OFFLINE.bounceName(tr.name);
+    const got = await offlineRun(OFFLINE.bouncing(tr.name), () => bounceTrack(ctx0, trackId, from, to, part ? 0 : FREEZE_TAIL, name, part?.regionIds));
+    if (!got) return;
+    const nid = crypto.randomUUID();
+    update((d) => {
+      const list = tracksOf(d);
+      const keepLanes = Object.fromEntries(Object.entries(tr.automation ?? {}).filter(([k]) => !parseFx(k)));
+      const copy: TrackSpec = {
+        id: nid,
+        name,
+        channel: tr.channel,
+        armed: false,
+        ...(tr.volumeDb !== undefined ? { volumeDb: tr.volumeDb } : {}),
+        ...(tr.pan !== undefined ? { pan: tr.pan } : {}),
+        ...(tr.phase ? { phase: true } : {}),
+        ...(tr.group ? { group: tr.group } : {}),
+        ...(tr.color ? { color: tr.color } : {}),
+        ...(tr.sends?.length ? { sends: tr.sends.map((x) => ({ ...x, id: crypto.randomUUID() })) } : {}),
+        ...(Object.keys(keepLanes).length ? { automation: keepLanes } : {}),
+        ...(got.channels > 1 ? { stereo: true } : {}),
+      };
+      // Sends met een lijn: de lijn hoort bij het nieuwe send-id.
+      if (copy.sends && copy.automation) {
+        const ren = new Map((tr.sends ?? []).map((x, i) => [sendKey(x.id), sendKey(copy.sends![i].id)]));
+        copy.automation = Object.fromEntries(Object.entries(copy.automation).map(([k, v]) => [ren.get(k) ?? k, v]));
+      }
+      const at = list.findIndex((t) => t.id === trackId);
+      d.tracks = [...list.slice(0, at + 1), copy, ...list.slice(at + 1)];
+      d.regions = { ...(d.regions ?? {}), [nid]: [{ id: crypto.randomUUID(), takeId: got.take.id, start: from, offset: 0, length: got.seconds, fadeIn: 0, fadeOut: 0 }] };
+      if (part) {
+        const first = list[0].id;
+        const gone = (x: { id: string }) => !part.regionIds.has(x.id);
+        d.regions[trackId] = (d.regions[trackId] ?? regionsOf(d, takesRef.current, trackId, first)).filter(gone);
+        if (d.midiClips?.[trackId]) d.midiClips = { ...d.midiClips, [trackId]: d.midiClips[trackId].filter(gone) };
+        if (d.drumClips?.[trackId]) d.drumClips = { ...d.drumClips, [trackId]: d.drumClips[trackId].filter(gone) };
+      }
+    });
+    if (!part) setMute((m) => ({ ...m, [trackId]: true }));
+    setSelected(nid);
+    setSelTracks(new Set([nid]));
+    await refreshTakes();
+  }
+
+  /**
+   * Waar een bewerking op werkt: de region (of alle gekozen regions als hij erbij hoort), met
+   * een tijdselectie alleen het stuk erin (de region wordt daar geknipt). Per spoor de knippen
+   * (vaste id's, zodat ze later in één keer met de uitkomst vastgelegd worden) en de doelen.
+   */
+  function editTargets(trackId: string, r: Region): { trackId: string; cuts: { id: string; at: number; newId: string }[]; regions: Region[]; list: Region[] }[] {
+    const picked = multi.has(`r:${trackId}:${r.id}`) ? [...multi].filter((k) => k.startsWith("r:")).map((k) => ({ trackId: k.split(":")[1], id: k.split(":").slice(2).join(":") })) : [{ trackId, id: r.id }];
+    const byTrack = new Map<string, string[]>();
+    for (const p of picked) byTrack.set(p.trackId, [...(byTrack.get(p.trackId) ?? []), p.id]);
+    const out: { trackId: string; cuts: { id: string; at: number; newId: string }[]; regions: Region[]; list: Region[] }[] = [];
+    for (const [tid, ids] of byTrack) {
+      let list = regionsOf(data, takes, tid, firstTrackId);
+      const cuts: { id: string; at: number; newId: string }[] = [];
+      let want = new Set(ids);
+      if (sel) {
+        // Alleen het stuk in de selectie: knippen op begin en eind, het middelste stuk telt.
+        for (const at of [sel.from, sel.to]) {
+          for (const x of list) {
+            if (!want.has(x.id) || at <= x.start + 1e-9 || at >= regionEnd(x, rtime) - 1e-9) continue;
+            const newId = crypto.randomUUID();
+            cuts.push({ id: x.id, at, newId });
+            list = splitRegion(list, x.id, at, rtime, newId);
+            if (at === sel.from) want = new Set([...want].filter((w) => w !== x.id).concat(newId));
+            else want.add(newId);
+            break;
+          }
+        }
+        want = new Set([...want].filter((w) => {
+          const x = list.find((y) => y.id === w);
+          return !!x && x.start >= sel.from - 1e-9 && regionEnd(x, rtime) <= sel.to + 1e-9;
+        }));
+      }
+      out.push({ trackId: tid, cuts, regions: list.filter((x) => want.has(x.id)), list });
+    }
+    return out;
+  }
+  /** Een bewerking (normaliseren, omkeren, gain, fades) op de doelen: per region een nieuwe take. */
+  async function processAudio(trackId: string, r: Region, what: EditKind, ops: (x: Region) => EditOp[], after: (x: Region) => Partial<Region> = () => ({})) {
+    const targets = editTargets(trackId, r);
+    const byTake = new Map(takes.map((t) => [t.id, t]));
+    const made = await offlineRun(OFFLINE.processing(OFFLINE.opNames[what]), async () => {
+      const res: { trackId: string; id: string; take: Take; region: Region }[] = [];
+      for (const t of targets)
+        for (const x of t.regions) {
+          const name = OFFLINE.editedName(byTake.get(x.takeId)?.name ?? "", OFFLINE.opNames[what]);
+          const take = await editRegionAudio(offlineCtx(), x, ops(x), name);
+          res.push({ trackId: t.trackId, id: x.id, take, region: x });
+        }
+      return res;
+    });
+    if (!made?.length) return;
+    applyEdits(targets, made.map((m) => ({ ...m, fn: (x: Region) => ({ ...x, takeId: m.take.id, offset: 0, ...after(x) }) })), made.map((m) => m.take));
+    await refreshTakes();
+  }
+  /** De knippen en de nieuwe regions in één keer (één Ctrl+Z). */
+  function applyEdits(targets: ReturnType<typeof editTargets>, edits: { trackId: string; id: string; fn: (x: Region) => Region | Region[] }[], extra: Take[] = []) {
+    update((d) => {
+      const first = tracksOf(d)[0].id;
+      const all = [...takesRef.current, ...extra];
+      const rt = rtimeOf(d);
+      for (const t of targets) {
+        let list = regionsOf(d, all, t.trackId, first).map((x) => ({ ...x }));
+        for (const c of t.cuts) list = splitRegion(list, c.id, c.at, rt, c.newId);
+        list = list.flatMap((x) => {
+          const e = edits.find((m) => m.trackId === t.trackId && m.id === x.id);
+          return e ? e.fn(x) : [x];
+        });
+        d.regions = { ...(d.regions ?? {}), [t.trackId]: list.sort((p, q) => p.start - q.start) };
+      }
+    });
+  }
+  /** Stilte weghalen: de regions opgeknipt in de stukken met geluid (zelfde take, niets nieuws op schijf). */
+  async function stripSilence(trackId: string, r: Region) {
+    const v = await askText(OFFLINE.stripAsk, { title: OFFLINE.stripSilence.replace("…", ""), value: String(STRIP_DEFAULT.thresholdDb) });
+    if (v === null) return;
+    const thresholdDb = Math.max(-120, Math.min(0, Number(v.replace(",", ".")) || STRIP_DEFAULT.thresholdDb));
+    const targets = editTargets(trackId, r);
+    const found = await offlineRun(OFFLINE.processing(OFFLINE.stripSilence.replace("…", "")), async () => {
+      const res: { trackId: string; id: string; parts: [number, number][] }[] = [];
+      for (const t of targets) for (const x of t.regions) res.push({ trackId: t.trackId, id: x.id, parts: await soundParts(x, { ...STRIP_DEFAULT, thresholdDb }) });
+      return res;
+    });
+    if (!found) return;
+    if (found.every((f) => !f.parts.length)) return setNotice(OFFLINE.stripNone);
+    applyEdits(targets, found.map((f) => ({ trackId: f.trackId, id: f.id, fn: (x: Region) => keepParts(x, f.parts, rtimeOf(dataRef.current), () => crypto.randomUUID()) })));
+  }
+  /** De PROCESS-regels in het menu van een region. */
+  function processItems(trackId: string, r: Region): MenuItem[] {
+    const off = !offlineOk() || offlineBusy;
+    const hint = offlineOk() ? undefined : OFFLINE.needsApp;
+    const num = async (ask: string, title: string, def: number) => {
+      const v = await askText(ask, { title: title.replace("…", ""), value: String(def) });
+      if (v === null) return null;
+      const n = Number(v.replace(",", "."));
+      return Number.isFinite(n) ? n : null;
+    };
+    return [
+      { kind: "title", label: OFFLINE.processTitle },
+      { label: OFFLINE.normalize, disabled: off, hint, onClick: async () => {
+        const db = await num(OFFLINE.normalizeAsk, OFFLINE.normalize, -0.1);
+        if (db !== null) void processAudio(trackId, r, "normalize", () => [{ type: "normalize", db: Math.min(0, Math.max(-60, db)) }]);
+      } },
+      { label: OFFLINE.gain, disabled: off, hint, onClick: async () => {
+        const db = await num(OFFLINE.gainAsk, OFFLINE.gain, 3);
+        if (db !== null) void processAudio(trackId, r, "gain", () => [{ type: "gain", db: Math.min(48, Math.max(-96, db)) }]);
+      } },
+      { label: OFFLINE.reverse, disabled: off, hint, onClick: () => void processAudio(trackId, r, "reverse", () => [{ type: "reverse" }], (x) => ({ fadeIn: x.fadeOut, fadeOut: x.fadeIn })) },
+      { label: OFFLINE.fadeIn, disabled: off, hint, onClick: async () => {
+        const ms = await num(OFFLINE.fadeAsk, OFFLINE.fadeIn, Math.round((r.fadeIn || 0.5) * 1000));
+        if (ms !== null && ms > 0) void processAudio(trackId, r, "fadeIn", () => [{ type: "fadeIn", sec: ms / 1000 }], () => ({ fadeIn: 0 }));
+      } },
+      { label: OFFLINE.fadeOut, disabled: off, hint, onClick: async () => {
+        const ms = await num(OFFLINE.fadeAsk, OFFLINE.fadeOut, Math.round((r.fadeOut || 0.5) * 1000));
+        if (ms !== null && ms > 0) void processAudio(trackId, r, "fadeOut", () => [{ type: "fadeOut", sec: ms / 1000 }], () => ({ fadeOut: 0 }));
+      } },
+      { label: OFFLINE.stripSilence, disabled: off, hint, onClick: () => void stripSilence(trackId, r) },
+      { label: OFFLINE.bounceRegions(editTargets(trackId, r).reduce((n, t) => n + t.regions.length, 0)), disabled: off, hint, onClick: () => {
+        const t = editTargets(trackId, r).find((x) => x.trackId === trackId);
+        if (!t?.regions.length) return;
+        const from = Math.min(...t.regions.map((x) => x.start));
+        const to = Math.max(...t.regions.map((x) => regionEnd(x, rtime)));
+        if (t.cuts.length) applyEdits([t], []);
+        void bounceTrackInPlace(trackId, { from, to, regionIds: new Set(t.regions.map((x) => x.id)), list: t.list });
+      } },
+    ];
+  }
+
   function deleteTrack(id: string) {
     deleteTracks(chosen.has(id) ? [...chosen] : [id]);
   }
@@ -969,7 +1229,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [cleaning, setCleaning] = useState(false);
   const trackIdSet = new Set(tracks.map((t) => t.id));
   const removedSet = new Set(data.removedTakes ?? []);
-  const unusedTakes = allTakes.filter((t) => removedSet.has(t.id) || !trackIdSet.has(trackOfTake(t, firstTrackId)));
+  // De take van een freeze hoort bij geen spoor, maar is in gebruik zolang een spoor ernaar wijst.
+  const freezeTakes = new Set(tracks.flatMap((t) => (t.freeze ? [t.freeze.takeId] : [])));
+  const unusedTakes = allTakes.filter((t) => !freezeTakes.has(t.id) && (removedSet.has(t.id) || !trackIdSet.has(trackOfTake(t, firstTrackId))));
   const hiddenUnused = takes.filter((t) => !unusedTakes.includes(t) && tracks.some((tr) => tr.hiddenTakes?.includes(t.id)));
   const durOf = (list: Take[]) => {
     const sec = Math.round(list.reduce((n, t) => n + t.durationMs, 0) / 1000);
@@ -2796,7 +3058,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const used = new Set<string>();
     for (const t of tracks) for (const r of regionsOf(data, takes, t.id, firstTrackId)) used.add(r.takeId);
     const miss = new Set(missing);
-    return takes.map((take) => {
+    // Freeze-takes horen niet in de lijst: die zijn van het spoor, niet van jou.
+    return takes.filter((take) => take.trackId !== FREEZE_TRACK).map((take) => {
       const i = tracks.findIndex((t) => t.id === take.trackId);
       const tr = i >= 0 ? tracks[i] : null;
       return { take, track: tr ? { name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] } : null, used: used.has(take.id), missing: miss.has(take.id) };
@@ -2933,6 +3196,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         },
       },
       { kind: "sep" },
+      ...processItems(trackId, r),
+      { kind: "sep" },
       {
         label: s.deleteRegion,
         hint: hot.label("clear"),
@@ -3062,6 +3327,25 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       record: toggleRecord,
       loop: () => setLoop((v) => !v),
       loopSelection: () => loopSelection(),
+      freezeTrack: () => {
+        const ids = (chosen.size ? [...chosen] : [selected]).filter((id) => tracks.some((t) => t.id === id && t.kind !== "group"));
+        const first = tracks.find((t) => t.id === ids[0]);
+        if (!first) return;
+        if (first.freeze) unfreezeTracks(ids);
+        else void freezeTracks(ids);
+      },
+      bounceInPlace: () => {
+        if (selRegion) {
+          const r = regionsOf(data, takes, selRegion.trackId, firstTrackId).find((x) => x.id === selRegion.id);
+          const item = r && processItems(selRegion.trackId, r).at(-1);
+          if (item && "onClick" in item) void item.onClick?.();
+          return;
+        }
+        const ids = chosen.size ? [...chosen] : [selected];
+        void (async () => {
+          for (const id of ids) await bounceTrackInPlace(id);
+        })();
+      },
       duplicate: () => duplicateSelection(),
       click: () => setClick((v) => !v),
       countIn: () => toggleCountIn(),
@@ -3865,12 +4149,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: s.fxRemove, onClick: () => editInserts(strip, (l) => l.filter((x) => x.id !== id)) },
     ];
   };
-  const insertProps = (strip: string) => ({
-    inserts: insertsOf(strip),
-    onAddInsert: (e: React.MouseEvent) => ctx.open(e, addInsertItems(strip)),
-    onOpenInsert: (id: string) => openInsert(strip, id),
-    onInsertMenu: (id: string, e: React.MouseEvent) => ctx.open(e, insertItems(strip, id)),
-  });
+  const insertProps = (strip: string) => {
+    // Bevroren: de inserts staan vast (zoals in Logic); een klik biedt Unfreeze aan.
+    const ftr = tracks.find((t) => t.id === strip);
+    const frozen = !!ftr && freezeState(ftr) === "frozen";
+    const frozenMenu = (e: React.MouseEvent) => ctx.open(e, [{ kind: "title", label: OFFLINE.frozen.toUpperCase() }, ...freezeItems(ftr!)]);
+    return {
+      inserts: insertsOf(strip),
+      onAddInsert: (e: React.MouseEvent) => (frozen ? frozenMenu(e) : ctx.open(e, addInsertItems(strip))),
+      onOpenInsert: (id: string, e?: React.MouseEvent) => (frozen ? e && frozenMenu(e) : openInsert(strip, id)),
+      onInsertMenu: (id: string, e: React.MouseEvent) => (frozen ? frozenMenu(e) : ctx.open(e, insertItems(strip, id))),
+    };
+  };
 
   function setMix(part: "click" | "chords", fn: (x: { volumeDb?: number; pan?: number }) => void) {
     update((d) => {
@@ -4049,7 +4339,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setAutoLanes((m) => ({ ...m, [id]: sendKey(op.auto) }));
     }
   }
+  /** Het menu van een strook (rechtsklik op het naambordje): freeze en bounce in place. */
+  const stripMenuItems = (id: string): MenuItem[] => {
+    const tr = tracks.find((t) => t.id === id);
+    return tr ? [{ kind: "title", label: tr.name.toUpperCase() }, ...freezeItems(tr)] : [];
+  };
+  const stripMenuRef = useRef(stripMenuItems);
+  useEffect(() => {
+    stripMenuRef.current = stripMenuItems;
+  });
   const sendProps = (tr: TrackSpec): Partial<StripSpec> => ({
+    frozen: freezeState(tr) ?? undefined,
+    ...(tr.kind === "group" ? {} : { onMenu: (e: React.MouseEvent) => ctx.open(e, stripMenuItems(tr.id)) }),
     sends: sendViews(tr),
     aux: isAux(data, tr),
     onAddSend: (e) => ctx.open(e, addSendMenu(sendTargets(tr.id), (op) => runSendOp(tr.id, op))),
@@ -4426,6 +4727,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       inserts: insertsOf(tr.id),
       armed: !!tr.armed, monitoring: monitoring.has(tr.id), muted: !!mute[tr.id], soloed: !!solo[tr.id], phase: !!tr.phase,
       sends: sendViews(tr), targets: sendTargets(tr.id), aux: isAux(data, tr),
+      ...(freezeState(tr) ? { frozen: freezeState(tr)! } : {}),
       autoMode: autoModeOf(tr.id), lanes: lanesNow(tr.id) ?? null,
     })),
     {
@@ -4469,7 +4771,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         if (a.effect) { const next = a.effect; editInserts(a.id, (l) => l.map((x) => (x.id === a.fx ? next : x))); }
         else editInserts(a.id, (l) => l.filter((x) => x.id !== a.fx));
       } else if (a.kind === "menu" || a.kind === "pick") {
-        const items = a.which === "add" ? addInsertItemsRef.current(a.id) : insertItemsRef.current(a.id, a.fx ?? "");
+        // Het menu van de strook, of (bevroren) dat in plaats van het insertmenu.
+        const frozenHere = (() => {
+          const t = tracksOf(dataRef.current).find((x) => x.id === a.id);
+          return !!t && !!frozenOf(dataRef.current, t);
+        })();
+        const items = a.which === "track" || frozenHere ? stripMenuRef.current(a.id) : a.which === "add" ? addInsertItemsRef.current(a.id) : insertItemsRef.current(a.id, a.fx ?? "");
         if (a.kind === "pick") {
           const it = items[a.index];
           fromRemote.current = true;
@@ -5259,6 +5566,7 @@ tb("countIn") && (
                               { label: s.newGroupWith, onClick: () => addTrack(false, "group", [tr.id]) },
                             ] as MenuItem[])),
                         { kind: "sep" },
+                        ...freezeItems(tr),
                         { kind: "sep" },
                         (() => {
                           const ids = chosen.has(tr.id) ? [...chosen] : [tr.id];
@@ -5348,6 +5656,7 @@ tb("countIn") && (
                         <div className="name" title={s.renameHint} {...(selected === tr.id ? hot.hk("renameTrack") : {})} onDoubleClick={(e) => { e.stopPropagation(); setRenaming({ id: tr.id, at: "head" }); }}>
                           {revealHidden && <Eye on={!tr.hidden} title={tr.hidden ? s.eyeShow : s.eyeHide} onToggle={() => setTracksHidden(chosen.has(tr.id) ? [...chosen] : [tr.id], !tr.hidden)} />}
                           <span className="nm">{tr.name}</span>
+                          {freezeState(tr) && <FrozenMark state={freezeState(tr)!} onClick={(e) => ctx.open(e, freezeItems(tr))} />}
                           {tr.stereo && <span className="st" title={s.stereoTrack}>st</span>}
                         </div>
                       )}
@@ -6670,7 +6979,7 @@ function TempoField({ bpm, disabled, editing, title, onEdit, onSet }: {
  * vakjes (klik opent, rechts klikken voor het menu), en een + voor het volgende.
  */
 function TrackInserts({ inserts = [], onAddInsert, onOpenInsert, onInsertMenu, s }: {
-  inserts?: Effect[]; onAddInsert(e: React.MouseEvent): void; onOpenInsert(id: string): void; onInsertMenu(id: string, e: React.MouseEvent): void; s: StudioDict;
+  inserts?: Effect[]; onAddInsert(e: React.MouseEvent): void; onOpenInsert(id: string, e?: React.MouseEvent): void; onInsertMenu(id: string, e: React.MouseEvent): void; s: StudioDict;
 }) {
   return (
     <div className="tins" onClick={(e) => e.stopPropagation()}>
@@ -6679,7 +6988,7 @@ function TrackInserts({ inserts = [], onAddInsert, onOpenInsert, onInsertMenu, s
           key={fx.id}
           className={`slot fx on ${fx.bypass ? "bypass" : ""}`}
           title={`${effectName(fx, s.fxNames)}${fx.bypass ? ` (${s.fxBypass})` : ""}`}
-          onClick={() => onOpenInsert(fx.id)}
+          onClick={(e) => onOpenInsert(fx.id, e)}
           onContextMenu={(e) => onInsertMenu(fx.id, e)}
         >
           {effectName(fx, s.fxNames)}

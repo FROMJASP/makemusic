@@ -863,6 +863,20 @@ pub struct Mixdown {
     /// Live noten van een keyboard voor instrument-plug-ins: (spoor, event), voor het
     /// eerstvolgende blok (midiin.rs). Na één keer mengen leeg.
     pub live: Vec<(u16, u32)>,
+    /// Alleen offline (freeze, bounce in place): het geluid van één spoor na zijn inserts,
+    /// vóór fader en pan, monster voor monster opgevangen (alloceert, dus nooit live).
+    pub tap: Option<TapRec>,
+}
+
+/// Wat een tap opvangt: het spoor `track` zoals het zijn fader in gaat (mono en stereo apart).
+#[derive(Default)]
+pub struct TapRec {
+    pub track: usize,
+    /// Het monster op de tijdbalk waar `mono[0]` hoort; de buffers zijn vooraf zo lang als nodig.
+    pub origin: u64,
+    pub mono: Vec<f32>,
+    pub left: Vec<f32>,
+    pub right: Vec<f32>,
 }
 
 pub const MAX_TRACKS: usize = 512;
@@ -902,6 +916,7 @@ impl Mixdown {
             ahead: vec![],
             list: vec![],
             live: Vec::with_capacity(1024),
+            tap: None,
         }
     }
 
@@ -1205,6 +1220,16 @@ impl Mixdown {
     /// naar deze, net als de uitgang.
     #[allow(clippy::too_many_arguments)]
     fn route(&mut self, t: &TrackPlan, ti: usize, from: u64, n: usize, master_lat: u64, out_l: &mut [f32], out_r: &mut [f32]) {
+        if let Some(tp) = self.tap.as_mut().filter(|tp| tp.track == ti) {
+            // Op zijn plek: een buffer waarin het spoor stil was komt hier niet langs.
+            let at = from.saturating_sub(tp.origin) as usize;
+            let end = (at + n).min(tp.mono.len());
+            if at < end {
+                tp.mono[at..end].copy_from_slice(&self.mono[..end - at]);
+                tp.left[at..end].copy_from_slice(&self.left[..end - at]);
+                tp.right[at..end].copy_from_slice(&self.right[..end - at]);
+            }
+        }
         let a_out = self.out_adv(t, master_lat);
         if !t.sends.is_empty() || !t.keys.is_empty() {
             // De fader per monster: de volumelijn (met fase), of glijdend naar de fader.

@@ -59,6 +59,8 @@ export const COMMANDS = [
   { id: "groupTracks", group: "tracks" },
   { id: "importAudio", group: "tracks" },
   { id: "missingAudio", group: "tracks" },
+  { id: "freezeTrack", group: "tracks" },
+  { id: "bounceInPlace", group: "tracks" },
   { id: "zoomIn", group: "edit" },
   { id: "zoomOut", group: "edit" },
 ] as const;

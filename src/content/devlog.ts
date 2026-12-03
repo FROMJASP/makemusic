@@ -37,6 +37,22 @@ export const DEVLOG: DevlogEntry[] = [
   },
   {
     date: "2026-12-03",
+    version: "0.53.0",
+    title: "Freeze, bounce in place and audio processing",
+    items: [
+      "Freeze a track: right-click its header or its name in the mixer. OhMyDAW renders the track with its plug-ins and instrument once and plays that instead, so heavy plug-ins stop using your computer. Fader, pan and sends keep working; the inserts are locked until you unfreeze. A snowflake shows which tracks are frozen.",
+      "Changed something on a frozen track (moved a region, new notes)? The snowflake turns striped and the track plays live again until you freeze it again.",
+      "Bounce in place: a track, or the regions you picked, becomes new audio on a new track right below, with the effects in it. The original stays: a whole track gets muted, picked regions move off it. Ctrl+Z undoes it.",
+      "Process audio from the region menu, like AudioSuite: Normalize, Gain, Reverse, Fade in and Fade out written into the file, and Strip silence, which cuts a region into the parts that have sound. It works on the picked regions, or only the part inside a time selection.",
+      "Processing always makes a new file. Your original recording is never touched, and undo brings it back. In a project folder the new files go into Audio Files.",
+    ],
+    media: [
+      { src: "/devlog/freeze.jpg", alt: "The mixer with a frozen track: a snowflake next to its name and its EQ, compressor and reverb inserts tinted blue", caption: "A frozen track in the mixer." },
+      { src: "/devlog/process.jpg", alt: "The region menu with the Process section: Normalize, Gain, Reverse, Fade in, Fade out, Strip silence and Bounce in place", caption: "Processing a region." },
+    ],
+  },
+  {
+    date: "2026-12-03",
     title: "Arm follows selection, a tidier View menu",
     items: [
       "Arm follows selection: click a track and it's ready to record, the others stop being armed. Turn it on in the Record menu (right-click Record). The Voice-over workspace has it on.",

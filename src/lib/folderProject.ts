@@ -196,6 +196,11 @@ export class FolderProject {
       const t = this.proj.takes.find((x) => x.id === take.id);
       return t?.file ? projectFiles.deleteAudio(this.dir, [t.file]) : 0;
     },
+    engineTake: async (take, make) => {
+      const rel = await make(this.dir, this.audioName(take));
+      this.setFile(take.id, rel, "audio/wav");
+      await this.persist();
+    },
     nativeTake: async (take, rec) => {
       const rel = await projectFiles.takeToProject({ ...rec, take: take.id, dir: this.dir, name: this.audioName(take) });
       this.setFile(take.id, rel, "audio/wav");

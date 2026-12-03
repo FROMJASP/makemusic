@@ -83,6 +83,11 @@ pub struct Player {
 }
 
 impl Player {
+    /// Offline: het opvangen van één spoor (zie `Mixdown::tap`).
+    pub fn tap_mut(&mut self) -> &mut Option<crate::arrange::TapRec> {
+        &mut self.mixdown.tap
+    }
+
     pub fn new(sample_rate: u32, max_frames: usize) -> Player {
         Player {
             click: ClickRenderer::new(sample_rate),

@@ -503,6 +503,21 @@ nooit een tweede.
   dezelfde begeleiding (`guideBar`) als het afspelen, naar WAV 16 of 24 bit
   (`wav.ts`), of een zip met de mix en per spoor een stem (`zip.ts`). De
   instellingen blijven per project bewaard.
+- **Freeze, bounce in place, audio bewerken** (3-12-2026, app 0.53.0, alles in `docs/offline.md`). Alles via de motor:
+  `engine/src/edit.rs` (bewerkingen, stilte zoeken, tap, float-wav) en `BounceJob::run_tap` (de `Mixdown` vangt een spoor
+  op in `route()`: na inserts en instrument, vóór fader, pan en sends). Commando's `engine_render_take`, `engine_edit_take`,
+  `engine_take_sound_parts`; antwoord: 8 bytes (monsters, kanalen) plus wav, of met `dir` het pad in `Audio Files`
+  (`ProjectBackend.engineTake`). Scherm: `src/lib/offline.ts`, teksten `src/i18n/offline.ts`. **Freeze**: `TrackSpec.freeze`
+  (`takeId`, `key`, `seconds`); `buildSpec` speelt dan één ruwe region vanaf 0 zonder keten, fader/pan/sends/lijnen live;
+  geldig zolang `freezeKey` klopt (zonder plug-in-toestand), anders live en een gestreepte sneeuwvlok (`FrozenMark`).
+  Inserts van een bevroren spoor openen het menu met Unfreeze (`insertProps`, ook in het losse Mix-venster). Freeze-takes:
+  `trackId` `__freeze`, niet in Clips, opruimen laat ze staan zolang een spoor ernaar wijst; Unfreeze zet ze in
+  `removedTakes`. **Bounce in place**: nieuw spoor eronder (fader, pan, sends, groep mee), heel spoor dempt het origineel,
+  gekozen regions gaan eraf. **PROCESS** in het regionmenu: Normalize, Gain, Reverse, Fade in/out (in het bestand), Strip
+  silence (`keepParts` in regions.ts), op de gekozen regions en met een tijdselectie alleen het stuk erin (`editTargets`,
+  knip en uitkomst één undo). Commando's `freezeTrack`, `bounceInPlace`. Testen: `cargo test -p ohmydaw-engine edit::`,
+  `verify:parity` draait bij elke variant `--example freeze` (bevroren tegen live, bit voor bit gelijk), `verify:native`,
+  `verify:theory`, `.qa-out/site/offline.mjs`.
 - **MIDI en instrumenten** (3-12-2026, app 0.39.0; plan in `docs/midi.md`). **Eén soort spoor, zoals REAPER** (Jasper:
   "wat voor soort track het is wordt bepaald door wat jij als gebruiker ermee doet"): geen MIDI-spoorsoort. Een gewoon
   spoor kan regions én MIDI-blokken hebben (`SongData.midiClips[spoor]`, `start`/`bars`/`offset` in maten zoals
@@ -1133,6 +1148,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/inventaris.md` | wat er nodig is en in welke volgorde |
 | `docs/architectuur.md` | de ombouw naar desktop-DAW met notatie en tab |
 | `docs/zware-sessies.md` | plan (3-12-2026): 100+ mics en plug-ins soepel (per kanaal opnemen, streamen, alle kernen, plug-ins per keten) en de studio in de app; stappen 0 tot 9 |
+| `docs/offline.md` | freeze, bounce in place en audio bewerken (AudioSuite): hoe en waar |
 | `docs/projectmappen.md` | plan: projecten als map op schijf in plaats van browseropslag en server (1-12-2026) |
 | `project/` | crate `ohmydaw-project`: projectmappen lezen, atomisch schrijven, versies, slot, gekozen mappen (`Roots`) |
 | `src-tauri/src/projects.rs` | commando's `project_*` voor het scherm; vensters opent de app zelf, de pagina kiest nooit een pad |

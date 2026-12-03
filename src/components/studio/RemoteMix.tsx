@@ -35,7 +35,7 @@ export function RemoteMix({ lang }: { lang: Lang }) {
   const [state, setState] = useState<{ title: string; strips: RemoteStrip[]; recording: boolean } | null>(null);
   const meters = useRef<Record<string, number[]>>({});
   const link = useRef<MixLink | null>(null);
-  const menuReq = useRef<{ req: number; x: number; y: number; id: string; which: "add" | "fx"; fx?: string; anchor: Element | null } | null>(null);
+  const menuReq = useRef<{ req: number; x: number; y: number; id: string; which: "add" | "fx" | "track"; fx?: string; anchor: Element | null } | null>(null);
   const menuReplyRef = useRef<(req: number, items: RemoteItem[]) => void>(() => {});
   const reqSeq = useRef(0);
 
@@ -97,7 +97,7 @@ export function RemoteMix({ lang }: { lang: Lang }) {
 
   // Insertmenu's komen van het hoofdvenster (daar staan de plug-ins en de handelingen);
   // hier tekenen we ze op de plek van de klik en sturen de gekozen regel terug.
-  const askMenu = (e: React.MouseEvent, id: string, which: "add" | "fx", fx?: string) => {
+  const askMenu = (e: React.MouseEvent, id: string, which: "add" | "fx" | "track", fx?: string) => {
     e.preventDefault();
     e.stopPropagation();
     const req = ++reqSeq.current;
@@ -182,9 +182,14 @@ export function RemoteMix({ lang }: { lang: Lang }) {
     input: st.input ? <span className="slot">{st.input}</span> : undefined,
     inserts: st.inserts as Effect[] | undefined,
     // Eigen effecten openen hier; een plug-in van anderen heeft een eigen venster (via het hoofdvenster).
-    onOpenInsert: (fx) => (st.inserts?.find((x) => x.id === fx)?.type === "plugin" || fx.startsWith("inst:") ? act({ kind: "openInsert", id: st.id, value: fx }) : setOpenFx({ strip: st.id, id: fx })),
-    onAddInsert: st.kind === "click" ? undefined : (e) => askMenu(e, st.id, "add"),
-    onInsertMenu: (fx, e) => askMenu(e, st.id, "fx", fx),
+    onOpenInsert: (fx, e) =>
+      st.frozen === "frozen"
+        ? e && askMenu(e, st.id, "track")
+        : st.inserts?.find((x) => x.id === fx)?.type === "plugin" || fx.startsWith("inst:") ? act({ kind: "openInsert", id: st.id, value: fx }) : setOpenFx({ strip: st.id, id: fx }),
+    onAddInsert: st.kind === "click" ? undefined : (e) => askMenu(e, st.id, st.frozen === "frozen" ? "track" : "add"),
+    onInsertMenu: (fx, e) => askMenu(e, st.id, st.frozen === "frozen" ? "track" : "fx", fx),
+    frozen: st.frozen,
+    onMenu: st.kind === "track" ? (e) => askMenu(e, st.id, "track") : undefined,
     sends: st.sends,
     aux: st.aux,
     auto: st.autoMode ? st.id : undefined,

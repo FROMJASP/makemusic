@@ -593,6 +593,20 @@ impl BounceJob {
 
     /// Links en rechts achter elkaar (eerst alle monsters links, dan rechts).
     pub fn run(self) -> Vec<f32> {
+        self.run_inner(None).0
+    }
+
+    /// Freeze en bounce in place: niet de mix, maar spoor `track` na zijn inserts (en
+    /// instrument), vóór fader, pan en sends. Eén kanaal als het mono bleef, anders twee
+    /// (zie `edit::tap_channels`). Zonder dat spoor: None.
+    pub fn run_tap(self, track: &str) -> Option<Vec<Vec<f32>>> {
+        let ti = self.spec.tracks.iter().position(|t| t.id == track)?;
+        let (_, tap) = self.run_inner(Some(ti));
+        let tap = tap?;
+        Some(crate::edit::tap_channels(tap.mono, tap.left, tap.right))
+    }
+
+    fn run_inner(self, tap: Option<usize>) -> (Vec<f32>, Option<crate::arrange::TapRec>) {
         let mut fx = crate::fx::FxBuilder::new(self.sample_rate);
         fx.realtime = false;
         let mut pass = fx.pass();
@@ -604,8 +618,11 @@ impl BounceJob {
             player.install(slot, unit);
         }
         player.restart(self.from);
-        let ctl = Controls { click_on: self.click, loop_start: 0, loop_end: NONE, end: NONE, stopping: false };
         let n = self.frames as usize;
+        if let Some(track) = tap {
+            *player.tap_mut() = Some(crate::arrange::TapRec { track, origin: self.from, mono: vec![0.0; n], left: vec![0.0; n], right: vec![0.0; n] });
+        }
+        let ctl = Controls { click_on: self.click, loop_start: 0, loop_end: NONE, end: NONE, stopping: false };
         let mut out = vec![0f32; n * 2];
         let (l, r) = out.split_at_mut(n);
         let mut at = 0;
@@ -614,7 +631,8 @@ impl BounceJob {
             player.render(&arr, &self.tempo, ctl, self.from + at as u64, &mut l[at..at + k], &mut r[at..at + k]);
             at += k;
         }
-        out
+        let rec = player.tap_mut().take();
+        (out, rec)
     }
 }
 

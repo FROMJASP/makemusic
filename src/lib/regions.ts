@@ -206,6 +206,39 @@ export function split(list: Region[], id: string, at: number, rt: RegionTime, ne
   return out;
 }
 
+/** Hoe lang de korte fades zijn aan de randen die stilte weghalen maakt, in seconden (tegen tikken). */
+export const STRIP_FADE = 0.005;
+
+/**
+ * Stilte weghalen (strip silence): region `r` opgeknipt in de stukken met geluid. `parts` zijn
+ * (van, tot) in seconden in het bestand; wat buiten de region valt telt niet. Het eerste stuk
+ * houdt het id, de rest krijgt `newId(i)`. Waar een stuk aan de oude rand ligt blijft die fade,
+ * elders een korte (`STRIP_FADE`). Niets gevonden: een lege lijst.
+ */
+export function keepParts(r: Region, parts: readonly [number, number][], rt: RegionTime, newId: (i: number) => string): Region[] {
+  const a0 = r.offset;
+  const b0 = r.offset + r.length;
+  const out: Region[] = [];
+  for (const [pa, pb] of parts) {
+    const a = Math.max(a0, pa);
+    const b = Math.min(b0, pb);
+    if (b - a < 1e-4) continue;
+    const len = b - a;
+    out.push(
+      fit({
+        ...r,
+        id: out.length === 0 ? r.id : newId(out.length),
+        start: barAfterFile(rt, r, r.start, a - a0),
+        offset: a,
+        length: len,
+        fadeIn: Math.min(len / 2, a - a0 < 1e-9 ? r.fadeIn : STRIP_FADE),
+        fadeOut: Math.min(len / 2, b0 - b < 1e-9 ? r.fadeOut : STRIP_FADE),
+      }),
+    );
+  }
+  return out;
+}
+
 /** Het begin verleggen. Niet voor het begin van het bestand, niet voorbij het eind. */
 export function trimStart(r: Region, newStart: number, rt: RegionTime): Region {
   const end = regionEnd(r, rt);

@@ -111,6 +111,61 @@ async function glide(p, from, to, ms = 700) {
   }
 }
 
+/**
+ * Een nagebootste app (freeze en bewerken kunnen alleen in de app): de motor geeft een lege take terug.
+ * Voor `still`/`clip`: vóór het eerste `goto` aanroepen.
+ */
+async function fakeApp(p) {
+  await p.context().addInitScript(() => {
+    try { localStorage.setItem("ohmydaw-dev-engine", "new"); } catch {}
+    const SR = 48000;
+    const made = (frames, channels) => {
+      const n = 480, w = new ArrayBuffer(44 + n * 2), v = new DataView(w);
+      const s = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+      s(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); s(8, "WAVE"); s(12, "fmt "); v.setUint32(16, 16, true);
+      v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true);
+      v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, "data"); v.setUint32(40, n * 2, true);
+      const out = new Uint8Array(8 + w.byteLength), h = new DataView(out.buffer);
+      h.setUint32(0, frames, true); h.setUint32(4, channels, true); out.set(new Uint8Array(w), 8);
+      return out.buffer;
+    };
+    const info = { sampleRate: SR, bufferFrames: 256, inputChannels: 2, outputChannels: 2, inputName: "Interface", outputName: "Interface" };
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+    window.__TAURI_INTERNALS__ = {
+      plugins: { event: { unregisterListener: () => {} } },
+      metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+      transformCallback: () => 0, unregisterCallback: () => {}, convertFileSrc: (x) => x,
+      invoke: async (cmd, args) => {
+        switch (cmd) {
+          case "plugin:app|version": return "0.14.0";
+          case "engine_ensure": case "engine_start": return info;
+          case "engine_missing_samples": case "engine_devices": case "engine_midi_ports": return [];
+          case "engine_render_take": return made(args.frames, 2);
+          case "engine_edit_take": return made(args.to - args.from, 1);
+          case "engine_status": return { playing: false, frame: 0, position: { bar: 0, beat: 0, tick: 0 }, recording: false, peaks: [0, 0], trackPeaks: [], masterPeaks: [0, 0], outputLatencyMs: null, inputLatencyMs: null, dropouts: 0, laps: 0 };
+          case "engine_capture_peaks": return { sampleRate: SR, hop: 480, total: 0, oldest: 0, first: 0, peaks: [], channels: [], keepSeconds: 0 };
+          default: return null;
+        }
+      },
+    };
+  });
+}
+
+/** Een wav van een paar seconden (toon, stilte, toon) om in een spoor te zetten. */
+function toneWav() {
+  const SR = 48000, n = SR * 6, buf = Buffer.alloc(44 + n * 2);
+  buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write("WAVE", 8); buf.write("fmt ", 12); buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(SR, 24); buf.writeUInt32LE(SR * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+  buf.write("data", 36); buf.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) {
+    const t = i / SR, env = t % 1.5 < 1 ? Math.exp(-3 * (t % 1.5)) : 0;
+    buf.writeInt16LE(Math.round(14000 * env * Math.sin(2 * Math.PI * 196 * t) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 3 * t))), 44 + i * 2);
+  }
+  const f = join(tmpdir(), "devlog-tone.wav");
+  writeFileSync(f, buf);
+  return f;
+}
+
 const SHOTS = {
   // 2026-12-03: drums als instrument: patroonblok en MIDI-blok op één spoor, de sequencer met de instrumentkeuze.
   drums: () =>
@@ -139,6 +194,56 @@ const SHOTS = {
       await p.waitForTimeout(400);
       await p.locator(".drumed .instbtn").click();
       await p.waitForTimeout(500);
+    }),
+  // 2026-12-03: freeze: de mixer met een bevroren zangspoor (sneeuwvlok, inserts vast).
+  freeze: () =>
+    still("freeze", async (p) => {
+      await fakeApp(p);
+      await project(p, { tracks: 4, drums: true });
+      await p.keyboard.press("Tab");
+      await p.waitForTimeout(600);
+      const strips = p.locator(".mixer:not(.inspector) .strip:not(.master)");
+      const vocal = strips.nth(2);
+      await vocal.locator(".plate").dblclick();
+      await p.keyboard.type("Vocal");
+      await p.keyboard.press("Enter");
+      for (const fx of ["EQ", "Compressor", "Reverb"]) {
+        await vocal.locator(".sec.ins .slot.add").click();
+        await p.locator(".ctxmenu button", { hasText: fx }).first().click();
+        await p.waitForTimeout(250);
+        await p.keyboard.press("Escape");
+        while (await p.locator(".fxwin").count()) await p.locator(".fxwin button[aria-label=Close]").first().click();
+      }
+      await strips.nth(1).locator(".sec.ins .slot.add").click();
+      await p.locator(".ctxmenu button", { hasText: "Compressor" }).first().click();
+      await p.waitForTimeout(250);
+      await p.keyboard.press("Escape");
+      while (await p.locator(".fxwin").count()) await p.locator(".fxwin button[aria-label=Close]").first().click();
+      await vocal.locator(".plate").click({ button: "right" });
+      await p.locator(".ctxmenu button", { hasText: /^Freeze$/ }).click();
+      await p.waitForTimeout(1200);
+      await p.mouse.move(5, 5);
+      const box = await p.locator(".mixer:not(.inspector)").boundingBox();
+      return { x: box.x, y: box.y, width: Math.min(box.width, 760), height: box.height };
+    }),
+  // 2026-12-03: het regionmenu met PROCESS (normaliseren, omkeren, stilte weghalen, bounce in place).
+  process: () =>
+    still("process", async (p) => {
+      await fakeApp(p);
+      await project(p, { tracks: 2, drums: false });
+      await p.locator(".lane.trk[data-track] .hd .nm").first().click();
+      await p.locator("input[type=file]").first().setInputFiles(toneWav());
+      await p.waitForTimeout(1500);
+      const r = await p.locator(".lane.trk[data-track] .clip.rg").first().boundingBox();
+      await p.mouse.click(r.x + r.width / 2, r.y + r.height - 8, { button: "right" });
+      await p.waitForTimeout(300);
+      // Headless komt de rechtsklik op een region (canvas) niet altijd aan: dan het event zelf.
+      if (!(await p.locator(".ctxmenu").count()))
+        await p.evaluate(([x, y]) => document.elementFromPoint(x, y).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })), [r.x + r.width / 2, r.y + r.height - 8]);
+      await p.waitForSelector(".ctxmenu");
+      const m = await p.locator(".ctxmenu").boundingBox();
+      const x = Math.max(0, r.x - 20), y = Math.max(0, Math.min(r.y, m.y) - 20);
+      return { x, y, width: Math.max(m.x + m.width, r.x + r.width) - x + 40, height: Math.max(m.y + m.height, r.y + r.height) - y + 20 };
     }),
   // 2026-12-03: tempo- en maatsoortwisselingen: de tempoliniaal (een sprong en een ramp) en de
   // maatsoortliniaal (3/4 en 7/8), het raster op kwartnoten volgt de maatsoort.

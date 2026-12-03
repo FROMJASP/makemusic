@@ -13,6 +13,8 @@
 // met een sleutel van een ander spoor (post en pre fader, via een stille aux, een geweigerde kring).
 // En tempo: tempo- en maatsoortwisselingen (sprong, ramp, 3/4 en 7/8) onder regions, drums,
 // automation en een MIDI-spoor. En drumoud: het drumspoor als oud `kind: "drums"`, zonder omzetten.
+// Bij elke variant ook freeze: elk spoor met inserts of instrument bevroren moet als live klinken
+// (engine/examples/freeze.rs, onder -100 dB).
 //
 // node scripts/parity.mjs [adres]      (standaard http://localhost:4027)
 // Playwright: PLAYWRIGHT=<pad naar node_modules/playwright> als hij niet in dit project staat.
@@ -63,11 +65,18 @@ fs.writeFileSync(path.join(dir, "spec.json"), JSON.stringify(data.spec));
 // Rust staat vaak alleen in ~/.cargo/bin, niet in het pad van een script.
 const env = { ...process.env, PATH: `${path.join(os.homedir(), ".cargo", "bin")}${path.delimiter}${process.env.PATH}` };
 execFileSync("cargo", ["run", "-q", "-p", "ohmydaw-engine", "--example", "render", "--", dir], { stdio: "inherit", env });
+// Freeze (docs/offline.md): elk spoor met inserts of instrument bevroren klinkt als live (in de motor zelf).
+let freezeFail = false;
+try {
+  execFileSync("cargo", ["run", "-q", "-p", "ohmydaw-engine", "--example", "freeze", "--", dir], { stdio: "inherit", env });
+} catch {
+  freezeFail = true;
+}
 
 // MIDI-sporen klinken alleen in de motor: hier een losse rekensom van het eigen
 // instrument (dezelfde formule als engine/src/synth.rs, apart uitgeschreven) erbij.
 const ref = data.midiRef && !process.env.NOREF ? midiMix(data.midiRef, data.sampleRate, data.frames) : null;
-let fail = false;
+let fail = freezeFail;
 for (const c of [0, 1]) {
   const web = f32(data.mix[c]);
   if (ref) for (let i = 0; i < web.length; i++) web[i] += ref[c][i];
