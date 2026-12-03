@@ -734,7 +734,8 @@ nooit een tweede.
   scherm met een nieuwe desktopversie. De app eromheen (venster en motor) werkt zich
   bij via de updater: hij leest `latest.json` uit de nieuwste gewone release
   (proefversies tellen niet mee) en meldt rechtsonder dat er een nieuwe versie
-  is; onder Instellingen staat de versie en "Zoek naar updates"
+  is: bij het openen, elk half uur en bij terugkomen in het venster (hooguit eens per 10 min;
+  vanaf 0.52.0, daarvoor alleen bij het openen). Later verbergt alleen die versie; onder Instellingen staat de versie en "Zoek naar updates"
   (`src/components/UpdateCheck.tsx`). De versie van de app komt uit de tag.
 - **Mac zegt "damaged"** (1-12-2026): de Mac-build is nog niet ondertekend met een
   Apple Developer ID en niet genotariseerd. Tot dan staat op de downloadsectie een blok

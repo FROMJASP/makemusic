@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.52.0",
+    title: "Updates show up while the app is open",
+    items: [
+      "The app now looks for a new version when you open it, every half hour, and when you come back to its window. Before, it only looked when it started, so you had to restart to see an update.",
+      "Later hides that one version; a newer one shows up again.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.51.0",
     title: "Tempo and time signature changes",
     items: [

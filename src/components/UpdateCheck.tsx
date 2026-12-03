@@ -74,8 +74,8 @@ async function install(update: Update, onPhase: (p: Phase) => void) {
 const SEEN = "makemusic-update-later";
 
 /**
- * Een melding rechtsonder als er een nieuwe versie is. Eén keer per keer dat je
- * de app opent; kies je Later, dan blijft hij weg tot de volgende keer.
+ * Een melding rechtsonder als er een nieuwe versie is: bij het openen, elk half uur en
+ * als je terugkomt in het venster. Later houdt die versie weg tot er een nieuwere is.
  */
 export function UpdateNotice() {
   const { lang } = useT();
@@ -88,25 +88,49 @@ export function UpdateNotice() {
     window.dispatchEvent(new Event("ohmydaw-app-update"));
   }, [shown]);
 
+  // Bij het openen, daarna elk half uur en als je terugkomt in het venster (hooguit eens per tien minuten).
+  // Sinds de studio in de app zit, komt een nieuwe versie alleen nog via de updater; een venster dat
+  // dagen openstaat moet hem dus ook zien. Later geldt voor die ene versie, tot de volgende.
   useEffect(() => {
     if (!hasEngine()) return;
-    try {
-      if (sessionStorage.getItem(SEEN)) return;
-    } catch {}
-    // Even wachten: eerst moet het scherm er staan, dan pas het net op.
-    const timer = setTimeout(() => {
+    let alive = true;
+    let last = 0;
+    const look = (force = false) => {
+      const now = Date.now();
+      if (!force && now - last < 10 * 60_000) return;
+      last = now;
       findUpdate()
-        .then((u) => u && setPhase({ at: "available", update: u }))
+        .then((u) => {
+          if (!alive || !u) return;
+          let skipped: string | null = null;
+          try {
+            skipped = sessionStorage.getItem(SEEN);
+          } catch {}
+          if (skipped === u.version) return;
+          // Een melding die al openstaat of bezig is, niet vervangen.
+          setPhase((p) => (p.at === "idle" || p.at === "none" ? { at: "available", update: u } : p));
+        })
         .catch(() => {});
-    }, 3000);
-    return () => clearTimeout(timer);
+    };
+    const first = setTimeout(() => look(true), 3000);
+    const every = setInterval(() => look(true), 30 * 60_000);
+    const onFocus = () => document.visibilityState === "visible" && look();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      alive = false;
+      clearTimeout(first);
+      clearInterval(every);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
   }, []);
 
   if (!shown) return null;
 
   const later = () => {
     try {
-      sessionStorage.setItem(SEEN, "1");
+      if (phase.at === "available") sessionStorage.setItem(SEEN, phase.update.version);
     } catch {}
     setPhase({ at: "idle" });
   };
