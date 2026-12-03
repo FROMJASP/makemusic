@@ -60,6 +60,9 @@ pub struct Player {
     /// Nog af te tellen monsters, en hoeveel het er in totaal waren.
     counting: u64,
     count_total: u64,
+    /// Het tempo en de maatsoort van waar het afspelen begint: daarin wordt afgeteld.
+    count_map: TempoMap,
+    sample_rate: u32,
     mixdown: Mixdown,
     tick: Vec<f32>,
     /// Per monster de versterking van de master (met automation).
@@ -86,6 +89,8 @@ impl Player {
             count_click: ClickRenderer::new(sample_rate),
             counting: 0,
             count_total: 0,
+            count_map: TempoMap::new(120.0, 4, 4),
+            sample_rate,
             mixdown: Mixdown::new(max_frames),
             tick: vec![0.0; max_frames],
             mgain: vec![0.0; max_frames],
@@ -249,9 +254,14 @@ impl Player {
             *m = Meta { pos: start, next: start, count: (self.counting - i as u64).min(u32::MAX as u64) as u32, flags: 0 };
         }
         if counted > 0 {
+            if self.counting == self.count_total {
+                // Het begin van het aftellen: in het tempo en de maatsoort van waar je begint.
+                let (bpm, num, den) = map.tempo_at_seconds(start as f64 / self.sample_rate as f64);
+                self.count_map.set_constant(bpm, num, den);
+            }
             let t = &mut self.tick[..counted];
             t.fill(0.0);
-            self.count_click.render(map, self.count_total - self.counting, t, 1);
+            self.count_click.render(&self.count_map, self.count_total - self.counting, t, 1);
             for i in 0..counted {
                 let c = t[i] * arr.click_gain.max(0.5);
                 l[i] += c * cl;

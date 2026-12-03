@@ -106,6 +106,13 @@ body:has(.studio)::after { display: none; }
 .studio .ruler .ch.cur { background: color-mix(in srgb, var(--hl) 16%, transparent); }
 .studio .ruler .kb { position: absolute; top: 2px; bottom: 2px; padding-left: 6px; font-size: 10.5px; font-weight: 600; line-height: 13px; background: color-mix(in srgb, var(--hl) 16%, transparent); border-left: 2px solid var(--amber); white-space: nowrap; overflow: hidden; }
 .studio .ruler .mk { position: absolute; top: 2px; height: 14px; padding: 0 8px 0 5px; font-size: 10.5px; font-weight: 700; line-height: 14px; color: #000; border-radius: 2px; white-space: nowrap; }
+/* Tempo- en maatsoortliniaal (TempoRulers.tsx): punten om te zetten, te slepen en te wissen. */
+.studio .ruler .tp { position: absolute; top: 2px; height: 14px; padding: 0 5px 0 4px; font-size: 10px; line-height: 14px; color: var(--ink); background: #2c2c2f; border: 1px solid #55555a; border-left: 2px solid var(--hl); border-radius: 0 3px 3px 0; white-space: nowrap; cursor: var(--cur-grab); touch-action: none; z-index: 1; }
+.studio .ruler .tp.fixed { cursor: var(--cur-pointer); border-left-color: #8a8a8e; }
+.studio .ruler .tp.drag { cursor: var(--cur-grabbing); background: #3a3a3e; }
+.studio .ruler .tp .rampmark { display: inline-block; width: 7px; height: 7px; margin-right: 3px; vertical-align: -0.5px; border-left: 1px solid var(--hl); border-bottom: 1px solid var(--hl); transform: skewX(-35deg); }
+.studio .ruler .tline { position: absolute; left: 0; top: 0; pointer-events: none; }
+.studio .ruler .tline path { fill: none; stroke: color-mix(in srgb, var(--hl) 55%, transparent); stroke-width: 1.2; }
 
 .studio .trk > .hd { height: 56px; display: flex; gap: 6px; padding: 5px; background: #38383a; }
 .studio .trk.sel > .hd { background: var(--seltrk); }

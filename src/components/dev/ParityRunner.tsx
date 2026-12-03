@@ -5,6 +5,8 @@
 // script scripts/parity.mjs haalt dit op, laat de motor het offline spelen en
 // vergelijkt het geluid. Zo vallen verschillen op zonder dat iemand luistert.
 
+import { timeMap } from "@/lib/tempoMap";
+import { notesInSeconds } from "@/lib/midi";
 import { useEffect, useState } from "react";
 import type { Take } from "@/db/schema";
 import { renderMix, renderStem } from "@/lib/bounce";
@@ -183,6 +185,30 @@ export function ParityRunner() {
           bpm: song.bpm,
           masterDb: song.mix!.masterDb,
           tracks: song.tracks!.filter((t) => song.midiClips?.[t.id]).map((t) => ({ volumeDb: t.volumeDb ?? 0, pan: t.pan ?? 0, preset: t.instrument?.type === "synth" ? t.instrument.preset : "keys", clips: song.midiClips![t.id] })),
+        };
+      }
+      // ?tempo=1: tempo- en maatsoortwisselingen. Een sprong midden in maat 2, een ramp naar maat 3,
+      // 3/4 vanaf maat 2 en 7/8 vanaf maat 4; regions en drums over de wissels heen, automation en
+      // een MIDI-spoor (de noten in seconden komen uit de kaart, het instrument rekent parity.mjs los).
+      if (params.get("tempo") === "1") {
+        song.tempos = [{ bar: 1.5, bpm: 90 }, { bar: 3, bpm: 140, ramp: true }];
+        song.meters = [{ bar: 2, num: 3, den: 4 }, { bar: 4, num: 7, den: 8 }];
+        const [gtr, voc] = song.tracks!;
+        gtr.automation = { volume: [{ at: 0.5, v: -3 }, { at: 2.5, v: -20 }, { at: 3.5, v: 1 }], pan: [{ at: 1, v: -1 }, { at: 4, v: 0.8 }] };
+        voc.automation = { volume: [{ at: 2.2, v: 0 }, { at: 5, v: -12 }] };
+        // Geen master-automation: de losse rekensom van het instrument in parity.mjs kent die niet.
+        const lead: MidiClip = { id: "mt", start: 1, bars: 3, notes: [
+          { id: "a", pitch: 62, start: 0, length: 1, vel: 100 },
+          { id: "b", pitch: 65, start: 2.5, length: 2, vel: 90 }, // over de sprong naar 90
+          { id: "c", pitch: 69, start: 6, length: 3, vel: 110 }, // in de ramp; loopt over het eind van het blok
+        ] };
+        song.tracks!.push({ id: "tsy", name: "Lead", channel: 0, armed: false, instrument: { type: "synth", preset: "pluck" }, volumeDb: -3, pan: -0.2 });
+        song.midiClips = { tsy: [lead] };
+        const map = timeMap(song);
+        midiRef = {
+          bpm: song.bpm,
+          masterDb: song.mix!.masterDb,
+          tracks: [{ volumeDb: -3, pan: -0.2, preset: "pluck", clips: [], timed: notesInSeconds([lead], map) }],
         };
       }
       ["C", "Am", "F", "G"].forEach((c, i) => (song.sections[0].bars[i].chord = c));

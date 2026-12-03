@@ -1,3 +1,4 @@
+import type { TimeMap } from "./tempoMap";
 // MIDI-sporen: blokken met noten op de tijdlijn, gespeeld door een instrument in
 // de motor (het eigen instrument of een plug-in). Het rekenwerk staat hier, los
 // van het scherm, en wordt nagerekend in scripts/verify-theory.ts.
@@ -78,14 +79,15 @@ export const noteId = () => `n${Date.now().toString(36)}${(seq++).toString(36)}`
 export const midiClipId = () => `m${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 /** De inhoud zichtbaar in een blok, in tellen: van `offset` tot `offset + bars` maten. */
-export function clipWindow(c: MidiClip): [number, number] {
+export function clipWindow(c: MidiClip, map?: TimeMap): [number, number] {
   const o = (c.offset ?? 0) * BEATS_PER_BAR;
-  return [o, o + c.bars * BEATS_PER_BAR];
+  // Met een maatsoort die geen 4/4 is past er een ander aantal tellen in het blok.
+  return [o, o + (map ? map.quartersBetween(c.start, c.start + c.bars) : c.bars * BEATS_PER_BAR)];
 }
 
 /** De noten die in een blok klinken, ingekort tot het venster, in tellen vanaf het begin van het blok. */
-export function audibleNotes(c: MidiClip): { pitch: number; start: number; length: number; vel: number; id: string }[] {
-  const [a, b] = clipWindow(c);
+export function audibleNotes(c: MidiClip, map?: TimeMap): { pitch: number; start: number; length: number; vel: number; id: string }[] {
+  const [a, b] = clipWindow(c, map);
   const out = [];
   for (const n of c.notes) {
     const s = Math.max(n.start, a);
@@ -98,22 +100,29 @@ export function audibleNotes(c: MidiClip): { pitch: number; start: number; lengt
 }
 
 /** Alle noten van een spoor in seconden op de tijdbalk, voor de motor. */
-export function notesInSeconds(clips: MidiClip[] | undefined, barDur: number): { start: number; length: number; pitch: number; vel: number }[] {
-  const beat = barDur / BEATS_PER_BAR;
+export function notesInSeconds(clips: MidiClip[] | undefined, map: TimeMap): { start: number; length: number; pitch: number; vel: number }[] {
   const out: { start: number; length: number; pitch: number; vel: number }[] = [];
   for (const c of clips ?? []) {
-    for (const n of audibleNotes(c)) out.push({ start: c.start * barDur + n.start * beat, length: n.length * beat, pitch: n.pitch, vel: n.vel });
+    const at = map.sec(c.start);
+    const beat = map.barSeconds(0) / BEATS_PER_BAR;
+    for (const n of audibleNotes(c, map)) {
+      // Zonder wisselingen precies zoals vroeger; anders via de kwartnoten van de kaart.
+      if (map.constant) out.push({ start: at + n.start * beat, length: n.length * beat, pitch: n.pitch, vel: n.vel });
+      else out.push({ start: at + map.secOfQuarters(c.start, 0, n.start), length: map.secOfQuarters(c.start, n.start, n.start + n.length), pitch: n.pitch, vel: n.vel });
+    }
   }
   return out.sort((x, y) => x.start - y.start || x.pitch - y.pitch);
 }
 
 /** Een blok knippen op maat `at` (binnen het blok): beide helften houden hun noten, elk ziet zijn deel. */
-export function splitMidiClip(c: MidiClip, at: number, newId = midiClipId()): [MidiClip, MidiClip] | null {
+export function splitMidiClip(c: MidiClip, at: number, map: TimeMap, newId = midiClipId()): [MidiClip, MidiClip] | null {
   if (at <= c.start + 1e-9 || at >= c.start + c.bars - 1e-9) return null;
   const left = at - c.start;
+  // De inhoud schuift in tellen: in een andere maatsoort dan 4/4 is dat niet vier per maat.
+  const shift = map.changes ? map.quartersBetween(c.start, at) / BEATS_PER_BAR : left;
   return [
     { ...c, bars: left },
-    { ...c, id: newId, start: at, bars: c.bars - left, offset: (c.offset ?? 0) + left, notes: c.notes.map((n) => ({ ...n })) },
+    { ...c, id: newId, start: at, bars: c.bars - left, offset: (c.offset ?? 0) + shift, notes: c.notes.map((n) => ({ ...n })) },
   ];
 }
 

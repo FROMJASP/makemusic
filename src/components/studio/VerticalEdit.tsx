@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Take } from "@/db/schema";
 import type { TrackSpec } from "@/lib/song";
-import { barSec, bpmFor, regionEnd, setFades, snap, takeSeconds, trimEnd, trimStart, type BpmOf, type Region } from "@/lib/regions";
+import { barAfterFile, fileSec, regionEnd, setFades, snap, takeSeconds, trimEnd, trimStart, type Region, type RegionTime } from "@/lib/regions";
 import type { DrumClip } from "@/lib/drums";
 import { rangePeaks } from "@/lib/wavePeaks";
 import { inkOn } from "@/lib/ink";
@@ -24,7 +24,7 @@ export interface VColumn {
 }
 
 export function VerticalEdit({
-  columns, takes, barH, shown, total, bpm, regionBpm, grid, cursor, sel, selRegion, sections, headRef,
+  columns, takes, barH, shown, total, rt, grid, cursor, sel, selRegion, sections, headRef,
   renderHead, onCursor, onSel, onSelectRegion, onMoveRegion, onChangeRegion, onRegionMenu, playing,
 }: {
   columns: VColumn[];
@@ -33,9 +33,8 @@ export function VerticalEdit({
   barH: number;
   shown: number;
   total: number;
-  bpm: number;
-  /** Tempo per region (tape-stand); zonder het tempo van het stuk. */
-  regionBpm?: BpmOf;
+  /** Hoe regions in de tijd liggen (tempokaart en tape-stand). */
+  rt: RegionTime;
   grid: number;
   cursor: number;
   sel: { from: number; to: number } | null;
@@ -88,7 +87,7 @@ export function VerticalEdit({
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             e.currentTarget.setPointerCapture(e.pointerId);
-            const at = snap(atY(e), grid0(e));
+            const at = snap(atY(e), grid0(e), rt.map);
             drag.current = { start: at, moved: false };
             onCursor(Math.min(total, at));
             onSel(null);
@@ -96,7 +95,7 @@ export function VerticalEdit({
           onPointerMove={(e) => {
             const d = drag.current;
             if (!d) return;
-            const b = snap(atY(e), grid0(e));
+            const b = snap(atY(e), grid0(e), rt.map);
             if (Math.abs(b - d.start) < 1e-6) return;
             d.moved = true;
             onSel({ from: Math.min(d.start, b), to: Math.max(d.start, b) });
@@ -112,7 +111,7 @@ export function VerticalEdit({
                   take={takes.find((t) => t.id === r.takeId)}
                   color={c.color}
                   barH={barH}
-                  bpm={bpmFor(regionBpm ?? bpm, r)}
+                  rt={rt}
                   grid={grid}
                   selected={selRegion?.id === r.id}
                   onSelect={() => onSelectRegion(c.tr.id, r)}
@@ -154,18 +153,18 @@ const ZONE_CURSOR: Record<VZone, string> = {
 };
 
 /** Een region staand: naam bovenaan, de golfvorm van boven naar beneden. */
-function VRegion({ r, take, color, barH, bpm, grid, selected, onSelect, onMove, onChange, onMenu }: {
-  r: Region; take: Take | undefined; color: string; barH: number; bpm: number; grid: number; selected: boolean;
+function VRegion({ r, take, color, barH, rt, grid, selected, onSelect, onMove, onChange, onMenu }: {
+  r: Region; take: Take | undefined; color: string; barH: number; rt: RegionTime; grid: number; selected: boolean;
   onSelect(): void; onMove(next: Region): void; onChange(next: Region): void; onMenu(e: React.MouseEvent): void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scale = useLayout().waveform ?? "db";
   const [drag, setDrag] = useState<{ y: number; zone: VZone; moved: boolean; cur: Region } | null>(null);
   const [hover, setHover] = useState<VZone>("move");
-  const s = barSec(bpm);
+  const endOf = (x: Region) => regionEnd(x, rt);
   const shownR = drag ? drag.cur : r;
   const start = shownR.start;
-  const h = Math.max(3, (shownR.length / s) * barH);
+  const h = Math.max(3, (endOf(shownR) - shownR.start) * barH);
   const src = take ? takeSeconds(take) : shownR.offset + shownR.length;
 
   useEffect(() => {
@@ -201,8 +200,8 @@ function VRegion({ r, take, color, barH, bpm, grid, selected, onSelect, onMove, 
     };
   }, [take, shownR.offset, shownR.length, r.gainDb, h, scale]);
 
-  const fadeInPx = (shownR.fadeIn / s) * barH;
-  const fadeOutPx = (shownR.fadeOut / s) * barH;
+  const fadeInPx = (barAfterFile(rt, shownR, shownR.start, shownR.fadeIn) - shownR.start) * barH;
+  const fadeOutPx = (endOf(shownR) - barAfterFile(rt, shownR, endOf(shownR), -shownR.fadeOut)) * barH;
   return (
     <div
       className={`vclip ${selected ? "selected" : ""} ${drag?.moved ? "dragging" : ""}`}
@@ -226,11 +225,11 @@ function VRegion({ r, take, color, barH, bpm, grid, selected, onSelect, onMove, 
         const moved = drag.moved || Math.abs(e.clientY - drag.y) > 2;
         const free = e.altKey ? 0 : grid;
         let cur: Region = r;
-        if (drag.zone === "move") cur = { ...r, start: Math.max(0, snap(r.start + dBars, free)) };
-        else if (drag.zone === "trimStart") cur = trimStart(r, snap(r.start + dBars, free), bpm);
-        else if (drag.zone === "trimEnd") cur = trimEnd(r, snap(regionEnd(r, bpm) + dBars, free), bpm, src);
-        else if (drag.zone === "fadeIn") cur = setFades(r, Math.max(0, r.fadeIn + dBars * s), r.fadeOut);
-        else cur = setFades(r, r.fadeIn, Math.max(0, r.fadeOut - dBars * s));
+        if (drag.zone === "move") cur = { ...r, start: Math.max(0, snap(r.start + dBars, free, rt.map)) };
+        else if (drag.zone === "trimStart") cur = trimStart(r, snap(r.start + dBars, free, rt.map), rt);
+        else if (drag.zone === "trimEnd") cur = trimEnd(r, snap(regionEnd(r, rt) + dBars, free, rt.map), rt, src);
+        else if (drag.zone === "fadeIn") cur = setFades(r, Math.max(0, r.fadeIn + fileSec(rt, r, r.start, r.start + dBars)), r.fadeOut);
+        else cur = setFades(r, r.fadeIn, Math.max(0, r.fadeOut - fileSec(rt, r, endOf(r), endOf(r) + dBars)));
         setDrag({ ...drag, moved, cur });
       }}
       onPointerUp={(e) => {

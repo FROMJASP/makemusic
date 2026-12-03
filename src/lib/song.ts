@@ -1,3 +1,4 @@
+import type { MeterPoint, TempoPoint } from "./tempoMap";
 import { Key } from "./theory";
 import { Inversion, StringSet } from "./fretboard";
 import type { Region } from "./regions";
@@ -103,8 +104,12 @@ export type ProjectRate = (typeof PROJECT_RATES)[number];
 
 export interface SongData {
   key: Key;
-  /** Tempo voor het afspelen. */
+  /** Tempo voor het afspelen: het tempo op maat 0. */
   bpm?: number;
+  /** Tempowisselingen na maat 0 (src/lib/tempoMap.ts). Zonder: overal `bpm`. */
+  tempos?: TempoPoint[];
+  /** Maatsoortwisselingen, op hele maten. Zonder (of zonder punt op 0): 4/4. */
+  meters?: MeterPoint[];
   /**
    * Tape-stand (varispeed), zoals een bandrecorder: opnames spelen met snelheid
    * `bpm / tempo van de opname`, dus sneller en hoger als je het tempo verhoogt,
@@ -193,7 +198,7 @@ export interface StudioState {
   /** De lus (cycle) in de Bars|Beats-liniaal, los van de selectie. In maten, `to` telt niet mee. */
   loopRange?: { from: number; to: number } | null;
   /** Welke linialen te zien zijn (Bars|Beats altijd). */
-  rulers?: { bars?: boolean; minsec?: boolean; key?: boolean; chords?: boolean; markers?: boolean };
+  rulers?: { bars?: boolean; minsec?: boolean; key?: boolean; chords?: boolean; markers?: boolean; tempo?: boolean; meter?: boolean };
   /** De kanaalstrook van het gekozen spoor links in het Edit-venster, zoals de inspector van Logic. */
   inspector?: boolean;
   /** Hoogte van het klik- en akkoordspoor (`__click`, `__chords`). */

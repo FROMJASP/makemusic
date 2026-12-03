@@ -4,6 +4,7 @@
 
 import type { Take } from "@/db/schema";
 import { tracksOf, type SongData } from "./song";
+import type { TimeMap } from "./tempoMap";
 
 /** Zoals Pro Tools: 960 ticks per tel. */
 export const TICKS_PER_BEAT = 960;
@@ -30,14 +31,20 @@ export function barsBeatsTicks(posBars: number, beatsPerBar = BEATS_PER_BAR): { 
   return { bar: bar + 1, beat: Math.min(beat, beatsPerBar - 1) + 1, tick: Math.min(tick, TICKS_PER_BEAT - 1) };
 }
 
-export function formatBbt(posBars: number, beatsPerBar = BEATS_PER_BAR): string {
-  const { bar, beat, tick } = barsBeatsTicks(posBars, beatsPerBar);
+/** Maat | tel | tick; met een tempokaart telt de tel in de maatsoort van die maat. */
+export function formatBbt(posBars: number, map?: TimeMap): string {
+  const { bar, beat, tick } = map ? map.bbt(posBars) : barsBeatsTicks(posBars);
   return `${bar}| ${beat}| ${String(tick).padStart(3, "0")}`;
 }
 
 /** Minuten:seconden.milliseconden voor een plek in maten. */
-export function formatMinSec(posBars: number, bpm: number, beatsPerBar = BEATS_PER_BAR): string {
-  const totalMs = Math.max(0, Math.round(posBars * barSeconds(bpm, beatsPerBar) * 1000));
+export function formatMinSec(posBars: number, map: TimeMap): string {
+  return formatSeconds(map.sec(posBars));
+}
+
+/** Minuten:seconden.milliseconden. */
+export function formatSeconds(seconds: number): string {
+  const totalMs = Math.max(0, Math.round(seconds * 1000));
   const m = Math.floor(totalMs / 60000);
   const s = Math.floor((totalMs % 60000) / 1000);
   const ms = totalMs % 1000;

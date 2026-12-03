@@ -11,6 +11,8 @@
 // (sporen met effecten als vooraf uitgerekende stem). En sends: pre en post naar aux-sporen
 // met effecten, een aux in een groep, een aux die naar een aux stuurt. En sidechain: compressors
 // met een sleutel van een ander spoor (post en pre fader, via een stille aux, een geweigerde kring).
+// En tempo: tempo- en maatsoortwisselingen (sprong, ramp, 3/4 en 7/8) onder regions, drums,
+// automation en een MIDI-spoor.
 //
 // node scripts/parity.mjs [adres]      (standaard http://localhost:4027)
 // Playwright: PLAYWRIGHT=<pad naar node_modules/playwright> als hij niet in dit project staat.
@@ -40,6 +42,7 @@ if (variant === "oud") q.set("legacy", "1");
 if (variant === "midi") q.set("midi", "1");
 if (variant === "sends") q.set("sends", "1");
 if (variant === "sidechain") q.set("sc", "1");
+if (variant === "tempo") q.set("tempo", "1");
 await page.goto(`${base}/dev/parity${q.size ? `?${q}` : ""}`, { waitUntil: "networkidle" });
 await page.waitForFunction(() => /klaar|fout/.test(document.querySelector("#parity")?.textContent ?? ""), null, { timeout: 120000 });
 const state = await page.textContent("#parity");
@@ -104,13 +107,17 @@ function midiMix(m, sr, frames) {
     const x = ((tr.pan + 1) * Math.PI) / 4;
     const g = 10 ** (tr.volumeDb / 20) * master;
     const gl = g * Math.cos(x), gr = g * Math.sin(x);
-    for (const c of tr.clips) {
+    // Met een tempokaart komen de noten al in seconden mee (`timed`); anders hier uit het vaste tempo.
+    const notes = tr.timed ?? tr.clips.flatMap((c) => {
       const a = (c.offset ?? 0) * 4, b = a + c.bars * 4;
-      for (const n of c.notes) {
-        if (n.start < a) continue;
-        const len = (Math.min(n.start + n.length, b) - n.start) * beat;
-        if (len <= 0) continue;
-        const s0 = Math.round((c.start * barDur + (n.start - a) * beat) * sr);
+      return c.notes
+        .filter((n) => n.start >= a && Math.min(n.start + n.length, b) - n.start > 0)
+        .map((n) => ({ start: c.start * barDur + (n.start - a) * beat, length: (Math.min(n.start + n.length, b) - n.start) * beat, pitch: n.pitch, vel: n.vel }));
+    });
+    {
+      for (const n of notes) {
+        const len = n.length;
+        const s0 = Math.round(n.start * sr);
         const f = 440 * 2 ** ((n.pitch - 69) / 12);
         const vg = p.level * (n.vel / 127) ** 1.6;
         for (let k = 0; s0 + k < frames; k++) {
@@ -138,7 +145,7 @@ function midiMix(m, sr, frames) {
 }
 
 let failed = false;
-for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain"]) {
+for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain", "tempo"]) {
   console.log(`Proefproject ${variant}:`);
   if (await run(variant)) failed = true;
 }

@@ -12,6 +12,7 @@
 // Dezelfde rekenregels in de mixer (live), de export, de stems voor de motor en
 // in de motor zelf (engine/src/arrange.rs, `Curve`), zodat het overal gelijk klinkt.
 
+import type { TimeMap } from "./tempoMap";
 import { EFFECTS, type Built, type Effect, type Target } from "./effects";
 import { dbToFader, faderToDb, FADER_MAX_DB } from "./mixer";
 
@@ -112,7 +113,7 @@ export type { Target };
 export interface AutoWindow {
   startAt: number;
   originBar: number;
-  barDur: number;
+  map: TimeMap;
   from: number;
   to: number;
 }
@@ -124,7 +125,7 @@ export interface AutoWindow {
  */
 export function scheduleLane(targets: Target[], points: AutoPoint[], w: AutoWindow, cancel = true) {
   const pts = sorted(points);
-  const T = (bar: number) => w.startAt + (bar - w.originBar) * w.barDur;
+  const T = (bar: number) => w.startAt + w.map.secBetween(w.originBar, bar);
   for (const t of targets) {
     if (cancel) t.param.cancelScheduledValues(0);
     t.param.setValueAtTime(t.map(valueAt(pts, w.from)), Math.max(0, T(w.from)));
@@ -196,8 +197,8 @@ export function fxLanes(lanes: Automation | undefined): Automation {
 }
 
 /** Voor de motor: de punten in seconden, op volgorde. */
-export const inSeconds = (points: AutoPoint[] | undefined, barDur: number): [number, number][] | undefined =>
-  isActive(points) ? sorted(points).map((p) => [p.at * barDur, p.v]) : undefined;
+export const inSeconds = (points: AutoPoint[] | undefined, map: TimeMap): [number, number][] | undefined =>
+  isActive(points) ? sorted(points).map((p) => [map.sec(p.at), p.v]) : undefined;
 
 // ---------------------------------------------------------------- opnemen
 

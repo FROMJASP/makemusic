@@ -2,6 +2,7 @@
 // De snaren zijn Karplus-Strong: een ruisje door een vertraging met terugkoppeling.
 // Dat klinkt als een aangeslagen snaar en kost geen enkel geluidsbestand.
 
+import { constantMap, type TimeMap } from "./tempoMap";
 import { Key, parseChord } from "./theory";
 import { voicingsFor } from "./chords";
 import { renderPluck } from "./pluckSynth";
@@ -185,16 +186,21 @@ export function guideBar(
     beats: number; beat: number; metronome: boolean; chords: boolean; accent: boolean; chordsOut: AudioNode; clickOut: AudioNode;
     /** Begin je midden in de maat, dan klinkt niets van voor dit moment; het akkoord valt dan hier in. */
     after?: number;
+    /** De tellen zelf (tempo- of maatsoortwisseling): dan gelden `beats` en `beat` niet voor de klik. */
+    times?: number[];
   },
 ): Voice[] {
   const after = o.after ?? -Infinity;
+  const times = o.times ?? Array.from({ length: o.beats }, (_, b) => at + b * o.beat);
   if (o.metronome) {
-    for (let b = 0; b < o.beats; b++) if (at + b * o.beat >= after - 0.001) click(c, o.clickOut, at + b * o.beat, o.accent && b === 0);
+    times.forEach((t, b) => {
+      if (t >= after - 0.001) click(c, o.clickOut, t, o.accent && b === 0);
+    });
   }
   if (!o.chords) return [];
   const notes = bar.chord.trim() ? chordMidi(bar.chord, bar.key) : [];
   const voices: Voice[] = [];
-  const half = at + 2 * o.beat;
+  const half = o.times ? (o.times[2] ?? Infinity) : at + 2 * o.beat;
   if (at >= after - 0.001) notes.forEach((m, s) => voices.push(pluck(c, o.chordsOut, midiToFreq(m), at + s * 0.018, 0.5)));
   else if (notes.length && after < at + o.beats * o.beat - 0.05 && !(o.beats >= 4 && Math.abs(after - half) < 0.02)) {
     // Midden in de maat begonnen: het akkoord zacht inzetten waar je instapt.
@@ -222,14 +228,20 @@ export interface Transport {
   stop(): void;
   /** Wanneer maat nul klinkt, in de tijd van de geluidscontext. */
   startsAt: number;
-  /** Hoe lang één maat duurt. */
+  /** Hoe lang één maat duurt (de eerste maat van de rij). */
   barDur: number;
+  /** Hoe lang één ronde van de rij duurt, in seconden. */
+  lapLen: number;
   /** De klik aan of uit zetten terwijl hij loopt. */
   setMetronome(on: boolean): void;
 }
 
 export interface PlayOptions {
   bpm: number;
+  /** De tempokaart van het stuk; zonder: overal `bpm` in 4/4. */
+  map?: TimeMap;
+  /** Welke maat van het stuk de eerste van de rij is (voor de kaart). */
+  firstBar?: number;
   metronome: boolean;
   countIn: boolean;
   /** Vier tellen per maat; genoeg voor waar deze app over gaat. */
@@ -282,9 +294,16 @@ export async function playBars(
   events: PlayEvents,
 ): Promise<Transport> {
   const c = await audio();
-  const beats = opts.beatsPerBar ?? 4;
-  const beat = 60 / opts.bpm;
-  const barDur = beats * beat;
+  const map = opts.map ?? constantMap(opts.bpm);
+  const first = opts.firstBar ?? 0;
+  const n = bars.length;
+  // Aftellen en de eerste maat in het tempo en de maatsoort van waar je begint.
+  const beats = opts.map ? map.meterAt(first).num : (opts.beatsPerBar ?? 4);
+  const barDur = map.barSeconds(first);
+  const beat = barDur / beats;
+  const lapLen = map.secBetween(first, first + n);
+  /** Waar maat `i` van de rij begint, in seconden vanaf het begin van zijn ronde. */
+  const inLap = (i: number) => map.secBetween(first, first + i);
   const master = c.createGain();
   master.gain.value = 0.9;
   master.connect(opts.outs?.chords ?? c.destination);
@@ -303,11 +322,11 @@ export async function playBars(
   const lead = leadBars * beats * beat;
   const accent = opts.accent ?? true;
   const laps = opts.loop ? opts.loop.times : 1;
-  const totalBars = laps === null ? Infinity : bars.length * laps;
+  const totalBars = laps === null ? Infinity : n * laps;
   const withChords = opts.chords ?? true;
   const off = opts.loop ? 0 : Math.max(0, Math.min(0.999, opts.offset ?? 0));
   /** Maat nul begint hier; bij een begin midden in de maat ligt dat al achter ons. */
-  const zero = start + lead - off * barDur;
+  const zero = start + lead - inLap(off);
   const firstSound = start + lead;
 
   let live: Scheduled[] = [];
@@ -318,9 +337,12 @@ export async function playBars(
     for (let b = 0; b < beats * leadBars; b++) click(c, clicks, start + b * beat, accent && b % beats === 0);
   }
 
-  function scheduleBar(bar: { chord: string; key: Key }, at: number) {
-    for (const voice of guideBar(c, bar, at, { beats, beat, metronome: true, chords: withChords, accent, chordsOut: master, clickOut: metro, after: firstSound })) {
-      live.push({ voice, until: at + barDur + 1 });
+  function scheduleBar(bar: { chord: string; key: Key }, at: number, i: number) {
+    const song = first + i;
+    const len = map.barSeconds(song);
+    const times = map.changes ? map.beatsIn(song).map((b) => at + map.secBetween(song, b)) : undefined;
+    for (const voice of guideBar(c, bar, at, { beats: 4, beat: len / 4, times, metronome: true, chords: withChords, accent, chordsOut: master, clickOut: metro, after: firstSound })) {
+      live.push({ voice, until: at + len + 1 });
     }
   }
 
@@ -341,10 +363,10 @@ export async function playBars(
     if (stopped) return;
     const horizon = c.currentTime + 1.2;
     while (next < totalBars) {
-      const at = zero + next * barDur;
+      const at = zero + Math.floor(next / n) * lapLen + inLap(next % n);
       if (at > horizon) break;
-      if (next % bars.length === 0) announceLap(next / bars.length, at);
-      scheduleBar(bars[next % bars.length], at);
+      if (next % n === 0) announceLap(next / n, at);
+      scheduleBar(bars[next % n], at, next % n);
       next++;
     }
     live = live.filter((v) => v.until > c.currentTime);
@@ -364,9 +386,15 @@ export async function playBars(
 
   function follow() {
     const into = c.currentTime < firstSound ? c.currentTime - firstSound : c.currentTime - zero;
-    events.onTick?.(into / barDur);
+    // In maten van de rij: rondes heel, binnen een ronde via de kaart.
+    let pos = into / barDur;
     if (into >= 0) {
-      const abs = Math.floor(into / barDur);
+      const lap = Math.floor(into / lapLen);
+      pos = lap * n + (map.barAfter(first, into - lap * lapLen) - first);
+    }
+    events.onTick?.(pos);
+    if (into >= 0) {
+      const abs = Math.floor(pos + 1e-9);
       if (abs >= totalBars) {
         cleanup();
         events.onBar(null);
@@ -383,6 +411,7 @@ export async function playBars(
   return {
     startsAt: zero,
     barDur,
+    lapLen,
     setMetronome(on: boolean) {
       metro.gain.setTargetAtTime(on ? 1 : 0, c.currentTime, 0.01);
     },

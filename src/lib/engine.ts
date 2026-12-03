@@ -185,8 +185,9 @@ async function call<T>(cmd: string, args?: InvokeArgs, headers?: Record<string, 
 }
 
 // Rust gebruikt snake_case in de tempokaart; hier vertaald.
-const toRustMap = (sections: TempoSection[]) => ({
-  sections: sections.map((s) => ({ start_bar: s.startBar, bpm: s.bpm, num: s.num, den: s.den })),
+const toRustMap = (m: { sections: TempoSection[]; tempos?: { bar: number; bpm: number; ramp: boolean }[] }) => ({
+  sections: m.sections.map((s) => ({ start_bar: s.startBar, bpm: s.bpm, num: s.num, den: s.den })),
+  ...(m.tempos ? { tempos: m.tempos } : {}),
 });
 
 export const engine = {
@@ -197,7 +198,7 @@ export const engine = {
   play: () => call<void>("engine_play"),
   stop: () => call<Recording | null>("engine_stop"),
   seek: (frame: number) => call<void>("engine_seek", { frame }),
-  setTempo: (sections: TempoSection[]) => call<void>("engine_set_tempo", { map: toRustMap(sections) }),
+  setTempo: (map: { sections: TempoSection[]; tempos?: { bar: number; bpm: number; ramp: boolean }[] }) => call<void>("engine_set_tempo", { map: toRustMap(map) }),
   setClick: (on: boolean) => call<void>("engine_set_click", { on }),
   setMonitor: (channel: number | null, gain: number) => call<void>("engine_set_monitor", { channel, gain }),
   setExtraLatency: (frames: number) => call<void>("engine_set_extra_latency", { frames }),

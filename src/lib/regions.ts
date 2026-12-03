@@ -8,16 +8,18 @@
 // niet opgerekt: een seconde in het bestand is een seconde op de tijdlijn, en
 // hoeveel maten dat is hangt van het tempo van het stuk af.
 //
+// Tempo- en maatsoortwisselingen (`SongData.tempos`, `meters`): waar een seconde
+// in maten valt zegt de tempokaart (src/lib/tempoMap.ts). Daarom krijgt alles hier
+// een `RegionTime` (kaart plus snelheid per region), nooit een kaal tempo.
+//
 // Tape-stand (`SongData.tape`): dan speelt een region zoals een bandrecorder met
-// varispeed, met snelheid `tempo van het stuk / tempo van de opname`. Sneller is
-// ook hoger. `offset`, `length` en de fades blijven seconden in het bestand; de
-// region blijft op zijn maten staan. Daarom rekent alles hier met een "tempo per
-// region" (`BpmOf`): zonder tape-stand het tempo van het stuk (precies zoals
-// altijd), met tape-stand het tempo waarop de take is opgenomen.
+// varispeed, met snelheid `tempo op zijn begin / tempo van de opname`. Sneller is
+// ook hoger. `offset`, `length` en de fades blijven seconden in het bestand.
 
 import type { Take } from "@/db/schema";
 import { totalBars, tracksOf, type SongData } from "./song";
 import { compForTrack, trackOfTake } from "./timeline";
+import { timeMap, type TimeMap } from "./tempoMap";
 
 export interface Region {
   id: string;
@@ -38,49 +40,71 @@ export interface Region {
 /** Korter dan dit wordt een region niet; anders verdwijnt hij onder je muis. */
 export const MIN_LENGTH = 0.05;
 
-export const barSec = (bpm: number) => 240 / bpm;
-
-/** Het tempo waarmee een region rekent: een getal voor allemaal, of per region. */
-export type BpmOf = number | ((r: Region) => number);
-export const bpmFor = (b: BpmOf, r: Region) => (typeof b === "number" ? b : b(r));
-/** Seconden in het bestand per maat op de tijdlijn, voor deze region. */
-const secOf = (b: BpmOf, r: Region) => barSec(bpmFor(b, r));
+/**
+ * Hoe regions in de tijd liggen: de tempokaart van het stuk plus per region de
+ * afspeelsnelheid (1, behalve in de tape-stand). Een seconde in het bestand duurt
+ * `1 / rate` seconden op de tijdlijn; waar dat in maten valt zegt de kaart.
+ * Geef regionfuncties nooit een kaal tempo: altijd dit.
+ */
+export interface RegionTime {
+  map: TimeMap;
+  rate(r: Region): number;
+  /** Zonder wisselingen: seconden in het bestand per maat (zoals vroeger, tot op het bitje). */
+  perBar(r: Region): number;
+}
 
 /** Snelheid van tape: niet trager dan een kwart, niet sneller dan vier keer. */
 export const MIN_RATE = 0.25;
 export const MAX_RATE = 4;
 
+/** Zonder tape-stand: een seconde is een seconde. */
+export function plainTime(map: TimeMap): RegionTime {
+  const per = map.secBetween(0, 1);
+  return { map, rate: () => 1, perBar: () => per };
+}
+
 /**
- * Het tempo per region van een stuk. Zonder tape-stand gewoon het tempo van het
- * stuk; met tape-stand het tempo waarop de take is opgenomen, zodat de region op
- * zijn maten blijft en sneller of trager speelt.
+ * Hoe de regions van een stuk in de tijd liggen. Met tape-stand speelt een region
+ * met `tempo op zijn begin / tempo van de opname` (begrensd), zodat hij op zijn
+ * maten blijft; binnen een tempowissel houdt hij die snelheid.
  */
-export function regionBpm(song: SongData, takes: readonly Take[]): BpmOf {
-  const bpm = song.bpm ?? 92;
-  if (!song.tape) return bpm;
+export function regionTime(song: SongData, takes: readonly Take[]): RegionTime {
+  const map = timeMap(song);
+  if (!song.tape) return plainTime(map);
   const byId = new Map(takes.map((t) => [t.id, t.bpm]));
-  return (r: Region) => {
+  const tempoOf = (r: Region) => {
+    const at = map.bpmAt(r.start);
     const tb = byId.get(r.takeId);
-    if (!tb || !(tb > 0)) return bpm;
-    // Binnen de grenzen van de snelheid.
-    return Math.max(bpm / MAX_RATE, Math.min(bpm / MIN_RATE, tb));
+    if (!tb || !(tb > 0)) return at;
+    return Math.max(at / MAX_RATE, Math.min(at / MIN_RATE, tb));
+  };
+  return {
+    map,
+    rate: (r) => map.bpmAt(r.start) / tempoOf(r),
+    perBar: (r) => 240 / tempoOf(r),
   };
 }
 
-/** De afspeelsnelheid van een region: 1 is zoals opgenomen, 2 is twee keer zo snel (en een octaaf hoger). */
-export function regionRate(songBpm: number, b: BpmOf, r: Region): number {
-  return songBpm / bpmFor(b, r);
+/** Seconden in het bestand van region `r` tussen maat `a` en maat `b`. */
+export function fileSec(rt: RegionTime, r: Region, a: number, b: number): number {
+  if (rt.map.constant) return (b - a) * rt.perBar(r);
+  return rt.map.secBetween(a, b) * rt.rate(r);
+}
+
+/** De plek in maten `seconds` (in het bestand van `r`) na maat `from`. */
+export function barAfterFile(rt: RegionTime, r: Region, from: number, seconds: number): number {
+  if (rt.map.constant) return from + seconds / rt.perBar(r);
+  return rt.map.barAfter(from, seconds / rt.rate(r));
 }
 
 /** Een functie die per region zijn snelheid geeft, voor afspelen en exporteren. */
 export function rateOf(song: SongData, takes: readonly Take[]): (r: Region) => number {
-  const bpm = song.bpm ?? 92;
-  const b = regionBpm(song, takes);
-  return (r) => regionRate(bpm, b, r);
+  const rt = regionTime(song, takes);
+  return (r) => rt.rate(r);
 }
 
-export function regionEnd(r: Region, bpm: BpmOf): number {
-  return r.start + r.length / secOf(bpm, r);
+export function regionEnd(r: Region, rt: RegionTime): number {
+  return barAfterFile(rt, r, r.start, r.length);
 }
 
 /** Hoe lang het bestand van een take is, in seconden. */
@@ -110,9 +134,9 @@ function fit(r: Region): Region {
 export function regionsOf(song: SongData, takes: Take[], trackId: string, firstTrackId: string): Region[] {
   const own = song.regions?.[trackId];
   if (own) return own;
+  // Oude stukken: van voor de tempokaart, dus met het tempo van de opname per maat.
   const bpm = song.bpm ?? 92;
-  // Met tape-stand rekent een maat met het tempo van de opname.
-  const rb = (t: Take) => (song.tape && t.bpm > 0 ? t.bpm : bpm);
+  const per = (t: Take) => 240 / (song.tape && t.bpm > 0 ? t.bpm : bpm);
   const comp = compForTrack(song, takes, trackId, firstTrackId);
   const mine = takes.filter((t) => trackOfTake(t, firstTrackId) === trackId);
   const out: Region[] = [];
@@ -121,16 +145,16 @@ export function regionsOf(song: SongData, takes: Take[], trackId: string, firstT
     const take = mine.find((t) => t.id === comp[String(bar)]);
     if (!take) continue;
     const last = out[out.length - 1];
-    if (last && last.takeId === take.id && Math.abs(regionEnd(last, rb(take)) - bar) < 1e-9) {
-      last.length += barSec(rb(take));
+    if (last && last.takeId === take.id && Math.abs(last.start + last.length / per(take) - bar) < 1e-9) {
+      last.length += per(take);
       continue;
     }
     out.push({
       id: `c-${take.id}-${bar}`,
       takeId: take.id,
       start: bar,
-      offset: take.offsetMs / 1000 + (bar - take.startBar) * barSec(take.bpm || bpm),
-      length: barSec(rb(take)),
+      offset: take.offsetMs / 1000 + (bar - take.startBar) * (240 / (take.bpm || bpm)),
+      length: per(take),
       fadeIn: 0,
       fadeOut: 0,
     });
@@ -142,24 +166,24 @@ export function regionsOf(song: SongData, takes: Take[], trackId: string, firstT
  * Een region neerleggen. Wat eronder lag wordt bijgesneden of in tweeën
  * geknipt, zoals in een DAW de nieuwste opname bovenop komt te liggen.
  */
-export function place(list: Region[], r: Region, bpm: BpmOf): Region[] {
+export function place(list: Region[], r: Region, rt: RegionTime): Region[] {
   const a = r.start;
-  const b = regionEnd(r, bpm);
+  const b = regionEnd(r, rt);
   const out: Region[] = [];
   for (const x of list) {
     if (x.id === r.id) continue;
     const xa = x.start;
-    const xb = regionEnd(x, bpm);
+    const xb = regionEnd(x, rt);
     if (xb <= a + 1e-9 || xa >= b - 1e-9) {
       out.push(x);
       continue;
     }
-    const s = secOf(bpm, x);
     // Het stuk links van de nieuwe region.
-    if (xa < a - 1e-9) out.push(fit({ ...x, length: (a - xa) * s, fadeOut: 0 }));
+    if (xa < a - 1e-9) out.push(fit({ ...x, length: fileSec(rt, x, xa, a), fadeOut: 0 }));
     // Het stuk rechts ervan.
     if (xb > b + 1e-9) {
-      out.push(fit({ ...x, id: x.id + "-r" + Math.round(b * 1000), start: b, offset: x.offset + (b - xa) * s, length: (xb - b) * s, fadeIn: 0 }));
+      const into = fileSec(rt, x, xa, b);
+      out.push(fit({ ...x, id: x.id + "-r" + Math.round(b * 1000), start: b, offset: x.offset + into, length: x.length - into, fadeIn: 0 }));
     }
   }
   out.push(fit(r));
@@ -167,16 +191,15 @@ export function place(list: Region[], r: Region, bpm: BpmOf): Region[] {
 }
 
 /** Knippen op een plek. Buiten de region of precies op een rand: niets. */
-export function split(list: Region[], id: string, at: number, bpm: BpmOf, newId: string): Region[] {
+export function split(list: Region[], id: string, at: number, rt: RegionTime, newId: string): Region[] {
   const out: Region[] = [];
   for (const x of list) {
-    const end = regionEnd(x, bpm);
+    const end = regionEnd(x, rt);
     if (x.id !== id || at <= x.start + 1e-9 || at >= end - 1e-9) {
       out.push(x);
       continue;
     }
-    const s = secOf(bpm, x);
-    const left = (at - x.start) * s;
+    const left = fileSec(rt, x, x.start, at);
     out.push(fit({ ...x, length: left, fadeOut: 0 }));
     out.push(fit({ ...x, id: newId, start: at, offset: x.offset + left, length: x.length - left, fadeIn: 0 }));
   }
@@ -184,38 +207,36 @@ export function split(list: Region[], id: string, at: number, bpm: BpmOf, newId:
 }
 
 /** Het begin verleggen. Niet voor het begin van het bestand, niet voorbij het eind. */
-export function trimStart(r: Region, newStart: number, bpm: BpmOf): Region {
-  const s = secOf(bpm, r);
-  const end = regionEnd(r, bpm);
-  let start = Math.min(newStart, end - MIN_LENGTH / s);
-  // Verder naar links dan het bestand begint kan niet.
-  start = Math.max(start, r.start - r.offset / s);
-  const delta = (start - r.start) * s;
+export function trimStart(r: Region, newStart: number, rt: RegionTime): Region {
+  const end = regionEnd(r, rt);
+  // Niet korter dan het minimum (gerekend vanaf het eind), niet voor het begin van het bestand.
+  const latest = rt.map.constant ? end - MIN_LENGTH / rt.perBar(r) : rt.map.barAfter(end, -MIN_LENGTH / rt.rate(r));
+  const earliest = rt.map.constant ? r.start - r.offset / rt.perBar(r) : rt.map.barAfter(r.start, -r.offset / rt.rate(r));
+  const start = Math.max(Math.min(newStart, latest), earliest);
+  const delta = start >= r.start ? fileSec(rt, r, r.start, start) : -fileSec(rt, r, start, r.start);
   return fit({ ...r, start, offset: r.offset + delta, length: r.length - delta });
 }
 
 /** Het eind verleggen. Niet voorbij het eind van het bestand. */
-export function trimEnd(r: Region, newEnd: number, bpm: BpmOf, sourceSeconds: number): Region {
-  const s = secOf(bpm, r);
-  const length = Math.min((newEnd - r.start) * s, Math.max(MIN_LENGTH, sourceSeconds - r.offset));
+export function trimEnd(r: Region, newEnd: number, rt: RegionTime, sourceSeconds: number): Region {
+  const length = Math.min(fileSec(rt, r, r.start, newEnd), Math.max(MIN_LENGTH, sourceSeconds - r.offset));
   return fit({ ...r, length });
 }
 
 /** Een region naar een andere plek; wat daar lag wordt bijgesneden. */
-export function move(list: Region[], id: string, newStart: number, bpm: BpmOf): Region[] {
+export function move(list: Region[], id: string, newStart: number, rt: RegionTime): Region[] {
   const r = list.find((x) => x.id === id);
   if (!r) return list;
-  return place(list.filter((x) => x.id !== id), { ...r, start: Math.max(0, newStart) }, bpm);
+  return place(list.filter((x) => x.id !== id), { ...r, start: Math.max(0, newStart) }, rt);
 }
 
 export function setFades(r: Region, fadeIn: number, fadeOut: number): Region {
   return fit({ ...r, fadeIn, fadeOut });
 }
 
-/** Op het raster leggen. Raster in maten; nul is vrij. */
-export function snap(pos: number, grid: number): number {
-  if (!grid) return Math.max(0, pos);
-  return Math.max(0, Math.round(pos / grid) * grid);
+/** Op het raster leggen. Raster in maten (0,25 is een kwartnoot, ook in 6/8); nul is vrij. */
+export function snap(pos: number, grid: number, map: TimeMap): number {
+  return map.snap(pos, grid);
 }
 
 /** De versterking op een moment binnen de region (0 tot 1), door de fades. */
@@ -234,11 +255,11 @@ export function setGain(r: Region, db: number): Region {
 }
 
 /** De region die direct voor deze ligt op hetzelfde spoor (rakend of al in een crossfade). */
-export function leftNeighbour(list: Region[], r: Region, bpm: BpmOf): Region | null {
+export function leftNeighbour(list: Region[], r: Region, rt: RegionTime): Region | null {
   let best: Region | null = null;
   for (const x of list) {
     if (x.id === r.id || x.start >= r.start) continue;
-    const end = regionEnd(x, bpm);
+    const end = regionEnd(x, rt);
     if (end < r.start - 1e-6) continue;
     if (!best || x.start > best.start) best = x;
   }
@@ -257,22 +278,20 @@ export function crossfade(
   list: Region[],
   rightId: string,
   seconds: number,
-  bpm: BpmOf,
+  rt: RegionTime,
   sourceSeconds: (takeId: string) => number,
 ): Region[] {
   const right = list.find((x) => x.id === rightId);
   if (!right) return list;
-  const left = leftNeighbour(list, right, bpm);
+  const left = leftNeighbour(list, right, rt);
   if (!left) return list;
-  // Seconden in het bestand per maat, per kant (met tape-stand kunnen die verschillen).
-  const sl = secOf(bpm, left);
-  const sr = secOf(bpm, right);
   // De naad: waar ze elkaar raken, of het midden van een bestaande crossfade.
-  const leftEnd = regionEnd(left, bpm);
+  const leftEnd = regionEnd(left, rt);
   const seam = leftEnd > right.start + 1e-9 ? (right.start + leftEnd) / 2 : right.start;
   // Eerst terug naar een naad zonder overlap.
-  const l0 = { ...left, length: (seam - left.start) * sl, fadeOut: 0 };
-  const r0 = { ...right, start: seam, offset: right.offset + (seam - right.start) * sr, length: right.length - (seam - right.start) * sr, fadeIn: 0 };
+  const intoR = fileSec(rt, right, right.start, seam);
+  const l0 = { ...left, length: fileSec(rt, left, left.start, seam), fadeOut: 0 };
+  const r0 = { ...right, start: seam, offset: right.offset + intoR, length: right.length - intoR, fadeIn: 0 };
   let l1 = l0;
   let r1 = r0;
   if (seconds > 0) {
@@ -283,12 +302,13 @@ export function crossfade(
     // Wat de ene kant niet kan, neemt de andere over.
     extL = Math.min(roomL, extL + (seconds / 2 - extR));
     extR = Math.min(roomR, extR + (seconds / 2 - Math.min(seconds / 2, roomL)));
-    // Het gedeelde stuk in maten; met tape-stand is dat per kant een ander stuk
-    // van het bestand (zonder tape-stand zijn sl en sr gelijk en is dit extL + extR).
-    const overlapBars = extL / sl + extR / sr;
-    const same = sl === sr;
-    l1 = fit({ ...l0, length: l0.length + extL, fadeOut: same ? extL + extR : overlapBars * sl });
-    r1 = fit({ ...r0, start: seam - extR / sr, offset: r0.offset - extR, length: r0.length + extR, fadeIn: same ? extL + extR : overlapBars * sr });
+    // Het gedeelde stuk loopt van `a` tot `b` op de tijdlijn; met tape-stand is dat
+    // per kant een ander stuk van het bestand (zonder zijn het extL + extR seconden).
+    const b = barAfterFile(rt, l0, seam, extL);
+    const a = barAfterFile(rt, r0, seam, -extR);
+    const same = rt.rate(left) === rt.rate(right) && rt.perBar(left) === rt.perBar(right);
+    l1 = fit({ ...l0, length: l0.length + extL, fadeOut: same ? extL + extR : fileSec(rt, left, a, b) });
+    r1 = fit({ ...r0, start: a, offset: r0.offset - extR, length: r0.length + extR, fadeIn: same ? extL + extR : fileSec(rt, right, a, b) });
   }
   return list.map((x) => (x.id === left.id ? l1 : x.id === right.id ? r1 : x));
 }
@@ -298,10 +318,10 @@ export function crossfade(
  * sporen), in maten. Daarna is het stil.
  */
 export function contentEnd(d: SongData, takes: readonly Take[] = []): number {
-  const bpm = regionBpm(d, takes);
+  const rt = regionTime(d, takes);
   const ids = new Set(tracksOf(d).map((t) => t.id));
   let end = 0;
-  for (const [id, list] of Object.entries(d.regions ?? {})) if (ids.has(id)) for (const r of list) end = Math.max(end, regionEnd(r, bpm));
+  for (const [id, list] of Object.entries(d.regions ?? {})) if (ids.has(id)) for (const r of list) end = Math.max(end, regionEnd(r, rt));
   for (const [id, list] of [...Object.entries(d.drumClips ?? {}), ...Object.entries(d.midiClips ?? {})]) if (ids.has(id)) for (const c of list) end = Math.max(end, c.start + c.bars);
   return end;
 }

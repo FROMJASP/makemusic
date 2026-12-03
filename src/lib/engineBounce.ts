@@ -11,7 +11,7 @@ import { engine } from "@/lib/engine";
 import { buildSpec } from "@/lib/nativeSpec";
 import { ensureEngine, stemsFor, syncTakes } from "@/lib/nativePlayback";
 import { peakDb, type BounceOptions } from "@/lib/bounce";
-import { barSec } from "@/lib/regions";
+import { timeMap } from "@/lib/tempoMap";
 import { tracksOf, type SongData } from "@/lib/song";
 import { encodeWav, type PcmSource } from "@/lib/wav";
 import { zipStore } from "@/lib/zip";
@@ -55,9 +55,11 @@ async function renderPart(o: BounceOptions, takes: Take[], audible: (id: string)
   const spec = buildSpec({ song: o.song, takes, audible, stems, fx: true });
   const stemIds = new Set(Object.values(stems).flatMap((x) => (x ? [x.sampleId] : [])));
   await syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)).filter((id) => !stemIds.has(id)), sr);
-  const barDur = barSec(o.song.bpm ?? 92);
-  const from = Math.round(o.from * barDur * sr);
-  const frames = Math.ceil(((o.to - o.from) * barDur + o.tail) * sr);
+  const map = timeMap(o.song);
+  // De klik van de export volgt de tempokaart van het project.
+  await engine.setTempo(map.toEngine());
+  const from = Math.round(map.sec(o.from) * sr);
+  const frames = Math.ceil((map.secBetween(o.from, o.to) + o.tail) * sr);
   const raw = new Float32Array(await engine.bounce(spec, from, frames, click));
   const [l, r] = await resample(raw.subarray(0, frames), raw.subarray(frames, frames * 2), sr, o.sampleRate);
   return [l, r, o.sampleRate];

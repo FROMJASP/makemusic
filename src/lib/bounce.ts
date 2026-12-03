@@ -6,7 +6,8 @@
 
 import type { Take } from "@/db/schema";
 import { flatBars, tracksOf, type SongData } from "./song";
-import { barSec, rateOf, regionsOf } from "./regions";
+import { rateOf, regionsOf } from "./regions";
+import { timeMap } from "./tempoMap";
 import { decodedTake, scheduleRegion } from "./comp";
 import { guideBar } from "./audio";
 import { scheduleDrums } from "./drumPlay";
@@ -108,15 +109,14 @@ function channelIn(
 
 /** Eén weergave: de hele mix, of alleen het kanaal `only` (voor een stem). */
 async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
-  const bpm = o.song.bpm ?? 92;
-  const barDur = barSec(bpm);
-  const seconds = (o.to - o.from) * barDur + o.tail;
+  const map = timeMap(o.song);
+  const seconds = map.secBetween(o.from, o.to) + o.tail;
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(seconds * o.sampleRate)), o.sampleRate);
   // De compressor met sidechain is een worklet: eerst in deze context.
   await loadKeyComp(ctx);
   // Dezelfde weg als in de mixer: kanalen, inserts van de master, masterfader.
   // Automation loopt door tot in de staart: daar geldt de waarde van na het eind.
-  const win: AutoWindow = { startAt: 0, originBar: o.from, barDur, from: o.from, to: o.to + o.tail / barDur };
+  const win: AutoWindow = { startAt: 0, originBar: o.from, map, from: o.from, to: map.barAfter(o.to, o.tail) };
   const masterIn = ctx.createGain();
   const master = ctx.createGain();
   const mAuto = o.song.mix?.masterAutomation;
@@ -213,14 +213,14 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
     if (tr.kind === "group" || !wants(tr.id)) continue;
     const ch = strips.get(tr.id)!.input;
     if (tr.kind === "drums" && tr.drums) {
-      scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, bpm, now: 0 }, ch);
+      scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, map, now: 0 }, ch);
       continue;
     }
     for (const r of regionsOf(o.song, o.takes, tr.id, first)) {
       const rate = speed(r);
-      if (r.start >= o.to || r.start + r.length / rate / barDur <= o.from) continue;
+      if (r.start >= o.to || map.barAfter(r.start, r.length / rate) <= o.from) continue;
       const buffer = await decodedTake(r.takeId);
-      if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: o.from, barDur, from: o.from, to: o.to, now: 0, rate }, ch);
+      if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: o.from, map, from: o.from, to: o.to, now: 0, rate }, ch);
     }
   }
 
@@ -234,9 +234,10 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
     level.gain.value = 0.9;
     level.connect(ch);
     for (let i = Math.floor(o.from); i < Math.min(o.to, bars.length); i++) {
-      guideBar(ctx, bars[i], (i - o.from) * barDur, {
+      guideBar(ctx, bars[i], map.secBetween(o.from, i), {
         beats: 4,
-        beat: barDur / 4,
+        beat: map.barSeconds(i) / 4,
+        ...(map.changes ? { times: map.beatsIn(i).map((b) => map.secBetween(o.from, b)) } : {}),
         metronome: part === "click",
         chords: part === "chords",
         accent: o.accent,
@@ -289,7 +290,7 @@ export async function bounce(
   }
   const files = [{ name: `${base} - ${names.mix}.wav`, data: encodeWav(mix, o.bits) }];
   // Alleen sporen waar in dit bereik iets op staat; een lege stem is ruis in je map.
-  const bpm = o.song.bpm ?? 92;
+  const map = timeMap(o.song);
   const tracks = tracksOf(o.song);
   const speed = rateOf(o.song, o.takes);
   const senders = sendersOf(tracks);
@@ -299,7 +300,7 @@ export async function bounce(
       ? tracks.some((m) => m.group === t.id && m.kind !== "group" && hasSound(m))
       : t.kind === "drums"
         ? (o.song.drumClips?.[t.id] ?? []).some((c) => c.start < o.to && c.start + c.bars > o.from)
-        : regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && r.start + r.length / speed(r) / barSec(bpm) > o.from));
+        : regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && map.barAfter(r.start, r.length / speed(r)) > o.from));
   const parts: { id: string; name: string }[] = tracks.filter(hasSound).map((t) => ({ id: t.id, name: t.name }));
   if (o.chords) parts.push({ id: "__chords", name: names.chords });
   if (o.click) parts.push({ id: "__click", name: names.click });
@@ -333,17 +334,16 @@ export function saveFile(file: Blob, name: string) {
  * inserts: die rekent een motor vanaf app 0.24.0 zelf.
  */
 export async function renderStem(song: SongData, takes: Take[], id: string, sampleRate: number, tail = 2, members: string[] = [], dry = false): Promise<AudioBuffer> {
-  const bpm = song.bpm ?? 92;
-  const barDur = barSec(bpm);
+  const map = timeMap(song);
   const bars = flatBars(song);
   const total = bars.length;
-  const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil((total * barDur + tail) * sampleRate)), sampleRate);
+  const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil((map.sec(total) + tail) * sampleRate)), sampleRate);
   if (id === "__chords") {
     const level = ctx.createGain();
     level.gain.value = 0.9;
     level.connect(ctx.destination);
     for (let i = 0; i < total; i++) {
-      guideBar(ctx, bars[i], i * barDur, { beats: 4, beat: barDur / 4, metronome: false, chords: true, accent: false, chordsOut: level, clickOut: level });
+      guideBar(ctx, bars[i], map.sec(i), { beats: 4, beat: map.barSeconds(i) / 4, metronome: false, chords: true, accent: false, chordsOut: level, clickOut: level });
     }
     return ctx.startRendering();
   }
@@ -351,7 +351,7 @@ export async function renderStem(song: SongData, takes: Take[], id: string, samp
   const tr = tracks.find((t) => t.id === id);
   if (!tr) return ctx.startRendering();
   const speed = rateOf(song, takes);
-  const win: AutoWindow = { startAt: 0, originBar: 0, barDur, from: 0, to: total + tail / barDur };
+  const win: AutoWindow = { startAt: 0, originBar: 0, map, from: 0, to: map.barAfter(total, tail) };
   const input = ctx.createGain();
   const out = ctx.createGain();
   const built = connectChain(ctx, dry ? [] : (tr.inserts ?? []), input, out);
@@ -365,22 +365,22 @@ export async function renderStem(song: SongData, takes: Take[], id: string, samp
     for (const m of tracks.filter((t) => members.includes(t.id))) {
       const min = channelIn(ctx, { db: m.volumeDb, pan: m.pan, inserts: m.inserts, invert: !!m.phase, lanes: m.automation }, input, win);
       if (m.kind === "drums" && m.drums) {
-        scheduleDrums(ctx, m.drums, song.drumClips?.[m.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, bpm, now: 0 }, min);
+        scheduleDrums(ctx, m.drums, song.drumClips?.[m.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0 }, min);
       } else {
         for (const r of regionsOf(song, takes, m.id, tracks[0].id)) {
           const buffer = await decodedTake(r.takeId);
-          if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: 0, barDur, from: 0, to: total, now: 0, rate: speed(r) }, min);
+          if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: 0, map, from: 0, to: total, now: 0, rate: speed(r) }, min);
         }
       }
     }
     return ctx.startRendering();
   }
   if (tr.kind === "drums" && tr.drums) {
-    scheduleDrums(ctx, tr.drums, song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, bpm, now: 0 }, input);
+    scheduleDrums(ctx, tr.drums, song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0 }, input);
   } else {
     for (const r of regionsOf(song, takes, tr.id, tracks[0].id)) {
       const buffer = await decodedTake(r.takeId);
-      if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: 0, barDur, from: 0, to: total, now: 0, rate: speed(r) }, input);
+      if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: 0, map, from: 0, to: total, now: 0, rate: speed(r) }, input);
     }
   }
   return ctx.startRendering();

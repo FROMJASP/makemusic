@@ -4,19 +4,22 @@
 // bediening als een drumblok: onderste helft verplaatsen, randen bijsnijden,
 // bovenste helft is een tijdselectie, dubbelklik opent de piano roll.
 
+import type { TimeMap } from "@/lib/tempoMap";
 import { useState } from "react";
 import { inkOn } from "@/lib/ink";
-import { snapBars } from "@/lib/drums";
-import { audibleNotes, BEATS_PER_BAR, type MidiClip } from "@/lib/midi";
+import { audibleNotes, type MidiClip } from "@/lib/midi";
+import { contentShift } from "@/lib/drums";
 import { clipZoneAt, type ClipZone } from "./DrumClip";
 
 export function MidiClipView({
-  clip, name, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0,
+  clip, map, name, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0,
 }: {
   clip: MidiClip;
   name: string;
   color: string;
   barW: number;
+  /** De tempokaart: raster in de maatsoort, inhoud in kwartnoten. */
+  map: TimeMap;
   grid: number;
   selected: boolean;
   hint: string;
@@ -53,13 +56,13 @@ export function MidiClipView({
     const end = o.start + o.bars;
     const cur =
       drag.mode === "move"
-        ? { ...o, start: Math.max(0, snapBars(o.start + dx, g)) }
+        ? { ...o, start: Math.max(0, map.snap(o.start + dx, g)) }
         : drag.mode === "start"
           ? (() => {
-              const st = Math.max(0, Math.min(end - 0.25, snapBars(o.start + dx, g)));
-              return { ...o, start: st, bars: end - st, offset: Math.max(0, (o.offset ?? 0) + (st - o.start)) };
+              const st = Math.max(0, Math.min(end - 0.25, map.snap(o.start + dx, g)));
+              return { ...o, start: st, bars: end - st, offset: Math.max(0, (o.offset ?? 0) + contentShift(map, o.start, st)) };
             })()
-          : { ...o, bars: Math.max(0.25, snapBars(o.bars + dx, g)) };
+          : { ...o, bars: Math.max(0.25, map.snap(o.bars + dx, g)) };
     const moved = drag.moved || Math.abs(e.clientX - drag.x) > 2;
     setDrag({ ...drag, cur, moved });
     if (drag.mode === "move" && moved) onDrag?.(cur.start - drag.orig.start);
@@ -74,13 +77,13 @@ export function MidiClipView({
     else onSelect();
   };
 
-  const notes = audibleNotes(c);
+  const notes = audibleNotes(c, map);
   const lo = notes.length ? Math.min(...notes.map((n) => n.pitch)) : 60;
   const hi = notes.length ? Math.max(...notes.map((n) => n.pitch)) : 60;
   // Minstens een octaaf hoog, zodat één noot niet het hele blok vult.
   const span = Math.max(12, hi - lo + 1);
   const base = lo - Math.floor((span - (hi - lo + 1)) / 2);
-  const beats = c.bars * BEATS_PER_BAR;
+  const beats = map.quartersBetween(c.start, c.start + c.bars);
   return (
     <div
       className={`clip dc mc ${selected ? "selected" : ""} ${drag ? "dragging" : ""}`}

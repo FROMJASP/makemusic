@@ -5,6 +5,7 @@
 // aanvinkt. Zonder React of localStorage, zodat de server (/api/prefs, /api/projects)
 // dezelfde regels gebruikt als het scherm (src/lib/templates.ts).
 
+import { cleanMeters, cleanTempos, type MeterPoint, type TempoPoint } from "./tempoMap";
 import { bars, PROJECT_RATES, type ProjectRate, type Section, type SongData, type TrackSpec } from "./song";
 import { keyFromId } from "./keys";
 import type { Key } from "./theory";
@@ -18,6 +19,9 @@ export const MAX_TEMPLATE_BYTES = 2_000_000;
 export interface TemplateData {
   key: Key;
   bpm: number;
+  /** Tempo- en maatsoortwisselingen (src/lib/tempoMap.ts). */
+  tempos?: TempoPoint[];
+  meters?: MeterPoint[];
   sampleRate?: ProjectRate;
   /** Delen met naam en lengte; akkoorden en tekst niet. */
   sections: { name: string; bars: number }[];
@@ -73,6 +77,11 @@ export function cleanTemplateData(x: unknown): TemplateData | null {
   const perTrack = (m: unknown) => (obj(m) ? Object.fromEntries(Object.entries(m).filter(([k, v]) => ids.has(k) && Array.isArray(v))) : undefined);
   const out: TemplateData = { key, bpm, sections: sections.length ? sections : [{ name: "A", bars: 16 }], tracks };
   if (sampleRate) out.sampleRate = sampleRate;
+  const isNum = (v: unknown): v is number => typeof v === "number" && isFinite(v);
+  const tempos = Array.isArray(x.tempos) ? cleanTempos((x.tempos as unknown[]).filter((p): p is TempoPoint => obj(p) && isNum(p.bar) && isNum(p.bpm)).slice(0, 1000)) : [];
+  const meters = Array.isArray(x.meters) ? cleanMeters((x.meters as unknown[]).filter((p): p is MeterPoint => obj(p) && isNum(p.bar) && isNum(p.num) && isNum(p.den)).slice(0, 1000)) : [];
+  if (tempos.length) out.tempos = tempos;
+  if (meters.length) out.meters = meters;
   if (obj(x.mix)) out.mix = x.mix as SongData["mix"];
   if (Array.isArray(x.soloSafe)) out.soloSafe = (x.soloSafe as unknown[]).filter((s): s is string => typeof s === "string" && ids.has(s));
   const drum = perTrack(x.drumClips);
@@ -120,6 +129,8 @@ export function templateFromSong(d: SongData, withClips: boolean): TemplateData 
     sections: d.sections.map((s) => ({ name: s.name, bars: s.bars.length })),
     tracks,
   };
+  if (d.tempos?.length) out.tempos = d.tempos;
+  if (d.meters?.length) out.meters = d.meters;
   if (d.sampleRate) out.sampleRate = d.sampleRate;
   if (d.mix) out.mix = JSON.parse(JSON.stringify(d.mix));
   if (d.soloSafe?.length) out.soloSafe = d.soloSafe.filter((s) => ids.has(s));
@@ -151,6 +162,8 @@ export function songFromTemplate(t: TemplateData, opts: { sampleRate?: ProjectRa
   const remap = <T,>(m: Record<string, T> | undefined) => (m ? Object.fromEntries(Object.entries(m).filter(([k]) => map.has(k)).map(([k, v]) => [to(k), JSON.parse(JSON.stringify(v)) as T])) : undefined);
   const sections: Section[] = t.sections.map((s, i) => ({ id: `s${i}`, name: s.name, bars: bars(s.bars) }));
   const d: SongData = { key: { ...t.key }, bpm: t.bpm, sections, tracks };
+  if (t.tempos?.length) d.tempos = t.tempos.map((p) => ({ ...p }));
+  if (t.meters?.length) d.meters = t.meters.map((m) => ({ ...m }));
   const rate = opts.sampleRate ?? t.sampleRate;
   if (rate) d.sampleRate = rate;
   if (t.mix) d.mix = JSON.parse(JSON.stringify(t.mix));

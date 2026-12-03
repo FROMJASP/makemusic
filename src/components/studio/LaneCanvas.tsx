@@ -13,7 +13,8 @@ import type { Take } from "@/db/schema";
 import { inkOn } from "@/lib/ink";
 import { takeIsHere } from "@/lib/comp";
 import { rangePeaks } from "@/lib/wavePeaks";
-import { barSec, type Region } from "@/lib/regions";
+import { barAfterFile, fileSec, regionEnd, type Region, type RegionTime } from "@/lib/regions";
+import type { TimeMap } from "@/lib/tempoMap";
 import { waveHeight } from "@/lib/waveform";
 import { dbToFader, formatDb } from "@/lib/mixer";
 import { clipPhase, patternBars, type DrumClip, type Pad, type Pattern } from "@/lib/drums";
@@ -23,8 +24,8 @@ export type LaneItem =
       kind: "region";
       id: string;
       region: Region;
-      /** Het tempo waarmee deze region rekent (tape-stand: dat van de opname). */
-      bpm: number;
+      /** Hoe de region in de tijd ligt (tempokaart en tape-stand). */
+      rt: RegionTime;
       take: Take | undefined;
       selected: boolean;
       /** Meeschuiven met een ander stuk dat gesleept wordt, in maten. */
@@ -34,6 +35,8 @@ export type LaneItem =
       kind: "drum";
       id: string;
       clip: DrumClip;
+      /** De tempokaart als de maatsoort wisselt: een patroonmaat is vier kwartnoten, niet een maat. */
+      map?: TimeMap;
       pattern: Pattern | undefined;
       pads: Pad[];
       selected: boolean;
@@ -52,7 +55,7 @@ export type LaneItem =
 
 /** Begin en eind in maten (voor het klikvlak: wat in de buurt van het beeld ligt). */
 function spanOf(it: LaneItem): [number, number] {
-  if (it.kind === "region") return [it.region.start, it.region.start + it.region.length / barSec(it.bpm)];
+  if (it.kind === "region") return [it.region.start, regionEnd(it.region, it.rt)];
   if (it.kind === "drum") return [it.clip.start, it.clip.start + it.clip.bars];
   return [it.at, it.at + it.len];
 }
@@ -264,9 +267,12 @@ function border(d: DrawCtx, left: number, width: number) {
 function drawRegion(d: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
   const { ctx, barW, h } = d;
   const r = it.region;
-  const s = barSec(it.bpm);
+  const rt = it.rt;
+  const end = regionEnd(r, rt);
   const left = (r.start + it.follow) * barW;
-  const width = Math.max(3, (r.length / s) * barW);
+  const width = Math.max(3, (end - r.start) * barW);
+  // Met een tempowissel in de region ligt het bestand niet rechtlijnig onder de maten.
+  const warp = rt.map.changes && r.length > 0 ? (f: number) => Math.max(0, Math.min(1, fileSec(rt, r, r.start, r.start + f * (end - r.start)) / r.length)) : (f: number) => f;
   if (left - d.x0 > d.w || left + width - d.x0 < 0) return;
   const away = !it.take || !hereOf(it.take, d.rev);
   body(d, left, width, mix(d.color, 0.62), it.selected, it.take?.name ?? "", away);
@@ -297,7 +303,7 @@ function drawRegion(d: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
         const mid = top + rowH * k + rowH / 2;
         const full = inW * dpr;
         for (let px = from; px < to; px++) {
-          const v = lane[Math.min(n - 1, Math.floor((px / full) * n))] ?? 0;
+          const v = lane[Math.min(n - 1, Math.floor(warp(px / full) * n))] ?? 0;
           const hh = Math.max(1, waveHeight(v * level, d.scale) * (rowH * dpr - 2)) / dpr;
           ctx.fillRect(inX + px / dpr, mid - hh / 2, 1 / dpr, hh);
         }
@@ -307,8 +313,8 @@ function drawRegion(d: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
     }
   }
   // De fades: de stilte donker, een witte lijn van stil naar vol.
-  const fi = (r.fadeIn / s) * barW;
-  const fo = (r.fadeOut / s) * barW;
+  const fi = (barAfterFile(rt, r, r.start, r.fadeIn) - r.start) * barW;
+  const fo = (end - barAfterFile(rt, r, end, -r.fadeOut)) * barW;
   if (fi > 0 || fo > 0) {
     const x = left - d.x0;
     const b = h - 3;
@@ -368,6 +374,7 @@ function drawDrum(d: DrawCtx, it: Extract<LaneItem, { kind: "drum" }>) {
   body(d, left, width, mix(d.color, 0.55), it.selected, it.pattern?.name ?? "?", false);
   const p = it.pattern;
   if (p) {
+    if (it.map) return drawDrumQuarters(d, it, it.map, left, width);
     const len = patternBars(p);
     const phase = clipPhase(c, len);
     const rows = it.pads.length || 1;
@@ -402,6 +409,47 @@ function drawDrum(d: DrawCtx, it: Extract<LaneItem, { kind: "drum" }>) {
     }
     ctx.restore();
   }
+  border(d, left, width);
+}
+
+/** Een drumblok als de maatsoort wisselt: elke stap via de kaart op zijn plek (een stap is een zestiende). */
+function drawDrumQuarters(d: DrawCtx, it: Extract<LaneItem, { kind: "drum" }>, map: TimeMap, left: number, width: number) {
+  const { ctx, barW, h } = d;
+  const c = it.clip;
+  const p = it.pattern!;
+  const rows = it.pads.length || 1;
+  const top = 2 + 1 + 13;
+  const dh = h - 2 - 1 - 2 - 15;
+  const rowH = dh / rows;
+  const x = left - d.x0 + 1;
+  const xOfQ = (q: number) => x + (map.barOfQ(q) - c.start) * barW;
+  const qs = map.qAt(c.start);
+  const qe = map.qAt(c.start + c.bars);
+  const len = patternBars(p) * 4;
+  const base = qs - clipPhase(c, patternBars(p)) * 4;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(Math.max(0, x), 3, Math.min(d.w, x + width - 2) - Math.max(0, x), h - 6);
+  ctx.clip();
+  for (let r = 0; r < 256 && base + r * len < qe; r++) {
+    const rq = base + r * len;
+    if (xOfQ(rq + len) < 0) continue;
+    if (xOfQ(rq) > d.w) break;
+    it.pads.forEach((pad, y) => {
+      (p.hits[pad.id] ?? []).forEach((v, sx) => {
+        if (v <= 0) return;
+        const a = xOfQ(rq + sx / 4);
+        const w = xOfQ(rq + (sx + 1) / 4) - a;
+        ctx.fillStyle = `rgba(17,17,17,${0.35 + v * 0.6})`;
+        ctx.fillRect(a + 0.12 * w, top + (y + 0.15) * rowH, 0.76 * w, 0.7 * rowH);
+      });
+    });
+    if (r > 0) {
+      ctx.fillStyle = "rgba(0,0,0,.1)";
+      ctx.fillRect(Math.round(xOfQ(rq)), top, 1, dh);
+    }
+  }
+  ctx.restore();
   border(d, left, width);
 }
 

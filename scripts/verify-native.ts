@@ -9,6 +9,7 @@ import type { Take } from "../src/db/schema";
 import { buildSpec, needsStem, stemMembers, stemsNeeded, stemKey, takeSegments } from "../src/lib/nativeSpec";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "../src/lib/comps";
 import { defaultKit } from "../src/lib/drums";
+import { constantMap, TimeMap } from "../src/lib/tempoMap";
 import { bars, type SongData } from "../src/lib/song";
 import { adoptMidiKind } from "../src/lib/midi";
 import { newEffect, newPluginEffect } from "../src/lib/effects";
@@ -109,7 +110,7 @@ check("een fader van een lid geeft een andere groepsstem", stemKey(fx, takes, "g
 
 // 9. Een opname in takes. 1000 Hz en 120 bpm: een maat is 2000 monsters.
 // Opname van maat 2 tot 6 (monsters 4000 tot 12000).
-const base = { sampleRate: 1000, barFrames: 2000, from: 2, to: 6, looping: false };
+const base = { sampleRate: 1000, map: constantMap(120), from: 2, to: 6, looping: false };
 // Opname begon 1500 monsters voor maat 2 (aftellen), 9000 monsters lang: tot monster 11500.
 check("hele opname, region vanaf de maatgrens", takeSegments({ ...base, startFrame: 2500, frames: 9000 }), [
   { fileFrom: 0, fileTo: 9000, offsetMs: 1500, barCount: 4, lap: 0 },
@@ -134,6 +135,23 @@ check("lus: een take per ronde", takeSegments({ ...base, to: 4, looping: true, s
   { fileFrom: 1000, fileTo: 5000, offsetMs: 0, barCount: 2, lap: 1 },
   { fileFrom: 5000, fileTo: 9000, offsetMs: 0, barCount: 2, lap: 2 },
 ]);
+
+// Met een tempokaart: vanaf maat 2 in 3/4 (op 120 een maat van 1,5 s = 1500 monsters). Maat 2 is monster 4000,
+// maat 4 is 7000. Opname vanaf 3000, 5000 lang (tot 8000): 3000 monsters na maat 2 is precies 2 maten.
+const meter = new TimeMap({ bpm: 120, meters: [{ bar: 2, num: 3, den: 4 }] });
+check("tempokaart: opname in 3/4", takeSegments({ ...base, map: meter, to: 4, startFrame: 3000, frames: 5000 }), [
+  { fileFrom: 0, fileTo: 5000, offsetMs: 1000, barCount: 2, lap: 0 },
+]);
+check("tempokaart: lus in 3/4", takeSegments({ ...base, map: meter, to: 4, looping: true, startFrame: 3000, frames: 7000 }), [
+  { fileFrom: 1000, fileTo: 4000, offsetMs: 0, barCount: 2, lap: 1 },
+  { fileFrom: 4000, fileTo: 7000, offsetMs: 0, barCount: 2, lap: 2 },
+]);
+// De spec: een region op maat 3 staat in de motor op 5,5 s (4 s plus een 3/4-maat van 1,5 s), MIDI ook via de kaart.
+{
+  const song2: SongData = { ...song, meters: [{ bar: 2, num: 3, den: 4 }], regions: { gtr: [{ id: "r", takeId: "t1", start: 3, offset: 0, length: 1, fadeIn: 0, fadeOut: 0 }] } };
+  const sp = buildSpec({ song: song2, takes, audible: () => true, stems: {} });
+  check("tempokaart: region in seconden", sp.tracks.find((t) => t.id === "gtr")?.regions[0]?.start, 5.5);
+}
 
 // 10. Meerdere comps per spoor.
 {

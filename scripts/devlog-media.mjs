@@ -99,6 +99,47 @@ async function glide(p, from, to, ms = 700) {
 }
 
 const SHOTS = {
+  // 2026-12-03: tempo- en maatsoortwisselingen: de tempoliniaal (een sprong en een ramp) en de
+  // maatsoortliniaal (3/4 en 7/8), het raster op kwartnoten volgt de maatsoort.
+  tempo: () =>
+    still("tempo", async (p) => {
+      await project(p, { tracks: 2, drums: true });
+      for (const name of ["Tempo ruler", "Time signature ruler"]) {
+        await p.locator(".tempowrap").click({ button: "right" });
+        await p.locator(".ctxmenu button", { hasText: name }).click();
+        await p.keyboard.press("Escape");
+      }
+      // Raster op kwartnoten.
+      await p.locator(".gridbtn").click();
+      await p.locator(".ctxmenu button", { hasText: /1\/4/ }).first().click().catch(() => p.keyboard.press("Escape"));
+      await p.waitForTimeout(300);
+      const tl = await p.locator(".tempo-ruler > .tl").boundingBox();
+      const ml = await p.locator(".meter-ruler > .tl").boundingBox();
+      const barW = await p.evaluate(() => {
+        const t = [...document.querySelectorAll(".lane.ruler .tl .t")].filter((x) => !x.closest(".tempo-ruler,.meter-ruler"));
+        return t[1].getBoundingClientRect().left - t[0].getBoundingClientRect().left;
+      });
+      const answer = async (text, ramp) => {
+        await p.locator(".asktext").fill(text);
+        if (ramp) await p.locator(".askcheck input").setChecked(true);
+        await p.locator(".askb .b.on").click();
+        await p.waitForTimeout(250);
+      };
+      await p.locator(".tempo-ruler .tp.fixed").dblclick();
+      await answer("120");
+      await p.mouse.dblclick(tl.x + 4 * barW + 2, tl.y + tl.height / 2);
+      await answer("96");
+      await p.mouse.dblclick(tl.x + 8 * barW + 2, tl.y + tl.height / 2);
+      await answer("132", true);
+      await p.mouse.dblclick(ml.x + 4 * barW + 4, ml.y + ml.height / 2);
+      await answer("3/4");
+      await p.mouse.dblclick(ml.x + 8 * barW + 4, ml.y + ml.height / 2);
+      await answer("7/8");
+      const lane = await p.locator(".lane.trk[data-track] > .tl").first().boundingBox();
+      await p.mouse.click(lane.x + 6 * barW, lane.y + 10);
+      await p.waitForTimeout(500);
+      return { x: 0, y: 40, width: 1180, height: 330 };
+    }),
   // 2026-12-03: sidechain: compressor op de gitaar met de drums als sleutel, in het Mix-venster
   sidechain: () =>
     still("sidechain", async (p) => {
@@ -324,7 +365,7 @@ const SHOTS = {
       },
       async (p) => {
         // Eén soort spoor: dubbelklik op een lege plek van een gewoon spoor maakt een MIDI-blok.
-        const lane = await p.locator(".lane.trk[data-track] > .tl").last().boundingBox();
+        const lane = await p.locator(".lane.trk[data-track] > .tl").first().boundingBox();
         await glide(p, { x: lane.x + 300, y: lane.y - 40 }, { x: lane.x + 20, y: lane.y + lane.height - 10 }, 600);
         await p.mouse.dblclick(lane.x + 20, lane.y + lane.height - 10);
         await p.waitForSelector(".proll");

@@ -207,7 +207,7 @@ nooit een tweede.
   tempo, toonsoort, samplerate, solo safe en de delen (naam en lengte, geen akkoorden); nooit takes, regions, comps of
   `studio`. MIDI- en drumblokken alleen met het vinkje (`askTextCheck` in Dialog.tsx, verschijnt alleen als er blokken
   zijn). `songFromTemplate` geeft elk spoor een nieuw id en zet groep, sends, blokken en solo safe mee om. Maatsoort
-  bestaat in een project nog niet (altijd 4/4). Bewaren: titelmenu > "Save as template..." (`saveTemplate.ts`, werkt in
+  staat in `meters` en gaat mee, net als `tempos`. Bewaren: titelmenu > "Save as template..." (`saveTemplate.ts`, werkt in
   Edit en Mix). Kiezen: `TemplateSelect` (`TemplatePicker.tsx`) in New project: Empty (dan de `starter`-sporen van de
   workspace), Band, Podcast (`BUILT_IN_TEMPLATES` in `src/lib/templates.ts`, bij elk gebruik vers) en je eigen;
   ⋯ ernaast beheert (hernoemen met `askText`, exporteren als `.omdtemplate`, importeren, weggooien met rode `askConfirm`).
@@ -1016,14 +1016,28 @@ nooit een tweede.
 - **Tape-stand (varispeed)** (2-12-2026, 0.19.0, Jasper: "lage bpm opnemen dan bpm verhogen en dan
   speelt die het gewoon sneller af zoals tape machine"): `SongData.tape`, rechtsklik op het tempo
   (`.tempowrap`), oranje TAPE-label ernaast zolang hij aan staat (klik zet uit). Een region speelt dan
-  met snelheid `bpm / Take.bpm` (`rateOf`, begrensd 0,25 tot 4) en blijft op zijn maten. `offset`,
-  `length` en fades blijven seconden in het bestand; alles in `regions.ts` rekent met een tempo per
-  region (`BpmOf`, `regionBpm`): zonder tape-stand het getal van het stuk (precies als vroeger), met
-  tape-stand het opnametempo. Geef dus nooit kaal `bpm` aan regionfuncties maar `rbpm`/`rbpmOf(d)`.
+  met snelheid `tempo op zijn begin / Take.bpm` (`rateOf`, begrensd 0,25 tot 4) en blijft op zijn maten. `offset`,
+  `length` en fades blijven seconden in het bestand; alles in `regions.ts` rekent met een `RegionTime`
+  (tempokaart plus snelheid per region, `regionTime`; `fileSec`/`barAfterFile` rekenen om). Geef dus nooit
+  kaal `bpm` aan regionfuncties maar `rtime`/`rtimeOf(d)` (EditWindow); de compiler dwingt het af.
   Resamplen: één gevensterde sinc (Kaiser, 16 doorgangen, smaller bij versnellen), gelijk in
   `src/lib/varispeed.ts` (export, stems, webafspelen: `scheduleRegion` met `rate` rekent zelf, geen
   `playbackRate`) en `engine/src/varispeed.rs` (`RegionSpec.rate`, tabel vooraf, geen allocatie).
   `verify:parity` draait een tweede proefproject met tape-stand (`?tape=1`), haalt -127 dB.
+- **Tempo- en maatsoortwisselingen** (3-12-2026, app 0.51.0, alles in `docs/tempo.md`): `SongData.tempos`
+  (`bar`, `bpm`, `ramp`: geleidelijk vanaf het vorige punt, rechtlijnig per kwartnoot) en `SongData.meters`
+  (`bar`, `num`, `den`, hele maten); `bpm` blijft het tempo op maat 0. Rekenwerk in `src/lib/tempoMap.ts`
+  (`TimeMap`, `timeMap(song)`: `sec`, `bar`, `secBetween`, `barAfter`, `bpmAt`, `meterAt`, `snap`, `bbt`), in
+  `verify:theory`; dezelfde formules in `engine/src/tempo.rs` (`tempos` naast `sections`, ramps, klik en
+  aftellen in het tempo van waar je begint). Zonder wisselingen precies als vroeger (`TimeMap.constant`).
+  **Nergens meer `240 / bpm`**: vensters van afspelen, export en automation hebben `map` in plaats van `barDur`,
+  regionfuncties een `RegionTime`, `snap` een kaart, `formatMinSec` een kaart. De tijdlijn blijft lineair in
+  maten (elke maat even breed). Drums en MIDI in kwartnoten (een 16-stappenpatroon beslaat in 3/4 4/3 maat,
+  `contentShift` voor `offset`). Scherm: linialen Tempo en Time signature (`TempoRulers.tsx`, aan via
+  rechtsklik op een liniaal of het tempo in de balk), raster per maatsoort (`meterGrid`), tempoveld toont het
+  tempo op de cursor en zet het punt dat daar geldt (`setTempoAtCursor`, ook TAP). Templates bewaren ze.
+  De export van de browser legt region-begin en offset op hele monsters, zoals de motor. Testen:
+  `verify:parity` variant `tempo` (-96 dB), `.qa-out/site/tempo.mjs`.
 - **Low Latency Mode** (2-12-2026, 0.21.0, Jasper: "moeten we niet ook een extra low latency mode
   inbouwen?"): zoals in Logic. Schakelaar in het Record-menu (rechtsklik), Setup > Audio
   (`LowLatencySwitch`) en commando `lowLatency` (Mod+Alt+L, TEMPLATE_REV 7). Per computer in
@@ -1099,6 +1113,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `project/` | crate `ohmydaw-project`: projectmappen lezen, atomisch schrijven, versies, slot, gekozen mappen (`Roots`) |
 | `src-tauri/src/projects.rs` | commando's `project_*` voor het scherm; vensters opent de app zelf, de pagina kiest nooit een pad |
 | `engine/src/tempo.rs` | tempo- en maatsoortkaart, waar de klik valt |
+| `src/lib/tempoMap.ts` | dezelfde kaart voor het scherm: maten, kwartnoten en seconden, ramps, raster in de maatsoort |
 | `engine/src/engine.rs` | de draaiende motor: klik, meeluisteren, opnemen |
 | `engine/src/midiin.rs` | MIDI-invoer: ingangen, live spelen, sustain, opnemen naar noten |
 | `engine/src/align.rs` | een opname op de goede plek op de tijdbalk |

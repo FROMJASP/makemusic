@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Take } from "@/db/schema";
 import { takeIsHere } from "@/lib/comp";
 import { rangePeaks } from "@/lib/wavePeaks";
-import { barSec, Region, regionEnd, setFades, setGain, snap, takeSeconds, trimEnd, trimStart } from "@/lib/regions";
+import { barAfterFile, fileSec, Region, regionEnd, setFades, setGain, snap, takeSeconds, trimEnd, trimStart, type RegionTime } from "@/lib/regions";
 import { dbToFader, faderToDb, formatDb } from "@/lib/mixer";
 import { waveHeight } from "@/lib/waveform";
 import { useLayout } from "./LayoutUI";
@@ -36,14 +36,15 @@ export function zoneAt(x: number, y: number, w: number, h: number): Zone {
 }
 
 export function RegionClip({
-  region, take, color, barW, bpm, h, grid, selected, rev, hint, missingLabel, locateLabel,
+  region, take, color, barW, rt, h, grid, selected, rev, hint, missingLabel, locateLabel,
   onSelect, onCommit, onLocate, onMenu, onDrag, follow = 0, canvas: cv = false,
 }: {
   region: Region;
   take: Take | undefined;
   color: string;
   barW: number;
-  bpm: number;
+  /** Hoe regions in de tijd liggen (tempokaart en tape-stand). */
+  rt: RegionTime;
   h: number;
   grid: number;
   selected: boolean;
@@ -69,9 +70,9 @@ export function RegionClip({
 }) {
   const [drag, setDrag] = useState<{ mode: Mode; x: number; y: number; h: number; orig: Region; cur: Region; moved: boolean } | null>(null);
   const r = drag?.cur ?? region;
-  const s = barSec(bpm);
+  const end = regionEnd(r, rt);
   const left = r.start * barW;
-  const width = Math.max(3, (r.length / s) * barW);
+  const width = Math.max(3, (end - r.start) * barW);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [here, setHere] = useState(true);
   const scale = useLayout().waveform ?? "db";
@@ -155,11 +156,12 @@ export function RegionClip({
     const g = e.altKey ? 0 : grid;
     const o = drag.orig;
     let cur = o;
-    if (drag.mode === "move") cur = { ...o, start: snap(o.start + dx, g) };
-    if (drag.mode === "trimStart") cur = trimStart(o, snap(o.start + dx, g), bpm);
-    if (drag.mode === "trimEnd") cur = trimEnd(o, snap(regionEnd(o, bpm) + dx, g), bpm, take ? takeSeconds(take) : o.offset + o.length);
-    if (drag.mode === "fadeIn") cur = setFades(o, o.fadeIn + dx * s, o.fadeOut);
-    if (drag.mode === "fadeOut") cur = setFades(o, o.fadeIn, o.fadeOut - dx * s);
+    const oEnd = regionEnd(o, rt);
+    if (drag.mode === "move") cur = { ...o, start: snap(o.start + dx, g, rt.map) };
+    if (drag.mode === "trimStart") cur = trimStart(o, snap(o.start + dx, g, rt.map), rt);
+    if (drag.mode === "trimEnd") cur = trimEnd(o, snap(oEnd + dx, g, rt.map), rt, take ? takeSeconds(take) : o.offset + o.length);
+    if (drag.mode === "fadeIn") cur = setFades(o, o.fadeIn + fileSec(rt, o, o.start, o.start + dx), o.fadeOut);
+    if (drag.mode === "fadeOut") cur = setFades(o, o.fadeIn, o.fadeOut - fileSec(rt, o, oEnd, oEnd + dx));
     if (drag.mode === "gain") {
       // Omhoog is harder, langs dezelfde curve als de fader; met Shift fijner.
       // Altijd minstens 160 pixels voor het hele bereik, ook op een laag spoor.
@@ -183,8 +185,8 @@ export function RegionClip({
     }
   }
 
-  const fi = (r.fadeIn / s) * barW;
-  const fo = (r.fadeOut / s) * barW;
+  const fi = (barAfterFile(rt, r, r.start, r.fadeIn) - r.start) * barW;
+  const fo = (end - barAfterFile(rt, r, end, -r.fadeOut)) * barW;
   const missing = !take || !here;
   const handlers = (mode: Mode) => ({ onPointerDown: down(mode), onPointerMove: moveTo, onPointerUp: up });
   // De muis volgt de zone, ook zonder te klikken.

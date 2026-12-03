@@ -14,6 +14,19 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.51.0",
+    title: "Tempo and time signature changes",
+    items: [
+      "A song no longer has one tempo and always 4/4. Turn on the Tempo and Time signature rulers (right-click a ruler or the tempo in the toolbar) and double-click to add a change.",
+      "Tempo changes can jump or glide: tick \"Glide from the previous tempo\" for a gradual speed-up or slow-down, like a ritardando. Changes can sit anywhere, also in the middle of a bar.",
+      "Time signatures like 3/4, 6/8 or 7/8 on any bar. The grid, the beat count and the click follow them, and so do drum patterns and MIDI.",
+      "Drag a change to move it, Alt-click to delete it. The tempo field shows the tempo at the cursor; type a new one or tap it in to change the tempo right there.",
+      "Recordings, regions, automation, the loop, count-in and the export all follow the tempo map, in the app's engine and in the export alike. Templates keep it too.",
+    ],
+    media: [{ src: "/devlog/tempo.jpg", alt: "The tempo ruler with a jump from 120 to 96 and a glide up to 132, and the time signature ruler going from 4/4 to 3/4 and 7/8, with the grid and a drum pattern following along", caption: "A tempo glide and two time signature changes." }],
+  },
+  {
+    date: "2026-12-03",
     version: "0.50.0",
     title: "Plug-in windows on Linux, AUv3, and back after a crash",
     items: [

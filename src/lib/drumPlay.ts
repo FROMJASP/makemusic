@@ -1,6 +1,7 @@
 // Drums laten klinken, in een gewone of een offline geluidscontext. Gedeeld door
 // het afspelen in de studio en het exporteren, zodat ze hetzelfde klinken.
 
+import type { TimeMap } from "./tempoMap";
 import { renderDrum, type DrumSound } from "./drumSynth";
 import { hitsInRange, type DrumClip, type DrumKit } from "./drums";
 
@@ -49,7 +50,7 @@ export function scheduleDrums(
   ctx: BaseAudioContext,
   kit: DrumKit,
   clips: DrumClip[],
-  o: { startAt: number; originBar: number; from: number; to: number; bpm: number; now: number },
+  o: { startAt: number; originBar: number; from: number; to: number; map: TimeMap; now: number },
   out: AudioNode,
 ): AudioBufferSourceNode[] {
   const chains = new Map<string, AudioNode>();
@@ -65,7 +66,7 @@ export function scheduleDrums(
   }
   const sources: AudioBufferSourceNode[] = [];
   let openHat: AudioBufferSourceNode | null = null;
-  for (const h of hitsInRange(clips, kit.patterns, o.from, o.to, o.originBar, o.bpm)) {
+  for (const h of hitsInRange(clips, kit.patterns, o.from, o.to, o.originBar, o.map)) {
     const pad = kit.pads.find((p) => p.id === h.padId);
     const chain = chains.get(h.padId);
     if (!pad || !chain) continue;

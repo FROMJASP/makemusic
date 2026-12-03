@@ -41,6 +41,14 @@ const song: SongData = {
 const t = templateFromSong(song, false);
 check("template: sleutels", Object.keys(t).sort(), ["bpm", "key", "mix", "sampleRate", "sections", "soloSafe", "tracks"]);
 check("template: delen zonder akkoorden", t.sections, [{ name: "Verse", bars: 2 }]);
+// Tempo- en maatsoortwisselingen gaan mee, en komen terug in een nieuw project; rommel eruit.
+{
+  const tm = templateFromSong({ ...song, tempos: [{ bar: 1, bpm: 80, ramp: true }], meters: [{ bar: 1, num: 6, den: 8 }] }, false);
+  check("template: tempowisselingen mee", [tm.tempos, tm.meters], [[{ bar: 1, bpm: 80, ramp: true }], [{ bar: 1, num: 6, den: 8 }]]);
+  const back = songFromTemplate(cleanTemplateData(JSON.parse(JSON.stringify(tm)))!, { newId: () => "n" });
+  check("template: tempowisselingen terug", [back.tempos, back.meters], [[{ bar: 1, bpm: 80, ramp: true }], [{ bar: 1, num: 6, den: 8 }]]);
+  check("template: rommel in tempo's eruit", cleanTemplateData({ tracks: [], tempos: [{ bar: "x" }, { bar: 2, bpm: 90 }], meters: [{ bar: 1, num: 3, den: 5 }] })?.tempos, [{ bar: 2, bpm: 90 }]);
+}
 check("template: niet scherp", t.tracks.map((x) => x.armed), [false, false, false, false]);
 check("template: geen verborgen takes", t.tracks[1].hiddenTakes, undefined);
 check("template: plug-in-toestand blijft", t.tracks[1].inserts?.[0].state, "QUJD");

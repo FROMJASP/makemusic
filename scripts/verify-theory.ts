@@ -16,7 +16,8 @@ import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../sr
 import { detectPitch } from "../src/lib/pitch";
 import { encodeWav } from "../src/lib/wav";
 import { moveTo, orderOf } from "../src/lib/trackOrder";
-import { growToFit, regionBpm, regionRate, rateOf, MAX_RATE } from "../src/lib/regions";
+import { growToFit, regionTime, plainTime, rateOf, MAX_RATE } from "../src/lib/regions";
+import { TimeMap, constantMap, cleanTempos, cleanMeters } from "../src/lib/tempoMap";
 import { resample } from "../src/lib/varispeed";
 import { audibleNotes, notesInSeconds, splitMidiClip, quantize as quantizeNotes, barsFor, pitchName, isBlackKey, recordedClip } from "../src/lib/midi";
 import { readSmf, writeSmf } from "../src/lib/smf";
@@ -555,9 +556,9 @@ check("halverwege maat 3", formatBbt(2.5), "3| 3| 000");
 check("een achtste na tel 2", formatBbt(1.375), "2| 2| 480");
 check("geen 2| 4| 959 bij 3,0", formatBbt(3), "4| 1| 000");
 // 92 bpm: een maat is 4 x 60/92 = 2,6087 s. 12 maten = 31,304 s.
-check("12 maten op 92", formatMinSec(12, 92), "0:31.304");
-check("1 maat op 120", formatMinSec(1, 120), "0:02.000");
-check("30 maten op 120", formatMinSec(30, 120), "1:00.000");
+check("12 maten op 92", formatMinSec(12, constantMap(92)), "0:31.304");
+check("1 maat op 120", formatMinSec(1, constantMap(120)), "0:02.000");
+check("30 maten op 120", formatMinSec(30, constantMap(120)), "1:00.000");
 check("lengte 8 maten", formatLength(8), "8| 0| 000");
 check("lengte anderhalve tel", formatLength(0.375), "0| 1| 480");
 // Comp per spoor: een oude lijst voor het hele stuk wordt verdeeld over de
@@ -706,28 +707,29 @@ check("pan midden", formatPan(0), "0");
 // --- 23. Regions: knippen, bijsnijden, verschuiven, fades ----------------
 // Met de hand, op 120 bpm: een maat is 2 seconden.
 {
+  const T120 = plainTime(constantMap(120));
   const R = (id: string, start: number, offset: number, length: number, fadeIn = 0, fadeOut = 0) =>
     ({ id, takeId: "t", start, offset, length, fadeIn, fadeOut });
   const r = R("a", 2, 1, 4);
-  check("eind van een region", regionEnd(r, 120), 4);
-  check("knippen in het midden", splitRegion([r], "a", 3, 120, "b"), [R("a", 2, 1, 2), R("b", 3, 3, 2)]);
-  check("knippen op de rand doet niets", splitRegion([r], "a", 2, 120, "b"), [r]);
-  check("begin naar rechts", trimStart(r, 2.5, 120), R("a", 2.5, 2, 3));
-  check("begin niet voor het bestand", trimStart(r, 1, 120), R("a", 1.5, 0, 5));
-  check("eind niet voorbij het bestand", trimEnd(r, 5, 120, 6), R("a", 2, 1, 5));
-  check("eind korter", trimEnd(r, 3, 120, 6), R("a", 2, 1, 2));
+  check("eind van een region", regionEnd(r, T120), 4);
+  check("knippen in het midden", splitRegion([r], "a", 3, T120, "b"), [R("a", 2, 1, 2), R("b", 3, 3, 2)]);
+  check("knippen op de rand doet niets", splitRegion([r], "a", 2, T120, "b"), [r]);
+  check("begin naar rechts", trimStart(r, 2.5, T120), R("a", 2.5, 2, 3));
+  check("begin niet voor het bestand", trimStart(r, 1, T120), R("a", 1.5, 0, 5));
+  check("eind niet voorbij het bestand", trimEnd(r, 5, T120, 6), R("a", 2, 1, 5));
+  check("eind korter", trimEnd(r, 3, T120, 6), R("a", 2, 1, 2));
   check(
     "neerleggen knipt wat eronder ligt",
-    place([R("A", 0, 0, 8)], R("B", 1, 0, 2), 120),
+    place([R("A", 0, 0, 8)], R("B", 1, 0, 2), T120),
     [R("A", 0, 0, 2), R("B", 1, 0, 2), R("A-r2000", 2, 4, 4)],
   );
-  check("neerleggen over alles heen", place([R("A", 1, 0, 2)], R("B", 0, 0, 8), 120), [R("B", 0, 0, 8)]);
-  check("verschuiven", moveRegion([R("A", 0, 0, 2), R("B", 3, 0, 2)], "A", 3.5, 120), [R("B", 3, 0, 1), R("A", 3.5, 0, 2)]);
+  check("neerleggen over alles heen", place([R("A", 1, 0, 2)], R("B", 0, 0, 8), T120), [R("B", 0, 0, 8)]);
+  check("verschuiven", moveRegion([R("A", 0, 0, 2), R("B", 3, 0, 2)], "A", 3.5, T120), [R("B", 3, 0, 1), R("A", 3.5, 0, 2)]);
   check("fades te lang worden kleiner", setFades(r, 3, 3), R("a", 2, 1, 4, 2, 2));
-  check("raster kwart", snap(1.37, 0.25), 1.25);
-  check("raster kwart omhoog", snap(1.38, 0.25), 1.5);
-  check("raster nooit negatief", snap(-0.2, 1), 0);
-  check("raster vrij", snap(1.37, 0), 1.37);
+  check("raster kwart", snap(1.37, 0.25, T120.map), 1.25);
+  check("raster kwart omhoog", snap(1.38, 0.25, T120.map), 1.5);
+  check("raster nooit negatief", snap(-0.2, 1, T120.map), 0);
+  check("raster vrij", snap(1.37, 0, T120.map), 1.37);
   const f = R("f", 0, 0, 4, 1, 2);
   check("fade in halverwege", fadeGainAt(f, 0.5), 0.5);
   check("fade out halverwege", fadeGainAt(f, 3), 0.5);
@@ -740,13 +742,13 @@ check("pan midden", formatPan(0), "0");
   const src = () => 10;
   const A = R("A", 0, 0, 4);
   const B = R("B", 2, 2, 4);
-  check("crossfade, beide kanten", crossfade([A, B], "B", 1, 120, src), [R("A", 0, 0, 4.5, 0, 1), R("B", 1.75, 1.5, 4.5, 1, 0)]);
+  check("crossfade, beide kanten", crossfade([A, B], "B", 1, T120, src), [R("A", 0, 0, 4.5, 0, 1), R("B", 1.75, 1.5, 4.5, 1, 0)]);
   // B begint vooraan zijn bestand: dan neemt A de hele seconde.
   const B0 = R("B", 2, 0, 4);
-  check("crossfade, één kant", crossfade([A, B0], "B", 1, 120, src), [R("A", 0, 0, 5, 0, 1), R("B", 2, 0, 4, 1, 0)]);
+  check("crossfade, één kant", crossfade([A, B0], "B", 1, T120, src), [R("A", 0, 0, 5, 0, 1), R("B", 2, 0, 4, 1, 0)]);
   // Opnieuw zetten gaat uit van de naad, niet van de vorige crossfade.
-  check("crossfade weer weg", crossfade(crossfade([A, B], "B", 1, 120, src), "B", 0, 120, src), [A, B]);
-  check("crossfade zonder buur doet niets", crossfade([B], "B", 1, 120, src), [B]);
+  check("crossfade weer weg", crossfade(crossfade([A, B], "B", 1, T120, src), "B", 0, T120, src), [A, B]);
+  check("crossfade zonder buur doet niets", crossfade([B], "B", 1, T120, src), [B]);
   check("volume", setGain(r, 3.04).gainDb, 3);
   check("volume begrensd", setGain(r, 20).gainDb, 12);
   check("volume nul is weg", setGain(r, 0).gainDb, undefined);
@@ -783,6 +785,7 @@ check("pan midden", formatPan(0), "0");
 // --- 25. Drumsequencer: waar de slagen vallen ----------------------------
 // Met de hand, op 120 bpm: een maat is 2 s, een zestiende 0,125 s.
 {
+  const M120 = constantMap(120);
   check("stap 4 recht", stepTime(4, 0.125, 0.5, 16), 0.5);
   check("stap 1 recht", stepTime(1, 0.125, 0.5, 16), 0.125);
   // Swing 2/3 op zestienden: stap 1 ligt op 2/3 van een achtste = 0,1667 s.
@@ -793,19 +796,19 @@ check("pan midden", formatPan(0), "0");
   check("swing begrensd op 0,75", stepTime(1, 0.125, 0.9, 16), 0.1875);
   const pat = { id: "p", name: "p", steps: 16, swing: 0.5, swingOn: 16 as const, hits: { k: [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] } };
   const clip = { id: "c", patternId: "p", start: 2, bars: 2 };
-  check("kick op 1 en 3, twee maten", hitsInRange([clip], [pat], 0, 10, 0, 120).map((h) => h.time), [4, 5, 6, 7]);
-  check("vanaf maat 3, tijd vanaf maat 3", hitsInRange([clip], [pat], 3, 10, 3, 120).map((h) => h.time), [0, 1]);
-  check("blok korter dan het patroon", hitsInRange([{ ...clip, bars: 0.5 }], [pat], 0, 10, 0, 120).map((h) => h.time), [4]);
+  check("kick op 1 en 3, twee maten", hitsInRange([clip], [pat], 0, 10, 0, M120).map((h) => h.time), [4, 5, 6, 7]);
+  check("vanaf maat 3, tijd vanaf maat 3", hitsInRange([clip], [pat], 3, 10, 3, M120).map((h) => h.time), [0, 1]);
+  check("blok korter dan het patroon", hitsInRange([{ ...clip, bars: 0.5 }], [pat], 0, 10, 0, M120).map((h) => h.time), [4]);
   // Knippen: het rechterdeel speelt verder waar het patroon was, samen klinkt het als het geheel.
-  const [l1, r1] = splitClip(clip, 2.25, "r")!;
-  check("knip: links tot 2,25", hitsInRange([l1], [pat], 0, 10, 0, 120).map((h) => h.time), [4]);
-  check("knip: rechts vanaf 2,25 met fase", hitsInRange([r1], [pat], 0, 10, 0, 120).map((h) => h.time), [5, 6, 7]);
+  const [l1, r1] = splitClip(clip, 2.25, "r", M120)!;
+  check("knip: links tot 2,25", hitsInRange([l1], [pat], 0, 10, 0, M120).map((h) => h.time), [4]);
+  check("knip: rechts vanaf 2,25 met fase", hitsInRange([r1], [pat], 0, 10, 0, M120).map((h) => h.time), [5, 6, 7]);
   check("knip: rechterdeel weet zijn fase", [r1.start, r1.bars, r1.offset], [2.25, 1.75, 0.25]);
-  check("knip op de rand mag niet", splitClip(clip, 2, "x"), null);
+  check("knip op de rand mag niet", splitClip(clip, 2, "x", M120), null);
   // Twee keer knippen: het middenstuk van 2,5 tot 3,5 heeft kicks op 2,5 en 3.
-  const [, r2] = splitClip(r1, 2.5, "m")!;
-  const [mid] = splitClip(r2, 3.5, "e")!;
-  check("knip: middenstuk", hitsInRange([mid], [pat], 0, 10, 0, 120).map((h) => h.time), [5, 6]);
+  const [, r2] = splitClip(r1, 2.5, "m", M120)!;
+  const [mid] = splitClip(r2, 3.5, "e", M120)!;
+  check("knip: middenstuk", hitsInRange([mid], [pat], 0, 10, 0, M120).map((h) => h.time), [5, 6]);
   check("groove rock: snare op 2 en 4", grooveHits("rock", defaultKit("P").pads).snare.map((v, i) => (v ? i : -1)).filter((i) => i >= 0), [4, 12]);
   check("groove house: kick op elke tel", grooveHits("house", defaultKit("P").pads).kick.map((v, i) => (v ? i : -1)).filter((i) => i >= 0), [0, 4, 8, 12]);
   check("groove shuffle swingt op achtsten", [GROOVES.shuffle.swingOn, Math.round(GROOVES.shuffle.swing * 1000)], [8, 667]);
@@ -881,13 +884,13 @@ check("pan midden", formatPan(0), "0");
   }) as unknown as Parameters<typeof growToFit>[0];
   const T = (id: string, takeId: string, start: number, offset: number, length: number, fadeIn = 0, fadeOut = 0) =>
     ({ id, takeId, start, offset, length, fadeIn, fadeOut });
-  const on = regionBpm(mk(true), takes);
-  const off = regionBpm(mk(false), takes);
+  const on = regionTime(mk(true), takes);
+  const off = regionTime(mk(false), takes);
   const x = T("a", "x", 1, 0, 8);
-  check("tape: uit is gewoon het tempo van het stuk", off, 120);
-  check("tape: snelheid 120/60", regionRate(120, on, x), 2);
-  check("tape: take op het tempo van het stuk", regionRate(120, on, T("b", "y", 0, 0, 1)), 1);
-  check("tape: niet sneller dan vier keer", regionRate(120, on, T("c", "z", 0, 0, 1)), MAX_RATE);
+  check("tape: uit speelt op snelheid 1", off.rate(x), 1);
+  check("tape: snelheid 120/60", on.rate(x), 2);
+  check("tape: take op het tempo van het stuk", on.rate(T("b", "y", 0, 0, 1)), 1);
+  check("tape: niet sneller dan vier keer", on.rate(T("c", "z", 0, 0, 1)), MAX_RATE);
   check("tape: rateOf zonder tape is 1", rateOf(mk(false), takes)(x), 1);
   check("tape: eind (8 s in het bestand is 2 maten)", regionEnd(x, on), 3);
   check("tape: zonder tape-stand 4 maten", regionEnd(x, off), 5);
@@ -940,24 +943,26 @@ check("pan midden", formatPan(0), "0");
 // -------------------------------------------------------------------------
 // Dupliceren en wissen op een tijdselectie (src/lib/rangeEdit.ts). Op 120 bpm is een maat 2 seconden.
 {
+  const T120 = plainTime(constantMap(120));
+  const M120 = T120.map;
   let n = 0;
   const id = () => `n${++n}`;
   const A = { id: "a", takeId: "t", start: 8, offset: 0, length: 4, fadeIn: 0.1, fadeOut: 0.2 };
   const P = { id: "p", patternId: "x", start: 8, bars: 16, offset: 0 };
   // Selectie maat 8 tot 12 (het voorbeeld van Jasper): Take op 8-10, patroon op 8-24.
-  const dr = duplicateRegionsIn([A], 8, 12, 4, 120, id);
+  const dr = duplicateRegionsIn([A], 8, 12, 4, T120, id);
   check("dupliceren: de take komt op maat 12, fades blijven", dr.list.map((r) => [r.start, r.offset, r.length, r.fadeIn, r.fadeOut]), [[8, 0, 4, 0.1, 0.2], [12, 0, 4, 0.1, 0.2]]);
-  const dc = duplicateClipsIn([P], 8, 12, 4, id);
+  const dc = duplicateClipsIn([P], 8, 12, 4, M120, id);
   check("dupliceren: 4 maten patroon op 12, het oude loopt door vanaf 16", dc.list.map((c) => [c.start, c.bars, c.offset ?? 0]), [[8, 4, 0], [12, 4, 0], [16, 8, 8]]);
   // Half in de selectie: alleen het stuk erbinnen, zonder fades aan de knip.
   const A2 = { ...A, length: 8 };
-  check("bijsnijden op 9-11", (({ start, offset, length, fadeIn, fadeOut }) => [start, offset, length, fadeIn, fadeOut])(cropRegion(A2, 9, 11, 120)!), [9, 2, 4, 0, 0]);
-  check("buiten de selectie: niets", cropRegion(A, 10, 12, 120), null);
-  check("wissen 9-11: links en rechts blijven", clearRegionsIn([A2], 9, 11, 120, id).map((r) => [r.start, r.offset, r.length, r.fadeIn, r.fadeOut]), [[8, 0, 2, 0.1, 0], [11, 6, 2, 0, 0.2]]);
-  check("wissen 10-12 in een patroon", clearClipsIn([P], 10, 12, id).map((c) => [c.start, c.bars, c.offset ?? 0]), [[8, 2, 0], [12, 12, 4]]);
+  check("bijsnijden op 9-11", (({ start, offset, length, fadeIn, fadeOut }) => [start, offset, length, fadeIn, fadeOut])(cropRegion(A2, 9, 11, T120)!), [9, 2, 4, 0, 0]);
+  check("buiten de selectie: niets", cropRegion(A, 10, 12, T120), null);
+  check("wissen 9-11: links en rechts blijven", clearRegionsIn([A2], 9, 11, T120, id).map((r) => [r.start, r.offset, r.length, r.fadeIn, r.fadeOut]), [[8, 0, 2, 0.1, 0], [11, 6, 2, 0, 0.2]]);
+  check("wissen 10-12 in een patroon", clearClipsIn([P], 10, 12, M120, id).map((c) => [c.start, c.bars, c.offset ?? 0]), [[8, 2, 0], [12, 12, 4]]);
   // Zonder tijdselectie: het stuk zelf, direct erachter.
-  check("region dupliceren: op maat 10", duplicateRegions([A], ["a"], 2, 120, id).list.map((r) => r.start), [8, 10]);
-  check("blok dupliceren: op maat 24", duplicateClips([P], ["p"], 16, id).list.map((c) => c.start), [8, 24]);
+  check("region dupliceren: op maat 10", duplicateRegions([A], ["a"], 2, T120, id).list.map((r) => r.start), [8, 10]);
+  check("blok dupliceren: op maat 24", duplicateClips([P], ["p"], 16, M120, id).list.map((c) => c.start), [8, 24]);
 }
 
 // ---- MIDI-blokken (midi.ts) -----------------------------------------------
@@ -970,15 +975,15 @@ check("pan midden", formatPan(0), "0");
     { id: "b", pitch: 64, vel: 50, start: 7.5, length: 0.5 },
   ]);
   // 120 bpm: maat 2 s, tel 0,5 s. Blok begint op maat 2 = 4 s.
-  check("midi: in seconden", notesInSeconds([clip], 2), [
+  check("midi: in seconden", notesInSeconds([clip], constantMap(120)), [
     { start: 4, length: 0.5, pitch: 62, vel: 100 },
     { start: 7.75, length: 0.25, pitch: 64, vel: 50 },
   ]);
-  const halves = splitMidiClip(clip, 3, "c2");
+  const halves = splitMidiClip(clip, 3, constantMap(120), "c2");
   check("midi: knippen", halves && [halves[0].bars, halves[1].start, halves[1].bars, halves[1].offset], [1, 3, 1, 1.25]);
   check("midi: knippen, links houdt a", halves && audibleNotes(halves[0]).map((x) => x.id), ["a"]);
-  check("midi: knippen, rechts houdt b op dezelfde plek", halves && notesInSeconds([halves[1]], 2), [{ start: 7.75, length: 0.25, pitch: 64, vel: 50 }]);
-  check("midi: knippen op de rand mag niet", splitMidiClip(clip, 2), null);
+  check("midi: knippen, rechts houdt b op dezelfde plek", halves && notesInSeconds([halves[1]], constantMap(120)), [{ start: 7.75, length: 0.25, pitch: 64, vel: 50 }]);
+  check("midi: knippen op de rand mag niet", splitMidiClip(clip, 2, constantMap(120)), null);
   check("midi: quantize op achtsten", quantizeNotes([n("q", 60, 0.3, 0.1), n("r", 61, 1.74, 0.6)], 0.5).map((x) => [x.start, x.length]), [[0.5, 0.5], [1.5, 1]]);
   check("midi: quantize alleen de gekozen", quantizeNotes([n("q", 60, 0.3, 0.1), n("r", 61, 1.74, 0.6)], 0.5, new Set(["r"]))[0].start, 0.3);
   check("midi: maten voor noten", [barsFor([n("x", 60, 0, 4)]), barsFor([n("x", 60, 3, 1.5)]), barsFor([])], [1, 2, 1]);
@@ -1319,6 +1324,100 @@ check("pan midden", formatPan(0), "0");
   const b2 = JSON.parse(JSON.stringify(big));
   b2.regions.t50[7].start = 3.25;
   check("patch: één region verschoven is één bewerking", songDiff(big, b2), [{ p: ["regions", "t50", 7, "start"], v: 3.25 }]);
+}
+
+// ------------------------------------------------------------------------- tempo- en maatsoortwisselingen
+// Alles met de hand uitgerekend, voor de code ernaar keek.
+{
+  console.log("\nTempo- en maatsoortwisselingen");
+  const near = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) < eps;
+  const nearAll = (a: number[], b: number[], eps = 1e-6) => a.length === b.length && a.every((x, i) => near(x, b[i], eps));
+  // Kaart A: 120 bpm, vanaf maat 2 (de derde) 3/4, vanaf maat 4 60 bpm.
+  // Maat 0 en 1 in 4/4 op 120: 2 s per maat, maat 2 begint op 4 s.
+  // Maat 2 en 3 in 3/4 op 120: 1,5 s per maat, maat 4 begint op 7 s.
+  // Daarna 3/4 op 60: 3 s per maat, maat 5 begint op 10 s.
+  const A = new TimeMap({ bpm: 120, meters: [{ bar: 2, num: 3, den: 4 }], tempos: [{ bar: 4, bpm: 60 }] });
+  check("kaart: wisselt", A.changes, true);
+  check("kaart: maten naar seconden", [0, 1, 2, 3, 4, 4.5, 5].map((b) => A.sec(b)), [0, 2, 4, 5.5, 7, 8.5, 10]);
+  check("kaart: seconden naar maten", nearAll([0, 3, 4, 5.5, 7, 8.5, 10].map((t) => A.bar(t)), [0, 1.5, 2, 3, 4, 4.5, 5]), true);
+  check("kaart: kwartnoten (4 + 4 + 3)", A.qAt(3), 11);
+  check("kaart: tempo op een plek", [A.bpmAt(3.9), A.bpmAt(4)], [120, 60]);
+  check("kaart: maatsoort op een plek", [A.meterAt(1.5), A.meterAt(2)], [{ num: 4, den: 4 }, { num: 3, den: 4 }]);
+  check("kaart: duur van een maat", [A.barSeconds(1), A.barSeconds(3), A.barSeconds(4)], [2, 1.5, 3]);
+  check("kaart: tellen van een 3/4-maat", nearAll(A.beatsIn(2), [2, 2 + 1 / 3, 2 + 2 / 3]), true);
+  // Teller: halverwege maat 3 (index 2) in 3/4 is tel 2 en een halve: 3| 2| 480.
+  check("kaart: teller in 3/4", A.bbt(2.5), { bar: 3, beat: 2, tick: 480 });
+  // Raster kwartnoot in 3/4: stapjes van 1/3 maat. 2,4 ligt het dichtst bij 2 + 1/3.
+  check("kaart: raster in 3/4", near(A.snap(2.4, 0.25), 2 + 1 / 3), true);
+  check("kaart: raster in 4/4 zoals altijd", A.snap(1.37, 0.25), 1.25);
+  // 6/8: een kwartnoot-raster is twee achtsten, een maat heeft 3 kwartnoten.
+  const six = new TimeMap({ bpm: 120, meters: [{ bar: 0, num: 6, den: 8 }] });
+  check("6/8: een maat is 1,5 s op 120", six.sec(1), 1.5);
+  check("6/8: zes tellen", six.beatsIn(0).length, 6);
+
+  // Kaart B: 60 bpm, en in twee maten (acht kwartnoten) geleidelijk naar 120.
+  // Het tempo stijgt 7,5 bpm per kwartnoot. Tijd = (60 / 7,5) x ln(tempo eind / tempo begin):
+  // maat 0 tot 2: 8 x ln 2 = 5,545177 s; maat 0 tot 1 (90 bpm): 8 x ln 1,5 = 3,243721 s.
+  // Daarna vast 120: maat 3 begint op 5,545177 + 2.
+  const B = new TimeMap({ bpm: 60, tempos: [{ bar: 2, bpm: 120, ramp: true }] });
+  check("ramp: maat 1", near(B.sec(1), 3.243721), true);
+  check("ramp: maat 2", near(B.sec(2), 5.545177), true);
+  check("ramp: maat 3", near(B.sec(3), 7.545177), true);
+  check("ramp: tempo halverwege", B.bpmAt(1), 90);
+  check("ramp: terug van seconden", nearAll([1, 1.7, 2, 2.5].map((b) => B.bar(B.sec(b))), [1, 1.7, 2, 2.5], 1e-9), true);
+  // Een ramp naar beneden: 120 naar 60, zelfde getallen omgekeerd (8 x ln 2 = 5,545177 s).
+  const B2 = new TimeMap({ bpm: 120, tempos: [{ bar: 2, bpm: 60, ramp: true }] });
+  check("ramp omlaag: maat 2", near(B2.sec(2), 5.545177), true);
+
+  // Opruimen: niet op maat 0, op volgorde, dubbel op dezelfde plek telt de laatste.
+  check("tempo's opruimen", cleanTempos([{ bar: 3, bpm: 90 }, { bar: 0, bpm: 70 }, { bar: 1, bpm: 1000 }, { bar: 3, bpm: 100, ramp: true }]), [{ bar: 1, bpm: 400 }, { bar: 3, bpm: 100, ramp: true }]);
+  check("maatsoorten opruimen", cleanMeters([{ bar: 4.4, num: 7, den: 8 }, { bar: 2, num: 3, den: 3 }, { bar: 1, num: 0, den: 4 }]), [{ bar: 4, num: 7, den: 8 }]);
+  // Zonder wisselingen rekent de kaart precies zoals vroeger: maat x 240 / bpm.
+  const C = constantMap(92);
+  check("vast: zoals vroeger", [C.sec(12), C.changes], [12 * (240 / 92), false]);
+
+  // Regions op kaart A (zonder tape-stand): een seconde in het bestand is een seconde.
+  const RA = plainTime(A);
+  const R = (id: string, start: number, offset: number, length: number) => ({ id, takeId: "t", start, offset, length, fadeIn: 0, fadeOut: 0 });
+  // Begint op maat 1 (2 s), duurt 4 s: tot 6 s. Maat 2 is 4 s, dan 2 s in 3/4 op 120 = 1 1/3 maat.
+  const ra = R("a", 1, 0, 4);
+  check("tempokaart: eind van een region", near(regionEnd(ra, RA), 3 + 1 / 3), true);
+  // Knippen op maat 3 (5,5 s): links 3,5 s, rechts 0,5 s vanaf 3,5 in het bestand.
+  check("tempokaart: knippen", splitRegion([ra], "a", 3, RA, "b").map((x) => [x.start, x.offset, x.length]), [[1, 0, 3.5], [3, 3.5, 0.5]]);
+  // Bijsnijden: eind naar maat 2 (4 s) is 2 s lang; begin naar maat 2 begint 2 s verder in het bestand.
+  check("tempokaart: eind verleggen", trimEnd(ra, 2, RA, 10).length, 2);
+  check("tempokaart: begin verleggen", [trimStart(ra, 2, RA).offset, trimStart(ra, 2, RA).length], [2, 2]);
+
+  // Tape-stand met een wisseling: op 120 bpm speelt een take van 60 twee keer zo snel, op 60 gewoon.
+  const tk = [{ id: "s", bpm: 60, trackId: "t", startBar: 0, offsetMs: 0, durationMs: 60000, barCount: 10 }] as unknown as Parameters<typeof regionsOf>[1];
+  const song = { bpm: 120, tape: true, tempos: [{ bar: 4, bpm: 60 }], meters: [{ bar: 2, num: 3, den: 4 }], key: cMajor, sections: [], tracks: [] } as unknown as Parameters<typeof regionsOf>[0];
+  const tt = regionTime(song, tk);
+  check("tape en kaart: snelheden", [tt.rate({ ...R("x", 0, 0, 1), takeId: "s" }), tt.rate({ ...R("y", 4, 0, 1), takeId: "s" })], [2, 1]);
+  // Op maat 4 (7 s) 6 s uit het bestand op snelheid 1: tot 13 s = maat 5 (10 s) + 1 maat (3 s) = maat 6.
+  check("tape en kaart: eind", near(regionEnd({ ...R("y", 4, 0, 6), takeId: "s" }, tt), 6), true);
+
+  // Drums op kaart A: een patroon (vier kwartnoten) met een kick op 1 en 3, in een blok
+  // van maat 2 tot 4 (zes kwartnoten in 3/4, op 120: een kwartnoot is 0,5 s, het blok begint op 4 s).
+  // Kicks op kwartnoot 0, 2 en 4 van het blok (6 is het eind): 4, 5 en 6 s.
+  const pat = { id: "p", name: "p", steps: 16, swing: 0.5, swingOn: 16 as const, hits: { k: [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] } };
+  const dclip = { id: "c", patternId: "p", start: 2, bars: 2 };
+  check("tempokaart: drums in 3/4", hitsInRange([dclip], [pat], 0, 10, 0, A).map((h) => h.time), [4, 5, 6]);
+  // Knippen op maat 3: de rechterhelft begint drie kwartnoten in het patroon (0,75 patroonmaat).
+  const [, dr] = splitClip(dclip, 3, "r", A)!;
+  check("tempokaart: drumblok knippen", dr.offset, 0.75);
+  check("tempokaart: rechterhelft klinkt als het geheel", hitsInRange([dr], [pat], 0, 10, 0, A).map((h) => h.time), [6]);
+
+  // MIDI op kaart A: een blok op maat 2 van één maat 3/4 heeft drie tellen. Een noot op tel 2,5 van een tel
+  // wordt ingekort tot 0,5 tel; op 120 begint hij op 4 + 1,25 = 5,25 s en duurt hij 0,25 s.
+  const mclip = { id: "m", start: 2, bars: 1, notes: [{ id: "n", pitch: 60, start: 2.5, length: 1, vel: 100 }] };
+  check("tempokaart: MIDI in seconden", notesInSeconds([mclip], A), [{ start: 5.25, length: 0.25, pitch: 60, vel: 100 }]);
+  // Over de tempowissel heen: een blok op maat 3 van twee maten, een noot op tel 3 (maat 4 = 7 s, op 60 een tel 1 s).
+  const mclip2 = { id: "m2", start: 3, bars: 2, notes: [{ id: "n", pitch: 62, start: 3, length: 1, vel: 90 }] };
+  check("tempokaart: MIDI na een tempowissel", notesInSeconds([mclip2], A), [{ start: 7, length: 1, pitch: 62, vel: 90 }]);
+
+  // Tellers op kaart A: maat 4,5 is 8,5 s.
+  check("tempokaart: min:sec", formatMinSec(4.5, A), "0:08.500");
+  check("tempokaart: teller", formatBbt(4.5, A), "5| 2| 480");
 }
 
 // -------------------------------------------------------------------------

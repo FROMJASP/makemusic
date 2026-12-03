@@ -33,7 +33,7 @@ import { CompTransport, forgetTake, playRegions, playTake, takeIsHere, takeRange
 import { rangePeaks } from "@/lib/wavePeaks";
 import { projectFiles } from "@/lib/projectFiles";
 import { waveHeight } from "@/lib/waveform";
-import { barSeconds, compWithoutTake, CompPick, formatBbt, formatMinSec, trackOfTake } from "@/lib/timeline";
+import { compWithoutTake, CompPick, formatBbt, formatMinSec, trackOfTake } from "@/lib/timeline";
 import { useAudioSettings } from "@/lib/audioSettings";
 import { useRecorder, Recording } from "@/lib/useRecorder";
 import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
@@ -90,7 +90,10 @@ import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/
 import { bounceViaEngine, usesMidi, usesPlugins } from "@/lib/engineBounce";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
-import { barSec as barSecOf, bpmFor, growToFit, crossfade, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionBpm, regionEnd, regionsOf, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
+import { growToFit, crossfade, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
+import { timeMap, type TimeMap } from "@/lib/tempoMap";
+import { TEMPO } from "@/i18n/tempo";
+import { MeterRuler, meterGrid, TempoRuler } from "./TempoRulers";
 import { useHotkeys } from "./Hotkeys";
 import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
@@ -218,11 +221,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     return named ? list.map((t) => (named[t.id] ? { ...t, name: named[t.id] } : t)) : list;
   }, [allTakes, data.removedTakes, data.clipNames]);
   const [title, setTitle] = useState(() => unsavedFor(song.id)?.title ?? song.title);
+  /** Het tempo op maat 0 (wisselingen staan in de tempokaart). */
   const bpm = data.bpm ?? 92;
-  /** Het tempo per region: met tape-stand dat van de opname (zie regions.ts). */
-  const rbpm = useMemo(() => regionBpm({ bpm, tape: data.tape } as SongData, takes), [bpm, data.tape, takes]);
-  /** Met tape-stand: in een callback met de nieuwste stand van het stuk. */
-  const rbpmOf = (d: SongData) => regionBpm(d, takesRef.current);
+  /** De tempo- en maatsoortkaart (src/lib/tempoMap.ts): waar een maat in seconden valt. */
+  const tmap = useMemo(() => timeMap({ bpm: data.bpm, tempos: data.tempos, meters: data.meters }), [data.bpm, data.tempos, data.meters]);
+  /** Hoe regions in de tijd liggen: kaart plus tape-stand (zie regions.ts). */
+  const rtime = useMemo(() => regionTime({ bpm: data.bpm, tempos: data.tempos, meters: data.meters, tape: data.tape } as SongData, takes), [data.bpm, data.tempos, data.meters, data.tape, takes]);
+  /** In een callback met de nieuwste stand van het stuk. */
+  const rtimeOf = (d: SongData) => regionTime(d, takesRef.current);
   const bars = useMemo(() => flatBars(data), [data]);
   const total = Math.max(1, totalBars(data));
   const tracks = tracksOf(data);
@@ -404,6 +410,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [cursor, setCursor] = useState(saved0.cursor ?? 0); // in maten, vanaf nul
   /** De cursor voor wie hem buiten een render nodig heeft (het anker van de zoom). */
   const cursorRef = useRef(cursor);
+  /** Het tempo waar de cursor staat (in een ramp: op dat moment), afgerond op honderdsten. */
+  const cursorBpm = Math.round(tmap.bpmAt(cursor) * 100) / 100;
   useEffect(() => {
     cursorRef.current = cursor;
   }, [cursor]);
@@ -488,9 +496,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [autoArm, setAutoArm] = useState(saved0.autoArm ?? true);
   /** Maten die al meespelen (en opgenomen worden, verborgen) voor het begin van de opname. */
   // Pre-roll in seconden, zoals in de meeste DAW's (oude projecten hadden hem in maten).
-  const [preRollSec, setPreRollSec] = useState(saved0.preRollSec ?? (saved0.preRoll ? Math.round(saved0.preRoll * barSecOf(song.data.bpm ?? 92) * 10) / 10 : 0));
+  const [preRollSec, setPreRollSec] = useState(saved0.preRollSec ?? (saved0.preRoll ? Math.round(saved0.preRoll * (240 / (song.data.bpm ?? 92)) * 10) / 10 : 0));
   /** De pre-roll in maten op het huidige tempo, voor het rekenwerk van het opnemen. */
-  const preRoll = preRollSec / barSecOf(bpm);
+  /** Hoeveel maten de pre-roll voor maat `at` begint (het tempo daar). */
+  const preRollBars = (at: number) => Math.max(0, at - tmap.barAfter(at, -preRollSec));
   /**
    * Count In of pre-roll, nooit allebei (Jasper, 2-12-2026: "anders is het dubbelop"):
    * Count In telt af met alleen de klik, pre-roll speelt het stuk ervoor al af en neemt het
@@ -532,7 +541,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [loopDrag, setLoopDrag] = useState<{ start: number; to: number; moved: boolean } | null>(null);
   /** Welke linialen te zien zijn. */
   // Zonder eigen keuze: Bars|Beats bovenaan en de tijd onderaan (de standaard-workspace).
-  const [rulers, setRulers] = useState({ bars: true, minsec: true, key: false, chords: false, markers: false, ...(saved0.rulers ?? {}) });
+  const [rulers, setRulers] = useState({ bars: true, minsec: true, key: false, chords: false, markers: false, tempo: false, meter: false, ...(saved0.rulers ?? {}) });
   /** Het raster in maten: 1, een kwart, een achtste, of uit (0). */
   const GRIDS = [1, 0.25, 0.125, 0];
   /** Het raster van voor rechtsklik-uit, om terug te zetten. */
@@ -1128,7 +1137,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     !!sel &&
     rangeTracks.some((t) =>
       clipsIn(data, t.id).some((c) => overlaps(c.start, c.start + c.bars, sel.from, sel.to)) ||
-      (hasRegions(t) && regionsOf(data, takes, t.id, firstTrackId).some((r) => overlaps(r.start, regionEnd(r, rbpm), sel.from, sel.to))),
+      (hasRegions(t) && regionsOf(data, takes, t.id, firstTrackId).some((r) => overlaps(r.start, regionEnd(r, rtime), sel.from, sel.to))),
     );
   /**
    * Ctrl/Cmd+D. Met een tijdselectie: wat erin ligt direct achter de selectie, en de
@@ -1143,15 +1152,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       if (len <= 1e-6 || !rangeHasContent()) return;
       const ids = rangeTracks.map((t) => t.id);
       update((d) => {
-        const bpmD = rbpmOf(d);
+        const rtD = rtimeOf(d);
         for (const tid of ids) {
           const tr = tracksOf(d).find((t) => t.id === tid);
           if (isClipTrack(tr)) {
-            const res = duplicateClipsIn(clipsIn(d, tid), sel.from, sel.to, len, id);
+            const res = duplicateClipsIn(clipsIn(d, tid), sel.from, sel.to, len, rtD.map, id);
             if (res.ids.length) putClips(d, tid, res.list);
           }
           if (hasRegions(tr)) {
-            const res = duplicateRegionsIn(regionsOf(d, takesRef.current, tid, firstTrackId), sel.from, sel.to, len, bpmD, id);
+            const res = duplicateRegionsIn(regionsOf(d, takesRef.current, tid, firstTrackId), sel.from, sel.to, len, rtD, id);
             if (res.ids.length) d.regions = { ...(d.regions ?? {}), [tid]: res.list };
           }
         }
@@ -1173,7 +1182,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         return c ? [{ kind, trackId, id: iid, start: c.start, end: c.start + c.bars }] : [];
       }
       const r = regionsOf(data, takes, trackId, firstTrackId).find((x) => x.id === iid);
-      return r ? [{ kind, trackId, id: iid, start: r.start, end: regionEnd(r, rbpm) }] : [];
+      return r ? [{ kind, trackId, id: iid, start: r.start, end: regionEnd(r, rtime) }] : [];
     });
     if (!items.length) return;
     const shift = Math.max(...items.map((x) => x.end)) - Math.min(...items.map((x) => x.start));
@@ -1183,15 +1192,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const copyId = new Map(items.map((x) => [`${x.kind}:${x.trackId}:${x.id}`, crypto.randomUUID()]));
     const fresh = items.map((x) => `${x.kind}:${x.trackId}:${copyId.get(`${x.kind}:${x.trackId}:${x.id}`)}`);
     update((d) => {
-      const bpmD = rbpmOf(d);
+      const rtD = rtimeOf(d);
       for (const tid of new Set(items.map((x) => x.trackId))) {
         const regIds = items.filter((x) => x.trackId === tid && x.kind === "r").map((x) => x.id);
         const clipIds = items.filter((x) => x.trackId === tid && x.kind === "c").map((x) => x.id);
         if (regIds.length) {
-          d.regions = { ...(d.regions ?? {}), [tid]: duplicateRegions(regionsOf(d, takesRef.current, tid, firstTrackId), regIds, shift, bpmD, (o) => copyId.get(`r:${tid}:${o}`)!).list };
+          d.regions = { ...(d.regions ?? {}), [tid]: duplicateRegions(regionsOf(d, takesRef.current, tid, firstTrackId), regIds, shift, rtD, (o) => copyId.get(`r:${tid}:${o}`)!).list };
         }
         if (clipIds.length) {
-          putClips(d, tid, duplicateClips(clipsIn(d, tid), clipIds, shift, (o) => copyId.get(`c:${tid}:${o}`)!).list);
+          putClips(d, tid, duplicateClips(clipsIn(d, tid), clipIds, shift, rtD.map, (o) => copyId.get(`c:${tid}:${o}`)!).list);
         }
       }
     });
@@ -1207,12 +1216,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const id = () => crypto.randomUUID();
     const ids = rangeTracks.map((t) => t.id);
     update((d) => {
-      const bpmD = rbpmOf(d);
+      const rtD = rtimeOf(d);
       for (const tid of ids) {
         const tr = tracksOf(d).find((t) => t.id === tid);
-        if (isClipTrack(tr) && clipsIn(d, tid).length) putClips(d, tid, clearClipsIn(clipsIn(d, tid), sel.from, sel.to, id));
+        if (isClipTrack(tr) && clipsIn(d, tid).length) putClips(d, tid, clearClipsIn(clipsIn(d, tid), sel.from, sel.to, rtD.map, id));
         if (hasRegions(tr)) {
-          d.regions = { ...(d.regions ?? {}), [tid]: clearRegionsIn(regionsOf(d, takesRef.current, tid, firstTrackId), sel.from, sel.to, bpmD, id) };
+          d.regions = { ...(d.regions ?? {}), [tid]: clearRegionsIn(regionsOf(d, takesRef.current, tid, firstTrackId), sel.from, sel.to, rtD, id) };
         }
       }
     });
@@ -1243,11 +1252,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [lowLatency, setLowLatency, llInfo] = useLowLatency();
   // Na een herstart van de motor (Low Latency Mode, Setup > Audio) alles wat hij moet weten opnieuw.
   const engineEpoch = useEngineEpoch();
-  const nativeRun = useRef<{ sr: number; barDur: number; from: number; looping: boolean; unwatch: () => void } | null>(null);
+  const nativeRun = useRef<{ sr: number; map: TimeMap; from: number; looping: boolean; unwatch: () => void } | null>(null);
   /** Wat de motor teruggaf bij het stoppen: de opname, als die liep. */
   const nativeStopped = useRef<Promise<EngineRecording | null> | null>(null);
   /** Een opname via de motor: het bestand, welke ingangen erin staan, en het bereik. */
-  const nativeRec = useRef<{ path: string; union: number[]; midi: string[]; from: number; to: number; looping: boolean; sr: number; barDur: number } | null>(null);
+  const nativeRec = useRef<{ path: string; union: number[]; midi: string[]; from: number; to: number; looping: boolean; sr: number; map: TimeMap } | null>(null);
   /** Hoeveel ingangen de motor heeft, voor de keuze per spoor. */
   const [engineInputs, setEngineInputs] = useState(0);
 
@@ -1277,12 +1286,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         autoWriter.begin(pos);
       } else autoWriter.tick(pos);
       setAutoBar(pos);
-      if (mainRef.current) mainRef.current.textContent = formatBbt(pos);
-      if (subRef.current) subRef.current.textContent = formatMinSec(pos, bpm);
+      if (mainRef.current) mainRef.current.textContent = formatBbt(pos, tmap);
+      if (subRef.current) subRef.current.textContent = formatMinSec(pos, tmap);
       if (headRef.current) headRef.current.style.transform = `translateX(${pos * barW}px)`;
       if (vheadRef.current) vheadRef.current.style.transform = `translateY(${pos * barW}px)`;
     },
-    [barW, bpm, autoWriter],
+    [barW, tmap, autoWriter],
   );
   useEffect(() => showPos(cursor), [cursor, showPos]);
   /** Loopt de playhead uit beeld, dan een pagina verder, zoals in Pro Tools. */
@@ -1851,7 +1860,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (native) {
       const counting = countIn && (!countInRecOnly || forRecording) ? countInBars : 0;
       // Pre-roll: het stuk speelt al eerder mee; wat je daar speelt staat verborgen in de take.
-      const pre = forRecording && !looping ? Math.min(begin, preRoll) : 0;
+      const pre = forRecording && !looping ? Math.min(begin, preRollBars(begin)) : 0;
       return runNative(begin - pre, looping ? selFrom : begin, exactTo, looping, forRecording, counting);
     }
     loopingRef.current = looping;
@@ -1864,6 +1873,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       bars.slice(from, to),
       {
         bpm,
+        map: tmap,
+        firstBar: from,
         metronome: click && (!clickRecOnly || forRecording),
         countIn: countIn && (!countInRecOnly || forRecording),
         countInBars,
@@ -1899,32 +1910,33 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         },
         onLap(lap) {
           // De volgende ronde alvast inplannen, zodat hij op tijd klinkt.
-          if (looping && transport.current) startComps(from, to, transport.current.startsAt + (lap + 1) * length * transport.current.barDur, transport.current.barDur);
+          if (looping && transport.current) startComps(from, to, transport.current.startsAt + (lap + 1) * transport.current.lapLen);
           if (forRecording) void onLap(lap);
         },
       },
     );
     transport.current = t;
-    startComps(from, to, t.startsAt, t.barDur);
+    startComps(from, to, t.startsAt);
     return true;
 
-    function startComps(a: number, b: number, at: number, barDur: number) {
+    function startComps(a: number, b: number, at: number) {
+      const map = tmap;
       // Automation volgt dit stuk van de tijdbalk (een volgende ronde komt erbij).
-      mixer.play({ startAt: at, originBar: a, barDur, from: a, to: b }, at === t.startsAt);
+      mixer.play({ startAt: at, originBar: a, map, from: a, to: b }, at === t.startsAt);
       for (const tr of tracks) {
         if (skip.has(tr.id)) continue;
         if (tr.kind === "drums" && tr.drums) {
           const kit = tr.drums;
           const clips = data.drumClips?.[tr.id] ?? [];
           void audioContext().then((ctx) => {
-            const srcs = scheduleDrums(ctx, kit, clips, { startAt: at, originBar: a, from: a, to: b, bpm, now: ctx.currentTime }, mixer.input(tr.id));
+            const srcs = scheduleDrums(ctx, kit, clips, { startAt: at, originBar: a, from: a, to: b, map, now: ctx.currentTime }, mixer.input(tr.id));
             comps.current.push({ stop: () => srcs.forEach((x) => { try { x.stop(); } catch { /* al klaar */ } }) });
           });
           continue;
         }
         const list = regionsOf(data, takes, tr.id, firstTrackId);
         if (!list.length) continue;
-        void playRegions(list, { startAt: at, originBar: a, barDur, from: a, to: b, out: mixer.input(tr.id), rateOf: rateOf(data, takes) }).then(
+        void playRegions(list, { startAt: at, originBar: a, map, from: a, to: b, out: mixer.input(tr.id), rateOf: rateOf(data, takes) }).then(
           (c) => c && comps.current.push(c),
         );
       }
@@ -1977,7 +1989,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         return;
       }
       // Wat de motor nu rekent klinkt pas na de vertraging van de uitgang.
-      const heard = Math.max(0, st.frame / run.sr - (st.outputLatencyMs ?? 0) / 1000) / run.barDur;
+      const heard = run.map.bar(Math.max(0, st.frame / run.sr - (st.outputLatencyMs ?? 0) / 1000));
       const at = run.looping ? Math.max(run.from, heard) : heard;
       lastPos.current = at;
       showPos(at);
@@ -1997,7 +2009,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       if (!st?.playing || st.recording || nativeRun.current) return forgetNativeRun();
       const sr = await runningSampleRate().catch(() => 0);
       if (!sr || nativeRun.current) return;
-      const run = { sr, barDur: 240 / bpm, from: saved.from, looping: saved.looping, unwatch: () => {} };
+      const run = { sr, map: tmap, from: saved.from, looping: saved.looping, unwatch: () => {} };
       nativeRun.current = run;
       loopingRef.current = saved.looping;
       setPlaying(true);
@@ -2019,17 +2031,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     rangeRef.current = { from, count: to - from };
     const skip = new Set(forRecording ? armedRef.current.map((a) => a.id) : []);
     let sr = 0;
-    const barDur = 240 / bpm;
+    const map = tmap;
     try {
       sr = (await ensureEngine(forRecording)).sampleRate;
       const spec = await nativeSpec(sr, skip);
-      await engine.setTempo([{ startBar: 0, bpm, num: 4, den: 4 }]);
+      await engine.setTempo(map.toEngine());
       await engine.setClick(click && (!clickRecOnly || forRecording));
       await setEngineArrangement(spec);
-      if (forRecording && nativeRec.current) Object.assign(nativeRec.current, { from, to, looping, sr, barDur });
-      const f = (bar: number) => Math.round(bar * barDur * sr);
-      nativeRun.current = { sr, barDur, from, looping, unwatch: () => {} };
-      await engine.playRange(f(begin), looping ? null : f(to), looping ? [f(from), f(to)] : null, f(countBars));
+      if (forRecording && nativeRec.current) Object.assign(nativeRec.current, { from, to, looping, sr, map });
+      const f = (bar: number) => Math.round(map.sec(bar) * sr);
+      nativeRun.current = { sr, map, from, looping, unwatch: () => {} };
+      // Aftellen in het tempo en de maatsoort van waar je begint.
+      const count = Math.round(countBars * map.barSeconds(begin) * sr);
+      await engine.playRange(f(begin), looping ? null : f(to), looping ? [f(from), f(to)] : null, count);
     } catch (e) {
       nativeRun.current = null;
       setPlaying(false);
@@ -2105,8 +2119,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     takeNoRef.current += 1;
     const number = takeNoRef.current;
     // Hoeveel maten je echt gespeeld hebt, niet hoe lang het bereik was.
-    const perBar = barSeconds(bpm);
-    const played = Math.max(1, Math.min(rangeRef.current.count, Math.round([...results.values()][0].ms / 1000 / perBar) || 1));
+    const from0 = rangeRef.current.from;
+    const played = Math.max(1, Math.min(rangeRef.current.count, Math.round(tmap.barAfter(from0, [...results.values()][0].ms / 1000) - from0) || 1));
     const latency = rec.roundTripMs();
     const fresh: Take[] = [];
     await Promise.all(
@@ -2141,7 +2155,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const all = [...takesRef.current, ...fresh];
     update((d) => {
       const first = tracksOf(d)[0].id;
-      const songBpm = d.bpm ?? 92;
       const regs = { ...(d.regions ?? {}) };
       // Wat er voor deze opname klonk, per spoor: alleen dat kan "overschreven" worden.
       const before = new Map<string, Set<string>>();
@@ -2153,8 +2166,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         const tid = trackOfTake(row, first);
         const list = regs[tid] ?? regionsOf(d, all, tid, first);
         const offset = row.offsetMs / 1000;
-        const length = Math.min(row.barCount * barSecOf(songBpm), Math.max(MIN_LENGTH, row.durationMs / 1000 - offset));
-        regs[tid] = place(list, { id: crypto.randomUUID(), takeId: row.id, start: at ?? row.startBar, offset, length, fadeIn: 0, fadeOut: 0 }, regionBpm(d, all));
+        const rt = regionTime(d, all);
+        const start = at ?? row.startBar;
+        // Hoogstens de maten van de opname: de kaart zegt hoeveel seconden dat zijn.
+        const length = Math.min(rt.map.secBetween(row.startBar, row.startBar + row.barCount), Math.max(MIN_LENGTH, row.durationMs / 1000 - offset));
+        regs[tid] = place(list, { id: crypto.randomUUID(), takeId: row.id, start, offset, length, fadeIn: 0, fadeOut: 0 }, rt);
       }
       d.regions = regs;
       // Vervangen: wat nergens meer klinkt (niet in de regions en niet in een andere
@@ -2259,7 +2275,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setNotice(`${s.nativeFailed}: ${e instanceof Error ? e.message : String(e)}`);
       return;
     }
-    nativeRec.current = { path, union, midi, from: 0, to: 0, looping: false, sr: 0, barDur: 240 / bpm };
+    nativeRec.current = { path, union, midi, from: 0, to: 0, looping: false, sr: 0, map: tmap };
     lapRef.current = -1;
     takeNoRef.current = takes.length;
     recordingRef.current = true;
@@ -2274,22 +2290,23 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * rondes samen in één blok (zie `recordedClip`). Wat eronder lag wordt bijgesneden, zoals bij audio.
    */
   function saveMidiTakes(info: NonNullable<typeof nativeRec.current>, take: MidiTake) {
-    const { sr, barDur } = info;
+    const { sr, map } = info;
     if (!sr || !info.midi.length) return;
-    const bar = (f: number) => f / sr / barDur;
+    // Monsters naar maten: het begin via de kaart, een lengte vanaf dat begin.
+    const at = (f: number) => map.bar(f / sr);
     const made: [string, MidiClip][] = [];
     for (const id of info.midi) {
       const tr = tracks.find((t) => t.id === id);
       if (!tr) continue;
       const notes = take.notes
         .filter((n) => !tr.midiIn || take.ports[n.port] === tr.midiIn)
-        .map((n) => ({ start: bar(n.start), length: bar(n.length), pitch: n.pitch, vel: n.vel }));
+        .map((n) => ({ start: at(n.start), length: at(n.start + n.length) - at(n.start), pitch: n.pitch, vel: n.vel }));
       const clip = recordedClip(notes, info.from, info.looping ? info.to : null);
       if (clip) made.push([id, clip]);
     }
     if (!made.length) return setNotice(MIDI_IN.noNotes);
     update((d) => {
-      for (const [id, clip] of made) putClips(d, id, placeClip(clipsIn(d, id), clip));
+      for (const [id, clip] of made) putClips(d, id, placeClip(clipsIn(d, id), clip, timeMap(d)));
     });
   }
 
@@ -2300,11 +2317,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * is elke ronde een take; het aftellen valt er vanzelf buiten.
    */
   async function saveNativeTakes(info: NonNullable<typeof nativeRec.current>, r: EngineRecording) {
-    const { sr, barDur } = info;
+    const { sr, map } = info;
     if (!sr) return;
-    const barF = barDur * sr;
     const S = r.startFrame;
-    const segs = takeSegments({ sampleRate: sr, barFrames: barF, from: info.from, to: info.to, looping: info.looping, startFrame: S, frames: r.frames });
+    const segs = takeSegments({ sampleRate: sr, map, from: info.from, to: info.to, looping: info.looping, startFrame: S, frames: r.frames });
     const number = ++takeNoRef.current;
     const fresh: Take[] = [];
     for (const seg of segs) {
@@ -2353,9 +2369,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const tl = lane?.querySelector<HTMLElement>(":scope > .tl");
     if (!tr || !tl || (tr.kind ?? "audio") !== "audio") return null;
     const r = tl.getBoundingClientRect();
-    const at = snap(Math.max(0, (x - r.left) / barW), alt ? 0 : grid);
-    const bar = Math.floor(at) + 1;
-    const beat = Math.floor((at - Math.floor(at)) * 4 + 1e-6) + 1;
+    const at = snap(Math.max(0, (x - r.left) / barW), alt ? 0 : grid, tmap);
+    const { bar, beat } = tmap.bbt(at);
     const color = tr.color ?? TRACK_COLORS[Math.max(0, tracks.indexOf(tr)) % TRACK_COLORS.length];
     return { trackId: tr.id, at, label: s.captureDropOn(tr.name, beat > 1 ? `${bar}.${beat}` : String(bar)), tl, left: at * barW, color };
   }
@@ -2384,7 +2399,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         name: s.captureTakeName(++takeNoRef.current),
         durationMs: (ex.frames / sr) * 1000,
         startBar: Math.floor(at),
-        barCount: Math.max(1, Math.ceil((to - from) / sr / barSecOf(bpm) - 1e-6)),
+        barCount: Math.max(1, Math.ceil(tmap.barAfter(Math.floor(at), (to - from) / sr) - Math.floor(at) - 1e-6)),
         bpm,
         lap: 0,
         mime: "audio/wav",
@@ -2580,11 +2595,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const end = Math.max(p.from, p.to) + 1;
     editRegions(p.trackId, (list, d) => {
       const songBpm = d.bpm ?? 92;
-      const offset = take.offsetMs / 1000 + (a - take.startBar) * barSecOf(take.bpm || songBpm);
+      const map = timeMap(d);
+      // Zonder wisselingen: de maat van de opname (zijn eigen tempo); met wisselingen volgt de kaart.
+      const offset = take.offsetMs / 1000 + (map.constant ? (a - take.startBar) * (240 / (take.bpm || songBpm)) : map.secBetween(take.startBar, a));
       // Met tape-stand is een maat op de tijdlijn een maat van de opname.
-      const length = Math.min((end - a) * barSecOf(d.tape ? take.bpm || songBpm : songBpm), takeSeconds(take) - offset);
+      const span = d.tape ? (end - a) * (240 / (take.bpm || songBpm)) : map.secBetween(a, end);
+      const length = Math.min(span, takeSeconds(take) - offset);
       if (length <= MIN_LENGTH) return list;
-      return place(list, { id: crypto.randomUUID(), takeId: take.id, start: a, offset, length, fadeIn: 0, fadeOut: 0 }, rbpmOf(d));
+      return place(list, { id: crypto.randomUUID(), takeId: take.id, start: a, offset, length, fadeIn: 0, fadeOut: 0 }, rtimeOf(d));
     });
   }
 
@@ -2655,7 +2673,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         }
         const notes = part.notes.map((n) => ({ id: noteId(), pitch: n.pitch, start: n.start, length: n.length, vel: n.vel }));
         const clip: MidiClip = { id: midiClipId(), start: at, bars: barsFor(notes), notes };
-        putClips(d, target!.id, placeClip(clipsIn(d, target!.id), clip));
+        putClips(d, target!.id, placeClip(clipsIn(d, target!.id), clip, timeMap(d)));
       });
     });
     setNotice(MIDI_IN.imported(parts.length));
@@ -2663,8 +2681,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   async function importFiles(files: File[], trackId: string, at: number) {
     void keepStorage();
-    let pos = snap(at, grid);
-    const songBpm = bpm;
+    let pos = snap(at, grid, tmap);
+    const songBpm = tmap.bpmAt(pos);
     for (const file of files) {
       if (/\.midi?$/i.test(file.name)) {
         await importMidiFile(file, trackId, Math.floor(pos));
@@ -2686,7 +2704,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         name: file.name.replace(/\.[^.]+$/, ""),
         durationMs: seconds * 1000,
         startBar: Math.floor(pos),
-        barCount: Math.max(1, Math.ceil(seconds / barSecOf(songBpm))),
+        barCount: Math.max(1, Math.ceil(tmap.barAfter(Math.floor(pos), seconds) - Math.floor(pos) - 1e-9)),
         bpm: songBpm,
         lap: 0,
         mime: file.type || "audio/wav",
@@ -2700,11 +2718,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const start = pos;
       editRegions(
         trackId,
-        (list, d) => place(list, { id: crypto.randomUUID(), takeId: row.id, start, offset: 0, length: seconds, fadeIn: 0, fadeOut: 0 }, regionBpm(d, [...takesRef.current, row])),
+        (list, d) => place(list, { id: crypto.randomUUID(), takeId: row.id, start, offset: 0, length: seconds, fadeIn: 0, fadeOut: 0 }, regionTime(d, [...takesRef.current, row])),
         [row],
       );
       // Meerdere bestanden komen achter elkaar.
-      pos += seconds / barSecOf(songBpm);
+      pos = tmap.barAfter(pos, seconds);
       setNotice(null);
     }
     await refreshTakes();
@@ -2716,8 +2734,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (recording) return;
     const offset = Math.max(0, take.offsetMs / 1000);
     const length = Math.max(0.05, takeSeconds(take) - offset);
-    const start = Math.max(0, snap(at, grid));
-    editRegions(trackId, (list, d) => place(list, { id: crypto.randomUUID(), takeId: take.id, start, offset, length, fadeIn: 0, fadeOut: 0 }, regionBpm(d, takesRef.current)));
+    const start = Math.max(0, snap(at, grid, tmap));
+    editRegions(trackId, (list, d) => place(list, { id: crypto.randomUUID(), takeId: take.id, start, offset, length, fadeIn: 0, fadeOut: 0 }, regionTime(d, takesRef.current)));
     setSelected(trackId);
   }
 
@@ -2799,7 +2817,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Waar het stuk eindigt: de laatste maat, of later als er een region doorloopt. */
   function songEnd(): number {
     let end = total;
-    for (const tr of tracks) for (const r of regionsOf(data, takes, tr.id, firstTrackId)) end = Math.max(end, regionEnd(r, rbpm));
+    for (const tr of tracks) for (const r of regionsOf(data, takes, tr.id, firstTrackId)) end = Math.max(end, regionEnd(r, rtime));
     for (const list of [...Object.values(data.drumClips ?? {}), ...Object.values(data.midiClips ?? {})]) for (const c of list) end = Math.max(end, c.start + c.bars);
     return Math.ceil(end - 1e-6);
   }
@@ -2847,15 +2865,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const XFADE = 0.1;
   function crossfadeSelected(seconds = XFADE) {
     if (!selRegion) return;
-    editRegions(selRegion.trackId, (l, d) => crossfade(l, selRegion.id, seconds, rbpmOf(d), sourceSeconds));
+    editRegions(selRegion.trackId, (l, d) => crossfade(l, selRegion.id, seconds, rtimeOf(d), sourceSeconds));
   }
 
   /** Het rechtermuisknop-menu van een region. */
   function regionMenu(trackId: string, r: Region): MenuItem[] {
     const list = regionsOf(data, takes, trackId, firstTrackId);
-    const left = leftNeighbour(list, r, rbpm);
-    const inside = cursor > r.start + 1e-6 && cursor < regionEnd(r, rbpm) - 1e-6;
-    const hasX = !!left && regionEnd(left, rbpm) > r.start + 1e-6;
+    const left = leftNeighbour(list, r, rtime);
+    const inside = cursor > r.start + 1e-6 && cursor < regionEnd(r, rtime) - 1e-6;
+    const hasX = !!left && regionEnd(left, rtime) > r.start + 1e-6;
     return [
       { kind: "title", label: s.regionMenu },
       { label: s.cmds.split, disabled: !inside, hint: hot.label("split"), onClick: () => splitAtCursor() },
@@ -2863,9 +2881,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         label: s.cmds.crossfade,
         disabled: !left,
         hint: hot.label("crossfade"),
-        onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, XFADE, rbpmOf(d), sourceSeconds)),
+        onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, XFADE, rtimeOf(d), sourceSeconds)),
       },
-      ...(hasX ? [{ label: s.removeCrossfade, onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, 0, rbpmOf(d), sourceSeconds)) }] : []),
+      ...(hasX ? [{ label: s.removeCrossfade, onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, 0, rtimeOf(d), sourceSeconds)) }] : []),
       { label: s.removeFades, disabled: !r.fadeIn && !r.fadeOut, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? setFades(x, 0, 0) : x))) },
       { label: s.resetGain, disabled: !r.gainDb, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? regionGain(x, 0) : x))) },
       {
@@ -2873,7 +2891,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         hint: hot.label("duplicate"),
         onClick: () => {
           const nid = crypto.randomUUID();
-          editRegions(trackId, (l, d) => duplicateRegions(l, [r.id], regionEnd(r, rbpmOf(d)) - r.start, rbpmOf(d), () => nid).list);
+          editRegions(trackId, (l, d) => duplicateRegions(l, [r.id], regionEnd(r, rtimeOf(d)) - r.start, rtimeOf(d), () => nid).list);
           setSelRegion({ trackId, id: nid });
           setMulti(new Set());
         },
@@ -2907,11 +2925,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       let changed = false;
       for (const at of cuts) {
         const hit = list.find((r) =>
-          (!sel && selRegion ? r.id === selRegion.id : true) && at > r.start + 1e-9 && at < regionEnd(r, rbpm) - 1e-9,
+          (!sel && selRegion ? r.id === selRegion.id : true) && at > r.start + 1e-9 && at < regionEnd(r, rtime) - 1e-9,
         );
         if (!hit) continue;
         const newId = crypto.randomUUID();
-        list = splitRegion(list, hit.id, at, rbpm, newId);
+        list = splitRegion(list, hit.id, at, rtime, newId);
         changed = true;
         // Het stuk na de eerste knip is wat je eruit knipt (of rechts van de cursor).
         if (at === cuts[0] && (!middle || tr.id === selected)) middle = { trackId: tr.id, id: newId };
@@ -2929,7 +2947,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       let changed = false;
       for (const at of cuts) {
         const hit = list.find((c) => (!sel && selClip ? c.id === selClip.id : true) && at > c.start + 1e-9 && at < c.start + c.bars - 1e-9);
-        const parts = hit && splitClip(hit, at, crypto.randomUUID());
+        const parts = hit && splitClip(hit, at, crypto.randomUUID(), tmap);
         if (!parts) continue;
         list = [...list.filter((c) => c.id !== hit.id), ...parts].sort((p, q) => p.start - q.start);
         changed = true;
@@ -2974,7 +2992,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     taps.current = [];
     setTapped(null);
     setTapMode(false);
-    if (final && final !== bpm) update((d) => void (d.bpm = final));
+    if (final && final !== cursorBpm) setTempoAtCursor(final);
   }
   endTapRef.current = endTap;
   useEffect(() => {
@@ -3179,14 +3197,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     // Shift-klik: alles tussen de cursor (of de vorige selectie) en hier selecteren,
     // zoals in elke DAW. De sporen ertussen kiest de klik op de baan (selectTrack).
     if (e.shiftKey && !playing) {
-      const at = Math.min(total, snap(raw, e.altKey ? 0 : grid));
+      const at = Math.min(total, snap(raw, e.altKey ? 0 : grid, tmap));
       const anchor = sel ? (Math.abs(at - sel.from) < Math.abs(at - sel.to) ? sel.to : sel.from) : cursor;
       if (Math.abs(at - anchor) > 1e-6) setSel({ from: Math.min(anchor, at), to: Math.max(anchor, at) });
       return;
     }
     // Klikken terwijl het speelt stopt het geluid niet: springen, of alleen de cursor zetten.
     if (playing) {
-      const at = Math.min(total, snap(raw, e.altKey ? 0 : grid));
+      const at = Math.min(total, snap(raw, e.altKey ? 0 : grid, tmap));
       setSel(null);
       setSelRegion(null);
       setSelClip(null);
@@ -3196,7 +3214,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         const r = nativeRun.current;
         if (r) {
           // De motor springt zelf, zonder stop: geen gat in het geluid.
-          const f = (bar: number) => Math.round(bar * r.barDur * r.sr);
+          const f = (bar: number) => Math.round(r.map.sec(bar) * r.sr);
           r.from = Math.floor(at);
           r.looping = false;
           void engine.playRange(f(at), f(total), null, 0);
@@ -3215,16 +3233,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setSelTracks(new Set([lane]));
     }
     spanned.current = false;
-    drag.current = { start: Math.min(total, snap(raw, e.altKey ? 0 : grid)), moved: false, track: lane };
+    drag.current = { start: Math.min(total, snap(raw, e.altKey ? 0 : grid, tmap)), moved: false, track: lane };
     // De cursor op het raster (of vrij met Alt), zodat je ook midden in een maat kunt knippen.
-    setCursor(Math.min(total, snap(raw, e.altKey ? 0 : grid)));
+    setCursor(Math.min(total, snap(raw, e.altKey ? 0 : grid, tmap)));
     setSel(null);
     setSelRegion(null);
     setSelClip(null);
   };
   const onMove = (e: React.PointerEvent<HTMLElement>) => {
     if (!drag.current) return;
-    const b = Math.min(total, snap(barAt(e), e.altKey ? 0 : grid));
+    const b = Math.min(total, snap(barAt(e), e.altKey ? 0 : grid, tmap));
     const a = drag.current.start;
     // Omhoog of omlaag over andere banen: die sporen horen er dan ook bij.
     const from = drag.current.track;
@@ -3262,7 +3280,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   // De Bars|Beats-liniaal: slepen zet de lus (en zet Loop aan), een klik zet de cursor.
   // De lus volgt het raster (Alt is vrij), net als een selectie.
-  const loopSnap = (v: number, free: boolean) => Math.max(0, Math.min(total, snap(v, free ? 0 : grid)));
+  const loopSnap = (v: number, free: boolean) => Math.max(0, Math.min(total, snap(v, free ? 0 : grid, tmap)));
   const loopProps = {
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       if (recordingRef.current) return;
@@ -3298,7 +3316,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           return c ? [[c.start, c.start + c.bars]] : [];
         }
         const x = regionsOf(data, takes, trackId, firstTrackId).find((q) => q.id === id);
-        return x ? [[x.start, regionEnd(x, rbpm)]] : [];
+        return x ? [[x.start, regionEnd(x, rtime)]] : [];
       });
       if (spans.length) r = { from: Math.min(...spans.map((q) => q[0])), to: Math.max(...spans.map((q) => q[1])) };
     }
@@ -3333,7 +3351,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const loopRuler = rulers.bars ? "bars" : rulers.minsec && !timeBottom ? "minsec" : rulers.key ? "key" : rulers.markers ? "markers" : null;
   /** De bovenste liniaal die aan staat: daar komt de master in de kop. */
   const topRulers = { ...rulers, minsec: rulers.minsec && !timeBottom };
-  const firstRuler = (["bars", "minsec", "key", "chords", "markers"] as const).find((k) => topRulers[k]) ?? "bars";
+  const firstRuler = (["bars", "minsec", "tempo", "meter", "key", "chords", "markers"] as const).find((k) => topRulers[k]) ?? "bars";
   const loopBand = () => (loopDrag?.moved || loopRange) && (() => {
     const r = loopDrag?.moved ? { from: Math.min(loopDrag.start, loopDrag.to), to: Math.max(loopDrag.start, loopDrag.to) } : loopRange!;
     return (
@@ -3352,7 +3370,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           const min = grid > 0 && !e.altKey ? grid : 1 / 16;
           let next = { from, to };
           if (loopEdit.mode === "move") {
-            const f = Math.max(0, Math.min(total - (to - from), snap(from + d, e.altKey ? 0 : grid)));
+            const f = Math.max(0, Math.min(total - (to - from), snap(from + d, e.altKey ? 0 : grid, tmap)));
             next = { from: f, to: f + (to - from) };
           } else if (loopEdit.mode === "start") next = { from: Math.min(to - min, loopSnap(from + d, e.altKey)), to };
           else next = { from, to: Math.max(from + min, loopSnap(to + d, e.altKey)) };
@@ -3383,8 +3401,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const rulerItems = (): MenuItem[] => [
       { kind: "title", label: s.rulersTitle },
       // Elke liniaal mag uit, zolang er één over blijft.
-      ...(["bars", "minsec", "key", "chords", "markers"] as const).map((k) => ({
-        label: { bars: s.barsBeats, minsec: s.minSec, key: s.keyRuler, chords: s.chords, markers: s.markers }[k],
+      ...(["bars", "minsec", "tempo", "meter", "key", "chords", "markers"] as const).map((k) => ({
+        label: { bars: s.barsBeats, minsec: s.minSec, tempo: TEMPO.tempoRuler, meter: TEMPO.meterRuler, key: s.keyRuler, chords: s.chords, markers: s.markers }[k],
         checked: rulers[k],
         disabled: rulers[k] && Object.values(rulers).filter(Boolean).length === 1,
         onClick: () => setRulers((r) => ({ ...r, [k]: !r[k] })),
@@ -3393,6 +3411,23 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: s.timeRulerBottom, checked: timeBottom, onClick: () => setLayout({ ...layoutNow(), timeBottom: !timeBottom }) },
     ];
   const rulerMenu = (e: React.MouseEvent) => ctx.open(e, rulerItems());
+  /** Wat de tempo- en maatsoortliniaal nodig hebben (TempoRulers.tsx). */
+  const tempoRulerProps = () => ({
+    map: tmap, data, barW, width, shown, grid, update, rulerItems,
+    openMenu: (e: React.MouseEvent, items: MenuItem[]) => ctx.open(e, items),
+    tl: tlProps as unknown as Record<string, unknown>,
+  });
+  /** Het tempo op de cursor zetten: dat van het tempopunt dat daar geldt (of het begintempo). */
+  const setTempoAtCursor = (n: number) =>
+    update((d) => {
+      const list = d.tempos ?? [];
+      let k = -1;
+      list.forEach((p, i) => {
+        if (p.bar <= cursorRef.current + 1e-9) k = i;
+      });
+      if (k < 0) d.bpm = n;
+      else d.tempos = list.map((p, i) => (i === k ? { ...p, bpm: n } : p));
+    });
   // ---------------------------------------------------------------- gereedschapsbalk naar je hand
   // Rechtsklik op een lege plek: wat erin staat (aan/uit, het menu blijft open) en waar hij staat.
   // Slepen aan een lege plek: naar boven, onder, links of rechts (de plek licht op waar hij landt).
@@ -3535,7 +3570,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               <div className="tl num" style={{ width }} title={s.minSec} onContextMenu={rulerMenu} {...(loopRuler === "minsec" ? loopProps : tlProps)}>
                 {loopRuler === "minsec" && loopBand()}
                 {secondsLabel.map((sec) => (
-                  <span key={sec} className="t" style={{ left: ((sec * bpm) / 240) * barW }}>
+                  <span key={sec} className="t" style={{ left: tmap.bar(sec) * barW }}>
                     {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, "0")}
                   </span>
                 ))}
@@ -3561,15 +3596,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   );
   const curBar = Math.min(total - 1, Math.floor(cursor));
   const curSection = sections.find((x) => curBar >= x.from && curBar < x.from + x.len);
-  const secondsLabel = Array.from({ length: Math.floor((shown * 240) / bpm / 5) + 1 }, (_, i) => i * 5);
+  const secondsLabel = Array.from({ length: Math.floor(tmap.sec(shown) / 5) + 1 }, (_, i) => i * 5);
   // Maatstrepen, en daartussen de lijnen van het raster (zachter), zolang die niet te dicht op elkaar staan.
-  const subW = grid > 0 && grid < 1 ? grid * barW : 0;
+  // Met maatsoortwisselingen een laag per maatsoort (TempoRulers.tsx); anders een vast stapje.
+  const meterSub = meterGrid(tmap, barW, grid, shown);
+  const subW = grid > 0 && grid < 1 && meterSub === null ? grid * barW : 0;
   const gridBg = [
     // Raster uit: alleen zachte maatstrepen. Raster aan: duidelijke lijnen op het raster.
     // Elke lijn op de eerste pixel van zijn maat, net als de streepjes in de linialen.
     `repeating-linear-gradient(90deg, rgba(255,255,255,${grid > 0 ? ".15" : ".05"}) 0 1px, transparent 1px ${barW}px)`,
     ...(grid > 1 ? [`repeating-linear-gradient(90deg, rgba(255,255,255,.22) 0 1px, transparent 1px ${grid * barW}px)`] : []),
     ...(subW >= 5 ? [`repeating-linear-gradient(90deg, rgba(255,255,255,.07) 0 1px, transparent 1px ${subW}px)`] : []),
+    ...(meterSub ? [meterSub] : []),
   ].join(", ");
   const lat = settings.latencyMs;
 
@@ -4202,7 +4240,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         const lanes = committedLanes(owner) ?? {};
         return [...new Set(["volume", ...(o.pan ? ["pan"] : []), ...Object.keys(lanes).filter((k) => isActive(lanes[k]))])].filter((k) => valid.has(k));
       },
-      barDur: () => 240 / bpm,
+      barDur: () => tmap.barSeconds(cursorRef.current),
       preview: (lanes) => {
         passRef.current = lanes;
         feedAutoLive();
@@ -4575,16 +4613,19 @@ tb("grid") && (
                   { kind: "title", label: s.tempoSettings },
                   { label: s.tapeMode, checked: !!data.tape, disabled: recording, onClick: () => update((d) => void (d.tape = !d.tape || undefined)) },
                   { kind: "custom", render: () => <p className="menunote">{s.tapeExplain}</p> },
+                  { kind: "sep" },
+                  { label: TEMPO.showTempo, checked: rulers.tempo, onClick: () => setRulers((r) => ({ ...r, tempo: !r.tempo })) },
+                  { label: TEMPO.showMeter, checked: rulers.meter, onClick: () => setRulers((r) => ({ ...r, meter: !r.meter })) },
                 ])
               }
             >
               <TempoField
-                bpm={bpm}
+                bpm={cursorBpm}
                 disabled={recording}
                 editing={meta === "tempo"}
-                title={s.tempoHint}
+                title={tmap.changes ? `${s.tempoHint} (${TEMPO.atCursor})` : s.tempoHint}
                 onEdit={(on) => setMeta(on ? "tempo" : null)}
-                onSet={(n) => n !== bpm && update((d) => void (d.bpm = n))}
+                onSet={(n) => n !== cursorBpm && setTempoAtCursor(n)}
               />
               <span className="unit">BPM</span>
             </span>
@@ -4936,8 +4977,7 @@ tb("countIn") && (
               barH={barW}
               shown={Math.max(total + 4, shown)}
               total={total}
-              bpm={bpm}
-              regionBpm={rbpm}
+              rt={rtime}
               grid={grid}
               cursor={cursor}
               sel={sel}
@@ -4970,7 +5010,7 @@ tb("countIn") && (
               }}
               onMoveRegion={(tid, next) => {
                 setSelRegion({ trackId: tid, id: next.id });
-                editRegions(tid, (l, d) => place(l.filter((x) => x.id !== next.id), next, rbpmOf(d)));
+                editRegions(tid, (l, d) => place(l.filter((x) => x.id !== next.id), next, rtimeOf(d)));
               }}
               onChangeRegion={(tid, next) => {
                 setSelRegion({ trackId: tid, id: next.id });
@@ -4997,6 +5037,8 @@ tb("countIn") && (
               </div>
             </div>}
             {rulers.minsec && !timeBottom && minsecLaneEl()}
+            {rulers.tempo && <TempoRuler {...tempoRulerProps()} hd={firstRuler === "tempo" && hdTools} first={firstRuler === "tempo"} />}
+            {rulers.meter && <MeterRuler {...tempoRulerProps()} hd={firstRuler === "meter" && hdTools} first={firstRuler === "meter"} />}
             {rulers.key && <div className={`lane ruler ${firstRuler === "key" ? "first" : ""}`}>
               <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "key" && hdTools}</div>
               <div className="tl" style={{ width }} title={s.keyRuler} onContextMenu={rulerMenu} {...(loopRuler === "key" ? loopProps : tlProps)}>
@@ -5083,7 +5125,7 @@ tb("countIn") && (
             {/* Always recording: een vast spoor met wat er op je ingangen binnenkwam (alleen in de app). */}
             {native && (
               <CaptureStrip s={s} channels={captureChannels} dropAt={captureDropAt} onPlace={placeCapture} openMenu={(e, items) => ctx.open(e, items)}
-                pxPerSec={() => barW / barSecOf(bpm)} width={width} height={pseudoH("__capture")} resizer={pseudoResizer("__capture")}
+                pxPerSec={() => barW / tmap.barSeconds(cursorRef.current)} width={width} height={pseudoH("__capture")} resizer={pseudoResizer("__capture")}
                 show={captureCfg.visible || revealHidden} ghost={!captureCfg.visible}
                 eye={revealHidden && <Eye on={captureCfg.visible} title={captureCfg.visible ? s.eyeHide : s.eyeShow} onToggle={() => setCapture({ visible: !captureCfg.visible })} />} />
             )}
@@ -5324,7 +5366,7 @@ tb("countIn") && (
                       const box = e.currentTarget.getBoundingClientRect();
                       const at = Math.max(0, Math.floor((e.clientX - box.left) / barW));
                       const id = crypto.randomUUID();
-                      editAnyClips(tr.id, (l) => placeClip(l, { id, start: at, bars: 1, notes: [] } as MidiClip));
+                      editAnyClips(tr.id, (l) => placeClip(l, { id, start: at, bars: 1, notes: [] } as MidiClip, tmap));
                       setSelected(tr.id);
                       setSelClip({ trackId: tr.id, id });
                       setMidiEdit({ trackId: tr.id, clipId: id });
@@ -5372,7 +5414,7 @@ tb("countIn") && (
                           const pat = kit.patterns.find((p) => p.id === pid) ?? kit.patterns[0];
                           const at = Math.floor((e.clientX - box.left) / barW);
                           const id = crypto.randomUUID();
-                          editClips(tr.id, (l) => placeClip(l, { id, patternId: pat.id, start: at, bars: Math.max(1, patternBars(pat)) }));
+                          editClips(tr.id, (l) => placeClip(l, { id, patternId: pat.id, start: at, bars: Math.max(1, patternBars(pat)) }, tmap));
                           setSelClip({ trackId: tr.id, id });
                         }}
                       />
@@ -5383,6 +5425,7 @@ tb("countIn") && (
                           <MidiClipView
                             key={c.id}
                             clip={c}
+                            map={tmap}
                             name={instrumentName(instrumentOf(tr, data) ?? undefined)}
                             color={color}
                             barW={barW}
@@ -5405,7 +5448,7 @@ tb("countIn") && (
                                 return;
                               }
                               setSelClip({ trackId: tr.id, id: next.id });
-                              editAnyClips(tr.id, (l) => placeClip(l.filter((x) => x.id !== next.id), next));
+                              editAnyClips(tr.id, (l) => placeClip(l.filter((x) => x.id !== next.id), next, tmap));
                             }}
                             onOpen={() => {
                               setSelected(tr.id);
@@ -5421,7 +5464,7 @@ tb("countIn") && (
                                   disabled: !(cursor > c.start + 1e-6 && cursor < c.start + c.bars - 1e-6),
                                   hint: hot.label("split"),
                                   onClick: () => {
-                                    const parts = splitClip(c, cursor, crypto.randomUUID());
+                                    const parts = splitClip(c, cursor, crypto.randomUUID(), tmap);
                                     if (!parts) return;
                                     editAnyClips(tr.id, (l) => [...l.filter((x) => x.id !== c.id), ...parts].sort((p, q) => p.start - q.start));
                                     setSelClip({ trackId: tr.id, id: parts[1].id });
@@ -5432,14 +5475,14 @@ tb("countIn") && (
                                   hint: hot.label("duplicate"),
                                   onClick: () => {
                                     const nid = crypto.randomUUID();
-                                    editAnyClips(tr.id, (l) => placeClip(l, { ...c, id: nid, start: c.start + c.bars, notes: c.notes.map((n) => ({ ...n })) }));
+                                    editAnyClips(tr.id, (l) => placeClip(l, { ...c, id: nid, start: c.start + c.bars, notes: c.notes.map((n) => ({ ...n })) }, tmap));
                                     setSelClip({ trackId: tr.id, id: nid });
                                     setMulti(new Set());
                                   },
                                 },
                                 { label: s.deleteBlock, hint: hot.label("clear"), onClick: () => editAnyClips(tr.id, (l) => l.filter((x) => x.id !== c.id)) },
                                 { kind: "sep" as const },
-                                { label: MIDI_IN.exportMid, onClick: () => saveFile(new Blob([writeSmf(c, bpm, tr.name) as Uint8Array<ArrayBuffer>], { type: "audio/midi" }), `${tr.name || "MIDI"}.mid`) },
+                                { label: MIDI_IN.exportMid, onClick: () => saveFile(new Blob([writeSmf(c, tmap.bpmAt(c.start), tr.name) as Uint8Array<ArrayBuffer>], { type: "audio/midi" }), `${tr.name || "MIDI"}.mid`) },
                               ]);
                             }}
                           />
@@ -5456,14 +5499,14 @@ tb("countIn") && (
                           const mc = m.color ?? TRACK_COLORS[mi % TRACK_COLORS.length];
                           const blocks = isClipTrack(m)
                             ? clipsIn(data, m.id).map((c) => ({ id: c.id, at: c.start, len: c.bars }))
-                            : m.kind === "group" ? [] : regionsOf(data, takes, m.id, firstTrackId).map((r) => ({ id: r.id, at: r.start, len: regionEnd(r, rbpm) - r.start }));
+                            : m.kind === "group" ? [] : regionsOf(data, takes, m.id, firstTrackId).map((r) => ({ id: r.id, at: r.start, len: regionEnd(r, rtime) - r.start }));
                           for (const bl of blocks) items.push({ kind: "block", id: `${m.id}-${bl.id}`, at: bl.at, len: bl.len, top: k * rowH + 2, height: Math.max(2, rowH - 3), color: mc });
                         });
                       }
                       if (tr.kind === "drums" && tr.drums) {
                         for (const c of data.drumClips?.[tr.id] ?? []) {
                           items.push({
-                            kind: "drum", id: c.id, clip: c, pattern: tr.drums.patterns.find((p) => p.id === c.patternId), pads: tr.drums.pads,
+                            kind: "drum", id: c.id, clip: c, ...(tmap.meters.length ? { map: tmap } : {}), pattern: tr.drums.patterns.find((p) => p.id === c.patternId), pads: tr.drums.pads,
                             selected: selClip?.id === c.id || inMulti(keyC(tr.id, c.id)) || inRange(tr.id, c.start, c.start + c.bars),
                             follow: followOf(keyC(tr.id, c.id)),
                           });
@@ -5472,8 +5515,8 @@ tb("countIn") && (
                       const takeById = new Map(takes.map((t) => [t.id, t]));
                       for (const r of regs) {
                         items.push({
-                          kind: "region", id: r.id, region: r, bpm: bpmFor(rbpm, r), take: takeById.get(r.takeId),
-                          selected: selRegion?.id === r.id || inMulti(keyR(tr.id, r.id)) || inRange(tr.id, r.start, regionEnd(r, rbpm)),
+                          kind: "region", id: r.id, region: r, rt: rtime, take: takeById.get(r.takeId),
+                          selected: selRegion?.id === r.id || inMulti(keyR(tr.id, r.id)) || inRange(tr.id, r.start, regionEnd(r, rtime)),
                           follow: followOf(keyR(tr.id, r.id)),
                         });
                       }
@@ -5496,6 +5539,7 @@ tb("countIn") && (
                         canvas
                         key={c.id}
                         clip={c}
+                        map={tmap}
                         pattern={tr.drums!.patterns.find((p) => p.id === c.patternId)}
                         pads={tr.drums!.pads}
                         color={color}
@@ -5518,7 +5562,7 @@ tb("countIn") && (
                             return;
                           }
                           setSelClip({ trackId: tr.id, id: next.id });
-                          editClips(tr.id, (l) => placeClip(l.filter((x) => x.id !== next.id), next));
+                          editClips(tr.id, (l) => placeClip(l.filter((x) => x.id !== next.id), next, tmap));
                         }}
                         onOpen={() => {
                           setSelected(tr.id);
@@ -5540,7 +5584,7 @@ tb("countIn") && (
                               disabled: !(cursor > c.start + 1e-6 && cursor < c.start + c.bars - 1e-6),
                               hint: hot.label("split"),
                               onClick: () => {
-                                const parts = splitClip(c, cursor, crypto.randomUUID());
+                                const parts = splitClip(c, cursor, crypto.randomUUID(), tmap);
                                 if (!parts) return;
                                 editClips(tr.id, (l) => [...l.filter((x) => x.id !== c.id), ...parts].sort((p, q) => p.start - q.start));
                                 setSelClip({ trackId: tr.id, id: parts[1].id });
@@ -5552,7 +5596,7 @@ tb("countIn") && (
                               hint: hot.label("duplicate"),
                               onClick: () => {
                                 const nid = crypto.randomUUID();
-                                editClips(tr.id, (l) => placeClip(l, { ...c, id: nid, start: c.start + c.bars }));
+                                editClips(tr.id, (l) => placeClip(l, { ...c, id: nid, start: c.start + c.bars }, tmap));
                                 setSelClip({ trackId: tr.id, id: nid });
                                 setMulti(new Set());
                               },
@@ -5573,7 +5617,7 @@ tb("countIn") && (
                         take={it.take}
                         color={color}
                         barW={barW}
-                        bpm={bpmFor(rbpm, r)}
+                        rt={rtime}
                         h={heightOf(tr)}
                         grid={grid}
                         rev={audioRev}
@@ -5589,7 +5633,7 @@ tb("countIn") && (
                           setSelected(tr.id);
                           setSelRegion({ trackId: tr.id, id: r.id });
                           setSel(null);
-                          setCursor(snap(at, grid));
+                          setCursor(snap(at, grid, tmap));
                         }}
                         onCommit={(next, mode) => {
                           // Deel van een selectie: alles schuift even ver mee.
@@ -5602,7 +5646,7 @@ tb("countIn") && (
                           // Verplaatsen en bijsnijden schuiven wat eronder ligt opzij; fades en
                           // volume veranderen alleen deze region, zodat een crossfade blijft staan.
                           if (mode === "move" || mode === "trimStart" || mode === "trimEnd") {
-                            editRegions(tr.id, (l, d) => place(l.filter((x) => x.id !== next.id), next, rbpmOf(d)));
+                            editRegions(tr.id, (l, d) => place(l.filter((x) => x.id !== next.id), next, rtimeOf(d)));
                           } else {
                             editRegions(tr.id, (l) => l.map((x) => (x.id === next.id ? next : x)));
                           }
@@ -5711,7 +5755,7 @@ tb("countIn") && (
                   // Een maat is in gebruik als een region uit deze take hem op het spoor laat klinken.
                   const lit = (bar: number) =>
                     pv ? bar >= Math.min(pv.from, pv.to) && bar <= Math.max(pv.from, pv.to)
-                      : regs.some((rg) => rg.takeId === tk.id && rg.start <= bar + 0.5 && regionEnd(rg, rbpm) >= bar + 0.5);
+                      : regs.some((rg) => rg.takeId === tk.id && rg.start <= bar + 0.5 && regionEnd(rg, rtime) >= bar + 0.5);
                   const barOf = (e: React.PointerEvent<HTMLElement>) => {
                     const box = e.currentTarget.getBoundingClientRect();
                     return Math.max(r.from, Math.min(r.to, r.from + Math.floor((e.clientX - box.left) / barW)));

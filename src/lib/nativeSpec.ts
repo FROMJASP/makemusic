@@ -15,6 +15,7 @@
 //   de effecten erin, een groep met effecten als stem van al zijn leden, en
 //   geen effecten op de master.
 
+import { timeMap, type TimeMap } from "./tempoMap";
 import type { Take } from "@/db/schema";
 import type { ArrangementSpec } from "@/lib/engine";
 import { rateOf, regionsOf } from "@/lib/regions";
@@ -117,14 +118,14 @@ function fxInEngine(type: EffectType): boolean {
 }
 
 /** De inserts zoals de motor ze krijgt: alle parameters ingevuld, lijnen in seconden. Uitgezette vallen weg. */
-export function insertSpecs(inserts: Effect[] | undefined, lanes: Automation | undefined, barDur: number): FxSpec[] {
+export function insertSpecs(inserts: Effect[] | undefined, lanes: Automation | undefined, map: TimeMap): FxSpec[] {
   return (inserts ?? [])
     .filter((e) => !e.bypass && EFFECTS[e.type] && fxInEngine(e.type))
     .map((e) => {
       const auto: Record<string, [number, number][]> = {};
       for (const p of EFFECTS[e.type]) {
         if (p.auto === false) continue;
-        const pts = inSeconds(lanes?.[fxKey(e.id, p.key)], barDur);
+        const pts = inSeconds(lanes?.[fxKey(e.id, p.key)], map);
         if (pts) auto[p.key] = pts;
       }
       return {
@@ -154,7 +155,7 @@ export function stemMembers(song: SongData, groupId: string, audible: (id: strin
 
 /** Een vingerafdruk van alles wat het geluid van een stem bepaalt (`dry`: zonder inserts). */
 export function stemKey(song: SongData, takes: Take[], id: string, members: string[] = [], dry = false): string {
-  const bpm = song.bpm ?? 92;
+  const bpm = [song.bpm ?? 92, song.tempos ?? null, song.meters ?? null];
   if (id === "__chords") return hash(JSON.stringify(["chords", bpm, song.sections.map((s) => s.bars.map((b) => b.chord))]));
   const tracks = tracksOf(song);
   const tr = tracks.find((t) => t.id === id);
@@ -206,21 +207,21 @@ export function stemsNeeded(song: SongData, skip: ReadonlySet<string> = new Set(
 }
 
 export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = false }: SpecInput): ArrangementSpec {
-  const barDur = 240 / (song.bpm ?? 92);
+  const map = timeMap(song);
   const tracks = tracksOf(song);
   // Tape-stand: de motor resamplet zelf, met dezelfde sinc als de webkant.
   const speed = rateOf(song, takes);
   // Volume en pan als lijnen in seconden; alleen als er punten zijn (een oudere motor kent de velden niet).
   const auto = (lanes: Automation | undefined) => {
-    const volumeAuto = inSeconds(lanes?.[VOLUME], barDur);
-    const panAuto = inSeconds(lanes?.[PAN], barDur);
+    const volumeAuto = inSeconds(lanes?.[VOLUME], map);
+    const panAuto = inSeconds(lanes?.[PAN], map);
     return { ...(volumeAuto ? { volumeAuto } : {}), ...(panAuto ? { panAuto } : {}) };
   };
   // De inserts van een spoor, alleen voor een motor die ze kent (en alleen als er zijn).
   const routed = routedInserts(tracks);
   const fxOf = (tr: TrackSpec) => {
     if (!fx) return {};
-    const inserts = insertSpecs(routed.get(tr.id), tr.automation, barDur);
+    const inserts = insertSpecs(routed.get(tr.id), tr.automation, map);
     return inserts.length ? { inserts } : {};
   };
   const stemTrack = (id: string, volumeDb: number, pan: number, invert = false, lanes?: Automation) => {
@@ -242,7 +243,7 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
     tracks: spec.tracks.map((t) => {
       const tr = tracks.find((x) => x.id === t.id);
       const list = (sends.get(t.id) ?? []).map((x) => {
-        const auto = inSeconds(tr?.automation?.[sendKey(x.id)], barDur);
+        const auto = inSeconds(tr?.automation?.[sendKey(x.id)], map);
         return { to: x.to, db: x.db ?? 0, pan: x.pan ?? 0, pre: !!x.pre, ...(auto ? { auto } : {}) };
       });
       return list.length ? { ...t, sends: list } : t;
@@ -268,7 +269,7 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
                 bus: groupOf(song, tr)?.id,
                 regions: regionsOf(song, takes, tr.id, tracks[0].id).map((r) => ({
                   takeId: r.takeId,
-                  start: r.start * barDur,
+                  start: map.sec(r.start),
                   offset: r.offset,
                   length: r.length,
                   fadeIn: r.fadeIn,
@@ -280,18 +281,18 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
                 // Met een instrument speelt de motor ook de MIDI-blokken van dit spoor.
                 ...(() => {
                   const inst = instrumentOf(tr, song);
-                  return inst ? { notes: notesInSeconds(song.midiClips?.[tr.id], barDur), instrument: instrumentSpec(inst) } : {};
+                  return inst ? { notes: notesInSeconds(song.midiClips?.[tr.id], map), instrument: instrumentSpec(inst) } : {};
                 })(),
               },
         ),
     ],
     masterDb: song.mix?.masterDb ?? 0,
     ...(() => {
-      const masterInserts = fx ? insertSpecs(song.mix?.masterInserts, song.mix?.masterAutomation, barDur) : [];
+      const masterInserts = fx ? insertSpecs(song.mix?.masterInserts, song.mix?.masterAutomation, map) : [];
       return masterInserts.length ? { masterInserts } : {};
     })(),
     ...(() => {
-      const masterAuto = inSeconds(song.mix?.masterAutomation?.[VOLUME], barDur);
+      const masterAuto = inSeconds(song.mix?.masterAutomation?.[VOLUME], map);
       return masterAuto ? { masterAuto } : {};
     })(),
     clickDb: song.mix?.click?.volumeDb ?? 0,
@@ -342,13 +343,14 @@ export interface TakeSegment {
  * region toont het bereik vanaf de maatgrens, maar er gaat niets verloren, ook
  * niet als het begin verkeerd ingeschat is.
  */
-export function takeSegments(o: { sampleRate: number; barFrames: number; from: number; to: number; looping: boolean; startFrame: number; frames: number }): TakeSegment[] {
-  const { sampleRate: sr, barFrames: barF, startFrame: S } = o;
-  const A = Math.round(o.from * barF);
-  const B = Math.round(o.to * barF);
+export function takeSegments(o: { sampleRate: number; map: TimeMap; from: number; to: number; looping: boolean; startFrame: number; frames: number }): TakeSegment[] {
+  const { sampleRate: sr, map, startFrame: S } = o;
+  const A = Math.round(map.sec(o.from) * sr);
+  const B = Math.round(map.sec(o.to) * sr);
   const U = S + o.frames;
   const most = o.to - o.from;
-  const bars = (frames: number) => Math.max(1, Math.min(most, Math.ceil(frames / barF - 1e-6)));
+  // Hoeveel maten `frames` monsters vanaf het begin van de opname beslaan (de kaart weet hoe lang elke maat is).
+  const bars = (frames: number) => Math.max(1, Math.min(most, Math.ceil(map.barAfter(o.from, frames / sr) - o.from - 1e-6)));
   const out: TakeSegment[] = [];
   if (o.looping) {
     const L = B - A;

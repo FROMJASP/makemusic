@@ -4,6 +4,7 @@
 // over de lengte van het blok. Slepen verplaatst, de rechterrand slepen maakt
 // het blok langer of korter, dubbelklik opent het patroon in de sequencer.
 
+import type { TimeMap } from "@/lib/tempoMap";
 import { inkOn } from "@/lib/ink";
 import { useLayoutEffect, useState } from "react";
 import { useLaneDrag } from "./LaneCanvas";
@@ -20,16 +21,18 @@ export function clipZoneAt(x: number, y: number, w: number, h: number): ClipZone
   if (y < 13) return "move";
   return y < 13 + (h - 13) / 2 ? "select" : "move";
 }
-import { clipPhase, patternBars, snapBars, type DrumClip, type Pad, type Pattern } from "@/lib/drums";
+import { clipPhase, contentShift, patternBars, type DrumClip, type Pad, type Pattern } from "@/lib/drums";
 
 export function DrumClipView({
-  clip, pattern, pads, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0, canvas: cv = false,
+  clip, map, pattern, pads, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0, canvas: cv = false,
 }: {
   clip: DrumClip;
   pattern: Pattern | undefined;
   pads: Pad[];
   color: string;
   barW: number;
+  /** De tempokaart: raster in de maatsoort, inhoud in kwartnoten. */
+  map: TimeMap;
   grid: number;
   selected: boolean;
   hint: string;
@@ -56,6 +59,8 @@ export function DrumClipView({
   }, [cv, dragging, laneDrag, clip.id]);
   const [zone, setZone] = useState<ClipZone>("move");
   const c = drag?.cur ?? clip;
+  // Een patroonmaat is vier kwartnoten: in 3/4 beslaat hij 4/3 maat op de tijdlijn.
+  const k = map.changes ? 4 / map.quartersIn(clip.start) : 1;
   const len = pattern ? patternBars(pattern) : 1;
   // Een blok kan midden in zijn patroon beginnen (na knippen of bijsnijden).
   const phase = clipPhase(c, len);
@@ -86,13 +91,13 @@ export function DrumClipView({
     const end = o.start + o.bars;
     const cur =
       drag.mode === "move"
-        ? { ...o, start: snapBars(o.start + dx, g) }
+        ? { ...o, start: map.snap(o.start + dx, g) }
         : drag.mode === "start"
           ? (() => {
-              const st = Math.min(end - 0.25, snapBars(o.start + dx, g));
-              return { ...o, start: st, bars: end - st, offset: (o.offset ?? 0) + (st - o.start) };
+              const st = Math.min(end - 0.25, map.snap(o.start + dx, g));
+              return { ...o, start: st, bars: end - st, offset: (o.offset ?? 0) + contentShift(map, o.start, st) };
             })()
-          : { ...o, bars: Math.max(0.25, snapBars(o.bars + dx, g)) };
+          : { ...o, bars: Math.max(0.25, map.snap(o.bars + dx, g)) };
     const moved = drag.moved || Math.abs(e.clientX - drag.x) > 2;
     setDrag({ ...drag, cur, moved });
     if (drag.mode === "move" && moved) onDrag?.(cur.start - drag.orig.start);
@@ -127,7 +132,7 @@ export function DrumClipView({
     >
       {own && <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{pattern?.name ?? "?"}</span>}
       {own && pattern && (
-        <svg className="dots" viewBox={`0 0 ${reps * pattern.steps} ${rows}`} preserveAspectRatio="none" style={{ width: reps * len * barW, marginLeft: -phase * barW }}>
+        <svg className="dots" viewBox={`0 0 ${reps * pattern.steps} ${rows}`} preserveAspectRatio="none" style={{ width: reps * len * k * barW, marginLeft: -phase * k * barW }}>
           {Array.from({ length: reps }, (_, r) =>
             pads.map((pad, y) =>
               (pattern.hits[pad.id] ?? []).map((v, x) =>

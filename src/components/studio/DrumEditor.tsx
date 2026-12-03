@@ -9,6 +9,7 @@
 // kan los zweven (en groter); tijdens het afspelen van het stuk loopt de
 // playhead mee over de stappen.
 
+import { constantMap } from "@/lib/tempoMap";
 import { Select } from "./Select";
 import { askConfirm } from "./Dialog";
 import { useEffect, useRef, useState } from "react";
@@ -125,7 +126,7 @@ export function DrumEditor({
           sources.push(
             ...scheduleDrums(
               ctx, kitRef.current, [{ id: "pv", patternId: p.id, start: 0, bars: len }],
-              { startAt: next, originBar: 0, from: 0, to: len, bpm, now: ctx.currentTime },
+              { startAt: next, originBar: 0, from: 0, to: len, map: constantMap(bpm), now: ctx.currentTime },
               mixer.input(track.id),
             ),
           );

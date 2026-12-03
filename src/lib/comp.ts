@@ -2,6 +2,7 @@
 // doorlopend stuk horen. De opnames blijven onaangeraakt op schijf; wat je
 // kiest is niet meer dan een lijstje maatnummers.
 
+import type { TimeMap } from "./tempoMap";
 import { audioContext } from "./audio";
 import { getTake, hasTake } from "./takeStore";
 import type { Take } from "@/db/schema";
@@ -344,7 +345,7 @@ export function scheduleRegion(
   ctx: BaseAudioContext,
   buffer: AudioBuffer,
   region: import("./regions").Region,
-  o: { startAt: number; originBar: number; barDur: number; from: number; to: number; now: number; rate?: number },
+  o: { startAt: number; originBar: number; map: TimeMap; from: number; to: number; now: number; rate?: number },
   out: AudioNode,
 ): AudioBufferSourceNode | null {
   const edge = 0.004; // een paar milliseconden, tegen tikken aan de randen
@@ -353,11 +354,15 @@ export function scheduleRegion(
   const rate = o.rate && o.rate > 0 ? o.rate : 1;
   const tape = Math.abs(rate - 1) > 1e-9;
   const r = tape ? { ...region, length: region.length / rate, fadeIn: region.fadeIn / rate, fadeOut: region.fadeOut / rate } : region;
-  const into = Math.max(0, (o.from - r.start) * o.barDur);
-  const until = Math.min(r.length, (o.to - r.start) * o.barDur);
+  const into = Math.max(0, o.map.secBetween(r.start, o.from));
+  const until = Math.min(r.length, o.map.secBetween(r.start, o.to));
   if (until - into <= 0.005) return null;
-  const at = o.startAt + (r.start - o.originBar) * o.barDur + into;
-  const offset = r.offset + into * rate;
+  // Begin en offset op hele monsters, zoals de motor (arrange.rs rondt `start * sr` af): anders
+  // speelt de export een region tussen twee monsters in en klinkt hij net anders dan in de app.
+  const sr0 = ctx.sampleRate;
+  const onGrid = (t: number) => (tape ? t : Math.round(t * sr0) / sr0);
+  const at = onGrid(o.startAt + o.map.secBetween(o.originBar, r.start)) + into;
+  const offset = onGrid(r.offset) + into * rate;
   if (offset >= buffer.duration) return null;
   const dur = Math.min(until - into, (buffer.duration - offset) / rate);
   const begin = Math.max(at, o.now);
@@ -393,7 +398,7 @@ export function scheduleRegion(
   // monsters van deze context. Monster F op de tijdlijn komt van plek
   // offset + (F - begin van de region) * rate in het bestand, net als in arrange.rs.
   const sr = ctx.sampleRate;
-  const regionFrame = Math.round((o.startAt + (r.start - o.originBar) * o.barDur) * sr);
+  const regionFrame = Math.round((o.startAt + o.map.secBetween(o.originBar, r.start)) * sr);
   const first = Math.round(begin * sr);
   const frames = Math.max(1, Math.ceil((t1 - t0) * sr) + 1);
   const fileSr = buffer.sampleRate;
@@ -415,11 +420,11 @@ export function scheduleRegion(
 /** Regions van één spoor afspelen, van maat `from` tot maat `to`. */
 export async function playRegions(
   regions: import("./regions").Region[],
-  opts: { startAt: number; originBar: number; barDur: number; from: number; to: number; out: AudioNode; rateOf?: (r: import("./regions").Region) => number },
+  opts: { startAt: number; originBar: number; map: TimeMap; from: number; to: number; out: AudioNode; rateOf?: (r: import("./regions").Region) => number },
 ): Promise<CompTransport | null> {
   const ctx = await audioContext();
   const rateOf = opts.rateOf ?? (() => 1);
-  const live = regions.filter((r) => r.start < opts.to && r.start + r.length / rateOf(r) / opts.barDur > opts.from);
+  const live = regions.filter((r) => r.start < opts.to && opts.map.barAfter(r.start, r.length / rateOf(r)) > opts.from);
   if (!live.length) return null;
   const decoded = await Promise.all(live.map((r) => bufferFor(ctx, r.takeId).catch(() => null)));
   const master = ctx.createGain();

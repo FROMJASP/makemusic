@@ -4,6 +4,7 @@
 // valt elke slag, met swing) staat los van de browser en wordt nagerekend in
 // scripts/verify-theory.ts.
 
+import type { TimeMap } from "./tempoMap";
 import type { DrumSound } from "./drumSynth";
 import { DRUM_SOUNDS } from "./drumSynth";
 
@@ -66,10 +67,18 @@ export interface ClipBase {
   offset?: number;
 }
 
-export function splitClip<C extends ClipBase>(c: C, at: number, newId: string): [C, C & { offset: number }] | null {
+/**
+ * Hoeveel de inhoud van een blok verschuift (in patroonmaten van vier kwartnoten) als
+ * zijn begin van maat `a` naar maat `b` gaat. Zonder wisselingen gewoon `b - a`.
+ */
+export function contentShift(map: TimeMap, a: number, b: number): number {
+  return map.changes ? map.quartersBetween(a, b) / 4 : b - a;
+}
+
+export function splitClip<C extends ClipBase>(c: C, at: number, newId: string, map: TimeMap): [C, C & { offset: number }] | null {
   if (at <= c.start + 1e-9 || at >= c.start + c.bars - 1e-9) return null;
   const left = { ...c, bars: at - c.start };
-  const right = { ...c, id: newId, start: at, bars: c.start + c.bars - at, offset: (c.offset ?? 0) + (at - c.start) };
+  const right = { ...c, id: newId, start: at, bars: c.start + c.bars - at, offset: (c.offset ?? 0) + contentShift(map, c.start, at) };
   return [left, right];
 }
 
@@ -108,9 +117,12 @@ export function hitsInRange(
   from: number,
   to: number,
   origin: number,
-  bpm: number,
+  map: TimeMap,
 ): Hit[] {
-  const barDur = 240 / bpm;
+  // Zonder wisselingen precies als vroeger; anders in kwartnoten: een stap is een
+  // zestiende, een patroonmaat vier kwartnoten, ook als de maatsoort anders is.
+  if (map.changes) return hitsInQuarters(clips, patterns, from, to, origin, map);
+  const barDur = map.barSeconds(0);
   const stepDur = barDur / STEPS_PER_BAR;
   const out: Hit[] = [];
   for (const c of clips) {
@@ -131,6 +143,38 @@ export function hitsInRange(
           // Alleen binnen het blok en binnen het gevraagde stuk.
           if (bar < c.start - 1e-9 || bar >= c.start + c.bars - 1e-9 || bar < from - 1e-9 || bar >= to - 1e-9) continue;
           const time = (repStart - origin) * barDur + stepTime(step, stepDur, p.swing, p.swingOn);
+          out.push({ padId, time, velocity: v });
+        }
+      }
+    }
+  }
+  return out.sort((a, b) => a.time - b.time);
+}
+
+/** `hitsInRange` met een tempokaart die wisselt: alles via kwartnoten. */
+function hitsInQuarters(clips: DrumClip[], patterns: Pattern[], from: number, to: number, origin: number, map: TimeMap): Hit[] {
+  const t0 = map.sec(origin);
+  const qf = map.qAt(from);
+  const qt = map.qAt(to);
+  const out: Hit[] = [];
+  for (const c of clips) {
+    const p = patterns.find((x) => x.id === c.patternId);
+    if (!p || c.start >= to || c.start + c.bars <= from) continue;
+    const len = patternBars(p) * 4;
+    const qs = map.qAt(c.start);
+    const qe = map.qAt(c.start + c.bars);
+    // Waar herhaling 0 van het patroon zou beginnen, in kwartnoten.
+    const base = qs - clipPhase(c, patternBars(p)) * 4;
+    for (let rep = 0; base + rep * len < qe - 1e-9; rep++) {
+      const repStart = base + rep * len;
+      if (repStart + len <= qs + 1e-9) continue;
+      for (const [padId, row] of Object.entries(p.hits)) {
+        for (let step = 0; step < p.steps; step++) {
+          const v = row[step] ?? 0;
+          if (v <= 0) continue;
+          const q = repStart + step / 4;
+          if (q < qs - 1e-9 || q >= qe - 1e-9 || q < qf - 1e-9 || q >= qt - 1e-9) continue;
+          const time = map.secOfQ(repStart + stepTime(step, 0.25, p.swing, p.swingOn)) - t0;
           out.push({ padId, time, velocity: v });
         }
       }
