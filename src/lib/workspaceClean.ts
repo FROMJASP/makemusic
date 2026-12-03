@@ -20,6 +20,8 @@ export interface WorkspaceStudio {
   hideClick: boolean;
   /** Scherp volgt de selectie: het aangeklikte spoor staat klaar om op te nemen. */
   armFollows?: boolean;
+  /** Waar het videovenster staat: zwevend of in het zijpaneel (videospoor). */
+  video?: "float" | "dock";
 }
 
 export interface Workspace {
@@ -63,6 +65,7 @@ export function cleanWorkspaces(x: unknown): Workspace[] {
           click: w.studio?.click !== false,
           hideClick: w.studio?.hideClick === true,
           armFollows: w.studio?.armFollows === true,
+          ...(w.studio?.video === "float" || w.studio?.video === "dock" ? { video: w.studio.video } : {}),
         },
         capture: { seconds: typeof w.capture?.seconds === "number" ? w.capture.seconds : 600, visible: w.capture?.visible !== false },
         starter: Array.isArray(w.starter) ? w.starter.filter((t) => t && typeof t.name === "string").slice(0, 64) : undefined,

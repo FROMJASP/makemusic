@@ -1,0 +1,21 @@
+// Teksten van het videospoor (alleen Engels, zie CLAUDE.md).
+export const VIDEO = {
+  track: "Video",
+  importMenu: "Import video…",
+  importing: (n: string) => `Importing ${n}…`,
+  failed: (n: string) => `Could not import ${n}`,
+  noAudio: "No sound in this video",
+  audioName: (n: string) => `${n} (audio)`,
+  window: "Video window",
+  float: "Floating",
+  dock: "In side panel",
+  close: "Close",
+  tab: "VIDEO",
+  fps: "Frame rate",
+  startAtCursor: "Start at cursor",
+  startAtZero: "Start at 0",
+  remove: "Remove video",
+  missing: "Video file missing",
+  beeps: "Beeps before record",
+  muteAudio: "Mute video sound",
+} as const;

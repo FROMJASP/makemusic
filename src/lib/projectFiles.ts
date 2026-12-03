@@ -103,7 +103,7 @@ export const projectFiles = {
   /** De ruwe opnames die de app 14 dagen bewaart nu weggooien (niet tijdens opnemen). */
   clearRecordings: () => call<number>("recordings_clear"),
   /** Geluid in `Audio Files` (of `Bounces`); geeft het pad binnen het project. */
-  writeAudio: (dir: string, name: string, ext: string, bytes: Uint8Array, sub: "Audio Files" | "Bounces" = "Audio Files") =>
+  writeAudio: (dir: string, name: string, ext: string, bytes: Uint8Array, sub: "Audio Files" | "Bounces" | "Video" = "Audio Files") =>
     call<string>("project_audio_write", bytes, {
       "x-dir": encodeURIComponent(dir),
       "x-sub": encodeURIComponent(sub),

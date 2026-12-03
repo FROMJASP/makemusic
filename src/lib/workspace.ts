@@ -33,8 +33,9 @@ export const BUILT_IN: Workspace[] = [
     id: "voiceover",
     name: "Voice-over",
     builtIn: true,
-    layout: { ...base(), timeBottom: false, toolbar: { place: "top", hide: ["grid", "tempo", "tap", "countIn", "loop"] } },
-    studio: { rulers: { ...ALL_OFF, minsec: true }, grid: 0, click: false, hideClick: true, armFollows: true },
+    // Het beeld in het zijpaneel rechts, breed genoeg om te kijken (videospoor, docs/video.md).
+    layout: { ...base(), timeBottom: false, toolbar: { place: "top", hide: ["grid", "tempo", "tap", "countIn", "loop"] }, widths: { ...base().widths, panel: 440 } },
+    studio: { rulers: { ...ALL_OFF, minsec: true }, grid: 0, click: false, hideClick: true, armFollows: true, video: "dock" },
     capture: { seconds: 0, visible: false },
     starter: [{ name: "VO" }],
     // Een stem op -16 LUFS met een piek van hooguit -1 dBTP: podcast, en veilig voor de meeste platforms.

@@ -2276,3 +2276,25 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 
 /* De menubalk van macOS staat aan (AppMenu.tsx): de menu's in het venster zijn dan dubbel. */
 html.native-menu .studio .appbar .menus { display: none; }
+
+/* ------------------------------------------------------------ videospoor (VideoLane, VideoWindow) */
+.studio .lane.trk.special-video { --sp-acc: #7aa2ff; }
+.studio .lane.trk.special-video > .hd.th .th-kind { color: var(--ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+.studio .tl.vidl { position: relative; }
+.studio .tl.vidl > .vidclip { position: absolute; top: 1px; bottom: 1px; border: 1px solid #7aa2ff66; border-radius: 3px; pointer-events: none; }
+.studio .tl.vidl > .vidclip > .vidgrip { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; pointer-events: auto; cursor: var(--cur-grab); touch-action: none; }
+.studio .tl.vidl > .vidclip.drag { border-color: #7aa2ff; }
+.studio .tl.vidl > .vidclip.drag > .vidgrip { cursor: var(--cur-grabbing); }
+.studio .tl.vidl > .vidclip .vidtag { position: sticky; left: calc(var(--hdl) + 4px); display: inline-block; margin: 2px 4px; padding: 0 4px; font-size: 10px; font-variant-numeric: tabular-nums; color: #dfe6ff; background: rgba(0,0,0,.55); border-radius: 2px; pointer-events: none; }
+.studio .fxwin.vidwin { right: auto; z-index: 125; }
+.studio .fxwin.vidwin .wt .vidname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.studio .fxwin.vidwin .wt .wtb { display: flex; gap: 4px; flex: none; }
+.studio .vidgrow { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, rgba(255,255,255,.25) 50% 60%, transparent 60% 70%, rgba(255,255,255,.25) 70% 80%, transparent 80%); }
+.vidview { position: relative; width: 100%; background: #000; overflow: hidden; }
+.vidview > video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.vidview.out > video { visibility: hidden; }
+.vidview > .vidtc { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); padding: 1px 8px; font: 600 15px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #fff; background: rgba(0,0,0,.6); border-radius: 3px; pointer-events: none; font-variant-numeric: tabular-nums; }
+.vidview > .vidmiss { display: grid; place-items: center; height: 100%; color: var(--ink3); font-size: 12px; }
+.studio .viddock { display: grid; gap: 8px; padding: 8px; }
+.studio .viddock .vidhd { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--ink2); }
+.studio .viddock .vidhd span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

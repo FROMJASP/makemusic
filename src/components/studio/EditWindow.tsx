@@ -49,6 +49,12 @@ import { moveTo, orderOf } from "@/lib/trackOrder";
 import { useFlip } from "./useFlip";
 import { captureNow, setCapture, useCaptureSettings } from "@/lib/captureSettings";
 import { CaptureStrip, type CaptureDrop } from "./CaptureStrip";
+import { VideoLane } from "./VideoLane";
+import { VideoFloat, VideoView } from "./VideoWindow";
+import { BEEPS, beepPcm, exactFps, FPS_CHOICES, fpsLabel, isVideoFile, probeVideo, setVideoClock, storeVideo, videoUrl, type VideoRef } from "@/lib/video";
+import { readMp4Info } from "@/lib/mp4info";
+import { VIDEO } from "@/i18n/video";
+import { encodeWav } from "@/lib/wav";
 import { HeaderCustomizer } from "./HeaderCustomizer";
 import { ToolbarCustomizer } from "./ToolbarCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
@@ -445,8 +451,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [revealHidden, setRevealHidden] = useState(false);
   /** Verborgen vaste sporen (Click, Master), bewaard in de studiostand. */
   const [hiddenLanes, setHiddenLanes] = useState<string[]>(saved0.hiddenLanes ?? []);
-  const laneHidden = (id: "__click" | "__master") => hiddenLanes.includes(id);
-  const toggleLane = (id: "__click" | "__master") => setHiddenLanes((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+  const laneHidden = (id: "__click" | "__master" | "__video") => hiddenLanes.includes(id);
+  const toggleLane = (id: "__click" | "__master" | "__video") => setHiddenLanes((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
   /** De melding over ontbrekende audio weggeklikt (tot het project opnieuw opent). */
   const [missingDismissed, setMissingDismissed] = useState(false);
   const panelDrag = usePanelDrag(s);
@@ -515,7 +521,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [preRollSec, setPreRollSec] = useState(saved0.preRollSec ?? (saved0.preRoll ? Math.round(saved0.preRoll * (240 / (song.data.bpm ?? 92)) * 10) / 10 : 0));
   /** De pre-roll in maten op het huidige tempo, voor het rekenwerk van het opnemen. */
   /** Hoeveel maten de pre-roll voor maat `at` begint (het tempo daar). */
-  const preRollBars = (at: number) => Math.max(0, at - tmap.barAfter(at, -preRollSec));
+  const preRollBars = (at: number, sec = preRollSec) => Math.max(0, at - tmap.barAfter(at, -sec));
+  /** Opnemen op beeld: drie piepjes voor het opnamepunt (de pre-roll is dan minstens zo lang). */
+  const [beeps, setBeeps] = useState(saved0.beeps ?? false);
+  /** Het videovenster: zwevend, in het zijpaneel of dicht. */
+  const [videoWin, setVideoWin] = useState<"float" | "dock" | "off">(saved0.videoWin ?? "float");
   /**
    * Count In of pre-roll, nooit allebei (Jasper, 2-12-2026: "anders is het dubbelop"):
    * Count In telt af met alleen de klik, pre-roll speelt het stuk ervoor al af en neemt het
@@ -594,9 +604,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setClick(w.click);
     setHiddenLanes((l) => (w.hideClick ? (l.includes("__click") ? l : [...l, "__click"]) : l.filter((x) => x !== "__click")));
     setArmFollows(!!w.armFollows);
+    if (w.video) setVideoWin(w.video);
   };
   /** De huidige stand, om als eigen workspace te bewaren. */
-  const wsStudioNow = (): WorkspaceStudio => ({ rulers, grid, click, hideClick: hiddenLanes.includes("__click"), armFollows });
+  const wsStudioNow = (): WorkspaceStudio => ({ rulers, grid, click, hideClick: hiddenLanes.includes("__click"), armFollows, ...(videoWin !== "off" ? { video: videoWin } : {}) });
   // Een nieuw project (nog nooit iets bewaard in de studio) begint zoals de gekozen workspace:
   // in een effect, zodat de eerste tekening gelijk is aan die van de server.
   useEffect(() => {
@@ -688,7 +699,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     el.scrollLeft = Math.max(0, a.bar * barW - a.x);
   }, [barW]);
   /** Welk paneel rechts open staat. */
-  const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge" | "files" | "clips">(
+  const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge" | "files" | "clips" | "video">(
     saved0.tab && (saved0.tab !== "challenge" || challenge) ? saved0.tab : challenge ? "challenge" : "theory",
   );
   /** Welk spoor hernoemd wordt, en waar: in de sporenlijst of in de spoorkop. */
@@ -828,9 +839,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [pseudoHeights, setPseudoHeights] = useState<Record<string, number>>(saved0.pseudoHeights ?? {});
   /** Click en Master zijn standaard laag (een rij, liggende fader), de rest zoals een spoor. */
   const pseudoDef = (id: string) => (id === "__click" || id === "__master" ? PSEUDO_LOW : DEFAULT_H);
-  const pseudoH = (id: "__click" | "__chords" | "__master" | "__capture") => (dragH?.id === id ? dragH.h : (pseudoHeights[id] ?? pseudoDef(id)));
+  const pseudoH = (id: "__click" | "__chords" | "__master" | "__capture" | "__video") => (dragH?.id === id ? dragH.h : (pseudoHeights[id] ?? pseudoDef(id)));
   /** De greep onderaan het klik- of akkoordspoor; alleen state, geen projectdata. */
-  const pseudoResizer = (id: "__click" | "__chords" | "__master" | "__capture", base = pseudoDef(id)) => (
+  const pseudoResizer = (id: "__click" | "__chords" | "__master" | "__capture" | "__video", base = pseudoDef(id)) => (
     <div
       className="resize"
       title={s.resizeHint}
@@ -1390,6 +1401,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: s.groupTrack, onClick: () => addTrack(false, "group") },
       { kind: "sep" },
       { label: s.importAudioMenu, hint: hot.label("importAudio") || undefined, onClick: () => askImport() },
+      { label: VIDEO.importMenu, hint: hot.label("importVideo") || undefined, onClick: () => videoInput.current?.click() },
     ]);
   }
   // ---------------------------------------------------------------- meer stukken tegelijk
@@ -1597,6 +1609,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         autoWriter.begin(pos);
       } else autoWriter.tick(pos);
       setAutoBar(pos);
+      // Het videovenster volgt de playhead (src/lib/video.ts).
+      setVideoClock(tmap.sec(pos), !!(transport.current || nativeRun.current));
       if (mainRef.current) mainRef.current.textContent = formatBbt(pos, tmap);
       if (subRef.current) subRef.current.textContent = formatMinSec(pos, tmap);
       if (headRef.current) headRef.current.style.transform = `translateX(${pos * barW}px)`;
@@ -2171,7 +2185,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (native) {
       const counting = countIn && (!countInRecOnly || forRecording) ? countInBars : 0;
       // Pre-roll: het stuk speelt al eerder mee; wat je daar speelt staat verborgen in de take.
-      const pre = forRecording && !looping ? Math.min(begin, preRollBars(begin)) : 0;
+      const pre = forRecording && !looping ? Math.min(begin, preRollBars(begin, beeps ? Math.max(preRollSec, BEEPS) : preRollSec)) : 0;
       return runNative(begin - pre, looping ? selFrom : begin, exactTo, looping, forRecording, counting);
     }
     loopingRef.current = looping;
@@ -2346,6 +2360,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     try {
       sr = (await ensureEngine(forRecording)).sampleRate;
       const spec = await nativeSpec(sr, skip);
+      if (forRecording && beeps) await addBeeps(spec, sr, map.sec(from));
       await engine.setTempo(map.toEngine());
       await engine.setClick(click && (!clickRecOnly || forRecording));
       await setEngineArrangement(spec);
@@ -2364,6 +2379,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     rememberNativeRun({ song: song.id, from, looping });
     watchNativeRun(nativeRun.current);
     return true;
+  }
+
+  /**
+   * Drie piepjes voor het opnamepunt `at` (seconden), als een los spoor in de motor:
+   * zo klinken ze op de uitgang van je geluidskaart, op het monster gelijk met de rest.
+   */
+  async function addBeeps(spec: ArrangementSpec, sr: number, at: number) {
+    const id = `__beeps@${sr}`;
+    await engine.loadSample(id, 1, new Uint8Array(beepPcm(sr).buffer));
+    const start = at - BEEPS;
+    const cut = Math.max(0, -start);
+    if (cut >= BEEPS) return;
+    spec.tracks.push({ id: "__beeps", volumeDb: 0, pan: 0, audible: true, regions: [{ takeId: id, start: Math.max(0, start), offset: cut, length: BEEPS - cut, fadeIn: 0, fadeOut: 0, gainDb: 0, raw: true }] });
   }
 
   function play() {
@@ -2992,6 +3020,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   async function importFiles(files: File[], trackId: string, at: number) {
     void keepStorage();
+    // Een video wordt het videospoor (en zijn geluid een eigen spoor), niet een take op dit spoor.
+    const vids = files.filter(isVideoFile);
+    if (vids.length) {
+      await importVideo(vids[0]);
+      files = files.filter((f) => !isVideoFile(f));
+      if (!files.length) return;
+    }
     let pos = snap(at, grid, tmap);
     const songBpm = tmap.bpmAt(pos);
     for (const file of files) {
@@ -3037,6 +3072,128 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setNotice(null);
     }
     await refreshTakes();
+  }
+
+  // ---------------------------------------------------------------- videospoor (docs/video.md)
+  const videoInput = useRef<HTMLInputElement>(null);
+  const video = data.video ?? null;
+  const vidKey = video ? `${video.id}|${video.file ?? ""}` : "";
+  const [vidLoaded, setVidLoaded] = useState<{ key: string; url: string | null }>({ key: "", url: null });
+  const vidUrl = vidKey && vidLoaded.key === vidKey ? vidLoaded.url : null;
+  useEffect(() => {
+    if (!video) return;
+    let alive = true;
+    void videoUrl(store, video).then((url) => alive && setVidLoaded({ key: vidKey, url }));
+    return () => void (alive = false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vidKey]);
+  /**
+   * Een video importeren: het bestand in het project, framerate, maat en timecode uit
+   * het bestand, en het geluid als take op een nieuw spoor (los te dempen). Vervangt
+   * een eerdere video; die zijn geluidsspoor blijft staan.
+   */
+  async function importVideo(file: File) {
+    if (recordingRef.current) return;
+    setNotice(VIDEO.importing(file.name));
+    try {
+      const info = await readMp4Info(file).catch(() => null);
+      const probeUrl = URL.createObjectURL(file);
+      const probe = await probeVideo(probeUrl);
+      URL.revokeObjectURL(probeUrl);
+      if (!probe && !info?.duration) throw new Error("geen video");
+      const name = file.name.replace(/\.[^.]+$/, "");
+      const start = data.video?.start ?? 0;
+      let v: VideoRef = {
+        id: crypto.randomUUID(),
+        name,
+        mime: file.type || (/\.mov$/i.test(file.name) ? "video/quicktime" : "video/mp4"),
+        duration: probe?.duration && Number.isFinite(probe.duration) ? probe.duration : info?.duration ?? 0,
+        fps: exactFps(info?.fps ?? 25),
+        width: probe?.width || info?.width || 0,
+        height: probe?.height || info?.height || 0,
+        start,
+        ...(info?.tcFrames != null && info.tcFps ? { tcFrames: info.tcFrames, tcFps: info.tcFps, ...(info.tcDrop ? { tcDrop: true } : {}) } : {}),
+      };
+      v = await storeVideo(store, v, file);
+      // Het geluid van de video: een gewone take (wav) op een eigen spoor.
+      let sound: { row: Take; track: TrackSpec; seconds: number } | null = null;
+      try {
+        const ctx = await audioContext();
+        const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+        if (buf.length) {
+          const wav = new File([encodeWav(buf, 24) as Uint8Array<ArrayBuffer>], `${name}.wav`, { type: "audio/wav" });
+          const startBar = tmap.bar(start);
+          const trackId = crypto.randomUUID();
+          const row = await store.addTake({
+            songId: song.id, trackId, name, durationMs: buf.duration * 1000, startBar: Math.floor(startBar),
+            barCount: Math.max(1, Math.ceil(tmap.barAfter(Math.floor(startBar), buf.duration) - Math.floor(startBar) - 1e-9)),
+            bpm: tmap.bpmAt(startBar), lap: 0, mime: "audio/wav", offsetMs: 0,
+          });
+          if (row) {
+            const track: TrackSpec = { id: trackId, name: VIDEO.audioName(name), channel: 0, stereo: buf.numberOfChannels > 1, armed: false, recSafe: true };
+            await store.putAudio({ ...row, trackId }, wav);
+            sound = { row, track, seconds: buf.duration };
+          }
+        }
+      } catch {
+        setNotice(VIDEO.noAudio);
+      }
+      update((d) => {
+        if (sound) {
+          const { row, track, seconds } = sound;
+          d.tracks = [...tracksOf(d), track];
+          d.regions = { ...(d.regions ?? {}), [track.id]: [{ id: crypto.randomUUID(), takeId: row.id, start: tmap.bar(start), offset: 0, length: seconds, fadeIn: 0, fadeOut: 0 }] };
+        }
+        d.video = sound ? { ...v, audioTrack: sound.track.id, audioTake: sound.row.id } : v;
+      });
+      if (videoWin === "off") setVideoWin("float");
+      if (videoWin === "dock") setTab("video");
+      if (sound) await refreshTakes();
+      setNotice(null);
+    } catch {
+      setNotice(VIDEO.failed(file.name));
+    }
+  }
+  /** De video verschuiven; zijn geluid schuift mee (op de tijdlijn in seconden, dus ook bij tempowisselingen). */
+  function moveVideo(to: number) {
+    update((d) => {
+      const v = d.video;
+      if (!v) return;
+      const delta = to - v.start;
+      v.start = to;
+      const list = v.audioTrack ? d.regions?.[v.audioTrack] : undefined;
+      if (list) d.regions![v.audioTrack!] = list.map((r) => (r.takeId === v.audioTake ? { ...r, start: Math.max(0, tmap.bar(tmap.sec(r.start) + delta)) } : r));
+    });
+  }
+  /** Het zijpaneel met de tab Video, of het zwevende venster. */
+  function showVideo(place: "float" | "dock") {
+    setVideoWin(place);
+    if (place === "dock") {
+      setView("edit");
+      setTab("video");
+      if (!shownPanel("panel")) setLayout(togglePanel(layoutNow(), "panel"));
+    }
+  }
+  const dockShown = view === "edit" && shownPanel("panel") && tab === "video";
+  function videoMenu(e: React.MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!video) return;
+    ctx.open(e, [
+      { kind: "title", label: video.name },
+      { label: VIDEO.window, hint: hot.label("videoWindow") || undefined, checked: videoWin !== "off", onClick: () => setVideoWin((w) => (w === "off" ? "float" : "off")) },
+      { label: VIDEO.float, checked: videoWin === "float", onClick: () => showVideo("float") },
+      { label: VIDEO.dock, checked: videoWin === "dock", onClick: () => showVideo("dock") },
+      { kind: "sep" },
+      { kind: "choice", label: VIDEO.fps, value: FPS_CHOICES.find((f) => Math.abs(exactFps(f) - video.fps) < 0.001) ?? null,
+        onPick: (f: number | string) => update((d) => void (d.video && (d.video.fps = exactFps(Number(f))))),
+        options: FPS_CHOICES.map((f) => ({ value: f, label: fpsLabel(f) })) },
+      { label: VIDEO.startAtCursor, onClick: () => moveVideo(Math.round(tmap.sec(cursorRef.current) * video.fps) / video.fps) },
+      { label: VIDEO.startAtZero, onClick: () => moveVideo(0) },
+      { kind: "sep" },
+      { label: s.hideTrackMenu, onClick: () => toggleLane("__video") },
+      { label: VIDEO.remove, onClick: () => update((d) => void (d.video = null)) },
+    ]);
   }
 
   // ---------------------------------------------------------------- Clips-lijst
@@ -3407,6 +3564,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       bounce: () => !recordingRef.current && openExport(),
       gridCycle: () => setGrid((g) => GRIDS[(GRIDS.indexOf(g) + 1) % GRIDS.length]),
       importAudio: () => !recordingRef.current && askImport(),
+      importVideo: () => !recordingRef.current && videoInput.current?.click(),
+      videoWindow: () => video && setVideoWin((w) => (w === "off" ? "float" : "off")),
       missingAudio: () => setShowMissing(true),
       clear: () => {
         if (recordingRef.current) return;
@@ -3847,7 +4006,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                       // Net als Count In: de naam zet aan of uit (met de vorige lengte), een lengte kiezen zet hem aan.
                       onToggle: () => { if (preRollSec > 0) setPreRollSec(0); else { setPreRollSec(lastPreRoll.current); setCountIn(false); } },
                       onPick: (v: number | string) => { lastPreRoll.current = Number(v); setPreRollSec(Number(v)); setCountIn(false); },
-                      options: [1, 2, 3, 5].map((n) => ({ value: n, label: `${n} s` })) }]
+                      options: [1, 2, 3, 5].map((n) => ({ value: n, label: `${n} s` })) },
+                    { label: VIDEO.beeps, checked: beeps, onClick: () => setBeeps((v) => !v) }]
                   : []),
                 countInChoice,
                 { kind: "sep" as const },
@@ -3950,7 +4110,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, preRollSec, recMode, drumFloat, midiFloat, export: exportOpts,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, preRollSec, recMode, drumFloat, midiFloat, export: exportOpts, beeps, videoWin,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -5295,6 +5455,7 @@ tb("countIn") && (
                   <button {...hot.hk("newStereo")} onClick={() => addTrack(true)}>{s.stereoTrack}<kbd>{hot.label("newStereo")}</kbd></button>
                   <button onClick={() => addTrack(false, "group")}>{s.groupTrack}</button>
                   <button {...hot.hk("importAudio")} onClick={() => askImport()}>{s.importAudioMenu}<kbd>{hot.label("importAudio")}</kbd></button>
+                  <button {...hot.hk("importVideo")} onClick={() => (setAddMenu(false), videoInput.current?.click())}>{VIDEO.importMenu}<kbd>{hot.label("importVideo")}</kbd></button>
                 </span>
               )}
             </span>
@@ -5556,6 +5717,15 @@ tb("countIn") && (
                 pxPerSec={() => barW / tmap.barSeconds(cursorRef.current)} width={width} height={pseudoH("__capture")} resizer={pseudoResizer("__capture")}
                 show={captureCfg.visible || revealHidden} ghost={!captureCfg.visible}
                 eye={revealHidden && <Eye on={captureCfg.visible} title={captureCfg.visible ? s.eyeHide : s.eyeShow} onToggle={() => setCapture({ visible: !captureCfg.visible })} />} />
+            )}
+            {/* Het videospoor: miniaturen op de tijdlijn, slepen verschuift (docs/video.md). */}
+            {video && (revealHidden || !laneHidden("__video")) && (
+              <VideoLane video={video} url={vidUrl} map={tmap} barW={barW} viewW={viewW} width={width} tl={tlProps}
+                height={pseudoH("__video")} resizer={pseudoResizer("__video")} ghost={laneHidden("__video")}
+                eye={revealHidden && <Eye on={!laneHidden("__video")} title={laneHidden("__video") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__video")} />}
+                muted={!!(video.audioTrack && mute[video.audioTrack])}
+                onMute={() => video.audioTrack && setMute((m) => ({ ...m, [video.audioTrack!]: !m[video.audioTrack!] }))}
+                onMove={moveVideo} onMenu={videoMenu} onOpen={() => (videoWin === "off" ? setVideoWin("float") : videoWin === "dock" ? showVideo("dock") : undefined)} />
             )}
 
 
@@ -5827,7 +5997,7 @@ tb("countIn") && (
                         void fileAt(sample).then((f) => f && importFiles([f], tr.id, at));
                         return;
                       }
-                      const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?)$/i.test(f.name));
+                      const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("audio/") || isVideoFile(f) || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?)$/i.test(f.name));
                       if (!files.length) return;
                       const box = e.currentTarget.getBoundingClientRect();
                       setSelected(tr.id);
@@ -6276,6 +6446,7 @@ tb("countIn") && (
             <button className={tab === "song" ? "on" : ""} onClick={() => setTab("song")}>{s.songTab}</button>
             <button className={tab === "clips" ? "on" : ""} onClick={() => setTab("clips")}>{s.clipsTab}</button>
             <button className={tab === "files" ? "on" : ""} onClick={() => setTab("files")}>{s.filesTab}</button>
+            {video && <button className={tab === "video" ? "on" : ""} onClick={() => showVideo("dock")}>{VIDEO.tab}</button>}
             <button className="hidep" title={s.hidePanel(s.layPanel)} onClick={() => setLayout(togglePanel(layout, "panel"))}>
               <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d={panelAt("panel") === "at-right" ? "M3.5 1.5 7 5 3.5 8.5" : "M6.5 1.5 3 5l3.5 3.5"} fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
             </button>
@@ -6305,6 +6476,20 @@ tb("countIn") && (
           {tab === "song" && (
             <SongPanel data={data} update={update} s={s}
               onBarsChanged={() => { setSel(null); setCursor((c) => Math.min(c, Math.max(0, totalBars(data) - 2))); }} />
+          )}
+          {tab === "video" && video && videoWin === "dock" && (
+            <div className="viddock">
+              <div className="vidhd">
+                <span>{video.name}</span>
+                <button className="b dark" title={VIDEO.float} onClick={() => setVideoWin("float")}>
+                  <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden><rect x="1" y="3" width="8" height="8" rx="1" fill="none" stroke="currentColor" strokeWidth="1.2" /><path d="M5 1h6v6" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
+                </button>
+              </div>
+              <VideoView video={video} url={vidUrl} />
+            </div>
+          )}
+          {tab === "video" && video && videoWin !== "dock" && (
+            <div className="viddock"><button className="b" onClick={() => showVideo("dock")}>{VIDEO.dock}</button></div>
           )}
           {tab === "clips" && (
             <ClipsList
@@ -6344,6 +6529,20 @@ tb("countIn") && (
       {/* Vensters uit het View-menu en de balk: buiten Edit en Mix, zodat ze in beide verschijnen. */}
       {headCustom && <HeaderCustomizer s={s} onClose={() => setHeadCustom(false)} />}
       {tbCustom && <ToolbarCustomizer s={s} onClose={() => setTbCustom(false)} />}
+      {video && (videoWin === "float" || (videoWin === "dock" && !dockShown)) && (
+        <VideoFloat video={video} url={vidUrl} onClose={() => setVideoWin("off")} onDock={() => showVideo("dock")} />
+      )}
+      <input
+        ref={videoInput}
+        type="file"
+        accept="video/mp4,video/quicktime,.mp4,.m4v,.mov"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void importVideo(f);
+        }}
+      />
 
       <input
         ref={fileInput}

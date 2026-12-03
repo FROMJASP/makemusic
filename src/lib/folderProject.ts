@@ -183,6 +183,21 @@ export class FolderProject {
       this.setFile(take.id, rel, blob.type || undefined);
       await this.persist();
     },
+    // Een video in `Video` (apps van voor 0.57.0 kennen die map niet: dan `Audio Files`).
+    putVideo: async (v, file) => {
+      const name = file instanceof File ? file.name : v.name;
+      const ext = audioExt(v.mime, name);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const base = v.name.replace(/\.[^.]+$/, "");
+      return projectFiles.writeAudio(this.dir, base, ext, bytes, "Video").catch(() => projectFiles.writeAudio(this.dir, base, ext, bytes));
+    },
+    getVideo: async (rel, mime) => {
+      try {
+        return new Blob([await projectFiles.readAudio(this.dir, rel)], { type: mime || "video/mp4" });
+      } catch {
+        return null;
+      }
+    },
     saveBounce: async (file, name) => {
       const ext = audioExt(file.type, name);
       const rel = await projectFiles.writeAudio(this.dir, name.replace(/\.[^.]+$/, ""), ext, new Uint8Array(await file.arrayBuffer()), "Bounces");

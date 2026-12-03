@@ -518,6 +518,18 @@ nooit een tweede.
   knip en uitkomst één undo). Commando's `freezeTrack`, `bounceInPlace`. Testen: `cargo test -p ohmydaw-engine edit::`,
   `verify:parity` draait bij elke variant `--example freeze` (bevroren tegen live, bit voor bit gelijk), `verify:native`,
   `verify:theory`, `.qa-out/site/offline.mjs`.
+- **Videospoor** (3-12-2026, app 0.57.0, alles in `docs/video.md`; voor VO, ADR en filmmuziek): één video per project
+  (`SongData.video`, `VideoRef` in `src/lib/video.ts`), importeren via + New track, commando `importVideo` of slepen.
+  Bestand in de projectmap `Video/` (crate `ohmydaw-project` staat die map toe) of de browseropslag (`video:<id>`).
+  Framerate, maat en tmcd-timecode uit het bestand (`src/lib/mp4info.ts`); geluid als wav-take op een eigen spoor
+  "<naam> (audio)" (los te dempen, M ook op het videospoor). `VideoRef.start` in seconden; slepen in de onderste helft
+  verschuift per beeld, het geluid mee (`moveVideo`). Baan `VideoLane.tsx` (`__video`, miniaturen via `Thumbs`, sticky
+  canvas). Beeld: `VideoView` in `VideoWindow.tsx`, een stil `<video>` dat elk beeld `videoClockNow` leest (gezet in
+  `showPos`): stilstand het beeld op de cursor, afspelen bijsturen met de snelheid, sprong vanaf drie beelden met de
+  gemeten zoektijd vooruit. Zwevend (`VideoFloat`) of zijpaneel (tab VIDEO), `StudioState.videoWin`; `WorkspaceStudio.video`
+  (Voice-over: zijpaneel, 440 px). Timecode uu:mm:ss:ff (DF met `;`). Piepjes voor opnemen (`StudioState.beeps`,
+  Record-menu): spoor `__beeps` in de spec van de motor (`addBeeps`), pre-roll minstens 3 s. Export: alleen geluid.
+  Testen: `verify:theory` (`scripts/verify-video.ts`), `.qa-out/site/video.mjs` (Chrome vanwege H.264).
 - **MIDI en instrumenten** (3-12-2026, app 0.39.0; plan in `docs/midi.md`). **Eén soort spoor, zoals REAPER** (Jasper:
   "wat voor soort track het is wordt bepaald door wat jij als gebruiker ermee doet"): geen MIDI-spoorsoort. Een gewoon
   spoor kan regions én MIDI-blokken hebben (`SongData.midiClips[spoor]`, `start`/`bars`/`offset` in maten zoals

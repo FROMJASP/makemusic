@@ -29,6 +29,22 @@ export const DEVLOG: DevlogEntry[] = [
   },
   {
     date: "2026-12-03",
+    version: "0.57.0",
+    title: "Record to picture",
+    items: [
+      "Import a video (mp4 or mov) from + New track, or drop it on a track. It gets its own video track at the top with thumbnails, and its sound lands on a separate track you can mute.",
+      "The picture follows the playhead: when you play, jump or loop, and when you stop it shows the exact frame under the cursor. Keep it floating anywhere or dock it in the side panel. The Voice-over workspace docks it for you.",
+      "Timecode (hh:mm:ss:ff) is burned into the picture and read from the file, including drop-frame. The frame rate comes from the file too.",
+      "Drag the video in the lower half to sync it, frame by frame; its sound moves with it.",
+      "Turn on Beeps before record in the Record menu for three beeps, one second apart, before you come in.",
+      "Export is sound only for now.",
+    ],
+    media: [
+      { src: "/devlog/video.jpg", alt: "The edit window with a video track of thumbnails above a VO track and the video's own sound track, and the picture with timecode in the side panel", caption: "The video track and the picture in the side panel." },
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.55.0",
     title: "The Mac menu bar",
     items: [

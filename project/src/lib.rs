@@ -7,6 +7,7 @@
 //!   My Song.ohmydaw          het project (json)
 //!   Audio Files/             takes en geïmporteerd geluid
 //!   Bounces/                 exports
+//!   Video/                   geïmporteerde video (videospoor)
 //!   Session File Backups/    eerdere versies van het projectbestand
 //!   .ohmydaw-lock            welke computer het project open heeft
 //! ```
@@ -27,6 +28,7 @@ use serde::{Deserialize, Serialize};
 pub const EXT: &str = "ohmydaw";
 pub const AUDIO: &str = "Audio Files";
 pub const BOUNCES: &str = "Bounces";
+pub const VIDEO: &str = "Video";
 pub const BACKUPS: &str = "Session File Backups";
 pub const LOCK: &str = ".ohmydaw-lock";
 /// Zoveel eerdere versies blijven in `Session File Backups`.
@@ -216,7 +218,7 @@ pub fn inside(dir: &Path, rel: &str) -> Result<PathBuf> {
         Some(Component::Normal(s)) => s.to_string_lossy().into_owned(),
         _ => return Err("pad buiten het project".into()),
     };
-    if first != AUDIO && first != BOUNCES {
+    if first != AUDIO && first != BOUNCES && first != VIDEO {
         return Err("pad buiten het project".into());
     }
     let rest: Vec<_> = parts.collect();
@@ -226,10 +228,10 @@ pub fn inside(dir: &Path, rel: &str) -> Result<PathBuf> {
     Ok(dir.join(r))
 }
 
-/// Geluid in `Audio Files` (of `Bounces`) zetten onder een leesbare, vrije naam.
-/// Geeft het pad binnen het project terug, met `/`.
+/// Geluid in `Audio Files` (of `Bounces`, of een video in `Video`) zetten onder een
+/// leesbare, vrije naam. Geeft het pad binnen het project terug, met `/`.
 pub fn audio_write(dir: &Path, sub: &str, name: &str, ext: &str, bytes: &[u8]) -> Result<String> {
-    if sub != AUDIO && sub != BOUNCES {
+    if sub != AUDIO && sub != BOUNCES && sub != VIDEO {
         return Err("onbekende map".into());
     }
     let ext: String = ext.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect::<String>().to_ascii_lowercase();
@@ -497,6 +499,9 @@ mod tests {
         assert_eq!(b, "Audio Files/Guitar - Take 1 2.wav");
         assert_eq!(audio_read(&dir, &b).unwrap(), b"RIFF2");
         assert_eq!(audio_write(&dir, BOUNCES, "Mix", "wav", b"x").unwrap(), "Bounces/Mix.wav");
+        assert_eq!(audio_write(&dir, VIDEO, "Scene 1", "mp4", b"v").unwrap(), "Video/Scene 1.mp4");
+        assert_eq!(audio_read(&dir, "Video/Scene 1.mp4").unwrap(), b"v");
+        assert!(audio_delete(&dir, &["Video/Scene 1.mp4".into()]).is_err());
         assert!(audio_write(&dir, "..", "x", "wav", b"x").is_err());
         assert!(audio_write(&dir, AUDIO, "x", "../", b"x").is_err());
         assert_eq!(audio_write(&dir, AUDIO, "../../buiten", "wav", b"x").unwrap(), "Audio Files/buiten.wav");

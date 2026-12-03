@@ -53,6 +53,10 @@ export interface ProjectBackend {
    * in `Audio Files`; `make` krijgt de map en een naam en geeft het pad binnen het project.
    */
   engineTake?(take: Take, make: (dir: string, name: string) => Promise<string>): Promise<void>;
+  /** Alleen een projectmap: een video in `Video` zetten (videospoor); geeft het pad binnen het project. */
+  putVideo?(video: { id: string; name: string; mime: string }, file: Blob): Promise<string>;
+  /** Alleen een projectmap: een video lezen. */
+  getVideo?(rel: string, mime: string): Promise<Blob | null>;
   /** Alleen een projectmap: de map in Finder of Verkenner tonen. */
   reveal?(): Promise<void>;
   /** Alleen een projectmap: een export in `Bounces` zetten en die map tonen. Geeft de naam binnen het project. */

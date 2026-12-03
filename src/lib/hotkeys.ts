@@ -35,6 +35,7 @@ export const COMMANDS = [
   { id: "preferences", group: "windows" },
   { id: "hotkeys", group: "windows" },
   { id: "bounce", group: "windows" },
+  { id: "videoWindow", group: "windows" },
   { id: "mapping", group: "windows" },
   // sporen
   { id: "newMono", group: "tracks" },
@@ -58,6 +59,7 @@ export const COMMANDS = [
   { id: "gridCycle", group: "edit" },
   { id: "groupTracks", group: "tracks" },
   { id: "importAudio", group: "tracks" },
+  { id: "importVideo", group: "tracks" },
   { id: "missingAudio", group: "tracks" },
   { id: "freezeTrack", group: "tracks" },
   { id: "bounceInPlace", group: "tracks" },

@@ -5,6 +5,7 @@
 // regel in src/content/devlog.ts (`media`). Video's hebben geen geluid en lopen in
 // een lus, dus ze gedragen zich als een gif maar zijn veel kleiner.
 
+import { execSync } from "node:child_process";
 import { chromium } from "playwright";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -57,8 +58,8 @@ async function project(p, { tracks = 4, drums = true } = {}) {
 }
 
 /** Een scherpe schermafdruk van een stuk van de pagina. */
-async function still(name, run, clip) {
-  const b = await chromium.launch();
+async function still(name, run, clip, launch = {}) {
+  const b = await chromium.launch(launch);
   const p = await b.newPage({ viewport: VIEW, deviceScaleFactor: 2 });
   const area = await run(p);
   await p.screenshot({ path: join(OUT, `${name}.jpg`), type: "jpeg", quality: 84, clip: area ?? clip });
@@ -184,6 +185,59 @@ async function voiceProject(p) {
 }
 
 const SHOTS = {
+  // 2026-12-03: videospoor: miniaturen op de tijdlijn, het beeld in het zijpaneel met timecode (Chrome: H.264).
+  video: () =>
+    still("video", async (p) => {
+      const f = join(tmpdir(), "devlog-video.mp4");
+      execSync(`ffmpeg -y -loglevel error -f lavfi -i "mandelbrot=size=960x540:rate=25" -f lavfi -i "sine=frequency=220:duration=20" -t 20 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "${f}"`);
+      await project(p, { tracks: 1, drums: false });
+      const hd = p.locator(".lane.trk[data-track] .nm").first();
+      await hd.dblclick();
+      await p.keyboard.press("ControlOrMeta+a");
+      await p.keyboard.type("VO");
+      await p.keyboard.press("Enter");
+      const chooser = p.waitForEvent("filechooser");
+      await p.locator(".hdtools button.ico:not(.hidtog)").first().click();
+      await p.locator(".ctxmenu button", { hasText: "Import video" }).click();
+      await (await chooser).setFiles(f);
+      await p.locator(".lane.special-video").waitFor();
+      await p.waitForTimeout(6000);
+      const head = await p.locator(".lane.special-video > .hd").boundingBox();
+      await p.mouse.click(head.x + 30, head.y + head.height / 2, { button: "right" });
+      await p.locator(".ctxmenu button", { hasText: "In side panel" }).click();
+      await p.waitForTimeout(500);
+      const tl = await p.locator(".lane.special-video .tl").boundingBox();
+      await p.mouse.click(tl.x + 380, tl.y + 6);
+      await p.waitForTimeout(1500);
+    }, undefined, { channel: "chrome" }),
+  // 2026-12-03: stem: de luidheidsmeter in de balk en de stemketen op het spoor (Mix).
+  voice: () =>
+    still("voice", async (p) => {
+      await fakeApp(p);
+      await voiceProject(p);
+      await p.keyboard.press("Tab");
+      await p.waitForTimeout(600);
+      const strip = p.locator(".mixer:not(.inspector) .strip:not(.master)", { has: p.locator(".sec.ins .slot.add") }).first();
+      await strip.locator(".sec.ins .slot.add").click();
+      await p.locator(".ctxmenu button", { hasText: "Voice chain" }).click();
+      await p.waitForTimeout(400);
+      await p.mouse.move(5, 400);
+      return { x: 0, y: 0, width: VIEW.width, height: 420 };
+    }),
+  // 2026-12-03: exporteren op een luidheidsdoel (Podcast -16 LUFS, plafond -1 dBTP).
+  "loudness-export": () =>
+    still("loudness-export", async (p) => {
+      await fakeApp(p);
+      await voiceProject(p);
+      await p.mouse.click(700, 600);
+      await p.keyboard.press("Meta+Alt+b");
+      await p.waitForTimeout(400);
+      if (!(await p.locator(".exportwin").count())) await p.keyboard.press("Control+Alt+b");
+      await p.waitForSelector(".exportwin");
+      await p.waitForTimeout(300);
+      const box = await p.locator(".win:has(.exportwin)").boundingBox();
+      return { x: box.x - 16, y: box.y - 16, width: box.width + 32, height: box.height + 32 };
+    }),
   // 2026-12-03: stem: de luidheidsmeter in de balk en de stemketen op het spoor (Mix).
   voice: () =>
     still("voice", async (p) => {

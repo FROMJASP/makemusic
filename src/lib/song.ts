@@ -7,6 +7,7 @@ import type { Effect } from "./effects";
 import type { Automation, AutoMode } from "./automation";
 import type { Send } from "./sends";
 import type { Instrument, MidiClip } from "./midi";
+import type { VideoRef } from "./video";
 
 export interface Bar {
   chord: string;
@@ -185,6 +186,8 @@ export interface SongData {
   drumClips?: Record<string, DrumClip[]>;
   /** Per MIDI-spoor de blokken met noten op de tijdlijn (zie midi.ts). */
   midiClips?: Record<string, MidiClip[]>;
+  /** De video van het project (videospoor, src/lib/video.ts); het geluid ervan is een gewoon spoor. */
+  video?: VideoRef | null;
   /**
    * Het mengpaneel buiten de sporen om: klik, akkoordbegeleiding en de master.
    * De sporen dragen hun eigen fader en pan (`volumeDb`, `pan`).
@@ -257,6 +260,10 @@ export interface StudioState {
   drumFloat?: { x: number; y: number; w: number; h: number } | null;
   /** De piano roll los (plek en grootte) of onderin (null). */
   midiFloat?: { x: number; y: number; w: number; h: number } | null;
+  /** Het videovenster: zwevend, in het zijpaneel (tab Video) of dicht. */
+  videoWin?: "float" | "dock" | "off";
+  /** Drie piepjes vóór het opnamepunt (opnemen op beeld). */
+  beeps?: boolean;
   /** Hoe je het laatst exporteerde: zo staat het de volgende keer weer klaar. */
   export?: { bits?: 16 | 24; rate?: 44100 | 48000; chords?: boolean; click?: boolean; stems?: boolean; loudness?: { lufs: number; ceiling: number } | null };
 }
