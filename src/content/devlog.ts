@@ -14,6 +14,19 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.78.0",
+    title: "Edit and Mix in more windows",
+    items: [
+      "Open a new Edit or Mix window from Window > New Edit window or New Mix window, or with the button next to Edit | Mix. Open as many as you like: Edit twice on two screens, the Mix on a third.",
+      "Every window has its own zoom, scroll position, panels and view. The project is one and the same: what you change in one window shows up in the others right away, and Undo works across all of them.",
+      "Cursor, selection, loop, mute, solo and the click are shared. Press play in any window; the playhead and the meters run smoothly in every window.",
+      "Windows open where you left them, on the same screen. Closing the main window closes the rest; closing an extra window leaves the others open.",
+      "An extra window is light: about 85 MB and 3% of one core while stopped with 20 tracks. The sound is still computed once, however many windows are open.",
+    ],
+    media: [{ src: "/devlog/windows.jpg", alt: "The Edit window with five tracks next to a second window showing the Mix of the same project", caption: "Edit in the main window, the Mix of the same project in a second window." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.77.0",
     title: "Piano roll in key, and Detect chords",
     items: [

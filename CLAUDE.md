@@ -155,6 +155,21 @@ nooit een tweede.
 - **Scrollen**: boven de clips (`.tl`) scrolt het wiel horizontaal, boven de
   sporenkoppen verticaal; Shift en zijwaarts vegen blijven gewoon, Ctrl/Cmd zoomt.
 - **Click is de M van het clickspoor**: één schakelaar (`click`), geen `mute.__click` meer.
+- **Meer vensters** (4-12-2026, app 0.78.0, alles in `docs/vensters.md`; Jasper: "edit in nieuw scherm", ook meerdere):
+  Window > New Edit window / New Mix window (commando's `newEditWindow`, `newMixWindow`, knop `.newwin` naast Edit|Mix,
+  rechtsklik op Edit|Mix, View-menu). Een extra venster is `/studio/window?song=&win=edit-2` (`RemoteEdit.tsx`): het
+  volledige `EditWindow` met prop `follower` (`FollowerConn`), het project krijgt het van het hoofdvenster (`full`).
+  Het hoofdvenster (`main`) blijft de baas: motor, opslaan en undo. `update()` in een extra venster stuurt alleen het
+  verschil (`sendEdit`, songPatch zonder `studio`), het hoofdvenster legt het vast met undo en stuurt zijn verschil eens
+  per beeld aan alle vensters (`useWindowSync` in `windowSync.ts`, `applyShallow`). Undo, transport, export, import,
+  freeze en bounce gaan als `call` naar het hoofdvenster (`FORWARDED` in EditWindow); plug-invensters ook. Gedeeld:
+  `SharedStudio` (cursor, selectie, lus, demp, solo, Click, Count In, opname-instellingen); per venster: zoom, scroll,
+  panelen (`keepLayoutHere` in layout.ts), weergave. Playhead en meters: in de app leest elk venster zelf
+  `engine_status_bin` (pieken per venster: `src-tauri/src/peakreaders.rs`), het hoofdvenster stuurt alleen `tx`
+  (samplerate, lus, spoorvolgorde, `setTrackOrder`); in de browser stuurt het hoofdvenster `pos` (30/s). Plek per label
+  in `ohmydaw-window-places`; hoofdvenster dicht sluit alles (`close`), hartslag elke seconde. Menubalk van macOS:
+  een item gaat naar het extra venster dat vooraan staat (`focusedExtra`). Kosten (gemeten, `scripts/winbench.swift`):
+  ~85 MB en 3% stil per venster bij 20 sporen, ~210 MB en 6% bij 150. Test: `.qa-out/site/windows.mjs`.
 - **Inspector** (`Inspector` in `MixWindow.tsx`): de strook van het gekozen spoor en
   de master, zoals in Logic; een paneel van de indeling. Commando `inspector` (Logic: I).
 - **Instrument bovenaan de strook** (3-12-2026, Jasper: "het eerste in je signal pad"): `StripSpec.instrument`
@@ -1354,6 +1369,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/architectuur.md` | de ombouw naar desktop-DAW met notatie en tab |
 | `docs/zware-sessies.md` | plan (3-12-2026): 100+ mics en plug-ins soepel (per kanaal opnemen, streamen, alle kernen, plug-ins per keten) en de studio in de app; stappen 0 tot 9 |
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
+| `docs/vensters.md` | meer vensters: Edit en Mix los en meerdere tegelijk, het hoofdvenster als baas, de gemeten kosten |
 | `docs/offline.md` | freeze, bounce in place en audio bewerken (AudioSuite): hoe en waar |
 | `docs/dawproject.md` | DAWproject importeren en exporteren: schema, wat wel en niet meegaat, testen, licentie |
 | `docs/chords.md` | piano roll op de toonsoort en akkoorden herkennen uit audio: hoe, metingen, grenzen |

@@ -398,7 +398,7 @@ const en = {
   resizeHint: "Drag to change the height. Double-click: back to normal. Ctrl/Cmd + up or down for the selected track.",
   cmds: {
     play: "Play / stop", stop: "Stop", toStart: "Return to zero", record: "Record", loop: "Loop", click: "Click", countIn: "Count In",
-    tapTempo: "Tap tempo", toggleEditMix: "Switch Edit / Mix", showEdit: "Edit window", showMix: "Mix window", tuner: "Tuner",
+    tapTempo: "Tap tempo", toggleEditMix: "Switch Edit / Mix", showEdit: "Edit window", showMix: "Mix window", newEditWindow: "New Edit window", newMixWindow: "New Mix window", tuner: "Tuner",
     triads: "Triad Trainer", preferences: "Preferences", hotkeys: "Hotkeys", mapping: "Hotkey mapping mode",
     newMono: "New mono track", newStereo: "New stereo track", renameTrack: "Rename track", armTrack: "Record enable track",
     muteTrack: "Mute track", soloTrack: "Solo track", taller: "Track taller", shorter: "Track shorter",
@@ -1149,7 +1149,7 @@ const nl: StudioDict = {
   resizeHint: "Sleep om de hoogte te wijzigen. Dubbelklik: terug naar normaal. Ctrl/Cmd + omhoog of omlaag voor het geselecteerde spoor.",
   cmds: {
     play: "Afspelen / stoppen", stop: "Stoppen", toStart: "Naar het begin", record: "Opnemen", loop: "Loop", click: "Click", countIn: "Count In",
-    tapTempo: "Tempo tappen", toggleEditMix: "Wisselen Edit / Mix", showEdit: "Edit-venster", showMix: "Mix-venster", tuner: "Stemapparaat",
+    tapTempo: "Tempo tappen", toggleEditMix: "Wisselen Edit / Mix", showEdit: "Edit-venster", showMix: "Mix-venster", newEditWindow: "Nieuw Edit-venster", newMixWindow: "Nieuw Mix-venster", tuner: "Stemapparaat",
     triads: "Triad Trainer", preferences: "Voorkeuren", hotkeys: "Sneltoetsen", mapping: "Sneltoetsen instellen",
     newMono: "Nieuw monospoor", newStereo: "Nieuw stereospoor", renameTrack: "Spoor hernoemen", armTrack: "Spoor opnemen aan",
     muteTrack: "Spoor dempen", soloTrack: "Spoor solo", taller: "Spoor hoger", shorter: "Spoor lager",

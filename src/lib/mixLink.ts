@@ -87,11 +87,16 @@ export interface MixLink {
 
 /** Luisteren en sturen; berichten van dit venster zelf komen niet terug. */
 export function openMixLink(onMsg: (msg: MixMsg) => void): MixLink {
+  return openLink<MixMsg>(EVENT, onMsg);
+}
+
+/** Een kanaal tussen de vensters van de app (Tauri-events) of de browser (BroadcastChannel). */
+export function openLink<T>(event: string, onMsg: (msg: T) => void): { send(msg: T): void; sendNow(msg: T): Promise<void>; close(): void } {
   let closed = false;
   if (hasEngine()) {
     let unlisten: (() => void) | null = null;
     const ready = import("@tauri-apps/api/event").then(async ({ listen, emit }) => {
-      const u = await listen<{ from: string; msg: MixMsg }>(EVENT, (e) => {
+      const u = await listen<{ from: string; msg: T }>(event, (e) => {
         if (e.payload.from !== me) onMsg(e.payload.msg);
       });
       if (closed) u();
@@ -99,16 +104,16 @@ export function openMixLink(onMsg: (msg: MixMsg) => void): MixLink {
       return emit;
     });
     return {
-      send: (msg) => void ready.then((emit) => emit(EVENT, { from: me, msg })).catch(() => {}),
-      sendNow: (msg) => ready.then((emit) => emit(EVENT, { from: me, msg })).catch(() => {}),
+      send: (msg) => void ready.then((emit) => emit(event, { from: me, msg })).catch(() => {}),
+      sendNow: (msg) => ready.then((emit) => emit(event, { from: me, msg })).catch(() => {}),
       close: () => {
         closed = true;
         unlisten?.();
       },
     };
   }
-  const ch = new BroadcastChannel(EVENT);
-  ch.onmessage = (e) => onMsg(e.data as MixMsg);
+  const ch = new BroadcastChannel(event);
+  ch.onmessage = (e) => onMsg(e.data as T);
   return {
     send: (msg) => ch.postMessage(msg),
     sendNow: async (msg) => ch.postMessage(msg),

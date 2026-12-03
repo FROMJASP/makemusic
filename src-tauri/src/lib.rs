@@ -18,6 +18,7 @@ mod link;
 mod projects;
 mod remote;
 mod samples;
+mod peakreaders;
 mod statusbin;
 use projects::Projects;
 
@@ -456,16 +457,17 @@ fn engine_shutdown(audio: State<Audio>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn engine_status(audio: State<Audio>) -> Result<Status, String> {
-    with(&audio, |e| Ok(e.status()))
+fn engine_status(window: tauri::Window, audio: State<Audio>, readers: State<peakreaders::PeakReaders>) -> Result<Status, String> {
+    with(&audio, |e| Ok(readers.read(window.label(), e.status())))
 }
 
 /// Hetzelfde als `engine_status`, maar als vaste binaire indeling (`statusbin.rs`): het
 /// scherm leest elk beeld zo de meters van alle sporen zonder JSON. Oudere apps kennen
 /// dit commando niet; het scherm valt dan terug op `engine_status`.
 #[tauri::command]
-fn engine_status_bin(audio: State<Audio>) -> Result<tauri::ipc::Response, String> {
-    with(&audio, |e| Ok(tauri::ipc::Response::new(statusbin::pack(&e.status()))))
+fn engine_status_bin(window: tauri::Window, audio: State<Audio>, readers: State<peakreaders::PeakReaders>) -> Result<tauri::ipc::Response, String> {
+    // Elk venster zijn eigen pieken (meer vensters, docs/vensters.md).
+    with(&audio, |e| Ok(tauri::ipc::Response::new(statusbin::pack(&readers.read(window.label(), e.status())))))
 }
 
 #[tauri::command]
@@ -708,6 +710,7 @@ pub fn run() {
         // Open- en opslaan-vensters voor projectmappen; alleen de app roept ze aan, niet de pagina.
         .plugin(tauri_plugin_dialog::init())
         .manage(Audio::default())
+        .manage(peakreaders::PeakReaders::default())
         // Eén balk bovenin: op Windows en Linux tekent het scherm zelf de
         // titelbalk met de vensterknoppen; op de Mac zweven de drie bolletjes
         // over de balk van het scherm (titleBarStyle Overlay in tauri.conf.json).

@@ -12,6 +12,7 @@ import type { StudioDict } from "@/i18n/studio";
 import { COMMANDS, type CommandId } from "@/lib/hotkeys";
 import { hasEngine } from "@/lib/engine";
 import { accelOf, menuChecked, menuHas, onMenuChange, runMenu } from "@/lib/appMenu";
+import { openWinLink, type WinLink } from "@/lib/winLink";
 import { layoutNow, setLayout, subscribeLayout, togglePanel } from "@/lib/layout";
 import { BUILT_IN, useWorkspaces } from "@/lib/workspace";
 import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
@@ -54,6 +55,22 @@ function own(id: string, go: (href: string) => void): boolean {
     const l = layoutNow();
     return void setLayout({ ...l, waveform: (l.waveform ?? "db") === "db" ? "linear" : "db" }), true;
   }
+  return false;
+}
+
+let winLink: WinLink | null = null;
+/** Een extra Edit- of Mix-venster dat vooraan staat krijgt het item zelf (zoom, weergave, ...). */
+async function focusedExtra(id: string): Promise<boolean> {
+  if (!id.startsWith("cmd:") && !id.startsWith("view:")) return false;
+  try {
+    const { getAllWebviewWindows } = await import("@tauri-apps/api/webviewWindow");
+    for (const w of await getAllWebviewWindows()) {
+      if (!/^(edit|mix)-\d+$/.test(w.label) || !(await w.isFocused())) continue;
+      winLink ??= openWinLink(() => {});
+      winLink.send({ t: "menu", to: w.label, id });
+      return true;
+    }
+  } catch {}
   return false;
 }
 
@@ -202,6 +219,8 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
       items: [
         c("showEdit"),
         c("showMix"),
+        c("newEditWindow"),
+        c("newMixWindow"),
         { id: "view:mixWindow", text: s.viewMixWindow, check: true },
         c("videoWindow"),
         { sep: true },
@@ -233,7 +252,10 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
       const refs = new Map<string, { setEnabled(v: boolean): Promise<void>; setChecked?(v: boolean): Promise<void> }>();
       const act = (id: string) => {
         if (id === "app:about") return void window.dispatchEvent(new CustomEvent("studio:open", { detail: "prefs" }));
-        if (!runMenu(id)) own(id, (href) => routerRef.current.push(href));
+        // Staat een extra venster vooraan (docs/vensters.md), dan is het item voor dat venster.
+        void focusedExtra(id).then((done) => {
+          if (!done && !runMenu(id)) own(id, (href) => routerRef.current.push(href));
+        });
       };
       const subs = [];
       for (const m of menus) {

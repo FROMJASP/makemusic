@@ -433,6 +433,12 @@ export function setEngineArrangement(spec: ArrangementSpec): Promise<void> {
   trackOrder = spec.tracks.map((t) => t.id);
   return engine.setArrangement(spec);
 }
+/** Een extra venster (winLink.ts) leest de status zelf; de volgorde krijgt het van het hoofdvenster. */
+export function setTrackOrder(order: string[]) {
+  trackOrder = order;
+}
+/** De volgorde van de sporen in de motor (voor extra vensters). */
+export const trackOrderNow = () => trackOrder;
 let readers = 0;
 let raf = 0;
 let busy = false;

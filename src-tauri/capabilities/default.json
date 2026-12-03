@@ -5,7 +5,9 @@
   "windows": [
     "main",
     "mix",
-    "carry"
+    "carry",
+    "edit-*",
+    "mix-*"
   ],
   "remote": {
     "urls": [

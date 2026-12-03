@@ -227,11 +227,20 @@ export function subscribeLayout(l: () => void) {
 }
 
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
+/** Een extra venster (docs/vensters.md): de indeling geldt alleen hier, niet bewaard. */
+let here = false;
+export function keepLayoutHere() {
+  here = true;
+}
 
 /** Een nieuwe indeling: hier bewaren, de accentkleur zetten, en met een account naar de server. */
 export function setLayout(next: Layout, opts: { fromServer?: boolean } = {}) {
   const l = cleanLayout({ ...next, updatedAt: opts.fromServer ? next.updatedAt : Date.now() });
   cache = l;
+  if (here) {
+    listeners.forEach((f) => f());
+    return;
+  }
   try {
     localStorage.setItem(KEY, JSON.stringify(l));
   } catch {}

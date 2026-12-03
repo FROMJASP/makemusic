@@ -4,6 +4,7 @@
 // spoorkoppen rechts), de aanpas-stand (panelen slepen of verzetten, templates,
 // accentkleur, exporteren en importeren) en hetzelfde in Preferences.
 
+import { WIN } from "@/i18n/windows";
 import { Select } from "./Select";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { StudioDict } from "@/i18n/studio";
@@ -32,7 +33,7 @@ function panelName(p: PanelId, s: StudioDict) {
 }
 
 /** Het View-menu in de kopbalk. */
-export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capture, workspace, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; onToolbar(): void; mixWindow?: { on: boolean; toggle(): void }; capture?: { on: boolean; toggle(): void }; workspace?: { apply(w: WorkspaceStudio): void; now(): WorkspaceStudio }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "toggleBrowser" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
+export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, windows, capture, workspace, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; onToolbar(): void; mixWindow?: { on: boolean; toggle(): void }; windows?: { edit(): void; mix(): void }; capture?: { on: boolean; toggle(): void }; workspace?: { apply(w: WorkspaceStudio): void; now(): WorkspaceStudio }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "toggleBrowser" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
   const l = useLayout();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -111,6 +112,18 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capt
               <span className="chk">{mixWindow.on ? "✓" : ""}</span>
               {s.viewMixWindow}
             </button>
+          )}
+          {windows && (
+            <>
+              <button onClick={windows.edit}>
+                <span className="chk" />
+                {WIN.newEdit}
+              </button>
+              <button onClick={windows.mix}>
+                <span className="chk" />
+                {WIN.newMix}
+              </button>
+            </>
           )}
           <hr />
           <span className="dtitle">{s.viewDisplay}</span>

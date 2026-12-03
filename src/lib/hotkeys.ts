@@ -25,6 +25,8 @@ export const COMMANDS = [
   { id: "toggleEditMix", group: "windows" },
   { id: "showEdit", group: "windows" },
   { id: "showMix", group: "windows" },
+  { id: "newEditWindow", group: "windows" },
+  { id: "newMixWindow", group: "windows" },
   { id: "inspector", group: "windows" },
   { id: "toggleTracks", group: "windows" },
   { id: "togglePanel", group: "windows" },

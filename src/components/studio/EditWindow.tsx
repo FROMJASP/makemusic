@@ -16,6 +16,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import type { Song, Take } from "@/db/schema";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO, StudioDict } from "@/i18n/studio";
+import { WIN } from "@/i18n/windows";
 import { flatBars, sectionKey, SongData, StudioState, totalBars, TrackSpec, tracksOf } from "@/lib/song";
 import {
   analyzeChord,
@@ -63,7 +64,7 @@ import { ToolbarCustomizer } from "./ToolbarCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
 import { VOICE } from "@/i18n/voice";
 import { activeWorkspace, allWorkspaces, applyWorkspace, pullWorkspaces, saveWorkspace, useWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
-import { dropMenuOwner, setMenuOwner } from "@/lib/appMenu";
+import { dropMenuOwner, runMenu, setMenuOwner } from "@/lib/appMenu";
 import { setControlHost } from "@/lib/controlHost";
 import { midiStatusNow } from "./MidiControl";
 import { MIDI_CTL } from "@/i18n/midiCtl";
@@ -73,11 +74,13 @@ import { MeterFader } from "./MeterFader";
 /** Elders (mixer, inspector) staan alle knoppen er altijd. */
 const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: true, solo: true, mute: true };
 import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteItem, type RemoteStrip } from "@/lib/mixLink";
+import { openProjectWindow, type SharedStudio, type WinFull, type WinTx } from "@/lib/winLink";
+import { applyShallow, FollowerConn, peaksOf, remoteSources, sendEdit, useWindowSync } from "./windowSync";
 import { keepStorage } from "@/lib/takeStore";
 import { localBackend, serverBackend, type ProjectBackend } from "@/lib/projectStore";
 import { diff as songDiff, apply as songApply } from "@/lib/songPatch";
 import { clearUnsaved, stashUnsaved, unsavedFor } from "@/lib/saveRescue";
-import { engineBounce, engineOffline, enginePlugins, engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, runningSampleRate, watchEngine } from "@/lib/nativePlayback";
+import { engineBounce, engineOffline, enginePlugins, engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, runningSampleRate, watchEngine, setTrackOrder, trackOrderNow } from "@/lib/nativePlayback";
 import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
 import { buildSpec, canFreeze, frozenOf, takeSegments } from "@/lib/nativeSpec";
 import { useLink, setLink, linkTempo, setTempoLive } from "@/lib/link";
@@ -180,6 +183,8 @@ export interface ChallengeInfo {
 
 /** Welk project de motor speelt, zodat een herladen scherm het afspelen kan overnemen (per venster). */
 const NATIVE_RUN = "ohmydaw-native-run";
+/** Commando's die een extra venster aan het hoofdvenster vraagt (motor, opslag, undo; docs/vensters.md). */
+const FORWARDED: CommandId[] = ["play", "stop", "toStart", "record", "undo", "redo", "bounce", "importAudio", "importVideo", "freezeTrack", "bounceInPlace", "lowLatency"];
 function rememberNativeRun(r: { song: string; from: number; looping: boolean }) {
   try {
     sessionStorage.setItem(NATIVE_RUN, JSON.stringify(r));
@@ -221,7 +226,7 @@ function putClips(d: SongData, tid: string, list: AnyClip[]) {
   if (midi.length || d.midiClips?.[tid]) d.midiClips = { ...(d.midiClips ?? {}), [tid]: midi };
 }
 
-export function EditWindow({ song, takes: initialTakes, lang, challenge, account, local = false, backend }: { song: Song; takes: Take[]; lang: Lang; challenge: ChallengeInfo | null; account: Account | null; local?: boolean; backend?: ProjectBackend }) {
+export function EditWindow({ song, takes: initialTakes, lang, challenge, account, local = false, backend, follower = null, followInit }: { song: Song; takes: Take[]; lang: Lang; challenge: ChallengeInfo | null; account: Account | null; local?: boolean; backend?: ProjectBackend; /** Een extra venster (docs/vensters.md): het hoofdvenster is de baas. */ follower?: FollowerConn | null; followInit?: WinFull }) {
   const s = STUDIO[lang];
   /** Waar dit project staat: op de server bij je account, of alleen op deze computer. */
   const store = backend ?? (local ? localBackend : serverBackend);
@@ -286,7 +291,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Kwam er een wijziging terug uit saveRescue, dan is er meteen iets op te slaan.
   const [pending, setPending] = useState(() => !!unsavedFor(song.id));
   // Opslaan met alleen de wijziging: de server-kant moet weten wat er nu staat.
-  useState(() => store.opened?.(song));
+  useState(() => !follower && store.opened?.(song));
   const [, setSavedAt] = useState(() => new Date(song.updatedAt));
   // Herladen voor een nieuwe versie wacht hierop (src/components/NewVersion.tsx).
   useEffect(() => {
@@ -310,7 +315,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }, [data]);
   const history = useRef<History>(newHistory());
   /** Een wijziging, als één stap voor ongedaan maken; `label` is de naam in Undo History (anders afgeleid). */
+  /** Extra venster: de stand waarop de volgende bewerking gaat, tot het hoofdvenster hem terugstuurt. */
+  const predicted = useRef<SongData | null>(null);
   function update(fn: (draft: SongData) => void, label?: string) {
+    if (follower) {
+      const base = predicted.current ?? dataRef.current;
+      const next = structuredClone(base) as SongData;
+      fn(next);
+      growToFit(next, takesRef.current);
+      predicted.current = next;
+      sendEdit(follower, base, next, label);
+      return;
+    }
     remember(history.current, dataRef.current, label);
     dirty.current = true;
     setPending(true);
@@ -323,6 +339,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
   }
   function travel(back: boolean) {
+    // De undo van alle vensters staat in het hoofdvenster.
+    if (follower) return follower.call(back ? "undo" : "redo");
     const to = historyStep(history.current, dataRef.current, back);
     if (!to) return;
     dirty.current = true;
@@ -331,6 +349,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
   /** Undo History: naar na stap `i` (0 = zoals geopend), vooruit of terug, in één keer. */
   function travelTo(i: number) {
+    if (follower) return follower.call("travelTo", i);
     const to = jump(history.current, dataRef.current, i);
     if (!to) return;
     dirty.current = true;
@@ -362,7 +381,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }, [title]);
   useEffect(() => {
     const flush = () => {
-      if (!dirty.current && !window.__makemusicSaving) return;
+      if (follower || (!dirty.current && !window.__makemusicSaving)) return;
       const t = titleRef.current.trim() || s.untitled;
       stashUnsaved({ id: song.id, ops: songDiff(savedRef.current, dataRef.current), title: t });
       store.flush?.(song.id, song.challengeId, t, dataRef.current);
@@ -375,7 +394,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [saveFailed, setSaveFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (!dirty.current) return;
+    if (!dirty.current || follower) return;
     const timer = setTimeout(() => {
       dirty.current = false;
       inflight.current++;
@@ -1799,7 +1818,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const comps = useRef<CompTransport[]>([]);
   /** Afspelen via de motor van de desktop-app: aan, en wat er nu loopt. */
   const captureCfg = useCaptureSettings();
-  const [native, nativeAvailable, setNative, nativeState] = useNativePlayback();
+  const [nativeHere, nativeAvailable, setNative, nativeState] = useNativePlayback();
+  /** Een extra venster stuurt de motor niet aan: dat doet het hoofdvenster. */
+  const native = follower ? false : nativeHere;
   const plugins = usePluginLibrary();
   const [lowLatency, setLowLatency, llInfo] = useLowLatency();
   // Na een herstart van de motor (Low Latency Mode, Setup > Audio) alles wat hij moet weten opnieuw.
@@ -1955,7 +1976,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   useEffect(() => {
     // Met de eigen motor opent die de ingang; de browser vraagt dan niets.
     // In de app nooit de browser: daar bestaat navigator.mediaDevices niet, en de motor is de weg.
-    if (native || hasEngine() || !armedKey || tried.current === armedKey) return;
+    if (native || hasEngine() || follower || !armedKey || tried.current === armedKey) return;
     tried.current = armedKey;
     void connect();
   }, [armedKey, connect, native]);
@@ -2669,6 +2690,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
 
   function play() {
+    if (follower) return follower.call("play");
     if (recordingRef.current) return void stopRecording();
     if (transport.current || nativeRun.current) return stop();
     void run(false);
@@ -3065,6 +3087,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
 
   function toggleRecord() {
+    if (follower) return follower.call("record");
     if (recordingRef.current) void stopRecording();
     else void startRecording();
   }
@@ -4008,7 +4031,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       },
       zoomIn: () => zoomBy(1.25),
       zoomOut: () => zoomBy(1 / 1.25),
+      newEditWindow: () => newWindow("edit"),
+      newMixWindow: () => newWindow("mix"),
     };
+    // Een extra venster: wat de motor, de opslag of de undo raakt, doet het hoofdvenster.
+    if (follower) for (const k of FORWARDED) cmdRun.current[k] = () => follower.call(k);
   });
   const hotRef = useRef(hot);
   useEffect(() => {
@@ -4540,8 +4567,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   });
   const firstStudio = useRef(studioState);
   useEffect(() => {
-    // Alleen openen is geen wijziging: dan niet opslaan.
-    if (!dataRef.current.studio && studioState === firstStudio.current) return;
+    // Alleen openen is geen wijziging: dan niet opslaan. Een extra venster bewaart zijn weergave niet.
+    if (follower || (!dataRef.current.studio && studioState === firstStudio.current)) return;
     const timer = setTimeout(() => {
       if (JSON.stringify(dataRef.current.studio ?? null) === studioState) return;
       const next = JSON.parse(studioState) as StudioState;
@@ -4676,6 +4703,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }, [mixPlan, regionPlan, drumPlan]);
   useEffect(() => {
     const plan = JSON.parse(mixPlan) as { ch: [string, number, number, boolean, boolean][]; sends: Record<string, Send[]>; master: number; inserts: Record<string, Effect[]>; masterInserts: Effect[]; routes: Record<string, string | null>; auto: Record<string, Automation | null> };
+    if (follower) return;
     void getMixer().then((m) => {
       for (const [id, to] of Object.entries(plan.routes)) m.route(id, to);
       for (const [id, db, pan, inv, on] of plan.ch) m.set(id, db, pan, inv, on);
@@ -4816,6 +4844,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // niet (geen venster, nog niet geladen), dan ons eigen effectvenster.
   /** `auto`: vanzelf na het toevoegen; mislukt het dan, dan geen eigen venster (een klik later opent het echte). */
   function openInsert(strip: string, id: string, auto = false) {
+    // Plug-ins van anderen opent het hoofdvenster (de motor); onze eigen effecten opent dit venster zelf.
+    if (follower && (id.startsWith("inst:") || insertsOf(strip).find((x) => x.id === id)?.type === "plugin")) return follower.call("openInsert", strip, id);
     if (id.startsWith("inst:")) {
       const tr = tracks.find((t) => t.id === strip);
       if (tr?.instrument?.type === "plugin" && native && enginePlugins()) void engine.pluginEditor(id, true, `${tr.name}: ${tr.instrument.plugin.name}`).catch(() => {});
@@ -4942,12 +4972,22 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * De meter van een spoor: wat er binnenkomt als hij scherp staat of je
    * meeluistert, anders wat hij afspeelt. Een stereospoor heeft twee balken (L, R).
    */
+  /** De meter van de master: motor, mengpaneel, of (extra venster in de browser) het hoofdvenster. */
+  const masterSources = (): (AnalyserNode | null)[] =>
+    follower ? (hasEngine() ? engineMasterSources() : remoteSources("__master", 2)) : native ? engineMasterSources() : (mixerNow()?.masterMeters ?? [null, null]);
   const trackMeter = (tr: TrackSpec) => (): (AnalyserNode | null)[] => {
     const ch = tr.channel;
     const st = !!tr.stereo;
     // Ingang zien: bij meeluisteren, of scherp en niet aan het afspelen (of juist aan het
     // opnemen). Speelt een scherp spoor gewoon af, dan zie je wat er klinkt, zoals in Pro Tools.
     const showInput = monitoring.has(tr.id) || (tr.armed && (!playing || recording));
+    if (follower) {
+      // Een extra venster: in de app leest het zelf de status van de motor, in de browser komen de meters van het hoofdvenster.
+      const two = st || playsKit(tr, data) || tr.kind === "group";
+      if (!hasEngine()) return remoteSources(tr.id, two ? 2 : 1);
+      if ((tr.kind ?? "audio") === "audio" && showInput && !instrumentOf(tr, data)) return st ? [enginePeakSource(ch), enginePeakSource(ch + 1)] : [enginePeakSource(ch)];
+      return engineTrackSources(tr.id, two);
+    }
     if ((tr.kind ?? "audio") === "audio" && showInput && !instrumentOf(tr, data)) {
       if (native && engineInputs) return st ? [enginePeakSource(ch), enginePeakSource(ch + 1)] : [enginePeakSource(ch)];
       if (rec.open) return st ? [rec.analyserFor(ch), rec.analyserFor(ch + 1)] : [rec.analyserFor(ch)];
@@ -5191,7 +5231,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       id: "__master", name: s.master, color: "#e4e4e4", output: s.out, master: true,
       db: data.mix?.masterDb ?? 0, pan: null,
       onDb: (db) => update((d) => void (d.mix = { ...(d.mix ?? {}), masterDb: db })),
-      meter: () => (native ? engineMasterSources() : (mixerNow()?.masterMeters ?? [null, null])),
+      meter: masterSources,
       ...insertProps("__master"),
       ...autoModeProps("__master"),
     },
@@ -5499,7 +5539,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               <MeterFader
                 vertical={masterH >= 50}
                 db={data.mix?.masterDb ?? 0}
-                sources={() => (native ? engineMasterSources() : (mixerNow()?.masterMeters ?? [null, null]))}
+                sources={masterSources}
                 title={s.volHint}
                 auto={autoId("__master", "volume")}
                 onChange={(v) => update((d) => void (d.mix = { ...(d.mix ?? {}), masterDb: v }))}
@@ -5729,9 +5769,134 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }, 1000);
     return () => clearInterval(id);
   }, [detached]);
+  // ---------------------------------------------------------------- meer vensters (docs/vensters.md)
+  /** De studiostand die alle vensters van dit project delen; zoom, scroll, panelen en weergave zijn per venster. */
+  const shared: SharedStudio = { cursor, sel, click, countIn, loop, loopRange, mute, solo, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, autoArm, armFollows, preRollSec, recMode, beeps };
+  function applyShared(x: SharedStudio) {
+    const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    if (x.cursor !== undefined && x.cursor !== cursorRef.current) setCursor(x.cursor);
+    if (x.sel !== undefined && !same(x.sel, selNow)) setSel(x.sel);
+    if (x.loopRange !== undefined && !same(x.loopRange, loopRange)) setLoopRange(x.loopRange);
+    if (x.mute && !same(x.mute, mute)) setMute(x.mute);
+    if (x.solo && !same(x.solo, solo)) setSolo(x.solo);
+    if (x.click !== undefined) setClick(x.click);
+    if (x.countIn !== undefined) setCountIn(x.countIn);
+    if (x.loop !== undefined) setLoop(x.loop);
+    if (x.clickAccent !== undefined) setClickAccent(x.clickAccent);
+    if (x.clickRecOnly !== undefined) setClickRecOnly(x.clickRecOnly);
+    if (x.countInBars !== undefined) setCountInBars(x.countInBars);
+    if (x.countInRecOnly !== undefined) setCountInRecOnly(x.countInRecOnly);
+    if (x.playFrom) setPlayFrom(x.playFrom);
+    if (x.clickWhilePlaying) setClickWhilePlaying(x.clickWhilePlaying);
+    if (x.autoArm !== undefined) setAutoArm(x.autoArm);
+    if (x.armFollows !== undefined) setArmFollows(x.armFollows);
+    if (x.preRollSec !== undefined) setPreRollSec(x.preRollSec);
+    if (x.recMode) setRecMode(x.recMode);
+    if (x.beeps !== undefined) setBeeps(x.beeps);
+    sharedAt.current = Date.now();
+  }
+  const sharedAt = useRef(0);
+  const run0 = nativeRun.current;
+  const tx: WinTx = { playing, recording, ...(run0 ? { sr: run0.sr, from: run0.from, looping: run0.looping, order: trackOrderNow() } : {}) };
+  /** Extra venster: wat het transport van het hoofdvenster doet. */
+  const [ftx, setFtx] = useState<WinTx | null>(followInit?.tx ?? null);
+  function applyTx(t: WinTx) {
+    // De hartslag stuurt elke seconde hetzelfde: dan niets opnieuw tekenen.
+    setFtx((prev) => (JSON.stringify(prev) === JSON.stringify(t) ? prev : t));
+    setPlaying(t.playing);
+    setRecording(t.recording);
+    if (t.order) setTrackOrder(t.order);
+    if (!t.playing) showPos(cursorRef.current);
+  }
+  useState(() => followInit && (applyShared(followInit.shared), followInit.tx.order && setTrackOrder(followInit.tx.order)));
+  useWindowSync({
+    song,
+    follow: follower,
+    data,
+    takes: allTakes,
+    title,
+    shared,
+    tx,
+    extra: () => {
+      const q = new URLSearchParams(location.search);
+      return { challenge, account, local: !!store.local, folder: location.pathname.startsWith("/studio/file") ? q.get("path") : null };
+    },
+    onEdit: (ops, label) => {
+      remember(history.current, dataRef.current, label);
+      dirty.current = true;
+      setPending(true);
+      setData((prev) => {
+        try {
+          return applyShallow(prev, ops);
+        } catch {
+          return prev;
+        }
+      });
+    },
+    onCall: (fn, args) => {
+      const go = () => {
+        if (fn === "openInsert") return openInsert(String(args[0]), String(args[1]));
+        if (fn === "travelTo") return travelTo(Number(args[0]));
+        cmdRun.current[fn as CommandId]?.(new KeyboardEvent("keydown"));
+      };
+      // Net de cursor of selectie verzet in dat venster: eerst die laten landen.
+      if (Date.now() - sharedAt.current < 150) setTimeout(go, 60);
+      else go();
+    },
+    position: () => (playing ? autoBar() : null),
+    meters: () => peaksOf(stripsRef.current),
+    onTakes: (list) =>
+      follower
+        ? setTakes(list)
+        : setTakes((prev) => {
+            const have = new Set(prev.map((t) => t.id));
+            const extra = list.filter((t) => !have.has(t.id));
+            return extra.length ? [...prev, ...extra] : prev;
+          }),
+    onTitle: setTitle,
+    onShared: applyShared,
+    onData: (next) => {
+      predicted.current = null;
+      setData(next);
+    },
+    onFull: (f) => {
+      predicted.current = null;
+      setData({ ...f.song.data, studio: dataRef.current.studio });
+      setTakes(f.takes);
+      setTitle(f.title);
+      applyShared(f.shared);
+      applyTx(f.tx);
+    },
+    onTx: applyTx,
+    onPos: (at) => {
+      showPos(at);
+      if (followRef.current) keepInView(at);
+    },
+    onMenu: (id) => void runMenu(id),
+  });
+  // Extra venster in de app: playhead en meters uit de status van de motor, door dit venster zelf gelezen.
+  const anyArmed = tracks.some((t) => t.armed) || monitoring.size > 0;
+  useEffect(() => {
+    if (!follower || !hasEngine() || !(ftx?.playing || anyArmed)) return;
+    const t = ftx;
+    return watchEngine((st) => {
+      if (!t?.playing || !t.sr || !st.playing) return;
+      const heard = tmap.bar(Math.max(0, st.frame / t.sr - (st.outputLatencyMs ?? 0) / 1000));
+      const at = t.looping ? Math.max(t.from ?? 0, heard) : heard;
+      showPos(at);
+      if (followRef.current) keepInView(at);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [follower, ftx, anyArmed, tmap, showPos]);
+  /** Een nieuw venster van dit project. */
+  function newWindow(kind: "edit" | "mix") {
+    void openProjectWindow(song.id, kind, `${kind === "mix" ? s.mix : s.edit}: ${title}`).catch(() => setNotice(s.mixDetachOld));
+  }
+
   const mixLink = useRef<MixLink | null>(null);
   const remoteKeyRef = useRef(remoteKey);
   useEffect(() => {
+    if (follower) return;
     const l = openMixLink((msg) => {
       if (!("song" in msg) || msg.song !== song.id) return;
       if (msg.t === "hello" || msg.t === "ping") {
@@ -5805,7 +5970,9 @@ tb("views") && (
               { label: s.edit, checked: view === "edit" && !detached, onClick: () => setView("edit") },
               { label: s.mix, checked: view === "mix" || detached, onClick: () => (detached ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView("mix")) },
               { kind: "sep" },
-              { label: s.mixOwnWindow, checked: detached, hint: s.mixOwnWindowHint, onClick: () => void detachMix() },
+              { label: WIN.newEdit, onClick: () => newWindow("edit") },
+              { label: WIN.newMix, onClick: () => newWindow("mix") },
+              ...(follower ? [] : [{ label: s.mixOwnWindow, checked: detached, hint: s.mixOwnWindowHint, onClick: () => void detachMix() }]),
             ]);
           }}
           title={s.viewsHint}
@@ -5821,6 +5988,9 @@ tb("views") && (
             {detached && (
               <svg className="away-ico" viewBox="0 0 12 12" width="10" height="10" aria-hidden><rect x="1" y="3.5" width="7.5" height="7.5" rx="1" fill="none" stroke="currentColor" /><path d="M5 1h6v6M11 1 6 6" fill="none" stroke="currentColor" /></svg>
             )}
+          </button>
+          <button className="b dark newwin" {...hot.hk(view === "mix" ? "newMixWindow" : "newEditWindow")} title={view === "mix" ? WIN.newMix : WIN.newEdit} onClick={() => newWindow(view === "mix" ? "mix" : "edit")}>
+            <svg viewBox="0 0 14 12" width="13" height="11" aria-hidden><rect x="0.5" y="2.5" width="9" height="9" rx="1" fill="none" stroke="currentColor" /><path d="M4 2.5V1h9.5v8H9.5" fill="none" stroke="currentColor" /></svg>
           </button>
         </span>
 )
@@ -6078,7 +6248,7 @@ tb("countIn") && (
         <Brand />
         <StudioMenus lang={lang} account={account} setupItems={<button data-close onClick={() => setCleanOpen(true)}>{s.cleanup}…</button>}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
-          <ViewMenu s={s} onCustomize={() => { setView("edit"); setCustomizing(true); }} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} mixWindow={{ on: detached, toggle: () => void detachMix() }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} workspace={{ apply: applyWsStudio, now: wsStudioNow }} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
+          <ViewMenu s={s} onCustomize={() => { setView("edit"); setCustomizing(true); }} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} mixWindow={follower ? undefined : { on: detached, toggle: () => void detachMix() }} windows={{ edit: () => newWindow("edit"), mix: () => newWindow("mix") }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} workspace={{ apply: applyWsStudio, now: wsStudioNow }} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
         </StudioMenus>
         {meta === "title" ? (
           <input

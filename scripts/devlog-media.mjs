@@ -177,6 +177,25 @@ async function voiceProject(p) {
 }
 
 const SHOTS = {
+  // 2026-12-04: meer vensters (docs/vensters.md): Edit in het hoofdvenster, een nieuw Mix-venster ernaast.
+  windows: () =>
+    still("windows", async (p) => {
+      await project(p, { tracks: 4, drums: true });
+      await p.locator(".views").first().click({ button: "right" });
+      const [w] = await Promise.all([p.context().waitForEvent("page"), p.locator(".ctxmenu button", { hasText: /New Mix window/ }).click()]);
+      await w.waitForSelector(".mixer .strip", { timeout: 20000 });
+      await w.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+      await w.waitForTimeout(800);
+      const a = (await p.screenshot({ type: "jpeg", quality: 90 })).toString("base64");
+      const m = (await w.screenshot({ type: "jpeg", quality: 90 })).toString("base64");
+      await p.setContent(
+        `<body style="margin:0;background:#101112;display:flex;gap:18px;padding:18px;box-sizing:border-box;height:100vh;align-items:center">` +
+          `<img src="data:image/jpeg;base64,${a}" style="width:calc(50% - 9px);border-radius:8px;box-shadow:0 8px 30px #0008">` +
+          `<img src="data:image/jpeg;base64,${m}" style="width:calc(50% - 9px);border-radius:8px;box-shadow:0 8px 30px #0008"></body>`,
+      );
+      await p.waitForTimeout(300);
+      return { x: 0, y: 200, width: VIEW.width, height: 460 };
+    }),
   // 2026-12-04: de piano roll op de toonsoort: rijen van C majeur licht, een C# gedimd.
   keysnap: () =>
     still("keysnap", async (p) => {
