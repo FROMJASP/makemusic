@@ -302,7 +302,7 @@ export function contentEnd(d: SongData, takes: readonly Take[] = []): number {
   const ids = new Set(tracksOf(d).map((t) => t.id));
   let end = 0;
   for (const [id, list] of Object.entries(d.regions ?? {})) if (ids.has(id)) for (const r of list) end = Math.max(end, regionEnd(r, bpm));
-  for (const [id, list] of Object.entries(d.drumClips ?? {})) if (ids.has(id)) for (const c of list) end = Math.max(end, c.start + c.bars);
+  for (const [id, list] of [...Object.entries(d.drumClips ?? {}), ...Object.entries(d.midiClips ?? {})]) if (ids.has(id)) for (const c of list) end = Math.max(end, c.start + c.bars);
   return end;
 }
 

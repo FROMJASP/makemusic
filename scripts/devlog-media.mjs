@@ -92,6 +92,50 @@ async function glide(p, from, to, ms = 700) {
 }
 
 const SHOTS = {
+  // 2026-12-03: MIDI-sporen: spoor erbij, noten tekenen in de piano roll, blok op de tijdlijn
+  midi: () =>
+    clip(
+      "midi",
+      async (p) => {
+        await project(p, { tracks: 1, drums: true });
+        await p.locator(".lane.addrow").hover();
+        await p.locator(".addtrk").click();
+        await p.locator(".ctxmenu button", { hasText: "MIDI track" }).click();
+        await p.waitForSelector(".proll");
+        await p.waitForTimeout(500);
+      },
+      async (p) => {
+        const g = await p.locator(".proll .prgrid").boundingBox();
+        const y = (pitch) => g.y + (127 - pitch) * 12 + 6;
+        const x = (beat) => g.x + beat * 40;
+        // Een akkoordje en een melodie, rustig getekend.
+        const draw = async (beat, pitch, len) => {
+          await glide(p, { x: x(beat) - 30, y: y(pitch) - 20 }, { x: x(beat) + 3, y: y(pitch) }, 260);
+          await p.mouse.down();
+          for (let i = 1; i <= 8; i++) {
+            await p.mouse.move(x(beat) + 3 + ((x(beat + len) - x(beat) - 6) * i) / 8, y(pitch));
+            await p.waitForTimeout(16);
+          }
+          await p.mouse.up();
+          await p.waitForTimeout(650);
+        };
+        for (const [b, pt, l] of [[0, 60, 2], [0, 64, 2], [0, 67, 2], [2, 62, 1], [3, 65, 1], [4, 64, 2], [4, 60, 2], [6, 67, 0.5], [6.5, 69, 0.5], [7, 71, 1]]) await draw(b, pt, l);
+        // Een noot verslepen.
+        await glide(p, { x: x(7) + 10, y: y(71) }, { x: x(7) + 10, y: y(71) }, 100);
+        await p.mouse.down();
+        await glide(p, { x: x(7) + 10, y: y(71) }, { x: x(7) + 10, y: y(72) }, 400);
+        await p.mouse.up();
+        await p.waitForTimeout(500);
+        // Velocity: de eerste noten zachter.
+        const v = await p.locator(".proll .prvel").boundingBox();
+        await glide(p, { x: x(0) + 1, y: v.y + 10 }, { x: x(0) + 1, y: v.y + 10 }, 100);
+        await p.mouse.down();
+        await glide(p, { x: x(0) + 1, y: v.y + 10 }, { x: x(0) + 1, y: v.y + 40 }, 400);
+        await p.mouse.up();
+        await p.waitForTimeout(900);
+      },
+      { x: 0, y: 70, width: 1440, height: 790 },
+    ),
   // 2026-12-03: de tijdlijn op canvas (zware sessies stap 8): 80 sporen met 3200 regions
   bigsession: () =>
     clip(

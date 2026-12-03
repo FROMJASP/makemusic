@@ -58,7 +58,15 @@ export function clipPhase(c: DrumClip, len: number): number {
  * Een blok in tweeën knippen op maat `at` (binnen het blok). Het rechterdeel
  * speelt het patroon verder vanaf dezelfde plek, dus je hoort niets veranderen.
  */
-export function splitClip(c: DrumClip, at: number, newId: string): [DrumClip, DrumClip] | null {
+/** Wat drumblokken en MIDI-blokken gemeen hebben: een plek, een lengte en een begin in de inhoud (in maten). */
+export interface ClipBase {
+  id: string;
+  start: number;
+  bars: number;
+  offset?: number;
+}
+
+export function splitClip<C extends ClipBase>(c: C, at: number, newId: string): [C, C & { offset: number }] | null {
   if (at <= c.start + 1e-9 || at >= c.start + c.bars - 1e-9) return null;
   const left = { ...c, bars: at - c.start };
   const right = { ...c, id: newId, start: at, bars: c.start + c.bars - at, offset: (c.offset ?? 0) + (at - c.start) };

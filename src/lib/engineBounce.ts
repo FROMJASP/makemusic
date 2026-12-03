@@ -21,6 +21,11 @@ export function usesPlugins(song: SongData): boolean {
   return [...tracksOf(song).flatMap((t) => t.inserts ?? []), ...(song.mix?.masterInserts ?? [])].some((e) => e.type === "plugin" && !e.bypass);
 }
 
+/** Of een project MIDI-sporen met noten heeft: die klinken alleen in de motor, dus dan exporteert de motor. */
+export function usesMidi(song: SongData): boolean {
+  return tracksOf(song).some((t) => t.kind === "midi" && (song.midiClips?.[t.id] ?? []).some((c) => c.notes.length > 0));
+}
+
 const safe = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() || "OhMyDAW";
 
 /** Een PCM-bron zoals encodeWav en peakDb hem willen. */

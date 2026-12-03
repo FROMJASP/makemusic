@@ -2098,3 +2098,37 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .tl > .lanecv > canvas { display: block; width: 100%; height: 100%; }
 .studio .clip.cv { background: transparent !important; border-color: transparent; filter: none !important; }
 .studio .clip.cv > .cn { visibility: hidden; }
+
+/* ------------------------------------------------------------ MIDI (blokken en piano roll) */
+.studio .clip.mc .dots.notes { position: absolute; left: 0; top: 15px; width: 100%; height: calc(100% - 18px); overflow: visible; pointer-events: none; }
+.studio .clip.mc .dots.notes rect { fill: color-mix(in srgb, var(--tc, #fff) 30%, #f4f4f4); }
+.studio .proll .dh .osel { height: 22px; }
+.studio .proll .prbody { flex: 1; overflow: auto; position: relative; background: #2b2b2e; }
+.studio .proll .prwrap { position: relative; }
+.studio .proll .prkeys { position: sticky; left: 0; width: 46px; z-index: 3; background: #e8e8ea; border-right: 1px solid #111; }
+.studio .proll .pk { position: absolute; left: 0; right: 0; box-sizing: border-box; border-bottom: 1px solid #b9b9bd; font-size: 9px; color: #333; padding-left: 4px; display: flex; align-items: center; }
+.studio .proll .pk.blk { background: #1d1d1f; right: 14px; border-bottom-color: #000; }
+.studio .proll .prgrid {
+  position: absolute; top: 0; outline: none; cursor: var(--cur-default); touch-action: none;
+  background-image:
+    linear-gradient(90deg, rgba(0,0,0,.55) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,0,0,.28) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(0,0,0,.22) 1px, transparent 1px);
+  background-size: calc(var(--ppb) * 4) 100%, var(--ppb) 100%, var(--stp) 100%, 100% 12px;
+}
+.studio .proll .prrow.blk { position: absolute; left: 0; right: 0; background: rgba(0,0,0,.16); pointer-events: none; }
+.studio .proll .proutside { position: absolute; top: 0; bottom: 0; background: rgba(0,0,0,.32); pointer-events: none; }
+.studio .proll .prn { position: absolute; box-sizing: border-box; border-radius: 2px; background: color-mix(in srgb, var(--nc) 80%, #fff); border: 1px solid rgba(0,0,0,.55); cursor: var(--cur-grab); font-size: 9px; line-height: 10px; color: #111; overflow: hidden; white-space: nowrap; padding-left: 2px; }
+.studio .proll .prn::after { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 6px; cursor: var(--cur-trimend); }
+.studio .proll .prn.on { background: #fff; border-color: var(--nc); box-shadow: 0 0 0 1px var(--nc); }
+.studio .proll .prn.out { filter: grayscale(.8) brightness(.7); }
+.studio .proll .prmarq { position: absolute; border: 1px solid var(--sel); background: color-mix(in srgb, var(--sel) 18%, transparent); pointer-events: none; }
+.studio .proll .prhead { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: #fff; pointer-events: none; z-index: 2; }
+.studio .proll .prvel { flex: none; height: 64px; overflow: hidden; background: #222224; border-top: 1px solid #111; cursor: var(--cur-gain); touch-action: none; }
+.studio .proll .prvelin { position: relative; }
+.studio .proll .pvl { position: absolute; left: 0; top: 0; bottom: 0; width: 46px; font-size: 9px; color: var(--ink2); display: flex; align-items: center; justify-content: center; background: #2a2a2c; border-right: 1px solid #111; }
+.studio .proll .pv { position: absolute; bottom: 0; width: 4px; margin-left: -1px; background: color-mix(in srgb, var(--nc) 75%, #fff); border-radius: 2px 2px 0 0; pointer-events: none; }
+.studio .proll .pv.on { background: #fff; }
+.studio .instbtn { all: unset; cursor: var(--cur-pointer); height: 20px; padding: 0 8px; border-radius: 10px; background: #1d1d1f; border: 1px solid #111; color: var(--ink); font-size: 11px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.studio .instbtn:hover { background: #2a2a2d; }

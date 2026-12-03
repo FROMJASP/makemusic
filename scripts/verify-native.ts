@@ -245,6 +245,28 @@ check("lus: een take per ronde", takeSegments({ ...base, to: 4, looping: true, s
   ]);
 }
 
+// MIDI-sporen: de motor speelt de noten zelf met het instrument van het spoor.
+{
+  const midi: SongData = {
+    key: { tonic: "C", mode: "major" },
+    bpm: 120,
+    sections: [{ id: "a", name: "A", bars: bars(4) }],
+    tracks: [
+      { id: "m", name: "Keys", channel: 0, armed: false, kind: "midi", volumeDb: -2, pan: 0.3 },
+      { id: "p", name: "Pluck", channel: 0, armed: false, kind: "midi", instrument: { type: "synth", preset: "pluck" } },
+      { id: "v", name: "Plug", channel: 0, armed: false, kind: "midi", instrument: { type: "plugin", plugin: { format: "clap", path: "/p/Surge.clap", id: "org.surge", name: "Surge" }, state: "QQ==" } },
+    ],
+    midiClips: { m: [{ id: "c", start: 1, bars: 1, notes: [{ id: "n", pitch: 60, start: 1, length: 0.5, vel: 90 }] }] },
+  };
+  check("MIDI-spoor is geen stem", stemsNeeded(midi, new Set(), true), []);
+  const ms = buildSpec({ song: midi, takes: [], audible: () => true, stems: {}, fx: true });
+  const mt = ms.tracks.find((t) => t.id === "m");
+  check("MIDI-noten in seconden", mt?.notes, [{ start: 2.5, length: 0.25, pitch: 60, vel: 90 }]);
+  check("zonder instrument: Keys", [mt?.instrument, mt?.volumeDb, mt?.pan, mt?.regions.length], [{ type: "synth", preset: "keys" }, -2, 0.3, 0]);
+  check("preset gaat mee", ms.tracks.find((t) => t.id === "p")?.instrument, { type: "synth", preset: "pluck" });
+  check("instrument-plug-in gaat mee met zijn toestand", ms.tracks.find((t) => t.id === "v")?.instrument, { type: "plugin", plugin: { format: "clap", path: "/p/Surge.clap", id: "org.surge", state: "QQ==" } });
+}
+
 if (failures) {
   console.log(`\n${failures} controle(s) fout.`);
   process.exit(1);

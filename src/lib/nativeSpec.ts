@@ -22,6 +22,7 @@ import { tracksOf, type SongData, type TrackSpec } from "@/lib/song";
 import { fxKey, fxLanes, inSeconds, PAN, VOLUME, type Automation } from "@/lib/automation";
 import { EFFECTS, type Effect, type EffectType } from "@/lib/effects";
 import type { FxSpec } from "@/lib/engine";
+import { DEFAULT_INSTRUMENT, notesInSeconds } from "@/lib/midi";
 
 /** Een vooraf uitgerekend spoor zoals de motor het kent. */
 export interface Stem {
@@ -36,10 +37,13 @@ export interface Stem {
  * weigert de compiler tot hier staat hoe die klinkt: zo kan er geen spoor
  * stilletjes ontbreken in de motor.
  */
-function playedAs(kind: NonNullable<TrackSpec["kind"]>): "regions" | "stem" | "bus" {
+function playedAs(kind: NonNullable<TrackSpec["kind"]>): "regions" | "stem" | "bus" | "notes" {
   switch (kind) {
     case "audio":
       return "regions";
+    case "midi":
+      // De motor speelt de noten zelf met het instrument van het spoor (vanaf 0.35.0).
+      return "notes";
     case "drums":
       return "stem";
     case "group":
@@ -85,6 +89,7 @@ export const inStemGroup = (song: SongData, tr: TrackSpec, fx = false) => {
 export const needsStem = (tr: TrackSpec, fx = false) => {
   const how = playedAs(tr.kind ?? "audio");
   if (how === "bus") return isStemGroup(tr, fx);
+  if (how === "notes") return false;
   return how === "stem" || (!fx && (tr.inserts?.length ?? 0) > 0);
 };
 
@@ -129,6 +134,13 @@ export function insertSpecs(inserts: Effect[] | undefined, lanes: Automation | u
         ...(e.type === "plugin" && e.plugin ? { plugin: { format: e.plugin.format, path: e.plugin.path, id: e.plugin.id, ...(e.state ? { state: e.state } : {}) } } : {}),
       };
     });
+}
+
+/** Het instrument van een MIDI-spoor zoals de motor het krijgt. */
+export function instrumentSpec(tr: TrackSpec): NonNullable<ArrangementSpec["tracks"][number]["instrument"]> {
+  const i = tr.instrument ?? DEFAULT_INSTRUMENT;
+  if (i.type === "synth") return { type: "synth", preset: i.preset };
+  return { type: "plugin", plugin: { format: i.plugin.format, path: i.plugin.path, id: i.plugin.id, ...(i.state ? { state: i.state } : {}) } };
 }
 
 /** De leden die in de stem van een groep meeklinken: wat te horen is en niet opgenomen wordt. */
@@ -227,7 +239,9 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
         .map((tr) =>
           needsStem(tr, fx)
             ? { ...stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase, tr.automation), ...fxOf(tr), bus: groupOf(song, tr)?.id }
-            : tr.kind === "group"
+            : tr.kind === "midi"
+              ? { id: tr.id, volumeDb: tr.volumeDb ?? 0, pan: tr.pan ?? 0, audible: audible(tr.id), invert: !!tr.phase, ...auto(tr.automation), ...fxOf(tr), bus: groupOf(song, tr)?.id, regions: [], notes: notesInSeconds(song.midiClips?.[tr.id], barDur), instrument: instrumentSpec(tr) }
+              : tr.kind === "group"
               ? { id: tr.id, volumeDb: tr.volumeDb ?? 0, pan: tr.pan ?? 0, audible: audible(tr.id), invert: !!tr.phase, ...auto(tr.automation), ...fxOf(tr), isBus: true, regions: [] }
               : {
                 id: tr.id,

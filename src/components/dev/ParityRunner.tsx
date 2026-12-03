@@ -15,6 +15,7 @@ import { buildSpec, stemIsStereo, stemsNeeded, trimStem, type Stem } from "@/lib
 import { bars, type SongData } from "@/lib/song";
 import { putTake } from "@/lib/takeStore";
 import { encodeWav } from "@/lib/wav";
+import type { MidiClip } from "@/lib/midi";
 
 const SR = 48000;
 
@@ -118,6 +119,36 @@ export function ParityRunner() {
         voc.automation = { ...voc.automation, [fxKey(dly.id, "time")]: [{ at: 2, v: 250 }, { at: 5, v: 400 }], [fxKey(dly.id, "mix")]: [{ at: 3, v: 10 }, { at: 4, v: 80 }] };
         song.mix!.masterAutomation = { ...song.mix!.masterAutomation, [fxKey(lim.id, "gain")]: [{ at: 1, v: 0 }, { at: 4, v: 9 }] };
       }
+      // ?midi=1: twee MIDI-sporen met het eigen instrument (alleen in de motor). De
+      // export van de browser laat ze niet horen; scripts/parity.mjs rekent ze er met een
+      // eigen, losse rekensom bij (midiRef) en vergelijkt dan.
+      let midiRef: unknown = null;
+      if (params.get("midi") === "1") {
+        const keys: MidiClip = { id: "mc1", start: 0.5, bars: 3, offset: 0.5, notes: [
+          { id: "a", pitch: 60, start: 0, length: 3, vel: 100 }, // begint voor het venster: klinkt niet
+          { id: "b", pitch: 64, start: 2, length: 1.5, vel: 90 },
+          { id: "c", pitch: 67, start: 2.5, length: 2, vel: 127 },
+          { id: "d", pitch: 72, start: 6.25, length: 0.5, vel: 40 },
+          { id: "e", pitch: 71, start: 12, length: 4, vel: 70 }, // loopt over het eind: ingekort
+        ] };
+        const bass: MidiClip = { id: "mc2", start: 2, bars: 2, notes: [
+          { id: "f", pitch: 36, start: 0, length: 1, vel: 110 },
+          { id: "g", pitch: 43, start: 1.5, length: 0.5, vel: 100 },
+          { id: "h", pitch: 36, start: 4, length: 3.75, vel: 120 },
+        ] };
+        const pad: MidiClip = { id: "mc3", start: 1, bars: 2, notes: [55, 59, 62].map((p, i) => ({ id: `p${i}`, pitch: p, start: 0, length: 6, vel: 80 })) };
+        song.tracks!.push(
+          { id: "syn", name: "Keys", channel: 0, armed: false, kind: "midi", instrument: { type: "synth", preset: "keys" }, volumeDb: -4, pan: -0.5 },
+          { id: "bas", name: "Bass", channel: 0, armed: false, kind: "midi", instrument: { type: "synth", preset: "bass" }, volumeDb: 2, pan: 0.1 },
+          { id: "pad", name: "Pad", channel: 0, armed: false, kind: "midi", instrument: { type: "synth", preset: "pad" }, pan: 0.7 },
+        );
+        song.midiClips = { syn: [keys], bas: [bass], pad: [pad] };
+        midiRef = {
+          bpm: song.bpm,
+          masterDb: song.mix!.masterDb,
+          tracks: song.tracks!.filter((t) => t.kind === "midi").map((t) => ({ volumeDb: t.volumeDb ?? 0, pan: t.pan ?? 0, preset: t.instrument?.type === "synth" ? t.instrument.preset : "keys", clips: song.midiClips![t.id] })),
+        };
+      }
       ["C", "Am", "F", "G"].forEach((c, i) => (song.sections[0].bars[i].chord = c));
       // ?only=<spoor> rekent één spoor (of __chords) uit, om een verschil te vinden.
       const only = new URLSearchParams(location.search).get("only");
@@ -145,6 +176,7 @@ export function ParityRunner() {
         mix: [b64(mix.getChannelData(0)), b64(mix.getChannelData(1))],
         spec,
         samples,
+        midiRef,
       };
       setState("klaar");
     })().catch((e) => setState(`fout: ${e instanceof Error ? e.message : String(e)}`));

@@ -9,7 +9,7 @@
 // verschoven over de lengte van wat geselecteerd is (van het eerste begin tot het
 // laatste eind), dus direct erachter.
 
-import type { DrumClip } from "./drums";
+import type { ClipBase } from "./drums";
 import { barSec, bpmFor, place, regionEnd, type BpmOf, type Region } from "./regions";
 
 const EPS = 1e-9;
@@ -29,7 +29,7 @@ export function cropRegion(r: Region, from: number, to: number, bpm: BpmOf, id =
 }
 
 /** Het deel van een drumblok tussen `from` en `to`; het patroon loopt door op zijn plek. */
-export function cropClip(c: DrumClip, from: number, to: number, id = c.id): DrumClip | null {
+export function cropClip<C extends ClipBase>(c: C, from: number, to: number, id = c.id): C | null {
   const a = Math.max(c.start, from);
   const b = Math.min(c.start + c.bars, to);
   if (b - a <= 1e-6) return null;
@@ -37,10 +37,10 @@ export function cropClip(c: DrumClip, from: number, to: number, id = c.id): Drum
 }
 
 /** Een blok neerleggen: wat eronder lag wordt ingekort of verdwijnt, zoals bij regions. */
-export function placeClip(list: DrumClip[], c: DrumClip): DrumClip[] {
+export function placeClip<C extends ClipBase>(list: C[], c: C): C[] {
   const a = c.start;
   const b = c.start + c.bars;
-  const out: DrumClip[] = [];
+  const out: C[] = [];
   for (const x of list) {
     if (x.id === c.id) continue;
     const xa = x.start;
@@ -63,10 +63,10 @@ export function duplicateRegionsIn(list: Region[], from: number, to: number, shi
   return { list: copies.reduce((l, c) => place(l, c, bpm), list), ids: copies.map((c) => c.id) };
 }
 
-export function duplicateClipsIn(list: DrumClip[], from: number, to: number, shift: number, newId: () => string) {
+export function duplicateClipsIn<C extends ClipBase>(list: C[], from: number, to: number, shift: number, newId: () => string) {
   const copies = list
     .map((c) => cropClip(c, from, to, newId()))
-    .filter((c): c is DrumClip => !!c)
+    .filter((c): c is C => !!c)
     .map((c) => ({ ...c, start: c.start + shift }));
   return { list: copies.reduce((l, c) => placeClip(l, c), list), ids: copies.map((c) => c.id) };
 }
@@ -77,7 +77,7 @@ export function duplicateRegions(list: Region[], ids: readonly string[], shift: 
   return { list: copies.reduce((l, c) => place(l, c, bpm), list), ids: copies.map((c) => c.id) };
 }
 
-export function duplicateClips(list: DrumClip[], ids: readonly string[], shift: number, newId: (of: string) => string) {
+export function duplicateClips<C extends ClipBase>(list: C[], ids: readonly string[], shift: number, newId: (of: string) => string) {
   const copies = list.filter((c) => ids.includes(c.id)).map((c) => ({ ...c, id: newId(c.id), start: c.start + shift }));
   return { list: copies.reduce((l, c) => placeClip(l, c), list), ids: copies.map((c) => c.id) };
 }
@@ -99,8 +99,8 @@ export function clearRegionsIn(list: Region[], from: number, to: number, bpm: Bp
   return out.sort((p, q) => p.start - q.start);
 }
 
-export function clearClipsIn(list: DrumClip[], from: number, to: number, newId: () => string): DrumClip[] {
-  const out: DrumClip[] = [];
+export function clearClipsIn<C extends ClipBase>(list: C[], from: number, to: number, newId: () => string): C[] {
+  const out: C[] = [];
   for (const c of list) {
     if (c.start + c.bars <= from + EPS || c.start >= to - EPS) {
       out.push(c);

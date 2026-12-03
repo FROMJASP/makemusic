@@ -1,0 +1,113 @@
+// MIDI-sporen: blokken met noten op de tijdlijn, gespeeld door een instrument in
+// de motor (het eigen instrument of een plug-in). Het rekenwerk staat hier, los
+// van het scherm, en wordt nagerekend in scripts/verify-theory.ts.
+
+/** Tellen per maat (de studio rekent in 4/4: een maat is 240 / bpm seconden). */
+export const BEATS_PER_BAR = 4;
+
+export interface Note {
+  id: string;
+  /** MIDI-toonhoogte, 60 is de middelste C. */
+  pitch: number;
+  /** In tellen vanaf het begin van de inhoud van het blok. */
+  start: number;
+  /** In tellen. */
+  length: number;
+  /** Aanslag, 1 tot 127. */
+  vel: number;
+}
+
+/** Een blok op de tijdlijn van een MIDI-spoor. */
+export interface MidiClip {
+  id: string;
+  /** Begin op de tijdlijn, in maten. */
+  start: number;
+  /** Lengte op de tijdlijn, in maten. */
+  bars: number;
+  /** Waar in de inhoud het blok begint, in maten (na knippen of links bijsnijden), zoals bij drumblokken. */
+  offset?: number;
+  notes: Note[];
+}
+
+/** De presets van het eigen instrument. */
+export const SYNTH_PRESETS = ["keys", "bass", "pluck", "pad", "lead"] as const;
+export type SynthPreset = (typeof SYNTH_PRESETS)[number];
+export const PRESET_NAMES: Record<SynthPreset, string> = { keys: "Keys", bass: "Bass", pluck: "Pluck", pad: "Pad", lead: "Lead" };
+
+/** Wat een MIDI-spoor laat klinken. */
+export type Instrument =
+  | { type: "synth"; preset: SynthPreset }
+  | { type: "plugin"; plugin: { format: "clap" | "vst3" | "au"; path: string; id: string; name: string; vendor?: string }; state?: string };
+
+export const DEFAULT_INSTRUMENT: Instrument = { type: "synth", preset: "keys" };
+
+export const instrumentName = (i: Instrument | undefined) => {
+  const x = i ?? DEFAULT_INSTRUMENT;
+  return x.type === "synth" ? PRESET_NAMES[x.preset] ?? "Keys" : x.plugin.name;
+};
+
+let seq = 0;
+export const noteId = () => `n${Date.now().toString(36)}${(seq++).toString(36)}`;
+export const midiClipId = () => `m${Date.now().toString(36)}${(seq++).toString(36)}`;
+
+/** De inhoud zichtbaar in een blok, in tellen: van `offset` tot `offset + bars` maten. */
+export function clipWindow(c: MidiClip): [number, number] {
+  const o = (c.offset ?? 0) * BEATS_PER_BAR;
+  return [o, o + c.bars * BEATS_PER_BAR];
+}
+
+/** De noten die in een blok klinken, ingekort tot het venster, in tellen vanaf het begin van het blok. */
+export function audibleNotes(c: MidiClip): { pitch: number; start: number; length: number; vel: number; id: string }[] {
+  const [a, b] = clipWindow(c);
+  const out = [];
+  for (const n of c.notes) {
+    const s = Math.max(n.start, a);
+    const e = Math.min(n.start + n.length, b);
+    // Een noot die voor het venster begon klinkt niet (zoals in elke DAW): alleen noten die erin beginnen.
+    if (n.start < a - 1e-9 || e - s <= 1e-9) continue;
+    out.push({ id: n.id, pitch: n.pitch, vel: n.vel, start: s - a, length: e - s });
+  }
+  return out.sort((x, y) => x.start - y.start || x.pitch - y.pitch);
+}
+
+/** Alle noten van een spoor in seconden op de tijdbalk, voor de motor. */
+export function notesInSeconds(clips: MidiClip[] | undefined, barDur: number): { start: number; length: number; pitch: number; vel: number }[] {
+  const beat = barDur / BEATS_PER_BAR;
+  const out: { start: number; length: number; pitch: number; vel: number }[] = [];
+  for (const c of clips ?? []) {
+    for (const n of audibleNotes(c)) out.push({ start: c.start * barDur + n.start * beat, length: n.length * beat, pitch: n.pitch, vel: n.vel });
+  }
+  return out.sort((x, y) => x.start - y.start || x.pitch - y.pitch);
+}
+
+/** Een blok knippen op maat `at` (binnen het blok): beide helften houden hun noten, elk ziet zijn deel. */
+export function splitMidiClip(c: MidiClip, at: number, newId = midiClipId()): [MidiClip, MidiClip] | null {
+  if (at <= c.start + 1e-9 || at >= c.start + c.bars - 1e-9) return null;
+  const left = at - c.start;
+  return [
+    { ...c, bars: left },
+    { ...c, id: newId, start: at, bars: c.bars - left, offset: (c.offset ?? 0) + left, notes: c.notes.map((n) => ({ ...n })) },
+  ];
+}
+
+/** Op het raster zetten: begin naar het dichtstbijzijnde stapje, lengte minstens één stapje. */
+export function quantize(notes: Note[], step: number, ids?: ReadonlySet<string>): Note[] {
+  if (!(step > 0)) return notes;
+  return notes.map((n) => {
+    if (ids && !ids.has(n.id)) return n;
+    const s = Math.round(n.start / step) * step;
+    const e = Math.max(s + step, Math.round((n.start + n.length) / step) * step);
+    return { ...n, start: Math.max(0, s), length: e - Math.max(0, s) };
+  });
+}
+
+/** Een blok dat net groot genoeg is voor zijn noten, op hele maten (minstens één). */
+export function barsFor(notes: Note[], offset = 0): number {
+  const end = notes.reduce((m, n) => Math.max(m, n.start + n.length), 0) - offset * BEATS_PER_BAR;
+  return Math.max(1, Math.ceil(end / BEATS_PER_BAR - 1e-9));
+}
+
+/** Naam van een toonhoogte (C4 is 60, zoals in de meeste DAW's). */
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+export const pitchName = (p: number) => `${NAMES[((p % 12) + 12) % 12]}${Math.floor(p / 12) - 1}`;
+export const isBlackKey = (p: number) => [1, 3, 6, 8, 10].includes(((p % 12) + 12) % 12);

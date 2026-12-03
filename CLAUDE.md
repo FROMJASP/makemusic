@@ -454,6 +454,18 @@ nooit een tweede.
   dezelfde begeleiding (`guideBar`) als het afspelen, naar WAV 16 of 24 bit
   (`wav.ts`), of een zip met de mix en per spoor een stem (`zip.ts`). De
   instellingen blijven per project bewaard.
+- **MIDI-sporen** (3-12-2026, app 0.37.0, plan en stappen in `docs/midi.md`): `TrackSpec.kind: "midi"` met
+  `TrackSpec.instrument` (`{ type: "synth", preset }` of een plug-in), blokken in `SongData.midiClips[spoor]`
+  (`start`/`bars`/`offset` in maten zoals drumblokken, noten in tellen vanaf de inhoud, `src/lib/midi.ts`, in
+  `verify:theory`). Knippen, dupliceren, wissen en verplaatsen delen de code van drumblokken (`ClipBase`,
+  `clipsIn`/`putClips`/`isClipTrack` in EditWindow). Blok: `MidiClip.tsx` (DOM, nog niet in LaneCanvas). Piano roll:
+  `PianoRoll.tsx` (onderin of los, `StudioState.midiFloat`), klik zet, slepen, rechterrand, rechtsklik wist, Ctrl-slepen
+  selecteert, velocitybaan, raster 1/4 tot 1/32, Q. Instrument kiezen: knop in de spoorkop (`instrumentButton`, op de
+  plek van de ingang) en in de piano roll. **Geluid alleen in de motor**: `engine/src/synth.rs` (FM met twee operators,
+  stateloos: een noot is een zuivere functie van de tijd, dus springen, lussen, vooruit rekenen en werkthreads gaan
+  vanzelf goed), presets keys/bass/pluck/pad/lead; `notes` en `instrument` in de spec (`playedAs` "notes"). Export met
+  MIDI gaat via de motor (`usesMidi`). `verify:parity` variant "midi" vergelijkt met een losse rekensom van dezelfde
+  formule in `scripts/parity.mjs` (verander je een preset, dan ook daar). Test: `.qa-out/site/midi.mjs`.
 - **Drumblokken knippen** (1-12-2026): Mod+E knipt ook drumblokken (`splitClip` in
   drums.ts, in `verify:theory`). `DrumClip.offset` is waar in het patroon het blok begint;
   `hitsInRange` en de tekening (`clipPhase`) volgen die, ook bij links bijsnijden en `placeClip`.
@@ -521,7 +533,7 @@ nooit een tweede.
   ohmydaw-engine --example pdc` (tikken op dezelfde plek, export gelijk aan afspelen). **Export met
   plug-ins** (0.28.0): `BounceJob` (eigen speler, eigen host in offline-stand, buiten het motorslot),
   `engine_bounce`, `engineBounce.ts`; alleen als een project plug-ins heeft (`usesPlugins`), anders de
-  gewone export. Nog niet: instrumenten (MIDI-sporen), sidechain, posix-fd voor Linux, AUv3-vensters,
+  gewone export. Nog niet: instrument-plug-ins (zie `docs/midi.md`), sidechain, posix-fd voor Linux, AUv3-vensters,
   VST3-vensters op Linux.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2

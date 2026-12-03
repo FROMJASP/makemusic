@@ -1,0 +1,109 @@
+"use client";
+
+// Een MIDI-blok op de tijdlijn, met een kleine weergave van zijn noten. Zelfde
+// bediening als een drumblok: onderste helft verplaatsen, randen bijsnijden,
+// bovenste helft is een tijdselectie, dubbelklik opent de piano roll.
+
+import { useState } from "react";
+import { inkOn } from "@/lib/ink";
+import { snapBars } from "@/lib/drums";
+import { audibleNotes, BEATS_PER_BAR, type MidiClip } from "@/lib/midi";
+import { clipZoneAt, type ClipZone } from "./DrumClip";
+
+export function MidiClipView({
+  clip, name, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0,
+}: {
+  clip: MidiClip;
+  name: string;
+  color: string;
+  barW: number;
+  grid: number;
+  selected: boolean;
+  hint: string;
+  onSelect(): void;
+  onCommit(c: MidiClip): void;
+  onDrag?(deltaBars: number | null): void;
+  follow?: number;
+  onOpen(): void;
+  onMenu(e: React.MouseEvent): void;
+}) {
+  const [drag, setDrag] = useState<{ mode: "move" | "len" | "start"; x: number; orig: MidiClip; cur: MidiClip; moved: boolean } | null>(null);
+  const [zone, setZone] = useState<ClipZone>("move");
+  const c = drag?.cur ?? clip;
+
+  const down = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    const b = e.currentTarget.getBoundingClientRect();
+    const z = clipZoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height);
+    if (z === "select") return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ mode: z, x: e.clientX, orig: clip, cur: clip, moved: false });
+  };
+  const move = (e: React.PointerEvent<HTMLElement>) => {
+    if (!drag) {
+      const b = e.currentTarget.getBoundingClientRect();
+      const z = clipZoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height);
+      if (z !== zone) setZone(z);
+      return;
+    }
+    const dx = (e.clientX - drag.x) / barW;
+    const g = e.altKey ? 0 : grid || 1;
+    const o = drag.orig;
+    const end = o.start + o.bars;
+    const cur =
+      drag.mode === "move"
+        ? { ...o, start: Math.max(0, snapBars(o.start + dx, g)) }
+        : drag.mode === "start"
+          ? (() => {
+              const st = Math.max(0, Math.min(end - 0.25, snapBars(o.start + dx, g)));
+              return { ...o, start: st, bars: end - st, offset: Math.max(0, (o.offset ?? 0) + (st - o.start)) };
+            })()
+          : { ...o, bars: Math.max(0.25, snapBars(o.bars + dx, g)) };
+    const moved = drag.moved || Math.abs(e.clientX - drag.x) > 2;
+    setDrag({ ...drag, cur, moved });
+    if (drag.mode === "move" && moved) onDrag?.(cur.start - drag.orig.start);
+  };
+  const up = (e: React.PointerEvent<HTMLElement>) => {
+    e.stopPropagation();
+    if (!drag) return;
+    const { moved, cur } = drag;
+    setDrag(null);
+    if (drag.mode === "move" && moved) onDrag?.(null);
+    if (moved) onCommit(cur);
+    else onSelect();
+  };
+
+  const notes = audibleNotes(c);
+  const lo = notes.length ? Math.min(...notes.map((n) => n.pitch)) : 60;
+  const hi = notes.length ? Math.max(...notes.map((n) => n.pitch)) : 60;
+  // Minstens een octaaf hoog, zodat één noot niet het hele blok vult.
+  const span = Math.max(12, hi - lo + 1);
+  const base = lo - Math.floor((span - (hi - lo + 1)) / 2);
+  const beats = c.bars * BEATS_PER_BAR;
+  return (
+    <div
+      className={`clip dc mc ${selected ? "selected" : ""} ${drag ? "dragging" : ""}`}
+      data-zone={drag ? drag.mode : zone}
+      style={{ left: c.start * barW, width: Math.max(4, c.bars * barW - 1), background: `color-mix(in srgb, ${color} 40%, #262628)`, ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
+      title={`${name}. ${hint}`}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        onOpen();
+      }}
+      onContextMenu={onMenu}
+    >
+      <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{name}</span>
+      <svg className="dots notes" viewBox={`0 0 ${beats} ${span}`} preserveAspectRatio="none">
+        {notes.map((n) => (
+          <rect key={n.id} x={n.start} y={span - 1 - (n.pitch - base)} width={Math.max(n.length, beats / 400)} height={0.8} opacity={0.45 + (n.vel / 127) * 0.55} />
+        ))}
+      </svg>
+      <span className={`edge l ${zone === "start" ? "on" : ""}`} />
+      <span className={`edge r ${zone === "len" ? "on" : ""}`} />
+    </div>
+  );
+}

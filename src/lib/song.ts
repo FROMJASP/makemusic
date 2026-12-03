@@ -4,6 +4,7 @@ import type { Region } from "./regions";
 import type { DrumClip, DrumKit } from "./drums";
 import type { Effect } from "./effects";
 import type { Automation } from "./automation";
+import type { Instrument, MidiClip } from "./midi";
 
 export interface Bar {
   chord: string;
@@ -59,8 +60,10 @@ export interface TrackSpec {
   hiddenTakes?: string[];
   /** Verborgen in het Edit-venster (en de mixer); in de Tracks-lijst grijs, H laat hem even zien. */
   hidden?: boolean;
-  /** Een geluidsspoor (standaard), een drumspoor met een sequencer, of een groep (een bus voor andere sporen). */
-  kind?: "audio" | "drums" | "group";
+  /** Een geluidsspoor (standaard), een drumspoor met een sequencer, een MIDI-spoor met een instrument, of een groep (een bus voor andere sporen). */
+  kind?: "audio" | "drums" | "midi" | "group";
+  /** Bij een MIDI-spoor: het instrument (het eigen instrument of een plug-in). Zonder: Keys. */
+  instrument?: Instrument;
   /** Het id van de groep waar dit spoor in speelt (in plaats van de master). */
   group?: string;
   /** Bij een groep: de leden ingeklapt in het Edit-venster. */
@@ -143,6 +146,8 @@ export interface SongData {
   comps?: Record<string, { active: number; sets: { name: string; regions: Region[] }[] }>;
   /** Per drumspoor de patroonblokken op de tijdlijn. */
   drumClips?: Record<string, DrumClip[]>;
+  /** Per MIDI-spoor de blokken met noten op de tijdlijn (zie midi.ts). */
+  midiClips?: Record<string, MidiClip[]>;
   /**
    * Het mengpaneel buiten de sporen om: klik, akkoordbegeleiding en de master.
    * De sporen dragen hun eigen fader en pan (`volumeDb`, `pan`).
@@ -210,6 +215,8 @@ export interface StudioState {
   recMode?: "takes" | "replace";
   /** Het drumvenster los: plek en maat. */
   drumFloat?: { x: number; y: number; w: number; h: number } | null;
+  /** De piano roll los (plek en grootte) of onderin (null). */
+  midiFloat?: { x: number; y: number; w: number; h: number } | null;
   /** Hoe je het laatst exporteerde: zo staat het de volgende keer weer klaar. */
   export?: { bits?: 16 | 24; rate?: 44100 | 48000; chords?: boolean; click?: boolean; stems?: boolean };
 }

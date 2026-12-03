@@ -35,6 +35,7 @@ if (variant === "tape") q.set("tape", "1");
 if (variant === "automation") q.set("auto", "1");
 if (variant === "effecten") q.set("fx", "1");
 if (variant === "oud") q.set("legacy", "1");
+if (variant === "midi") q.set("midi", "1");
 await page.goto(`${base}/dev/parity${q.size ? `?${q}` : ""}`, { waitUntil: "networkidle" });
 await page.waitForFunction(() => /klaar|fout/.test(document.querySelector("#parity")?.textContent ?? ""), null, { timeout: 120000 });
 const state = await page.textContent("#parity");
@@ -54,9 +55,13 @@ fs.writeFileSync(path.join(dir, "spec.json"), JSON.stringify(data.spec));
 const env = { ...process.env, PATH: `${path.join(os.homedir(), ".cargo", "bin")}${path.delimiter}${process.env.PATH}` };
 execFileSync("cargo", ["run", "-q", "-p", "ohmydaw-engine", "--example", "render", "--", dir], { stdio: "inherit", env });
 
+// MIDI-sporen klinken alleen in de motor: hier een losse rekensom van het eigen
+// instrument (dezelfde formule als engine/src/synth.rs, apart uitgeschreven) erbij.
+const ref = data.midiRef && !process.env.NOREF ? midiMix(data.midiRef, data.sampleRate, data.frames) : null;
 let fail = false;
 for (const c of [0, 1]) {
   const web = f32(data.mix[c]);
+  if (ref) for (let i = 0; i < web.length; i++) web[i] += ref[c][i];
   const eng = new Float32Array(fs.readFileSync(path.join(dir, `engine-${c}.f32`)).buffer.slice(0));
   let sig = 0, err = 0, max = 0, at = 0;
   for (let i = 0; i < web.length; i++) {
@@ -76,8 +81,60 @@ else console.log(`map: ${dir}`);
 return fail;
 }
 
+const PRESETS = {
+  keys: { ratio: 1, i0: 3, i1: 0.3, idecay: 0.4, attack: 0.003, decay: 1.5, sustain: 0, release: 0.25, level: 0.22, detune: 0 },
+  bass: { ratio: 1, i0: 2.2, i1: 0.8, idecay: 0.15, attack: 0.003, decay: 0.6, sustain: 0.5, release: 0.08, level: 0.24, detune: 0 },
+  pluck: { ratio: 2, i0: 4, i1: 0, idecay: 0.08, attack: 0.002, decay: 0.35, sustain: 0, release: 0.1, level: 0.22, detune: 0 },
+  pad: { ratio: 1, i0: 1.2, i1: 1.2, idecay: 1, attack: 0.4, decay: 1, sustain: 0.8, release: 0.8, level: 0.13, detune: 1.006 },
+  lead: { ratio: 1, i0: 2.5, i1: 2, idecay: 0.3, attack: 0.01, decay: 0.3, sustain: 0.8, release: 0.12, level: 0.15, detune: 1.003 },
+};
+
+function midiMix(m, sr, frames) {
+  const out = [new Float64Array(frames), new Float64Array(frames)];
+  const barDur = 240 / m.bpm;
+  const beat = barDur / 4;
+  const master = 10 ** ((m.masterDb ?? 0) / 20);
+  for (const tr of m.tracks) {
+    const p = PRESETS[tr.preset];
+    const held = (t) => (t < p.attack ? t / p.attack : p.sustain + (1 - p.sustain) * Math.exp(-(t - p.attack) / p.decay));
+    const x = ((tr.pan + 1) * Math.PI) / 4;
+    const g = 10 ** (tr.volumeDb / 20) * master;
+    const gl = g * Math.cos(x), gr = g * Math.sin(x);
+    for (const c of tr.clips) {
+      const a = (c.offset ?? 0) * 4, b = a + c.bars * 4;
+      for (const n of c.notes) {
+        if (n.start < a) continue;
+        const len = (Math.min(n.start + n.length, b) - n.start) * beat;
+        if (len <= 0) continue;
+        const s0 = Math.round((c.start * barDur + (n.start - a) * beat) * sr);
+        const f = 440 * 2 ** ((n.pitch - 69) / 12);
+        const vg = p.level * (n.vel / 127) ** 1.6;
+        for (let k = 0; s0 + k < frames; k++) {
+          const t = k / sr;
+          let e;
+          if (t < len) e = held(t);
+          else {
+            const r = (t - len) / p.release;
+            if (r >= 1) break;
+            e = held(len) * (1 - r) ** 3;
+          }
+          const idx = p.i1 + (p.i0 - p.i1) * Math.exp(-t / p.idecay);
+          let v = Math.sin(2 * Math.PI * f * t + idx * Math.sin(2 * Math.PI * f * p.ratio * t));
+          if (p.detune > 0) {
+            const fd = f * p.detune;
+            v = 0.5 * (v + Math.sin(2 * Math.PI * fd * t + idx * Math.sin(2 * Math.PI * fd * p.ratio * t)));
+          }
+          out[0][s0 + k] += vg * e * v * gl;
+          out[1][s0 + k] += vg * e * v * gr;
+        }
+      }
+    }
+  }
+  return out;
+}
+
 let failed = false;
-for (const variant of ["gewoon", "tape", "automation", "effecten", "oud"]) {
+for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi"]) {
   console.log(`Proefproject ${variant}:`);
   if (await run(variant)) failed = true;
 }

@@ -18,6 +18,7 @@ import { encodeWav } from "../src/lib/wav";
 import { moveTo, orderOf } from "../src/lib/trackOrder";
 import { growToFit, regionBpm, regionRate, rateOf, MAX_RATE } from "../src/lib/regions";
 import { resample } from "../src/lib/varispeed";
+import { audibleNotes, notesInSeconds, splitMidiClip, quantize as quantizeNotes, barsFor, pitchName, isBlackKey } from "../src/lib/midi";
 import { cropRegion, clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplicateRegions, duplicateRegionsIn } from "../src/lib/rangeEdit";
 import { stepTime, hitsInRange, grooveHits, GROOVES, defaultKit, splitClip } from "../src/lib/drums";
 import { renderDrum, DRUM_SOUNDS } from "../src/lib/drumSynth";
@@ -951,6 +952,32 @@ check("pan midden", formatPan(0), "0");
   // Zonder tijdselectie: het stuk zelf, direct erachter.
   check("region dupliceren: op maat 10", duplicateRegions([A], ["a"], 2, 120, id).list.map((r) => r.start), [8, 10]);
   check("blok dupliceren: op maat 24", duplicateClips([P], ["p"], 16, id).list.map((c) => c.start), [8, 24]);
+}
+
+// ---- MIDI-blokken (midi.ts) -----------------------------------------------
+{
+  const n = (id: string, pitch: number, start: number, length: number, vel = 100) => ({ id, pitch, start, length, vel });
+  const clip = { id: "c", start: 2, bars: 2, offset: 0.25, notes: [n("voor", 60, 0, 2), n("a", 62, 1, 1), n("b", 64, 8.5, 2, 50), n("na", 65, 9, 1)] };
+  // Venster: tellen 1 tot 9. "voor" begint ervoor (klinkt niet), "b" wordt ingekort tot 0,5, "na" valt erbuiten.
+  check("midi: hoorbare noten", audibleNotes(clip), [
+    { id: "a", pitch: 62, vel: 100, start: 0, length: 1 },
+    { id: "b", pitch: 64, vel: 50, start: 7.5, length: 0.5 },
+  ]);
+  // 120 bpm: maat 2 s, tel 0,5 s. Blok begint op maat 2 = 4 s.
+  check("midi: in seconden", notesInSeconds([clip], 2), [
+    { start: 4, length: 0.5, pitch: 62, vel: 100 },
+    { start: 7.75, length: 0.25, pitch: 64, vel: 50 },
+  ]);
+  const halves = splitMidiClip(clip, 3, "c2");
+  check("midi: knippen", halves && [halves[0].bars, halves[1].start, halves[1].bars, halves[1].offset], [1, 3, 1, 1.25]);
+  check("midi: knippen, links houdt a", halves && audibleNotes(halves[0]).map((x) => x.id), ["a"]);
+  check("midi: knippen, rechts houdt b op dezelfde plek", halves && notesInSeconds([halves[1]], 2), [{ start: 7.75, length: 0.25, pitch: 64, vel: 50 }]);
+  check("midi: knippen op de rand mag niet", splitMidiClip(clip, 2), null);
+  check("midi: quantize op achtsten", quantizeNotes([n("q", 60, 0.3, 0.1), n("r", 61, 1.74, 0.6)], 0.5).map((x) => [x.start, x.length]), [[0.5, 0.5], [1.5, 1]]);
+  check("midi: quantize alleen de gekozen", quantizeNotes([n("q", 60, 0.3, 0.1), n("r", 61, 1.74, 0.6)], 0.5, new Set(["r"]))[0].start, 0.3);
+  check("midi: maten voor noten", [barsFor([n("x", 60, 0, 4)]), barsFor([n("x", 60, 3, 1.5)]), barsFor([])], [1, 2, 1]);
+  check("midi: namen", [pitchName(60), pitchName(61), pitchName(21), pitchName(127)], ["C4", "C#4", "A0", "G9"]);
+  check("midi: zwarte toetsen", [60, 61, 63, 64, 66, 70, 71].map(isBlackKey), [false, true, true, false, true, true, false]);
 }
 
 // -------------------------------------------------------------------------
