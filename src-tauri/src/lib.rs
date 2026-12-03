@@ -453,6 +453,45 @@ fn engine_capture_audition_stop(audio: State<Audio>) -> Result<(), String> {
     })
 }
 
+/// MIDI-invoer (stap 4 van docs/midi.md): de ingangen van nu.
+#[tauri::command]
+fn engine_midi_ports(audio: State<Audio>) -> Result<Vec<ohmydaw_engine::midiin::PortInfo>, String> {
+    with(&audio, |e| Ok(e.midi_ports()))
+}
+
+/// Welke sporen live noten krijgen (scherp of meeluisteren, met een instrument).
+#[tauri::command]
+fn engine_midi_targets(audio: State<Audio>, list: Vec<ohmydaw_engine::engine::MidiTarget>) -> Result<(), String> {
+    with(&audio, |e| {
+        e.set_midi_targets(list);
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn engine_midi_record(audio: State<Audio>, on: bool) -> Result<(), String> {
+    with(&audio, |e| {
+        e.midi_record(on);
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn engine_midi_take(audio: State<Audio>) -> Result<ohmydaw_engine::engine::MidiTake, String> {
+    with(&audio, |e| Ok(e.midi_take()))
+}
+
+/// Een MIDI-bericht alsof het van een ingang kwam (toetsenbord op het scherm, proeven).
+#[tauri::command]
+fn engine_midi_inject(audio: State<Audio>, port: Option<String>, bytes: Vec<u8>) -> Result<bool, String> {
+    with(&audio, |e| Ok(e.midi_inject(port.as_deref(), &bytes)))
+}
+
+#[tauri::command]
+fn engine_midi_activity(audio: State<Audio>) -> Result<u64, String> {
+    with(&audio, |e| Ok(e.midi_activity()))
+}
+
 #[tauri::command]
 fn engine_position(audio: State<Audio>, frame: f64) -> Result<ohmydaw_engine::tempo::Position, String> {
     with(&audio, |e| Ok(e.position_of(frame)))
@@ -536,6 +575,12 @@ pub fn run() {
             engine_plugin_editor,
             engine_bounce,
             engine_plugin_status,
+            engine_midi_ports,
+            engine_midi_targets,
+            engine_midi_record,
+            engine_midi_take,
+            engine_midi_inject,
+            engine_midi_activity,
             engine_devices,
             engine_start,
             engine_ensure,
@@ -576,6 +621,7 @@ pub fn run() {
             projects::project_create,
             projects::project_read,
             projects::project_write,
+            projects::project_write_raw,
             projects::project_audio_write,
             projects::project_audio_read,
             projects::project_missing,

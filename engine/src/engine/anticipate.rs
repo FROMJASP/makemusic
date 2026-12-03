@@ -27,6 +27,7 @@ use std::time::Duration;
 
 use super::Shared;
 use crate::fx::{FxMsg, FxUnit};
+use crate::midiin::{LiveRender, IDLE_RING, MAX_TARGETS};
 use crate::playback::{Controls, Meta, Player, LAP, NONE, STOP};
 
 /// Eén monster in de ring: links, rechts, zijn plek op de tijdbalk, en bij welke start hij hoort.
@@ -76,6 +77,12 @@ pub struct Renderer {
     finished: bool,
     pos: u64,
     block: usize,
+    /// Live spelen met een instrument-plug-in (midiin.rs): noten van de uitgang, en bij
+    /// stilstand het geluid van alleen die ketens naar de uitgang.
+    live: Option<LiveRender>,
+    idle_on: bool,
+    idle_tracks: Vec<usize>,
+    idle_events: Vec<(u16, u32)>,
 }
 
 impl Renderer {
@@ -93,7 +100,88 @@ impl Renderer {
             finished: false,
             pos: 0,
             block: block.clamp(1, MAX_BLOCK),
+            live: None,
+            idle_on: false,
+            idle_tracks: Vec::with_capacity(MAX_TARGETS),
+            idle_events: Vec::with_capacity(1024),
         }
+    }
+
+    /// Live spelen met instrument-plug-ins aanzetten (buiten de audiothread).
+    pub fn set_live(&mut self, live: LiveRender) {
+        self.live = Some(live);
+    }
+
+    /// De meters van de laatste rekenslag naar de gedeelde stand.
+    fn peaks(&mut self, s: &Shared, tracks: usize) {
+        // Meters: positieve floats sorteren als hun bits, dus fetch_max werkt.
+        self.player.take_peaks(tracks, |i, pl, pr| {
+            if i == usize::MAX {
+                s.master_peaks[0].fetch_max(pl.to_bits(), Ordering::Relaxed);
+                s.master_peaks[1].fetch_max(pr.to_bits(), Ordering::Relaxed);
+            } else {
+                s.track_peaks[i * 2].fetch_max(pl.to_bits(), Ordering::Relaxed);
+                s.track_peaks[i * 2 + 1].fetch_max(pr.to_bits(), Ordering::Relaxed);
+            }
+        });
+    }
+
+    /// Stilstand: alleen de ketens van sporen met een instrument-plug-in die live noten
+    /// krijgen, in kleine blokken naar de uitgang. `fixed`: precies zoveel monsters (in de
+    /// callback); anders zelf het tempo bepalen. Geeft terug hoe lang er niets te doen is.
+    fn idle(&mut self, s: &Shared, fixed: Option<usize>) -> Option<Duration> {
+        let Some(lv) = self.live.as_mut() else { return Some(IDLE) };
+        let targets = s.live_targets.load();
+        self.idle_tracks.clear();
+        for t in targets.plugin_tracks().take(MAX_TARGETS) {
+            self.idle_tracks.push(t);
+        }
+        if self.idle_tracks.is_empty() {
+            while lv.plug_rx.pop().is_ok() {}
+            self.idle_on = false;
+            return Some(IDLE);
+        }
+        let h = match s.out_frames.load(Ordering::Relaxed) as usize {
+            0 => 512,
+            n => n.min(MAX_BLOCK),
+        };
+        let block = match fixed {
+            Some(n) => n.min(MAX_BLOCK),
+            None => self.block.min(MAX_BLOCK).max(32),
+        };
+        let fill = IDLE_RING - lv.idle_tx.slots();
+        if fixed.is_none() && fill + block > block + h {
+            let wait = (fill - h) as f64 / self.sr;
+            return Some(Duration::from_secs_f64(wait).max(Duration::from_micros(100)));
+        }
+        if lv.idle_tx.slots() < block {
+            return Some(IDLE);
+        }
+        self.idle_events.clear();
+        while let Ok(e) = lv.plug_rx.pop() {
+            if self.idle_events.len() < self.idle_events.capacity() {
+                self.idle_events.push(e);
+            }
+        }
+        let all_off = !self.idle_on;
+        self.idle_on = true;
+        let (l, r) = (&mut self.l[..block], &mut self.r[..block]);
+        l.fill(0.0);
+        r.fill(0.0);
+        let arr = s.arrangement.load();
+        let pos = s.frame.load(Ordering::Acquire);
+        self.player.render_live(&arr, &self.idle_tracks, &self.idle_events, all_off, pos, l, r);
+        if let Ok(mut chunk) = lv.idle_tx.write_chunk_uninit(block) {
+            let (a, b) = chunk.as_mut_slices();
+            for (i, d) in a.iter_mut().chain(b.iter_mut()).enumerate() {
+                d.write((l[i], r[i]));
+            }
+            unsafe { chunk.commit_all() };
+        }
+        let tracks = arr.tracks.len();
+        drop(arr);
+        self.peaks(s, tracks);
+        None
     }
 
     pub fn block(&self) -> usize {
@@ -162,18 +250,16 @@ impl Renderer {
         let (l, r) = (&mut self.l[..frames], &mut self.r[..frames]);
         l.fill(0.0);
         r.fill(0.0);
+        // Live noten voor instrument-plug-ins: in dit blok, op monster 0.
+        if let Some(lv) = self.live.as_mut() {
+            while let Ok((t, e)) = lv.plug_rx.pop() {
+                self.player.push_live(t, e);
+            }
+        }
+        self.idle_on = false;
         let arr = s.arrangement.load();
         let o = self.player.render(&arr, &s.tempo.load(), ctl, self.pos, l, r);
-        // Meters: positieve floats sorteren als hun bits, dus fetch_max werkt.
-        self.player.take_peaks(arr.tracks.len(), |i, pl, pr| {
-            if i == usize::MAX {
-                s.master_peaks[0].fetch_max(pl.to_bits(), Ordering::Relaxed);
-                s.master_peaks[1].fetch_max(pr.to_bits(), Ordering::Relaxed);
-            } else {
-                s.track_peaks[i * 2].fetch_max(pl.to_bits(), Ordering::Relaxed);
-                s.track_peaks[i * 2 + 1].fetch_max(pr.to_bits(), Ordering::Relaxed);
-            }
-        });
+        let tracks = arr.tracks.len();
         let tag = self.served as u32;
         if let Ok(mut chunk) = self.ring.write_chunk_uninit(frames) {
             let (a, b) = chunk.as_mut_slices();
@@ -182,6 +268,7 @@ impl Renderer {
             }
             unsafe { chunk.commit_all() };
         }
+        self.peaks(s, tracks);
         self.pos = o.pos;
         if o.stopped {
             self.finished = true;
@@ -190,8 +277,12 @@ impl Renderer {
 
     /// Niet vooruit: in de callback precies deze buffer rekenen, zoals vroeger.
     pub fn sync(&mut self, s: &Shared, frames: usize) {
-        if self.control(s) && self.ring.slots() >= frames {
-            self.render(s, frames.min(MAX_BLOCK), None);
+        if self.control(s) {
+            if self.ring.slots() >= frames {
+                self.render(s, frames.min(MAX_BLOCK), None);
+            }
+        } else {
+            self.idle(s, Some(frames));
         }
     }
 
@@ -199,7 +290,7 @@ impl Renderer {
     /// doen is (None: meteen weer kijken).
     pub fn ahead(&mut self, s: &Shared) -> Option<Duration> {
         if !self.control(s) {
-            return Some(IDLE);
+            return self.idle(s, None);
         }
         let h = match s.out_frames.load(Ordering::Relaxed) as usize {
             0 => 512,

@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use crate::align::{transport_frame_at, OutputClock};
 use crate::arrange::{Arrangement, ArrangementSpec, Sample};
 use crate::capture::{audition_fade, Audition, Capture, CaptureExport, CapturePeaks};
+use crate::midiin::{Gains, Heard, Live, LiveTargets, MidiInputs, MidiSide, PortInfo, RecMsg, RecNote};
 use crate::monitor::{MonitorSpec, Monitors};
 use crate::playback::{Controls, Player};
 
@@ -232,6 +233,12 @@ struct Shared {
     /// Stap 5: zoveel werkthreads, en of ze in een audio-workgroup zitten.
     render_workers: AtomicU32,
     render_group: AtomicBool,
+    /// MIDI-invoer (midiin.rs): welke sporen live noten krijgen (alleen vervangen), of
+    /// MIDI-opnemen aanstaat, en de kant van de ringen voor de motor (tot `Engine::start`).
+    live_targets: ArcSwap<LiveTargets>,
+    midi_rec: AtomicBool,
+    midi_in: AtomicU64,
+    midi_side: Mutex<Option<MidiSide>>,
 }
 
 impl Shared {
@@ -282,6 +289,10 @@ impl Shared {
             render_max_ns: AtomicU64::new(0),
             render_workers: AtomicU32::new(0),
             render_group: AtomicBool::new(false),
+            live_targets: ArcSwap::from_pointee(LiveTargets::default()),
+            midi_rec: AtomicBool::new(false),
+            midi_in: AtomicU64::new(0),
+            midi_side: Mutex::new(None),
         }
     }
 }
@@ -503,6 +514,63 @@ pub struct Engine {
     retired: Mutex<Vec<(Instant, Arc<Arrangement>)>>,
     /// Hetzelfde voor vervangen stukken om terug te luisteren.
     retired_audition: Mutex<Vec<(Instant, Arc<Audition>)>>,
+    /// MIDI-invoer: de ingangen, de opgenomen berichten, de sporen van het arrangement
+    /// (id en instrument) en welke daarvan live noten willen.
+    midi: Midi,
+}
+
+#[derive(Default)]
+struct Midi {
+    inputs: Option<Arc<MidiInputs>>,
+    rec_rx: Mutex<Option<rtrb::Consumer<RecMsg>>>,
+    rec: Mutex<Vec<RecMsg>>,
+    tracks: Mutex<Vec<(String, Option<crate::arrange::InstrumentSpec>)>>,
+    wants: Mutex<Vec<MidiTarget>>,
+    retired: Mutex<Vec<(Instant, Arc<LiveTargets>)>>,
+    thread: Option<JoinHandle<()>>,
+    stop: Arc<AtomicBool>,
+}
+
+/// Een spoor dat live noten wil (scherp of meeluisteren), en van welke ingang.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MidiTarget {
+    pub track: String,
+    /// Naam van de ingang; None: alle.
+    #[serde(default)]
+    pub port: Option<String>,
+}
+
+/// Wat er sinds het aanzetten van MIDI-opnemen gespeeld is, als noten.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MidiTake {
+    pub notes: Vec<RecNote>,
+    /// Naam per ingangsnummer (`RecNote::port`).
+    pub ports: Vec<String>,
+}
+
+/// Fader, pan en master van een spoor voor het eigen instrument op het live pad.
+struct ArrGains<'a> {
+    arr: &'a Arrangement,
+    shared: &'a Shared,
+}
+
+impl Gains for ArrGains<'_> {
+    fn gains(&self, track: usize) -> Option<(f32, f32)> {
+        let t = self.arr.tracks.get(track)?;
+        let (pl, pr) = crate::arrange::pan_mono(t.pan);
+        let g = t.gain * self.arr.master;
+        Some((pl * g, pr * g))
+    }
+    fn peak(&self, track: usize, l: f32, r: f32) {
+        if track < crate::arrange::MAX_TRACKS {
+            self.shared.track_peaks[track * 2].fetch_max(l.to_bits(), Ordering::Relaxed);
+            self.shared.track_peaks[track * 2 + 1].fetch_max(r.to_bits(), Ordering::Relaxed);
+        }
+        self.shared.master_peaks[0].fetch_max(l.to_bits(), Ordering::Relaxed);
+        self.shared.master_peaks[1].fetch_max(r.to_bits(), Ordering::Relaxed);
+    }
 }
 
 /// Een export: het stuk offline door een eigen speler met eigen effecten (en
@@ -668,7 +736,32 @@ impl Engine {
             None => None,
         };
 
+        // MIDI-invoer: alle ingangen open, en elke twee seconden kijken of er een bij kwam.
+        let mut midi = Midi::default();
+        if let Some(side) = shared.midi_side.lock().unwrap().take() {
+            let inputs = Arc::new(MidiInputs::new(side.tx.clone()));
+            inputs.refresh();
+            *midi.rec_rx.lock().unwrap() = Some(side.rec_rx);
+            let stop = midi.stop.clone();
+            let ins = inputs.clone();
+            midi.thread = std::thread::Builder::new()
+                .name("ohmydaw-midi".into())
+                .spawn(move || {
+                    let mut n = 0;
+                    while !stop.load(Ordering::Acquire) {
+                        std::thread::sleep(Duration::from_millis(100));
+                        n += 1;
+                        if n % 20 == 0 {
+                            ins.refresh();
+                        }
+                    }
+                })
+                .ok();
+            midi.inputs = Some(inputs);
+        }
+
         Ok(Engine {
+            midi,
             render_thread,
             render_stop,
             shared,
@@ -792,6 +885,91 @@ impl Engine {
         let now = Instant::now();
         retired.retain(|(at, _)| now.duration_since(*at) < Duration::from_secs(2));
         retired.push((now, old));
+        drop(retired);
+        drop(fx);
+        *self.midi.tracks.lock().unwrap() = spec.tracks.iter().map(|t| (t.id.clone(), t.instrument.clone())).collect();
+        self.rebuild_targets();
+    }
+
+    // ------------------------------------------------------------ MIDI-invoer (midiin.rs)
+
+    /// De MIDI-ingangen van nu (nieuwe gaan meteen open).
+    pub fn midi_ports(&self) -> Vec<PortInfo> {
+        self.midi.inputs.as_ref().map(|i| i.refresh()).unwrap_or_default()
+    }
+
+    /// Welke sporen live noten krijgen: scherp of meeluisteren, met een instrument.
+    pub fn set_midi_targets(&self, wants: Vec<MidiTarget>) {
+        *self.midi.wants.lock().unwrap() = wants;
+        self.rebuild_targets();
+    }
+
+    fn rebuild_targets(&self) {
+        use crate::arrange::InstrumentSpec;
+        let tracks = self.midi.tracks.lock().unwrap();
+        let wants = self.midi.wants.lock().unwrap();
+        let mut list = vec![];
+        for w in wants.iter() {
+            let Some((ti, (_, inst))) = tracks.iter().enumerate().find(|(_, (id, _))| *id == w.track) else { continue };
+            let synth = match inst {
+                Some(InstrumentSpec::Synth { preset }) => Some(crate::synth::preset(preset)),
+                Some(InstrumentSpec::Plugin { .. }) => None,
+                None => continue,
+            };
+            let port = w.port.as_deref().and_then(|p| self.midi.inputs.as_ref().map(|i| i.port_id(p)));
+            if list.len() < crate::midiin::MAX_TARGETS {
+                list.push(crate::midiin::LiveTarget { track: ti, port, synth });
+            }
+        }
+        let old = self.shared.live_targets.swap(Arc::new(LiveTargets { list }));
+        let mut retired = self.midi.retired.lock().unwrap();
+        let now = Instant::now();
+        retired.retain(|(at, _)| now.duration_since(*at) < Duration::from_secs(2));
+        retired.push((now, old));
+        self.wake();
+    }
+
+    /// MIDI-opnemen aan (wist wat er lag) of uit.
+    pub fn midi_record(&self, on: bool) {
+        if on {
+            self.drain_midi();
+            self.midi.rec.lock().unwrap().clear();
+        }
+        self.shared.midi_rec.store(on, Ordering::Release);
+    }
+
+    fn drain_midi(&self) {
+        let mut rx = self.midi.rec_rx.lock().unwrap();
+        let Some(rx) = rx.as_mut() else { return };
+        let mut rec = self.midi.rec.lock().unwrap();
+        while let Ok(m) = rx.pop() {
+            rec.push(m);
+        }
+    }
+
+    /// Wat er opgenomen is, als noten (in monsters op de tijdbalk, met de lusronde). Wat nog
+    /// vastgehouden wordt houdt op bij de plek van nu.
+    pub fn midi_take(&self) -> MidiTake {
+        self.drain_midi();
+        let s = &self.shared;
+        let looped = match s.loop_end.load(Ordering::Acquire) {
+            NONE => None,
+            b => Some((s.loop_start.load(Ordering::Acquire) as f64, b as f64)),
+        };
+        let end = (s.frame.load(Ordering::Acquire) as f64, s.laps.load(Ordering::Acquire));
+        let notes = crate::midiin::assemble(&self.midi.rec.lock().unwrap(), looped, Some(end));
+        let ports = (0..crate::midiin::MAX_PORTS as u8).map_while(|i| self.midi.inputs.as_ref().and_then(|x| x.port_name(i))).collect();
+        MidiTake { notes, ports }
+    }
+
+    /// Een MIDI-bericht alsof het van ingang `port` kwam (proeven zonder keyboard).
+    pub fn midi_inject(&self, port: Option<&str>, bytes: &[u8]) -> bool {
+        self.midi.inputs.as_ref().is_some_and(|i| i.inject(port, bytes))
+    }
+
+    /// Hoeveel MIDI-berichten de uitgang tot nu toe las (voor een lampje).
+    pub fn midi_activity(&self) -> u64 {
+        self.shared.midi_in.load(Ordering::Relaxed)
     }
 
     /// Een export klaarzetten: alles wat nodig is om het stuk offline te rekenen,
@@ -1081,6 +1259,9 @@ impl Engine {
     }
 
     pub fn status(&self) -> Status {
+        if self.shared.midi_rec.load(Ordering::Acquire) {
+            self.drain_midi();
+        }
         let s = &self.shared;
         let frame = s.frame.load(Ordering::Acquire);
         let peaks = s
@@ -1123,6 +1304,10 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        self.midi.stop.store(true, Ordering::Release);
+        if let Some(t) = self.midi.thread.take() {
+            let _ = t.join();
+        }
         let _ = self.record_stop();
         if let Some(tx) = self.stop_tx.take() {
             let _ = tx.send(());
@@ -1427,10 +1612,14 @@ fn open_at(
     let (back_tx, back_rx) = rtrb::RingBuffer::<Box<FxUnit>>::new(FX_QUEUE);
     // Stap 7: vooruit rekenen op een eigen thread, of (OHMYDAW_NO_ANTICIPATE=1) in de callback.
     let ahead = anticipate::enabled();
-    let (renderer, feed) = anticipate::pair(sample_rate, (fx_rx, back_tx), if ahead { anticipate::block_for(sample_rate) } else { 0 });
+    let (mut renderer, feed) = anticipate::pair(sample_rate, (fx_rx, back_tx), if ahead { anticipate::block_for(sample_rate) } else { 0 });
+    // MIDI-invoer: de uitgang leest, de rekenthread speelt plug-ins, de motor krijgt de opname.
+    let (side, live, live_render) = crate::midiin::link(sample_rate);
+    renderer.set_live(live_render);
+    *shared.midi_side.lock().unwrap() = Some(side);
     shared.render_block.store(if ahead { renderer.block() as u32 } else { 0 }, Ordering::Relaxed);
     let (in_cb, renderer) = if ahead { (None, Some(renderer)) } else { (Some(renderer), None) };
-    let fx = (feed, in_cb);
+    let fx = (feed, in_cb, live);
     let out_stream = match out_default.sample_format() {
         SampleFormat::F32 => build_output::<f32>(out_dev, &out_config, shared.clone(), mon_rx, fx, low, on_err.clone()),
         SampleFormat::I16 => build_output::<i16>(out_dev, &out_config, shared.clone(), mon_rx, fx, low, on_err.clone()),
@@ -1458,7 +1647,7 @@ fn build_output<T>(
     config: &cpal::StreamConfig,
     shared: Arc<Shared>,
     mut monitor: rtrb::Consumer<f32>,
-    (mut feed, mut renderer): (Feed, Option<Renderer>),
+    (mut feed, mut renderer, mut live): (Feed, Option<Renderer>, Live),
     low_latency: bool,
     on_err: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream, String>
@@ -1473,6 +1662,7 @@ where
     dev.build_output_stream::<T, _, _>(
         *config,
         move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+            let now = Instant::now();
             let frames = data.len() / channels;
             shared.out_frames.store(frames as u32, Ordering::Relaxed);
             if mix.len() < data.len() {
@@ -1515,6 +1705,7 @@ where
             if let Some(m) = got.last {
                 shared.frame.store(m.next, Ordering::Release);
             }
+            let lap0 = shared.laps.load(Ordering::Acquire);
             if got.laps > 0 {
                 shared.laps.fetch_add(got.laps, Ordering::AcqRel);
             }
@@ -1534,6 +1725,26 @@ where
                 let next = a.render(apos, stopping, audition_fade(sample_rate), l, r);
                 // Alleen bijwerken als niemand intussen een nieuw stuk zette.
                 let _ = shared.audition_pos.compare_exchange(apos, next.unwrap_or(NONE), Ordering::AcqRel, Ordering::Acquire);
+            }
+
+            // MIDI-invoer: live noten op het eigen instrument (hier) of naar de rekenthread
+            // (plug-ins), en opnemen op de plek die je hoorde (midiin.rs).
+            {
+                let rolling = shared.rolling.load(Ordering::Acquire);
+                let out_lat = shared.out_latency_ns.load(Ordering::Relaxed) as f64 * sample_rate as f64 / 1e9;
+                let heard = Heard {
+                    playing,
+                    record: playing && rolling && shared.midi_rec.load(Ordering::Acquire),
+                    pos: got.first.map(|m| m.pos as f64 - m.count as f64).unwrap_or(start as f64),
+                    lap: lap0,
+                    delay: frames as f64 + out_lat,
+                };
+                let targets = shared.live_targets.load();
+                let arr = shared.arrangement.load();
+                let n = live.process(&targets, &heard, now, &ArrGains { arr: &arr, shared: &shared }, l, r);
+                if n > 0 {
+                    shared.midi_in.fetch_add(n as u64, Ordering::Relaxed);
+                }
             }
 
             for i in 0..frames {

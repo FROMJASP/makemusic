@@ -103,11 +103,19 @@ impl InstPlan {
         n
     }
 
-    /// De events van deze buffer naar het vak van het instrument (het eerste in de keten).
-    pub fn send(&self, chain: &[FxPlan], rack: &Rack, from: u64, entry: u64, frames: usize) {
+    /// De events van deze buffer naar het vak van het instrument (het eerste in de keten),
+    /// met de live noten van een keyboard voor spoor `track` erachter (op monster 0, zie midiin.rs).
+    #[allow(clippy::too_many_arguments)]
+    pub fn send(&self, chain: &[FxPlan], rack: &Rack, from: u64, entry: u64, frames: usize, live: &[(u16, u32)], track: usize) {
         let Some((bridge, slot)) = instrument_slot(chain, rack) else { return };
         let mut buf = [0u32; MAX_EVENTS];
-        let n = self.events(from as i64, entry as i64, frames, &mut buf);
+        let mut n = self.events(from as i64, entry as i64, frames, &mut buf);
+        for &(t, e) in live {
+            if t as usize == track && n < buf.len() {
+                buf[n] = e;
+                n += 1;
+            }
+        }
         bridge.set_events(slot, &buf[..n]);
     }
 }

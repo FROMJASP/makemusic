@@ -795,6 +795,9 @@ pub struct Mixdown {
     sounded: Vec<bool>,
     ahead: Vec<u64>,
     list: Vec<u16>,
+    /// Live noten van een keyboard voor instrument-plug-ins: (spoor, event), voor het
+    /// eerstvolgende blok (midiin.rs). Na één keer mengen leeg.
+    pub live: Vec<(u16, u32)>,
 }
 
 pub const MAX_TRACKS: usize = 512;
@@ -831,6 +834,7 @@ impl Mixdown {
             sounded: vec![],
             ahead: vec![],
             list: vec![],
+            live: Vec::with_capacity(1024),
         }
     }
 
@@ -884,6 +888,8 @@ impl Mixdown {
             _ => false,
         };
         self.mix_tracks(arr, from, entry, out_l, out_r, rack);
+        // Live noten gaan in één blok mee (bij een lusgrens het eerste stuk).
+        self.live.clear();
         if interval {
             if let Some(p) = &self.pool {
                 p.end();
@@ -950,7 +956,7 @@ impl Mixdown {
                 let ahead = self.in_adv(t, rack, master_lat);
                 let (mono, left, right) = (&mut self.mono[..n], &mut self.left[..n], &mut self.right[..n]);
                 if let Some(ip) = &t.inst {
-                    ip.send(&t.fx, rack, from + ahead, entry + ahead, n);
+                    ip.send(&t.fx, rack, from + ahead, entry + ahead, n, &self.live, ti);
                 }
                 arr.render_track(ti, from + ahead, entry + ahead, mono, left, right);
                 fold_mono(t.stereo_src, mono, left, right);
@@ -1029,7 +1035,7 @@ impl Mixdown {
                 }
             } else {
                 if let Some(ip) = &t.inst {
-                    ip.send(&t.fx, rack, from + ahead, entry + ahead, n);
+                    ip.send(&t.fx, rack, from + ahead, entry + ahead, n, &self.live, ti);
                 }
                 let (has_mono, has_stereo) = arr.render_track(ti, from + ahead, entry + ahead, mono, left, right);
                 if t.fx.is_empty() {

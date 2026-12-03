@@ -1,0 +1,683 @@
+//! Stap 4 van docs/midi.md: MIDI-invoer van een keyboard, live spelen en opnemen.
+//!
+//! - **Invoer**: midir opent elke MIDI-ingang. De callback van midir (een gewone thread)
+//!   zet noten en het sustainpedaal met een tijdstempel in één ring (achter een slot dat
+//!   alleen de MIDI-threads delen); de uitgang van de geluidskaart is de enige lezer.
+//! - **Live spelen** gaat op het live pad, ook als het transport stilstaat. De uitgang
+//!   leest de ring elke buffer (`Live::process`), legt een noot op het monster waar hij
+//!   hoort (een vaste vertraging van één buffer in plaats van schommelen), past het
+//!   sustainpedaal toe en speelt hem:
+//!   - het eigen instrument rekent de uitgang zelf (stateloos, zie synth.rs), door fader
+//!     en pan van het spoor en de master, zonder de inserts (zoals meeluisteren);
+//!   - een instrument-plug-in krijgt de noot via de rekenthread: tijdens het afspelen in
+//!     de events van het volgende blok (`Mixdown::live`), bij stilstand rekent die thread
+//!     alleen de keten van dat spoor (`Player::render_live`) in een eigen ring.
+//! - **Opnemen**: elke noot krijgt de plek op de tijdbalk die je hoorde toen je hem
+//!   speelde (de plek van de buffer min buffer en uitgangsvertraging) en gaat in een
+//!   tweede ring; `assemble` maakt er noten van, met de lusronde erbij.
+//!
+//! Geen slot en geen allocatie in de uitgang: vaste rijen, ringen en atomics.
+
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use crate::synth::Preset;
+
+/// Zoveel MIDI-ingangen houden we uit elkaar (meer krijgen allemaal de laatste).
+pub const MAX_PORTS: usize = 32;
+/// Zoveel stemmen van het eigen instrument klinken tegelijk (daarna de oudste weg).
+pub const MAX_VOICES: usize = 64;
+/// Zoveel sporen tegelijk als live doel.
+pub const MAX_TARGETS: usize = 32;
+
+/// Een bericht van een MIDI-ingang.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LiveMsg {
+    pub port: u8,
+    pub kind: MsgKind,
+    pub at: Instant,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MsgKind {
+    /// vel 0: los.
+    Note { key: u8, vel: u8 },
+    Sustain(bool),
+    AllOff,
+}
+
+/// Een MIDI-bericht lezen: noten, het sustainpedaal (CC 64) en alles uit (CC 120/123).
+/// Een note-on met velocity 0 is een note-off.
+pub fn parse(bytes: &[u8]) -> Option<MsgKind> {
+    let (&status, rest) = bytes.split_first()?;
+    let d1 = *rest.first()?;
+    let d2 = rest.get(1).copied().unwrap_or(0);
+    match status & 0xF0 {
+        0x90 => Some(MsgKind::Note { key: d1 & 0x7F, vel: d2 & 0x7F }),
+        0x80 => Some(MsgKind::Note { key: d1 & 0x7F, vel: 0 }),
+        0xB0 => match d1 {
+            64 => Some(MsgKind::Sustain(d2 >= 64)),
+            120 | 123 => Some(MsgKind::AllOff),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Een spoor dat live noten krijgt.
+#[derive(Clone, Copy, Debug)]
+pub struct LiveTarget {
+    /// Plek in het arrangement.
+    pub track: usize,
+    /// Alleen deze ingang (None: alle).
+    pub port: Option<u8>,
+    /// Het eigen instrument met deze preset, of (None) een instrument-plug-in.
+    pub synth: Option<Preset>,
+}
+
+#[derive(Default)]
+pub struct LiveTargets {
+    pub list: Vec<LiveTarget>,
+}
+
+impl LiveTargets {
+    pub fn plugin_tracks(&self) -> impl Iterator<Item = usize> + '_ {
+        self.list.iter().filter(|t| t.synth.is_none()).map(|t| t.track)
+    }
+}
+
+/// Een opgenomen bericht: de plek op de tijdbalk (monsters) die je hoorde, de lusronde.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RecMsg {
+    pub pos: f64,
+    pub lap: u64,
+    pub port: u8,
+    pub key: u8,
+    /// 0: los.
+    pub vel: u8,
+}
+
+/// Een opgenomen noot, in monsters op de tijdbalk.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecNote {
+    pub start: f64,
+    pub length: f64,
+    pub pitch: u8,
+    pub vel: u8,
+    pub lap: u64,
+    pub port: u8,
+}
+
+/// Van berichten naar noten. Een ronde van een lus (`looped`, van tot in monsters) telt
+/// apart: een plek na het eind hoort bij de volgende ronde, een plek voor het begin (de
+/// vertraging trok hem terug over de grens) bij de vorige. Een noot die over de grens
+/// loopt houdt op aan het eind van zijn ronde; wat aan het eind nog vastgehouden wordt
+/// houdt op bij `end`.
+pub fn assemble(events: &[RecMsg], looped: Option<(f64, f64)>, end: Option<(f64, u64)>) -> Vec<RecNote> {
+    let norm = |pos: f64, lap: u64| -> (f64, u64) {
+        match looped {
+            Some((a, b)) if b > a => {
+                let len = b - a;
+                let (mut p, mut l) = (pos, lap);
+                if p >= b {
+                    p -= len;
+                    l += 1;
+                } else if p < a && l > 0 {
+                    p += len;
+                    l -= 1;
+                }
+                (p, l)
+            }
+            _ => (pos, lap),
+        }
+    };
+    let mut open: Vec<(u8, u8, f64, u64, u8)> = vec![];
+    let mut out = vec![];
+    let close = |o: (u8, u8, f64, u64, u8), pos: f64, lap: u64, out: &mut Vec<RecNote>| {
+        let (port, key, start, slap, vel) = o;
+        let stop = if lap != slap {
+            match looped {
+                Some((_, b)) => b,
+                None => pos,
+            }
+        } else {
+            pos
+        };
+        out.push(RecNote { start, length: (stop - start).max(1.0), pitch: key, vel, lap: slap, port });
+    };
+    for e in events {
+        let (pos, lap) = norm(e.pos, e.lap);
+        if let Some(i) = open.iter().position(|o| o.0 == e.port && o.1 == e.key) {
+            // Los, of opnieuw aangeslagen: de vorige houdt hier op.
+            let o = open.remove(i);
+            close(o, pos, lap, &mut out);
+        }
+        if e.vel > 0 {
+            open.push((e.port, e.key, pos, lap, e.vel));
+        }
+    }
+    for o in open {
+        let (pos, lap) = match end {
+            Some((p, l)) => norm(p, l),
+            None => (o.2, o.3),
+        };
+        close(o, pos, lap, &mut out);
+    }
+    out.sort_by(|a, b| a.lap.cmp(&b.lap).then(a.start.total_cmp(&b.start)).then(a.pitch.cmp(&b.pitch)));
+    out
+}
+
+/// Het sustainpedaal per ingang: een toets die je loslaat terwijl het pedaal ingetrapt is
+/// klinkt door tot het pedaal omhoog gaat. Daarna ziet alles (eigen instrument, plug-ins,
+/// opnemen) gewone noten.
+pub struct Sustain {
+    pedal: [bool; MAX_PORTS],
+    down: [[bool; 128]; MAX_PORTS],
+    held: [[bool; 128]; MAX_PORTS],
+}
+
+impl Default for Sustain {
+    fn default() -> Sustain {
+        Sustain { pedal: [false; MAX_PORTS], down: [[false; 128]; MAX_PORTS], held: [[false; 128]; MAX_PORTS] }
+    }
+}
+
+impl Sustain {
+    /// Geeft de noten door via `emit(toets, velocity)` (0: los).
+    pub fn apply(&mut self, port: u8, kind: MsgKind, mut emit: impl FnMut(u8, u8)) {
+        let p = (port as usize).min(MAX_PORTS - 1);
+        match kind {
+            MsgKind::Note { key, vel } => {
+                let k = key as usize & 127;
+                if vel > 0 {
+                    if self.held[p][k] {
+                        emit(key, 0);
+                        self.held[p][k] = false;
+                    }
+                    self.down[p][k] = true;
+                    emit(key, vel);
+                } else if self.down[p][k] {
+                    self.down[p][k] = false;
+                    if self.pedal[p] {
+                        self.held[p][k] = true;
+                    } else {
+                        emit(key, 0);
+                    }
+                }
+            }
+            MsgKind::Sustain(on) => {
+                self.pedal[p] = on;
+                if !on {
+                    for k in 0..128 {
+                        if self.held[p][k] {
+                            self.held[p][k] = false;
+                            emit(k as u8, 0);
+                        }
+                    }
+                }
+            }
+            MsgKind::AllOff => {
+                for k in 0..128 {
+                    if self.down[p][k] || self.held[p][k] {
+                        self.down[p][k] = false;
+                        self.held[p][k] = false;
+                        emit(k as u8, 0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Een stem van het eigen instrument.
+#[derive(Clone, Copy)]
+struct Voice {
+    on: bool,
+    track: usize,
+    key: u8,
+    vel: u8,
+    preset: Preset,
+    /// Het monster (van de eigen teller) waarop hij begon.
+    t0: i64,
+    /// Hoe lang de toets ingedrukt was, in monsters (None: nog ingedrukt).
+    len: Option<i64>,
+}
+
+const SILENT: Voice = Voice {
+    on: false,
+    track: 0,
+    key: 0,
+    vel: 0,
+    preset: Preset { ratio: 1.0, i0: 0.0, i1: 0.0, idecay: 1.0, attack: 0.01, decay: 1.0, sustain: 0.0, release: 0.01, level: 0.0, detune: 0.0 },
+    t0: 0,
+    len: None,
+};
+
+/// De ringen en gedeelde stand tussen MIDI-threads, uitgang, rekenthread en motor.
+pub struct MidiSide {
+    /// Naar de uitgang. Het slot delen alleen de MIDI-threads (en `inject`).
+    pub tx: Arc<Mutex<rtrb::Producer<LiveMsg>>>,
+    /// Opgenomen berichten, van de uitgang.
+    pub rec_rx: rtrb::Consumer<RecMsg>,
+}
+
+/// De rekenkant van live spelen met een instrument-plug-in.
+pub struct LiveRender {
+    /// (spoor, event) van de uitgang.
+    pub plug_rx: rtrb::Consumer<(u16, u32)>,
+    /// Geluid bij stilstand (links, rechts) naar de uitgang.
+    pub idle_tx: rtrb::Producer<(f32, f32)>,
+}
+
+/// De uitgangskant: leest de invoer, het eigen instrument, en wat de rekenthread bij
+/// stilstand van plug-ins klaarzette.
+pub struct Live {
+    rx: rtrb::Consumer<LiveMsg>,
+    plug_tx: rtrb::Producer<(u16, u32)>,
+    idle_rx: rtrb::Consumer<(f32, f32)>,
+    rec_tx: rtrb::Producer<RecMsg>,
+    sustain: Sustain,
+    voices: [Voice; MAX_VOICES],
+    clock: i64,
+    sr: f64,
+    scratch: Vec<f32>,
+}
+
+/// Grootte van de ring met geluid bij stilstand.
+pub const IDLE_RING: usize = 16384;
+
+pub fn link(sample_rate: u32) -> (MidiSide, Live, LiveRender) {
+    let (tx, rx) = rtrb::RingBuffer::<LiveMsg>::new(4096);
+    let (plug_tx, plug_rx) = rtrb::RingBuffer::<(u16, u32)>::new(4096);
+    let (idle_tx, idle_rx) = rtrb::RingBuffer::<(f32, f32)>::new(IDLE_RING);
+    let (rec_tx, rec_rx) = rtrb::RingBuffer::<RecMsg>::new(1 << 17);
+    (
+        MidiSide { tx: Arc::new(Mutex::new(tx)), rec_rx },
+        Live { rx, plug_tx, idle_rx, rec_tx, sustain: Sustain::default(), voices: [SILENT; MAX_VOICES], clock: 0, sr: sample_rate as f64, scratch: vec![0.0; 8192] },
+        LiveRender { plug_rx, idle_tx },
+    )
+}
+
+/// Wat de uitgang per buffer over het afspelen weet.
+pub struct Heard {
+    pub playing: bool,
+    /// Opnemen: transport loopt, de start is verwerkt en MIDI-opname staat aan.
+    pub record: bool,
+    /// De plek op de tijdbalk van het eerste monster van deze buffer (min wat er nog af te
+    /// tellen is), en de lusronde aan het begin van de buffer.
+    pub pos: f64,
+    pub lap: u64,
+    /// Buffer plus uitgangsvertraging in monsters: zo lang na het spelen hoor je dit monster.
+    pub delay: f64,
+}
+
+/// Per spoor de versterking links en rechts (fader, pan, master), of None als het er niet is.
+pub trait Gains {
+    fn gains(&self, track: usize) -> Option<(f32, f32)>;
+    fn peak(&self, track: usize, l: f32, r: f32);
+}
+
+impl Live {
+    /// Eén buffer: berichten lezen, noten verdelen, het eigen instrument en het geluid van
+    /// plug-ins bij stilstand optellen bij `l` en `r`. `now` is het begin van deze callback.
+    pub fn process(&mut self, targets: &LiveTargets, heard: &Heard, now: Instant, g: &impl Gains, l: &mut [f32], r: &mut [f32]) -> usize {
+        let frames = l.len();
+        let mut count = 0;
+        let span = frames as f64 / self.sr;
+        while let Ok(m) = self.rx.pop() {
+            count += 1;
+            // Gespeeld `age` geleden: hoort een buffer na het spelen, dus op monster (B - age).
+            let age = now.saturating_duration_since(m.at).as_secs_f64();
+            let k = (((span - age) * self.sr).floor().max(0.0) as usize).min(frames.saturating_sub(1));
+            let (voices, plug_tx, rec_tx, clock) = (&mut self.voices, &mut self.plug_tx, &mut self.rec_tx, self.clock);
+            self.sustain.apply(m.port, m.kind, |key, vel| {
+                if heard.record {
+                    let _ = rec_tx.push(RecMsg { pos: heard.pos + k as f64 - heard.delay, lap: heard.lap, port: m.port, key, vel });
+                }
+                for t in targets.list.iter().filter(|t| t.port.is_none_or(|p| p == m.port)) {
+                    match t.synth {
+                        Some(preset) => voice(voices, t.track, preset, key, vel, clock + k as i64),
+                        None => {
+                            let e = if vel > 0 {
+                                ohmydaw_plugins::shm::NoteEvent::On { frame: 0, key, vel }
+                            } else {
+                                ohmydaw_plugins::shm::NoteEvent::Off { frame: 0, key }
+                            };
+                            let _ = plug_tx.push((t.track as u16, e.pack()));
+                        }
+                    }
+                }
+            });
+        }
+        // Stemmen van een spoor dat geen doel meer is: loslaten.
+        for v in self.voices.iter_mut().filter(|v| v.on && v.len.is_none()) {
+            if !targets.list.iter().any(|t| t.track == v.track && t.synth.is_some()) {
+                v.len = Some((self.clock - v.t0).max(1));
+            }
+        }
+        self.render(g, l, r);
+        // Plug-ins bij stilstand; tijdens het afspelen hoort hun geluid bij het afspelen.
+        let n = self.idle_rx.slots();
+        if heard.playing {
+            if let Ok(c) = self.idle_rx.read_chunk(n) {
+                c.commit_all();
+            }
+        } else {
+            for i in 0..frames.min(n) {
+                if let Ok((a, b)) = self.idle_rx.pop() {
+                    l[i] += a;
+                    r[i] += b;
+                }
+            }
+        }
+        self.clock += frames as i64;
+        count
+    }
+
+    fn render(&mut self, g: &impl Gains, l: &mut [f32], r: &mut [f32]) {
+        let frames = l.len();
+        if self.scratch.len() < frames {
+            self.scratch.resize(frames, 0.0);
+        }
+        // Per spoor: zijn stemmen samen, dan fader en pan.
+        let mut done = [usize::MAX; MAX_VOICES];
+        let mut nd = 0;
+        for i in 0..MAX_VOICES {
+            if !self.voices[i].on {
+                continue;
+            }
+            let track = self.voices[i].track;
+            if done[..nd].contains(&track) {
+                continue;
+            }
+            done[nd] = track;
+            nd += 1;
+            let buf = &mut self.scratch[..frames];
+            buf.fill(0.0);
+            for v in self.voices.iter_mut().filter(|v| v.on && v.track == track) {
+                let len = v.len.map(|n| n as f64 / self.sr).unwrap_or(f64::INFINITY);
+                let mut last = 0.0;
+                for (j, out) in buf.iter_mut().enumerate() {
+                    let at = self.clock + j as i64 - v.t0;
+                    if at < 0 {
+                        continue;
+                    }
+                    let t = at as f64 / self.sr;
+                    last = t;
+                    *out += v.preset.sample(t, len, v.key as f64, v.vel as f64) as f32;
+                }
+                if v.len.is_some() && last > len + v.preset.release {
+                    v.on = false;
+                }
+            }
+            match g.gains(track) {
+                Some((gl, gr)) => {
+                    let (mut pl, mut pr) = (0f32, 0f32);
+                    for j in 0..frames {
+                        let (a, b) = (buf[j] * gl, buf[j] * gr);
+                        l[j] += a;
+                        r[j] += b;
+                        pl = pl.max(a.abs());
+                        pr = pr.max(b.abs());
+                    }
+                    g.peak(track, pl, pr);
+                }
+                None => {
+                    for v in self.voices.iter_mut().filter(|v| v.track == track) {
+                        v.on = false;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Een noot aan of los op een stem van het eigen instrument.
+fn voice(voices: &mut [Voice; MAX_VOICES], track: usize, preset: Preset, key: u8, vel: u8, at: i64) {
+    if vel == 0 {
+        for v in voices.iter_mut().filter(|v| v.on && v.track == track && v.key == key && v.len.is_none()) {
+            v.len = Some((at - v.t0).max(1));
+        }
+        return;
+    }
+    // Opnieuw aangeslagen: de vorige stem van deze toets laat los.
+    for v in voices.iter_mut().filter(|v| v.on && v.track == track && v.key == key && v.len.is_none()) {
+        v.len = Some((at - v.t0).max(1));
+    }
+    let slot = voices.iter().position(|v| !v.on).unwrap_or_else(|| {
+        // Vol: de oudste weg.
+        let mut best = 0;
+        for (i, v) in voices.iter().enumerate() {
+            if v.t0 < voices[best].t0 {
+                best = i;
+            }
+        }
+        best
+    });
+    voices[slot] = Voice { on: true, track, key, vel, preset, t0: at, len: None };
+}
+
+/// De MIDI-ingangen van deze computer, open zolang de motor draait. Een poort houdt zijn
+/// nummer zolang de motor draait (ook als hij even weg is).
+pub struct MidiInputs {
+    tx: Arc<Mutex<rtrb::Producer<LiveMsg>>>,
+    names: Mutex<Vec<String>>,
+    open: Mutex<Vec<(String, midir::MidiInputConnection<()>)>>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortInfo {
+    pub name: String,
+    pub open: bool,
+}
+
+const CLIENT: &str = "OhMyDAW";
+
+impl MidiInputs {
+    pub fn new(tx: Arc<Mutex<rtrb::Producer<LiveMsg>>>) -> MidiInputs {
+        MidiInputs { tx, names: Mutex::new(vec![]), open: Mutex::new(vec![]) }
+    }
+
+    /// Het nummer van een poort (een nieuwe naam krijgt het volgende).
+    pub fn port_id(&self, name: &str) -> u8 {
+        let mut names = self.names.lock().unwrap();
+        match names.iter().position(|n| n == name) {
+            Some(i) => i.min(MAX_PORTS - 1) as u8,
+            None => {
+                names.push(name.to_string());
+                (names.len() - 1).min(MAX_PORTS - 1) as u8
+            }
+        }
+    }
+
+    pub fn port_name(&self, id: u8) -> Option<String> {
+        self.names.lock().unwrap().get(id as usize).cloned()
+    }
+
+    /// Nieuwe ingangen openen, verdwenen ingangen sluiten. Geeft de ingangen van nu.
+    pub fn refresh(&self) -> Vec<PortInfo> {
+        let Ok(probe) = midir::MidiInput::new(CLIENT) else { return vec![] };
+        let now: Vec<(midir::MidiInputPort, String)> = probe
+            .ports()
+            .into_iter()
+            .filter_map(|p| probe.port_name(&p).ok().map(|n| (p, n)))
+            .collect();
+        let mut open = self.open.lock().unwrap();
+        open.retain(|(n, _)| now.iter().any(|(_, m)| m == n));
+        let mut out = vec![];
+        for (port, name) in &now {
+            if !open.iter().any(|(n, _)| n == name) {
+                let id = self.port_id(name);
+                let tx = self.tx.clone();
+                if let Ok(mut input) = midir::MidiInput::new(CLIENT) {
+                    input.ignore(midir::Ignore::All);
+                    let cb = move |_: u64, bytes: &[u8], _: &mut ()| {
+                        if let Some(kind) = parse(bytes) {
+                            if let Ok(mut t) = tx.lock() {
+                                let _ = t.push(LiveMsg { port: id, kind, at: Instant::now() });
+                            }
+                        }
+                    };
+                    if let Ok(c) = input.connect(port, "ohmydaw-in", cb, ()) {
+                        open.push((name.clone(), c));
+                    }
+                }
+            }
+            out.push(PortInfo { name: name.clone(), open: open.iter().any(|(n, _)| n == name) });
+        }
+        out
+    }
+
+    /// Een bericht alsof het van poort `port` kwam (proeven, en later een toetsenbord op het scherm).
+    pub fn inject(&self, port: Option<&str>, bytes: &[u8]) -> bool {
+        let id = port.map(|p| self.port_id(p)).unwrap_or(0);
+        match parse(bytes) {
+            Some(kind) => self.tx.lock().map(|mut t| t.push(LiveMsg { port: id, kind, at: Instant::now() }).is_ok()).unwrap_or(false),
+            None => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::synth::preset;
+
+    #[test]
+    fn berichten_lezen() {
+        assert_eq!(parse(&[0x90, 60, 100]), Some(MsgKind::Note { key: 60, vel: 100 }));
+        assert_eq!(parse(&[0x93, 60, 0]), Some(MsgKind::Note { key: 60, vel: 0 }));
+        assert_eq!(parse(&[0x80, 61, 64]), Some(MsgKind::Note { key: 61, vel: 0 }));
+        assert_eq!(parse(&[0xB0, 64, 127]), Some(MsgKind::Sustain(true)));
+        assert_eq!(parse(&[0xB0, 64, 0]), Some(MsgKind::Sustain(false)));
+        assert_eq!(parse(&[0xB0, 123, 0]), Some(MsgKind::AllOff));
+        assert_eq!(parse(&[0xB0, 7, 100]), None);
+        assert_eq!(parse(&[0xF8]), None);
+        assert_eq!(parse(&[]), None);
+    }
+
+    #[test]
+    fn sustain_houdt_vast_tot_het_pedaal_omhoog_gaat() {
+        let mut s = Sustain::default();
+        let mut got = vec![];
+        let mut run = |s: &mut Sustain, k: MsgKind, got: &mut Vec<(u8, u8)>| s.apply(0, k, |a, b| got.push((a, b)));
+        run(&mut s, MsgKind::Note { key: 60, vel: 90 }, &mut got);
+        run(&mut s, MsgKind::Sustain(true), &mut got);
+        run(&mut s, MsgKind::Note { key: 60, vel: 0 }, &mut got);
+        assert_eq!(got, vec![(60, 90)]);
+        // Opnieuw aanslaan terwijl hij doorklinkt: eerst los, dan aan.
+        run(&mut s, MsgKind::Note { key: 60, vel: 70 }, &mut got);
+        run(&mut s, MsgKind::Note { key: 60, vel: 0 }, &mut got);
+        run(&mut s, MsgKind::Note { key: 64, vel: 80 }, &mut got);
+        run(&mut s, MsgKind::Note { key: 64, vel: 0 }, &mut got);
+        run(&mut s, MsgKind::Sustain(false), &mut got);
+        // Het pedaal is nog ingetrapt: 60 en 64 klinken door tot het omhoog gaat.
+        assert_eq!(got, vec![(60, 90), (60, 0), (60, 70), (64, 80), (60, 0), (64, 0)]);
+        // Los zonder aan: niets.
+        got.clear();
+        run(&mut s, MsgKind::Note { key: 50, vel: 0 }, &mut got);
+        assert!(got.is_empty());
+    }
+
+    fn m(pos: f64, lap: u64, key: u8, vel: u8) -> RecMsg {
+        RecMsg { pos, lap, port: 0, key, vel }
+    }
+
+    #[test]
+    fn noten_uit_berichten() {
+        let ev = [m(100.0, 0, 60, 90), m(150.0, 0, 64, 70), m(200.0, 0, 60, 0), m(260.0, 0, 64, 0)];
+        let n = assemble(&ev, None, None);
+        assert_eq!(n.len(), 2);
+        assert_eq!((n[0].start, n[0].length, n[0].pitch, n[0].vel), (100.0, 100.0, 60, 90));
+        assert_eq!((n[1].start, n[1].length, n[1].pitch), (150.0, 110.0, 64));
+    }
+
+    #[test]
+    fn aan_zonder_los_houdt_op_bij_het_eind_en_dubbel_aan_sluit_de_vorige() {
+        let ev = [m(0.0, 0, 60, 90), m(50.0, 0, 60, 80), m(80.0, 0, 62, 70)];
+        let n = assemble(&ev, None, Some((120.0, 0)));
+        assert_eq!(n.iter().map(|x| (x.start, x.length, x.pitch)).collect::<Vec<_>>(), vec![(0.0, 50.0, 60), (50.0, 70.0, 60), (80.0, 40.0, 62)]);
+    }
+
+    #[test]
+    fn lusrondes_apart_en_over_de_grens() {
+        // Lus 1000..2000. Een noot op 2010 in ronde 0 hoort bij ronde 1 op 1010; een noot op
+        // 990 in ronde 2 (terug over de grens getrokken) bij ronde 1 op 1990.
+        let ev = [m(1100.0, 0, 60, 90), m(1200.0, 0, 60, 0), m(2010.0, 0, 62, 90), m(2050.0, 0, 62, 0), m(990.0, 2, 64, 90), m(1100.0, 2, 64, 0)];
+        let n = assemble(&ev, Some((1000.0, 2000.0)), None);
+        assert_eq!(n.iter().map(|x| (x.lap, x.start, x.pitch)).collect::<Vec<_>>(), vec![(0, 1100.0, 60), (1, 1010.0, 62), (1, 1990.0, 64)]);
+        // Over de grens: houdt op aan het eind van zijn ronde.
+        assert_eq!(n[2].length, 10.0);
+    }
+
+    struct G;
+    impl Gains for G {
+        fn gains(&self, _t: usize) -> Option<(f32, f32)> {
+            Some((0.5, 0.5))
+        }
+        fn peak(&self, _t: usize, _l: f32, _r: f32) {}
+    }
+
+    #[test]
+    fn live_spelen_klinkt_en_houdt_op() {
+        let sr = 48000;
+        let (side, mut live, _render) = link(sr);
+        let targets = LiveTargets { list: vec![LiveTarget { track: 0, port: None, synth: Some(preset("keys")) }] };
+        let heard = Heard { playing: false, record: false, pos: 0.0, lap: 0, delay: 0.0 };
+        let t = Instant::now();
+        side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: MsgKind::Note { key: 60, vel: 100 }, at: t }).unwrap();
+        let (mut l, mut r) = (vec![0f32; 256], vec![0f32; 256]);
+        live.process(&targets, &heard, t, &G, &mut l, &mut r);
+        // Gespeeld op het moment van de callback: hoort op het laatste monster.
+        assert!(l[..255].iter().all(|v| *v == 0.0));
+        let mut loud = 0f32;
+        for _ in 0..20 {
+            l.fill(0.0);
+            r.fill(0.0);
+            live.process(&targets, &heard, t, &G, &mut l, &mut r);
+            loud = loud.max(l.iter().fold(0f32, |m, v| m.max(v.abs())));
+        }
+        assert!(loud > 0.01, "{loud}");
+        side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: MsgKind::Note { key: 60, vel: 0 }, at: t }).unwrap();
+        // Na de release (0,25 s) stil, en de stem is vrij.
+        for _ in 0..60 {
+            l.fill(0.0);
+            live.process(&targets, &heard, t, &G, &mut l, &mut r);
+        }
+        assert!(l.iter().all(|v| *v == 0.0));
+        assert!(live.voices.iter().all(|v| !v.on));
+    }
+
+    #[test]
+    fn opnemen_zet_de_plek_die_je_hoorde() {
+        let (side, mut live, _render) = link(1000);
+        let mut rec = side.rec_rx;
+        let targets = LiveTargets::default();
+        let t = Instant::now();
+        // Buffer van 100 monsters op plek 5000; de noot kwam net binnen (hoort op monster 99),
+        // vertraging buffer plus uitgang = 130.
+        let heard = Heard { playing: true, record: true, pos: 5000.0, lap: 3, delay: 130.0 };
+        side.tx.lock().unwrap().push(LiveMsg { port: 2, kind: MsgKind::Note { key: 67, vel: 101 }, at: t }).unwrap();
+        let (mut l, mut r) = (vec![0f32; 100], vec![0f32; 100]);
+        live.process(&targets, &heard, t, &G, &mut l, &mut r);
+        assert_eq!(rec.pop().unwrap(), RecMsg { pos: 5000.0 + 99.0 - 130.0, lap: 3, port: 2, key: 67, vel: 101 });
+    }
+
+    #[test]
+    fn een_plug_in_doel_krijgt_events() {
+        let (side, mut live, mut render) = link(1000);
+        let targets = LiveTargets { list: vec![LiveTarget { track: 4, port: Some(1), synth: None }] };
+        let heard = Heard { playing: true, record: false, pos: 0.0, lap: 0, delay: 0.0 };
+        let t = Instant::now();
+        side.tx.lock().unwrap().push(LiveMsg { port: 1, kind: MsgKind::Note { key: 40, vel: 50 }, at: t }).unwrap();
+        // Andere poort: niet voor dit spoor.
+        side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: MsgKind::Note { key: 41, vel: 50 }, at: t }).unwrap();
+        let (mut l, mut r) = (vec![0f32; 64], vec![0f32; 64]);
+        live.process(&targets, &heard, t, &G, &mut l, &mut r);
+        let (track, e) = render.plug_rx.pop().unwrap();
+        assert_eq!((track, ohmydaw_plugins::shm::NoteEvent::unpack(e)), (4, ohmydaw_plugins::shm::NoteEvent::On { frame: 0, key: 40, vel: 50 }));
+        assert!(render.plug_rx.pop().is_err());
+    }
+}

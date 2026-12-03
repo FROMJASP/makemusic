@@ -12,6 +12,7 @@ pub mod disk;
 pub mod engine;
 pub mod fx;
 pub mod instrument;
+pub mod midiin;
 pub mod monitor;
 pub mod playback;
 pub mod pool;

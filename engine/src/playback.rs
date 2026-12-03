@@ -5,7 +5,7 @@
 
 use crate::arrange::{pan_mono, Arrangement, Mixdown};
 use crate::click::ClickRenderer;
-use crate::fx::{chain_latency, run_chain, FxUnit, MAX_FX_SLOTS};
+use crate::fx::{chain_latency, instrument_slot, run_chain, FxUnit, MAX_FX_SLOTS};
 use crate::tempo::TempoMap;
 
 pub const NONE: u64 = u64::MAX;
@@ -74,6 +74,9 @@ pub struct Player {
     rack: Vec<Option<Box<FxUnit>>>,
     /// Per monster van de laatste buffer: zie `Meta`.
     pub meta: Vec<Meta>,
+    /// Kladblokken voor live spelen bij stilstand (`render_live`).
+    live_l: Vec<f32>,
+    live_r: Vec<f32>,
 }
 
 impl Player {
@@ -91,6 +94,8 @@ impl Player {
             master_peaks: [0.0; 2],
             rack: (0..MAX_FX_SLOTS).map(|_| None).collect(),
             meta: vec![Meta::default(); max_frames],
+            live_l: vec![0.0; max_frames],
+            live_r: vec![0.0; max_frames],
             // 4 ms
             fade_step: 1.0 / (0.004 * sample_rate as f32),
         }
@@ -144,6 +149,66 @@ impl Player {
 
     pub fn pool(&self) -> Option<&crate::pool::Pool> {
         self.mixdown.pool()
+    }
+
+    /// Live noten van een keyboard (spoor, event) voor het volgende blok met `render`.
+    pub fn push_live(&mut self, track: u16, event: u32) {
+        if self.mixdown.live.len() < self.mixdown.live.capacity() {
+            self.mixdown.live.push((track, event));
+        }
+    }
+
+    /// Live spelen bij stilstand (midiin.rs): alleen de keten van de sporen `tracks` met een
+    /// instrument-plug-in, met de live noten `events` (spoor, event; met `all_off` eerst alles
+    /// uit), door fader en pan van het spoor en de master. Telt op bij `l` en `r`.
+    pub fn render_live(&mut self, arr: &Arrangement, tracks: &[usize], events: &[(u16, u32)], all_off: bool, pos: u64, l: &mut [f32], r: &mut [f32]) {
+        use ohmydaw_plugins::shm::{NoteEvent, MAX_EVENTS};
+        let n = l.len();
+        if self.live_l.len() < n {
+            self.live_l.resize(n, 0.0);
+            self.live_r.resize(n, 0.0);
+        }
+        let mut sounded = false;
+        for &ti in tracks {
+            let Some(t) = arr.tracks.get(ti) else { continue };
+            let Some((bridge, slot)) = instrument_slot(&t.fx, &self.rack) else { continue };
+            let mut buf = [0u32; MAX_EVENTS];
+            let mut k = 0;
+            if all_off {
+                buf[0] = NoteEvent::AllOff { frame: 0 }.pack();
+                k = 1;
+            }
+            for &(tt, e) in events {
+                if tt as usize == ti && k < buf.len() {
+                    buf[k] = e;
+                    k += 1;
+                }
+            }
+            bridge.set_events(slot, &buf[..k]);
+            let (ll, lr) = (&mut self.live_l[..n], &mut self.live_r[..n]);
+            ll.fill(0.0);
+            lr.fill(0.0);
+            run_chain(&t.fx, &mut self.rack, pos, ll, lr, true, None);
+            let (mut ml, mut mr) = (0f32, 0f32);
+            for i in 0..n {
+                let (a, b) = crate::arrange::pan_stereo(t.pan, ll[i] * t.gain, lr[i] * t.gain);
+                l[i] += a * arr.master;
+                r[i] += b * arr.master;
+                ml = ml.max(a.abs());
+                mr = mr.max(b.abs());
+            }
+            if let Some(p) = self.mixdown.peaks.get_mut(ti) {
+                p[0] = p[0].max(ml);
+                p[1] = p[1].max(mr);
+            }
+            sounded = true;
+        }
+        if sounded {
+            for i in 0..n {
+                self.master_peaks[0] = self.master_peaks[0].max(l[i].abs());
+                self.master_peaks[1] = self.master_peaks[1].max(r[i].abs());
+            }
+        }
     }
 
     /// Hoeveel er nog af te tellen is.
