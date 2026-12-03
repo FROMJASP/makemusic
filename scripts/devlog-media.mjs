@@ -97,14 +97,15 @@ const SHOTS = {
     clip(
       "midi",
       async (p) => {
-        await project(p, { tracks: 1, drums: true });
-        await p.locator(".lane.addrow").hover();
-        await p.locator(".addtrk").click();
-        await p.locator(".ctxmenu button", { hasText: "MIDI track" }).click();
-        await p.waitForSelector(".proll");
-        await p.waitForTimeout(500);
+        await project(p, { tracks: 2, drums: true });
       },
       async (p) => {
+        // Eén soort spoor: dubbelklik op een lege plek van een gewoon spoor maakt een MIDI-blok.
+        const lane = await p.locator(".lane.trk[data-track] > .tl").last().boundingBox();
+        await glide(p, { x: lane.x + 300, y: lane.y - 40 }, { x: lane.x + 20, y: lane.y + lane.height - 10 }, 600);
+        await p.mouse.dblclick(lane.x + 20, lane.y + lane.height - 10);
+        await p.waitForSelector(".proll");
+        await p.waitForTimeout(900);
         const g = await p.locator(".proll .prgrid").boundingBox();
         const y = (pitch) => g.y + (127 - pitch) * 12 + 6;
         const x = (beat) => g.x + beat * 40;

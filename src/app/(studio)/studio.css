@@ -2132,3 +2132,4 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .proll .pv.on { background: #fff; }
 .studio .instbtn { all: unset; cursor: var(--cur-pointer); height: 20px; padding: 0 8px; border-radius: 10px; background: #1d1d1f; border: 1px solid #111; color: var(--ink); font-size: 11px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
 .studio .instbtn:hover { background: #2a2a2d; }
+.studio .instbtn.auto { color: var(--ink2); border-style: dashed; }

@@ -63,9 +63,16 @@ export interface TrackSpec {
   hiddenTakes?: string[];
   /** Verborgen in het Edit-venster (en de mixer); in de Tracks-lijst grijs, H laat hem even zien. */
   hidden?: boolean;
-  /** Een geluidsspoor (standaard), een drumspoor met een sequencer, een MIDI-spoor met een instrument, of een groep (een bus voor andere sporen). */
+  /**
+   * Een gewoon spoor (standaard), een drumspoor met een sequencer, of een groep (een bus voor andere
+   * sporen). Een gewoon spoor kan audio-regions én MIDI-blokken hebben (zoals in REAPER): wat het is volgt
+   * uit wat erop staat. "midi" is van app 0.39.0 en wordt bij openen een gewoon spoor (`adoptMidiKind`).
+   */
   kind?: "audio" | "drums" | "midi" | "group";
-  /** Bij een MIDI-spoor: het instrument (het eigen instrument of een plug-in). Zonder: Keys. */
+  /**
+   * Het instrument vooraan in de keten: het speelt de MIDI-blokken van dit spoor (het eigen instrument of
+   * een plug-in). Zonder, maar met MIDI-blokken: het eigen instrument (`instrumentOf`).
+   */
   instrument?: Instrument;
   /** Het id van de groep waar dit spoor in speelt (in plaats van de master). */
   group?: string;

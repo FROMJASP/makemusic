@@ -23,7 +23,7 @@ export function usesPlugins(song: SongData): boolean {
 
 /** Of een project MIDI-sporen met noten heeft: die klinken alleen in de motor, dus dan exporteert de motor. */
 export function usesMidi(song: SongData): boolean {
-  return tracksOf(song).some((t) => t.kind === "midi" && (song.midiClips?.[t.id] ?? []).some((c) => c.notes.length > 0));
+  return tracksOf(song).some((t) => t.kind !== "drums" && t.kind !== "group" && (song.midiClips?.[t.id] ?? []).some((c) => c.notes.length > 0));
 }
 
 const safe = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() || "OhMyDAW";

@@ -23,7 +23,7 @@ import { fxKey, fxLanes, inSeconds, PAN, VOLUME, type Automation } from "@/lib/a
 import { EFFECTS, type Effect, type EffectType } from "@/lib/effects";
 import type { FxSpec } from "@/lib/engine";
 import { liveSends, sendKey } from "@/lib/sends";
-import { DEFAULT_INSTRUMENT, notesInSeconds } from "@/lib/midi";
+import { instrumentOf, notesInSeconds, type Instrument } from "@/lib/midi";
 
 /** Een vooraf uitgerekend spoor zoals de motor het kent. */
 export interface Stem {
@@ -38,13 +38,14 @@ export interface Stem {
  * weigert de compiler tot hier staat hoe die klinkt: zo kan er geen spoor
  * stilletjes ontbreken in de motor.
  */
-function playedAs(kind: NonNullable<TrackSpec["kind"]>): "regions" | "stem" | "bus" | "notes" {
+function playedAs(kind: NonNullable<TrackSpec["kind"]>): "regions" | "stem" | "bus" {
   switch (kind) {
     case "audio":
       return "regions";
     case "midi":
-      // De motor speelt de noten zelf met het instrument van het spoor (vanaf 0.35.0).
-      return "notes";
+      // Van app 0.39.0; wordt bij openen een gewoon spoor (adoptMidiKind). Een gewoon spoor speelt zijn
+      // regions en, met een instrument, zijn MIDI-blokken (de motor rekent de noten zelf).
+      return "regions";
     case "drums":
       return "stem";
     case "group":
@@ -90,7 +91,6 @@ export const inStemGroup = (song: SongData, tr: TrackSpec, fx = false) => {
 export const needsStem = (tr: TrackSpec, fx = false) => {
   const how = playedAs(tr.kind ?? "audio");
   if (how === "bus") return isStemGroup(tr, fx);
-  if (how === "notes") return false;
   return how === "stem" || (!fx && (tr.inserts?.length ?? 0) > 0);
 };
 
@@ -138,8 +138,7 @@ export function insertSpecs(inserts: Effect[] | undefined, lanes: Automation | u
 }
 
 /** Het instrument van een MIDI-spoor zoals de motor het krijgt. */
-export function instrumentSpec(tr: TrackSpec): NonNullable<ArrangementSpec["tracks"][number]["instrument"]> {
-  const i = tr.instrument ?? DEFAULT_INSTRUMENT;
+export function instrumentSpec(i: Instrument): NonNullable<ArrangementSpec["tracks"][number]["instrument"]> {
   if (i.type === "synth") return { type: "synth", preset: i.preset };
   return { type: "plugin", plugin: { format: i.plugin.format, path: i.plugin.path, id: i.plugin.id, ...(i.state ? { state: i.state } : {}) } };
 }
@@ -253,9 +252,7 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
         .map((tr) =>
           needsStem(tr, fx)
             ? { ...stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase, tr.automation), ...fxOf(tr), bus: groupOf(song, tr)?.id }
-            : tr.kind === "midi"
-              ? { id: tr.id, volumeDb: tr.volumeDb ?? 0, pan: tr.pan ?? 0, audible: audible(tr.id), invert: !!tr.phase, ...auto(tr.automation), ...fxOf(tr), bus: groupOf(song, tr)?.id, regions: [], notes: notesInSeconds(song.midiClips?.[tr.id], barDur), instrument: instrumentSpec(tr) }
-              : tr.kind === "group"
+            : tr.kind === "group"
               ? { id: tr.id, volumeDb: tr.volumeDb ?? 0, pan: tr.pan ?? 0, audible: audible(tr.id), invert: !!tr.phase, ...auto(tr.automation), ...fxOf(tr), isBus: true, regions: [] }
               : {
                 id: tr.id,
@@ -277,6 +274,11 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
                   // Alleen als hij afwijkt: een motor van voor de tape-stand kent het veld niet.
                   ...(Math.abs(speed(r) - 1) > 1e-9 ? { rate: speed(r) } : {}),
                 })),
+                // Met een instrument speelt de motor ook de MIDI-blokken van dit spoor.
+                ...(() => {
+                  const inst = instrumentOf(tr, song);
+                  return inst ? { notes: notesInSeconds(song.midiClips?.[tr.id], barDur), instrument: instrumentSpec(inst) } : {};
+                })(),
               },
         ),
     ],

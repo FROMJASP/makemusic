@@ -156,15 +156,15 @@ export function ParityRunner() {
         ] };
         const pad: MidiClip = { id: "mc3", start: 1, bars: 2, notes: [55, 59, 62].map((p, i) => ({ id: `p${i}`, pitch: p, start: 0, length: 6, vel: 80 })) };
         song.tracks!.push(
-          { id: "syn", name: "Keys", channel: 0, armed: false, kind: "midi", instrument: { type: "synth", preset: "keys" }, volumeDb: -4, pan: -0.5 },
-          { id: "bas", name: "Bass", channel: 0, armed: false, kind: "midi", instrument: { type: "synth", preset: "bass" }, volumeDb: 2, pan: 0.1 },
-          { id: "pad", name: "Pad", channel: 0, armed: false, kind: "midi", instrument: { type: "synth", preset: "pad" }, pan: 0.7 },
+          { id: "syn", name: "Keys", channel: 0, armed: false, instrument: { type: "synth", preset: "keys" }, volumeDb: -4, pan: -0.5 },
+          { id: "bas", name: "Bass", channel: 0, armed: false, instrument: { type: "synth", preset: "bass" }, volumeDb: 2, pan: 0.1 },
+          { id: "pad", name: "Pad", channel: 0, armed: false, instrument: { type: "synth", preset: "pad" }, pan: 0.7 },
         );
         song.midiClips = { syn: [keys], bas: [bass], pad: [pad] };
         midiRef = {
           bpm: song.bpm,
           masterDb: song.mix!.masterDb,
-          tracks: song.tracks!.filter((t) => t.kind === "midi").map((t) => ({ volumeDb: t.volumeDb ?? 0, pan: t.pan ?? 0, preset: t.instrument?.type === "synth" ? t.instrument.preset : "keys", clips: song.midiClips![t.id] })),
+          tracks: song.tracks!.filter((t) => song.midiClips?.[t.id]).map((t) => ({ volumeDb: t.volumeDb ?? 0, pan: t.pan ?? 0, preset: t.instrument?.type === "synth" ? t.instrument.preset : "keys", clips: song.midiClips![t.id] })),
         };
       }
       ["C", "Am", "F", "G"].forEach((c, i) => (song.sections[0].bars[i].chord = c));

@@ -10,6 +10,7 @@ import { buildSpec, needsStem, stemMembers, stemsNeeded, stemKey, takeSegments }
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "../src/lib/comps";
 import { defaultKit } from "../src/lib/drums";
 import { bars, type SongData } from "../src/lib/song";
+import { adoptMidiKind } from "../src/lib/midi";
 import { newEffect, newPluginEffect } from "../src/lib/effects";
 import { fxKey, paramsOf, sorted, valueAt } from "../src/lib/automation";
 
@@ -252,13 +253,19 @@ check("lus: een take per ronde", takeSegments({ ...base, to: 4, looping: true, s
     bpm: 120,
     sections: [{ id: "a", name: "A", bars: bars(4) }],
     tracks: [
-      { id: "m", name: "Keys", channel: 0, armed: false, kind: "midi", volumeDb: -2, pan: 0.3 },
-      { id: "p", name: "Pluck", channel: 0, armed: false, kind: "midi", instrument: { type: "synth", preset: "pluck" } },
-      { id: "v", name: "Plug", channel: 0, armed: false, kind: "midi", instrument: { type: "plugin", plugin: { format: "clap", path: "/p/Surge.clap", id: "org.surge", name: "Surge" }, state: "QQ==" } },
+      { id: "m", name: "Keys", channel: 0, armed: false, volumeDb: -2, pan: 0.3 },
+      { id: "p", name: "Pluck", channel: 0, armed: false, instrument: { type: "synth", preset: "pluck" } },
+      { id: "v", name: "Plug", channel: 0, armed: false, instrument: { type: "plugin", plugin: { format: "clap", path: "/p/Surge.clap", id: "org.surge", name: "Surge" }, state: "QQ==" } },
     ],
     midiClips: { m: [{ id: "c", start: 1, bars: 1, notes: [{ id: "n", pitch: 60, start: 1, length: 0.5, vel: 90 }] }] },
   };
-  check("MIDI-spoor is geen stem", stemsNeeded(midi, new Set(), true), []);
+  check("spoor met MIDI is geen stem", stemsNeeded(midi, new Set(), true), []);
+  // Eén soort spoor: zonder blokken en zonder instrument een gewoon audiospoor.
+  const plain = buildSpec({ song: { ...midi, midiClips: {} }, takes: [], audible: () => true, stems: {}, fx: true });
+  check("zonder MIDI geen instrument", [plain.tracks[0].instrument, plain.tracks[0].notes], [undefined, undefined]);
+  // Van 0.39.0: kind "midi" wordt bij openen een gewoon spoor met een instrument.
+  const old = { tracks: [{ id: "x", name: "MIDI", channel: 0, armed: false, kind: "midi" as const }] };
+  check("oud MIDI-spoor wordt gewoon", [adoptMidiKind(old), old.tracks[0].kind, (old.tracks[0] as { instrument?: unknown }).instrument], [true, undefined, { type: "synth", preset: "keys" }]);
   const ms = buildSpec({ song: midi, takes: [], audible: () => true, stems: {}, fx: true });
   const mt = ms.tracks.find((t) => t.id === "m");
   check("MIDI-noten in seconden", mt?.notes, [{ start: 2.5, length: 0.25, pitch: 60, vel: 90 }]);

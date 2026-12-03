@@ -73,7 +73,7 @@ import { FxWindow } from "./FxWindow";
 import { effectName, MAX_INSERTS, newEffect, newPluginEffect, type Effect, type EffectType } from "@/lib/effects";
 import { MidiClipView } from "./MidiClip";
 import { PianoRoll } from "./PianoRoll";
-import { barsFor, DEFAULT_INSTRUMENT, instrumentName, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
+import { adoptMidiKind, barsFor, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
 import { DrumClipView } from "./DrumClip";
 import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from "@/lib/drums";
 import { clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplicateRegions, duplicateRegionsIn, overlaps, placeClip } from "@/lib/rangeEdit";
@@ -160,8 +160,11 @@ const INSTRUMENT_PLUGINS = false;
 
 /** Een drum- of MIDI-blok: dezelfde bediening op de tijdlijn. */
 type AnyClip = DrumClip | MidiClip;
-const isClipTrack = (t: TrackSpec | undefined) => t?.kind === "drums" || t?.kind === "midi";
-const isMidi = (d: SongData, tid: string) => tracksOf(d).find((t) => t.id === tid)?.kind === "midi";
+/** Een spoor met blokken: een drumspoor, of een gewoon spoor (dat MIDI-blokken kan hebben naast zijn regions). */
+const isClipTrack = (t: TrackSpec | undefined) => !!t && t.kind !== "group";
+/** Een gewoon spoor (geen drums, geen groep): zijn blokken zijn MIDI-blokken. */
+const hasRegions = (t: TrackSpec | undefined) => !!t && t.kind !== "drums" && t.kind !== "group";
+const isMidi = (d: SongData, tid: string) => hasRegions(tracksOf(d).find((t) => t.id === tid));
 function clipsIn(d: SongData, tid: string): AnyClip[] {
   return (isMidi(d, tid) ? d.midiClips?.[tid] : d.drumClips?.[tid]) ?? [];
 }
@@ -178,6 +181,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [data, setData] = useState<SongData>(() => {
     const d = structuredClone(song.data) as SongData;
     growToFit(d, initialTakes);
+    // MIDI-sporen van 0.39.0 worden een gewoon spoor met een instrument (één soort spoor, zoals in REAPER).
+    adoptMidiKind(d);
     // Groepen van voor de groene aux krijgen die kleur alsnog (een eigen kleur blijft).
     for (const t of d.tracks ?? []) if (t.kind === "group" && !t.color) t.color = GROUP_GREEN;
     return d;
@@ -636,25 +641,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * Een spoor erbij, mono of stereo, zoals bij New Track in Pro Tools. Het krijgt
    * de eerste ingang die nog vrij is; een stereospoor een vrij paar (1-2, 3-4).
    */
-  function addTrack(stereo: boolean, kind: "audio" | "drums" | "midi" | "group" = "audio", members: string[] = []) {
+  function addTrack(stereo: boolean, kind: "audio" | "drums" | "group" = "audio", members: string[] = []) {
     setAddMenu(false);
-    if (kind === "midi") {
-      // Een MIDI-spoor met het eigen instrument en meteen een leeg blok van vier maten op de cursor.
-      const id = crypto.randomUUID();
-      const cid = crypto.randomUUID();
-      const at = Math.max(0, Math.floor(cursor));
-      update((d) => {
-        const list = tracksOf(d);
-        const like = list.find((t) => t.id === selected)?.height;
-        const n = list.filter((t) => t.kind === "midi").length;
-        d.tracks = [...list, { id, name: n ? `${s.midiTrackName} ${n + 1}` : s.midiTrackName, channel: 0, armed: false, kind: "midi", instrument: { ...DEFAULT_INSTRUMENT }, ...(like ? { height: like } : {}) }];
-        d.midiClips = { ...(d.midiClips ?? {}), [id]: [{ id: cid, start: at, bars: 4, notes: [] }] };
-      });
-      setSelected(id);
-      setSelTracks(new Set([id]));
-      setMidiEdit({ trackId: id, clipId: cid });
-      return;
-    }
     if (kind === "group") {
       const id = crypto.randomUUID();
       update((d) => {
@@ -953,7 +941,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Het instrument van een MIDI-spoor: het eigen instrument met een preset, of een instrument-plug-in. */
   function openInstrumentMenu(e: React.MouseEvent, tr: TrackSpec) {
     e.stopPropagation();
-    const cur = tr.instrument ?? DEFAULT_INSTRUMENT;
+    const cur = instrumentOf(tr, data) ?? DEFAULT_INSTRUMENT;
     const plugs = (pluginLibrary()?.plugins ?? []).filter((p) => !isEffectPlugin(p));
     ctx.open(e, [
       { kind: "title" as const, label: s.builtInSynth.toUpperCase() },
@@ -970,13 +958,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           }))
         : [{ label: s.noInstrumentPlugins, disabled: true, onClick: () => {} }]),
       ]),
+      ...(tr.instrument ? [{ kind: "sep" as const }, { label: s.removeInstrument, onClick: () => updateTrack(tr.id, (x) => void delete x.instrument) }] : []),
     ]);
   }
   function instrumentButton(tr: TrackSpec) {
     return (
-      <button className="instbtn" title={s.instrumentWord} onClick={(e) => openInstrumentMenu(e, tr)} onContextMenu={(e) => { e.preventDefault(); openInstrumentMenu(e, tr); }}>
+      <button className={`instbtn ${tr.instrument ? "" : "auto"}`} title={s.instrumentWord} onClick={(e) => openInstrumentMenu(e, tr)} onContextMenu={(e) => { e.preventDefault(); openInstrumentMenu(e, tr); }}>
         <svg className="ico" viewBox="0 0 12 12" width="11" height="11"><rect x="0.5" y="2" width="11" height="8" rx="1" fill="none" stroke="currentColor" /><path d="M3.5 2v5M6 2v5M8.5 2v5" stroke="currentColor" strokeWidth="1.4" /></svg>
-        {instrumentName(tr.instrument)}
+        {instrumentName(instrumentOf(tr, data) ?? undefined)}
       </button>
     );
   }
@@ -989,7 +978,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: s.monoTrack, hint: hot.label("newMono") || undefined, onClick: () => addTrack(false) },
       { label: s.stereoTrack, hint: hot.label("newStereo") || undefined, onClick: () => addTrack(true) },
       { label: s.drumTrack, onClick: () => addTrack(false, "drums") },
-      { label: s.midiTrack, onClick: () => addTrack(false, "midi") },
       { label: s.groupTrack, onClick: () => addTrack(false, "group") },
       { kind: "sep" },
       { label: s.importAudioMenu, hint: hot.label("importAudio") || undefined, onClick: () => askImport() },
@@ -1050,9 +1038,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const rangeHasContent = () =>
     !!sel &&
     rangeTracks.some((t) =>
-      isClipTrack(t)
-        ? clipsIn(data, t.id).some((c) => overlaps(c.start, c.start + c.bars, sel.from, sel.to))
-        : regionsOf(data, takes, t.id, firstTrackId).some((r) => overlaps(r.start, regionEnd(r, rbpm), sel.from, sel.to)),
+      clipsIn(data, t.id).some((c) => overlaps(c.start, c.start + c.bars, sel.from, sel.to)) ||
+      (hasRegions(t) && regionsOf(data, takes, t.id, firstTrackId).some((r) => overlaps(r.start, regionEnd(r, rbpm), sel.from, sel.to))),
     );
   /**
    * Ctrl/Cmd+D. Met een tijdselectie: wat erin ligt direct achter de selectie, en de
@@ -1073,7 +1060,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           if (isClipTrack(tr)) {
             const res = duplicateClipsIn(clipsIn(d, tid), sel.from, sel.to, len, id);
             if (res.ids.length) putClips(d, tid, res.list);
-          } else {
+          }
+          if (hasRegions(tr)) {
             const res = duplicateRegionsIn(regionsOf(d, takesRef.current, tid, firstTrackId), sel.from, sel.to, len, bpmD, id);
             if (res.ids.length) d.regions = { ...(d.regions ?? {}), [tid]: res.list };
           }
@@ -1133,9 +1121,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const bpmD = rbpmOf(d);
       for (const tid of ids) {
         const tr = tracksOf(d).find((t) => t.id === tid);
-        if (isClipTrack(tr)) {
-          if (clipsIn(d, tid).length) putClips(d, tid, clearClipsIn(clipsIn(d, tid), sel.from, sel.to, id));
-        } else {
+        if (isClipTrack(tr) && clipsIn(d, tid).length) putClips(d, tid, clearClipsIn(clipsIn(d, tid), sel.from, sel.to, id));
+        if (hasRegions(tr)) {
           d.regions = { ...(d.regions ?? {}), [tid]: clearRegionsIn(regionsOf(d, takesRef.current, tid, firstTrackId), sel.from, sel.to, bpmD, id) };
         }
       }
@@ -3470,6 +3457,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     inserts: insertsOf(strip),
     onAddInsert: (e: React.MouseEvent) =>
       ctx.open(e, [
+        // Een instrument vooraan in de keten maakt van een gewoon spoor een instrumentspoor.
+        ...(() => {
+          const tr = tracks.find((t) => t.id === strip);
+          if (!tr || !hasRegions(tr)) return [];
+          const cur = instrumentOf(tr, data);
+          return [
+            { kind: "title" as const, label: s.instrumentWord.toUpperCase() },
+            ...SYNTH_PRESETS.map((p) => ({
+              label: PRESET_NAMES[p],
+              checked: cur?.type === "synth" && cur.preset === p,
+              onClick: () => setInstrument(tr.id, { type: "synth", preset: p }),
+            })),
+            { kind: "sep" as const },
+          ];
+        })(),
         { kind: "title", label: s.fxAdd.toUpperCase() },
         ...(["eq", "comp", "reverb", "delay", "limiter"] as EffectType[]).map((t) => ({
           label: s.fxNames[t],
@@ -3637,10 +3639,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       selected: chosen.has(tr.id),
       onSelect: (e) => selectTrack(tr.id, e),
       movable: true,
-      input: (tr.kind ?? "audio") === "audio" ? inputSelect(tr) : undefined,
+      // Een instrumentspoor toont zijn instrument in plaats van de audio-ingang (en nog geen opnameknoppen: MIDI-opname is stap 4).
+      input: (tr.kind ?? "audio") === "audio" ? (instrumentOf(tr, data) ? instrumentButton(tr) : inputSelect(tr)) : undefined,
       buttons: (
         <>
-          {(tr.kind ?? "audio") === "audio" && <div className="row">{recButtons(tr)}</div>}
+          {(tr.kind ?? "audio") === "audio" && !instrumentOf(tr, data) && <div className="row">{recButtons(tr)}</div>}
           <div className="row">{soloMute(tr.id)}{phaseButton(tr)}</div>
         </>
       ),
@@ -4279,7 +4282,6 @@ tb("countIn") && (
                   <button {...hot.hk("newMono")} onClick={() => addTrack(false)}>{s.monoTrack}<kbd>{hot.label("newMono")}</kbd></button>
                   <button {...hot.hk("newStereo")} onClick={() => addTrack(true)}>{s.stereoTrack}<kbd>{hot.label("newStereo")}</kbd></button>
                   <button onClick={() => addTrack(false, "drums")}>{s.drumTrack}</button>
-                  <button onClick={() => addTrack(false, "midi")}>{s.midiTrack}</button>
                   <button onClick={() => addTrack(false, "group")}>{s.groupTrack}</button>
                   <button {...hot.hk("importAudio")} onClick={() => askImport()}>{s.importAudioMenu}<kbd>{hot.label("importAudio")}</kbd></button>
                 </span>
@@ -4691,7 +4693,7 @@ tb("countIn") && (
                       )}
                       </>}
                       slots={{
-                        ...((tr.kind ?? "audio") === "audio"
+                        ...((tr.kind ?? "audio") === "audio" && !instrumentOf(tr, data)
                           ? { rec: parts.rec && recButtons(tr, { rec: true }), monitor: parts.monitor && recButtons(tr, { monitor: true }) }
                           : {}),
                         solo: parts.solo && soloMute(tr.id, { solo: true }),
@@ -4705,7 +4707,7 @@ tb("countIn") && (
                           >
                             <svg className="ico" viewBox="0 0 10 10"><path d={tr.collapsed ? "M3 1v8l5-4z" : "M1 3h8L5 8z"} fill="currentColor" /></svg>
                           </button>
-                        ) : tr.kind === "midi" ? (
+                        ) : instrumentOf(tr, data) ? (
                           <button
                             className={`b grid ${midiEdit?.trackId === tr.id ? "on" : ""}`}
                             title={s.editNotes}
@@ -4731,7 +4733,7 @@ tb("countIn") && (
                             <svg className="ico" viewBox="0 0 10 10"><path d={openTakes[tr.id] ? "M1 3h8L5 8z" : "M3 1v8l5-4z"} fill="currentColor" /></svg>
                           </button>
                         ),
-                        input: (tr.kind ?? "audio") === "audio" ? parts.input && inputSelect(tr, "th-in num") : tr.kind === "midi" && parts.input && instrumentButton(tr),
+                        input: (tr.kind ?? "audio") === "audio" && parts.input && (instrumentOf(tr, data) ? instrumentButton(tr) : inputSelect(tr, "th-in num")),
                         takes: (tr.kind ?? "audio") === "audio" && parts.takeCount && (
                           <TakesChip
                             count={own.length}
@@ -4767,6 +4769,17 @@ tb("countIn") && (
                     className={`tl ${dropLane === tr.id ? "drop" : ""}`}
                     style={{ width, height: heightOf(tr) }}
                     {...tlProps}
+                    onDoubleClick={(e) => {
+                      // Dubbelklik op een lege plek van een gewoon spoor: een MIDI-blok (het spoor krijgt zo een instrument).
+                      if (!hasRegions(tr) || recording || (e.target as HTMLElement).closest(".clip")) return;
+                      const box = e.currentTarget.getBoundingClientRect();
+                      const at = Math.max(0, Math.floor((e.clientX - box.left) / barW));
+                      const id = crypto.randomUUID();
+                      editAnyClips(tr.id, (l) => placeClip(l, { id, start: at, bars: 1, notes: [] } as MidiClip));
+                      setSelected(tr.id);
+                      setSelClip({ trackId: tr.id, id });
+                      setMidiEdit({ trackId: tr.id, clipId: id });
+                    }}
                     onDragOver={(e) => {
                       if (recording || !(e.dataTransfer.types.includes("Files") || e.dataTransfer.types.includes(SAMPLE_DRAG))) return;
                       e.preventDefault();
@@ -4808,25 +4821,13 @@ tb("countIn") && (
                         }}
                       />
                     )}
-                    {tr.kind === "midi" && (
+                    {hasRegions(tr) && (
                       <>
-                        <div
-                          className="drumhit"
-                          title={s.midiClipHint}
-                          onDoubleClick={(e) => {
-                            const box = e.currentTarget.getBoundingClientRect();
-                            const at = Math.floor((e.clientX - box.left) / barW);
-                            const id = crypto.randomUUID();
-                            editAnyClips(tr.id, (l) => placeClip(l, { id, start: at, bars: 1, notes: [] } as MidiClip));
-                            setSelClip({ trackId: tr.id, id });
-                            setMidiEdit({ trackId: tr.id, clipId: id });
-                          }}
-                        />
                         {(data.midiClips?.[tr.id] ?? []).map((c) => (
                           <MidiClipView
                             key={c.id}
                             clip={c}
-                            name={instrumentName(tr.instrument)}
+                            name={instrumentName(instrumentOf(tr, data) ?? undefined)}
                             color={color}
                             barW={barW}
                             grid={grid}
@@ -5369,7 +5370,7 @@ tb("countIn") && (
       {(view === "edit" || midiFloat) && midiEdit && (() => {
         const tr = tracks.find((t) => t.id === midiEdit.trackId);
         const clip = data.midiClips?.[midiEdit.trackId]?.find((c) => c.id === midiEdit.clipId);
-        if (!tr || tr.kind !== "midi" || !clip) return null;
+        if (!tr || !hasRegions(tr) || !clip) return null;
         return (
           <PianoRoll
             track={tr}

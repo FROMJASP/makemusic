@@ -41,6 +41,33 @@ export type Instrument =
 
 export const DEFAULT_INSTRUMENT: Instrument = { type: "synth", preset: "keys" };
 
+/** Of een spoor MIDI-blokken met inhoud heeft (of een leeg blok: ook dan is het een instrumentspoor). */
+export const hasMidi = (d: { midiClips?: Record<string, MidiClip[]> }, trackId: string) => (d.midiClips?.[trackId]?.length ?? 0) > 0;
+
+/**
+ * Wat de MIDI-blokken van een spoor speelt, of null voor een gewoon audiospoor. Een gekozen instrument
+ * maakt een spoor een instrumentspoor; MIDI-blokken zonder gekozen instrument spelen het eigen instrument.
+ */
+export function instrumentOf(
+  tr: { kind?: string; instrument?: Instrument; id: string },
+  d: { midiClips?: Record<string, MidiClip[]> },
+): Instrument | null {
+  if (tr.kind === "drums" || tr.kind === "group") return null;
+  return tr.instrument ?? (hasMidi(d, tr.id) ? DEFAULT_INSTRUMENT : null);
+}
+
+/** Sporen van app 0.39.0 met `kind: "midi"` worden een gewoon spoor met een instrument. */
+export function adoptMidiKind(d: { tracks?: { kind?: string; instrument?: Instrument }[] }): boolean {
+  let changed = false;
+  for (const t of d.tracks ?? []) {
+    if (t.kind !== "midi") continue;
+    delete t.kind;
+    t.instrument ??= { ...DEFAULT_INSTRUMENT };
+    changed = true;
+  }
+  return changed;
+}
+
 export const instrumentName = (i: Instrument | undefined) => {
   const x = i ?? DEFAULT_INSTRUMENT;
   return x.type === "synth" ? PRESET_NAMES[x.preset] ?? "Keys" : x.plugin.name;

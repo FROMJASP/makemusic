@@ -23,15 +23,15 @@ export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
     version: "0.39.0",
-    title: "MIDI tracks",
+    title: "MIDI and a built-in synth",
     items: [
-      "New: MIDI tracks. Add one from + New track, and a four-bar clip is waiting for you with the piano roll open.",
+      "New: MIDI. There is no special MIDI track: double-click an empty spot on any track and you get a MIDI clip with the piano roll open. A track becomes an instrument track by what you put on it, like in REAPER.",
       "The piano roll: click to place a note and drag to make it longer, drag notes around, pull the right edge for length, right-click to delete, Ctrl-drag to select several. The velocity lane underneath sets how hard each note hits. Grid from 1/4 to 1/32, Alt for free placement, Q to quantize. It sits at the bottom or floats on its own.",
-      "Every MIDI track comes with a built-in synth that needs no samples: Keys, Bass, Pluck, Pad and Lead. Pick one from the instrument button in the track header.",
+      "A track with MIDI plays the built-in synth, which needs no samples: Keys, Bass, Pluck, Pad and Lead. Pick one from the instrument button in the track header, or put one at the top of the inserts.",
       "MIDI clips work like drum clips on the timeline: move, trim, split with Mod+E, duplicate with Mod+D, and everything undoes.",
       "Exporting a project with MIDI goes through the engine, so what you hear is what you get.",
     ],
-    media: [{ src: "/devlog/midi.mp4", alt: "Adding a MIDI track and drawing notes in the piano roll", caption: "Drawing notes in the piano roll" }],
+    media: [{ src: "/devlog/midi.mp4", alt: "Double-clicking a track to add a MIDI clip and drawing notes in the piano roll", caption: "Drawing notes in the piano roll" }],
   },  {
     date: "2026-12-03",
     version: "0.38.0",
