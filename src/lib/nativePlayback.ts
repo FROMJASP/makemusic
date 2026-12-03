@@ -344,6 +344,40 @@ export async function syncTakes(ids: string[], sampleRate: number): Promise<void
   );
 }
 
+// ---------------------------------------------------------------- golfvormen
+
+/**
+ * De golfvorm van een stuk take uit de motor (docs/zware-sessies.md, stap 4): de
+ * motor leest hem uit zijn peaktabel of van schijf, op precies de resolutie die het
+ * scherm vraagt. Niets wordt in de browser uitgepakt. Null als het niet kan (in de
+ * browser, de motor staat uit, een app van vóór 0.30.1): dan doet het scherm het zelf.
+ */
+export async function enginePeaks(id: string, fromSec: number, toSec: number, buckets: number): Promise<Float32Array[] | null> {
+  if (!hasEngine() || !running || buckets < 1 || !(toSec > fromSec)) return null;
+  const sr = running.sampleRate;
+  const n = Math.min(20000, Math.max(1, Math.round(buckets)));
+  const ask = async () => {
+    const buf = await engine.takePeaks(id, Math.round(fromSec * sr), Math.round(toSec * sr), n);
+    const all = new Float32Array(buf);
+    const ch = Math.floor(all.length / n);
+    if (!ch) throw new Error("leeg");
+    return Array.from({ length: ch }, (_, c) => all.slice(c * n, (c + 1) * n));
+  };
+  try {
+    return await ask();
+  } catch {
+    // De motor heeft de take nog niet: uit de projectmap laden kost niets (hij leest van schijf).
+    const loc = audioLocation(id);
+    if (!loc || !/\.wav$/i.test(loc.rel)) return null;
+    try {
+      await engine.loadFile(id, loc.dir, loc.rel);
+      return await ask();
+    } catch {
+      return null;
+    }
+  }
+}
+
 // ---------------------------------------------------------------- status en meters
 
 /**

@@ -10,8 +10,7 @@ import type { Take } from "@/db/schema";
 import type { TrackSpec } from "@/lib/song";
 import { barSec, bpmFor, snap, type BpmOf, type Region } from "@/lib/regions";
 import type { DrumClip } from "@/lib/drums";
-import { peaksFor } from "@/lib/comp";
-import { takeSeconds } from "@/lib/regions";
+import { rangePeaks } from "@/lib/wavePeaks";
 import { inkOn } from "@/lib/ink";
 import { waveHeight } from "@/lib/waveform";
 import { useLayout } from "./LayoutUI";
@@ -151,8 +150,8 @@ function VRegion({ r, take, color, barH, bpm, grid, selected, onSelect, onMove, 
   useEffect(() => {
     let alive = true;
     if (!take) return;
-    const dur = takeSeconds(take) || 1;
-    void peaksFor(take.id, Math.max(64, Math.min(12000, Math.round(dur * 60)))).then((lanes) => {
+    const rowsPx = Math.max(1, Math.round((canvas.current?.clientHeight ?? h) * (window.devicePixelRatio || 1)));
+    void rangePeaks(take, r.offset, r.offset + r.length, Math.min(20000, rowsPx)).then((lanes) => {
       const c = canvas.current;
       if (!alive || !c || !lanes.length) return;
       const dpr = window.devicePixelRatio || 1;
@@ -163,8 +162,6 @@ function VRegion({ r, take, color, barH, bpm, grid, selected, onSelect, onMove, 
       ctx.clearRect(0, 0, c.width, c.height);
       ctx.fillStyle = "rgba(0,0,0,.62)";
       const level = Math.min(2, Math.pow(10, (r.gainDb ?? 0) / 20));
-      const a = r.offset / dur;
-      const b = (r.offset + r.length) / dur;
       const cols = Math.min(2, lanes.length);
       const colW = c.width / cols;
       for (let k = 0; k < cols; k++) {
@@ -172,8 +169,7 @@ function VRegion({ r, take, color, barH, bpm, grid, selected, onSelect, onMove, 
         const n = lane.length;
         const mid = colW * k + colW / 2;
         for (let y = 0; y < c.height; y++) {
-          const t = a + ((b - a) * y) / c.height;
-          const v = waveHeight((lane[Math.min(n - 1, Math.floor(t * n))] ?? 0) * level, scale);
+          const v = waveHeight((lane[Math.min(n - 1, Math.floor((y / c.height) * n))] ?? 0) * level, scale);
           const half = Math.max(0.5, v * (colW / 2 - 1));
           ctx.fillRect(mid - half, y, half * 2, 1);
         }

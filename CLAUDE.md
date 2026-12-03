@@ -652,6 +652,12 @@ nooit een tweede.
   op Play, "Native audio engine (beta)", alleen in de app. Nog niet in de
   motor: drums, akkoordbegeleiding, inserts, export, meters per spoor.
   Proefrit zonder geluid: `cargo run -p ohmydaw-engine --example playback`.
+- **Golfvormen uit de motor** (3-12-2026, 0.30.1, stap 4): `rangePeaks` (`src/lib/wavePeaks.ts`) vraagt in de app
+  `engine_take_peaks` (take, monster van/tot, aantal stapjes = pixels): de motor rekent per bestand één keer een
+  peaktabel (`DiskSource::peaks`, hop 256, grootste uitslag; bij een verse opname meteen uit het geheugen,
+  `load_disk_with_peaks`) en leest bij ver inzoomen de monsters zelf (`disk::peak_range`). Heeft de motor de take
+  nog niet, dan `loadFile` (kost niets). Anders (browser, oude app) zoals vroeger `peaksFor` over de hele take.
+  RegionClip, VerticalEdit en de takebanen gebruiken het; de golfvorm is dus scherp op elk zoomniveau.
 - **Afspelen van schijf** (3-12-2026, 0.30.0, stap 3 van `docs/zware-sessies.md`): een take uit een projectmap
   (`engine_load_file`, `engine_take_to_project`) is een `Sample::from_disk` (`engine/src/disk.rs`): alleen de
   blokken (32768 monsters) van de komende 4 s staan in het geheugen. Leesthread `ohmydaw-disk` met een

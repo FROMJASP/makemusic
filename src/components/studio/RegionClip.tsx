@@ -9,7 +9,8 @@
 import { inkOn } from "@/lib/ink";
 import { useEffect, useRef, useState } from "react";
 import type { Take } from "@/db/schema";
-import { peaksFor, takeIsHere } from "@/lib/comp";
+import { takeIsHere } from "@/lib/comp";
+import { rangePeaks } from "@/lib/wavePeaks";
 import { barSec, Region, regionEnd, setFades, setGain, snap, takeSeconds, trimEnd, trimStart } from "@/lib/regions";
 import { dbToFader, faderToDb, formatDb } from "@/lib/mixer";
 import { waveHeight } from "@/lib/waveform";
@@ -77,9 +78,10 @@ export function RegionClip({
       if (!alive) return;
       setHere(ok);
       if (!ok) return;
-      const dur = takeSeconds(take) || 1;
-      const buckets = Math.max(64, Math.min(12000, Math.round(dur * 60)));
-      void peaksFor(take.id, buckets).then((lanes) => {
+      // Precies het stuk van het bestand dat deze region speelt, op de breedte van het canvas.
+      const c0 = canvas.current;
+      const cols = Math.max(1, Math.round((c0?.clientWidth ?? width) * (window.devicePixelRatio || 1)));
+      void rangePeaks(take, r.offset, r.offset + r.length, Math.min(20000, cols)).then((lanes) => {
         const c = canvas.current;
         if (!alive || !c || !lanes.length) return;
         const dpr = window.devicePixelRatio || 1;
@@ -91,8 +93,6 @@ export function RegionClip({
         ctx.fillStyle = "rgba(0,0,0,.62)";
         // Het volume van de region zie je terug in de golfvorm, zoals clip gain in Pro Tools.
         const level = Math.min(2, Math.pow(10, (r.gainDb ?? 0) / 20));
-        const a = r.offset / dur;
-        const b = (r.offset + r.length) / dur;
         const rows = Math.min(2, lanes.length);
         const rowH = c.height / rows;
         for (let k = 0; k < rows; k++) {
@@ -100,8 +100,7 @@ export function RegionClip({
           const n = lane.length;
           const mid = rowH * k + rowH / 2;
           for (let x = 0; x < c.width; x++) {
-            const i = Math.floor((a + (x / c.width) * (b - a)) * n);
-            const v = lane[Math.min(n - 1, Math.max(0, i))] ?? 0;
+            const v = lane[Math.min(n - 1, Math.floor((x / c.width) * n))] ?? 0;
             const hh = Math.max(1, waveHeight(v * level, scale) * (rowH - 2));
             ctx.fillRect(x, mid - hh / 2, 1, hh);
           }

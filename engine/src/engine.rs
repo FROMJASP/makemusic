@@ -608,6 +608,19 @@ impl Engine {
         self.prefetch.lock().unwrap().step(&arr, &w, usize::MAX, false);
     }
 
+    /// Het geluid van een take zoals de motor het heeft (voor de golfvorm).
+    pub fn sample(&self, id: &str) -> Option<Arc<Sample>> {
+        self.samples.lock().unwrap().get(id).cloned()
+    }
+
+    /// Een take op schijf, met de peaktabel die al uit het geheugen gerekend is (verse opname).
+    pub fn load_disk_with_peaks(&self, id: String, path: &std::path::Path, data: &[Vec<f32>]) -> Result<(), String> {
+        let src = crate::disk::DiskSource::open(path, self.info.sample_rate)?;
+        src.set_peaks(data.iter().take(2).map(|c| c.chunks(crate::disk::PEAK_HOP).map(|h| h.iter().fold(0f32, |m, v| m.max(v.abs()))).collect()).collect());
+        self.samples.lock().unwrap().insert(id, Arc::new(Sample::from_disk(src)));
+        Ok(())
+    }
+
     /// Een take op schijf: de motor leest hem tijdens het afspelen stukje voor stukje.
     pub fn load_disk(&self, id: String, path: &std::path::Path) -> Result<(), String> {
         let src = crate::disk::DiskSource::open(path, self.info.sample_rate)?;

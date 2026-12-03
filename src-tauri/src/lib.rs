@@ -121,6 +121,18 @@ async fn engine_bounce(audio: State<'_, Audio>, spec: ArrangementSpec, from: u64
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// De golfvorm van een take zoals de motor hem heeft, van monster `from` tot `to` in
+/// `buckets` stapjes: per kanaal na elkaar als 32-bit floats (grootste uitslag).
+/// Leest van schijf (de eerste keer de peaktabel), dus buiten het motorslot.
+#[tauri::command]
+async fn engine_take_peaks(audio: State<'_, Audio>, take: String, from: i64, to: i64, buckets: usize) -> Result<tauri::ipc::Response, String> {
+    let sample = with(&audio, |e| e.sample(&take).ok_or_else(|| "die take heeft de motor niet".to_string()))?;
+    let buckets = buckets.clamp(1, 20_000);
+    let out = tauri::async_runtime::spawn_blocking(move || sample.peak_range(from, to, buckets)).await.map_err(|e| e.to_string())?;
+    let bytes: Vec<u8> = out.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Het eigen venster van een plug-in openen of sluiten.
 #[tauri::command]
 fn engine_plugin_editor(audio: State<Audio>, id: String, open: bool, title: String) -> Result<(), String> {
@@ -283,7 +295,7 @@ fn engine_take_to_project(
     // De motor leest de take van schijf (stap 3 van docs/zware-sessies.md); lukt dat
     // niet, dan zoals vroeger uit het geheugen.
     let file = ohmydaw_project::inside(&d, &rel)?;
-    with(&audio, |e| e.load_disk(take.clone(), &file).or_else(|_| e.load_sample(take, data)))?;
+    with(&audio, |e| e.load_disk_with_peaks(take.clone(), &file, &data).or_else(|_| e.load_sample(take, data)))?;
     Ok(rel)
 }
 
@@ -542,6 +554,7 @@ pub fn run() {
             engine_set_monitor,
             engine_set_extra_latency,
             engine_record_start,
+            engine_take_peaks,
             engine_record_stop,
             engine_position,
             projects::project_default_dir,

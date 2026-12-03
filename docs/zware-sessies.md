@@ -58,6 +58,10 @@ zit in plug-ins van anderen (stap 6) en in het geheugen (stap 3).
 | Rekentijd | 6% van één kern; 99% van de buffers onder 15 tot 20% |
 | Klank (`DISK=1 pnpm verify:parity`) | precies gelijk aan uit het geheugen, ook tape-stand en effecten |
 
+Stap 4 (golfvormen uit peakbestanden, 0.30.1): het scherm vraagt de motor alleen het stuk in beeld op de
+resolutie van het scherm; de motor rekent per bestand één keer een peaktabel (een paar MB per uur) en
+leest bij ver inzoomen de monsters zelf. De browser pakt in de app geen takes meer uit om te tekenen.
+
 Losse uitschieters in de zwaarste buffer komen even vaak voor als alles in het geheugen staat
 (`MEM=1`): dat is een gewone thread op een drukke Mini, niet de schijf. De audiothread van de motor
 draait met realtime-voorrang. Let op: de bestanden staan na het opnemen nog in de cache van het

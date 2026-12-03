@@ -48,6 +48,13 @@ impl Sample {
             None => self.channels.len(),
         }
     }
+    /// De golfvorm van monster `from` tot `to` in `buckets` stapjes (zie disk::peak_range).
+    /// Niet op de audiothread: kan van schijf lezen.
+    pub fn peak_range(&self, from: i64, to: i64, buckets: usize) -> Vec<Vec<f32>> {
+        let pk = self.disk.as_ref().map(|d| d.peaks());
+        crate::disk::peak_range(&mut self.tap(true), pk.as_deref(), from, to, buckets)
+    }
+
     /// Om monsters te lezen; `sync` leest een ontbrekend blok meteen (alleen offline).
     pub fn tap(&self, sync: bool) -> Tap<'_> {
         Tap::new(&self.channels, self.disk.as_deref(), sync)

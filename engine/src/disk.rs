@@ -13,7 +13,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
@@ -48,6 +48,15 @@ pub struct DiskSource {
     blocks: Vec<ArcSwapOption<Block>>,
     /// Hoe vaak de audiothread een blok nodig had dat er nog niet was.
     pub misses: AtomicU64,
+    /// De golfvorm: per `PEAK_HOP` monsters de grootste uitslag per kanaal, één keer uitgerekend.
+    peaks: OnceLock<Arc<Peaks>>,
+}
+
+/// Monsters per peak in de tabel van een bestand.
+pub const PEAK_HOP: usize = 256;
+
+pub struct Peaks {
+    pub ch: Vec<Vec<f32>>,
 }
 
 impl DiskSource {
@@ -68,6 +77,7 @@ impl DiskSource {
             frames: h.frames,
             blocks: (0..nblocks).map(|_| ArcSwapOption::empty()).collect(),
             misses: AtomicU64::new(0),
+            peaks: OnceLock::new(),
         })
     }
 
@@ -139,6 +149,32 @@ impl DiskSource {
     /// echt loslaat (de audiothread kan er nog net naar kijken).
     pub fn evict(&self, b: usize) -> Option<Arc<Block>> {
         self.blocks.get(b)?.swap(None)
+    }
+
+    /// De peaktabel van het hele bestand: de eerste keer één keer doorlezen (een paar
+    /// honderd MB per seconde), daarna uit het geheugen (een paar MB per uur).
+    pub fn peaks(&self) -> Arc<Peaks> {
+        self.peaks
+            .get_or_init(|| {
+                let hops = self.frames.div_ceil(PEAK_HOP);
+                let mut ch = vec![vec![0f32; hops]; self.channels];
+                for b in 0..self.blocks.len() {
+                    let Ok(bl) = self.read_block(b) else { continue };
+                    for (c, data) in bl.ch.iter().enumerate() {
+                        for (k, hop) in data.chunks(PEAK_HOP).enumerate() {
+                            let m = hop.iter().fold(0f32, |m, v| m.max(v.abs()));
+                            ch[c][(b * BLOCK) / PEAK_HOP + k] = m;
+                        }
+                    }
+                }
+                Arc::new(Peaks { ch })
+            })
+            .clone()
+    }
+
+    /// Een peaktabel die er al is (bij een verse opname uit het geheugen gerekend).
+    pub fn set_peaks(&self, ch: Vec<Vec<f32>>) {
+        let _ = self.peaks.set(Arc::new(Peaks { ch }));
     }
 
     /// Hoeveel geheugen een blok inneemt.
@@ -286,6 +322,46 @@ impl<'a> Tap<'a> {
     }
 }
 
+/// De golfvorm van monster `from` tot `to` in `buckets` stapjes: per stapje en per
+/// kanaal de grootste uitslag. Bij ver inzoomen (minder dan twee peaks per stapje)
+/// uit de monsters zelf, anders uit de peaktabel.
+pub fn peak_range(tap: &mut Tap, peaks: Option<&Peaks>, from: i64, to: i64, buckets: usize) -> Vec<Vec<f32>> {
+    let chans = tap.channels().max(1);
+    let mut out = vec![vec![0f32; buckets]; chans];
+    if buckets == 0 || to <= from {
+        return out;
+    }
+    let frames = tap.frames() as i64;
+    let per = (to - from) as f64 / buckets as f64;
+    for k in 0..buckets {
+        let a = (from as f64 + k as f64 * per).floor() as i64;
+        let b = ((from as f64 + (k + 1) as f64 * per).ceil() as i64).max(a + 1);
+        let (a, b) = (a.max(0), b.min(frames));
+        if a >= b {
+            continue;
+        }
+        match peaks {
+            Some(p) if per >= (2 * PEAK_HOP) as f64 => {
+                let (ha, hb) = (a as usize / PEAK_HOP, (b as usize).div_ceil(PEAK_HOP));
+                for (c, o) in out.iter_mut().enumerate() {
+                    let row = &p.ch[c.min(p.ch.len() - 1)];
+                    o[k] = row[ha.min(row.len())..hb.min(row.len())].iter().fold(0f32, |m, v| m.max(*v));
+                }
+            }
+            _ => {
+                for (c, o) in out.iter_mut().enumerate() {
+                    let mut m = 0f32;
+                    for i in a..b {
+                        m = m.max(tap.get(c, i as usize).abs());
+                    }
+                    o[k] = m;
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Alle missers samen (voor de status), en hoeveel bytes er nu van schijf in het geheugen staan.
 pub static MISSES: AtomicU64 = AtomicU64::new(0);
 pub static LOADED_BYTES: AtomicU64 = AtomicU64::new(0);
@@ -409,6 +485,31 @@ mod tests {
         assert!(!s.loaded(0));
         assert!(s.evict(1).is_some());
         assert!(!s.loaded(1));
+    }
+
+    #[test]
+    fn golfvorm_uit_de_tabel_en_uit_de_monsters() {
+        let d = tmp("peaks");
+        let p = d.join("in001.wav");
+        let mut w = crate::recfile::MonoWriter::create(&p, 48000).unwrap();
+        // Stil, met één uitschieter van 0,8 op monster 10000 en -0,5 op 70000.
+        for i in 0..100_000 {
+            w.push(if i == 10_000 { 0.8 } else if i == 70_000 { -0.5 } else { 0.0 }).unwrap();
+        }
+        w.finish(48000).unwrap();
+        let s = DiskSource::open(&p, 48000).unwrap();
+        let pk = s.peaks();
+        assert_eq!(pk.ch[0].len(), 100_000usize.div_ceil(PEAK_HOP));
+        // Ver uitgezoomd (uit de tabel): twee stapjes van 50000.
+        let mut t = Tap::new(&[], Some(&s), true);
+        let r = peak_range(&mut t, Some(&pk), 0, 100_000, 2);
+        assert_eq!(r[0], vec![0.8, 0.5]);
+        // Ver ingezoomd (uit de monsters): 20 monsters rond de uitschieter.
+        let r = peak_range(&mut t, Some(&pk), 9_990, 10_010, 20);
+        assert_eq!(r[0][10], 0.8);
+        assert_eq!(r[0][9], 0.0);
+        // Buiten het bestand: stil.
+        assert_eq!(peak_range(&mut t, Some(&pk), 200_000, 300_000, 4)[0], vec![0.0; 4]);
     }
 
     #[test]

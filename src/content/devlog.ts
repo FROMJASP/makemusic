@@ -20,6 +20,7 @@ export const DEVLOG: DevlogEntry[] = [
       "Recordings now play straight from your drive. Only the next few seconds of each track are in memory, so a session of 128 mics for two hours needs about as much memory as a short song.",
       "Opening a big project is quicker too: nothing has to be loaded before you press play.",
       "If your drive ever can't keep up, you'll get a short note instead of a mystery gap.",
+      "Waveforms come straight from the engine now, for exactly the part you're looking at: sharp at every zoom level, and long recordings no longer slow the screen down. (0.30.1)",
     ],
   },
   {

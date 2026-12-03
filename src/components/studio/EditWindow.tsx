@@ -29,7 +29,8 @@ import {
 import { keySignature } from "@/lib/keyfacts";
 import { voicingsFor, Voicing } from "@/lib/chords";
 import { audioContext, playBars, Transport } from "@/lib/audio";
-import { CompTransport, forgetTake, peaksFor, playRegions, playTake, takeIsHere, takeRange } from "@/lib/comp";
+import { CompTransport, forgetTake, playRegions, playTake, takeIsHere, takeRange } from "@/lib/comp";
+import { rangePeaks } from "@/lib/wavePeaks";
 import { projectFiles } from "@/lib/projectFiles";
 import { waveHeight } from "@/lib/waveform";
 import { barSeconds, compWithoutTake, CompPick, formatBbt, formatMinSec, trackOfTake } from "@/lib/timeline";
@@ -5345,19 +5346,16 @@ function Clip({ take, from, to, color, barW, bpm, away, dim, title, handlers, h 
       if (!alive) return;
       setHere(ok);
       if (!ok) return;
-      // Altijd de hele take uitlezen, dan delen alle stukken dezelfde omtrek.
-      const full = Math.max(1, take.barCount);
-      const buckets = Math.max(64, Math.min(8000, Math.round(full * 240)));
-      void peaksFor(take.id, buckets).then((lanes) => {
+      // Welk deel van het bestand hier ligt: de verschuiving eraf, dan de
+      // maten op het tempo waarop de opname gemaakt is.
+      const barSec = (4 * 60) / (take.bpm || bpm);
+      const start = take.offsetMs / 1000 + (from - take.startBar) * barSec;
+      const cols = Math.max(1, Math.round((canvas.current?.clientWidth ?? w) * (window.devicePixelRatio || 1)));
+      void rangePeaks(take, start, start + bars * barSec, Math.min(20000, cols)).then((lanes) => {
         const c = canvas.current;
         if (!alive || !c || !lanes.length) return;
-        // Welk deel van het bestand hier ligt: de verschuiving eraf, dan de
-        // maten op het tempo waarop de opname gemaakt is.
-        const dur = take.durationMs / 1000 || 1;
-        const barSec = (4 * 60) / (take.bpm || bpm);
-        const start = take.offsetMs / 1000 + (from - take.startBar) * barSec;
-        const a = Math.max(0, start) / dur;
-        const b = Math.min(1, (start + bars * barSec) / dur);
+        const a = 0;
+        const b = 1;
         const ctx = c.getContext("2d");
         if (!ctx) return;
         const dpr = window.devicePixelRatio || 1;
