@@ -290,8 +290,8 @@ const SHOTS = {
       await p.locator(".views.seg .b", { hasText: "Mix" }).click();
       await p.waitForTimeout(500);
       const add = async (strip, name) => {
-        const st = strip === "master" ? p.locator(".mixer .strip.master") : p.locator(".mixer .strip:not(.master)").filter({ has: p.locator(".slot.fx.add") }).nth(strip);
-        await st.locator(".slot.fx.add").click();
+        const st = strip === "master" ? p.locator(".mixer:not(.inspector) .strip.master") : p.locator(".mixer:not(.inspector) .strip:not(.master)").filter({ has: p.locator(".slot.fx.add") }).nth(strip);
+        await st.locator(".slot.fx.add").first().click();
         await p.getByRole("menuitem", { name }).click();
         await p.waitForTimeout(250);
         // Het effectvenster dat opengaat weer dicht, behalve het laatste.
@@ -307,10 +307,10 @@ const SHOTS = {
       await add("master", "EQ");
       await add("master", "Limiter");
       // Het venster van de limiter op de master open, naast de stroken.
-      await p.locator(".mixer .strip.master .slot.fx.on", { hasText: "Limiter" }).click();
+      await p.locator(".mixer:not(.inspector) .strip.master .slot.fx.on", { hasText: "Limiter" }).first().click();
       await p.waitForTimeout(400);
       await p.mouse.move(1300, 845);
-      const m = await p.locator(".mixer").first().boundingBox();
+      const m = await p.locator(".mixer:not(.inspector)").first().boundingBox();
       return { x: m.x, y: m.y, width: m.width, height: Math.min(m.height, 860 - m.y) };
     }),
 
@@ -361,7 +361,7 @@ const SHOTS = {
         }
         await p.waitForTimeout(500);
       },
-      { x: 404, y: 140, width: 736, height: 320 },
+      { x: 0, y: 70, width: 1440, height: 300 },
     ),
 
   // 2026-12-01: Customize track headers
@@ -431,54 +431,53 @@ const SHOTS = {
       await p.mouse.move(1300, 840);
       await p.waitForTimeout(200);
       // Tot en met het laatste spoor, zonder het lege stuk voor de master.
-      const m = await p.locator(".mixer").first().boundingBox();
+      const m = await p.locator(".mixer:not(.inspector)").first().boundingBox();
       const last = await fs.nth(n - 2).boundingBox();
       return { x: m.x, y: m.y + m.height * 0.36, width: last.x + last.width + 70 - m.x, height: m.height * 0.64 };
     }),
 
   // Voorpagina: de studio naar je hand zetten (panelen slepen, koppen rechts, breedte).
+  // Voorpagina: van de rustige standaard naar je eigen indeling en terug (3-12-2026).
   layout: async () => {
     await clip(
       "layout",
-      (p) => project(p, { tracks: 4 }),
       async (p) => {
-        await p.waitForTimeout(700);
-        // Tracks naar rechts slepen aan zijn kop.
-        const ph = await p.locator(".side .ph .pt").boundingBox();
-        await glide(p, { x: 700, y: 400 }, { x: ph.x + 20, y: ph.y + 8 }, 500);
+        await project(p, { tracks: 4 });
+        await p.mouse.move(900, 700);
+        await p.waitForTimeout(400);
+        await p.screenshot({ path: join(OUT, "layout.jpg"), type: "jpeg", quality: 82 });
+      },
+      async (p) => {
+        const view = async (re) => {
+          const v = p.locator(".appbar button.m", { hasText: /^View$/ }).first();
+          const vb = await v.boundingBox();
+          await glide(p, { x: 900, y: 400 }, { x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 }, 500);
+          await v.click();
+          await p.waitForTimeout(450);
+          const it = p.locator(".viewdrop button", { hasText: re }).first();
+          const ib = await it.boundingBox();
+          await glide(p, { x: vb.x + 20, y: vb.y + 10 }, { x: ib.x + 60, y: ib.y + ib.height / 2 }, 450);
+          await it.click();
+          await p.waitForTimeout(1000);
+        };
+        await p.waitForTimeout(600);
+        // Het Tracks-paneel open, en aan zijn kop naar links slepen.
+        await view(/^Track list/);
+        const ph = await p.locator('[data-panel="tracks"] .ph').boundingBox();
+        await glide(p, { x: 900, y: 400 }, { x: ph.x + 30, y: ph.y + ph.height / 2 }, 500);
         await p.mouse.down();
-        await glide(p, { x: ph.x + 20, y: ph.y + 8 }, { x: 1395, y: 300 }, 1300);
+        await glide(p, { x: ph.x + 30, y: ph.y + ph.height / 2 }, { x: 60, y: 300 }, 1300);
         await p.waitForTimeout(200);
         await p.mouse.up();
         await p.waitForTimeout(900);
-        // De spoorkoppen rechts, via View.
-        const view = p.locator(".appbar button", { hasText: /^View$/ }).first();
-        const vb = await view.boundingBox();
-        await glide(p, { x: 1300, y: 300 }, { x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 }, 600);
-        await view.click();
-        await p.waitForTimeout(500);
-        const item = p.locator(".viewdrop button", { hasText: /headers on the right/i }).first();
-        const ib = await item.boundingBox();
-        await glide(p, { x: vb.x + 20, y: vb.y + 10 }, { x: ib.x + 60, y: ib.y + ib.height / 2 }, 500);
-        await item.click();
-        await p.waitForTimeout(1100);
-        // Het Tracks-paneel breder slepen.
-        const pr = await p.locator('[data-panel="tracks"] > .pres').boundingBox();
-        await glide(p, { x: ib.x + 60, y: ib.y + 10 }, { x: pr.x + 3, y: 420 }, 600);
-        await p.mouse.down();
-        await glide(p, { x: pr.x + 3, y: 420 }, { x: pr.x - 110, y: 420 }, 900);
-        await p.mouse.up();
-        await p.waitForTimeout(800);
-        // De inspector weg.
-        const x = p.locator('[data-panel="inspector"] .hidep, [data-panel="inspector"] button[title*="Hide" i]').first();
-        const xb = await x.boundingBox().catch(() => null);
-        if (xb) {
-          await glide(p, { x: pr.x - 110, y: 420 }, { x: xb.x + xb.width / 2, y: xb.y + xb.height / 2 }, 700);
-          await x.click();
-          await p.waitForTimeout(1200);
-        }
+        // De spoorkoppen naar links.
+        await view(/headers on the right/i);
+        // De inspector erbij.
+        await view(/^Inspector/);
+        // En in een keer terug naar rustig: de Voice-over-workspace.
+        await view(/^Voice-over/);
         await p.mouse.move(900, 700);
-        await p.screenshot({ path: join(OUT, "layout.jpg"), type: "jpeg", quality: 82 });
+        await p.waitForTimeout(800);
       },
       { x: 0, y: 0, width: 1440, height: 860 },
     );
@@ -503,8 +502,8 @@ const SHOTS = {
         }
         const file = join(mkdtempSync(join(tmpdir(), "devlog-tape-")), "Riff.wav");
         writeFileSync(file, wav);
-        await p.locator(".lcdbox .v.click.tempo").click();
-        await p.locator(".lcdbox input.v.edit.tempo").fill(String(bpm));
+        await p.locator(".tempobox .v.click.tempo").click();
+        await p.locator(".tempobox input.v.edit.tempo").fill(String(bpm));
         await p.keyboard.press("Enter");
         await p.locator('input[type="file"][accept^="audio"]').first().setInputFiles(file);
         await p.waitForSelector(".clip.rg");
@@ -512,7 +511,7 @@ const SHOTS = {
         await p.waitForTimeout(1200);
       },
       async (p) => {
-        const tempo = p.locator(".lcdbox .v.click.tempo");
+        const tempo = p.locator(".tempobox .v.click.tempo");
         const tb = await tempo.boundingBox();
         const at = { x: tb.x + tb.width / 2, y: tb.y + tb.height / 2 };
         await glide(p, { x: 700, y: 300 }, at, 600);
