@@ -12,6 +12,7 @@ import { hasEngine } from "@/lib/engine";
 import { openMixLink, type MixAction, type MixLink, type RemoteItem, type RemoteStrip } from "@/lib/mixLink";
 import type { Effect } from "@/lib/effects";
 import { MixWindow, type StripSpec } from "./MixWindow";
+import { FxWindow } from "./FxWindow";
 import { useHotkeys } from "./Hotkeys";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { addSendMenu, sendMenu, type SendOp } from "./sendMenu";
@@ -104,6 +105,23 @@ export function RemoteMix({ lang }: { lang: Lang }) {
     act({ kind: "menu", id, which, fx, req });
   };
 
+  // Het effectvenster in dit venster. Een effect dat je hier toevoegt, opent hier zodra het in de stand staat.
+  const [openFx, setOpenFx] = useState<{ strip: string; id: string } | null>(null);
+  const addedOn = useRef<{ strip: string; before: Set<string> } | null>(null);
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+  useEffect(() => {
+    const w = addedOn.current;
+    if (!w || !state) return;
+    const st = state.strips.find((x) => x.id === w.strip);
+    const fresh = st?.inserts?.find((x) => !w.before.has(x.id));
+    if (!fresh) return;
+    addedOn.current = null;
+    if (fresh.type !== "plugin") setOpenFx({ strip: w.strip, id: fresh.id });
+  }, [state]);
+
   // Sneltoetsen naar het hoofdvenster.
   const hotRef = useRef(hot);
   useEffect(() => {
@@ -136,7 +154,13 @@ export function RemoteMix({ lang }: { lang: Lang }) {
           ? { kind: "sep" }
           : it.kind === "title"
             ? { kind: "title", label: it.label ?? "" }
-            : { label: it.label ?? "", hint: it.hint, checked: it.checked, disabled: it.disabled, onClick: () => act({ kind: "pick", id: m.id, which: m.which, fx: m.fx, index }) },
+            : { label: it.label ?? "", hint: it.hint, checked: it.checked, disabled: it.disabled, onClick: () => {
+                // "Open" op een eigen effect: hier openen, net als een klik op het vak.
+                const own = m.which === "fx" && m.fx && it.label === s.fxOpen && stateRef.current?.strips.find((x) => x.id === m.id)?.inserts?.find((x) => x.id === m.fx)?.type !== "plugin";
+                if (own) return setOpenFx({ strip: m.id, id: m.fx! });
+                if (m.which === "add") addedOn.current = { strip: m.id, before: new Set((stateRef.current?.strips.find((x) => x.id === m.id)?.inserts ?? []).map((x) => x.id)) };
+                act({ kind: "pick", id: m.id, which: m.which, fx: m.fx, index });
+              } },
       );
       const fake = { preventDefault() {}, stopPropagation() {}, currentTarget: m.anchor, clientX: m.x, clientY: m.y, type: "contextmenu", timeStamp: performance.now() } as unknown as React.MouseEvent;
       ctx.open(fake, list);
@@ -157,7 +181,8 @@ export function RemoteMix({ lang }: { lang: Lang }) {
     meter: () => (meters.current[st.id] ?? [0]).map((_, i) => peakSource(st.id, i)),
     input: st.input ? <span className="slot">{st.input}</span> : undefined,
     inserts: st.inserts as Effect[] | undefined,
-    onOpenInsert: (fx) => act({ kind: "openInsert", id: st.id, value: fx }),
+    // Eigen effecten openen hier; een plug-in van anderen heeft een eigen venster (via het hoofdvenster).
+    onOpenInsert: (fx) => (st.inserts?.find((x) => x.id === fx)?.type === "plugin" || fx.startsWith("inst:") ? act({ kind: "openInsert", id: st.id, value: fx }) : setOpenFx({ strip: st.id, id: fx })),
     onAddInsert: st.kind === "click" ? undefined : (e) => askMenu(e, st.id, "add"),
     onInsertMenu: (fx, e) => askMenu(e, st.id, "fx", fx),
     sends: st.sends,
@@ -192,12 +217,32 @@ export function RemoteMix({ lang }: { lang: Lang }) {
       ),
   }));
 
+  const openSt = openFx ? state?.strips.find((x) => x.id === openFx.strip) : undefined;
+  const openEff = openFx ? openSt?.inserts?.find((x) => x.id === openFx.id) : undefined;
+  function onFxChange(next: Effect) {
+    if (openFx) act({ kind: "fxSet", id: openFx.strip, fx: openFx.id, effect: next });
+  }
+  function onFxRemove() {
+    if (openFx) act({ kind: "fxSet", id: openFx.strip, fx: openFx.id, effect: null });
+    setOpenFx(null);
+  }
   return (
     <div className="studio remotemix">
       <div className="appbar" data-tauri-drag-region>
         <span className="ttl" data-tauri-drag-region>{state ? `${s.mix}: ${state.title}` : s.mix}</span>
       </div>
       {state ? <MixWindow strips={strips} s={s} /> : <div className="remotewait">{s.mixWaiting}</div>}
+      {openSt && openEff && (
+        <FxWindow
+          effect={openEff}
+          strip={openSt.name}
+          s={s}
+          auto={openSt.autoMode ? openSt.id : undefined}
+          onChange={onFxChange}
+          onRemove={onFxRemove}
+          onClose={() => setOpenFx(null)}
+        />
+      )}
       <ContextMenu menu={ctx.menu} onClose={ctx.close} />
     </div>
   );

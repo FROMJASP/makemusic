@@ -3756,7 +3756,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           onClick: () => {
             const fx = newEffect(t);
             editInserts(strip, (l) => [...l, fx].slice(0, MAX_INSERTS));
-            setOpenFx({ strip, id: fx.id });
+            // Vanuit het losse Mix-venster opent het effect daar, niet hier.
+            if (!fromRemote.current) setOpenFx({ strip, id: fx.id });
           },
         })),
         ...pluginMenu(strip),
@@ -4330,14 +4331,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], db: tr.volumeDb ?? 0, pan: tr.pan ?? 0,
       kind: tr.kind === "drums" ? "drums" : tr.kind === "group" ? "group" : "track", output: outputName(tr),
       input: (tr.kind ?? "audio") === "audio" ? s.input(tr.channel + 1, !!tr.stereo) : undefined,
-      inserts: insertsOf(tr.id).map((x) => ({ id: x.id, type: x.type, bypass: x.bypass })),
+      inserts: insertsOf(tr.id),
       armed: !!tr.armed, monitoring: monitoring.has(tr.id), muted: !!mute[tr.id], soloed: !!solo[tr.id], phase: !!tr.phase,
       sends: sendViews(tr), targets: sendTargets(tr.id), aux: isAux(data, tr),
       autoMode: autoModeOf(tr.id), lanes: lanesNow(tr.id) ?? null,
     })),
     {
       id: "__master", name: s.master, color: "#e4e4e4", db: data.mix?.masterDb ?? 0, pan: null, kind: "master", output: s.out, muted: false, soloed: false,
-      inserts: insertsOf("__master").map((x) => ({ id: x.id, type: x.type, bypass: x.bypass })),
+      inserts: insertsOf("__master"),
       autoMode: autoModeOf("__master"), lanes: lanesNow("__master") ?? null,
     },
   ];
@@ -4372,11 +4373,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         else touchEnd(a.id);
       } else if (a.kind === "autoMode") setAutoMode(a.id, a.mode);
       else if (a.kind === "cmd") cmdRun.current[a.cmd as CommandId]?.(new KeyboardEvent("keydown"));
-      else if (a.kind === "menu" || a.kind === "pick") {
+      else if (a.kind === "fxSet") {
+        if (a.effect) { const next = a.effect; editInserts(a.id, (l) => l.map((x) => (x.id === a.fx ? next : x))); }
+        else editInserts(a.id, (l) => l.filter((x) => x.id !== a.fx));
+      } else if (a.kind === "menu" || a.kind === "pick") {
         const items = a.which === "add" ? addInsertItemsRef.current(a.id) : insertItemsRef.current(a.id, a.fx ?? "");
         if (a.kind === "pick") {
           const it = items[a.index];
-          if (it && (it.kind ?? "item") === "item" && "onClick" in it && !it.disabled) it.onClick();
+          fromRemote.current = true;
+          try {
+            if (it && (it.kind ?? "item") === "item" && "onClick" in it && !it.disabled) it.onClick();
+          } finally {
+            fromRemote.current = false;
+          }
           // Een nieuw effect opent zijn venster hier; in het losse venster zie je het in de strook.
           return;
         }
@@ -4388,6 +4397,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     };
   });
   const addInsertItemsRef = useRef(addInsertItems);
+  /** Een handeling uit het losse Mix-venster: een nieuw effect opent dan daar. */
+  const fromRemote = useRef(false);
   const insertItemsRef = useRef(insertItems);
   useEffect(() => {
     addInsertItemsRef.current = addInsertItems;

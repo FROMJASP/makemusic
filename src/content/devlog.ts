@@ -30,6 +30,7 @@ export const DEVLOG: DevlogEntry[] = [
     title: "Effects from the second-screen mixer",
     items: [
       "The mixer in its own window can now add effects, bypass them and remove them. The menu is the same as in the main window, plug-ins included.",
+      "Effects open in the second-screen mixer itself, so you can tweak an EQ or compressor right there. Plug-ins still open in their own window.",
     ],
   },
   {

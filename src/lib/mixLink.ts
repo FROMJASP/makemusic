@@ -17,7 +17,8 @@ export interface RemoteStrip {
   kind: "click" | "chords" | "track" | "drums" | "group" | "master";
   output: string;
   input?: string;
-  inserts?: { id: string; type: string; bypass?: boolean }[];
+  /** De effecten met hun instellingen, zodat het losse venster zelf een effectvenster kan tonen. */
+  inserts?: import("./effects").Effect[];
   armed?: boolean;
   monitoring?: boolean;
   muted: boolean;
@@ -51,7 +52,9 @@ export type MixAction =
   | { kind: "cmd"; cmd: string }
   /** Een insertmenu vragen (add: een effect erbij; fx: het menu van een effect) en een regel kiezen. */
   | { kind: "menu"; id: string; which: "add" | "fx"; fx?: string; req: number }
-  | { kind: "pick"; id: string; which: "add" | "fx"; fx?: string; index: number };
+  | { kind: "pick"; id: string; which: "add" | "fx"; fx?: string; index: number }
+  /** Een effect bijwerken (null: weghalen) vanuit het effectvenster in het losse venster. */
+  | { kind: "fxSet"; id: string; fx: string; effect: import("./effects").Effect | null };
 
 export type MixMsg =
   | { t: "hello"; song: string }

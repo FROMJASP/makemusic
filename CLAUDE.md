@@ -164,7 +164,9 @@ nooit een tweede.
   (fader, pan, mute, solo, arm, I, hernoemen, insert openen, sneltoetsen).
   Insertmenu's (effect erbij, bypass, weg) werken ook in het losse venster (3-12-2026): het vraagt
   `menu` en het hoofdvenster stuurt de regels (`addInsertItems`/`insertItems`, `RemoteItem`), een keuze gaat
-  terug als `pick`. Een effectvenster opent in het hoofdvenster. Test: `.qa-out/site/remotefx.mjs`. Het losse venster
+  terug als `pick`. Eigen effecten openen hun venster in het losse venster zelf (de stand bevat de hele `Effect`,
+  wijzigen gaat terug als `fxSet`, een daar toegevoegd effect opent daar via `fromRemote`); plug-ins van anderen
+  openen hun eigen venster via het hoofdvenster. Test: `.qa-out/site/remotefx.mjs`. Het losse venster
   stuurt elke seconde `ping`; drie seconden niets is dicht. Dezelfde knop haalt de
   Mix terug (`close`), Mix en de wisseltoets halen het losse venster naar voren.
   Edit los: het hoofdvenster is dan Edit, dus dat sleep je zelf naar een scherm.
