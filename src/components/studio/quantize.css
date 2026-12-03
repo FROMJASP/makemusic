@@ -1,0 +1,14 @@
+/* Audio kwantiseren (QuantizeWindow.tsx), op de stijl van het effectvenster (.fxwin). */
+.studio .qzwin .wt { cursor: var(--cur-grab); touch-action: none; }
+.studio .qzwin .wt .x { min-width: 22px; height: 22px; padding: 0; }
+.studio .qzwin .qz-row { display: grid; grid-template-columns: 66px 1fr; align-items: center; gap: 8px; color: var(--ink2); }
+.studio .qzwin .qz-grid { display: flex; }
+.studio .qzwin .qz-grid .b { padding: 0 4px; min-width: 0; font-size: 11px; flex: 1; }
+.studio .qzwin .qz-p { display: grid; grid-template-columns: 66px 1fr 38px; align-items: center; gap: 8px; color: var(--ink2); }
+.studio .qzwin .qz-p input { accent-color: var(--sel); width: 100%; }
+.studio .qzwin .qz-p em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+.studio .qzwin .qz-c { display: flex; align-items: center; gap: 6px; color: var(--ink2); cursor: var(--cur-pointer); }
+.studio .qzwin .qz-c input { accent-color: var(--sel); margin: 0; }
+.studio .qzwin .qz-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,.06); }
+.studio .qzwin .qz-n { font-style: normal; color: var(--ink2); font-size: 11px; }
+.studio .qzwin .qz-b { display: flex; justify-content: flex-end; gap: 6px; }

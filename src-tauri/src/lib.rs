@@ -152,6 +152,21 @@ async fn engine_take_peaks(audio: State<'_, Audio>, take: String, from: i64, to:
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// De aanslagen van een take (audio kwantiseren, docs/quantize.md): per aanslag de seconde in
+/// het bestand (f64) en de sterkte (f32), na elkaar. De eerste keer gezocht (een paar honderd keer
+/// sneller dan realtime) en naast het bestand bewaard, daarna meteen.
+#[tauri::command]
+async fn engine_take_transients(audio: State<'_, Audio>, take: String) -> Result<tauri::ipc::Response, String> {
+    let (sample, sr) = with(&audio, |e| Ok((e.sample(&take).ok_or_else(|| "the engine does not have that take".to_string())?, e.info().sample_rate)))?;
+    let list = tauri::async_runtime::spawn_blocking(move || ohmydaw_engine::transients::get(&take, &sample, sr)).await.map_err(|e| e.to_string())?;
+    let mut bytes = Vec::with_capacity(list.len() * 12);
+    for o in list.iter() {
+        bytes.extend_from_slice(&(o.frame as f64 / sr as f64).to_le_bytes());
+        bytes.extend_from_slice(&o.strength.to_le_bytes());
+    }
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Het eigen venster van een plug-in openen of sluiten.
 #[tauri::command]
 fn engine_plugin_editor(audio: State<Audio>, id: String, open: bool, title: String) -> Result<(), String> {
@@ -722,6 +737,7 @@ pub fn run() {
             // Elastische regions (docs/stretch.md): uitgerekend geluid in de cachemap, van schijf gespeeld.
             if let Ok(d) = app.path().app_cache_dir() {
                 ohmydaw_engine::stretch::set_cache_dir(d.join("stretch"));
+                ohmydaw_engine::transients::set_cache_dir(d.join("onsets"));
             }
             // Lukt dat niet (rare schijf, geen rechten), dan start de app toch; alleen
             // de project-commando's geven dan een fout.
@@ -814,6 +830,7 @@ pub fn run() {
             engine_set_extra_latency,
             engine_record_start,
             engine_take_peaks,
+            engine_take_transients,
             engine_record_stop,
             engine_position,
             projects::project_default_dir,

@@ -1284,6 +1284,18 @@ nooit een tweede.
   nieuwe versie van het rekenwerk: `VERSION` in stretch.rs ophogen. Testen: `cargo test -p ohmydaw-stretch`, `stretch::`,
   `verify:theory`, `verify:parity` variant `stretch`, `--example stretch`, `ELASTIC=1` bij `orchestra`/`plugin_load`,
   `.qa-out/site/stretch.mjs`.
+- **Audio kwantiseren, transiënten, warp-markers** (4-12-2026, alles in `docs/quantize.md`; zoals Elastic Audio, Flex
+  Time en Warp). Motor: `engine/src/transients.rs` (spectrale flux met HFC-weging, begin uit de omhullende van het
+  verschilsignaal; gemeten op 0,02 ms gemiddeld, `--example transients`), één keer per take, bewaard als `<wav>.onsets`
+  of in `<app cache>/onsets`; commando `engine_take_transients` (seconde f64, sterkte f32), scherm `src/lib/transients.ts`.
+  Warp-markers: `Region.elastic.markers` (paren bestand, "zoals het klinkt" in seconden), alle regionfuncties gaan erdoor
+  (`fileAtQ`/`qOfFile` in regions.ts), `elasticWarp` zet een punt per marker; de motor had al per-stuk-stretchen.
+  Kwantiseren: `src/lib/audioQuantize.ts` (raster, sterkte, swing, venster, gekoppeld: één verschuiving voor alle
+  regions, aanslagen binnen 15 ms tellen als één; altijd vanaf het origineel), venster `QuantizeWindow.tsx` met
+  voorbeeld zonder undo-stap (`previewQuantize`, `commitQuantize` is één stap), regionmenu ELASTIC en commando
+  `quantizeAudio`. Groepsleden doen vanzelf mee (`quantizeTargets`). Streepjes: `drawMarks` in LaneCanvas,
+  `StudioState.transients`. Testen: `cargo test -p ohmydaw-engine transients`, `verify:theory`
+  (`scripts/verify-quantize.ts`), `verify:parity` variant `warp`, `.qa-out/site/quantize.mjs`.
 - **Low Latency Mode** (2-12-2026, 0.21.0, Jasper: "moeten we niet ook een extra low latency mode
   inbouwen?"): zoals in Logic. Schakelaar in het Record-menu (rechtsklik), Setup > Audio
   (`LowLatencySwitch`) en commando `lowLatency` (Mod+Alt+L, TEMPLATE_REV 7). Per computer in

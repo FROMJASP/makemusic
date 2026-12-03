@@ -17,7 +17,8 @@
 // (engine/examples/freeze.rs, onder -100 dB).
 // En stretch: elastische regions over tempowissels heen, getransponeerd (docs/stretch.md). Die rekent
 // alleen de motor, ook bij exporteren; hier dus afspelen (rekenthread, takes van schijf) tegen de
-// export van de motor (BounceJob).
+// export van de motor (BounceJob). En warp: warp-markers binnen regions, gekwantiseerd (docs/quantize.md),
+// ook twee regions gekoppeld; zelfde weg als stretch.
 //
 // node scripts/parity.mjs [adres]      (standaard http://localhost:4027)
 // Playwright: PLAYWRIGHT=<pad naar node_modules/playwright> als hij niet in dit project staat.
@@ -51,6 +52,7 @@ if (variant === "sidechain") q.set("sc", "1");
 if (variant === "tempo") q.set("tempo", "1");
 if (variant === "drumoud") q.set("raw", "1");
 if (variant === "stretch") q.set("stretch", "1");
+if (variant === "warp") q.set("warp", "1");
 if (variant === "stem") q.set("voice", "1");
 await page.goto(`${base}/dev/parity${q.size ? `?${q}` : ""}`, { waitUntil: "networkidle" });
 await page.waitForFunction(() => /klaar|fout/.test(document.querySelector("#parity")?.textContent ?? ""), null, { timeout: 120000 });
@@ -69,7 +71,7 @@ fs.writeFileSync(path.join(dir, "meta.json"), JSON.stringify({ sampleRate: data.
 fs.writeFileSync(path.join(dir, "spec.json"), JSON.stringify(data.spec));
 // Rust staat vaak alleen in ~/.cargo/bin, niet in het pad van een script.
 const env = { ...process.env, PATH: `${path.join(os.homedir(), ".cargo", "bin")}${path.delimiter}${process.env.PATH}` };
-const stretch = variant === "stretch";
+const stretch = variant === "stretch" || variant === "warp";
 execFileSync("cargo", ["run", "-q", "-p", "ohmydaw-engine", "--example", "render", "--", dir], { stdio: "inherit", env: stretch ? { ...env, DISK: "1", OHMYDAW_STRETCH_DIR: path.join(dir, "stretch"), OHMYDAW_STRETCH_DISK_SECONDS: "0.5" } : env });
 if (stretch) execFileSync("cargo", ["run", "-q", "-p", "ohmydaw-engine", "--example", "render", "--", dir], { stdio: "inherit", env: { ...env, BOUNCE: "1" } });
 // Freeze (docs/offline.md): elk spoor met inserts of instrument bevroren klinkt als live (in de motor zelf).
@@ -111,6 +113,12 @@ console.log(`afdruk: motor ${sha([0, 1].map((c) => fs.readFileSync(path.join(dir
 if (stretch) {
   const spec = JSON.stringify(data.spec);
   if (!spec.includes('"elastic"')) { console.log("stretch: geen elastische regions in de spec"); fail = true; }
+  // Warp: elke gekwantiseerde region moet meer dan twee punten hebben (de markers knikken de lijn).
+  if (variant === "warp") {
+    const warps = data.spec.tracks.flatMap((t) => t.regions).filter((r) => r.elastic).map((r) => r.elastic.warp.length);
+    console.log(`warp: punten per region ${warps.join(", ")}`);
+    if (warps.length < 4 || warps.some((n) => n < 4)) { console.log("warp: markers kwamen niet in de spec"); fail = true; }
+  }
 }
 // KEEP=1: de map laten staan (om de motor er los opnieuw op te draaien).
 if (!process.env.KEEP) fs.rmSync(dir, { recursive: true, force: true });
@@ -175,7 +183,7 @@ function midiMix(m, sr, frames) {
 }
 
 let failed = false;
-for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain", "tempo", "drumoud", "stem", "stretch"]) {
+for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain", "tempo", "drumoud", "stem", "stretch", "warp"]) {
   console.log(`Proefproject ${variant}:`);
   if (await run(variant)) failed = true;
 }

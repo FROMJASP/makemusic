@@ -1,0 +1,23 @@
+// Teksten voor audio kwantiseren (docs/quantize.md; alleen Engels, zie CLAUDE.md).
+export const QZ = {
+  menu: "Quantize audio…",
+  clear: "Remove warp markers",
+  show: "Show transients",
+  title: "Quantize audio",
+  grid: "Grid",
+  strength: "Strength",
+  swing: "Swing",
+  window: "Range",
+  sensitivity: "Sensitivity",
+  linked: "Linked",
+  linkedHint: "Same markers on every track, phase stays intact",
+  algorithm: "Algorithm",
+  preview: "Preview",
+  apply: "Quantize",
+  cancel: "Cancel",
+  close: "Close",
+  found: (n: number, regions: number) => `${n} transient${n === 1 ? "" : "s"} · ${regions} region${regions === 1 ? "" : "s"}`,
+  undo: "Quantize audio",
+  needsApp: "Quantize audio needs the OhMyDAW app",
+  nothing: "No transients found",
+};

@@ -120,6 +120,10 @@ import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
 import { growToFit, crossfade, keepParts, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, type RegionTime } from "@/lib/regions";
 import { parseSemitones, pitchLabel, STRETCH } from "@/i18n/stretch";
+import { QZ } from "@/i18n/quantize";
+import { clearMarkers, hasMarkers, quantize as quantizeAudio, transientsIn } from "@/lib/audioQuantize";
+import { setTransientView, transientsOf, type Transients } from "@/lib/transients";
+import { QuantizeWindow, lastQuantize, type QuantizeSettings } from "./QuantizeWindow";
 import { timeMap, type TimeMap } from "@/lib/tempoMap";
 import { keyAtBar, keySegments } from "@/lib/keySnap";
 import { detectChordsInWorker } from "@/lib/chordWorker";
@@ -569,6 +573,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [autoArm, setAutoArm] = useState(saved0.autoArm ?? true);
   /** Scherp volgt de selectie: klik een spoor en het staat klaar om op te nemen (Voice-over: aan). */
   const [armFollows, setArmFollows] = useState(saved0.armFollows ?? false);
+  // Audio kwantiseren (docs/quantize.md): streepjes bij de aanslagen (bij het project bewaard).
+  const [showTransients, setShowTransients] = useState(saved0.transients ?? false);
+  useEffect(() => setTransientView(showTransients), [showTransients]);
   /** Maten die al meespelen (en opgenomen worden, verborgen) voor het begin van de opname. */
   // Pre-roll in seconden, zoals in de meeste DAW's (oude projecten hadden hem in maten).
   const [preRollSec, setPreRollSec] = useState(saved0.preRollSec ?? (saved0.preRoll ? Math.round(saved0.preRoll * (240 / (song.data.bpm ?? 92)) * 10) / 10 : 0));
@@ -1303,8 +1310,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * een tijdselectie alleen het stuk erin (de region wordt daar geknipt). Per spoor de knippen
    * (vaste id's, zodat ze later in één keer met de uitkomst vastgelegd worden) en de doelen.
    */
-  function editTargets(trackId: string, r: Region): { trackId: string; cuts: { id: string; at: number; newId: string }[]; regions: Region[]; list: Region[] }[] {
-    const picked = multi.has(`r:${trackId}:${r.id}`) ? [...multi].filter((k) => k.startsWith("r:")).map((k) => ({ trackId: k.split(":")[1], id: k.split(":").slice(2).join(":") })) : [{ trackId, id: r.id }];
+  function editTargets(trackId: string, r: Region, pickedIn?: { trackId: string; id: string }[]): { trackId: string; cuts: { id: string; at: number; newId: string }[]; regions: Region[]; list: Region[] }[] {
+    const picked = pickedIn ?? (multi.has(`r:${trackId}:${r.id}`) ? [...multi].filter((k) => k.startsWith("r:")).map((k) => ({ trackId: k.split(":")[1], id: k.split(":").slice(2).join(":") })) : [{ trackId, id: r.id }]);
     const byTrack = new Map<string, string[]>();
     for (const p of picked) byTrack.set(p.trackId, [...(byTrack.get(p.trackId) ?? []), p.id]);
     const out: { trackId: string; cuts: { id: string; at: number; newId: string }[]; regions: Region[]; list: Region[] }[] = [];
@@ -1414,7 +1421,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: STRETCH.elastic, checked: !!r.elastic, onClick: () => apply((x, rt) => setElastic(x, !r.elastic, rt)) },
       // Op het tempo van de opname zetten, als hij nu op een ander tempo klinkt.
       ...(take && take.bpm > 0 && Math.abs(240 / rtime.perBar(r) - take.bpm) > 1e-6
-        ? [{ label: STRETCH.takeTempo(take.bpm), onClick: () => apply((x) => ({ ...x, elastic: { bpm: takes.find((t) => t.id === x.takeId)?.bpm || take.bpm } })) }]
+        ? [{ label: STRETCH.takeTempo(take.bpm), onClick: () => apply((x) => ({ ...x, elastic: { ...x.elastic, bpm: takes.find((t) => t.id === x.takeId)?.bpm || take.bpm } })) }]
         : []),
       ...(r.elastic
         ? [{
@@ -1422,7 +1429,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             label: STRETCH.mode,
             options: [{ label: STRETCH.poly, value: "poly" }, { label: STRETCH.rhythmic, value: "rhythmic" }],
             value: r.elastic.mode ?? "poly",
-            onPick: (v: number | string) => apply((x) => (x.elastic ? { ...x, elastic: { bpm: x.elastic.bpm, ...(v === "rhythmic" ? { mode: "rhythmic" as const } : {}) } } : x)),
+            onPick: (v: number | string) => apply((x) => { if (!x.elastic) return x; const e = { ...x.elastic, bpm: x.elastic.bpm, mode: "rhythmic" as const }; if (v !== "rhythmic") delete (e as { mode?: string }).mode; return { ...x, elastic: e }; }),
           }]
         : []),
       {
@@ -1442,7 +1449,103 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         },
       },
       ...(pitch ? [{ label: STRETCH.resetPitch, onClick: () => apply((x) => setPitch(x, 0)) }] : []),
+      // Audio kwantiseren (docs/quantize.md).
+      { kind: "sep" },
+      { label: QZ.menu, hint: hot.label("quantizeAudio"), onClick: () => void openQuantize(trackId, r) },
+      ...(hasMarkers(r) || picked.length > 1 ? [{ label: QZ.clear, onClick: () => apply((x) => clearMarkers(x)) }] : []),
+      { label: QZ.show, checked: showTransients, onClick: () => setShowTransients((v) => !v) },
     ];
+  }
+
+  // ---------------------------------------------------------------- audio kwantiseren
+  /**
+   * Waarop audio kwantiseren werkt: de gekozen regions (of deze), alles op de gekozen sporen in de
+   * tijdselectie, en de regions van andere sporen in dezelfde groep die er tegelijk liggen (meer
+   * microfoons op één drumstel: samen kwantiseren houdt de fase gelijk).
+   */
+  function quantizeTargets(trackId: string, r: Region | null): { trackId: string; id: string }[] {
+    const d = dataRef.current;
+    const rt = rtimeOf(d);
+    const first = tracksOf(d)[0].id;
+    const listOf = (tid: string) => regionsOf(d, takesRef.current, tid, first);
+    const picked: { trackId: string; id: string }[] = [];
+    const add = (tid: string, id: string) => {
+      if (!picked.some((p) => p.trackId === tid && p.id === id)) picked.push({ trackId: tid, id });
+    };
+    const fromMulti = () => {
+      for (const k of multi) if (k.startsWith("r:")) add(k.split(":")[1], k.split(":").slice(2).join(":"));
+    };
+    if (r && multi.has(`r:${trackId}:${r.id}`)) fromMulti();
+    else if (r) add(trackId, r.id);
+    else {
+      fromMulti();
+      if (selRegion) add(selRegion.trackId, selRegion.id);
+    }
+    if (sel) for (const t of rangeTracks) for (const x of listOf(t.id)) if (x.start < sel.to - 1e-9 && regionEnd(x, rt) > sel.from + 1e-9) add(t.id, x.id);
+    const all = tracksOf(d);
+    for (const p of [...picked]) {
+      const g = all.find((t) => t.id === p.trackId)?.group;
+      const x = g ? listOf(p.trackId).find((y) => y.id === p.id) : undefined;
+      if (!g || !x) continue;
+      const a = sel ? Math.max(sel.from, x.start) : x.start;
+      const b = sel ? Math.min(sel.to, regionEnd(x, rt)) : regionEnd(x, rt);
+      for (const t of all) if (t.group === g && t.id !== p.trackId) for (const y of listOf(t.id)) if (y.start < b - 1e-9 && regionEnd(y, rt) > a + 1e-9) add(t.id, y.id);
+    }
+    return picked;
+  }
+  const [qz, setQz] = useState<null | { targets: ReturnType<typeof editTargets>; tr: Map<string, Transients>; base: SongData }>(null);
+  async function openQuantize(trackId: string, r: Region | null) {
+    const picked = quantizeTargets(trackId, r);
+    if (!picked.length) return;
+    const targets = editTargets(trackId, r ?? ({ id: "" } as Region), picked);
+    const tr = new Map<string, Transients>();
+    for (const id of new Set(targets.flatMap((t) => t.regions.map((x) => x.takeId)))) {
+      const v = await transientsOf(id);
+      if (!v) return setNotice(QZ.needsApp);
+      tr.set(id, v);
+    }
+    setQz({ targets, tr, base: dataRef.current });
+  }
+  /** Kwantiseren op een stand van het project: eerst de knippen van een tijdselectie, dan de markers. */
+  function quantizeInto(d: SongData, q: NonNullable<typeof qz>, o: QuantizeSettings) {
+    const first = tracksOf(d)[0].id;
+    const rt = rtimeOf(d);
+    const lists = new Map<string, Region[]>();
+    for (const t of q.targets) {
+      let list = regionsOf(d, takesRef.current, t.trackId, first).map((x) => ({ ...x }));
+      for (const c of t.cuts) list = splitRegion(list, c.id, c.at, rt, c.newId);
+      lists.set(t.trackId, list);
+    }
+    const items = q.targets.flatMap((t) =>
+      t.regions.map((x) => {
+        const region = lists.get(t.trackId)!.find((y) => y.id === x.id) ?? x;
+        return { region, onsets: transientsIn(q.tr.get(x.takeId)!, region.offset, region.offset + region.length, o.sensitivity) };
+      }),
+    );
+    const res = quantizeAudio(items, rt, o, o.linked, o.mode);
+    for (const [tid, list] of lists) d.regions = { ...(d.regions ?? {}), [tid]: list.map((x) => res.get(x.id) ?? x).sort((a, b) => a.start - b.start) };
+  }
+  /** Voorbeeld: de stand van het project zonder stap voor ongedaan maken (de motor laat het meteen horen). */
+  function previewQuantize(o: QuantizeSettings | null) {
+    if (!qz) return;
+    if (!o) return setData(qz.base);
+    const next = structuredClone(qz.base) as SongData;
+    quantizeInto(next, qz, o);
+    growToFit(next, takesRef.current);
+    setData(next);
+  }
+  function commitQuantize(o: QuantizeSettings) {
+    if (!qz) return;
+    const q = qz;
+    setQz(null);
+    // Eerst terug naar de stand van voor het voorbeeld, dan als één stap (Ctrl+Z gaat in één keer terug).
+    dataRef.current = q.base;
+    setData(q.base);
+    update((d) => quantizeInto(d, q, o), QZ.undo);
+  }
+  function cancelQuantize() {
+    if (qz) setData(qz.base);
+    setQz(null);
   }
 
   /** De PROCESS-regels in het menu van een region. */
@@ -4002,6 +4105,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       },
       split: () => view === "edit" && !recordingRef.current && splitAtCursor(),
       crossfade: () => view === "edit" && !recordingRef.current && crossfadeSelected(),
+      quantizeAudio: () => !recordingRef.current && void openQuantize(selRegion?.trackId ?? "", null),
       bounce: () => !recordingRef.current && openExport(),
       gridCycle: () => setGrid((g) => GRIDS[(GRIDS.indexOf(g) + 1) % GRIDS.length]),
       importAudio: () => !recordingRef.current && askImport(),
@@ -4581,7 +4685,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, preRollSec, recMode, drumFloat, midiFloat, export: exportSet, beeps, videoWin,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, preRollSec, recMode, drumFloat, midiFloat, export: exportSet, beeps, videoWin, transients: showTransients || undefined,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -7524,6 +7628,17 @@ tb("countIn") && (
         ) : null;
       })()}
       {tbCustom && <ToolbarCustomizer s={s} onClose={() => setTbCustom(false)} />}
+      {qz && (
+        <QuantizeWindow
+          regions={qz.targets.reduce((n, t) => n + t.regions.length, 0)}
+          tracks={qz.targets.length}
+          initial={lastQuantize()}
+          count={(sens) => qz.targets.reduce((n, t) => n + t.regions.reduce((m, x) => m + transientsIn(qz.tr.get(x.takeId)!, x.offset, x.offset + x.length, sens).length, 0), 0)}
+          onPreview={previewQuantize}
+          onApply={commitQuantize}
+          onClose={cancelQuantize}
+        />
+      )}
       {pluginPick && (
         <PluginPicker
           s={s}

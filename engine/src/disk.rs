@@ -87,6 +87,10 @@ impl DiskSource {
     pub fn channels(&self) -> usize {
         self.channels
     }
+    /// Het bestand (transients.rs bewaart de aanslagen ernaast).
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
     pub fn block_count(&self) -> usize {
         self.blocks.len()
     }

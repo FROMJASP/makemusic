@@ -212,6 +212,8 @@ export interface SongData {
 export const FREE_PROJECT = "free";
 
 export interface StudioState {
+  /** Streepjes bij de aanslagen in de regions (audio kwantiseren, docs/quantize.md). */
+  transients?: boolean;
   zoom?: number;
   cursor?: number;
   sel?: { from: number; to: number } | null;

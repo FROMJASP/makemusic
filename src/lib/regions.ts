@@ -43,7 +43,14 @@ export interface Region {
   gainDb?: number;
   /** Elastisch: het tempo van het bestand; de region volgt de tellen, de toon blijft. `mode`:
    *  zonder is polyfoon (alles), "rhythmic" knipt op de aanslagen (drums, geen voor-echo). */
-  elastic?: { bpm: number; mode?: "rhythmic" };
+  elastic?: {
+    bpm: number;
+    mode?: "rhythmic";
+    /** Warp-markers (audio kwantiseren, docs/quantize.md): paren (seconde in het bestand, seconde
+     *  "zoals het klinkt"). Zonder markers klinkt seconde `f` als `f`; ertussen rechte lijnen,
+     *  ervoor en erna schuift alles mee met het eerste of laatste paar. Oplopend in beide. */
+    markers?: [number, number][];
+  };
   /** Transponeren in halve tonen (cents als breuk), -24 tot 24. */
   pitch?: number;
 }
@@ -108,8 +115,56 @@ export function regionTime(song: SongData, takes: readonly Take[]): RegionTime {
   };
 }
 
+/** Met warp-markers: van seconde in het bestand naar seconde zoals het klinkt. */
+export function warpOf(m: readonly [number, number][], f: number): number {
+  if (!m.length) return f;
+  if (f <= m[0][0]) return f + m[0][1] - m[0][0];
+  const last = m[m.length - 1];
+  if (f >= last[0]) return f + last[1] - last[0];
+  let i = 1;
+  while (m[i][0] < f) i++;
+  const [a, b] = [m[i - 1], m[i]];
+  return a[1] + ((f - a[0]) * (b[1] - a[1])) / (b[0] - a[0]);
+}
+
+/** Terug: van seconde zoals het klinkt naar seconde in het bestand. */
+export function unwarpOf(m: readonly [number, number][], v: number): number {
+  if (!m.length) return v;
+  if (v <= m[0][1]) return v - m[0][1] + m[0][0];
+  const last = m[m.length - 1];
+  if (v >= last[1]) return v - last[1] + last[0];
+  let i = 1;
+  while (m[i][1] < v) i++;
+  const [a, b] = [m[i - 1], m[i]];
+  return a[0] + ((v - a[1]) * (b[0] - a[0])) / (b[1] - a[1]);
+}
+
+/** Of een region warp-markers heeft. */
+export function hasMarkers(r: Region): boolean {
+  return !!r.elastic?.markers?.length;
+}
+
+/** Waar seconde nul van het bestand zou klinken, in kwartnoten (met markers: zijn "nulpunt"). */
+function zeroQ(rt: RegionTime, r: Region): number {
+  const e = r.elastic!;
+  return rt.map.qAt(r.start) - (warpOf(e.markers ?? [], r.offset) * e.bpm) / 60;
+}
+
+/** Elastisch met markers: de seconde in het bestand die op kwartnoot `q` klinkt. */
+export function fileAtQ(rt: RegionTime, r: Region, q: number): number {
+  const e = r.elastic!;
+  return unwarpOf(e.markers ?? [], ((q - zeroQ(rt, r)) * 60) / e.bpm);
+}
+
+/** En andersom: op welke kwartnoot seconde `f` van het bestand klinkt. */
+export function qOfFile(rt: RegionTime, r: Region, f: number): number {
+  const e = r.elastic!;
+  return zeroQ(rt, r) + (warpOf(e.markers ?? [], f) * e.bpm) / 60;
+}
+
 /** Seconden in het bestand van region `r` tussen maat `a` en maat `b`. */
 export function fileSec(rt: RegionTime, r: Region, a: number, b: number): number {
+  if (hasMarkers(r)) return fileAtQ(rt, r, rt.map.qAt(b)) - fileAtQ(rt, r, rt.map.qAt(a));
   if (rt.map.constant) return (b - a) * rt.perBar(r);
   // Elastisch: een tel is altijd evenveel seconden van het bestand, wat het tempo ook doet.
   if (r.elastic) return (rt.map.quartersBetween(a, b) * 60) / r.elastic.bpm;
@@ -118,6 +173,7 @@ export function fileSec(rt: RegionTime, r: Region, a: number, b: number): number
 
 /** De plek in maten `seconds` (in het bestand van `r`) na maat `from`. */
 export function barAfterFile(rt: RegionTime, r: Region, from: number, seconds: number): number {
+  if (hasMarkers(r)) return rt.map.barOfQ(qOfFile(rt, r, fileAtQ(rt, r, rt.map.qAt(from)) + seconds));
   if (rt.map.constant) return from + seconds / rt.perBar(r);
   if (r.elastic) return rt.map.barOfQ(rt.map.qAt(from) + (seconds * r.elastic.bpm) / 60);
   return rt.map.barAfter(from, seconds / rt.rate(r));
@@ -318,12 +374,15 @@ export function setElastic(r: Region, on: boolean, rt: RegionTime): Region {
 export function stretchTo(r: Region, start: number, end: number, rt: RegionTime, fromLeft = false): Region {
   const q = rt.map.quartersBetween(start, end);
   const tempo = rt.map.bpmAt(start);
-  let bpm = (q * 60) / Math.max(MIN_LENGTH, r.length);
+  // Met markers: de lengte zoals hij klinkt (de markers rekken gelijk mee).
+  const m = r.elastic?.markers ?? [];
+  const len = m.length ? warpOf(m, r.offset + r.length) - warpOf(m, r.offset) : r.length;
+  let bpm = (q * 60) / Math.max(MIN_LENGTH, len);
   bpm = Math.max(tempo * MIN_STRETCH, Math.min(tempo * MAX_STRETCH, Number.isFinite(bpm) && bpm > 0 ? bpm : tempo));
   const next = { ...r, start, elastic: { ...r.elastic, bpm } };
   if (!fromLeft) return next;
   // Van links: het eind blijft waar het was, het begin volgt het (begrensde) tempo.
-  const qs = rt.map.qAt(end) - (r.length * bpm) / 60;
+  const qs = rt.map.qAt(end) - (len * bpm) / 60;
   return { ...next, start: Math.max(0, rt.map.barOfQ(qs)) };
 }
 
@@ -351,8 +410,14 @@ export function elasticWarp(rt: RegionTime, r: Region): [number, number][] {
   }
   const per = 60 / r.elastic.bpm;
   const q0 = map.qAt(r.start);
-  const q1 = q0 + r.length / per;
+  const marked = hasMarkers(r);
+  const q1 = marked ? qOfFile(rt, r, r.offset + r.length) : q0 + r.length / per;
   const qs = [q0, q1];
+  // Een punt op elke warp-marker binnen de region (daar knikt de lijn).
+  if (marked) for (const [f] of r.elastic.markers!) {
+    const q = qOfFile(rt, r, f);
+    if (q > q0 && q < q1) qs.push(q);
+  }
   if (!map.constant) {
     let prev = 0;
     for (const p of map.tempos) {
@@ -366,7 +431,7 @@ export function elasticWarp(rt: RegionTime, r: Region): [number, number][] {
   const t0 = map.secOfQ(q0);
   const out: [number, number][] = [];
   qs.forEach((q, i) => {
-    if (i === 0 || q - qs[i - 1] > 1e-9) out.push([map.secOfQ(q) - t0, r.offset + (q - q0) * per]);
+    if (i === 0 || q - qs[i - 1] > 1e-9) out.push([map.secOfQ(q) - t0, marked ? fileAtQ(rt, r, q) : r.offset + (q - q0) * per]);
   });
   return out;
 }
@@ -443,7 +508,7 @@ export function crossfade(
     // per kant een ander stuk van het bestand (zonder zijn het extL + extR seconden).
     const b = barAfterFile(rt, l0, seam, extL);
     const a = barAfterFile(rt, r0, seam, -extR);
-    const same = rt.rate(left) === rt.rate(right) && rt.perBar(left) === rt.perBar(right) && left.elastic?.bpm === right.elastic?.bpm;
+    const same = rt.rate(left) === rt.rate(right) && rt.perBar(left) === rt.perBar(right) && left.elastic?.bpm === right.elastic?.bpm && !hasMarkers(left) && !hasMarkers(right);
     l1 = fit({ ...l0, length: l0.length + extL, fadeOut: same ? extL + extR : fileSec(rt, left, a, b) });
     r1 = fit({ ...r0, start: a, offset: r0.offset - extR, length: r0.length + extR, fadeIn: same ? extL + extR : fileSec(rt, right, a, b) });
   }

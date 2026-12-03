@@ -14,7 +14,9 @@ import type { Take } from "@/db/schema";
 import { inkOn } from "@/lib/ink";
 import { takeIsHere } from "@/lib/comp";
 import { rangePeaks } from "@/lib/wavePeaks";
-import { barAfterFile, fileSec, regionEnd, type Region, type RegionTime } from "@/lib/regions";
+import { barAfterFile, fileSec, hasMarkers, regionEnd, type Region, type RegionTime } from "@/lib/regions";
+import { knownTransients, onTransients, transientView, transientsOf } from "@/lib/transients";
+import { minStrength } from "@/lib/audioQuantize";
 import type { TimeMap } from "@/lib/tempoMap";
 import { waveHeight } from "@/lib/waveform";
 import { dbToFader, formatDb } from "@/lib/mixer";
@@ -127,6 +129,97 @@ function redrawSoon() {
     redrawQueued = false;
     for (const f of redrawAll) f();
   });
+}
+
+// Aanslagen die binnenkomen, of de stand die aan of uit gaat: opnieuw tekenen.
+if (typeof window !== "undefined") onTransients(redrawSoon);
+
+const askedTransients = new Set<string>();
+
+/** De kleur van de highlight (`--hl`), één keer gelezen. */
+let hlColor = "";
+let hlAt = 0;
+function highlight(): string {
+  // Opnieuw lezen na een seconde: de accentkleur kan omgezet zijn.
+  const now = performance.now();
+  if ((!hlColor || now - hlAt > 1000) && typeof document !== "undefined") {
+    hlColor = getComputedStyle(document.documentElement).getPropertyValue("--hl").trim() || "#57f07c";
+    hlAt = now;
+  }
+  return hlColor || "#57f07c";
+}
+
+/**
+ * Warp-markers (altijd) en, als die stand aan is, de aanslagen van de take (docs/quantize.md).
+ * Alleen wat in beeld is, en de aanslagen alleen als ze minstens 4 px uit elkaar liggen (genoeg zoom).
+ */
+function drawMarks(d: DrawCtx, it: Extract<LaneItem, { kind: "region" }>, left: number, width: number, top: number) {
+  const { ctx, barW, h } = d;
+  const r = it.region;
+  const xOf = (f: number) => left - d.x0 + (barAfterFile(it.rt, r, r.start, f - r.offset) - r.start) * barW;
+  const view = transientView();
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left - d.x0 + 1, top, width - 2, h - 3 - top);
+  ctx.clip();
+  if (view.on && it.take) {
+    const tr = knownTransients(it.take.id);
+    if (!tr) {
+      // Eén keer vragen per take (in de browser of een oude app komt er niets).
+      if (!askedTransients.has(it.take.id)) {
+        askedTransients.add(it.take.id);
+        void transientsOf(it.take.id);
+      }
+    }
+    else {
+      const min = minStrength(view.sensitivity);
+      // Eerst de eerste in de region (binair zoeken), dan tot het eind of de rand van het beeld.
+      let lo = 0;
+      let hi = tr.t.length;
+      while (lo < hi) {
+        const m = (lo + hi) >> 1;
+        if (tr.t[m] < r.offset) lo = m + 1;
+        else hi = m;
+      }
+      const end = r.offset + r.length;
+      let count = 0;
+      for (let i = lo; i < tr.t.length && tr.t[i] < end; i++) if (tr.s[i] >= min) count++;
+      if (count && width / count >= 4) {
+        ctx.fillStyle = "rgba(255,255,255,.5)";
+        let last = -Infinity;
+        for (let i = lo; i < tr.t.length && tr.t[i] < end; i++) {
+          if (tr.s[i] < min) continue;
+          const x = Math.round(xOf(tr.t[i])) + 0.5;
+          if (x < -2) continue;
+          if (x > d.w + 2) break;
+          if (x - last < 2) continue;
+          last = x;
+          // Een streepje over de golfvorm, sterker bovenaan.
+          ctx.fillRect(x - 0.5, top, 1, Math.max(4, (h - 3 - top) * (0.35 + 0.65 * tr.s[i])));
+        }
+      }
+    }
+  }
+  const m = r.elastic?.markers;
+  if (m?.length) {
+    ctx.fillStyle = highlight();
+    for (const [f] of m) {
+      if (f <= r.offset + 1e-6 || f >= r.offset + r.length - 1e-6) continue;
+      const x = Math.round(xOf(f)) + 0.5;
+      if (x < -4 || x > d.w + 4) continue;
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(x - 0.5, top, 1, h - 3 - top);
+      ctx.globalAlpha = 1;
+      // Een driehoekje bovenaan, zoals een warp-marker.
+      ctx.beginPath();
+      ctx.moveTo(x - 3.5, top);
+      ctx.lineTo(x + 3.5, top);
+      ctx.lineTo(x, top + 4.5);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 /** Of het geluid van een take op deze computer staat; tot het antwoord er is: ja. */
@@ -273,7 +366,7 @@ function drawRegion(d: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
   const left = (r.start + it.follow) * barW;
   const width = Math.max(3, (end - r.start) * barW);
   // Met een tempowissel in de region ligt het bestand niet rechtlijnig onder de maten.
-  const warp = rt.map.changes && r.length > 0 ? (f: number) => Math.max(0, Math.min(1, fileSec(rt, r, r.start, r.start + f * (end - r.start)) / r.length)) : (f: number) => f;
+  const warp = (rt.map.changes || hasMarkers(r)) && r.length > 0 ? (f: number) => Math.max(0, Math.min(1, fileSec(rt, r, r.start, r.start + f * (end - r.start)) / r.length)) : (f: number) => f;
   if (left - d.x0 > d.w || left + width - d.x0 < 0) return;
   const away = !it.take || !hereOf(it.take, d.rev);
   body(d, left, width, mix(d.color, 0.62), it.selected, regionName(it.take?.name ?? "", r), away);
@@ -313,6 +406,7 @@ function drawRegion(d: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
       ctx.restore();
     }
   }
+  if (!away && (hasMarkers(r) || transientView().on)) drawMarks(d, it, left, width, top);
   // De fades: de stilte donker, een witte lijn van stil naar vol.
   const fi = (barAfterFile(rt, r, r.start, r.fadeIn) - r.start) * barW;
   const fo = (end - barAfterFile(rt, r, end, -r.fadeOut)) * barW;

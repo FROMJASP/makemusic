@@ -64,6 +64,7 @@ export const COMMANDS = [
   { id: "split", group: "edit" },
   { id: "duplicate", group: "edit" },
   { id: "crossfade", group: "edit" },
+  { id: "quantizeAudio", group: "edit" },
   { id: "gridCycle", group: "edit" },
   { id: "groupTracks", group: "tracks" },
   { id: "importAudio", group: "tracks" },

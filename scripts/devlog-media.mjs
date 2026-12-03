@@ -168,6 +168,38 @@ function toneWav() {
   return f;
 }
 
+/** Aanslagen net naast de achtsten van 120 bpm (0,25 s), met de sterkte, voor een drumopname. */
+function drumHits() {
+  const out = [];
+  let seed = 3;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * 2 - 1;
+  for (let k = 0; k < 24; k++) out.push([Math.max(0.005, k * 0.25 + rnd() * 0.03), k % 2 ? 0.55 : 0.95]);
+  return out;
+}
+
+/** De drumopname bij `drumHits`: kick en snare om en om met hihats, `mic` 1 is wat zachter en 3 ms later. */
+function drumWav(mic = 0) {
+  const SR = 48000, n = SR * 6, buf = Buffer.alloc(44 + n * 2);
+  buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write("WAVE", 8); buf.write("fmt ", 12); buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(SR, 24); buf.writeUInt32LE(SR * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+  buf.write("data", 36); buf.writeUInt32LE(n * 2, 40);
+  const x = new Float64Array(n);
+  let seed = 9;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * 2 - 1;
+  drumHits().forEach(([t, s], k) => {
+    const at = Math.round((t + mic * 0.003) * SR);
+    for (let i = 0; i < SR * 0.3 && at + i < n; i++) {
+      const u = i / SR;
+      const v = k % 4 === 0 ? Math.sin(2 * Math.PI * (55 * u + 2 * (1 - Math.exp(-u * 30)))) * Math.exp(-u * 9) : k % 4 === 2 ? rnd() * Math.exp(-u * 16) : rnd() * Math.exp(-u * 60) * 0.5;
+      x[at + i] += v * s * (mic ? 0.7 : 1);
+    }
+  });
+  for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(Math.max(-1, Math.min(1, x[i] * 0.6)) * 32000), 44 + i * 2);
+  const f = join(tmpdir(), `devlog-drums-${mic}.wav`);
+  writeFileSync(f, buf);
+  return f;
+}
+
 /** Een project in de workspace Voice-over met een opname op het VO-spoor. */
 async function voiceProject(p) {
   await project(p, { tracks: 1, drums: false });
@@ -177,6 +209,68 @@ async function voiceProject(p) {
 }
 
 const SHOTS = {
+  // 2026-12-03: audio kwantiseren (docs/quantize.md): twee drumsporen in een groep, streepjes bij de
+  // aanslagen, het venster met voorbeeld (markers op beide sporen).
+  quantize: () =>
+    still("quantize", async (p) => {
+      await fakeApp(p);
+      // De motor geeft de aanslagen van de drumopname (seconden, sterkte).
+      await p.context().addInitScript((hits) => {
+        const inv = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+          if (cmd !== "engine_take_transients") return inv(cmd, args);
+          const out = new ArrayBuffer(hits.length * 12), v = new DataView(out);
+          hits.forEach(([t, s], i) => { v.setFloat64(i * 12, t, true); v.setFloat32(i * 12 + 8, s, true); });
+          return out;
+        };
+      }, drumHits());
+      await project(p, { tracks: 2, drums: false });
+      const lanes = p.locator(".lane.trk[data-track]:not(.isgroup)");
+      await p.locator(".v.click.tempo").first().click();
+      await p.locator("input.v.edit.tempo").fill("120");
+      await p.keyboard.press("Enter");
+      for (let i = 0; i < 2; i++) {
+        await lanes.nth(i).locator(".hd .nm").click();
+        await p.locator("input[type=file][accept^=audio]").first().setInputFiles(drumWav(i));
+        await p.waitForTimeout(1500);
+      }
+      await lanes.nth(0).locator(".hd .nm").click();
+      await lanes.nth(1).locator(".hd .nm").click({ modifiers: ["Shift"] });
+      await p.keyboard.press("ControlOrMeta+g");
+      await p.waitForTimeout(400);
+      await p.keyboard.type("Drums");
+      await p.keyboard.press("Enter");
+      await p.waitForTimeout(500);
+      // Inzoomen en hoger, zodat de streepjes te zien zijn.
+      for (let i = 0; i < 4; i++) await p.keyboard.press("ControlOrMeta+]");
+      for (let i = 0; i < 2; i++) for (let k = 0; k < 3; k++) {
+        await lanes.nth(i).locator(".hd .nm").click();
+        await p.keyboard.press("ControlOrMeta+ArrowUp");
+      }
+      await p.waitForTimeout(500);
+      const menu = async () => {
+        const r = await lanes.nth(0).locator(".clip.rg").first().boundingBox();
+        await p.mouse.click(r.x + 40, r.y + r.height - 8, { button: "right" });
+        await p.waitForTimeout(300);
+        if (!(await p.locator(".ctxmenu").count()))
+          await p.evaluate(([x, y]) => document.elementFromPoint(x, y).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })), [r.x + 40, r.y + r.height - 8]);
+        await p.waitForSelector(".ctxmenu");
+      };
+      await menu();
+      await p.locator(".ctxmenu button", { hasText: /^Show transients/ }).click();
+      await p.waitForTimeout(400);
+      await menu();
+      await p.locator(".ctxmenu button", { hasText: /^Quantize audio/ }).click();
+      await p.waitForSelector(".qzwin");
+      await p.locator(".qzwin .qz-grid button", { hasText: /^1\/8$/ }).click();
+      await p.waitForTimeout(800);
+      // Het venster naast de sporen.
+      const w = await p.locator(".qzwin").boundingBox();
+      const l = await lanes.nth(1).boundingBox();
+      const t = await lanes.nth(0).boundingBox();
+      const x = Math.max(0, t.x - 4), y = Math.max(0, Math.min(t.y, w.y) - 30);
+      return { x, y, width: Math.min(1440 - x, Math.max(w.x + w.width, t.x + 900) - x + 10), height: Math.max(l.y + l.height, w.y + w.height) - y + 10 };
+    }),
   // 2026-12-04: meer vensters (docs/vensters.md): Edit in het hoofdvenster, een nieuw Mix-venster ernaast.
   windows: () =>
     still("windows", async (p) => {

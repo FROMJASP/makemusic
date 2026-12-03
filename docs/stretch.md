@@ -97,7 +97,7 @@ standaard blijft 120 ms en drums krijgen Rhythmic. Toonhoogte van stretchen alle
 
 ## Nog niet
 
-- Warp markers binnen een region (Flex markers): nu een tempo per region.
+- Warp markers met de hand zetten en slepen. Kwantiseren zet ze al (docs/quantize.md).
 - Een elastisch spoor (nieuwe opnames vanzelf elastisch).
 - Formanten behouden bij transponeren (Signalsmith kan het, niet aangezet).
 - Uitrekenen terwijl je speelt is blokkerend voor dat commando (de oude stand speelt door); bij heel veel lange

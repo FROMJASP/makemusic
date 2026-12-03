@@ -157,6 +157,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         c("duplicate"),
         c("split"),
         c("crossfade"),
+        c("quantizeAudio"),
         c("clear", M.delete),
         { sep: true },
         c("loopSelection"),

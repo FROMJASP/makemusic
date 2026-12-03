@@ -253,6 +253,8 @@ export const engine = {
   discardRecording: (path: string) => call<void>("engine_discard_recording", { path }),
   /** De golfvorm van een take (vanaf 0.30.1): van monster `from` tot `to` in `buckets` stapjes, per kanaal na elkaar. */
   takePeaks: (take: string, from: number, to: number, buckets: number) => call<ArrayBuffer>("engine_take_peaks", { take, from, to, buckets }),
+  /** De aanslagen van een take (audio kwantiseren): per aanslag seconde (f64) en sterkte (f32). */
+  takeTransients: (take: string) => call<ArrayBuffer>("engine_take_transients", { take }),
   /** Altijd meeopnemen (vanaf 0.17.0): deze ingangen, zoveel seconden terug; 0 is uit. */
   captureSet: (channels: number[], seconds: number) => call<boolean>("engine_capture_set", { channels, seconds }),
   capturePeaks: (since: number) => call<CapturePeaks>("engine_capture_peaks", { since }),

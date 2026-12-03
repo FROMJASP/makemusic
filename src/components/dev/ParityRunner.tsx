@@ -20,6 +20,8 @@ import { encodeWav } from "@/lib/wav";
 import type { MidiClip } from "@/lib/midi";
 import { auxEffect, sendKey } from "@/lib/sends";
 import { learnProfile } from "@/lib/voiceFx";
+import { quantize } from "@/lib/audioQuantize";
+import { regionTime } from "@/lib/regions";
 
 const SR = 48000;
 
@@ -251,6 +253,24 @@ export function ParityRunner() {
           { id: "r2", takeId: "parity-t2", start: 2, offset: 0, length: 2.5, fadeIn: 0, fadeOut: 0.5, elastic: { bpm: 150 }, pitch: 3.25 },
           { id: "r2b", takeId: "parity-t2", start: 4.5, offset: 3, length: 1.5, fadeIn: 0.05, fadeOut: 0.3, pitch: -5 },
         ];
+      }
+      // ?warp=1: warp-markers binnen een region (audio kwantiseren, docs/quantize.md). Gekwantiseerd
+      // met vaste aanslagen: polyfoon met swing, ritmisch, en twee regions gekoppeld (zelfde verschuiving),
+      // over een tempowissel en een ramp. Rekent alleen de motor.
+      if (params.get("warp") === "1") {
+        song.tempos = [{ bar: 2, bpm: 100 }, { bar: 4, bpm: 128, ramp: true }];
+        const rt = regionTime(song, takes);
+        const g1 = { id: "w1", takeId: "parity-t1", start: 0.25, offset: 0.1, length: 3, fadeIn: 0.05, fadeOut: 0.2 };
+        const g2 = { id: "w2", takeId: "parity-t1", start: 3.5, offset: 1, length: 2.5, fadeIn: 0.02, fadeOut: 0.3, elastic: { bpm: 120, mode: "rhythmic" as const } };
+        const v1 = { id: "w3", takeId: "parity-t2", start: 1, offset: 0, length: 3.5, fadeIn: 0, fadeOut: 0.4, pitch: 2 };
+        const v2 = { id: "w4", takeId: "parity-t2", start: 1, offset: 0, length: 3.5, fadeIn: 0, fadeOut: 0.4 };
+        const a = quantize([{ region: g1, onsets: [0.33, 0.61, 1.07, 1.52, 2.2, 2.71] }], rt, { grid: 0.5, strength: 80, swing: 40, window: 100 }, false).get("w1")!;
+        const b = quantize([{ region: g2, onsets: [1.3, 1.78, 2.4, 3.1] }], rt, { grid: 0.25, strength: 100, swing: 0, window: 100 }, false).get("w2")!;
+        const linked = quantize([{ region: v1, onsets: [0.4, 1.15, 2.05] }, { region: v2, onsets: [0.41, 1.6, 2.9] }], rt, { grid: 1, strength: 100, swing: 0, window: 100 }, true);
+        song.regions!.gtr = [a, b];
+        song.regions!.voc = [linked.get("w3")!];
+        song.tracks!.push({ id: "room", name: "Room", channel: 1, armed: false, volumeDb: -4, pan: -0.3 });
+        song.regions!.room = [linked.get("w4")!];
       }
       ["C", "Am", "F", "G"].forEach((c, i) => (song.sections[0].bars[i].chord = c));
       // Het drumspoor is er een van voor 0.55.0 (`kind: "drums"`); openen zet het om, zoals in de studio.

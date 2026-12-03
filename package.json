@@ -10,7 +10,7 @@
     "lint": "eslint",
     "db:push": "dotenv -e .env.local -- drizzle-kit push",
     "db:studio": "dotenv -e .env.local -- drizzle-kit studio",
-    "verify:theory": "tsx scripts/verify-theory.ts && tsx scripts/verify-keysnap.ts && tsx scripts/verify-chords.ts && tsx scripts/verify-templates.ts && tsx scripts/verify-edits.ts && tsx scripts/verify-loudness.ts && tsx scripts/verify-video.ts && tsx scripts/verify-export.ts && tsx scripts/verify-abfocus.ts && tsx scripts/verify-dawproject.ts",
+    "verify:theory": "tsx scripts/verify-theory.ts && tsx scripts/verify-quantize.ts && tsx scripts/verify-keysnap.ts && tsx scripts/verify-chords.ts && tsx scripts/verify-templates.ts && tsx scripts/verify-edits.ts && tsx scripts/verify-loudness.ts && tsx scripts/verify-video.ts && tsx scripts/verify-export.ts && tsx scripts/verify-abfocus.ts && tsx scripts/verify-dawproject.ts",
     "verify:native": "tsx scripts/verify-native.ts && tsx scripts/verify-statusbin.ts",
     "verify:parity": "node scripts/parity.mjs",
     "desktop": "tauri dev",
