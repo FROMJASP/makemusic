@@ -494,6 +494,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     followRef.current = follow;
   }, [follow]);
   const [autoArm, setAutoArm] = useState(saved0.autoArm ?? true);
+  /** Scherp volgt de selectie: klik een spoor en het staat klaar om op te nemen (Voice-over: aan). */
+  const [armFollows, setArmFollows] = useState(saved0.armFollows ?? false);
   /** Maten die al meespelen (en opgenomen worden, verborgen) voor het begin van de opname. */
   // Pre-roll in seconden, zoals in de meeste DAW's (oude projecten hadden hem in maten).
   const [preRollSec, setPreRollSec] = useState(saved0.preRollSec ?? (saved0.preRoll ? Math.round(saved0.preRoll * (240 / (song.data.bpm ?? 92)) * 10) / 10 : 0));
@@ -568,9 +570,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     } else setGrid(w.grid);
     setClick(w.click);
     setHiddenLanes((l) => (w.hideClick ? (l.includes("__click") ? l : [...l, "__click"]) : l.filter((x) => x !== "__click")));
+    setArmFollows(!!w.armFollows);
   };
   /** De huidige stand, om als eigen workspace te bewaren. */
-  const wsStudioNow = (): WorkspaceStudio => ({ rulers, grid, click, hideClick: hiddenLanes.includes("__click") });
+  const wsStudioNow = (): WorkspaceStudio => ({ rulers, grid, click, hideClick: hiddenLanes.includes("__click"), armFollows });
   // Een nieuw project (nog nooit iets bewaard in de studio) begint zoals de gekozen workspace:
   // in een effect, zodat de eerste tekening gelijk is aan die van de server.
   useEffect(() => {
@@ -785,6 +788,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const PSEUDO_LOW = 34;
   /** Welke sporen geselecteerd zijn: de reeks, of anders alleen het gekozen spoor. */
   const chosen: ReadonlySet<string> = selTracks.has(selected) ? selTracks : new Set([selected]);
+  // Scherp volgt de selectie: de gekozen sporen staan scherp, de rest niet. Geen stap in undo
+  // (een klik op een spoor is geen bewerking); record safe en groepen blijven buiten schot.
+  const chosenKey = [...chosen].sort().join("|");
+  useEffect(() => {
+    if (!armFollows || recordingRef.current) return;
+    const want = new Set(chosenKey.split("|"));
+    const armable = (t: TrackSpec) => (t.kind ?? "audio") === "audio" && !t.recSafe;
+    const cur = tracksOf(dataRef.current);
+    if (!cur.some((t) => armable(t) && !!t.armed !== want.has(t.id))) return;
+    dirty.current = true;
+    setPending(true);
+    setData((d) => ({ ...d, tracks: tracksOf(d).map((t) => (armable(t) && !!t.armed !== want.has(t.id) ? { ...t, armed: want.has(t.id) } : t)) }));
+  }, [armFollows, chosenKey]);
   /** Tijdens het slepen alleen hier, pas bij loslaten in het stuk. */
   const [dragH, setDragH] = useState<{ id: string; h: number } | null>(null);
   const [resizing, setResizing] = useState<{ id: string; y: number; h: number } | null>(null);
@@ -3504,6 +3520,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const recordMenu = (): MenuItem[] => [
                 { kind: "title", label: s.recordSettings },
                 { label: s.autoArm, checked: autoArm, onClick: () => setAutoArm((v) => !v) },
+                { label: s.armFollows, checked: armFollows, onClick: () => setArmFollows((v) => !v) },
                 { kind: "sep" },
                 { label: s.recModeTakes, checked: recMode === "takes", onClick: () => setRecMode("takes") },
                 { label: s.recModeReplace, checked: recMode === "replace", onClick: () => setRecMode("replace") },
@@ -3616,7 +3633,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, preRollSec, recMode, drumFloat, midiFloat, export: exportOpts,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, preRollSec, recMode, drumFloat, midiFloat, export: exportOpts,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),

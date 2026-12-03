@@ -26,7 +26,7 @@ export const BUILT_IN: Workspace[] = [
     name: "Default",
     builtIn: true,
     layout: base(),
-    studio: { rulers: { ...ALL_OFF, bars: true, minsec: true }, grid: 1, click: true, hideClick: false },
+    studio: { rulers: { ...ALL_OFF, bars: true, minsec: true }, grid: 1, click: true, hideClick: false, armFollows: false },
     capture: { seconds: 10 * 60, visible: true },
   },
   {
@@ -34,7 +34,7 @@ export const BUILT_IN: Workspace[] = [
     name: "Voice-over",
     builtIn: true,
     layout: { ...base(), timeBottom: false, toolbar: { place: "top", hide: ["grid", "tempo", "tap", "countIn", "loop"] } },
-    studio: { rulers: { ...ALL_OFF, minsec: true }, grid: 0, click: false, hideClick: true },
+    studio: { rulers: { ...ALL_OFF, minsec: true }, grid: 0, click: false, hideClick: true, armFollows: true },
     capture: { seconds: 0, visible: false },
     starter: [{ name: "VO" }],
   },

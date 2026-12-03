@@ -45,12 +45,12 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capt
     return () => window.removeEventListener("pointerdown", down, true);
   }, [open]);
   const shown = (p: PanelId) => l.left.includes(p) || l.right.includes(p);
-  const item = (p: PanelId, cmd: "inspector" | "toggleTracks" | "togglePanel") => {
+  const item = (p: PanelId, cmd: "inspector" | "toggleTracks" | "togglePanel", label: string) => {
     const h = hk(cmd);
     return (
       <button {...h.props} onClick={() => setLayout(togglePanel(l, p))}>
         <span className="chk">{shown(p) ? "✓" : ""}</span>
-        {panelName(p, s)}
+        {label}
         <kbd>{h.label}</kbd>
       </button>
     );
@@ -95,9 +95,10 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capt
               <hr />
             </>
           )}
-          {item("tracks", "toggleTracks")}
-          {item("inspector", "inspector")}
-          {item("panel", "togglePanel")}
+          <span className="dtitle">{s.viewShow}</span>
+          {item("tracks", "toggleTracks", s.layTracks)}
+          {item("inspector", "inspector", s.viewInspector)}
+          {item("panel", "togglePanel", s.viewPanel)}
           {capture && (
             <button onClick={capture.toggle}>
               <span className="chk">{capture.on ? "✓" : ""}</span>
@@ -107,39 +108,33 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capt
           {mixWindow && (
             <button onClick={mixWindow.toggle}>
               <span className="chk">{mixWindow.on ? "✓" : ""}</span>
-              {s.mixOwnWindow}
+              {s.viewMixWindow}
             </button>
           )}
           <hr />
-          <button onClick={() => setLayout({ ...l, headers: l.headers === "right" ? "left" : "right" })}>
-            <span className="chk">{l.headers === "right" ? "✓" : ""}</span>
-            {s.layHeadersRight}
+          <span className="dtitle">{s.viewDisplay}</span>
+          <button onClick={() => setLayout({ ...l, vertical: !l.vertical })}>
+            <span className="chk">{l.vertical ? "✓" : ""}</span>
+            {s.viewVertical}
           </button>
           <button onClick={() => setLayout({ ...l, waveform: (l.waveform ?? "db") === "db" ? "linear" : "db" })}>
             <span className="chk">{(l.waveform ?? "db") === "db" ? "✓" : ""}</span>
-            {s.layWaveDb}
+            {s.viewWaveDb}
           </button>
-          <button onClick={() => setLayout({ ...l, vertical: !l.vertical })}>
-            <span className="chk">{l.vertical ? "✓" : ""}</span>
-            {s.layVertical}
-          </button>
-          <button onClick={() => setLayout({ ...l, parts: { ...l.parts, inserts: !l.parts.inserts } })}>
-            <span className="chk">{l.parts.inserts ? "✓" : ""}</span>
-            {s.layTrackInserts}
+          <hr />
+          <span className="dtitle">{s.viewCustomize}</span>
+          <button {...cz.props} onClick={onCustomize}>
+            <span className="chk" />
+            {s.viewLayout}…
+            <kbd>{cz.label}</kbd>
           </button>
           <button onClick={onHeaders}>
             <span className="chk" />
-            {s.customizeHeaders}…
+            {s.viewHeaders}…
           </button>
           <button onClick={onToolbar}>
             <span className="chk" />
-            {s.customizeToolbar}…
-          </button>
-          <hr />
-          <button {...cz.props} onClick={onCustomize}>
-            <span className="chk" />
-            {s.layCustomize}
-            <kbd>{cz.label}</kbd>
+            {s.viewToolbar}…
           </button>
         </span>
       )}

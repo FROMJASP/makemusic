@@ -201,6 +201,10 @@ nooit een tweede.
   Master 34 px (`PSEUDO_LOW`, één rij met liggende fader), Always recording 10 min zichtbaar, eerste spoor
   "Guitar". Dubbelklik op een lege plek in een spoorkop opent of sluit de inspector (groep: in- en uitklappen).
   Test: `.qa-out/site/workspaces.mjs`.
+  **Scherp volgt de selectie** (`armFollows`, StudioState en workspace; Record-menu): de gekozen sporen staan
+  scherp, de rest niet, zonder undo-stap; record safe en groepen niet. Voice-over zet hem aan. **View-menu** in
+  groepen Workspace, Show, Display, Customize (3-12-2026, Jasper: "onduidelijk verdeeld"): spoorkoppen links of
+  rechts staat alleen in Customize layout, inserts in de kop in Customize track headers. Test: `.qa-out/site/armfollow.mjs`.
 - **Projecttemplates** (3-12-2026, app 0.48.0, Jasper: een template is wat er in een project zit, een workspace hoe het
   eruitziet). Regels zonder React in `src/lib/templateClean.ts` (ook op de server): `templateFromSong` bewaart sporen met
   al hun instellingen (ingangen, kleuren, groepen, sends, inserts met plug-in-toestand, instrumenten), master (`mix`),

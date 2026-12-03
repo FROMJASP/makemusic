@@ -229,6 +229,8 @@ export interface StudioState {
   follow?: boolean;
   /** Staat er niets scherp, dan neemt het geselecteerde spoor op. */
   autoArm?: boolean;
+  /** Scherp volgt de selectie (Pro Tools: Link Record and Track Selection). */
+  armFollows?: boolean;
   /** Maten pre-roll bij opnemen via de motor (0, 1 of 2). */
   preRoll?: number;
   /** Pre-roll in seconden (vervangt `preRoll` in maten). */

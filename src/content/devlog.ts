@@ -14,6 +14,14 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    title: "Arm follows selection, a tidier View menu",
+    items: [
+      "Arm follows selection: click a track and it's ready to record, the others stop being armed. Turn it on in the Record menu (right-click Record). The Voice-over workspace has it on.",
+      "The View menu is grouped: Workspace, Show, Display and Customize. Track headers left or right lives in Customize layout, inserts in the header in Customize track headers.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.52.0",
     title: "Updates show up while the app is open",
     items: [

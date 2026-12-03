@@ -18,6 +18,8 @@ export interface WorkspaceStudio {
   click: boolean;
   /** Het Click-spoor verborgen. */
   hideClick: boolean;
+  /** Scherp volgt de selectie: het aangeklikte spoor staat klaar om op te nemen. */
+  armFollows?: boolean;
 }
 
 export interface Workspace {
@@ -58,6 +60,7 @@ export function cleanWorkspaces(x: unknown): Workspace[] {
           grid: typeof w.studio?.grid === "number" ? w.studio.grid : 1,
           click: w.studio?.click !== false,
           hideClick: w.studio?.hideClick === true,
+          armFollows: w.studio?.armFollows === true,
         },
         capture: { seconds: typeof w.capture?.seconds === "number" ? w.capture.seconds : 600, visible: w.capture?.visible !== false },
         starter: Array.isArray(w.starter) ? w.starter.filter((t) => t && typeof t.name === "string").slice(0, 64) : undefined,
