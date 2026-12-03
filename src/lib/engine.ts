@@ -227,6 +227,9 @@ export const engine = {
   setArrangement: (spec: ArrangementSpec) => call<void>("engine_set_arrangement", { spec }),
   /** Plug-ins van anderen zoeken (vanaf 0.25.0). */
   pluginsScan: (extra?: string[]) => call<{ plugins: PluginInfo[]; failed: string[] }>("plugins_scan", { extra }),
+  /** Hoe ver het zoeken is (vanaf 0.62.0; ontbreekt bij oudere apps). */
+  pluginsScanProgress: () => call<{ done: number; total: number; current: string }>("plugins_scan_progress"),
+  pluginsScanCancel: () => call<void>("plugins_scan_cancel"),
   pluginState: (id: string) => call<string | null>("engine_plugin_state", { id }),
   pluginSetState: (id: string, state: string) => call<boolean>("engine_plugin_set_state", { id, state }),
   pluginStatus: () => call<PluginStatus>("engine_plugin_status"),

@@ -2301,3 +2301,26 @@ html.native-menu .studio .appbar .menus { display: none; }
 .studio .viddock { display: grid; gap: 8px; padding: 8px; }
 .studio .viddock .vidhd { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--ink2); }
 .studio .viddock .vidhd span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Menu's die hoger zijn dan het scherm scrollen (de plug-inlijst liep eruit, testronde 3-12-2026). */
+.ctxmenu { max-height: calc(100vh - 16px); overflow-y: auto; }
+
+/* De plug-in-kiezer */
+.plugpick { position: fixed; z-index: 1400; display: flex; flex-direction: column; max-height: min(620px, calc(100vh - 80px)); padding: 0 0 10px; background: #2c2c2e; border: 1px solid #0c0c0d; border-radius: 8px; box-shadow: 0 16px 40px rgba(0,0,0,.55); color: #e4e4e4; font: 500 12.5px/1.3 var(--font-inter), system-ui, sans-serif; }
+.plugpick .pp-h { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 8px 14px; cursor: var(--cur-grab); touch-action: none; }
+.plugpick .pp-h:active { cursor: var(--cur-grabbing); }
+.plugpick .pp-h .x { all: unset; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 4px; color: #9a9a9e; cursor: var(--cur-pointer); }
+.plugpick .pp-h .x:hover { background: #3a3a3d; color: #fff; }
+.plugpick .pp-q { margin: 0 12px 8px; }
+.plugpick .pp-list { flex: 1; min-height: 120px; overflow-y: auto; margin: 0 6px; padding: 2px 0; background: var(--well, #1d1d1f); border: 1px solid #111; border-radius: 4px; }
+.plugpick .pp-vendor { position: sticky; top: 0; z-index: 1; padding: 6px 10px 3px; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #8a8a8a; background: var(--well, #1d1d1f); }
+.plugpick .pp-row { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px 0 16px; cursor: var(--cur-pointer); }
+.plugpick .pp-row.on { background: var(--selbg); color: #fff; }
+.plugpick .pp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plugpick .pp-formats { display: flex; gap: 3px; flex: none; }
+.plugpick .pp-fmt { all: unset; padding: 1px 5px; border-radius: 3px; font-size: 9.5px; font-weight: 700; letter-spacing: .04em; color: #b8b8bc; background: rgba(255,255,255,.07); cursor: var(--cur-pointer); }
+.plugpick .pp-fmt:hover { background: rgba(255,255,255,.18); color: #fff; }
+.plugpick .pp-empty { padding: 16px 12px; color: #8a8a8a; }
+.plugpick .pp-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0; }
+.plugpick .pp-prog { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9a9a9e; font-size: 11.5px; }
+.plugpick .pp-prog small { color: #77777b; }

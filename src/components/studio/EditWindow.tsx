@@ -81,7 +81,7 @@ import { OFFLINE } from "@/i18n/offline";
 import { FrozenMark } from "./FrozenMark";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
 import { rememberProject } from "@/lib/lastProject";
-import { engine, hasEngine, type EditOp, type ArrangementSpec, type MidiPort, type MidiTake, type MonitorSpec, type PluginStatus, type Recording as EngineRecording } from "@/lib/engine";
+import { engine, hasEngine, type PluginInfo, type EditOp, type ArrangementSpec, type MidiPort, type MidiTake, type MonitorSpec, type PluginStatus, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
@@ -114,6 +114,7 @@ import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
 import { SampleBrowser } from "./SampleBrowser";
 import { fileAt, SAMPLE_DRAG } from "@/lib/sampleLibrary";
+import { PluginPicker } from "./PluginPicker";
 import { ClipsList, TAKE_DRAG, type ClipRow, type RegionRow } from "./ClipsList";
 import { checkAll, type Constraint } from "@/lib/constraints";
 import { DICTS } from "@/i18n/dict";
@@ -447,6 +448,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Tijdens het verslepen van een paneel: de voorlopige indeling, zodat de rest al opzij schuift.
   /** Het venster "Customize track headers". */
   const [headCustom, setHeadCustom] = useState(false);
+  /** De plug-in-kiezer: voor een insert (effect) of het instrument van een spoor. */
+  const [pluginPick, setPluginPick] = useState<{ mode: "effect" | "instrument"; strip: string } | null>(null);
   const [tbCustom, setTbCustom] = useState(false);
   /** Verborgen sporen even tonen (H), zoals in Pro Tools; niet bewaard. */
   const [revealHidden, setRevealHidden] = useState(false);
@@ -1430,13 +1433,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...(!INSTRUMENT_PLUGINS || !native || !enginePlugins() ? [] : [
       { kind: "sep" as const },
       { kind: "title" as const, label: s.instrumentPlugins.toUpperCase() },
-      ...(plugs.length
-        ? plugs.map((p) => ({
-            label: `${p.name} (${p.format.toUpperCase()})`,
-            checked: cur.type === "plugin" && cur.plugin.id === p.id && cur.plugin.format === p.format,
-            onClick: () => setInstrument(tr.id, { type: "plugin", plugin: { format: p.format as "clap" | "vst3" | "au", path: p.path, id: p.id, name: p.name, vendor: p.vendor } }),
-          }))
-        : [{ label: s.noInstrumentPlugins, disabled: true, onClick: () => {} }]),
+      ...(cur.type === "plugin" ? [{ label: cur.plugin.name, hint: cur.plugin.format.toUpperCase(), checked: true, onClick: () => openInsert(tr.id, `inst:${tr.id}`) }] : []),
+      { label: `${s.instrumentPlugins}…`, hint: plugins.scanning ? s.fxScanning : plugs.length ? String(plugs.length) : undefined, onClick: () => setPluginPick({ mode: "instrument", strip: tr.id }) },
       ]),
       ...(tr.instrument ? [{ kind: "sep" as const }, { label: s.removeInstrument, onClick: () => updateTrack(tr.id, (x) => void delete x.instrument) }] : []),
     ]);
@@ -4333,26 +4331,24 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const pluginMenu = (strip: string): MenuItem[] => {
     if (!native || !enginePlugins()) return [];
     if (!plugins.lib && !plugins.scanning) void scanPlugins().catch(() => {});
-    const list = (plugins.lib?.plugins ?? []).filter(isEffectPlugin);
+    const n = (plugins.lib?.plugins ?? []).filter(isEffectPlugin).length;
     return [
       { kind: "sep" },
-      { kind: "title", label: s.fxPlugins.toUpperCase() },
-      ...list.map((p) => ({
-        label: p.name,
-        // Staat dezelfde plug-in er in twee formaten, dan het formaat erbij.
-        hint: list.some((q) => q !== p && q.name === p.name && q.vendor === p.vendor) ? `${p.vendor} · ${p.format.toUpperCase()}` : p.vendor,
-        onClick: () => {
-          const fx = newPluginEffect({ format: p.format, path: p.path, id: p.id, name: p.name, vendor: p.vendor, version: p.version });
-          editInserts(strip, (l) => [...l, fx].slice(0, MAX_INSERTS));
-          // Zijn venster zodra de motor hem geladen heeft (bij het volgende arrangement).
-          pendingEditor.current = { strip, id: fx.id, at: Date.now() };
-        },
-      })),
-      plugins.scanning
-        ? { label: s.fxScanning, disabled: true, onClick: () => {} }
-        : { label: s.fxScan, onClick: () => void scanPlugins().catch(() => {}) },
+      // Eén regel: de kiezer (zoeken, per maker) in plaats van honderden regels in dit menu.
+      { label: `${s.fxPlugins}…`, hint: plugins.scanning ? s.fxScanning : n ? String(n) : undefined, onClick: () => setPluginPick({ mode: "effect", strip }) },
     ];
   };
+  /** Een plug-in uit de kiezer neerzetten: een effect in een insert, of het instrument van een spoor. */
+  function pickPlugin(p: PluginInfo, at: { mode: "effect" | "instrument"; strip: string }) {
+    if (at.mode === "instrument") {
+      setInstrument(at.strip, { type: "plugin", plugin: { format: p.format as "clap" | "vst3" | "au", path: p.path, id: p.id, name: p.name, vendor: p.vendor } });
+      return;
+    }
+    const fx = newPluginEffect({ format: p.format, path: p.path, id: p.id, name: p.name, vendor: p.vendor, version: p.version });
+    editInserts(at.strip, (l) => [...l, fx].slice(0, MAX_INSERTS));
+    // Zijn venster zodra de motor hem geladen heeft (bij het volgende arrangement).
+    pendingEditor.current = { strip: at.strip, id: fx.id, at: Date.now() };
+  }
   // Een plug-in van anderen opent zijn eigen venster (in het hostproces); lukt dat
   // niet (geen venster, nog niet geladen), dan ons eigen effectvenster.
   function openInsert(strip: string, id: string) {
@@ -4382,12 +4378,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             })),
             { label: instrumentName(DRUM_KIT), checked: cur?.type === "drums", onClick: () => takeKit(tr.id) },
             ...(native && enginePlugins()
-              ? (plugins.lib?.plugins ?? []).filter((p) => !isEffectPlugin(p)).map((p) => ({
-                  label: p.name,
-                  hint: p.format.toUpperCase(),
-                  checked: cur?.type === "plugin" && cur.plugin.id === p.id && cur.plugin.format === p.format,
-                  onClick: () => setInstrument(tr.id, { type: "plugin", plugin: { format: p.format as "clap" | "vst3" | "au", path: p.path, id: p.id, name: p.name, vendor: p.vendor } }),
-                }))
+              ? [
+                  ...(cur?.type === "plugin" ? [{ label: cur.plugin.name, hint: cur.plugin.format.toUpperCase(), checked: true, onClick: () => openInsert(tr.id, `inst:${tr.id}`) }] : []),
+                  { label: `${s.instrumentPlugins}…`, onClick: () => setPluginPick({ mode: "instrument" as const, strip: tr.id }) },
+                ]
               : []),
             { kind: "sep" as const },
           ];
@@ -6597,6 +6591,15 @@ tb("countIn") && (
       {/* Vensters uit het View-menu en de balk: buiten Edit en Mix, zodat ze in beide verschijnen. */}
       {headCustom && <HeaderCustomizer s={s} onClose={() => setHeadCustom(false)} />}
       {tbCustom && <ToolbarCustomizer s={s} onClose={() => setTbCustom(false)} />}
+      {pluginPick && (
+        <PluginPicker
+          s={s}
+          mode={pluginPick.mode}
+          title={`${pluginPick.strip === "__master" ? s.master : (tracks.find((t) => t.id === pluginPick.strip)?.name ?? "")}: ${pluginPick.mode === "instrument" ? s.instrumentWord : s.fxPlugins}`}
+          onPick={(pl) => pickPlugin(pl, pluginPick)}
+          onClose={() => setPluginPick(null)}
+        />
+      )}
       {video && (videoWin === "float" || (videoWin === "dock" && !dockShown)) && (
         <VideoFloat video={video} url={vidUrl} onClose={() => setVideoWin("off")} onDock={() => showVideo("dock")} />
       )}

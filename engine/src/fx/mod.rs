@@ -53,6 +53,16 @@ pub fn scan_plugins(extra: &[String]) -> (Vec<ohmydaw_plugins::proto::PluginInfo
     }
 }
 
+/// Hoe ver het zoeken naar plug-ins is: (klaar, totaal, bestand van nu).
+pub fn scan_progress() -> (u32, u32, String) {
+    ohmydaw_plugins::bridge::scan_progress()
+}
+
+/// Het zoeken naar plug-ins stoppen; wat al gevonden is, blijft.
+pub fn scan_cancel() {
+    ohmydaw_plugins::bridge::scan_cancel()
+}
+
 /// Zoveel effecten kan de motor tegelijk hebben (512 sporen met tien inserts, plus wat ruimte).
 pub const MAX_FX_SLOTS: usize = 8192;
 

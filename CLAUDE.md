@@ -986,6 +986,12 @@ nooit een tweede.
   (zonder vraagt macOS nooit om de microfoon en krijgt de motor geen ingang); in de app nooit de browseringang
   (`micDeniedApp`); rechtsklik op een region gaf geen menu omdat de tijdlijn (`onDown`) ook de rechterknop vastpakte
   (alleen links nu). Test: `.qa-out/site/regionmenu.mjs`.
+- **Plug-in-kiezer** (3-12-2026, testronde: honderden UADx-plug-ins in een menu dat niet scrolde): het insertmenu en het
+  instrumentmenu hebben één regel "Plugins…" / "Instrument plug-ins…" die `PluginPicker.tsx` opent (los venster, zoeken,
+  per maker, één regel per plug-in met zijn formaten als knopjes; klik neemt CLAP, dan VST3, dan AU via `groupPlugins`;
+  pijltjes en Enter). Tijdens het zoeken voortgang en Stop: `plugins_scan_progress`/`plugins_scan_cancel` (vanaf 0.62.0;
+  `scan_progress`/`scan_cancel` in bridge.rs, de scanner meldt eerst `total`). Elk `.ctxmenu` scrolt als het hoger is dan
+  het scherm. Test: `.qa-out/site/plugpick.mjs`.
 - **Setup > Audio** (`EngineSettings.tsx`): in de app de motor (driver, met
   ASIO voorop op Windows; interface; samplerate; buffer), per computer bewaard
   in `ohmydaw-engine-config` en gebruikt door `ensureEngine`. In de browser de

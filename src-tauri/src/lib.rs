@@ -106,6 +106,19 @@ async fn plugins_scan(extra: Option<Vec<String>>) -> Result<serde_json::Value, S
     Ok(serde_json::json!({ "plugins": plugins, "failed": failed }))
 }
 
+/// Hoe ver het zoeken naar plug-ins is.
+#[tauri::command]
+fn plugins_scan_progress() -> serde_json::Value {
+    let (done, total, current) = ohmydaw_engine::fx::scan_progress();
+    serde_json::json!({ "done": done, "total": total, "current": current })
+}
+
+/// Het zoeken naar plug-ins stoppen.
+#[tauri::command]
+fn plugins_scan_cancel() {
+    ohmydaw_engine::fx::scan_cancel();
+}
+
 /// De toestand van de plug-in achter een insert (base64).
 #[tauri::command]
 fn engine_plugin_state(audio: State<Audio>, id: String) -> Result<Option<String>, String> {
@@ -685,6 +698,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            plugins_scan_progress,
+            plugins_scan_cancel,
             auth::auth_token_get,
             auth::auth_token_set,
             plugins_scan,

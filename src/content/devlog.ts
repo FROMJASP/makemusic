@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.62.0",
+    title: "A plug-in picker",
+    items: [
+      "Plugins… in the insert menu opens a picker: search, grouped by maker, one line per plug-in with its formats (VST3, AU, CLAP) as small buttons. Click the line for the best format, or a button for that one. Arrow keys and Enter work too.",
+      "While scanning you see how far it is and which plug-in it's on, and you can stop it.",
+      "Long menus scroll instead of running off the screen.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.61.0",
     title: "More fixes from testing in the app",
     items: [

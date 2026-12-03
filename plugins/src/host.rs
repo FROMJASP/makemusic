@@ -1457,7 +1457,12 @@ pub fn run_scan(args: &[String]) -> i32 {
     let skip: Vec<PathBuf> = args.iter().filter_map(|a| a.strip_prefix("--skip=")).map(PathBuf::from).collect();
     let extra: Vec<String> = args.iter().filter(|a| !a.starts_with("--")).cloned().collect();
     let mut out = std::io::stdout().lock();
-    for f in plugin_files(&extra).into_iter().filter(|f| !skip.contains(f)) {
+    let files: Vec<PathBuf> = plugin_files(&extra).into_iter().filter(|f| !skip.contains(f)).collect();
+    let au = !skip.iter().any(|p| p == Path::new("au"));
+    // Hoeveel er te doen is (voor de voortgang op het scherm).
+    let _ = writeln!(out, "{}", serde_json::json!({ "total": files.len() + usize::from(au) }));
+    let _ = out.flush();
+    for f in files {
         let _ = writeln!(out, "{}", serde_json::json!({ "scanning": f.to_string_lossy() }));
         let _ = out.flush();
         let line = match describe_any(&f) {
@@ -1468,7 +1473,7 @@ pub fn run_scan(args: &[String]) -> i32 {
         let _ = out.flush();
     }
     // Audio Units vraagt het systeem op (geen bestanden): in één keer.
-    if !skip.iter().any(|p| p == Path::new("au")) {
+    if au {
         let _ = writeln!(out, "{}", serde_json::json!({ "scanning": "au" }));
         let _ = out.flush();
         let _ = writeln!(out, "{}", serde_json::json!({ "found": crate::auhost::scan() }));

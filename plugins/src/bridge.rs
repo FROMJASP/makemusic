@@ -640,6 +640,23 @@ fn hang_limit() -> Duration {
     std::env::var("OHMYDAW_PLUGHOST_HANG_MS").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis).unwrap_or(Duration::from_secs(30))
 }
 
+/// Hoe ver het zoeken is: klaar, totaal (bestanden plus de AU-lijst) en het bestand van nu.
+static SCAN_DONE: AtomicU32 = AtomicU32::new(0);
+static SCAN_TOTAL: AtomicU32 = AtomicU32::new(0);
+static SCAN_CURRENT: Mutex<String> = Mutex::new(String::new());
+static SCAN_CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// De voortgang van het zoeken dat nu loopt: (klaar, totaal, bestand van nu).
+pub fn scan_progress() -> (u32, u32, String) {
+    let cur = SCAN_CURRENT.lock().map(|c| c.clone()).unwrap_or_default();
+    (SCAN_DONE.load(Ordering::Relaxed), SCAN_TOTAL.load(Ordering::Relaxed), cur)
+}
+
+/// Het zoeken stoppen; wat al gevonden is, blijft.
+pub fn scan_cancel() {
+    SCAN_CANCEL.store(true, Ordering::Relaxed);
+}
+
 /// Zo lang mag het openen van één plug-in duren bij het zoeken. Een plug-in met een
 /// licentiecontrole (iLok/PACE) wacht soms op een venster dat niemand beantwoordt; dan
 /// slaan we hem over in plaats van eindeloos te wachten. `OHMYDAW_PLUGSCAN_MS` voor testen.
@@ -656,6 +673,10 @@ pub fn scan(exe: &Path, extra: &[String]) -> (Vec<PluginInfo>, Vec<String>) {
     // Bestanden die al klaar zijn (gevonden of mislukt): de volgende ronde slaat ze over.
     let mut done: Vec<String> = vec![];
     let limit = scan_limit();
+    SCAN_DONE.store(0, Ordering::Relaxed);
+    SCAN_TOTAL.store(0, Ordering::Relaxed);
+    SCAN_CANCEL.store(false, Ordering::Relaxed);
+    let mut cancelled = false;
     for _ in 0..256 {
         let mut cmd = Proc::new(exe);
         cmd.arg("--plugscan").args(extra);
@@ -665,7 +686,7 @@ pub fn scan(exe: &Path, extra: &[String]) -> (Vec<PluginInfo>, Vec<String>) {
         let Ok(mut child) = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null()).spawn() else { break };
         let stdout = child.stdout.take().expect("stdout");
         // Lezen in een eigen thread, zodat we op een hangend bestand kunnen wachten met een grens.
-        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let (tx, rx) = mpsc::channel::<String>();
         let reader = std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines() {
                 let Ok(line) = line else { break };
@@ -676,12 +697,23 @@ pub fn scan(exe: &Path, extra: &[String]) -> (Vec<PluginInfo>, Vec<String>) {
         });
         let mut current: Option<String> = None;
         let mut ended = false;
+        let mut last = Instant::now();
         loop {
-            match rx.recv_timeout(limit) {
+            // Kort wachten, zodat stoppen meteen werkt; de grens per bestand telt vanaf het laatste bericht.
+            match rx.recv_timeout(Duration::from_millis(200)) {
                 Ok(line) => {
+                    last = Instant::now();
                     let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
-                    if let Some(p) = v.get("scanning").and_then(|x| x.as_str()) {
+                    if let Some(n) = v.get("total").and_then(|x| x.as_u64()) {
+                        // De eerste ronde kent het totaal; latere rondes slaan over wat al klaar is.
+                        if SCAN_TOTAL.load(Ordering::Relaxed) == 0 {
+                            SCAN_TOTAL.store(n as u32, Ordering::Relaxed);
+                        }
+                    } else if let Some(p) = v.get("scanning").and_then(|x| x.as_str()) {
                         current = Some(p.to_string());
+                        if let Ok(mut c) = SCAN_CURRENT.lock() {
+                            *c = p.to_string();
+                        }
                     } else if let Some(list) = v.get("found") {
                         if let Ok(mut l) = serde_json::from_value::<Vec<PluginInfo>>(list.clone()) {
                             found.append(&mut l);
@@ -689,30 +721,42 @@ pub fn scan(exe: &Path, extra: &[String]) -> (Vec<PluginInfo>, Vec<String>) {
                         if let Some(p) = current.take() {
                             done.push(p);
                         }
+                        SCAN_DONE.fetch_add(1, Ordering::Relaxed);
                     } else if let Some(p) = v.get("failed").and_then(|x| x.as_str()) {
                         failed.push(p.to_string());
                         current = None;
+                        SCAN_DONE.fetch_add(1, Ordering::Relaxed);
                     } else if v.get("end").is_some() {
                         ended = true;
                     }
                 }
                 // Het proces is klaar (of gecrasht): de lezer stopt.
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-                // Eén bestand duurt te lang: stoppen en dat bestand overslaan.
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    let _ = child.kill();
-                    break;
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if SCAN_CANCEL.load(Ordering::Relaxed) {
+                        cancelled = true;
+                        let _ = child.kill();
+                        break;
+                    }
+                    // Eén bestand duurt te lang: stoppen en dat bestand overslaan.
+                    if last.elapsed() > limit {
+                        let _ = child.kill();
+                        break;
+                    }
                 }
             }
         }
         let _ = child.wait();
         let _ = reader.join();
-        if ended {
+        if ended || cancelled {
             break;
         }
         match current {
             // Gecrasht of te traag bij dit bestand: overslaan en verder.
-            Some(p) => failed.push(p),
+            Some(p) => {
+                failed.push(p);
+                SCAN_DONE.fetch_add(1, Ordering::Relaxed);
+            }
             None => break,
         }
     }
