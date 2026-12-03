@@ -995,7 +995,7 @@ nooit een tweede.
   (`?auto=1`, haalt -138 dB); `verify:native` controleert de spec. Test: `.qa-out/site/automation.mjs`.
   Effectlijnen op de master gaan via `insertSpecs(masterInserts, masterAutomation)` ook de motor in (sinds 0.24.0;
   `verify:parity` variant "effecten" heeft een lijn op de limiter-gain van de master).
-  **Volgen en opnemen** (3-12-2026, 0.44.0): `src/lib/autoLive.ts` is per venster de plek met lijnen, modus, playhead
+  **Volgen en opnemen** (3-12-2026, 0.46.0): `src/lib/autoLive.ts` is per venster de plek met lijnen, modus, playhead
   (`setAutoBar` in `showPos`) en of er gespeeld wordt. Een knop meldt zich met `useAutoValue(id, waarde, apply)`
   (id `<spoor>|<parameter>`) en tekent buiten React om (MeterFader, Knob, `AutoNum`, SendSlot, `FxParam` in FxWindow).
   `touchStart/Move/End`: `touchMove` geeft true als de beweging bij de lijn blijft (er is een lijn, of er wordt

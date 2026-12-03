@@ -14,7 +14,7 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
-    version: "0.44.0",
+    version: "0.46.0",
     title: "Record automation",
     items: [
       "Faders, pan knobs, send levels and effect settings now move along with their automation while you play, and jump to the right spot when you move the cursor. In the track headers, the mixer, the inspector, the detached mixer and the effect windows.",
