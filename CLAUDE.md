@@ -867,7 +867,7 @@ nooit een tweede.
   (`src-tauri/src/samples.rs`, `samples_*`, `sample-roots.json`, alleen binnen gekozen mappen); Chrome/Edge onthouden de
   map (File System Access, vak `folders`), elders een gewoon mapvenster voor deze sessie. Files staat niet meer in het
   zijpaneel (een bewaard tabblad `files` opent Clips). Test: `.qa-out/site/browser.mjs` (`BASE=` voor een andere server).
-- **Notes, teleprompter en emoji overal** (4-12-2026, app 0.84.0, alles in `docs/notes.md`; Jasper: lyrics en scripts in een
+- **Notes, teleprompter en emoji overal** (4-12-2026, app 0.85.0, alles in `docs/notes.md`; Jasper: lyrics en scripts in een
   scherm "zoals inspector of als aparte scherm(en)", "notion achtige tekst editor", "je moet emojis overal kunnen gebruiken").
   Vijfde paneel `notes` (rechts, `toggleNotes` Mod+Alt+N, Logic Mod+Alt+P, TEMPLATE_REV 12, View en `view:notes`), in Edit en
   Mix, los in een venster via de route van `panelWindows.ts`. `NotesPanel.tsx` (alles via props), editor `NotesEditor.tsx`

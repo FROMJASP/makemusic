@@ -14,7 +14,7 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
-    version: "0.84.0",
+    version: "0.85.0",
     title: "Notes: lyrics and scripts next to your session, and emoji everywhere",
     items: [
       "Open View > Notes (or Cmd/Ctrl+Alt+N) for a writing panel next to your tracks, in Edit and in Mix. Keep several notes per project: Lyrics, Script, Notes, or whatever you call them. Right-click its header to put it in a window of its own.",
