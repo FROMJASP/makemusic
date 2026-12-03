@@ -6,6 +6,7 @@ import { keyFromId } from "@/lib/keys";
 import { getChallenge } from "@/content/challenges";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
+import { cleanTemplateData, songFromTemplate } from "@/lib/templateClean";
 
 export interface NewProject {
   title: string;
@@ -27,6 +28,17 @@ export function projectFromForm(form: FormData, lang: Lang): NewProject | null {
   const rate = Number(form.get("sampleRate"));
   const sampleRate = (PROJECT_RATES as readonly number[]).includes(rate) ? (rate as ProjectRate) : 48000;
   const title = String(form.get("title") ?? "").trim() || (challenge ? challenge.text[lang].title : s.untitled);
+
+  // Uit een template (src/lib/templateClean.ts): de sporen van de workspace tellen dan niet.
+  const raw = form.get("templateData");
+  if (typeof raw === "string" && raw) {
+    let tpl = null;
+    try {
+      tpl = cleanTemplateData(JSON.parse(raw));
+    } catch {}
+    if (!tpl) return null;
+    return { title: title.slice(0, 120), challengeId: FREE_PROJECT, data: songFromTemplate(tpl, { sampleRate }) };
+  }
 
   const sections: SongData["sections"] =
     template === "empty"

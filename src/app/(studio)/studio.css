@@ -2204,3 +2204,20 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .lane.trk.autolane .b.am { min-width: 46px; }
 .studio .lane.trk.autolane .b.am.am-touch, .studio .lane.trk.autolane .b.am.am-latch { color: var(--hl); }
 .studio .lane.trk.autolane .b.am.am-write { color: var(--red); }
+
+/* Projecttemplates in "New project" (TemplatePicker.tsx): keuze plus beheer eronder. */
+.studio .pj-new { grid-template-columns: minmax(0, 1fr) auto 120px auto auto; }
+.studio .pj-tpl { display: inline-flex; gap: 4px; align-items: center; }
+.studio .pj-tpl .osel { min-width: 130px; }
+.studio .pj-tplbtn { height: 32px; width: 28px; padding: 0; border-radius: 6px; }
+.studio .pj-tplbtn.on { color: #fff; background: #3a3a3e; }
+.studio .pj-tpls { order: 10; grid-column: 1 / -1; display: grid; gap: 2px; padding: 6px; border-radius: 8px; background: #171719; border: 1px solid #0c0c0d; }
+.studio .pj-tplrow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; gap: 6px; align-items: center; padding: 3px 4px 3px 8px; border-radius: 5px; }
+.studio .pj-tplrow:hover { background: #222225; }
+.studio .pj-tplrow b { font-weight: 600; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: var(--cur-text, text); }
+.studio .pj-tplrow .num { color: var(--ink3); font-size: 11px; }
+.studio .pj-tplrow .b, .studio .pj-tplfoot .b { height: 24px; min-width: 24px; padding: 0 6px; }
+.studio .pj-tplnone { margin: 4px 6px; color: var(--ink3); font-size: 12px; }
+.studio .pj-tplfoot { display: flex; gap: 8px; align-items: center; padding: 4px 4px 0; }
+.ask .askcheck { display: flex; gap: 8px; align-items: center; margin: 8px 0 14px; color: #cfcfd2; cursor: var(--cur-pointer); }
+.studio .pj-new .pj-err { order: 11; }

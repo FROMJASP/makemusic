@@ -102,6 +102,8 @@ import { DICTS } from "@/i18n/dict";
 import { audibleOf, canSend, isAux, liveSends, MAX_SENDS, sendKey, withNewAux, type Send } from "@/lib/sends";
 import { SENDS } from "@/i18n/sends";
 import { MIDI_IN } from "@/i18n/midiIn";
+import { TPL } from "@/i18n/templates";
+import { askSaveTemplate } from "./saveTemplate";
 import { addSendMenu, sendMenu, type SendOp, type SendView } from "./sendMenu";
 import { ALL_KEYS, keyFromId, keyId } from "@/lib/keys";
 import { parseNote, transposeChord } from "@/lib/theory";
@@ -4730,6 +4732,8 @@ tb("countIn") && (
                 { kind: "title", label: s.projectWord.toUpperCase() },
                 { label: `${s.renameProject}…`, onClick: () => setMeta("title") },
                 ...(store.reveal ? [{ label: s.revealProject, onClick: () => void store.reveal?.() }] : []),
+                { kind: "sep" },
+                { label: TPL.saveAs, onClick: () => void askSaveTemplate(dataRef.current, title, setNotice) },
               ])
             }
           >

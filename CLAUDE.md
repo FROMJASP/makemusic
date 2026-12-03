@@ -194,13 +194,28 @@ nooit een tweede.
   weggooien telt overal (`ohmydaw-workspaces-deleted`, `deleted`). Welke actief is blijft per computer. Test:
   `.qa-out/site/wsaccount.mjs`. View > Workspace kiest (`applyWorkspace`, het project via `applyWsStudio`) en bewaart
   (`askText` in Dialog.tsx). Een nieuw project (geen `studio` in de data) krijgt de studio-instellingen van de
-  actieve workspace. Een template (sporen, routing, plug-ins) is iets anders en bestaat nog niet.
+  actieve workspace. Een template (sporen, routing, plug-ins) is iets anders: zie **Projecttemplates**.
   **De standaard** (wat een nieuwe gebruiker ziet, Jasper wil dit altijd precies weten): alle panelen dicht
   (rand: inspector links, Tracks en Panel rechts, `PANEL_HOME`), spoorkoppen rechts, balk bovenaan compleet,
   Bars|Beats bovenaan en de tijd onderaan (Key, Chords en Markers uit), raster 1 maat, Click aan, Click en
   Master 34 px (`PSEUDO_LOW`, één rij met liggende fader), Always recording 10 min zichtbaar, eerste spoor
   "Guitar". Dubbelklik op een lege plek in een spoorkop opent of sluit de inspector (groep: in- en uitklappen).
   Test: `.qa-out/site/workspaces.mjs`.
+- **Projecttemplates** (3-12-2026, app 0.48.0, Jasper: een template is wat er in een project zit, een workspace hoe het
+  eruitziet). Regels zonder React in `src/lib/templateClean.ts` (ook op de server): `templateFromSong` bewaart sporen met
+  al hun instellingen (ingangen, kleuren, groepen, sends, inserts met plug-in-toestand, instrumenten), master (`mix`),
+  tempo, toonsoort, samplerate, solo safe en de delen (naam en lengte, geen akkoorden); nooit takes, regions, comps of
+  `studio`. MIDI- en drumblokken alleen met het vinkje (`askTextCheck` in Dialog.tsx, verschijnt alleen als er blokken
+  zijn). `songFromTemplate` geeft elk spoor een nieuw id en zet groep, sends, blokken en solo safe mee om. Maatsoort
+  bestaat in een project nog niet (altijd 4/4). Bewaren: titelmenu > "Save as template..." (`saveTemplate.ts`, werkt in
+  Edit en Mix). Kiezen: `TemplateSelect` (`TemplatePicker.tsx`) in New project: Empty (dan de `starter`-sporen van de
+  workspace), Band, Podcast (`BUILT_IN_TEMPLATES` in `src/lib/templates.ts`, bij elk gebruik vers) en je eigen;
+  ⋯ ernaast beheert (hernoemen met `askText`, exporteren als `.omdtemplate`, importeren, weggooien met rode `askConfirm`).
+  Een template gaat als veld `templateData` (json) mee in het formulier, dus server, browser en projectmappen maken
+  hetzelfde (`projectFromForm`); de samplerate van het formulier wint (kiezen zet hem op die van het template).
+  Opslag: `ohmydaw-templates`/`ohmydaw-templates-deleted` en met een account `users.prefs.templates` (zelfde samenvoegen
+  als workspaces: `mergeTemplates`, weggooien telt overal; hoogstens 50, elk tot 2 MB). Rekenwerk in `verify:theory`
+  (`scripts/verify-templates.ts`). Test: `.qa-out/site/templates.mjs`.
 - **Indeling** (`src/lib/layout.ts`, `LayoutUI.tsx`, 30-11-2026): panelen `inspector`,
   `tracks`, `panel` links of rechts of verborgen (CSS `order`, geen JSX verplaatsen),
   spoorkoppen links of rechts (`.edit.hdr-right`, `--hdl` is waar de tijdlijn begint:

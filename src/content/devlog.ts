@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.48.0",
+    title: "Project templates",
+    items: [
+      "Start a new project from a template: pick it next to the name in New project. Band gives you drums, bass, guitar and vocals with a reverb aux; Podcast gives two voices with EQ and compression.",
+      "Save any project as your own template: click the project title, Save as template. Tracks, inputs, colors, groups, sends, inserts with your plug-in settings, instruments, the master, tempo, key and sample rate go in. Recordings never do; MIDI and drum blocks only if you tick the box.",
+      "Templates live on this computer and in your account. Rename, export, import or delete them with the ... button next to the template list.",
+      "A template is what is in a project; a workspace (View > Workspace) is how the studio looks. They work together.",
+    ],
+    media: [{ src: "/devlog/templates.mp4", alt: "New project with the Band template: the studio opens with drums, bass, guitar, vocals and a reverb aux, then the mixer shows the inserts and sends", caption: "From the Band template to a ready mixer" }],
+  },
+  {
+    date: "2026-12-03",
     version: "0.47.0",
     title: "Play and record from your MIDI keyboard",
     items: [

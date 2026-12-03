@@ -32,6 +32,7 @@ weg. Alles hieronder werkt en is headless getest; het rekenwerk staat in
 | Mix-venster: faders, pan, meters, inserts met vijf effecten, master | werkt |
 | Exporteren: WAV 16/24 bit, stems in een zip | werkt |
 | Sneltoetsen: sets, templates van vijf DAW's, mapping-stand | werkt |
+| Workspaces (hoe de studio eruitziet) en projecttemplates (wat erin zit: sporen, routing, plug-ins), ook op het account | werkt |
 | Tools: stemapparaat, triad-trainer; Setup: motor, voorkeuren | werkt |
 | Desktop-app met updater; scherm meldt een nieuwe versie | werkt |
 

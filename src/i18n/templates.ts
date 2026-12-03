@@ -1,0 +1,21 @@
+// Teksten voor projecttemplates (alleen Engels, zie CLAUDE.md).
+export const TPL = {
+  empty: "Empty",
+  template: "Template",
+  manage: "Manage templates",
+  saveAs: "Save as template...",
+  saveTitle: "New template",
+  save: "Save",
+  withClips: "Include MIDI and drum blocks",
+  saved: (name: string) => `Template "${name}" saved`,
+  full: "This computer has no room for this template",
+  rename: "Rename template",
+  ok: "OK",
+  export: "Export",
+  import: "Import...",
+  importFailed: "This is not a template file",
+  delete: "Delete template",
+  deleteAsk: (name: string) => `Delete the template "${name}"?`,
+  none: "No templates of your own yet. Save one from a project (click its title).",
+  tracks: (n: number) => `${n} ${n === 1 ? "track" : "tracks"}`,
+};

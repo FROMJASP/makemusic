@@ -14,6 +14,8 @@ interface Ask {
   danger: boolean;
   /** Met een tekstveld (askText): de waarde staat hier tijdens het typen. */
   text?: { initial: string; onText(v: string): void };
+  /** Een vinkje onder het tekstveld (askTextCheck). */
+  check?: { label: string; initial: boolean; onCheck(v: boolean): void };
   resolve(v: boolean): void;
 }
 
@@ -42,6 +44,21 @@ export function askText(message: string, opts: { title?: string; ok?: string; ca
       message, title: opts.title, ok: opts.ok ?? "OK", cancel: opts.cancel ?? "Cancel", danger: false,
       text: { initial: value, onText: (v) => void (value = v) },
       resolve: (ok) => resolve(ok && value.trim() ? value.trim() : null),
+    }),
+  );
+}
+
+/** Een naam plus één vinkje (zoals "met MIDI- en drumblokken"); null bij Annuleren of leeg. */
+export function askTextCheck(message: string, opts: { title?: string; ok?: string; cancel?: string; value?: string; check: string; checked?: boolean }): Promise<{ text: string; checked: boolean } | null> {
+  current?.resolve(false);
+  let value = opts.value ?? "";
+  let checked = !!opts.checked;
+  return new Promise((resolve) =>
+    set({
+      message, title: opts.title, ok: opts.ok ?? "OK", cancel: opts.cancel ?? "Cancel", danger: false,
+      text: { initial: value, onText: (v) => void (value = v) },
+      check: { label: opts.check, initial: checked, onCheck: (v) => void (checked = v) },
+      resolve: (ok) => resolve(ok && value.trim() ? { text: value.trim(), checked } : null),
     }),
   );
 }
@@ -93,6 +110,12 @@ export function DialogHost() {
             defaultValue={ask.text.initial}
             onChange={(e) => ask.text!.onText(e.target.value)}
           />
+        )}
+        {ask.check && (
+          <label className="askcheck">
+            <input type="checkbox" defaultChecked={ask.check.initial} onChange={(e) => ask.check!.onCheck(e.target.checked)} />
+            {ask.check.label}
+          </label>
         )}
         <div className="askb">
           <button className="b dark" onClick={() => done(false)}>{ask.cancel}</button>

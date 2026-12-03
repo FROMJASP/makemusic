@@ -32,6 +32,8 @@ import { WindowChrome } from "./WindowChrome";
 import { useHotkeys } from "./Hotkeys";
 import { lastProjectRaw, parseLastProject } from "@/lib/lastProject";
 import { BUILT_IN, pullWorkspaces, useWorkspaces } from "@/lib/workspace";
+import { pullTemplates, templateData } from "@/lib/templates";
+import { TemplateSelect } from "./TemplatePicker";
 
 export interface ProjectRow {
   id: string;
@@ -62,7 +64,23 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
   // Met een account: je eigen workspaces van een andere computer (een nieuw project begint met de actieve).
   useEffect(() => {
     if (account) void pullWorkspaces();
+    if (account) void pullTemplates();
   }, [account]);
+  // Het template van een nieuw project (leeg: de sporen van de workspace) en zijn samplerate.
+  const [tpl, setTpl] = useState("empty");
+  const [rate, setRate] = useState("48000");
+  const pickTpl = (id: string) => {
+    setTpl(id);
+    const r = templateData(id)?.sampleRate;
+    if (r) setRate(String(r));
+  };
+  /** Het formulier, met de inhoud van het gekozen template erbij. */
+  const formOf = (el: HTMLFormElement) => {
+    const form = new FormData(el);
+    const d = tpl === "empty" ? null : templateData(tpl);
+    if (d) form.set("templateData", JSON.stringify(d));
+    return form;
+  };
   const starter = ([...BUILT_IN, ...wss.own].find((w) => w.id === wss.active)?.starter ?? []).map((t) => t.name).join("\n");
   const keyLabel = (k: Key) => `${k.tonic} ${k.mode === "major" ? s.major : s.minor}`;
   const [filter, setFilter] = useState("");
@@ -191,7 +209,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
   function createHere(e: React.FormEvent<HTMLFormElement>) {
     if (folders) {
       e.preventDefault();
-      const form = new FormData(e.currentTarget);
+      const form = formOf(e.currentTarget);
       const p = projectFromForm(form, lang);
       if (!p || !where) return;
       setFolderErr(null);
@@ -202,7 +220,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
       return;
     }
     e.preventDefault();
-    const form = new FormData(e.currentTarget);
+    const form = formOf(e.currentTarget);
     if (account) {
       // Bij je account, op de server.
       void api("/api/projects", { method: "POST", body: form })
@@ -295,8 +313,9 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
                 {/* De sporen waarmee de gekozen workspace begint (Voice-over: VO). */}
                 <input type="hidden" name="starter" value={starter} />
               </label>
+              <TemplateSelect value={tpl} onChange={pickTpl} />
               <label className="pj-rate" title={s.sampleRateHint}>
-                <Select name="sampleRate" defaultValue="48000">
+                <Select name="sampleRate" value={rate} onChange={(e) => setRate(e.target.value)}>
                   {PROJECT_RATES.map((r) => (
                     <option key={r} value={String(r)}>{(r / 1000).toLocaleString("en", { maximumFractionDigits: 1 })} kHz</option>
                   ))}

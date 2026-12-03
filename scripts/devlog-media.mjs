@@ -185,6 +185,43 @@ const SHOTS = {
       const d = await p.locator(".dock").boundingBox();
       return { x: 0, y: 70, width: d.x + d.width, height: 230 };
     }),
+  // 2026-12-03: projecttemplates: in New project Band kiezen, en de studio opent met de sporen erin
+  templates: () =>
+    clip(
+      "templates",
+      async (p) => {
+        await p.goto(`${BASE}/studio`, { waitUntil: "networkidle" });
+        await p.evaluate(() => ["ohmydaw-layout", "ohmydaw-workspace", "ohmydaw-workspaces"].forEach((k) => localStorage.removeItem(k)));
+        await p.reload({ waitUntil: "networkidle" });
+        await p.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+        // Een stilstaande pagina geeft headless geen beelden, en dan loopt de video niet gelijk met de klok.
+        const tick = () => p.evaluate(() => { const d = document.createElement("div"); d.style.cssText = "position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:.01;animation:askin 1s linear infinite alternate"; document.body.appendChild(d); });
+        await tick();
+        if (!(await p.locator("form.pj-new").count())) await p.locator(".pj-btn.primary").click();
+        await p.waitForSelector("form.pj-new");
+      },
+      async (p) => {
+        const at = async (loc, ms = 600) => {
+          const r = await loc.boundingBox();
+          const to = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+          await glide(p, { x: to.x - 120, y: to.y + 90 }, to, ms);
+          await p.mouse.click(to.x, to.y);
+        };
+        await p.waitForTimeout(700);
+        await p.locator("form.pj-new input[name=title]").pressSequentially("Friday rehearsal", { delay: 60 });
+        await at(p.locator(".pj-tpl .osel"));
+        await p.waitForTimeout(1200);
+        await at(p.locator(".selmenu [role=option]", { hasText: "Band" }), 400);
+        await p.waitForTimeout(500);
+        await at(p.locator("form.pj-new button[type=submit]"));
+        await p.waitForURL(/studio\/(local|file)/);
+        await p.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+        await p.waitForTimeout(1800);
+        await p.keyboard.press("Tab");
+        await p.waitForTimeout(1800);
+      },
+      { x: 0, y: 0, width: VIEW.width, height: VIEW.height },
+    ),
   // 2026-12-03: workspaces: View > Workspace van Default naar Voice-over en terug
   workspaces: () =>
     clip(
