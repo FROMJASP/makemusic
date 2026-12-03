@@ -518,16 +518,16 @@ impl App {
         if self.aus.contains_key(&slot) {
             return self.open_au_editor(el, slot, title);
         }
-        let inst = self.insts.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
-        let gui = inst.instance.access_shared_handler(|s| s.gui.get().copied().flatten()).ok_or("deze plug-in heeft geen eigen venster")?;
+        let inst = self.insts.get_mut(&slot).ok_or("no plug-in in this slot")?;
+        let gui = inst.instance.access_shared_handler(|s| s.gui.get().copied().flatten()).ok_or("this plug-in has no window of its own")?;
         let mut h = inst.instance.plugin_handle();
-        let api = GuiApiType::default_for_current_platform().ok_or("geen venstersoort op dit systeem")?;
+        let api = GuiApiType::default_for_current_platform().ok_or("no window type on this system")?;
         let embedded = gui.is_api_supported(&mut h, GuiConfiguration { api_type: api, is_floating: false });
         log(&format!("venster {slot}: ingebed {embedded}"));
         if !embedded {
             // Alleen zwevend: de plug-in maakt zijn eigen venster.
             if !gui.is_api_supported(&mut h, GuiConfiguration { api_type: api, is_floating: true }) {
-                return Err("deze plug-in heeft geen venster voor dit systeem".into());
+                return Err("this plug-in has no window for this system".into());
             }
             gui.create(&mut h, GuiConfiguration { api_type: api, is_floating: true }).map_err(|e| format!("{e:?}"))?;
             if let Ok(t) = CString::new(title) {
@@ -553,13 +553,13 @@ impl App {
         let pid = inst.plugin_id.clone();
         let attrs = self.placed(el, &pid, attrs);
         let window = el.create_window(attrs).map_err(|e| e.to_string())?;
-        let inst = self.insts.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
+        let inst = self.insts.get_mut(&slot).ok_or("no plug-in in this slot")?;
         let mut h = inst.instance.plugin_handle();
         log(&format!("venster {slot}: {}x{} {:?}", size.width, size.height, window.inner_size()));
         if !api.uses_logical_size() {
             let _ = gui.set_scale(&mut h, window.scale_factor());
         }
-        let parent = ClapWindow::from_window(&window).ok_or("geen venster")?;
+        let parent = ClapWindow::from_window(&window).ok_or("no window")?;
         // SAFETY: het venster leeft tot `destroy` (close_editor ruimt eerst de gui op).
         unsafe { gui.set_parent(&mut h, parent) }.map_err(|e| format!("{e:?}"))?;
         let _ = gui.show(&mut h);
@@ -580,8 +580,8 @@ impl App {
             .with_window_level(winit::window::WindowLevel::AlwaysOnTop);
         let attrs = self.placed(el, &pid, attrs);
         let window = el.create_window(attrs).map_err(|e| e.to_string())?;
-        let content = native_parent(&window).ok_or("geen venster")?;
-        let a = self.aus.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
+        let content = native_parent(&window).ok_or("no window")?;
+        let a = self.aus.get_mut(&slot).ok_or("no plug-in in this slot")?;
         // SAFETY: content is de view van een open venster, en we zijn op de hoofdthread.
         let (w, h) = unsafe { a.open_view(content) }?;
         let _ = window.request_inner_size(winit::dpi::LogicalSize::new(w, h));
@@ -593,7 +593,7 @@ impl App {
     /// Het venster van een VST3: een venster van ons met zijn `IPlugView` erin.
     fn open_vst_editor(&mut self, el: &ActiveEventLoop, slot: usize, title: &str) -> Result<(), String> {
         let pid = self.vst_ids.get(&slot).cloned().unwrap_or_default();
-        let v = self.vsts.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
+        let v = self.vsts.get_mut(&slot).ok_or("no plug-in in this slot")?;
         let (view, w, h, resizable) = v.create_view()?;
         // Op de Mac rekent een VST3 in punten, elders in pixels.
         let inner: winit::dpi::Size = if cfg!(target_os = "macos") {
@@ -611,8 +611,8 @@ impl App {
         // Op Linux moet het X11-venster bestaan voor de plug-in er zijn eigen venster in hangt.
         #[cfg(all(unix, not(target_os = "macos")))]
         window.set_visible(true);
-        let parent = native_parent(&window).ok_or("geen venster")?;
-        let v = self.vsts.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
+        let parent = native_parent(&window).ok_or("no window")?;
+        let v = self.vsts.get_mut(&slot).ok_or("no plug-in in this slot")?;
         // SAFETY: het venster leeft tot close_editor (die eerst de view loskoppelt).
         unsafe { v.attach_view(view, parent) }?;
         window.focus_window();
@@ -856,7 +856,7 @@ impl App {
                     return self.load_vst3(req, slot, &path, &id, sample_rate, max_frames, state.as_deref());
                 }
                 if format != "clap" {
-                    return send(&Reply::Error { req, message: format!("{format} kan nog niet") });
+                    return send(&Reply::Error { req, message: format!("{format} is not supported yet") });
                 }
                 match load(&self.entries, &path, &id, sample_rate, max_frames, state.as_deref()) {
                     Ok((mut instance, unit, name)) => {
@@ -1296,8 +1296,8 @@ fn load(entries: &std::cell::RefCell<HashMap<String, PluginEntry>>, path: &str, 
         }
         map[path].clone()
     };
-    let factory = entry.get_plugin_factory().ok_or("geen plug-ins in dit bestand")?;
-    let desc = factory.plugin_descriptors().find(|d| d.id().map(|x| x.to_bytes() == id.as_bytes()).unwrap_or(false)).ok_or(format!("{id} niet gevonden"))?;
+    let factory = entry.get_plugin_factory().ok_or("no plug-ins in this file")?;
+    let desc = factory.plugin_descriptors().find(|d| d.id().map(|x| x.to_bytes() == id.as_bytes()).unwrap_or(false)).ok_or(format!("{id} not found"))?;
     let name = desc.name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| id.to_string());
     let cid = CString::new(id).map_err(|e| e.to_string())?;
     let mut instance = PluginInstance::<Omd>::new(|_| Shared::default(), |shared| Main { shared }, &entry, &cid, &host_info()).map_err(|e| format!("{e}"))?;
@@ -1435,7 +1435,7 @@ fn native_parent(w: &winit::window::Window) -> Option<*mut std::ffi::c_void> {
 pub fn describe(path: &Path) -> Result<Vec<PluginInfo>, String> {
     let p = path.to_string_lossy().into_owned();
     let entry = unsafe { PluginEntry::load(&p) }.map_err(|e| e.to_string())?;
-    let factory = entry.get_plugin_factory().ok_or("geen fabriek")?;
+    let factory = entry.get_plugin_factory().ok_or("no factory")?;
     let s = |c: Option<&std::ffi::CStr>| c.map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
     Ok(factory
         .plugin_descriptors()

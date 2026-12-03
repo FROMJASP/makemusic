@@ -687,7 +687,7 @@ impl Engine {
                     Ok((streams, info, shared, consumer, cap, fx, renderer)) => {
                         for s in &streams {
                             if let Err(e) = s.play() {
-                                let _ = ready_tx.send(Err(format!("kan niet starten: {e}")));
+                                let _ = ready_tx.send(Err(format!("could not start: {e}")));
                                 return;
                             }
                         }
@@ -877,7 +877,7 @@ impl Engine {
     /// Het geluid van een take, al op de samplerate van de motor, per kanaal.
     pub fn load_sample(&self, id: String, channels: Vec<Vec<f32>>) -> Result<(), String> {
         if channels.is_empty() || channels.iter().any(|c| c.len() != channels[0].len()) {
-            return Err("kanalen van ongelijke lengte".into());
+            return Err("channels of different length".into());
         }
         self.samples.lock().unwrap().insert(id, Arc::new(Sample::mem(channels)));
         Ok(())
@@ -1034,7 +1034,7 @@ impl Engine {
     /// Het eigen venster van de plug-in achter een insert openen of sluiten.
     pub fn plugin_editor(&self, effect_id: &str, open: bool, title: &str) -> Result<(), String> {
         let found = self.fx.lock().unwrap().0.plugin(effect_id);
-        let (bridge, loaded) = found.ok_or("deze plug-in is niet geladen")?;
+        let (bridge, loaded) = found.ok_or("this plug-in is not loaded")?;
         if open {
             bridge.open_editor(loaded.slot, title)
         } else {
@@ -1180,10 +1180,10 @@ impl Engine {
 
     pub fn record_start(&self, path: PathBuf, channels: Vec<u16>) -> Result<(), String> {
         if self.info.input_channels == 0 {
-            return Err("er is geen ingang open".into());
+            return Err("no input is open".into());
         }
         if channels.is_empty() || channels.iter().any(|&c| c >= self.info.input_channels) {
-            return Err("die ingangskanalen bestaan niet".into());
+            return Err("those input channels don't exist".into());
         }
         *self.writer.job.lock().unwrap() = Some(RecJob::open(path, channels, self.info.sample_rate)?);
         self.writer.carry.lock().unwrap().clear();
@@ -1412,7 +1412,7 @@ impl RecJob {
     /// Een map met per ingang een mono-bestand, en de volgorde zoals het scherm hem kent.
     fn open(path: PathBuf, channels: Vec<u16>, sr: u32) -> Result<RecJob, String> {
         if channels.iter().enumerate().any(|(i, c)| channels[..i].contains(c)) {
-            return Err("een ingang staat er twee keer in".into());
+            return Err("an input is listed twice".into());
         }
         std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
         raise_file_limit(channels.len() * 2 + 64);
@@ -1511,10 +1511,14 @@ const FX_QUEUE: usize = 16384;
 /// Daarom proberen we: eerst de samplerate van de uitgang, dan die van de
 /// ingang; en per samplerate eerst het eigen formaat van de ingang, dan de rest.
 fn open_streams(cfg: &EngineConfig) -> Result<Opened, String> {
-    let out_dev = devices::find(cfg.output_device.as_deref(), false).ok_or("uitgang niet gevonden")?;
+    // Een bewaarde kaart die er nu niet is (niet aangesloten): dan de standaard van het systeem,
+    // niet weigeren. Het scherm ziet in RunningInfo welke het werd.
+    let out_dev = devices::find(cfg.output_device.as_deref(), false)
+        .or_else(|| devices::find(None, false))
+        .ok_or("no audio output found")?;
     let out_default = out_dev.default_output_config().map_err(|e| e.to_string())?;
     let in_dev = if cfg.use_input {
-        Some(devices::find(cfg.input_device.as_deref(), true).ok_or("ingang niet gevonden")?)
+        Some(devices::find(cfg.input_device.as_deref(), true).or_else(|| devices::find(None, true)).ok_or("no audio input found")?)
     } else {
         None
     };
@@ -1844,7 +1848,7 @@ where
         on_err,
         None,
     )
-    .map_err(|e| format!("uitgang openen lukt niet: {e}"))
+    .map_err(|e| format!("could not open the output: {e}"))
 }
 
 fn build_input<T>(
@@ -1945,7 +1949,7 @@ where
         on_err,
         None,
     )
-    .map_err(|e| format!("ingang openen lukt niet: {e}"))
+    .map_err(|e| format!("could not open the input: {e}"))
 }
 
 /// Een stuk uit een opgenomen wav: de gekozen kanalen van het bestand (vanaf
@@ -1953,7 +1957,7 @@ where
 /// eind is het stil, zodat een take altijd precies op zijn maatgrens begint.
 pub fn extract(path: &std::path::Path, file_channels: &[usize], from: i64, to: i64) -> Result<Vec<Vec<f32>>, String> {
     if to <= from {
-        return Err("leeg stuk".into());
+        return Err("empty range".into());
     }
     // Een opname van nu: een map met per ingang een bestand. Alleen die kanalen lezen.
     if path.is_dir() {
@@ -1968,7 +1972,7 @@ pub fn extract(path: &std::path::Path, file_channels: &[usize], from: i64, to: i
     let spec = reader.spec();
     let n = spec.channels as usize;
     if file_channels.iter().any(|&c| c >= n) {
-        return Err("dat kanaal staat niet in de opname".into());
+        return Err("that channel is not in the recording".into());
     }
     let len = (to - from) as usize;
     let mut out = vec![vec![0f32; len]; file_channels.len()];
@@ -1981,7 +1985,7 @@ pub fn extract(path: &std::path::Path, file_channels: &[usize], from: i64, to: i
         for f in a..b {
             let mut frame = [0f32; MAX_CHANNELS];
             for v in frame.iter_mut().take(n) {
-                *v = samples.next().ok_or("opname is korter dan gedacht")?.map_err(|e| e.to_string())?;
+                *v = samples.next().ok_or("the recording is shorter than expected")?.map_err(|e| e.to_string())?;
             }
             for (k, &c) in file_channels.iter().enumerate() {
                 out[k][(f - from) as usize] = frame[c];
@@ -1999,11 +2003,11 @@ pub fn read_wav(path: &std::path::Path, sample_rate: u32) -> Result<Vec<Vec<f32>
     let mut reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
     let spec = reader.spec();
     if spec.sample_rate != sample_rate {
-        return Err(format!("andere samplerate ({} in plaats van {sample_rate})", spec.sample_rate));
+        return Err(format!("different sample rate ({} instead of {sample_rate})", spec.sample_rate));
     }
     let n = spec.channels as usize;
     if n == 0 {
-        return Err("geen kanalen".into());
+        return Err("no channels".into());
     }
     let keep = n.min(2);
     let frames = reader.duration() as usize;

@@ -196,10 +196,10 @@ impl TempoMap {
     /// redelijke waarden. Een kaart die hier niet doorheen komt wordt niet gebruikt.
     pub fn validate(&self) -> Result<(), String> {
         if self.sections.is_empty() {
-            return Err("geen delen".into());
+            return Err("no sections".into());
         }
         if self.sections[0].start_bar != 0 {
-            return Err("het eerste deel moet bij maat nul beginnen".into());
+            return Err("the first section must start at bar zero".into());
         }
         for w in self.sections.windows(2) {
             if w[1].start_bar <= w[0].start_bar {
@@ -211,15 +211,15 @@ impl TempoMap {
                 return Err(format!("tempo {} valt buiten 10 tot 400", s.bpm));
             }
             if s.num == 0 || s.num > 32 {
-                return Err(format!("teller {} kan niet", s.num));
+                return Err(format!("numerator {} is not allowed", s.num));
             }
             if !matches!(s.den, 1 | 2 | 4 | 8 | 16 | 32) {
-                return Err(format!("noemer {} is geen macht van twee", s.den));
+                return Err(format!("denominator {} is not a power of two", s.den));
             }
         }
         if !self.tempos.is_empty() {
             if self.tempos[0].bar != 0.0 {
-                return Err("het eerste tempopunt moet op maat nul staan".into());
+                return Err("the first tempo point must be at bar zero".into());
             }
             for w in self.tempos.windows(2) {
                 if !(w[1].bar > w[0].bar) {

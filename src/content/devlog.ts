@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.60.0",
+    title: "Fixes from the first real-app test",
+    items: [
+      "If the audio interface you picked isn't connected, the app now uses your system's default output instead of not starting. Plug it back in and it's used again.",
+      "Scanning for plug-ins no longer hangs on plug-ins that wait for a license (iLok): after 15 seconds such a plug-in is skipped and the scan carries on.",
+      "Error messages are in English everywhere, and the Mac menus use short names.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.59.0",
     title: "Audio follows the tempo",
     items: [

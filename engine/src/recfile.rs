@@ -160,7 +160,7 @@ fn layout(f: &mut File) -> Result<Layout, String> {
     let mut head = [0u8; 12];
     f.read_exact(&mut head).map_err(err)?;
     if (&head[0..4] != b"RIFF" && &head[0..4] != b"RF64") || &head[8..12] != b"WAVE" {
-        return Err("geen wav".into());
+        return Err("not a wav".into());
     }
     let mut big_data: Option<u64> = None;
     let mut float_mono = false;
@@ -186,7 +186,7 @@ fn layout(f: &mut File) -> Result<Layout, String> {
             }
             b"data" => {
                 if !float_mono {
-                    return Err("verwacht een mono-opname in 32-bit float".into());
+                    return Err("expected a mono 32-bit float recording".into());
                 }
                 let start = pos + 8;
                 let rest = len.saturating_sub(start);
@@ -202,7 +202,7 @@ fn layout(f: &mut File) -> Result<Layout, String> {
         }
         pos += 8 + size + (size & 1);
     }
-    Err("geen data in de wav".into())
+    Err("no data in the wav".into())
 }
 
 /// Hoeveel monsters een opgenomen kanaal heeft.

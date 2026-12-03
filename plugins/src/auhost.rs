@@ -160,11 +160,11 @@ mod imp {
         let t = std::time::Instant::now();
         while t.elapsed() < std::time::Duration::from_secs(15) {
             if let Some((u, st)) = *got.lock().unwrap() {
-                return if st == 0 && u != 0 { Ok(u as AudioUnit) } else { Err(format!("AU start niet ({st})")) };
+                return if st == 0 && u != 0 { Ok(u as AudioUnit) } else { Err(format!("the AU doesn't start ({st})")) };
             }
             unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 1) };
         }
-        Err("AU antwoordt niet".into())
+        Err("the AU doesn't respond".into())
     }
 
     #[link(name = "CoreAudioKit", kind = "framework")]
@@ -323,11 +323,11 @@ mod imp {
     impl Inst {
         pub fn load(id: &str, sample_rate: u32, max_frames: u32, state: Option<&[u8]>) -> Result<(Inst, Proc, String), String> {
             let parts: Vec<&str> = id.split(':').collect();
-            let [k, s, m] = parts.as_slice() else { return Err("geen AU-id".into()) };
+            let [k, s, m] = parts.as_slice() else { return Err("no AU id".into()) };
             let want = Desc { kind: fourcc(k).ok_or("id")?, sub: fourcc(s).ok_or("id")?, maker: fourcc(m).ok_or("id")?, ..Default::default() };
             let c = unsafe { AudioComponentFindNext(ptr::null_mut(), &want) };
             if c.is_null() {
-                return Err(format!("{id} niet gevonden"));
+                return Err(format!("{id} not found"));
             }
             let mut name: CFTypeRef = ptr::null();
             unsafe { AudioComponentCopyName(c, &mut name) };
@@ -385,7 +385,7 @@ mod imp {
                 }
                 let st = AudioUnitInitialize(unit);
                 if st != 0 {
-                    return Err(format!("AU start niet ({st})"));
+                    return Err(format!("the AU doesn't start ({st})"));
                 }
             }
             let n = full.split_once(": ").map(|(_, b)| b.to_string()).unwrap_or(full);
@@ -541,12 +541,12 @@ mod imp {
             }
             if view.is_null() {
                 // Apple's algemene view: een schuif per parameter.
-                let generic = AnyClass::get(c"AUGenericView").ok_or("geen venster")?;
+                let generic = AnyClass::get(c"AUGenericView").ok_or("no window")?;
                 let obj: *mut AnyObject = msg_send![generic, alloc];
                 view = msg_send![obj, initWithAudioUnit: AuRef(self.unit)];
             }
             if view.is_null() {
-                return Err("geen venster".into());
+                return Err("no window".into());
             }
             let _ = NSString::class();
             let frame: NSRect = msg_send![view, frame];

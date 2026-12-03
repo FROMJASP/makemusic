@@ -23,7 +23,7 @@ struct Audio(Mutex<Option<Engine>>);
 
 fn with<T>(audio: &State<Audio>, f: impl FnOnce(&Engine) -> Result<T, String>) -> Result<T, String> {
     let guard = audio.0.lock().map_err(|_| "motor op slot".to_string())?;
-    let engine = guard.as_ref().ok_or("de motor staat uit")?;
+    let engine = guard.as_ref().ok_or("the audio engine is off")?;
     f(engine)
 }
 
@@ -69,9 +69,9 @@ fn engine_load_sample(audio: State<Audio>, request: Request) -> Result<(), Strin
     let InvokeBody::Raw(bytes) = request.body() else { return Err("verwacht ruwe bytes".into()) };
     let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
     let id = header("x-take").ok_or("x-take ontbreekt")?;
-    let channels: usize = header("x-channels").and_then(|v| v.parse().ok()).filter(|n| (1..=8).contains(n)).ok_or("x-channels klopt niet")?;
+    let channels: usize = header("x-channels").and_then(|v| v.parse().ok()).filter(|n| (1..=8).contains(n)).ok_or("x-channels is not valid")?;
     if bytes.len() % (4 * channels) != 0 {
-        return Err("lengte past niet bij het aantal kanalen".into());
+        return Err("length doesn't match the number of channels".into());
     }
     let frames = bytes.len() / 4 / channels;
     let data: Vec<Vec<f32>> = (0..channels)
@@ -243,7 +243,7 @@ fn take_path(app: &tauri::AppHandle, path: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(path).canonicalize().map_err(|e| e.to_string())?;
     let d = dir.canonicalize().map_err(|e| e.to_string())?;
     if !p.starts_with(&d) {
-        return Err("die opname is niet van de app".into());
+        return Err("that recording is not from the app".into());
     }
     Ok(p)
 }
@@ -376,7 +376,7 @@ async fn engine_render_take(
     })
     .await
     .map_err(|e| e.to_string())?
-    .ok_or("dat spoor staat niet in het stuk")?;
+    .ok_or("that track is not in the song")?;
     deliver(&audio, &projects, take, data, dir, name)
 }
 
@@ -397,7 +397,7 @@ async fn engine_edit_take(
 ) -> Result<tauri::ipc::Response, String> {
     let (sample, rate) = with(&audio, |e| Ok((e.sample(&source).ok_or_else(|| "die take heeft de motor niet".to_string())?, e.info().sample_rate)))?;
     if to <= from || to - from > rate as i64 * 3600 {
-        return Err("dat stuk klopt niet".into());
+        return Err("that range is not valid".into());
     }
     let data = tauri::async_runtime::spawn_blocking(move || {
         let mut d = ohmydaw_engine::edit::read(&sample, from, to);
@@ -416,7 +416,7 @@ async fn engine_edit_take(
 async fn engine_take_sound_parts(audio: State<'_, Audio>, take: String, from: i64, to: i64, threshold_db: f64, min_silence: f64, min_sound: f64, pad: f64) -> Result<Vec<(i64, i64)>, String> {
     let (sample, rate) = with(&audio, |e| Ok((e.sample(&take).ok_or_else(|| "die take heeft de motor niet".to_string())?, e.info().sample_rate)))?;
     if to <= from || to - from > rate as i64 * 3600 {
-        return Err("dat stuk klopt niet".into());
+        return Err("that range is not valid".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let d = ohmydaw_engine::edit::read(&sample, from, to);

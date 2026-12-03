@@ -974,6 +974,12 @@ nooit een tweede.
   kent) en `pnpm verify:parity` (rekent een proefproject via de export én via
   de motor, offline, en vergelijkt; moet onder -50 dB blijven, haalt nu -125).
   `ONLY=<spoor>` vergelijkt één spoor. Beide draaien in CI.
+- **Testronde in de echte app** (3-12-2026, MacBook Air van Jasper, 0.58.0): bijwerken, menubalk, template Band, afspelen,
+  MIDI, freeze en workspaces werkten. Opgelost uit die ronde: een bewaarde in- of uitgang die er niet is (kaart niet
+  aangesloten) valt terug op de standaard van het systeem (`open_streams`), het veld toont "Not connected"; de plug-inscan
+  geeft elk bestand hooguit 15 s (`scan_limit`, `OHMYDAW_PLUGSCAN_MS`; iLok/PACE-plug-ins wachtten eindeloos op een
+  licentievenster) en slaat in een volgende ronde over wat al klaar is; foutmeldingen uit Rust zijn Engels (de app is
+  Engels); kortere teksten in Audio en het systeemmenu (`appMenu.short`). Proef: `--example scantime`.
 - **Setup > Audio** (`EngineSettings.tsx`): in de app de motor (driver, met
   ASIO voorop op Windows; interface; samplerate; buffer), per computer bewaard
   in `ohmydaw-engine-config` en gebruikt door `ensureEngine`. In de browser de

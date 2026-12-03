@@ -126,7 +126,7 @@ pub fn file_in(dir: &Path) -> Option<PathBuf> {
 
 pub fn read(file: &Path) -> Result<String> {
     if file.extension().is_none_or(|x| x != EXT) {
-        return Err("geen projectbestand".into());
+        return Err("not a project file".into());
     }
     fs::read_to_string(file).map_err(err)
 }
@@ -138,15 +138,15 @@ pub fn check_json(json: &str) -> Result<()> {
     if object && serde_json::from_str::<serde::de::IgnoredAny>(json).is_ok() {
         Ok(())
     } else {
-        Err("het project is geen geldige json".into())
+        Err("the project is not valid json".into())
     }
 }
 
 /// Eerst een tijdelijk bestand naast het doel, naar schijf, dan hernoemen. Een
 /// crash of volle schijf halverwege laat het oude bestand heel.
 pub fn atomic_write(file: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = file.parent().ok_or("geen map")?;
-    let name = file.file_name().ok_or("geen naam")?.to_string_lossy();
+    let dir = file.parent().ok_or("no folder")?;
+    let name = file.file_name().ok_or("no name")?.to_string_lossy();
     let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
     let res = (|| {
         let mut f = fs::File::create(&tmp).map_err(err)?;
@@ -167,7 +167,7 @@ pub fn atomic_write(file: &Path, bytes: &[u8]) -> Result<()> {
 pub fn write(file: &Path, json: &str, stamp: &str) -> Result<()> {
     check_json(json)?;
     if file.extension().is_none_or(|x| x != EXT) {
-        return Err("geen projectbestand".into());
+        return Err("not a project file".into());
     }
     atomic_write(file, json.as_bytes())?;
     backup(file, stamp, SystemTime::now())
@@ -176,13 +176,13 @@ pub fn write(file: &Path, json: &str, stamp: &str) -> Result<()> {
 /// Een versie in `Session File Backups` als de laatste ouder is dan `BACKUP_EVERY`,
 /// en daarna alleen de nieuwste `KEEP_BACKUPS` bewaren.
 pub fn backup(file: &Path, stamp: &str, now: SystemTime) -> Result<()> {
-    let dir = file.parent().ok_or("geen map")?.join(BACKUPS);
+    let dir = file.parent().ok_or("no folder")?.join(BACKUPS);
     fs::create_dir_all(&dir).map_err(err)?;
     let mut list = backups(&dir);
     let newest = list.last().and_then(|p| p.metadata().ok()).and_then(|m| m.modified().ok());
     let due = newest.is_none_or(|t| now.duration_since(t).unwrap_or_default() >= BACKUP_EVERY);
     if due {
-        let stem = file.file_stem().ok_or("geen naam")?.to_string_lossy();
+        let stem = file.file_stem().ok_or("no name")?.to_string_lossy();
         let stamp: String = stamp.chars().filter(|c| c.is_ascii_digit() || *c == '-' || *c == ' ').take(20).collect();
         let to = unique_in(&dir, &format!("{stem} {}", stamp.trim()), Some(EXT));
         fs::copy(file, &to).map_err(err)?;
@@ -216,14 +216,14 @@ pub fn inside(dir: &Path, rel: &str) -> Result<PathBuf> {
     let mut parts = r.components();
     let first = match parts.next() {
         Some(Component::Normal(s)) => s.to_string_lossy().into_owned(),
-        _ => return Err("pad buiten het project".into()),
+        _ => return Err("path outside the project".into()),
     };
     if first != AUDIO && first != BOUNCES && first != VIDEO {
-        return Err("pad buiten het project".into());
+        return Err("path outside the project".into());
     }
     let rest: Vec<_> = parts.collect();
     if rest.is_empty() || !rest.iter().all(|c| matches!(c, Component::Normal(_))) {
-        return Err("pad buiten het project".into());
+        return Err("path outside the project".into());
     }
     Ok(dir.join(r))
 }
@@ -232,11 +232,11 @@ pub fn inside(dir: &Path, rel: &str) -> Result<PathBuf> {
 /// leesbare, vrije naam. Geeft het pad binnen het project terug, met `/`.
 pub fn audio_write(dir: &Path, sub: &str, name: &str, ext: &str, bytes: &[u8]) -> Result<String> {
     if sub != AUDIO && sub != BOUNCES && sub != VIDEO {
-        return Err("onbekende map".into());
+        return Err("unknown folder".into());
     }
     let ext: String = ext.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect::<String>().to_ascii_lowercase();
     if ext.is_empty() {
-        return Err("geen extensie".into());
+        return Err("no extension".into());
     }
     let to_dir = dir.join(sub);
     fs::create_dir_all(&to_dir).map_err(err)?;

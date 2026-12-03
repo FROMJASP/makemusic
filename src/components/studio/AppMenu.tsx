@@ -79,7 +79,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
 
   // De indeling; opnieuw bouwen als de sneltoetsen of de workspaces veranderen.
   const keyOf = (cmd: CommandId) => accelOf(hot.keys(cmd).find((k) => accelOf(k)));
-  const c = (cmd: CommandId, text?: string, check?: boolean): Item => ({ id: `cmd:${cmd}`, text: text ?? s.cmds[cmd], accel: keyOf(cmd), check });
+  const c = (cmd: CommandId, text?: string, check?: boolean): Item => ({ id: `cmd:${cmd}`, text: text ?? s.appMenu.short[cmd] ?? s.cmds[cmd], accel: keyOf(cmd), check });
   const M = s.appMenu;
   /** Commando's die er misschien nog niet zijn (een andere sessie bouwt ze): alleen als ze bestaan. */
   const later = (...ids: string[]): Item[] =>

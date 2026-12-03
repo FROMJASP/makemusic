@@ -107,7 +107,7 @@ impl DiskSource {
     /// Een blok van schijf lezen, zonder het klaar te zetten (de export houdt het zelf vast).
     pub fn read_block(&self, b: usize) -> Result<Block, String> {
         if b >= self.blocks.len() {
-            return Err("voorbij het eind".into());
+            return Err("past the end".into());
         }
         let first = b * BLOCK;
         let n = BLOCK.min(self.frames - first);
@@ -202,7 +202,7 @@ fn header(f: &mut File) -> Result<Header, String> {
     let mut head = [0u8; 12];
     f.read_exact(&mut head).map_err(err)?;
     if (&head[0..4] != b"RIFF" && &head[0..4] != b"RF64") || &head[8..12] != b"WAVE" {
-        return Err("geen wav".into());
+        return Err("not a wav".into());
     }
     let mut big_data: Option<u64> = None;
     let mut fmt: Option<(Fmt, usize, u32, usize)> = None;
@@ -237,10 +237,10 @@ fn header(f: &mut File) -> Result<Header, String> {
                     (1, 16) => Fmt::I16,
                     (1, 24) => Fmt::I24,
                     (1, 32) => Fmt::I32,
-                    _ => return Err(format!("dit wav-formaat lezen we niet van schijf ({tag}, {bits} bit)")),
+                    _ => return Err(format!("this wav format can't be read from disk ({tag}, {bits} bit)")),
                 };
                 if channels == 0 {
-                    return Err("geen kanalen".into());
+                    return Err("no channels".into());
                 }
                 let bps = (bits / 8) as usize;
                 fmt = Some((kind, channels, rate, bps * channels));
@@ -260,7 +260,7 @@ fn header(f: &mut File) -> Result<Header, String> {
         }
         pos += 8 + size + (size & 1);
     }
-    Err("geen data in de wav".into())
+    Err("no data in the wav".into())
 }
 
 /// Monsters lezen uit een take, uit het geheugen of van schijf. Onthoudt het

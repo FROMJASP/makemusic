@@ -40,7 +40,7 @@ impl Projects {
 
     fn check(&self, path: &Path) -> Result<(), String> {
         let ok = self.roots.lock().map_err(|_| "op slot")?.allows(path);
-        if ok { Ok(()) } else { Err("die map heb je niet zelf gekozen".into()) }
+        if ok { Ok(()) } else { Err("you didn't choose that folder".into()) }
     }
 
     fn add(&self, dir: &Path) -> Result<(), String> {
@@ -118,9 +118,9 @@ pub async fn project_pick_file(app: AppHandle, p: State<'_, Projects>, title: St
         .and_then(path_of);
     let Some(file) = file else { return Ok(None) };
     if file.extension().is_none_or(|x| x != project::EXT) {
-        return Err("geen projectbestand".into());
+        return Err("not a project file".into());
     }
-    p.add(file.parent().ok_or("geen map")?)?;
+    p.add(file.parent().ok_or("no folder")?)?;
     Ok(Some(file.to_string_lossy().into_owned()))
 }
 

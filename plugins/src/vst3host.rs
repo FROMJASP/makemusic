@@ -70,7 +70,7 @@ fn binary_of(path: &Path) -> Option<PathBuf> {
 
 impl Module {
     pub fn load(path: &Path) -> Result<Module, String> {
-        let bin = binary_of(path).ok_or("geen code in deze VST3")?;
+        let bin = binary_of(path).ok_or("no code in this VST3")?;
         let lib = unsafe { libloading::Library::new(&bin) }.map_err(|e| e.to_string())?;
         #[cfg(target_os = "macos")]
         let bundle = unsafe {
@@ -99,7 +99,7 @@ impl Module {
         }
         let get: libloading::Symbol<GetFactory> = unsafe { lib.get(b"GetPluginFactory") }.map_err(|e| e.to_string())?;
         let raw = unsafe { get() };
-        let factory = unsafe { ComPtr::from_raw(raw) }.ok_or("geen fabriek")?;
+        let factory = unsafe { ComPtr::from_raw(raw) }.ok_or("no factory")?;
         Ok(Module {
             factory: Some(factory),
             lib: Some(lib),
@@ -657,7 +657,7 @@ const MAGIC: &[u8; 4] = b"OMV3";
 
 impl Inst {
     pub fn load(module: Arc<Module>, id: &str, sample_rate: u32, max_frames: u32, state: Option<&[u8]>) -> Result<(Inst, Proc, String), String> {
-        let cid = unhex(id).ok_or("geen VST3-id")?;
+        let cid = unhex(id).ok_or("no VST3 id")?;
         let f = module.factory()?;
         let mut name = String::new();
         for i in 0..unsafe { f.countClasses() } {
@@ -673,9 +673,9 @@ impl Inst {
             unsafe { f.createInstance(c.as_ptr(), iid.as_ptr(), &mut obj) };
             obj
         };
-        let component = unsafe { ComPtr::<IComponent>::from_raw(create(&cid, &iid(IComponent::IID)) as *mut IComponent) }.ok_or("plug-in maakt geen component")?;
+        let component = unsafe { ComPtr::<IComponent>::from_raw(create(&cid, &iid(IComponent::IID)) as *mut IComponent) }.ok_or("the plug-in makes no component")?;
         if unsafe { component.initialize(host_ptr) } != kResultOk {
-            return Err("component start niet".into());
+            return Err("the component doesn't start".into());
         }
         let mut ctrl_cid: TUID = [0; 16];
         let controller = if unsafe { component.getControllerClassId(&mut ctrl_cid) } == kResultOk && ctrl_cid != [0; 16] && ctrl_cid != cid {
@@ -706,7 +706,7 @@ impl Inst {
                 }
             }
         }
-        let processor = component.cast::<IAudioProcessor>().ok_or("geen geluid in deze plug-in")?;
+        let processor = component.cast::<IAudioProcessor>().ok_or("no audio in this plug-in")?;
         // Bussen: de eerste in en uit aan, stereo waar het kan.
         let ins = unsafe { component.getBusCount(kAudio as MediaType, kInput as BusDirection) };
         let outs = unsafe { component.getBusCount(kAudio as MediaType, kOutput as BusDirection) };
@@ -832,8 +832,8 @@ impl Inst {
 
     /// Het venster van de plug-in maken en in `parent` hangen. Geeft de maat (breedte, hoogte).
     pub fn create_view(&mut self) -> Result<(ComPtr<IPlugView>, i32, i32, bool), String> {
-        let c = self.controller.as_ref().ok_or("deze plug-in heeft geen venster")?;
-        let view = unsafe { ComPtr::from_raw(c.createView(b"editor\0".as_ptr() as FIDString)) }.ok_or("deze plug-in heeft geen venster")?;
+        let c = self.controller.as_ref().ok_or("this plug-in has no window")?;
+        let view = unsafe { ComPtr::from_raw(c.createView(b"editor\0".as_ptr() as FIDString)) }.ok_or("this plug-in has no window")?;
         #[cfg(target_os = "macos")]
         let kind = kPlatformTypeNSView;
         #[cfg(target_os = "windows")]
@@ -841,7 +841,7 @@ impl Inst {
         #[cfg(all(unix, not(target_os = "macos")))]
         let kind = kPlatformTypeX11EmbedWindowID;
         if unsafe { view.isPlatformTypeSupported(kind) } != kResultTrue {
-            return Err("geen venster voor dit systeem".into());
+            return Err("no window for this system".into());
         }
         let mut r = ViewRect { left: 0, top: 0, right: 640, bottom: 480 };
         unsafe { view.getSize(&mut r) };
@@ -865,7 +865,7 @@ impl Inst {
         if view.attached(parent, kind) != kResultOk {
             view.setFrame(ptr::null_mut());
             self.run.clear();
-            return Err("het venster wilde niet".into());
+            return Err("the window didn't open".into());
         }
         self.view = Some((view, frame));
         Ok(())

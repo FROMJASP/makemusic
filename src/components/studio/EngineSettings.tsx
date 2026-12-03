@@ -144,6 +144,8 @@ export function EngineSettings({ s }: { s: StudioDict }) {
                 <span>{s.engineInput}</span>
                 <Select value={choice.inputDevice ?? ""} disabled={busy} onChange={(e) => void apply({ ...choice, host, inputDevice: e.target.value || null, sampleRate: null })}>
                   <option value="">{s.engineSystemDefault}</option>
+                  {/* Bewaard maar niet aangesloten: de motor gebruikt dan de standaard; aansluiten en hij doet het weer. */}
+                  {choice.inputDevice && !inputs.some((d) => d.id === choice.inputDevice) && <option value={choice.inputDevice}>{s.engineNotConnected}</option>}
                   {inputs.map((d) => (
                     <option key={d.id} value={d.id}>{d.name} ({d.inputChannels} in)</option>
                   ))}
@@ -153,6 +155,7 @@ export function EngineSettings({ s }: { s: StudioDict }) {
                 <span>{s.engineOutput}</span>
                 <Select value={choice.outputDevice ?? ""} disabled={busy} onChange={(e) => void apply({ ...choice, host, outputDevice: e.target.value || null, sampleRate: null })}>
                   <option value="">{s.engineSystemDefault}</option>
+                  {choice.outputDevice && !outputs.some((d) => d.id === choice.outputDevice) && <option value={choice.outputDevice}>{s.engineNotConnected}</option>}
                   {outputs.map((d) => (
                     <option key={d.id} value={d.id}>{d.name} ({d.outputChannels} out)</option>
                   ))}
@@ -198,7 +201,6 @@ export function EngineSettings({ s }: { s: StudioDict }) {
             {info.bufferFrames ? ` · ${info.bufferFrames} ${s.engineSamples}, ${s.engineBufferMs(ms(info.bufferFrames, info.sampleRate))}` : ""}
             {` · ${info.inputChannels} in / ${info.outputChannels} out`}
           </span>
-          <span className="muted">{s.engineSmaller}</span>
         </div>
       )}
     </div>

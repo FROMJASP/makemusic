@@ -38,7 +38,7 @@ pub fn auth_token_set(app: AppHandle, token: Option<String>) -> Result<(), Strin
     };
     // Een token is base64url; alles anders weigeren we, dan kan er niets vreemds in het bestand.
     if token.len() > 200 || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-        return Err("geen geldig token".into());
+        return Err("not a valid token".into());
     }
     let tmp = path.with_extension("tmp");
     fs::write(&tmp, token.as_bytes()).map_err(|e| e.to_string())?;

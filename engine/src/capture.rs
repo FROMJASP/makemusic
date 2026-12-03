@@ -213,7 +213,7 @@ impl Capture {
     /// gewoon doorgaat.
     pub fn read(&self, from: u64, to: u64, channels: &[u16]) -> Result<(u64, Vec<Vec<f32>>), String> {
         if channels.is_empty() {
-            return Err("geen kanalen".into());
+            return Err("no channels".into());
         }
         let segs: Vec<(u64, u64, Vec<u16>, PathBuf)> = {
             let mut g = self.inner.lock().unwrap();
@@ -227,7 +227,7 @@ impl Capture {
         let a = from.max(oldest);
         let b = to.min(end);
         if b <= a {
-            return Err("dat stuk is niet meer bewaard".into());
+            return Err("that part is no longer kept".into());
         }
         let len = (b - a) as usize;
         let mut out = vec![vec![0f32; len]; channels.len()];

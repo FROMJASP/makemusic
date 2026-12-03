@@ -223,7 +223,7 @@ impl Bridge {
         self.pending.lock().unwrap().insert(req, tx);
         {
             let mut p = self.proc.lock().unwrap();
-            let p = p.as_mut().ok_or("de plug-in-host draait niet")?;
+            let p = p.as_mut().ok_or("the plug-in host is not running")?;
             let mut line = serde_json::to_vec(&make(req)).map_err(|e| e.to_string())?;
             line.push(b'\n');
             p.stdin.write_all(&line).and_then(|_| p.stdin.flush()).map_err(|e| e.to_string())?;
@@ -640,50 +640,79 @@ fn hang_limit() -> Duration {
     std::env::var("OHMYDAW_PLUGHOST_HANG_MS").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis).unwrap_or(Duration::from_secs(30))
 }
 
-/// Plug-ins zoeken, in een eigen proces (`exe --plugscan`). Crasht er een bij
-/// het openen, dan staat die bij `failed` en gaat het zoeken verder zonder hem.
+/// Zo lang mag het openen van één plug-in duren bij het zoeken. Een plug-in met een
+/// licentiecontrole (iLok/PACE) wacht soms op een venster dat niemand beantwoordt; dan
+/// slaan we hem over in plaats van eindeloos te wachten. `OHMYDAW_PLUGSCAN_MS` voor testen.
+fn scan_limit() -> Duration {
+    std::env::var("OHMYDAW_PLUGSCAN_MS").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis).unwrap_or(Duration::from_secs(15))
+}
+
+/// Plug-ins zoeken, in een eigen proces (`exe --plugscan`). Crasht er een bij het openen,
+/// of duurt één bestand langer dan `scan_limit`, dan staat die bij `failed` en gaat het
+/// zoeken verder zonder hem; wat al gevonden was blijft en wordt niet opnieuw geopend.
 pub fn scan(exe: &Path, extra: &[String]) -> (Vec<PluginInfo>, Vec<String>) {
-    let mut found = vec![];
+    let mut found: Vec<PluginInfo> = vec![];
     let mut failed: Vec<String> = vec![];
-    for _ in 0..64 {
+    // Bestanden die al klaar zijn (gevonden of mislukt): de volgende ronde slaat ze over.
+    let mut done: Vec<String> = vec![];
+    let limit = scan_limit();
+    for _ in 0..256 {
         let mut cmd = Proc::new(exe);
         cmd.arg("--plugscan").args(extra);
-        for f in &failed {
+        for f in failed.iter().chain(done.iter()) {
             cmd.arg(format!("--skip={f}"));
         }
         let Ok(mut child) = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null()).spawn() else { break };
         let stdout = child.stdout.take().expect("stdout");
+        // Lezen in een eigen thread, zodat we op een hangend bestand kunnen wachten met een grens.
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let reader = std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
         let mut current: Option<String> = None;
         let mut ended = false;
-        for line in BufReader::new(stdout).lines() {
-            let Ok(line) = line else { break };
-            let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
-            if let Some(p) = v.get("scanning").and_then(|x| x.as_str()) {
-                current = Some(p.to_string());
-            } else if let Some(list) = v.get("found") {
-                if let Ok(mut l) = serde_json::from_value::<Vec<PluginInfo>>(list.clone()) {
-                    found.append(&mut l);
+        loop {
+            match rx.recv_timeout(limit) {
+                Ok(line) => {
+                    let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+                    if let Some(p) = v.get("scanning").and_then(|x| x.as_str()) {
+                        current = Some(p.to_string());
+                    } else if let Some(list) = v.get("found") {
+                        if let Ok(mut l) = serde_json::from_value::<Vec<PluginInfo>>(list.clone()) {
+                            found.append(&mut l);
+                        }
+                        if let Some(p) = current.take() {
+                            done.push(p);
+                        }
+                    } else if let Some(p) = v.get("failed").and_then(|x| x.as_str()) {
+                        failed.push(p.to_string());
+                        current = None;
+                    } else if v.get("end").is_some() {
+                        ended = true;
+                    }
                 }
-                current = None;
-            } else if let Some(p) = v.get("failed").and_then(|x| x.as_str()) {
-                failed.push(p.to_string());
-                current = None;
-            } else if v.get("end").is_some() {
-                ended = true;
+                // Het proces is klaar (of gecrasht): de lezer stopt.
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                // Eén bestand duurt te lang: stoppen en dat bestand overslaan.
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    let _ = child.kill();
+                    break;
+                }
             }
         }
         let _ = child.wait();
+        let _ = reader.join();
         if ended {
             break;
         }
         match current {
-            // Gecrasht bij dit bestand: overslaan en verder (wat al gevonden is, blijft).
-            Some(p) => {
-                found.retain(|f| f.path != p);
-                failed.push(p);
-                // Wat vóór de crash al gevonden werd, komt in de volgende ronde opnieuw.
-                found.clear();
-            }
+            // Gecrasht of te traag bij dit bestand: overslaan en verder.
+            Some(p) => failed.push(p),
             None => break,
         }
     }
