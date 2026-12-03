@@ -2174,3 +2174,10 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .clipslist .clname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .studio .clipslist .cltrack { max-width: 34%; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--ink3, #8a8a90); }
 .studio .clipslist .cllen { font-size: 11px; color: var(--ink3, #8a8a90); min-width: 32px; text-align: right; }
+
+/* Staand bewerken: fades en hun grepen (3-12-2026) */
+.studio .vclip .vfade { position: absolute; left: 0; width: 100%; z-index: 1; pointer-events: none; }
+.studio .vclip .vfade.in { top: 13px; }
+.studio .vclip .vfade.out { bottom: 0; }
+.studio .vclip .vfade path { fill: rgba(0,0,0,.34); stroke: rgba(255,255,255,.55); stroke-width: .25; vector-effect: non-scaling-stroke; }
+.studio .vclip .vfh { position: absolute; right: 2px; width: 7px; height: 7px; border-radius: 1px; background: rgba(255,255,255,.85); box-shadow: 0 0 0 1px rgba(0,0,0,.5); z-index: 2; pointer-events: none; }

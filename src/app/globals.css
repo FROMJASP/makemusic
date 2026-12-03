@@ -403,4 +403,6 @@ input[type="radio"] {
   --cur-trimend: url("/cursors/tools/trimend.svg") 24 16, e-resize;
 }
 :root { --cur-comp: url("/cursors/tools/comp.svg") 4 28, crosshair; }
+/* Staand bewerken: bijsnijden aan de boven- en onderrand. */
+:root { --cur-vtrimstart: n-resize; --cur-vtrimend: s-resize; }
 

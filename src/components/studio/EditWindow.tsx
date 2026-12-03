@@ -4619,6 +4619,10 @@ tb("countIn") && (
               </div>
             </div>}
             {rulers.chords && <div className={`lane ruler ${firstRuler === "chords" ? "first" : ""}`}>
+              onChangeRegion={(tid, next) => {
+                setSelRegion({ trackId: tid, id: next.id });
+                editRegions(tid, (l) => l.map((x) => (x.id === next.id ? next : x)));
+              }}
               <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "chords" && hdTools}</div>
               <div
                 className="tl" style={{ width }} {...tlProps} title={s.chordEditHint}

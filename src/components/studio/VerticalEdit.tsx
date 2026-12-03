@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Take } from "@/db/schema";
 import type { TrackSpec } from "@/lib/song";
-import { barSec, bpmFor, snap, type BpmOf, type Region } from "@/lib/regions";
+import { barSec, bpmFor, regionEnd, setFades, snap, takeSeconds, trimEnd, trimStart, type BpmOf, type Region } from "@/lib/regions";
 import type { DrumClip } from "@/lib/drums";
 import { rangePeaks } from "@/lib/wavePeaks";
 import { inkOn } from "@/lib/ink";
@@ -25,7 +25,7 @@ export interface VColumn {
 
 export function VerticalEdit({
   columns, takes, barH, shown, total, bpm, regionBpm, grid, cursor, sel, selRegion, sections, headRef,
-  renderHead, onCursor, onSel, onSelectRegion, onMoveRegion, onRegionMenu, playing,
+  renderHead, onCursor, onSel, onSelectRegion, onMoveRegion, onChangeRegion, onRegionMenu, playing,
 }: {
   columns: VColumn[];
   takes: Take[];
@@ -47,6 +47,8 @@ export function VerticalEdit({
   onSel(range: { from: number; to: number } | null): void;
   onSelectRegion(trackId: string, r: Region): void;
   onMoveRegion(trackId: string, r: Region): void;
+  /** Fades: de region vervangen zonder iets eronder bij te snijden. */
+  onChangeRegion(trackId: string, r: Region): void;
   onRegionMenu(e: React.MouseEvent, trackId: string, r: Region): void;
   playing: boolean;
 }) {
@@ -115,6 +117,7 @@ export function VerticalEdit({
                   selected={selRegion?.id === r.id}
                   onSelect={() => onSelectRegion(c.tr.id, r)}
                   onMove={(next) => onMoveRegion(c.tr.id, next)}
+                  onChange={(next) => onChangeRegion(c.tr.id, next)}
                   onMenu={(e) => onRegionMenu(e, c.tr.id, r)}
                 />
               ))}
@@ -135,23 +138,41 @@ export function VerticalEdit({
   );
 }
 
+/** Waar in een staande region je grijpt: randen snijden bij, hoekjes rechts zijn fades, de rest verplaatst. */
+type VZone = "move" | "trimStart" | "trimEnd" | "fadeIn" | "fadeOut";
+const EDGE = 6;
+const CORNER = 14;
+function vzoneAt(y: number, x: number, h: number, w: number): VZone {
+  if (x > w - CORNER && y < CORNER + 13 && h > 3 * CORNER) return "fadeIn";
+  if (x > w - CORNER && y > h - CORNER && h > 3 * CORNER) return "fadeOut";
+  if (y < EDGE) return "trimStart";
+  if (y > h - EDGE) return "trimEnd";
+  return "move";
+}
+const ZONE_CURSOR: Record<VZone, string> = {
+  move: "var(--cur-grab)", trimStart: "var(--cur-vtrimstart)", trimEnd: "var(--cur-vtrimend)", fadeIn: "var(--cur-fadein)", fadeOut: "var(--cur-fadeout)",
+};
+
 /** Een region staand: naam bovenaan, de golfvorm van boven naar beneden. */
-function VRegion({ r, take, color, barH, bpm, grid, selected, onSelect, onMove, onMenu }: {
+function VRegion({ r, take, color, barH, bpm, grid, selected, onSelect, onMove, onChange, onMenu }: {
   r: Region; take: Take | undefined; color: string; barH: number; bpm: number; grid: number; selected: boolean;
-  onSelect(): void; onMove(next: Region): void; onMenu(e: React.MouseEvent): void;
+  onSelect(): void; onMove(next: Region): void; onChange(next: Region): void; onMenu(e: React.MouseEvent): void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scale = useLayout().waveform ?? "db";
-  const [drag, setDrag] = useState<{ y: number; start: number; moved: boolean; cur: number } | null>(null);
+  const [drag, setDrag] = useState<{ y: number; zone: VZone; moved: boolean; cur: Region } | null>(null);
+  const [hover, setHover] = useState<VZone>("move");
   const s = barSec(bpm);
-  const start = drag ? drag.cur : r.start;
-  const h = Math.max(3, (r.length / s) * barH);
+  const shownR = drag ? drag.cur : r;
+  const start = shownR.start;
+  const h = Math.max(3, (shownR.length / s) * barH);
+  const src = take ? takeSeconds(take) : shownR.offset + shownR.length;
 
   useEffect(() => {
     let alive = true;
     if (!take) return;
     const rowsPx = Math.max(1, Math.round((canvas.current?.clientHeight ?? h) * (window.devicePixelRatio || 1)));
-    void rangePeaks(take, r.offset, r.offset + r.length, Math.min(20000, rowsPx)).then((lanes) => {
+    void rangePeaks(take, shownR.offset, shownR.offset + shownR.length, Math.min(20000, rowsPx)).then((lanes) => {
       const c = canvas.current;
       if (!alive || !c || !lanes.length) return;
       const dpr = window.devicePixelRatio || 1;
@@ -178,35 +199,57 @@ function VRegion({ r, take, color, barH, bpm, grid, selected, onSelect, onMove, 
     return () => {
       alive = false;
     };
-  }, [take, r.offset, r.length, r.gainDb, h, scale]);
+  }, [take, shownR.offset, shownR.length, r.gainDb, h, scale]);
 
+  const fadeInPx = (shownR.fadeIn / s) * barH;
+  const fadeOutPx = (shownR.fadeOut / s) * barH;
   return (
     <div
       className={`vclip ${selected ? "selected" : ""} ${drag?.moved ? "dragging" : ""}`}
-      style={{ top: start * barH, height: h, background: `color-mix(in srgb, ${color} 62%, #262628)` }}
+      style={{ top: start * barH, height: h, background: `color-mix(in srgb, ${color} 62%, #262628)`, cursor: drag?.moved && drag.zone === "move" ? "var(--cur-grabbing)" : ZONE_CURSOR[drag?.zone ?? hover] }}
       onPointerDown={(e) => {
         e.stopPropagation();
         if (e.button !== 0) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        const zone = vzoneAt(e.clientY - box.top, e.clientX - box.left, box.height, box.width);
         e.currentTarget.setPointerCapture(e.pointerId);
-        setDrag({ y: e.clientY, start: r.start, moved: false, cur: r.start });
+        setDrag({ y: e.clientY, zone, moved: false, cur: r });
       }}
       onPointerMove={(e) => {
-        if (!drag) return;
-        const dy = (e.clientY - drag.y) / barH;
+        if (!drag) {
+          const box = e.currentTarget.getBoundingClientRect();
+          const z = vzoneAt(e.clientY - box.top, e.clientX - box.left, box.height, box.width);
+          if (z !== hover) setHover(z);
+          return;
+        }
+        const dBars = (e.clientY - drag.y) / barH;
         const moved = drag.moved || Math.abs(e.clientY - drag.y) > 2;
-        setDrag({ ...drag, moved, cur: Math.max(0, snap(drag.start + dy, e.altKey ? 0 : grid)) });
+        const free = e.altKey ? 0 : grid;
+        let cur: Region = r;
+        if (drag.zone === "move") cur = { ...r, start: Math.max(0, snap(r.start + dBars, free)) };
+        else if (drag.zone === "trimStart") cur = trimStart(r, snap(r.start + dBars, free), bpm);
+        else if (drag.zone === "trimEnd") cur = trimEnd(r, snap(regionEnd(r, bpm) + dBars, free), bpm, src);
+        else if (drag.zone === "fadeIn") cur = setFades(r, Math.max(0, r.fadeIn + dBars * s), r.fadeOut);
+        else cur = setFades(r, r.fadeIn, Math.max(0, r.fadeOut - dBars * s));
+        setDrag({ ...drag, moved, cur });
       }}
       onPointerUp={(e) => {
         e.stopPropagation();
         const d = drag;
         setDrag(null);
-        if (d?.moved) onMove({ ...r, start: d.cur });
-        else onSelect();
+        if (!d?.moved) return onSelect();
+        if (d.zone === "move" || d.zone === "trimStart" || d.zone === "trimEnd") onMove(d.cur);
+        else onChange(d.cur);
       }}
+      onPointerLeave={() => !drag && setHover("move")}
       onContextMenu={onMenu}
     >
       <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{take?.name ?? ""}</span>
       <canvas ref={canvas} />
+      {fadeInPx > 0.5 && <svg className="vfade in" style={{ height: fadeInPx }} viewBox="0 0 10 10" preserveAspectRatio="none" aria-hidden><path d="M0 0 L10 0 L10 10 Z" /></svg>}
+      {fadeOutPx > 0.5 && <svg className="vfade out" style={{ height: fadeOutPx }} viewBox="0 0 10 10" preserveAspectRatio="none" aria-hidden><path d="M0 10 L10 10 L10 0 Z" /></svg>}
+      {(selected || hover !== "move" || drag) && h > 3 * CORNER && <span className="vfh in" style={{ top: 13 + Math.max(2, fadeInPx - 3.5) }} />}
+      {(selected || hover !== "move" || drag) && h > 3 * CORNER && <span className="vfh out" style={{ bottom: Math.max(2, fadeOutPx - 3.5) }} />}
     </div>
   );
 }

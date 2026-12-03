@@ -14,6 +14,13 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    title: "Trim and fade in vertical edit",
+    items: [
+      "In vertical edit you can now trim a region at its top and bottom edge and drag fades from the small handles on the right, just like lying down. Alt for free placement, and undo works.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     title: "Clips list",
     items: [
       "A new Clips tab in the side panel lists every recording and imported file in your project, newest first, like the Clips list in Pro Tools.",

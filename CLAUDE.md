@@ -244,8 +244,8 @@ nooit een tweede.
 - **Staand bewerken** (`Layout.vertical`, `VerticalEdit.tsx`): sporen als kolommen
   bovenaan (naam, knoppen, `Fader`, meter), tijd naar beneden (`barW` is dan de hoogte
   per maat), playhead via `vheadRef` (translateY in `showPos`), meeschuiven via
-  scrollTop. Regions aanklikken, verplaatsen, rechtsklikmenu; bijsnijden en fades nog
-  alleen liggend.
+  scrollTop. Regions aanklikken, verplaatsen, rechtsklikmenu; bijsnijden aan boven- en onderrand en fades
+  aan de hoekjes rechts (`vzoneAt` in VerticalEdit.tsx, 3-12-2026; test `.qa-out/site/vtrim.mjs`).
 - **Spoorkop** (`TrackHead.tsx`, 1-12-2026): `TrackHeadBody` krijgt de onderdelen als slots en
   legt ze neer per hoogte (`headSize`: xs < 36 één smalle rij, s < 50 één rij, m < 90 twee
   rijen, l drie met de inserts als eigen rij; `PART_SIZES` zegt wat waar past). Klassen

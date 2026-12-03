@@ -63,13 +63,19 @@ async function clip(name, setup, act, area) {
   const t0 = Date.now();
   await setup(p);
   const from = (Date.now() - t0) / 1000;
+  // Het stuk in beeld mag van de indeling afhangen: dan vragen we het na de voorbereiding.
+  if (typeof area === "function") area = await area(p);
   await act(p);
   await p.waitForTimeout(600);
   const dur = (Date.now() - t0) / 1000 - from;
   await ctx.close();
   await b.close();
   const src = join(dir, readdirSync(dir).find((f) => f.endsWith(".webm")));
-  const { x, y, width, height } = area;
+  // libx264 met yuv420p wil even maten.
+  const even = (v) => Math.max(2, Math.floor(v / 2) * 2);
+  const { x, y } = area;
+  const width = even(area.width);
+  const height = even(area.height);
   execFileSync("ffmpeg", [
     "-y", "-loglevel", "error", "-ss", String(from), "-t", String(dur), "-i", src,
     "-vf", `crop=${width}:${height}:${x}:${y},setpts=PTS/${SPEED},fps=60`,
@@ -399,7 +405,7 @@ const SHOTS = {
       await p.mouse.click(bb.x + 200, bb.y + bb.height - 6, { button: "right" });
       await p.locator(".ctxmenu button", { hasText: "Customize track headers" }).click();
       await p.waitForTimeout(400);
-      await p.locator(".thc-row", { hasText: "Input" }).first().hover();
+      await p.mouse.move(700, 800);
       await p.waitForTimeout(200);
       return await p.locator(".thc").boundingBox();
     }),
@@ -408,7 +414,13 @@ const SHOTS = {
   "tracks-reorder": () =>
     clip(
       "tracks-reorder",
-      (p) => project(p, { tracks: 5 }),
+      async (p) => {
+        await project(p, { tracks: 5 });
+        await p.locator("button.m", { hasText: "View" }).click();
+        await p.locator(".viewdrop button", { hasText: /^Track list/ }).click();
+        await p.mouse.move(700, 700);
+        await p.waitForTimeout(500);
+      },
       async (p) => {
         const rows = p.locator(".side .list > div[data-row]");
         const a = await rows.nth(4).boundingBox();
@@ -429,7 +441,11 @@ const SHOTS = {
         await p.mouse.up();
         await p.waitForTimeout(900);
       },
-      { x: 244, y: 104, width: 896, height: 460 },
+      async (p) => {
+        const t = await p.locator('[data-panel="tracks"]').boundingBox();
+        const x = Math.max(0, Math.round(t.x - 640));
+        return { x, y: 70, width: Math.round(t.x + t.width - x), height: 460 };
+      },
     ),
 
   // 2026-12-01: de master onderaan
