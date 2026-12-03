@@ -1,0 +1,52 @@
+/* Sporen vastzetten, Undo History en samen hernoemen (UndoHistory.tsx, RenameMany.tsx). */
+
+/* Een zwevend venster in dezelfde stijl als Customize track headers. */
+.studio .edwin {
+  position: fixed; z-index: 1400; display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 48px);
+  padding: 0 12px 12px; border-radius: 8px; color: #e4e4e4; box-sizing: border-box;
+  background: linear-gradient(180deg, #333336, #2a2a2c); border: 1px solid #000; box-shadow: 0 24px 64px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.06);
+  font: 500 12.5px/1.4 var(--font-inter), system-ui, sans-serif; animation: askpop .14s cubic-bezier(.2,.8,.2,1);
+}
+.studio .edwin-h { display: flex; align-items: center; justify-content: space-between; margin: 0 -12px; padding: 9px 8px 4px 14px; cursor: var(--cur-grab); touch-action: none; }
+.studio .edwin-h:active { cursor: var(--cur-grabbing); }
+.studio .edwin-h b { font-size: 13px; }
+.studio .edwin-h .x { all: unset; cursor: var(--cur-pointer); width: 22px; height: 22px; display: grid; place-items: center; border-radius: 4px; color: #a9a9ae; font-size: 16px; }
+.studio .edwin-h .x:hover { background: rgba(255,255,255,.08); color: #fff; }
+
+/* Undo History */
+.studio .uh-list { display: flex; flex-direction: column; overflow: auto; min-height: 0; max-height: min(520px, calc(100vh - 140px)); margin: 0 -4px; }
+.studio .uh-row { all: unset; box-sizing: border-box; display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 4px; cursor: var(--cur-pointer); }
+.studio .uh-row:hover { background: rgba(255,255,255,.06); }
+.studio .uh-row .uh-n { width: 20px; flex: none; text-align: right; color: #77777c; font-size: 10.5px; }
+.studio .uh-row .uh-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .uh-row.undone { color: #6f6f74; font-style: italic; }
+.studio .uh-row.cur { background: var(--sel, #2f6fdf); color: #fff; font-style: normal; }
+.studio .uh-row.cur .uh-n { color: rgba(255,255,255,.75); }
+
+/* Samen hernoemen */
+.studio .rm-mode { align-self: flex-start; }
+.studio .rm-fields { display: flex; flex-direction: column; gap: 6px; }
+.studio .rm-f { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; }
+.studio .rm-f span { color: #a9a9ae; font-size: 11.5px; }
+.studio .rm-f .field { height: 24px; min-width: 0; box-sizing: border-box; background: #1d1d1f; color: var(--ink, #e4e4e4); border: 1px solid #111; border-radius: 4px; font: inherit; padding: 0 8px; outline: none; }
+.studio .rm-f .field:focus { border-color: var(--sel, #2f6fdf); }
+.studio .rm-c { display: flex; align-items: center; gap: 6px; margin-left: 92px; color: #a9a9ae; font-size: 11.5px; cursor: var(--cur-pointer); }
+.studio .rm-prev { display: flex; flex-direction: column; gap: 1px; max-height: 200px; overflow: auto; padding: 6px 8px; border-radius: 5px; background: #1d1d1f; border: 1px solid #111; }
+.studio .rm-r { display: grid; grid-template-columns: 1fr 14px 1fr; gap: 4px; font-size: 11.5px; color: #77777c; }
+.studio .rm-r span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .rm-r.ch .n { color: #e4e4e4; }
+.studio .rm-b { display: flex; justify-content: flex-end; gap: 6px; }
+.studio .rm-b .b { height: 26px; padding: 0 14px; }
+.studio .rm-b .b:disabled { opacity: .4; }
+
+/* Vastgezette sporen: blijven bovenaan (liggend) of links (staand, mixer) staan. */
+.studio .lane.trk.pinned { position: sticky; z-index: 7; top: calc(var(--rulers-h, 0px) + var(--pin-at, 0px)); }
+.studio .lane.trk.pinned > .tl { background-color: #1f1f21; }
+.studio .lane.trk.pinned.pinlast { box-shadow: 0 3px 8px rgba(0,0,0,.4); }
+.studio .pinmark { flex: none; width: 10px; height: 10px; color: var(--hl, #57c27a); opacity: .9; }
+.studio .pinmark.btn { cursor: var(--cur-pointer); }
+.studio .vcol-h.pinned, .studio .vlane.pinned { position: sticky; z-index: 5; left: calc(var(--vruler, 56px) + var(--pin-at, 0px)); }
+.studio .vcol-h.pinned.pinlast, .studio .vlane.pinned.pinlast { box-shadow: 3px 0 8px rgba(0,0,0,.4); }
+.studio .vlane.pinned { background: #1c1c1e; }
+.studio .mixer .strip.pinned { position: sticky; z-index: 5; left: var(--pin-at, 0px); }
+.studio .mixer .strip.pinned.pinlast { box-shadow: 3px 0 8px rgba(0,0,0,.45); }

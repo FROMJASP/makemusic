@@ -12,6 +12,7 @@ import type { StudioDict } from "@/i18n/studio";
 import { playTake, type CompTransport } from "@/lib/comp";
 import { takeSeconds } from "@/lib/regions";
 import type { MenuItem } from "./ContextMenu";
+import { ED } from "@/i18n/edits";
 
 /** Het type bij slepen uit de lijst naar een spoor. */
 export const TAKE_DRAG = "application/x-ohmydaw-take";
@@ -40,8 +41,10 @@ export interface RegionRow {
   seconds: number;
 }
 
-export function ClipsList({ s, rows, regions, onPlace, onRename, onGo, openMenu }: {
+export function ClipsList({ s, rows, regions, onPlace, onRename, onRenameMany, onGo, openMenu }: {
   s: StudioDict; rows: ClipRow[]; regions: RegionRow[]; onPlace(take: Take): void; onRename(id: string, name: string): void;
+  /** Meer clips samen hernoemen (Shift- of Cmd/Ctrl-klik kiest er meer). */
+  onRenameMany?(ids: string[]): void;
   /** Naar een stuk op de tijdlijn: kiezen en in beeld brengen. */
   onGo(r: RegionRow): void;
   openMenu(e: React.MouseEvent, items: MenuItem[]): void;
@@ -52,6 +55,8 @@ export function ClipsList({ s, rows, regions, onPlace, onRename, onGo, openMenu 
   const [selR, setSelR] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(null);
+  /** Meer clips gekozen (Shift: reeks, Cmd/Ctrl: erbij); leeg of één is gewoon `sel`. */
+  const [multi, setMulti] = useState<string[]>([]);
   const [playing, setPlaying] = useState<string | null>(null);
   const [onlyUnused, setOnlyUnused] = useState(false);
   const player = useRef<CompTransport | null>(null);
@@ -93,14 +98,18 @@ export function ClipsList({ s, rows, regions, onPlace, onRename, onGo, openMenu 
       e.preventDefault();
       e.stopPropagation();
       const n = shown[Math.max(0, Math.min(shown.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
-      if (n) setSel(n.take.id);
+      if (n) {
+        setSel(n.take.id);
+        setMulti([]);
+      }
     } else if (e.key === " " && sel) {
       e.preventDefault();
       e.stopPropagation();
       void listen(sel);
     } else if (e.key === "F2" && sel) {
       e.preventDefault();
-      setEditing(sel);
+      if (multi.length > 1 && onRenameMany) renameMany(multi);
+      else setEditing(sel);
     } else if (e.key === "Enter" && sel) {
       e.preventDefault();
       e.stopPropagation();
@@ -110,6 +119,11 @@ export function ClipsList({ s, rows, regions, onPlace, onRename, onGo, openMenu 
   };
 
   const unused = rows.filter((r) => !r.used).length;
+  /** Samen hernoemen in opnamevolgorde (oudste eerst), zodat "Take 1" de eerste opname is. */
+  const renameMany = (ids: string[]) => {
+    const at = (id: string) => new Date(rows.find((r) => r.take.id === id)?.take.createdAt ?? 0).getTime();
+    onRenameMany?.([...ids].sort((a, b) => at(a) - at(b)));
+  };
   return (
     <div className="clipslist" tabIndex={0} ref={listRef} onKeyDown={onKey}>
       <div className="clh">
@@ -155,11 +169,22 @@ export function ClipsList({ s, rows, regions, onPlace, onRename, onGo, openMenu 
           return (
             <div
               key={id}
-              className={`clrow ${sel === id ? "on" : ""} ${r.used ? "" : "unused"} ${r.missing ? "missing" : ""}`}
+              className={`clrow ${sel === id || multi.includes(id) ? "on" : ""} ${r.used ? "" : "unused"} ${r.missing ? "missing" : ""}`}
               draggable={!r.missing && editing !== id}
               title={r.missing ? s.clipsMissing : r.used ? undefined : s.clipsUnused}
-              onClick={() => {
-                setSel(id);
+              onClick={(e) => {
+                if (e.shiftKey && sel) {
+                  const a = shown.findIndex((x) => x.take.id === sel);
+                  const b = shown.findIndex((x) => x.take.id === id);
+                  setMulti(shown.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.take.id));
+                } else if (e.metaKey || e.ctrlKey) {
+                  const base = multi.length ? multi : sel ? [sel] : [];
+                  setMulti(base.includes(id) ? base.filter((x) => x !== id) : [...base, id]);
+                  setSel(id);
+                } else {
+                  setSel(id);
+                  setMulti([]);
+                }
                 listRef.current?.focus();
               }}
               onDoubleClick={(e) => {
@@ -168,7 +193,15 @@ export function ClipsList({ s, rows, regions, onPlace, onRename, onGo, openMenu 
                 if (!r.missing) onPlace(r.take);
               }}
               onContextMenu={(e) => {
-                setSel(id);
+                const many = multi.length > 1 && multi.includes(id) ? multi : null;
+                if (!many) {
+                  setSel(id);
+                  setMulti([]);
+                }
+                if (many && onRenameMany) return openMenu(e, [
+                  { kind: "title", label: `${many.length} CLIPS` },
+                  { label: ED.renameMany(many.length, "clips"), hint: "F2", onClick: () => renameMany(many) },
+                ]);
                 openMenu(e, [
                   { kind: "title", label: r.take.name },
                   { label: s.clipsPlace, disabled: r.missing, onClick: () => onPlace(r.take) },

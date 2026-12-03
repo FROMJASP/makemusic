@@ -177,6 +177,71 @@ async function voiceProject(p) {
 }
 
 const SHOTS = {
+  // 2026-12-03: sporen vastzetten: twee sporen bovenaan met een speldje, de rest eronder gescrold.
+  trackpin: () =>
+    still("trackpin", async (p) => {
+      await p.setViewportSize({ width: 1440, height: 620 });
+      await project(p, { tracks: 12, drums: false });
+      const names = ["Kick", "Snare", "Bass", "Keys", "Gtr L", "Gtr R", "Lead Vox", "Bg Vox 1", "Bg Vox 2", "Pad", "FX", "Room"];
+      const heads = p.locator(".lane.trk[data-track]:not(.masterlane) > .hd");
+      for (let i = 0; i < names.length; i++) {
+        await heads.nth(i).locator(".nm").dblclick();
+        await p.keyboard.press("ControlOrMeta+a");
+        await p.keyboard.type(names[i]);
+        await p.keyboard.press("Enter");
+      }
+      for (const n of ["Lead Vox", "Bass"]) {
+        await p.locator(".lane.trk[data-track] > .hd .nm", { hasText: n }).click({ button: "right" });
+        await p.locator(".ctxmenu button", { hasText: "Pin to top" }).first().evaluate((e) => e.click());
+        await p.waitForTimeout(300);
+      }
+      await p.mouse.click(900, 560);
+      await p.locator(".edit").first().evaluate((e) => (e.scrollTop = 9999));
+      await p.waitForTimeout(500);
+      return { x: 0, y: 30, width: 1440, height: 560 };
+    }),
+  // 2026-12-03: Undo History: alle stappen, klik gaat erheen.
+  undohistory: () =>
+    still("undohistory", async (p) => {
+      await project(p, { tracks: 3, drums: false });
+      const heads = p.locator(".lane.trk[data-track]:not(.masterlane) > .hd");
+      await heads.nth(0).locator(".nm").dblclick();
+      await p.keyboard.press("ControlOrMeta+a");
+      await p.keyboard.type("Guitar");
+      await p.keyboard.press("Enter");
+      await p.waitForTimeout(700);
+      await p.mouse.click(700, 600);
+      for (let i = 0; i < 2; i++) {
+        await p.keyboard.press("ControlOrMeta+Shift+N");
+        await p.waitForTimeout(700);
+      }
+      await heads.nth(1).locator(".nm").dblclick();
+      await p.keyboard.press("ControlOrMeta+a");
+      await p.keyboard.type("Bass");
+      await p.keyboard.press("Enter");
+      await p.waitForTimeout(700);
+      await p.mouse.click(700, 600);
+      await p.keyboard.press("ControlOrMeta+Alt+z");
+      await p.waitForTimeout(400);
+      await p.locator(".edwin.uh .uh-row").nth(3).click();
+      await p.waitForTimeout(400);
+      const box = await p.locator(".edwin.uh").boundingBox();
+      return { x: box.x - 260, y: Math.max(0, box.y - 40), width: box.width + 300, height: box.height + 80 };
+    }),
+  // 2026-12-03: meer sporen samen hernoemen, met het voorbeeld.
+  renamemany: () =>
+    still("renamemany", async (p) => {
+      await project(p, { tracks: 4, drums: false });
+      const heads = p.locator(".lane.trk[data-track]:not(.masterlane) > .hd");
+      await heads.nth(0).locator(".nm").click();
+      await heads.nth(3).locator(".nm").click({ modifiers: ["Shift"] });
+      await heads.nth(1).locator(".nm").click({ button: "right" });
+      await p.locator(".ctxmenu button", { hasText: "Rename 4 tracks" }).first().evaluate((e) => e.click());
+      await p.locator(".edwin.rm .rm-f input").first().fill("Vox");
+      await p.waitForTimeout(300);
+      const box = await p.locator(".edwin.rm").boundingBox();
+      return { x: box.x - 30, y: box.y - 30, width: box.width + 60, height: box.height + 60 };
+    }),
   // 2026-12-03: A/B per insert: het effectvenster met A|B en kopiëren, B gekozen.
   abcompare: () =>
     still("abcompare", async (p) => {

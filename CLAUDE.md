@@ -827,6 +827,16 @@ nooit een tweede.
   meer kolommen. Stand "stukken" (knopjes naast zoeken): elke region met spoor en maat (`regionRows`), klik kiest
   hem en brengt hem in beeld (`onGo`).
   Test: `.qa-out/site/clips.mjs`.
+- **Undo History, sporen vastzetten, samen hernoemen** (3-12-2026, alles in `docs/undo.md`). **Undo History**: Edit >
+  Undo History (macOS-menu en Edit-menu in het venster), Mod+Alt+Z (Logic: Alt+Z), `UndoHistory.tsx`; klik een stap en
+  je springt erheen (`jump` in `src/lib/undoHistory.ts`, waar ook `History`, `remember`, `step` staan). `update(fn, label?)`
+  (ook `updateTrack`, `editRegions`, `editAnyClips`): zonder label leidt `describeChange` een naam af uit het verschil
+  ("Fader Guitar", "Move region"); geef een nieuwe handeling een label als die naam niet klopt. **Vastzetten** (Track Pin,
+  Pro Tools 2026.4): `StudioState.pinned`, rechtsklik "Pin to top" (kop, Tracks-lijst, mixer, staand), speldje (`PinMark`)
+  zet los; vooraan in `editRows`/`mixOrder` (`pinFirst` in `trackPin.ts`), sticky met `--pin-at`/`--rulers-h` via
+  `usePinOffsets`. **Samen hernoemen**: "Rename n tracks…"/"Rename n clips…" (Clips: Shift/Cmd-klik, F2), `RenameMany.tsx`,
+  `batchRename.ts` (Number of Replace, voorbeeld, één undo-stap). Teksten `src/i18n/edits.ts`, stijl `edits.css`.
+  Testen: `verify:theory` (`scripts/verify-edits.ts`), `.qa-out/site/edits.mjs`.
 - **Golfvormen in een worker** (`peaksFor` in `comp.ts`), zodat lange opnames
   het beeld niet ophouden.
 - **Audio importeren** (+ in de sporenlijst, Mod+Shift+I, of slepen op een

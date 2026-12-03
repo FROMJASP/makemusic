@@ -128,6 +128,13 @@ import { BROWSER } from "@/i18n/browser";
 import { fileAt, SAMPLE_DRAG } from "@/lib/sampleLibrary";
 import { PluginPicker } from "./PluginPicker";
 import { ClipsList, TAKE_DRAG, type ClipRow, type RegionRow } from "./ClipsList";
+import { historyRows, jump, newHistory, remember, step as historyStep, type History } from "@/lib/undoHistory";
+import { pinFirst, pinOffsets, togglePins } from "@/lib/trackPin";
+import { ED } from "@/i18n/edits";
+import { UndoHistory } from "./UndoHistory";
+import { RenameMany } from "./RenameMany";
+import { PinMark } from "./PinMark";
+import { usePinOffsets } from "./usePinOffsets";
 import { checkAll, type Constraint } from "@/lib/constraints";
 import { DICTS } from "@/i18n/dict";
 import { audibleOf, canKey, canSend, isAux, liveSends, MAX_SENDS, routedInserts, sendKey, withNewAux, type Send } from "@/lib/sends";
@@ -158,22 +165,6 @@ function keyName(k: Key, s: StudioDict) {
   return `${k.tonic} ${k.mode === "major" ? s.major : s.minor}`;
 }
 
-interface History {
-  past: SongData[];
-  future: SongData[];
-  at: number;
-}
-
-/** De stand van voor een wijziging bewaren, tenzij de vorige minder dan 600 ms geleden was. */
-function remember(h: History, current: SongData) {
-  const now = performance.now();
-  if (now - h.at > 600) {
-    h.past.push(current);
-    if (h.past.length > 50) h.past.shift();
-  }
-  h.at = now;
-  h.future = [];
-}
 
 type Armed = { id: string; channel: number; stereo: boolean };
 
@@ -313,9 +304,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   useEffect(() => {
     dataRef.current = data;
   }, [data]);
-  const history = useRef<History>({ past: [], future: [], at: 0 });
-  function update(fn: (draft: SongData) => void) {
-    remember(history.current, dataRef.current);
+  const history = useRef<History>(newHistory());
+  /** Een wijziging, als één stap voor ongedaan maken; `label` is de naam in Undo History (anders afgeleid). */
+  function update(fn: (draft: SongData) => void, label?: string) {
+    remember(history.current, dataRef.current, label);
     dirty.current = true;
     setPending(true);
     setData((prev) => {
@@ -327,11 +319,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
   }
   function travel(back: boolean) {
-    const h = history.current;
-    const to = back ? h.past.pop() : h.future.pop();
+    const to = historyStep(history.current, dataRef.current, back);
     if (!to) return;
-    (back ? h.future : h.past).push(dataRef.current);
-    h.at = 0;
+    dirty.current = true;
+    setPending(true);
+    setData(to);
+  }
+  /** Undo History: naar na stap `i` (0 = zoals geopend), vooruit of terug, in één keer. */
+  function travelTo(i: number) {
+    const to = jump(history.current, dataRef.current, i);
+    if (!to) return;
     dirty.current = true;
     setPending(true);
     setData(to);
@@ -399,12 +396,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * De regions van een spoor wijzigen. Heeft het spoor ze nog niet (een ouder
    * stuk met alleen een keuze per maat), dan worden ze eerst daaruit gemaakt.
    */
-  function editRegions(trackId: string, fn: (list: Region[], d: SongData) => Region[], extra: Take[] = []) {
+  function editRegions(trackId: string, fn: (list: Region[], d: SongData) => Region[], extra: Take[] = [], label?: string) {
     update((d) => {
       const first = tracksOf(d)[0].id;
       const list = regionsOf(d, [...takesRef.current, ...extra], trackId, first);
       d.regions = { ...(d.regions ?? {}), [trackId]: fn(list.map((r) => ({ ...r })), d) };
-    });
+    }, label);
   }
 
   /** De patroonblokken van een drumspoor wijzigen. */
@@ -412,8 +409,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     update((d) => void (d.drumClips = { ...(d.drumClips ?? {}), [trackId]: fn([...(d.drumClips?.[trackId] ?? [])]) }));
   }
   /** De blokken van een drum- of MIDI-spoor (zelfde bediening: knippen, dupliceren, wissen). */
-  function editAnyClips(trackId: string, fn: (list: AnyClip[]) => AnyClip[]) {
-    update((d) => putClips(d, trackId, fn([...clipsIn(d, trackId)])));
+  function editAnyClips(trackId: string, fn: (list: AnyClip[]) => AnyClip[], label?: string) {
+    update((d) => putClips(d, trackId, fn([...clipsIn(d, trackId)])), label);
   }
   function editMidiClip(trackId: string, id: string, fn: (c: MidiClip) => MidiClip) {
     update((d) => void (d.midiClips = { ...(d.midiClips ?? {}), [trackId]: (d.midiClips?.[trackId] ?? []).map((c) => (c.id === id ? fn(c) : c)) }));
@@ -429,7 +426,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
   }
 
-  function updateTrack(id: string, fn: (track: TrackSpec) => void) {
+  function updateTrack(id: string, fn: (track: TrackSpec) => void, label?: string) {
     update((d) => {
       d.tracks = tracksOf(d).map((track) => {
         if (track.id !== id) return track;
@@ -437,7 +434,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         fn(copy);
         return copy;
       });
-    });
+    }, label);
   }
 
   const takesRef = useRef(takes);
@@ -478,6 +475,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [revealHidden, setRevealHidden] = useState(false);
   /** Verborgen vaste sporen (Click, Master), bewaard in de studiostand. */
   const [hiddenLanes, setHiddenLanes] = useState<string[]>(saved0.hiddenLanes ?? []);
+  /** Vastgezette sporen (Track Pin): bovenaan, of links in staand bewerken en de mixer (trackPin.ts). */
+  const [pinned, setPinned] = useState<string[]>(saved0.pinned ?? []);
   const laneHidden = (id: "__click" | "__master" | "__video") => hiddenLanes.includes(id);
   const toggleLane = (id: "__click" | "__master" | "__video") => setHiddenLanes((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
   /** De melding over ontbrekende audio weggeklikt (tot het project opnieuw opent). */
@@ -803,7 +802,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         for (const t of list) if (members.includes(t.id)) t.group = id;
         // Een groep is een aux, en een aux is groen (zoals in Pro Tools).
         d.tracks = [...list, { id, name: `${s.groupWord} ${n}`, channel: 0, armed: false, kind: "group", color: GROUP_GREEN }];
-      });
+      }, members.length ? "Group tracks" : "Add group");
       setSelected(id);
       setSelTracks(new Set([id]));
       // Meteen een naam geven: het veld staat open en geselecteerd, met snelle keuzes eronder.
@@ -1004,7 +1003,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         }
       }
       d.tracks = out;
-    });
+    }, ids.length > 1 ? "Duplicate tracks" : "Duplicate track");
     if (made.length) {
       setSelected(made[0]);
       setSelTracks(new Set(made));
@@ -1050,7 +1049,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         d.tracks = tracksOf(d).map((t) => (t.id === id ? { ...t, freeze: got.freeze } : t));
         // Een oude freeze telt als weggegooid (opruimen haalt hem weg, Ctrl+Z zet hem terug).
         if (old) d.removedTakes = [...new Set([...(d.removedTakes ?? []), old])];
-      });
+      }, `Freeze ${tr.name}`);
       await refreshTakes();
     }
   }
@@ -1133,7 +1132,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         if (d.midiClips?.[trackId]) d.midiClips = { ...d.midiClips, [trackId]: d.midiClips[trackId].filter(gone) };
         if (d.drumClips?.[trackId]) d.drumClips = { ...d.drumClips, [trackId]: d.drumClips[trackId].filter(gone) };
       }
-    });
+    }, "Bounce in place");
     if (!part) setMute((m) => ({ ...m, [trackId]: true }));
     setSelected(nid);
     setSelTracks(new Set([nid]));
@@ -1371,7 +1370,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }
       for (const t of tracksOf(d)) if (t.hiddenTakes) t.hiddenTakes = t.hiddenTakes.filter((id) => !ids.has(id));
     });
-    history.current = { past: [], future: [], at: 0 };
+    history.current = newHistory();
     await refreshTakes();
     setCleaning(false);
     setCleanOpen(false);
@@ -1560,7 +1559,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           if (list.length) putClips(dd, trackId, list.map((x) => (x.id === id ? { ...x, start: Math.max(0, x.start + d) } : x)));
         }
       }
-    });
+    }, "Move");
   }
   // ---------------------------------------------------------------- bewerken op een tijdselectie
   // Een tijdselectie geldt voor de geselecteerde sporen (slepen over meer banen kiest
@@ -1601,7 +1600,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             if (res.ids.length) d.regions = { ...(d.regions ?? {}), [tid]: res.list };
           }
         }
-      });
+      }, "Duplicate");
       setSel({ from: sel.to, to: sel.to + len });
       setCursor(sel.to);
       setMulti(new Set());
@@ -1640,7 +1639,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           putClips(d, tid, duplicateClips(clipsIn(d, tid), clipIds, shift, rtD.map, (o) => copyId.get(`c:${tid}:${o}`)!).list);
         }
       }
-    });
+    }, "Duplicate");
     // De kopieën zijn nu geselecteerd, zodat nog eens Ctrl+D verder herhaalt.
     const [kind, trackId, first] = (fresh[0] ?? "").split(":");
     setMulti(new Set(fresh));
@@ -1661,7 +1660,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           d.regions = { ...(d.regions ?? {}), [tid]: clearRegionsIn(regionsOf(d, takesRef.current, tid, firstTrackId), sel.from, sel.to, rtD, id) };
         }
       }
-    });
+    }, "Clear selection");
     setSelRegion(null);
     setSelClip(null);
   }
@@ -1983,7 +1982,47 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Verborgen: het spoor zelf, of de groep waar het in zit. */
   const isHiddenTrack = (tr: TrackSpec) => !!tr.hidden || (!!tr.group && !!tracks.find((g) => g.id === tr.group && g.kind === "group")?.hidden);
   /** De sporen die het Edit-venster tekent. */
-  const editRows = ordered.filter((o) => !o.hidden && (revealHidden || !isHiddenTrack(o.tr)));
+  const pinnedRows = pinFirst(ordered.filter((o) => !o.hidden && (revealHidden || !isHiddenTrack(o.tr))), pinned);
+  const editRows = pinnedRows.rows;
+  /** Vastzetten aan of uit (de selectie als het spoor erin zit). */
+  const pinIds = (id: string) => (chosen.has(id) ? [...chosen] : [id]);
+  const togglePin = (ids: string[]) => setPinned((p) => togglePins(p, ids));
+  const pinItem = (id: string): MenuItem => {
+    const ids = pinIds(id);
+    return { label: ids.length > 1 ? ED.pinMany(ids.length) : ED.pin, checked: ids.every((x) => pinned.includes(x)), onClick: () => togglePin(ids) };
+  };
+  usePinOffsets(editRef, ".lane.trk.pinned", "y", { selector: ".rulers", prop: "--rulers-h" });
+  usePinOffsets(editRef, ".vcol-h.pinned|.vlane.pinned", "x");
+  const [undoOpen, setUndoOpen] = useState(false);
+  /** Sporen samen hernoemen, één stap voor ongedaan maken. */
+  function renameTracks(ids: string[], names: string[]) {
+    update((d) => {
+      for (const t of tracksOf(d)) {
+        const k = ids.indexOf(t.id);
+        if (k >= 0 && names[k]?.trim()) t.name = names[k].trim();
+      }
+    }, ids.length > 1 ? "Rename tracks" : "Rename track");
+  }
+  const clipNameOf = (id: string) => data.clipNames?.[id] ?? allTakes.find((t) => t.id === id)?.name;
+  /** Clips hernoemen (Clips-lijst): een eigen naam in `clipNames`, terug naar de bestandsnaam als hij gelijk is. */
+  function renameClips(ids: string[], names: string[]) {
+    update((d) => {
+      const next = { ...(d.clipNames ?? {}) };
+      ids.forEach((id, k) => {
+        const name = (names[k] ?? "").trim();
+        const orig = allTakes.find((t) => t.id === id)?.name;
+        if (!name || name === orig) delete next[id];
+        else next[id] = name.slice(0, 120);
+      });
+      d.clipNames = next;
+    }, ids.length > 1 ? "Rename clips" : "Rename clip");
+  }
+  /** Samen hernoemen: sporen of clips (RenameMany.tsx). */
+  const [renameMany, setRenameMany] = useState<{ what: "tracks" | "clips"; ids: string[] } | null>(null);
+  const renameItem = (id: string): MenuItem[] => {
+    const ids = pinIds(id);
+    return ids.length > 1 ? [{ label: ED.renameMany(ids.length, "tracks"), onClick: () => setRenameMany({ what: "tracks", ids }) }] : [];
+  };
   /** Sporen verbergen of tonen (de selectie, of één spoor). */
   function setTracksHidden(ids: string[], hide: boolean) {
     update((d) => {
@@ -2244,9 +2283,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (members.length) addTrack(false, "group", members);
   }
   /** In de mixer staat een groep na zijn leden, zoals een aux in Pro Tools. */
-  const mixOrder = ordered
+  const mixOrder0 = ordered
     .filter((o) => o.depth === 0)
     .flatMap((o) => (o.tr.kind === "group" ? [...ordered.filter((m) => m.depth === 1 && m.tr.group === o.tr.id), o] : [o]));
+  // Vastgezette stroken (en een vastgezette groep met zijn leden) vooraan; ze blijven links staan.
+  const pinnedMix = (o: { tr: TrackSpec }) => pinned.includes(o.tr.id) || (!!o.tr.group && pinned.includes(o.tr.group));
+  const mixOrder = [...mixOrder0.filter(pinnedMix), ...mixOrder0.filter((o) => !pinnedMix(o))];
 
   function stopComps() {
     comps.current.forEach((c) => c.stop());
@@ -2645,7 +2687,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           if (tr && gone.length) tr.hiddenTakes = [...new Set([...(tr.hiddenTakes ?? []), ...gone])];
         }
       }
-    });
+    }, "Record");
   }
 
   /** Elke ronde knipt de opname door. De eerste knip gooit het aftellen weg. */
@@ -3213,6 +3255,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         trackId,
         (list, d) => place(list, { id: crypto.randomUUID(), takeId: row.id, start, offset: 0, length: seconds, fadeIn: 0, fadeOut: 0 }, regionTime(d, [...takesRef.current, row])),
         [row],
+        "Import audio",
       );
       // Meerdere bestanden komen achter elkaar.
       pos = tmap.barAfter(pos, seconds);
@@ -3350,7 +3393,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const offset = Math.max(0, take.offsetMs / 1000);
     const length = Math.max(0.05, takeSeconds(take) - offset);
     const start = Math.max(0, snap(at, grid, tmap));
-    editRegions(trackId, (list, d) => place(list, { id: crypto.randomUUID(), takeId: take.id, start, offset, length, fadeIn: 0, fadeOut: 0 }, regionTime(d, takesRef.current)));
+    editRegions(trackId, (list, d) => place(list, { id: crypto.randomUUID(), takeId: take.id, start, offset, length, fadeIn: 0, fadeOut: 0 }, regionTime(d, takesRef.current)), [], "Place clip");
     setSelected(trackId);
   }
 
@@ -3527,7 +3570,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const XFADE = 0.1;
   function crossfadeSelected(seconds = XFADE) {
     if (!selRegion) return;
-    editRegions(selRegion.trackId, (l, d) => crossfade(l, selRegion.id, seconds, rtimeOf(d), sourceSeconds));
+    editRegions(selRegion.trackId, (l, d) => crossfade(l, selRegion.id, seconds, rtimeOf(d), sourceSeconds), [], "Crossfade");
   }
 
   /** Het rechtermuisknop-menu van een region. */
@@ -3543,7 +3586,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         label: s.cmds.crossfade,
         disabled: !left,
         hint: hot.label("crossfade"),
-        onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, XFADE, rtimeOf(d), sourceSeconds)),
+        onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, XFADE, rtimeOf(d), sourceSeconds), [], "Crossfade"),
       },
       ...(hasX ? [{ label: s.removeCrossfade, onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, 0, rtimeOf(d), sourceSeconds)) }] : []),
       { label: s.removeFades, disabled: !r.fadeIn && !r.fadeOut, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? setFades(x, 0, 0) : x))) },
@@ -3602,7 +3645,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }
       if (changed) {
         const next = list;
-        editRegions(tr.id, () => next);
+        editRegions(tr.id, () => next, [], "Split");
       }
     }
     // Drumblokken knippen op dezelfde plekken; het rechterdeel speelt het patroon verder.
@@ -3621,7 +3664,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }
       if (changed) {
         const next = list;
-        editAnyClips(tr.id, () => next);
+        editAnyClips(tr.id, () => next, "Split");
       }
     }
     if (middle) setSelRegion(middle);
@@ -3765,6 +3808,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       taller: () => stepHeight(1),
       shorter: () => stepHeight(-1),
       undo: () => travel(true),
+      undoHistory: () => setUndoOpen((v) => !v),
+      pinTrack: () => togglePin([...chosen].filter(Boolean)),
+      renameTracks: () => {
+        const ids = [...chosen].filter((id) => tracks.some((t) => t.id === id));
+        if (ids.length) setRenameMany({ what: "tracks", ids });
+      },
       redo: () => travel(false),
       copy: () => {
         if (view !== "edit" || recordingRef.current) return;
@@ -4930,7 +4979,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Het menu van een strook (rechtsklik op het naambordje): freeze en bounce in place. */
   const stripMenuItems = (id: string): MenuItem[] => {
     const tr = tracks.find((t) => t.id === id);
-    return tr ? [{ kind: "title", label: tr.name.toUpperCase() }, ...freezeItems(tr)] : [];
+    return tr ? [{ kind: "title", label: tr.name.toUpperCase() }, pinItem(tr.id), ...renameItem(tr.id), ...(tr.kind === "group" ? [] : [{ kind: "sep" } as MenuItem, ...freezeItems(tr)])] : [];
   };
   const instrumentItemsRef = useRef(instrumentItems);
   const instrumentClickRef = useRef((tr: TrackSpec) => instrumentClick(tr));
@@ -4944,7 +4993,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   });
   const sendProps = (tr: TrackSpec): Partial<StripSpec> => ({
     frozen: freezeState(tr) ?? undefined,
-    ...(tr.kind === "group" ? {} : { onMenu: (e: React.MouseEvent) => ctx.open(e, stripMenuItems(tr.id)) }),
+    onMenu: (e: React.MouseEvent) => ctx.open(e, stripMenuItems(tr.id)),
     sends: sendViews(tr),
     aux: isAux(data, tr),
     onAddSend: (e) => ctx.open(e, addSendMenu(sendTargets(tr.id), (op) => runSendOp(tr.id, op))),
@@ -4992,6 +5041,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...autoModeProps(tr.id),
       onRename: (name) => updateTrack(tr.id, (x) => void (x.name = name)),
       selected: chosen.has(tr.id),
+      pinned: pinnedMix({ tr }),
       onSelect: (e) => selectTrack(tr.id, e),
       movable: true,
       // Een instrumentspoor: het instrument bovenaan de strook (het eerste in de signaalweg), de ingang is MIDI.
@@ -6051,6 +6101,22 @@ tb("countIn") && (
                 }}
                 onClick={(e) => { if (rowDragged.current) return; selectTrack(tr.id, e); revealTrack(tr.id); }}
                 onPointerDown={(e) => startRowDrag(tr.id, e)}
+                onContextMenu={(e) => {
+                  if (!chosen.has(tr.id)) selectTrack(tr.id, e);
+                  const ids = pinIds(tr.id);
+                  ctx.open(e, [
+                    { kind: "title", label: ids.length > 1 ? `${ids.length} TRACKS` : tr.name.toUpperCase() },
+                    pinItem(tr.id),
+                    ids.length > 1
+                      ? { label: ED.renameMany(ids.length, "tracks"), onClick: () => setRenameMany({ what: "tracks", ids }) }
+                      : { label: `${ED.rename}…`, onClick: () => setRenaming({ id: tr.id, at: "side" }) },
+                    { kind: "sep" },
+                    isHiddenTrack(tr)
+                      ? { label: s.showTrackMenu, onClick: () => setTracksHidden(ids, false) }
+                      : { label: ids.length > 1 ? s.hideTracksMenu(ids.length) : s.hideTrackMenu, onClick: () => setTracksHidden(ids, true) },
+                    ...(tracks.length > ids.length && !recording ? [{ label: ids.length > 1 ? s.deleteTracksMenu(ids.length) : s.deleteTrackMenu, danger: true, onClick: () => deleteTracks(ids) } as MenuItem] : []),
+                  ]);
+                }}
                 title={s.renameHint}
               >
                 <i
@@ -6082,6 +6148,7 @@ tb("countIn") && (
                 ) : (
                   <span className="tn" onDoubleClick={() => setRenaming({ id: tr.id, at: "side" })}>{tr.name}</span>
                 )}
+                {pinned.includes(tr.id) && <PinMark onClick={() => togglePin([tr.id])} />}
                 {tracks.length > 1 && !recording && (
                   <button className="del" title={s.deleteTrack} onClick={(e) => { e.stopPropagation(); deleteTrack(tr.id); }}>×</button>
                 )}
@@ -6109,9 +6176,10 @@ tb("countIn") && (
         <div className={`edit ${timeBottom && rulers.minsec ? "tbottom" : ""} ${layout.headers === "right" ? "hdr-right" : ""} ${layout.parts.inserts ? "with-ins" : ""} ${layout.vertical ? "vertical" : ""}`} ref={editRef} style={{ order: 50 }}>
           {layout.vertical ? (
             <VerticalEdit
-              columns={editRows.map(({ tr, i, depth }) => ({
+              columns={editRows.map(({ tr, i, depth }, rowIx) => ({
                 tr,
                 depth,
+                pinned: rowIx < pinnedRows.count,
                 color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length],
                 regions: tr.kind === "group" ? [] : regionsOf(data, takes, tr.id, firstTrackId),
                 drums: tr.drums ? (data.drumClips?.[tr.id] ?? []) : [],
@@ -6130,7 +6198,10 @@ tb("countIn") && (
               playing={playing}
               renderHead={(c) => (
                 <>
-                  <div className="name"><span className="nm">{c.tr.name}</span></div>
+                  <div className="name" onContextMenu={(e) => ctx.open(e, [{ kind: "title", label: c.tr.name.toUpperCase() }, pinItem(c.tr.id), ...renameItem(c.tr.id)])}>
+                    <span className="nm">{c.tr.name}</span>
+                    {pinned.includes(c.tr.id) && <PinMark onClick={() => togglePin([c.tr.id])} />}
+                  </div>
                   <div className="btns">
                     {(c.tr.kind ?? "audio") === "audio" && recButtons(c.tr)}
                     {soloMute(c.tr.id)}
@@ -6296,7 +6367,7 @@ tb("countIn") && (
               const hiddenN = own.filter((tk) => tr.hiddenTakes?.includes(tk.id)).length;
               return (
                 <Fragment key={tr.id}>
-                <div data-track={tr.id} className={`lane trk ${laneDrag?.id === tr.id ? "lifted" : ""} ${isHiddenTrack(tr) ? "ghost" : ""} ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? `isgroup ${tr.collapsed ? "" : "open"}` : ""} ${depth ? "member" : ""} ${lastMember ? "glast" : ""}`} style={{
+                <div data-track={tr.id} className={`lane trk ${rowIx < pinnedRows.count ? "pinned" : ""} ${laneDrag?.id === tr.id ? "lifted" : ""} ${isHiddenTrack(tr) ? "ghost" : ""} ${chosen.has(tr.id) ? "sel" : ""} ${isGroup ? `isgroup ${tr.collapsed ? "" : "open"}` : ""} ${depth ? "member" : ""} ${lastMember ? "glast" : ""}`} style={{
                   ...(groupColor ? ({ "--gc": groupColor } as React.CSSProperties) : isGroup ? ({ "--gc": color } as React.CSSProperties) : {}),
                   ...(laneDrag?.id === tr.id ? { transform: `translateY(${laneDrag.dy}px)` } : {}),
                 }} onClick={(e) => {
@@ -6319,6 +6390,8 @@ tb("countIn") && (
                       if ((e.target as Element).closest("button, input, select, .mslider")) return;
                       ctx.open(e, [
                         { kind: "title", label: `${s.trackMenuTitle.toUpperCase()}: ${tr.name}` },
+                        pinItem(tr.id),
+                        ...renameItem(tr.id),
                         { label: s.autoShow, checked: !!autoLanes[tr.id], onClick: () => toggleAuto(tr.id) },
                         autoModeMenu(tr.id),
                         { label: s.partNames.phase, checked: !!tr.phase, onClick: () => updateTrack(tr.id, (x) => void (x.phase ? delete x.phase : (x.phase = true))) },
@@ -6433,6 +6506,7 @@ tb("countIn") && (
                         <div className="name" title={s.renameHint} {...(selected === tr.id ? hot.hk("renameTrack") : {})} onDoubleClick={(e) => { e.stopPropagation(); setRenaming({ id: tr.id, at: "head" }); }}>
                           {revealHidden && <Eye on={!tr.hidden} title={tr.hidden ? s.eyeShow : s.eyeHide} onToggle={() => setTracksHidden(chosen.has(tr.id) ? [...chosen] : [tr.id], !tr.hidden)} />}
                           <span className="nm">{tr.name}</span>
+                          {pinned.includes(tr.id) && <PinMark onClick={() => togglePin([tr.id])} />}
                           {freezeState(tr) && <FrozenMark state={freezeState(tr)!} onClick={(e) => ctx.open(e, freezeItems(tr))} />}
                           {tr.stereo && <span className="st" title={s.stereoTrack}>st</span>}
                         </div>
@@ -7087,13 +7161,8 @@ tb("countIn") && (
                 setCursor(r.start);
                 keepInView(r.start);
               }}
-              onRename={(id, name) => update((d) => {
-                const next = { ...(d.clipNames ?? {}) };
-                const orig = allTakes.find((t) => t.id === id)?.name;
-                if (!name.trim() || name.trim() === orig) delete next[id];
-                else next[id] = name.trim().slice(0, 120);
-                d.clipNames = next;
-              })}
+              onRename={(id, name) => renameClips([id], [name])}
+              onRenameMany={(ids) => setRenameMany({ what: "clips", ids })}
             />
           )}
           {tab === "challenge" && challenge && <ChallengePanel title={challenge.title} brief={challenge.brief} results={results} s={s} />}
@@ -7107,6 +7176,16 @@ tb("countIn") && (
       {toolbarDrag}
       {/* Vensters uit het View-menu en de balk: buiten Edit en Mix, zodat ze in beide verschijnen. */}
       {headCustom && <HeaderCustomizer s={s} onClose={() => setHeadCustom(false)} />}
+      {undoOpen && <UndoHistory rows={historyRows(history.current, data)} onJump={travelTo} onClose={() => setUndoOpen(false)} />}
+      {renameMany && (() => {
+        const clips = renameMany.what === "clips";
+        const ids = renameMany.ids.filter((id) => (clips ? allTakes.some((t) => t.id === id) : tracks.some((t) => t.id === id)));
+        const nameOf = (id: string) => (clips ? (clipNameOf(id) ?? "") : (tracks.find((t) => t.id === id)?.name ?? ""));
+        return ids.length ? (
+          <RenameMany key={ids.join()} what={renameMany.what} names={ids.map(nameOf)} max={clips ? 120 : 40}
+            onApply={(names) => (clips ? renameClips(ids, names) : renameTracks(ids, names))} onClose={() => setRenameMany(null)} />
+        ) : null;
+      })()}
       {tbCustom && <ToolbarCustomizer s={s} onClose={() => setTbCustom(false)} />}
       {pluginPick && (
         <PluginPicker

@@ -27,6 +27,21 @@ export const DEVLOG: DevlogEntry[] = [
     media: [{ src: "/devlog/remote.jpg", alt: "Four phone screens: transport with a large position, a mixer with Guitar and Master, a page of buttons, and a large record button", caption: "Transport, mixer, your own buttons and the record screen." }],
   },  {
     date: "2026-12-03",
+    version: "0.74.0",
+    title: "Pin tracks, Undo History, rename many at once",
+    items: [
+      "Pin a track to the top: right-click its header, its row in the track list or its name in the mixer and pick Pin to top. It stays in view while you scroll through the rest of the session. Pin as many as you like; in the mixer and in vertical edit they stay on the left. Click the pin to let go.",
+      "Undo History (Edit menu, or Cmd/Ctrl+Alt+Z): every step you took, with a short name like Move region or Fader Guitar. Click any step to jump there, back or forward, in one go.",
+      "Rename many tracks or clips together: select them, right-click and pick Rename. Give them one name with a running number (Vox 1, Vox 2, ...) or find and replace a word. You see the new names before you apply them, and one Undo takes it all back.",
+    ],
+    media: [
+      { src: "/devlog/trackpin.jpg", alt: "The Edit window scrolled down, with Bass and Lead Vox pinned at the top, each with a small pin next to its name", caption: "Bass and Lead Vox pinned while the rest scrolls." },
+      { src: "/devlog/undohistory.jpg", alt: "The Undo History window listing Opened, Add tracks, Add track, Add track and Rename track, with one step undone", caption: "Click a step to go there." },
+      { src: "/devlog/renamemany.jpg", alt: "The Rename 4 tracks window with the name Vox and a preview from Track 1 to Vox 1 through Track 4 to Vox 4", caption: "Four tracks become Vox 1 to Vox 4." },
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.73.0",
     title: "Open and save DAWproject files",
     items: [

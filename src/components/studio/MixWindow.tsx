@@ -6,6 +6,8 @@
 // een vaste weg in het mengpaneel (src/lib/mixer.ts).
 
 import { FrozenMark } from "./FrozenMark";
+import { PinMark } from "./PinMark";
+import { usePinOffsets } from "./usePinOffsets";
 import { useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import { dbToFader, faderToDb, formatDb, formatPan } from "@/lib/mixer";
@@ -51,6 +53,8 @@ export interface StripSpec {
   onInsertMenu?(id: string, e: React.MouseEvent): void;
   /** Geselecteerd (zoals in de sporenlijst); klik selecteert, Shift reeks, Ctrl/Cmd erbij. */
   selected?: boolean;
+  /** Vastgezet (Track Pin): blijft links staan bij horizontaal scrollen, met een speldje. */
+  pinned?: boolean;
   onSelect?(e: React.MouseEvent): void;
   /** Mag in een andere volgorde gesleept worden (echte sporen, niet Click of Master). */
   movable?: boolean;
@@ -143,6 +147,7 @@ export function MixWindow({ strips, s, onAdd, onReorder, canDrop, onDropOn }: {
     window.addEventListener("pointerup", up);
   }
   useFlip(box, "data-strip", strips.map((x) => x.id).join(","), drag?.id ?? null, "x");
+  usePinOffsets(box, ".strip.pinned", "x");
   const tracks = strips.filter((x) => !x.master);
   const master = strips.find((x) => x.master);
   const rows = sendRows(strips);
@@ -236,7 +241,7 @@ function Strip({ st, s, rows, inst = false, dx = 0, dropOver = false, onPlateDow
     <div
       data-strip={st.id}
       data-movable={st.movable ? "" : undefined}
-      className={`strip ${st.master ? "master" : ""} ${st.selected ? "sel" : ""} ${dx ? "dragging" : ""} ${dropOver ? "dropover" : ""}`}
+      className={`strip ${st.pinned ? "pinned" : ""} ${st.master ? "master" : ""} ${st.selected ? "sel" : ""} ${dx ? "dragging" : ""} ${dropOver ? "dropover" : ""}`}
       style={dx ? { transform: `translateX(${dx}px)` } : undefined}
       onClick={(e) => {
         // Klikken op de strook zelf (niet op een knop, fader of veld) selecteert hem.
@@ -360,6 +365,7 @@ function Strip({ st, s, rows, inst = false, dx = 0, dropOver = false, onPlateDow
           onContextMenu={st.onMenu && ((e) => { e.preventDefault(); st.onMenu!(e); })}
         >
           <span>{st.name}</span>
+          {st.pinned && <PinMark />}
           {st.frozen && <FrozenMark state={st.frozen} onClick={st.onMenu} />}
           {st.aux && <em className="auxmark">{SENDS.aux}</em>}
         </div>

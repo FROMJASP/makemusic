@@ -19,6 +19,8 @@ export interface VColumn {
   tr: TrackSpec;
   color: string;
   depth: 0 | 1;
+  /** Vastgezet (Track Pin): blijft links staan bij horizontaal scrollen. */
+  pinned?: boolean;
   regions: Region[];
   drums: DrumClip[];
 }
@@ -64,7 +66,7 @@ export function VerticalEdit({
       <div className="vhead">
         <div className="vcorner" />
         {columns.map((c) => (
-          <div key={c.tr.id} className={`vcol-h ${c.depth ? "member" : ""} ${c.tr.kind === "group" ? "isgroup" : ""}`} style={{ borderTopColor: c.color }}>
+          <div key={c.tr.id} className={`vcol-h ${c.pinned ? "pinned" : ""} ${c.depth ? "member" : ""} ${c.tr.kind === "group" ? "isgroup" : ""}`} style={{ borderTopColor: c.color }}>
             {renderHead(c)}
           </div>
         ))}
@@ -103,7 +105,7 @@ export function VerticalEdit({
           onPointerUp={() => void (drag.current = null)}
         >
           {columns.map((c) => (
-            <div key={c.tr.id} className={`vlane ${c.tr.kind === "group" ? "isgroup" : ""}`}>
+            <div key={c.tr.id} className={`vlane ${c.pinned ? "pinned" : ""} ${c.tr.kind === "group" ? "isgroup" : ""}`}>
               {c.regions.map((r) => (
                 <VRegion
                   key={r.id}

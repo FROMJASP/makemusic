@@ -44,6 +44,8 @@ export const COMMANDS = [
   { id: "newMono", group: "tracks" },
   { id: "newStereo", group: "tracks" },
   { id: "renameTrack", group: "tracks" },
+  { id: "renameTracks", group: "tracks" },
+  { id: "pinTrack", group: "tracks" },
   { id: "armTrack", group: "tracks" },
   { id: "muteTrack", group: "tracks" },
   { id: "hideTrack", group: "tracks" },
@@ -53,6 +55,7 @@ export const COMMANDS = [
   // bewerken
   { id: "undo", group: "edit" },
   { id: "redo", group: "edit" },
+  { id: "undoHistory", group: "edit" },
   { id: "copy", group: "edit" },
   { id: "paste", group: "edit" },
   { id: "clear", group: "edit" },
@@ -228,7 +231,7 @@ export type TemplateId = "makemusic" | "protools" | "logic" | "ableton" | "cubas
  */
 type Raw = Partial<Record<CommandId, string | string[]>>;
 /** Wat elke template gemeen heeft: Voorkeuren onder Mod+, en wissen met Delete en Backspace, zoals op elk systeem. */
-const COMMON: Raw = { preferences: "Mod+,", clear: ["Delete", "Backspace"], undo: "Mod+Z", redo: "Mod+Shift+Z", copy: "Mod+C", paste: "Mod+V", mapping: "Mod+K" };
+const COMMON: Raw = { preferences: "Mod+,", clear: ["Delete", "Backspace"], undo: "Mod+Z", redo: "Mod+Shift+Z", undoHistory: "Mod+Alt+Z", copy: "Mod+C", paste: "Mod+V", mapping: "Mod+K" };
 
 const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
   makemusic: {
@@ -265,7 +268,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       toggleEditMix: "X", newMono: "Mod+Alt+N", inspector: "I", togglePanel: "Y", toggleTracks: "Mod+Alt+T", toggleBrowser: "F",
       muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
       zoomIn: "Mod+Right", zoomOut: "Mod+Left", split: "Mod+T", importAudio: "Mod+Shift+I", bounce: "Mod+B",
-      duplicate: "Mod+R", loopSelection: "Mod+U",
+      duplicate: "Mod+R", loopSelection: "Mod+U", undoHistory: "Alt+Z",
     },
   },
   ableton: {
@@ -311,7 +314,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 10;
+export const TEMPLATE_REV = 11;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

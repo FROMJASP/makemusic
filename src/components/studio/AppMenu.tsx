@@ -130,6 +130,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
       items: [
         c("undo", M.undo),
         c("redo", M.redo),
+        c("undoHistory"),
         { sep: true },
         { pre: "Cut" },
         { pre: "Copy" },
@@ -153,6 +154,8 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         c("groupTracks"),
         { sep: true },
         c("renameTrack"),
+        c("renameTracks"),
+        c("pinTrack"),
         c("armTrack"),
         c("muteTrack"),
         c("soloTrack"),

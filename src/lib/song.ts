@@ -226,6 +226,8 @@ export interface StudioState {
   pseudoHeights?: Record<string, number>;
   /** Verborgen vaste sporen: `__click`, `__master`. */
   hiddenLanes?: string[];
+  /** Vastgezette sporen (Track Pin): bovenaan het Edit-venster, links in staand bewerken en de mixer. */
+  pinned?: string[];
   mute?: Record<string, boolean>;
   solo?: Record<string, boolean>;
   view?: "edit" | "mix";
