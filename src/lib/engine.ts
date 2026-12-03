@@ -71,6 +71,8 @@ export interface FxSpec {
   auto?: Record<string, [number, number][]>;
   /** Een plug-in van anderen (vanaf 0.25.0). */
   plugin?: { format: string; path: string; id: string; state?: string };
+  /** Sidechain: de sleutel komt van dit spoor (vanaf 0.48.0). */
+  key?: { from: string; pre?: boolean };
 }
 
 /** Een plug-in zoals de scanner hem vond. */
@@ -85,7 +87,8 @@ export interface PluginInfo {
 }
 
 export interface PluginStatus {
-  plugins: { id: string; name: string | null; latency: number; error: string | null }[];
+  /** `sidechain`: kanalen van de sidechain-ingang (vanaf 0.48.0; ontbreekt bij oudere apps). */
+  plugins: { id: string; name: string | null; latency: number; error: string | null; sidechain?: number }[];
   /** Inserts waarvan de plug-in meldde dat zijn toestand veranderde. */
   dirty: string[];
   crashed: boolean;

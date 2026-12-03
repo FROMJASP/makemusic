@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
-use crate::fx::{begin_chain, chain_deadline, chain_latency, finish_chain, run_chain, FxPass, FxPlan, FxSpec, Hosts, Pending, Rack};
+use crate::fx::{begin_chain, chain_deadline, chain_latency, finish_chain, run_chain, run_chain_keyed, FxPass, FxPlan, FxSpec, Hosts, Keys, Pending, Rack};
 use crate::disk::{DiskSource, Tap, BLOCK};
 use crate::varispeed::Kernel;
 
@@ -220,7 +220,21 @@ pub struct TrackPlan {
     pub parallel: bool,
     /// De sends die klinken (kringen en verdwenen doelen zijn eruit).
     pub sends: Vec<SendPlan>,
+    /// De sidechains waar dit spoor de sleutel van is (docs/sidechain.md).
+    pub keys: Vec<KeyPlan>,
 }
+
+/// Een sleutel die dit spoor levert: zijn signaal (pre of post fader, zonder pan) naar
+/// sleutelvak `slot`, voor een compressor of plug-in op het spoor met busbuffer `to`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeyPlan {
+    pub slot: usize,
+    pub pre: bool,
+    pub to: usize,
+}
+
+/// Zoveel sidechain-sleutels kan een arrangement hebben.
+pub const MAX_KEYS: usize = 32;
 
 impl TrackPlan {
     pub(crate) fn stereo_src(&self) -> bool {
@@ -430,6 +444,8 @@ pub struct Routing {
     pub sends_ok: std::collections::HashSet<(usize, usize)>,
     /// Sporen waarvan de groep geldt.
     pub member_ok: std::collections::HashSet<usize>,
+    /// (spoor, sleutelspoor) van sidechains die gelden.
+    pub keys_ok: std::collections::HashSet<(usize, usize)>,
 }
 
 impl Routing {
@@ -465,6 +481,26 @@ impl Routing {
             }
             false
         };
+        // Sidechains (vóór de sends, zoals `routing` in sends.ts): de sleutel speelt in het spoor
+        // met de compressor, dus dat spoor rekent pas als de sleutel klaar is. Geen kring.
+        let mut keys_ok = std::collections::HashSet::new();
+        for (ti, t) in tracks.iter().enumerate() {
+            for x in &t.inserts {
+                if x.bypass || !matches!(x.kind.as_str(), "comp" | "plugin") {
+                    continue;
+                }
+                let Some(&src) = x.key.as_ref().and_then(|k| idx.get(k.from.as_str())) else { continue };
+                if keys_ok.contains(&(ti, src)) {
+                    continue;
+                }
+                if src == ti || reaches(&out, ti, src) {
+                    continue;
+                }
+                out[src].push(ti);
+                ins[ti].push(src);
+                keys_ok.insert((ti, src));
+            }
+        }
         let mut sends_ok = std::collections::HashSet::new();
         for (ti, t) in tracks.iter().enumerate() {
             for (si, x) in t.sends.iter().enumerate() {
@@ -495,7 +531,7 @@ impl Routing {
         }
         let mut order: Vec<(usize, u16)> = (0..tracks.len()).map(|i| (i, level_of(i, &ins, tracks, &mut level, 0))).filter(|(_, l)| *l > 0).collect();
         order.sort_by_key(|&(i, l)| (l, i));
-        Routing { order, sends_ok, member_ok }
+        Routing { order, sends_ok, member_ok, keys_ok }
     }
 }
 
@@ -556,10 +592,11 @@ impl Arrangement {
                     _ => None,
                 },
                 parallel: false,
+                keys: vec![],
                 // Een instrument-plug-in staat vooraan in de keten: dan gaan bundels, PDC en exporteren vanzelf mee.
                 fx: match &t.instrument {
                     Some(InstrumentSpec::Plugin { plugin }) => {
-                        let head = FxSpec { id: format!("inst:{}", t.id), kind: "plugin".into(), bypass: false, params: Default::default(), auto: Default::default(), plugin: Some(plugin.clone()) };
+                        let head = FxSpec { id: format!("inst:{}", t.id), kind: "plugin".into(), bypass: false, params: Default::default(), auto: Default::default(), plugin: Some(plugin.clone()), key: None };
                         fx.chain(&std::iter::once(head).chain(t.inserts.iter().cloned()).collect::<Vec<_>>())
                     }
                     _ => fx.chain(&t.inserts),
@@ -622,8 +659,33 @@ impl Arrangement {
                     .collect(),
             })
             .collect();
-        // Welke sporen los van elkaar kunnen (stap 5).
         let mut tracks: Vec<TrackPlan> = tracks;
+        // Sidechains: elk (spoor, sleutelspoor, pre) een sleutelvak; de compressor of plug-in
+        // leest dat vak, het sleutelspoor schrijft erin (in `route`).
+        let idx: HashMap<&str, usize> = spec.tracks.iter().enumerate().map(|(i, t)| (t.id.as_str(), i)).collect();
+        let mut key_slots: Vec<(usize, usize, bool)> = vec![];
+        for ti in 0..tracks.len() {
+            let Some(to) = tracks[ti].bus_slot else { continue };
+            for pi in 0..tracks[ti].fx.len() {
+                let Some(k) = tracks[ti].fx[pi].sc.clone() else { continue };
+                let Some(&src) = idx.get(k.from.as_str()) else { continue };
+                if !routing.keys_ok.contains(&(ti, src)) {
+                    continue;
+                }
+                let want = (ti, src, k.pre);
+                let slot = match key_slots.iter().position(|x| *x == want) {
+                    Some(i) => i,
+                    None if key_slots.len() < MAX_KEYS => {
+                        key_slots.push(want);
+                        tracks[src].keys.push(KeyPlan { slot: key_slots.len() - 1, pre: k.pre, to });
+                        key_slots.len() - 1
+                    }
+                    None => continue,
+                };
+                tracks[ti].fx[pi].key = Some(slot);
+            }
+        }
+        // Welke sporen los van elkaar kunnen (stap 5).
         let mut uses: HashMap<usize, usize> = HashMap::new();
         for t in &tracks {
             for p in &t.fx {
@@ -631,7 +693,7 @@ impl Arrangement {
             }
         }
         for t in &mut tracks {
-            t.parallel = t.bus_slot.is_none() && t.sends.is_empty() && t.fx.iter().all(|p| p.kind != crate::fx::Kind::Plugin && uses.get(&p.slot) == Some(&1));
+            t.parallel = t.bus_slot.is_none() && t.sends.is_empty() && t.keys.is_empty() && t.fx.iter().all(|p| p.kind != crate::fx::Kind::Plugin && uses.get(&p.slot) == Some(&1));
         }
         Arrangement {
             tracks,
@@ -771,6 +833,9 @@ pub struct Mixdown {
     cr: Vec<f32>,
     /// Per spoor en send het niveau van de vorige buffer (het glijdt).
     send_last: Vec<f32>,
+    /// Per sleutelvak (sidechain) links en rechts: wat de sleutelsporen er deze buffer in zetten.
+    key_l: Vec<Vec<f32>>,
+    key_r: Vec<Vec<f32>>,
     /// Vertraaglijnen voor PDC over sends, en hoeveel er deze buffer uitgedeeld zijn.
     rings: Vec<Ring>,
     rings_used: usize,
@@ -819,6 +884,8 @@ impl Mixdown {
             cl: vec![0.0; max_frames],
             cr: vec![0.0; max_frames],
             send_last: vec![f32::NAN; MAX_TRACKS * MAX_SENDS],
+            key_l: vec![vec![0.0; max_frames]; MAX_KEYS],
+            key_r: vec![vec![0.0; max_frames]; MAX_KEYS],
             rings: (0..MAX_RINGS).map(|_| Ring::new()).collect(),
             rings_used: 0,
             auto_g: vec![0.0; max_frames],
@@ -863,7 +930,7 @@ impl Mixdown {
             for v in [&mut self.tg, &mut self.sg, &mut self.cl, &mut self.cr] {
                 v.resize(frames, 0.0);
             }
-            for b in self.bus_l.iter_mut().chain(self.bus_r.iter_mut()) {
+            for b in self.bus_l.iter_mut().chain(self.bus_r.iter_mut()).chain(self.key_l.iter_mut()).chain(self.key_r.iter_mut()) {
                 b.resize(frames, 0.0);
             }
         }
@@ -901,7 +968,8 @@ impl Mixdown {
     /// zijn bestemming (groep of master) en de doelen van zijn sends.
     fn out_adv(&self, t: &TrackPlan, master_lat: u64) -> u64 {
         let main = t.to_bus.map(|b| self.bus_adv[b]).unwrap_or(master_lat);
-        t.sends.iter().map(|s| self.bus_adv[s.to]).fold(main, u64::max)
+        // Een sleutel komt aan bij de ingang van het spoor met de compressor, net als een send.
+        t.sends.iter().map(|s| self.bus_adv[s.to]).chain(t.keys.iter().map(|k| self.bus_adv[k.to])).fold(main, u64::max)
     }
 
     /// Hoeveel monsters eerder een spoor zijn regions leest: zijn keten plus wat erna komt.
@@ -929,6 +997,10 @@ impl Mixdown {
             if let Some(b) = t.bus_slot {
                 self.bus_l[b][..n].fill(0.0);
                 self.bus_r[b][..n].fill(0.0);
+            }
+            for k in &t.keys {
+                self.key_l[k.slot][..n].fill(0.0);
+                self.key_r[k.slot][..n].fill(0.0);
             }
         }
         // Stap 6c: één wachtgrens voor de hele buffer (sporen, groepen en master).
@@ -1067,6 +1139,11 @@ impl Mixdown {
             for &(ti, _) in &arr.bus_order[i..j] {
                 let t = &arr.tracks[ti];
                 let Some(b) = t.bus_slot else { continue };
+                if let Some(ip) = &t.inst {
+                    // Een instrument-plug-in vooraan de keten van een bus: zijn noten vóór de keten.
+                    let ahead = self.bus_adv[b];
+                    ip.send(&t.fx, rack, from + ahead, entry + ahead, n, &self.live, ti);
+                }
                 if t.regions.is_empty() && t.synth.is_none() {
                     continue;
                 }
@@ -1108,7 +1185,8 @@ impl Mixdown {
                             finish_chain(&t.fx, rack, from + ahead, &mut self.bus_l[b][..n], &mut self.bus_r[b][..n], p, self.deadline.unwrap_or(start));
                         }
                         None => {
-                            run_chain(&t.fx, rack, from + ahead, &mut self.bus_l[b][..n], &mut self.bus_r[b][..n], true, self.deadline);
+                            let keys = Keys { l: &self.key_l, r: &self.key_r };
+                            run_chain_keyed(&t.fx, rack, from + ahead, &mut self.bus_l[b][..n], &mut self.bus_r[b][..n], true, self.deadline, keys);
                         }
                     }
                 }
@@ -1128,7 +1206,7 @@ impl Mixdown {
     #[allow(clippy::too_many_arguments)]
     fn route(&mut self, t: &TrackPlan, ti: usize, from: u64, n: usize, master_lat: u64, out_l: &mut [f32], out_r: &mut [f32]) {
         let a_out = self.out_adv(t, master_lat);
-        if !t.sends.is_empty() {
+        if !t.sends.is_empty() || !t.keys.is_empty() {
             // De fader per monster: de volumelijn (met fase), of glijdend naar de fader.
             let tg = &mut self.tg[..n];
             match &t.vol {
@@ -1185,6 +1263,27 @@ impl Mixdown {
                 for k in 0..n {
                     bl[k] += cl[k];
                     br[k] += cr[k];
+                }
+            }
+            // Sleutels voor sidechains: zoals een send van 0 dB zonder pan (mono links en
+            // rechts gelijk), pre of post fader, met dezelfde compensatie.
+            for kp in &t.keys {
+                let delay = a_out.saturating_sub(self.bus_adv[kp.to]);
+                let ring = self.take_ring(delay);
+                let (cl, cr) = (&mut self.cl[..n], &mut self.cr[..n]);
+                let (mono, left, right, tg) = (&self.mono[..n], &self.left[..n], &self.right[..n], &self.tg[..n]);
+                for k in 0..n {
+                    let g = if kp.pre { t.sign } else { tg[k] };
+                    cl[k] = (mono[k] + left[k]) * g;
+                    cr[k] = (mono[k] + right[k]) * g;
+                }
+                if let Some(rg) = ring {
+                    self.rings[rg].pass(delay as usize, cl, cr);
+                }
+                let (kl, kr) = (&mut self.key_l[kp.slot][..n], &mut self.key_r[kp.slot][..n]);
+                for k in 0..n {
+                    kl[k] += cl[k];
+                    kr[k] += cr[k];
                 }
             }
         }
@@ -1515,6 +1614,74 @@ mod tests {
         let a = Arrangement::build(&spec, &HashMap::new(), SR);
         assert_eq!(a.tracks.iter().map(|t| t.sends.len()).collect::<Vec<_>>(), vec![1, 0, 0, 1, 0]);
         assert!(a.tracks[4].bus_slot.is_some() && a.tracks[4].to_bus == a.tracks[2].bus_slot);
+    }
+
+    #[test]
+    fn sidechain_laat_de_bas_duiken_op_de_kick() {
+        use crate::fx::{FxBuilder, KeySpec, MAX_FX_SLOTS};
+        let len = 1024;
+        let samples = HashMap::from([("bas".to_string(), Arc::new(Sample::mem(vec![vec![0.1; len]]))), ("kick".to_string(), Arc::new(Sample::mem(vec![vec![1.0; len]])))]);
+        let comp = |from: &str, pre: bool| FxSpec {
+            id: "c".into(),
+            kind: "comp".into(),
+            bypass: false,
+            params: HashMap::from([("threshold".into(), -30.0), ("ratio".into(), 20.0), ("attack".into(), 1.0), ("release".into(), 50.0)]),
+            auto: HashMap::new(),
+            plugin: None,
+            key: Some(KeySpec { from: from.into(), pre }),
+        };
+        let tr = |id: &str, db: f64, inserts: Vec<FxSpec>, regions: Vec<RegionSpec>| TrackSpec { notes: vec![], instrument: None, sends: vec![],
+            id: id.into(), volume_db: db, pan: 0.0, audible: true, invert: false, is_bus: false,
+            bus: None, volume_auto: vec![], pan_auto: vec![], inserts, regions,
+        };
+        let reg = |take: &str, start: f64, length: f64| RegionSpec { take_id: take.into(), start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None };
+        // De kick met de fader dicht: alleen de bas klinkt. Geeft de bas vóór en tijdens de kick.
+        let run = |pre: bool, kick_first: bool| {
+            let bas = tr("bas", 0.0, vec![comp("kick", pre)], vec![reg("bas", 0.0, 1.0)]);
+            let kick = tr("kick", -100.0, vec![], vec![reg("kick", 0.5, 0.5)]);
+            let tracks = if kick_first { vec![kick, bas] } else { vec![bas, kick] };
+            let spec = ArrangementSpec { tracks, master_db: 0.0, master_auto: vec![], master_inserts: vec![], click_db: 0.0, click_pan: 0.0, click_audible: false };
+            let mut b = FxBuilder::new(SR);
+            let mut pass = b.pass();
+            let a = Arrangement::build_fx(&spec, &samples, SR, &mut pass);
+            let mut rack: Vec<Option<Box<crate::fx::FxUnit>>> = (0..MAX_FX_SLOTS).map(|_| None).collect();
+            for (slot, u) in pass.finish() {
+                rack[slot] = u;
+            }
+            let mut m = Mixdown::new(128);
+            let (mut l, mut r) = (vec![0.0; len], vec![0.0; len]);
+            for f in (0..len).step_by(128) {
+                m.mix_fx(&a, f as u64, 0, &mut l[f..f + 128], &mut r[f..f + 128], &mut rack);
+            }
+            (l[len * 2 / 5].abs(), l[len * 9 / 10].abs())
+        };
+        // Pre fader: de kick klinkt niet maar laat de bas duiken, in elke spoorvolgorde.
+        for first in [false, true] {
+            let (voor, tijdens) = run(true, first);
+            assert!(voor > 0.05 && tijdens < voor * 0.3, "{voor} {tijdens}");
+        }
+        // Post fader met de fader dicht: geen sleutel, geen duiken.
+        let (voor, tijdens) = run(false, false);
+        assert!((voor - tijdens).abs() < 1e-3, "{voor} {tijdens}");
+    }
+
+    #[test]
+    fn een_sidechain_in_een_kring_telt_niet() {
+        use crate::fx::KeySpec;
+        let keyed = |id: &str, from: &str| TrackSpec { notes: vec![], instrument: None, sends: vec![],
+            id: id.into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![],
+            inserts: vec![FxSpec { id: format!("c{id}"), kind: "comp".into(), bypass: false, params: HashMap::new(), auto: HashMap::new(), plugin: None, key: Some(KeySpec { from: from.into(), pre: false }) }],
+            regions: vec![],
+        };
+        // a door b, b door a: de eerste (a) wint. En een send van a naar b zou nu een kring zijn.
+        let mut a = keyed("a", "b");
+        a.sends = vec![SendSpec { to: "b".into(), ..Default::default() }];
+        let spec = ArrangementSpec { tracks: vec![a, keyed("b", "a")], master_db: 0.0, master_auto: vec![], master_inserts: vec![], click_db: 0.0, click_pan: 0.0, click_audible: false };
+        let r = Routing::new(&spec);
+        assert_eq!(r.keys_ok.iter().copied().collect::<Vec<_>>(), vec![(0, 1)]);
+        assert!(r.sends_ok.is_empty());
+        // De sleutel eerst: b op laag 0 (geen bus), a daarna.
+        assert_eq!(r.order, vec![(0, 1)]);
     }
 
     fn groep_kopie() -> TrackSpec {

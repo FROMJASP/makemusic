@@ -31,7 +31,7 @@ fn main() {
     let sr = 48000u32;
     let tone: Vec<f32> = (0..sr as usize * 4).map(|i| (i as f32 * 220.0 * 2.0 * std::f32::consts::PI / sr as f32).sin() * 0.3).collect();
     let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![tone])))]);
-    let fx = |id: &str, kind: &str| FxSpec { id: id.into(), kind: kind.into(), bypass: false, params: HashMap::new(), auto: HashMap::new(), plugin: None };
+    let fx = |id: &str, kind: &str| FxSpec { id: id.into(), kind: kind.into(), bypass: false, params: HashMap::new(), auto: HashMap::new(), plugin: None, key: None };
     let mut plug = fx("p", "plugin");
     plug.plugin = Some(PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None });
     let spec = ArrangementSpec {

@@ -5,12 +5,13 @@
 
 import { useDragWindow } from "./useDragWindow";
 import type { StudioDict } from "@/i18n/studio";
-import { EFFECTS, effectName, type Effect } from "@/lib/effects";
+import { EFFECTS, effectName, takesKey, type Effect } from "@/lib/effects";
+import { Select } from "./Select";
 import { useLayoutEffect, useRef } from "react";
 import { autoId, useAutoValue } from "@/lib/autoLive";
 import { fxKey } from "@/lib/automation";
 
-export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin, auto }: {
+export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin, auto, keys }: {
   effect: Effect;
   strip: string;
   s: StudioDict;
@@ -18,9 +19,11 @@ export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin
   onRemove(): void;
   onClose(): void;
   /** Bij een plug-in van anderen: hoe de motor hem laadde (null: nog niet bekend). */
-  plugin?: { name: string | null; latency: number; error: string | null } | null;
+  plugin?: { name: string | null; latency: number; error: string | null; sidechain?: number } | null;
   /** Van wie de automationlijnen zijn (spoor-id of `__master`): de schuiven volgen ze. */
   auto?: string;
+  /** Sidechain: de sporen die de sleutel kunnen geven (`ok` uit: een kring). Zonder: geen keuze. */
+  keys?: { id: string; name: string; ok: boolean }[];
 }) {
   const fmt = (v: number, unit: string) =>
     unit === "Hz" && v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : unit === ":1" ? `${v.toFixed(1)}:1` : `${Number.isInteger(v) ? v : v.toFixed(1)} ${unit}`;
@@ -40,6 +43,34 @@ export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin
             ) : plugin?.latency ? (
               <span className="num">{plugin.latency} smp</span>
             ) : null}
+          </div>
+        )}
+        {keys && takesKey(effect) && (effect.type !== "plugin" || !!plugin?.sidechain || !!effect.sidechain) && (
+          <div className="fxkey">
+            <span>{s.fxKey}</span>
+            <Select
+              value={effect.sidechain?.from ?? ""}
+              onChange={(e) => {
+                const from = e.target.value;
+                const rest = { ...effect };
+                delete rest.sidechain;
+                onChange(from ? { ...rest, sidechain: { from, ...(effect.sidechain?.pre ? { pre: true } : {}) } } : rest);
+              }}
+            >
+              <option value="">{s.fxKeyOff}</option>
+              {keys.map((k) => (
+                <option key={k.id} value={k.id} disabled={!k.ok && k.id !== effect.sidechain?.from}>{k.name}</option>
+              ))}
+            </Select>
+            <button
+              className={`b dark${effect.sidechain?.pre ? " on" : ""}`}
+              disabled={!effect.sidechain}
+              title={s.fxKeyPreTip}
+              aria-pressed={!!effect.sidechain?.pre}
+              onClick={() => effect.sidechain && onChange({ ...effect, sidechain: { from: effect.sidechain.from, ...(effect.sidechain.pre ? {} : { pre: true }) } })}
+            >
+              {s.fxKeyPre}
+            </button>
           </div>
         )}
         {EFFECTS[effect.type].map((p) => (

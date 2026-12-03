@@ -524,6 +524,8 @@ pub struct Proc {
     processor: ComPtr<IAudioProcessor>,
     pub in_ch: usize,
     pub out_ch: usize,
+    /// Kanalen van de sidechain-bus (ingangsbus 1), 0 als er geen is.
+    pub sc_ch: usize,
     edits: Arc<Mutex<Vec<(ParamID, ParamValue)>>>,
     input: ComWrapper<Changes>,
     output: ComWrapper<Changes>,
@@ -596,20 +598,21 @@ impl Inst {
         let outs = unsafe { component.getBusCount(kAudio as MediaType, kOutput as BusDirection) };
         let stereo: SpeakerArrangement = 0x3;
         let mono: SpeakerArrangement = 1 << 19;
-        let mut in_arr: Vec<SpeakerArrangement> = (0..ins).map(|i| if i == 0 { stereo } else { 0 }).collect();
+        // Bus 1 is de sidechain (een aux-bus): ook stereo als hij er is.
+        let mut in_arr: Vec<SpeakerArrangement> = (0..ins).map(|i| if i <= 1 { stereo } else { 0 }).collect();
         let mut out_arr: Vec<SpeakerArrangement> = (0..outs).map(|i| if i == 0 { stereo } else { 0 }).collect();
         unsafe {
             if processor.setBusArrangements(in_arr.as_mut_ptr(), ins, out_arr.as_mut_ptr(), outs) != kResultTrue {
                 // Wat de plug-in zelf wil.
-                if ins > 0 {
-                    processor.getBusArrangement(kInput as BusDirection, 0, &mut in_arr[0]);
+                for i in 0..ins.min(2) {
+                    processor.getBusArrangement(kInput as BusDirection, i, &mut in_arr[i as usize]);
                 }
                 if outs > 0 {
                     processor.getBusArrangement(kOutput as BusDirection, 0, &mut out_arr[0]);
                 }
             }
             for i in 0..ins {
-                component.activateBus(kAudio as MediaType, kInput as BusDirection, i, (i == 0) as TBool);
+                component.activateBus(kAudio as MediaType, kInput as BusDirection, i, (i <= 1) as TBool);
             }
             for i in 0..outs {
                 component.activateBus(kAudio as MediaType, kOutput as BusDirection, i, (i == 0) as TBool);
@@ -621,6 +624,7 @@ impl Inst {
         }
         let chans = |a: SpeakerArrangement| if a == mono { 1 } else { a.count_ones().clamp(1, 2) as usize };
         let in_ch = if ins > 0 { chans(in_arr[0]) } else { 0 };
+        let sc_ch = if ins > 1 && in_arr[1] != 0 { chans(in_arr[1]) } else { 0 };
         let out_ch = if outs > 0 { chans(out_arr[0]) } else { 1 };
         let mut setup = ProcessSetup { processMode: kRealtime as int32, symbolicSampleSize: kSample32 as int32, maxSamplesPerBlock: max_frames.min(MAX_FRAMES as u32) as int32, sampleRate: sample_rate as f64 };
         unsafe { processor.setupProcessing(&mut setup) };
@@ -659,7 +663,7 @@ impl Inst {
         context.tempo = 120.0;
         context.timeSigNumerator = 4;
         context.timeSigDenominator = 4;
-        let proc = Proc { processor, in_ch, out_ch, edits, input: ComWrapper::new(Changes::new()), output: ComWrapper::new(Changes::new()), events: ComWrapper::new(Events::new()), held: Default::default(), context: UnsafeCell::new(context), sample_rate: sample_rate as f64 };
+        let proc = Proc { processor, in_ch, out_ch, sc_ch, edits, input: ComWrapper::new(Changes::new()), output: ComWrapper::new(Changes::new()), events: ComWrapper::new(Events::new()), held: Default::default(), context: UnsafeCell::new(context), sample_rate: sample_rate as f64 };
         Ok((inst, proc, name))
     }
 
@@ -819,9 +823,20 @@ impl Proc {
         if given == 1 && self.in_ch == 2 {
             ir[..frames].copy_from_slice(&il[..frames]);
         }
+        let (kl, kr) = unsafe { (shm.audio(slot, 4), shm.audio(slot, 5)) };
+        if self.sc_ch > 0 && shm.key_channels(slot).load(Ordering::Acquire) == 0 {
+            // Zonder sleutel bij dit verzoek: stilte op de sidechain.
+            kl[..frames].fill(0.0);
+            kr[..frames].fill(0.0);
+        }
         let mut in_ptrs = [il.as_mut_ptr(), ir.as_mut_ptr()];
+        let mut key_ptrs = [kl.as_mut_ptr(), kr.as_mut_ptr()];
         let mut out_ptrs = [ol.as_mut_ptr(), or.as_mut_ptr()];
-        let mut inputs = AudioBusBuffers { numChannels: self.in_ch as int32, silenceFlags: 0, __field0: AudioBusBuffers__type0 { channelBuffers32: in_ptrs.as_mut_ptr() } };
+        // Bus 0 de ingang, bus 1 de sidechain (aaneengesloten, zoals ProcessData ze verwacht).
+        let mut inputs = [
+            AudioBusBuffers { numChannels: self.in_ch as int32, silenceFlags: 0, __field0: AudioBusBuffers__type0 { channelBuffers32: in_ptrs.as_mut_ptr() } },
+            AudioBusBuffers { numChannels: self.sc_ch as int32, silenceFlags: 0, __field0: AudioBusBuffers__type0 { channelBuffers32: key_ptrs.as_mut_ptr() } },
+        ];
         let mut outputs = AudioBusBuffers { numChannels: self.out_ch as int32, silenceFlags: 0, __field0: AudioBusBuffers__type0 { channelBuffers32: out_ptrs.as_mut_ptr() } };
         let ctx = self.context.get();
         unsafe { (*ctx).sampleRate = self.sample_rate };
@@ -851,9 +866,9 @@ impl Proc {
             processMode: kRealtime as int32,
             symbolicSampleSize: kSample32 as int32,
             numSamples: frames as int32,
-            numInputs: if self.in_ch > 0 { 1 } else { 0 },
+            numInputs: if self.in_ch == 0 { 0 } else if self.sc_ch > 0 { 2 } else { 1 },
             numOutputs: 1,
-            inputs: if self.in_ch > 0 { &mut inputs } else { ptr::null_mut() },
+            inputs: if self.in_ch > 0 { inputs.as_mut_ptr() } else { ptr::null_mut() },
             outputs: &mut outputs,
             inputParameterChanges: self.input.as_com_ref::<IParameterChanges>().map(|r| r.as_ptr()).unwrap_or(ptr::null_mut()),
             outputParameterChanges: self.output.as_com_ref::<IParameterChanges>().map(|r| r.as_ptr()).unwrap_or(ptr::null_mut()),

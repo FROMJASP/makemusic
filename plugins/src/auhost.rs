@@ -154,6 +154,7 @@ mod imp {
     const OUTPUT: u32 = 2;
     const PROP_CLASS_INFO: u32 = 0;
     const PROP_STREAM_FORMAT: u32 = 8;
+    const PROP_ELEMENT_COUNT: u32 = 11;
     const PROP_LATENCY: u32 = 12;
     const PROP_MAX_FRAMES: u32 = 14;
     const PROP_RENDER_CALLBACK: u32 = 23;
@@ -240,6 +241,9 @@ mod imp {
         unit: AudioUnit,
         /// Blijft op een vaste plek (de render-callback wijst ernaar).
         input: Box<Input>,
+        /// De sidechain op ingangselement 1 (als de AU er een heeft), ook op een vaste plek.
+        side: Box<Input>,
+        pub sc_ch: usize,
         pub in_ch: usize,
         pub out_ch: usize,
         sample_time: f64,
@@ -292,7 +296,7 @@ mod imp {
             }
             let sr = sample_rate as f64;
             let inst = Inst { unit, sr, view: None };
-            let mut proc_ = Proc { unit, input: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), in_ch: 2, out_ch: 2, sample_time: 0.0, instrument: *k == "aumu", held: Default::default() };
+            let mut proc_ = Proc { unit, input: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), side: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), sc_ch: 0, in_ch: 2, out_ch: 2, sample_time: 0.0, instrument: *k == "aumu", held: Default::default() };
             unsafe {
                 // Stereo, anders mono.
                 for (scope, slot) in [(INPUT, 0), (OUTPUT, 1)] {
@@ -311,6 +315,22 @@ mod imp {
                 AudioUnitSetProperty(unit, PROP_MAX_FRAMES, GLOBAL, 0, &max as *const _ as *const c_void, 4);
                 let cb = RenderCallback { proc_: render_input, refcon: &*proc_.input as *const Input as *mut c_void };
                 AudioUnitSetProperty(unit, PROP_RENDER_CALLBACK, INPUT, 0, &cb as *const _ as *const c_void, std::mem::size_of::<RenderCallback>() as u32);
+                // Sidechain: een tweede ingangselement krijgt de sleutel (stereo, anders mono).
+                let mut count = 0u32;
+                let mut size = 4u32;
+                if AudioUnitGetProperty(unit, PROP_ELEMENT_COUNT, INPUT, 0, &mut count as *mut _ as *mut c_void, &mut size) == 0 && count >= 2 && *k != "aumu" {
+                    for ch in [2u32, 1] {
+                        let f = format(sr, ch);
+                        if AudioUnitSetProperty(unit, PROP_STREAM_FORMAT, INPUT, 1, &f as *const _ as *const c_void, std::mem::size_of::<Asbd>() as u32) == 0 {
+                            proc_.sc_ch = ch as usize;
+                            break;
+                        }
+                    }
+                    if proc_.sc_ch > 0 {
+                        let cb = RenderCallback { proc_: render_input, refcon: &*proc_.side as *const Input as *mut c_void };
+                        AudioUnitSetProperty(unit, PROP_RENDER_CALLBACK, INPUT, 1, &cb as *const _ as *const c_void, std::mem::size_of::<RenderCallback>() as u32);
+                    }
+                }
                 if let Some(s) = state {
                     inst.set_state(s);
                 }
@@ -381,6 +401,17 @@ mod imp {
             self.input.l = il.as_ptr();
             self.input.r = ir.as_ptr();
             self.input.frames = frames as u32;
+            if self.sc_ch > 0 {
+                // Zonder sleutel bij dit verzoek: stilte op de sidechain.
+                let (kl, kr) = unsafe { (shm.audio(slot, 4), shm.audio(slot, 5)) };
+                if shm.key_channels(slot).load(Ordering::Acquire) == 0 {
+                    kl[..frames].fill(0.0);
+                    kr[..frames].fill(0.0);
+                }
+                self.side.l = kl.as_ptr();
+                self.side.r = kr.as_ptr();
+                self.side.frames = frames as u32;
+            }
             let mut list = BufferList {
                 count: self.out_ch as u32,
                 buffers: [

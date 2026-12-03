@@ -46,7 +46,8 @@ pub enum Command {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Reply {
     #[serde(rename_all = "camelCase")]
-    Loaded { req: u64, slot: u32, name: String, inputs: u32, outputs: u32, latency: u32 },
+    /// `sidechain`: kanalen van de sidechain-ingang (0: geen).
+    Loaded { req: u64, slot: u32, name: String, inputs: u32, outputs: u32, latency: u32, #[serde(default)] sidechain: u32 },
     Done { req: u64 },
     State { req: u64, state: String },
     Plugins { req: u64, plugins: Vec<PluginInfo>, failed: Vec<String> },

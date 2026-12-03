@@ -105,4 +105,4 @@ De vertraaglijnen voor PDC zijn 16384 monsters lang (340 ms bij 48 kHz) en er zi
 5. `verify:native`, `verify:parity`, headless test, devlog met beeld, uitbrengen.
 
 Later: een send op de ingang tijdens meeluisteren (galm op de koptelefoon bij opnemen), sends naar de
-master-ingangen van een andere uitgang, sidechain.
+master-ingangen van een andere uitgang. Sidechain is gebouwd: zie `docs/sidechain.md`.

@@ -7,7 +7,7 @@ Stap 2 en 3 zijn er als beta (app 0.25.0): crate `plugins/` (`ohmydaw-plugins`),
 `clack-host`, hostproces = de app zelf met `--plughost`, scannen met `--plugscan`. Stap 4 (vensters) in
 app 0.27.0, samen met stap 6 (VST3) en 7 (AU). Stap 8 (PDC) en 9
 (export via de motor) in 0.28.0. Daarmee is het plan af. Nog niet (buiten dit plan): instrumenten en
-MIDI, sidechain, automation van plug-in-parameters, AUv3-vensters, VST3-vensters op Linux.
+MIDI, automation van plug-in-parameters, AUv3-vensters, VST3-vensters op Linux. Sidechain (tweede ingangsbus) kwam in 0.49.0: `docs/sidechain.md`.
 
 ## Samenvatting
 

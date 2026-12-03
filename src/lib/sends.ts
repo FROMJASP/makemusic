@@ -5,7 +5,7 @@
 // de volgorde van rekenen, solo en het snel maken van een aux.
 
 import { tracksOf, type SongData, type TrackSpec } from "./song";
-import { EFFECTS, type Effect } from "./effects";
+import { EFFECTS, takesKey, type Effect } from "./effects";
 
 export interface Send {
   id: string;
@@ -45,6 +45,26 @@ function groupId(tracks: TrackSpec[], tr: TrackSpec): string | null {
  * niets aan wat mag), maar niet in wat er klinkt (`off` blijft staan).
  */
 export function routedSends(tracks: TrackSpec[]): Map<string, Send[]> {
+  return routing(tracks).sends;
+}
+
+/**
+ * De sidechains die gelden, per spoor: de sporen waarvan een compressor of plug-in
+ * op dit spoor de sleutel neemt. Een sleutel is een rand in de graaf (van het
+ * sleutelspoor naar dit spoor), net als een send: geen kring, het sleutelspoor rekent
+ * eerst. Uitgezette (bypass) inserts tellen niet, zoals in de motor.
+ */
+export function routedKeys(tracks: TrackSpec[]): Map<string, string[]> {
+  return routing(tracks).keys;
+}
+
+/** De sleutelsporen van een spoor zoals een insert ze vraagt (alleen die een compressor of plug-in kunnen hebben). */
+function keysAsked(t: TrackSpec): string[] {
+  return (t.inserts ?? []).filter((e) => !e.bypass && takesKey(e) && e.sidechain?.from).map((e) => e.sidechain!.from);
+}
+
+/** De graaf: eerst leden naar hun groep, dan sidechains, dan sends; wat een kring sluit telt niet. */
+function routing(tracks: TrackSpec[]): { sends: Map<string, Send[]>; keys: Map<string, string[]> } {
   const ids = new Set(tracks.map((t) => t.id));
   const out = new Map<string, string[]>();
   for (const t of tracks) {
@@ -63,6 +83,16 @@ export function routedSends(tracks: TrackSpec[]): Map<string, Send[]> {
     }
     return false;
   };
+  const keys = new Map<string, string[]>();
+  for (const t of tracks) {
+    const list: string[] = [];
+    for (const from of keysAsked(t)) {
+      if (list.includes(from) || !ids.has(from) || from === t.id || reaches(t.id, from)) continue;
+      out.get(from)!.push(t.id);
+      list.push(from);
+    }
+    keys.set(t.id, list);
+  }
   const res = new Map<string, Send[]>();
   for (const t of tracks) {
     const list: Send[] = [];
@@ -73,7 +103,41 @@ export function routedSends(tracks: TrackSpec[]): Map<string, Send[]> {
     }
     res.set(t.id, list);
   }
-  return res;
+  return { sends: res, keys };
+}
+
+/**
+ * De inserts per spoor zoals ze klinken: een sidechain die niet geldt (kring, spoor
+ * weg) gaat eraf, dan luistert die compressor naar zichzelf, net als in de motor.
+ */
+export function routedInserts(tracks: TrackSpec[]): Map<string, Effect[]> {
+  const keys = routedKeys(tracks);
+  return new Map(
+    tracks.map((t) => [
+      t.id,
+      (t.inserts ?? []).map((e) => {
+        if (!e.sidechain) return e;
+        if (takesKey(e) && keys.get(t.id)?.includes(e.sidechain.from)) return e;
+        const rest = { ...e };
+        delete rest.sidechain;
+        return rest;
+      }),
+    ]),
+  );
+}
+
+/** Mag spoor `id` zijn sleutel van `from` nemen? Niet van zichzelf, niet in een kring. */
+export function canKey(song: SongData, id: string, from: string): boolean {
+  const tracks = tracksOf(song);
+  if (id === from || !tracks.some((t) => t.id === from) || !tracks.some((t) => t.id === id)) return false;
+  // Eerst de sleutels die er al zijn, dan deze: een nieuwe mag geen bestaande verdringen.
+  const probe = tracks.map((t) => (t.id === id ? { ...t, inserts: [...(t.inserts ?? []), { id: "__probe", type: "comp" as const, params: {}, sidechain: { from } }] } : t));
+  const before = routing(tracks);
+  const after = routing(probe);
+  // Sleutels gaan voor sends in de graaf: een sleutel die een bestaande send of sleutel zou
+  // verdringen mag dus ook niet.
+  const count = (r: ReturnType<typeof routing>) => [...r.sends.values(), ...r.keys.values()].reduce((n, l) => n + l.length, 0);
+  return !!after.keys.get(id)?.includes(from) && count(after) === count(before) + (before.keys.get(id)?.includes(from) ? 0 : 1);
 }
 
 /** De sends die klinken (gerout en niet uitgezet), per spoor. */
@@ -137,7 +201,9 @@ export function routeOrder(tracks: TrackSpec[]): { id: string; level: number }[]
     const g = groupId(tracks, t);
     if (g) inputs.get(g)!.push(t.id);
   }
-  for (const [from, list] of routedSends(tracks)) for (const s of list) inputs.get(s.to)!.push(from);
+  const r = routing(tracks);
+  for (const [from, list] of r.sends) for (const s of list) inputs.get(s.to)!.push(from);
+  for (const [id, list] of r.keys) for (const from of list) inputs.get(id)!.push(from);
   const level = new Map<string, number>();
   const busy = new Set<string>();
   const levelOf = (id: string): number => {

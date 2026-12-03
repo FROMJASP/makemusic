@@ -20,9 +20,9 @@ import type { ArrangementSpec } from "@/lib/engine";
 import { rateOf, regionsOf } from "@/lib/regions";
 import { tracksOf, type SongData, type TrackSpec } from "@/lib/song";
 import { fxKey, fxLanes, inSeconds, PAN, VOLUME, type Automation } from "@/lib/automation";
-import { EFFECTS, type Effect, type EffectType } from "@/lib/effects";
+import { EFFECTS, takesKey, type Effect, type EffectType } from "@/lib/effects";
 import type { FxSpec } from "@/lib/engine";
-import { liveSends, sendKey } from "@/lib/sends";
+import { liveSends, routedInserts, sendKey } from "@/lib/sends";
 import { instrumentOf, notesInSeconds, type Instrument } from "@/lib/midi";
 
 /** Een vooraf uitgerekend spoor zoals de motor het kent. */
@@ -133,6 +133,8 @@ export function insertSpecs(inserts: Effect[] | undefined, lanes: Automation | u
         params: Object.fromEntries(EFFECTS[e.type].map((p) => [p.key, e.params[p.key] ?? p.def])),
         ...(Object.keys(auto).length ? { auto } : {}),
         ...(e.type === "plugin" && e.plugin ? { plugin: { format: e.plugin.format, path: e.plugin.path, id: e.plugin.id, ...(e.state ? { state: e.state } : {}) } } : {}),
+        // Sidechain (app 0.48.0 en later; een oudere motor kent het veld niet en negeert het).
+        ...(e.sidechain && takesKey(e) ? { key: { from: e.sidechain.from, ...(e.sidechain.pre ? { pre: true } : {}) } } : {}),
       };
     });
 }
@@ -215,9 +217,10 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
     return { ...(volumeAuto ? { volumeAuto } : {}), ...(panAuto ? { panAuto } : {}) };
   };
   // De inserts van een spoor, alleen voor een motor die ze kent (en alleen als er zijn).
+  const routed = routedInserts(tracks);
   const fxOf = (tr: TrackSpec) => {
     if (!fx) return {};
-    const inserts = insertSpecs(tr.inserts, tr.automation, barDur);
+    const inserts = insertSpecs(routed.get(tr.id), tr.automation, barDur);
     return inserts.length ? { inserts } : {};
   };
   const stemTrack = (id: string, volumeDb: number, pan: number, invert = false, lanes?: Automation) => {

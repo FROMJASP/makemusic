@@ -99,7 +99,7 @@ import { fileAt, SAMPLE_DRAG } from "@/lib/sampleLibrary";
 import { ClipsList, TAKE_DRAG, type ClipRow } from "./ClipsList";
 import { checkAll, type Constraint } from "@/lib/constraints";
 import { DICTS } from "@/i18n/dict";
-import { audibleOf, canSend, isAux, liveSends, MAX_SENDS, sendKey, withNewAux, type Send } from "@/lib/sends";
+import { audibleOf, canKey, canSend, isAux, liveSends, MAX_SENDS, routedInserts, sendKey, withNewAux, type Send } from "@/lib/sends";
 import { SENDS } from "@/i18n/sends";
 import { MIDI_IN } from "@/i18n/midiIn";
 import { TPL } from "@/i18n/templates";
@@ -3602,7 +3602,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     // De sends die klinken (zonder kringen, uitgezette en verdwenen doelen).
     sends: Object.fromEntries([...liveSends(tracks)]),
     master: data.mix?.masterDb ?? 0,
-    inserts: Object.fromEntries(tracks.map((tr) => [tr.id, tr.inserts ?? []])),
+    // Een sidechain die een kring zou maken gaat eraf (routedInserts).
+    inserts: Object.fromEntries([...routedInserts(tracks)]),
     // Een lid van een groep gaat naar de ingang van die groep, de rest naar de master.
     routes: Object.fromEntries(tracks.map((tr) => [tr.id, groupIdOf(tr.id)])),
     masterInserts: data.mix?.masterInserts ?? [],
@@ -5954,6 +5955,7 @@ tb("countIn") && (
           strip={openFx.strip === "__master" ? s.master : (tracks.find((t) => t.id === openFx.strip)?.name ?? "")}
           s={s}
           auto={openFx.strip}
+          keys={openFx.strip === "__master" ? undefined : tracks.filter((t) => t.id !== openFx.strip).map((t) => ({ id: t.id, name: t.name, ok: canKey(data, openFx.strip, t.id) }))}
           onChange={(fx) => editInserts(openFx.strip, (l) => l.map((x) => (x.id === fx.id ? fx : x)))}
           onRemove={() => {
             editInserts(openFx.strip, (l) => l.filter((x) => x.id !== openFx.id));

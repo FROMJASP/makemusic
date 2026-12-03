@@ -34,6 +34,7 @@ fn main() {
         params: HashMap::new(),
         auto: HashMap::new(),
         plugin: Some(PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None }),
+        key: None,
     };
     let track = |id: &str, audible: bool, inserts: Vec<FxSpec>, bus: Option<&str>| TrackSpec { notes: vec![], instrument: None, sends: vec![],
         id: id.into(),

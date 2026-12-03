@@ -86,6 +86,7 @@ fn main() {
         params: params.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
         auto: HashMap::new(),
         plugin: None,
+        key: None,
     };
     let groups = 16usize;
     let mut tracks: Vec<TrackSpec> = (0..n_tracks)

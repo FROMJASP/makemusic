@@ -33,7 +33,7 @@ import { mergeWorkspaces, cleanSync } from "../src/lib/workspaceClean";
 import { diff as songDiff, apply as songApply, rebase as songRebase, validOps } from "../src/lib/songPatch";
 import { placePoint, thinPoints, tidy, writeSegment, paramsOf } from "../src/lib/automation";
 import { AutoWriter } from "../src/lib/autoWrite";
-import { audibleOf, canSend, isAux, liveSends, parseSendKey, routeOrder, sendKey, withNewAux } from "../src/lib/sends";
+import { audibleOf, canKey, canSend, isAux, liveSends, parseSendKey, routedInserts, routedKeys, routedSends, routeOrder, sendKey, withNewAux } from "../src/lib/sends";
 
 let failures = 0;
 
@@ -1031,6 +1031,34 @@ check("pan midden", formatPan(0), "0");
   check("mid schrijven: kop (formaat 0, 1 spoor, 480)", [...out.slice(0, 14)], [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0]);
   const back = readSmf(out);
   check("mid schrijven en terug lezen", [back.bpm, back.tracks[0].name, back.tracks[0].notes], [100, "Keys", [{ pitch: 60, start: 0, length: 1, vel: 90 }, { pitch: 67, start: 2, length: 1.5, vel: 70 }]]);
+}
+
+// ---- Sidechain (sends.ts, docs/sidechain.md) --------------------------------
+{
+  const T = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, channel: 0, armed: false, ...extra });
+  const comp = (from: string, extra: Record<string, unknown> = {}) => ({ id: `c-${from}`, type: "comp", params: {}, sidechain: { from }, ...extra });
+  // groep drums (met de kick) duikt op de bas; de bas wil terug op de drums (kring); de zang wil een sleutel van zijn eigen galm
+  // (zang stuurt naar galm: kring); een EQ met een sidechain-veld telt niet (alleen comp en plug-in).
+  const tracks = [
+    T("kick", { group: "drums" }),
+    T("drums", { kind: "group", inserts: [comp("bas")] }),
+    T("bas", { inserts: [comp("drums")] }),
+    T("zang", { sends: [{ id: "s1", to: "galm" }], inserts: [comp("galm"), { id: "e", type: "eq", params: {}, sidechain: { from: "kick" } }] }),
+    T("galm"),
+    T("pad", { inserts: [comp("kick", { bypass: true })] }),
+  ] as never[];
+  const song = { key: { tonic: "C", mode: "major" }, sections: [], tracks } as never;
+  check("sidechain: wat geldt", [...routedKeys(tracks)].filter(([, v]) => v.length), [["drums", ["bas"]], ["zang", ["galm"]]]);
+  check("sidechain: een kring telt niet (wie eerst komt wint)", routedKeys(tracks).get("bas"), []);
+  check("sidechain: de send die een kring zou sluiten valt weg", routedSends(tracks).get("zang"), []);
+  check("sidechain: mag het?", [canKey(song, "pad", "kick"), canKey(song, "bas", "bas"), canKey(song, "kick", "drums"), canKey(song, "bas", "weg")], [true, false, false, false]);
+  check("sidechain: het sleutelspoor rekent eerst", routeOrder(tracks).map((r) => `${r.id}:${r.level}`), ["kick:0", "bas:0", "galm:0", "pad:0", "drums:1", "zang:1"]);
+  // zang heeft zijn sleutel al van galm; galm door zang zou daarmee een kring zijn.
+  check("sidechain: bestaande sleutel mag, terug is een kring", [canKey(song, "zang", "galm"), canKey(song, "galm", "zang")], [true, false]);
+  const withSend = [T("a", { sends: [{ id: "x", to: "b" }] }), T("b")] as never[];
+  check("sidechain: een sleutel die een send zou wegduwen mag niet", [canKey({ key: {}, sections: [], tracks: withSend } as never, "a", "b"), canKey({ key: {}, sections: [], tracks: withSend } as never, "b", "a")], [false, true]);
+  const ins = routedInserts(tracks);
+  check("sidechain: niet geldend gaat eraf", [ins.get("bas")![0].sidechain ?? null, ins.get("drums")![0].sidechain, ins.get("zang")![1].sidechain ?? null], [null, { from: "bas" }, null]);
 }
 
 // ---- Sends en aux-sporen (sends.ts, docs/sends.md) -------------------------

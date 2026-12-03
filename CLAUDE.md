@@ -537,7 +537,18 @@ nooit een tweede.
   PDC over sends met vertraaglijnen (`Ring`, 32 x 16384 monsters). Automation `send:<id>` (dB, faderschaal). UI: `SendSlot`
   in MixWindow, menu's in `sendMenu.ts` (gedeeld met RemoteMix, actie `send`), teksten `src/i18n/sends.ts`. Testen:
   `verify:parity` variant `sends` (-101 dB), motortests `sends_naar_een_aux`, `de_graaf_...`, `.qa-out/site/sends.mjs`.
-  Nog niet: send op de ingang bij meeluisteren, sidechain.
+  Nog niet: send op de ingang bij meeluisteren.
+- **Sidechain** (3-12-2026, app 0.49.0, alles in `docs/sidechain.md`): `Effect.sidechain` (`from`, `pre`) op een
+  compressor of plug-in van anderen (`takesKey`). De sleutel is spoor `from` post fader (of pre), zonder pan, zoals
+  een send van 0 dB (gedempt geeft niets; stil sleutelen via een aux met de fader dicht en pre). Een rand in de graaf
+  van `sends.ts` (`routing`: groepen, dan sleutels, dan sends; `routedKeys`, `canKey`, `routedInserts` haalt
+  niet-geldende eraf), `Routing.keys_ok` in de motor. Motor: het spoor met de compressor wordt een bus, het
+  sleutelspoor schrijft in `route` naar een sleutelvak (`KeyPlan`, `MAX_KEYS`) met PDC zoals een send,
+  `run_chain_keyed`, `Compressor::process_keyed`. Mixer en export: AudioWorklet `src/lib/keyComp.ts` (de compressor
+  regel voor regel, `loadKeyComp` in `getMixer` en in elke export), zonder sidechain de DynamicsCompressorNode.
+  Plug-ins: tweede ingangsbus (CLAP poort 1, VST3 bus 1, AU element 1), `shm.rs` VERSION 5 (banen 4 en 5,
+  `key_channels`), `Bridge::process_keyed`, `PluginLoad.sidechain`. Kiezen: rij Sidechain in `FxWindow` (prop `keys`).
+  Testen: `verify:parity` variant `sidechain` (-85 dB), `--example sidechain` (motor en plugins), `.qa-out/site/sidechain.mjs`.
 - **Drumblokken knippen** (1-12-2026): Mod+E knipt ook drumblokken (`splitClip` in
   drums.ts, in `verify:theory`). `DrumClip.offset` is waar in het patroon het blok begint;
   `hitsInRange` en de tekening (`clipPhase`) volgen die, ook bij links bijsnijden en `placeClip`.
@@ -605,7 +616,7 @@ nooit een tweede.
   ohmydaw-engine --example pdc` (tikken op dezelfde plek, export gelijk aan afspelen). **Export met
   plug-ins** (0.28.0): `BounceJob` (eigen speler, eigen host in offline-stand, buiten het motorslot),
   `engine_bounce`, `engineBounce.ts`; alleen als een project plug-ins heeft (`usesPlugins`), anders de
-  gewone export. Nog niet: sidechain, posix-fd voor Linux, AUv3-vensters,
+  gewone export. Sidechain via de tweede ingangsbus: zie **Sidechain**. Nog niet: posix-fd voor Linux, AUv3-vensters,
   VST3-vensters op Linux.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2

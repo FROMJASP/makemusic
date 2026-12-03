@@ -4,6 +4,8 @@
 // schuif verzetten past de bestaande knopen aan; alleen een ander effect of
 // een andere volgorde bouwt de keten opnieuw.
 
+import { hasKeyComp, KEY_COMP } from "./keyComp";
+
 export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "plugin";
 
 /** Een plug-in van anderen (CLAP; later VST3 en AU): draait in de app, in een eigen proces. */
@@ -26,7 +28,23 @@ export interface Effect {
   /** Bij `type: "plugin"`: welke plug-in, en zijn toestand (base64, van de plug-in zelf). */
   plugin?: PluginRef;
   state?: string;
+  /** Sidechain (compressor of plug-in): de sleutel komt van een ander spoor (docs/sidechain.md). */
+  sidechain?: Sidechain;
 }
+
+/**
+ * Waar de sleutel van een sidechain vandaan komt: spoor `from`, na zijn fader en
+ * volumelijn (zonder pan), of met `pre` na zijn inserts en fase. Zoals een send van
+ * 0 dB: een gedempt spoor geeft geen sleutel. Wie een stille sleutel wil, gebruikt
+ * een aux met de fader dicht en `pre`.
+ */
+export interface Sidechain {
+  from: string;
+  pre?: boolean;
+}
+
+/** Of een insert een sidechain kan hebben. */
+export const takesKey = (e: Pick<Effect, "type">) => e.type === "comp" || e.type === "plugin";
 
 export interface ParamSpec {
   key: string;
@@ -135,6 +153,8 @@ export interface Built {
   update(e: Effect, skip?: ReadonlySet<string>): void;
   /** Waar een parameter in de knopen terechtkomt, voor automation. */
   targets(key: string): Target[];
+  /** Een compressor met sidechain: hier gaat de sleutel in (ingang 1 van deze knoop). */
+  key?: AudioNode;
 }
 
 /** Een AudioParam en hoe de waarde van een parameter erin gaat (zie automation.ts). */
@@ -193,6 +213,22 @@ export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
       midFreq: [lin(mid.frequency)],
       high: [lin(high.gain)],
     });
+  }
+  if (e.type === "comp" && e.sidechain && hasKeyComp(ctx)) {
+    // Met een sleutel: dezelfde compressor als worklet met een tweede ingang (keyComp.ts).
+    const node = new AudioWorkletNode(ctx, KEY_COMP, { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2] });
+    const makeup = ctx.createGain();
+    input.connect(node, 0, 0).connect(makeup).connect(output);
+    const param = (k: string) => node.parameters.get(k)!;
+    param("knee").value = 6;
+    const built = bound(input, output, e, {
+      threshold: [lin(param("threshold"))],
+      ratio: [lin(param("ratio"))],
+      attack: [lin(param("attack"), 1 / 1000)],
+      release: [lin(param("release"), 1 / 1000)],
+      makeup: [gainDb(makeup.gain)],
+    });
+    return { ...built, key: node };
   }
   if (e.type === "comp" || e.type === "limiter") {
     const comp = ctx.createDynamicsCompressor();
@@ -263,7 +299,17 @@ export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
 
 /** Wat bepaalt of een keten opnieuw gebouwd moet worden: welke effecten, in welke volgorde, en wat overgeslagen wordt. */
 export function chainShape(effects: Effect[]): string {
-  return effects.map((e) => `${e.id}:${e.type}:${e.bypass ? 1 : 0}`).join("|");
+  return effects.map((e) => `${e.id}:${e.type}:${e.bypass ? 1 : 0}:${e.sidechain ? `${e.sidechain.from}${e.sidechain.pre ? "<" : ">"}` : ""}`).join("|");
+}
+
+/** De sleutel-ingangen van een gebouwde keten: per sleutelspoor de knopen (ingang 1) en of het pre fader is. */
+export function keyInputs(effects: Effect[], built: Map<string, Built>): { from: string; pre: boolean; node: AudioNode }[] {
+  const out: { from: string; pre: boolean; node: AudioNode }[] = [];
+  for (const e of effects) {
+    const node = built.get(e.id)?.key;
+    if (node && e.sidechain) out.push({ from: e.sidechain.from, pre: !!e.sidechain.pre, node });
+  }
+  return out;
 }
 
 /**

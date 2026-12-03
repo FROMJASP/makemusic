@@ -10,11 +10,12 @@ import { barSec, rateOf, regionsOf } from "./regions";
 import { decodedTake, scheduleRegion } from "./comp";
 import { guideBar } from "./audio";
 import { scheduleDrums } from "./drumPlay";
-import { connectChain, type Effect } from "./effects";
+import { connectChain, keyInputs, type Effect } from "./effects";
+import { loadKeyComp } from "./keyComp";
 import { automateChannel, isActive, VOLUME, type Automation, type AutoWindow } from "./automation";
 import { encodeWav } from "./wav";
 import { zipStore } from "./zip";
-import { liveSends, sendersOf, type Send } from "./sends";
+import { liveSends, routedInserts, routedKeys, sendersOf, type Send } from "./sends";
 
 export interface BounceOptions {
   song: SongData;
@@ -51,6 +52,8 @@ interface Strip {
   out: AudioNode;
   /** Per send zijn versterker, voor de automation. */
   sends: Map<string, AudioParam>;
+  /** De sleutel-ingangen van sidechains in de inserts. */
+  keys: { from: string; pre: boolean; node: AudioNode }[];
 }
 
 /**
@@ -88,7 +91,7 @@ function strip(
     sendOut.push({ send: x, node: sp });
   }
   automateChannel({ gain: vol ? (post as GainNode).gain : null, pan: p.pan, built, sends }, c.lanes, win);
-  return { input, pre, post, out: p, sends, sendOut };
+  return { input, pre, post, out: p, sends, sendOut, keys: keyInputs(c.inserts ?? [], built) };
 }
 
 /** Een kanaal zonder sends, meteen naar `dest`. Geeft de ingang terug. */
@@ -109,6 +112,8 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   const barDur = barSec(bpm);
   const seconds = (o.to - o.from) * barDur + o.tail;
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(seconds * o.sampleRate)), o.sampleRate);
+  // De compressor met sidechain is een worklet: eerst in deze context.
+  await loadKeyComp(ctx);
   // Dezelfde weg als in de mixer: kanalen, inserts van de master, masterfader.
   // Automation loopt door tot in de staart: daar geldt de waarde van na het eind.
   const win: AutoWindow = { startAt: 0, originBar: o.from, barDur, from: o.from, to: o.to + o.tail / barDur };
@@ -127,6 +132,8 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   const first = tracks[0].id;
   const speed = rateOf(o.song, o.takes);
   const sends = liveSends(tracks);
+  const inserts = routedInserts(tracks);
+  const keys = routedKeys(tracks);
   // Groepen: een kanaal waar hun leden in spelen, en dat naar de master gaat.
   const groupOfTrack = (id: string) => {
     const g = tracks.find((t) => t.id === id)?.group;
@@ -153,21 +160,53 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
       }
     }
   }
-  const wants = (id: string) => (only ? down.has(id) || up.has(id) : o.audible(id) && (!groupOfTrack(id) || o.audible(groupOfTrack(id)!)));
+  // Sidechains in een stem: de sleutelsporen (en wat erin speelt) rekenen mee, maar zijn
+  // niet te horen; ze gaan alleen naar sleutels en naar elkaar.
+  const side = new Set<string>();
+  if (only) {
+    const need = (id: string) => down.has(id) || up.has(id) || side.has(id);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const t of tracks) {
+        if (need(t.id)) continue;
+        const keysSomething = [...keys].some(([id, list]) => need(id) && list.includes(t.id));
+        const feedsSide = (sends.get(t.id) ?? []).some((x) => side.has(x.to)) || (!!groupOfTrack(t.id) && side.has(groupOfTrack(t.id)!));
+        if (keysSomething || feedsSide) {
+          side.add(t.id);
+          grew = true;
+        }
+      }
+    }
+  }
+  const sideOnly = (id: string) => side.has(id);
+  const wants = (id: string) =>
+    only ? down.has(id) || up.has(id) || side.has(id) : o.audible(id) && (!groupOfTrack(id) || o.audible(groupOfTrack(id)!));
   // Eerst alle kanalen, dan verbinden: zo bestaat elk doel al.
   const strips = new Map<string, ReturnType<typeof strip>>();
   for (const tr of tracks) {
     if (!wants(tr.id)) continue;
-    strips.set(tr.id, strip(ctx, { db: tr.volumeDb, pan: tr.pan, inserts: tr.inserts, invert: !!tr.phase, lanes: tr.automation, sends: sends.get(tr.id) }, win));
+    strips.set(tr.id, strip(ctx, { db: tr.volumeDb, pan: tr.pan, inserts: inserts.get(tr.id), invert: !!tr.phase, lanes: tr.automation, sends: sends.get(tr.id) }, win));
   }
   for (const [id, st] of strips) {
     const g = groupOfTrack(id);
     const dest = g ? strips.get(g)?.input : masterIn;
-    // In een stem: alleen verbinden als het doel ook bij de stem hoort (niet de master voor wat er alleen in speelt).
-    if (dest && (!only || !up.has(id) || (g && (up.has(g) || down.has(g))))) st.out.connect(dest);
-    for (const x of st.sendOut) {
-      const to = strips.get(x.send.to);
-      if (to) x.node.connect(to.input);
+    if (sideOnly(id)) {
+      // Alleen voor een sleutel: naar zijn groep of sends als die ook alleen sleutel zijn.
+      if (g && sideOnly(g)) st.out.connect(strips.get(g)!.input);
+      for (const x of st.sendOut) if (sideOnly(x.send.to)) x.node.connect(strips.get(x.send.to)!.input);
+    } else {
+      // In een stem: alleen verbinden als het doel ook bij de stem hoort (niet de master voor wat er alleen in speelt).
+      if (dest && (!only || !up.has(id) || (g && (up.has(g) || down.has(g))))) st.out.connect(dest);
+      for (const x of st.sendOut) {
+        const to = strips.get(x.send.to);
+        if (to && !sideOnly(x.send.to)) x.node.connect(to.input);
+      }
+    }
+    // Sidechains: de tap van het sleutelspoor in de tweede ingang van de compressor.
+    for (const k of st.keys) {
+      const src = strips.get(k.from);
+      if (src) (k.pre ? src.pre : src.post).connect(k.node, 0, 1);
     }
   }
   for (const tr of tracks) {

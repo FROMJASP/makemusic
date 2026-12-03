@@ -137,6 +137,24 @@ export function ParityRunner() {
         song.tracks!.push(verb, dly, ld);
         song.regions!.ld = [{ id: "r4", takeId: "parity-t1", start: 1, offset: 0.5, length: 2, fadeIn: 0.05, fadeOut: 0.1 }];
       }
+      // ?sc=1: sidechain. De gitaar (mono, in een groep) duikt op de drums (post fader); de zang
+      // duikt op een stille aux (fader dicht, pre fader) waar de drums naar sturen; een tweede
+      // sleutel op de gitaar van zijn eigen groep is een kring en telt niet (hij luistert dan
+      // naar zichzelf).
+      if (params.get("sc") === "1") {
+        const [gtr, voc, drm] = song.tracks!;
+        const comp = (from: string, pre: boolean, p: Record<string, number> = {}) => {
+          const e = newEffect("comp");
+          Object.assign(e.params, { threshold: -30, ratio: 8, attack: 2, release: 150, makeup: 3, ...p });
+          e.sidechain = { from, ...(pre ? { pre: true } : {}) };
+          return e;
+        };
+        gtr.inserts = [comp("drm", false), comp("bus", false, { threshold: -12, ratio: 3 })];
+        gtr.automation = { [fxKey(gtr.inserts[0].id, "threshold")]: [{ at: 1, v: -20 }, { at: 3, v: -40 }] };
+        voc.inserts = [newEffect("eq"), comp("key", true, { threshold: -40, ratio: 12, release: 80 })];
+        drm.sends = [{ id: "s-dk", to: "key", db: 0 }];
+        song.tracks!.push({ id: "key", name: "Key", channel: 0, armed: false, volumeDb: -100, pan: 0 });
+      }
       // ?midi=1: twee MIDI-sporen met het eigen instrument (alleen in de motor). De
       // export van de browser laat ze niet horen; scripts/parity.mjs rekent ze er met een
       // eigen, losse rekensom bij (midiRef) en vergelijkt dan.

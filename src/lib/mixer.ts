@@ -4,7 +4,8 @@
 // stuk. De fadercurve staat los van de browser, zodat hij na te rekenen is.
 
 import { audioContext } from "./audio";
-import { chainShape, connectChain, type Built, type Effect } from "./effects";
+import { chainShape, connectChain, keyInputs, type Built, type Effect } from "./effects";
+import { loadKeyComp } from "./keyComp";
 import { automatedParams, holdLane, isActive, PAN, scheduleLane, targetsOf, VOLUME, type Automation, type AutoWindow } from "./automation";
 import { sendKey, type Send } from "./sends";
 
@@ -93,6 +94,8 @@ interface Channel {
   /** De sends: per send een versterker (niveau en lijn) en een panner naar de ingang van het doel. */
   sends: Map<string, { level: GainNode; pan: StereoPannerNode; send: Send }>;
   sendShape: string;
+  /** Sidechains in de inserts: welke tap van welk spoor in welke sleutel-ingang gaat. */
+  keyLinks: { tap: AudioNode; node: AudioNode }[];
 }
 
 export class Mixer {
@@ -138,7 +141,7 @@ export class Mixer {
     let ch = this.channels.get(id);
     if (!ch) {
       const c = this.ctx;
-      ch = { input: c.createGain(), pre: c.createGain(), fader: c.createGain(), auto: c.createGain(), panner: c.createStereoPanner(), meter: c.createAnalyser(), shape: "", built: new Map(), db: 0, pan: 0, invert: false, on: true, effects: [], sends: new Map(), sendShape: "" };
+      ch = { input: c.createGain(), pre: c.createGain(), fader: c.createGain(), auto: c.createGain(), panner: c.createStereoPanner(), meter: c.createAnalyser(), shape: "", built: new Map(), db: 0, pan: 0, invert: false, on: true, effects: [], sends: new Map(), sendShape: "", keyLinks: [] };
       ch.meter.fftSize = 1024;
       ch.input.connect(ch.pre);
       ch.pre.connect(ch.fader);
@@ -210,8 +213,23 @@ export class Mixer {
     }
     ch.input.disconnect();
     ch.built.forEach((b) => b.output.disconnect());
+    for (const k of ch.keyLinks) {
+      try {
+        k.tap.disconnect(k.node);
+      } catch {
+        // Was al los.
+      }
+    }
     ch.built = connectChain(this.ctx, effects, ch.input, ch.pre);
     ch.shape = shape;
+    // Sidechains: de tap van het sleutelspoor (pre: na inserts en fase, anders na de
+    // volumelijn) in de tweede ingang van de compressor.
+    ch.keyLinks = keyInputs(effects, ch.built).map((k) => {
+      const src = this.channel(k.from);
+      const tap = k.pre ? src.pre : src.auto;
+      tap.connect(k.node, 0, 1);
+      return { tap, node: k.node };
+    });
     // Nieuwe knopen: de automation opnieuw inplannen.
     if (ch.lanes) this.applyLanes(this.nodesOf(id), ch.lanes);
   }
@@ -373,7 +391,11 @@ let pending: Promise<Mixer> | null = null;
 /** Het mengpaneel, één per geluidscontext. */
 export function getMixer(): Promise<Mixer> {
   if (shared) return Promise.resolve(shared);
-  pending ??= audioContext().then((ctx) => (shared = new Mixer(ctx)));
+  // De compressor met sidechain (een worklet) eerst in de context, dan kan elke keten hem gebruiken.
+  pending ??= audioContext().then(async (ctx) => {
+    await loadKeyComp(ctx);
+    return (shared = new Mixer(ctx));
+  });
   return pending;
 }
 

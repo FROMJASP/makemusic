@@ -626,6 +626,8 @@ pub struct PluginLoad {
     pub name: Option<String>,
     pub latency: u32,
     pub error: Option<String>,
+    /// Kanalen van de sidechain-ingang (0: geen), vanaf 0.48.0.
+    pub sidechain: u32,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -1023,7 +1025,7 @@ impl Engine {
         let mut dirty = vec![];
         let events = b.plugin_events();
         for (id, e) in &b.errors {
-            loaded.push(PluginLoad { id: id.clone(), name: None, latency: 0, error: Some(e.clone()) });
+            loaded.push(PluginLoad { id: id.clone(), name: None, latency: 0, error: Some(e.clone()), sidechain: 0 });
         }
         let mut crashed = false;
         let mut restarted = false;
@@ -1042,7 +1044,7 @@ impl Engine {
                 if dirty.contains(&l.slot) {
                     dirty_ids.push(id.clone());
                 }
-                loaded.push(PluginLoad { id, name: Some(l.name.clone()), latency: bridge.latency(l.slot), error: None });
+                loaded.push(PluginLoad { id, name: Some(l.name.clone()), latency: bridge.latency(l.slot), error: None, sidechain: l.sidechain });
             }
         }
         PluginStatus { plugins: loaded, dirty: dirty_ids, crashed, restarted }

@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use memmap2::MmapMut;
 
 pub const MAGIC: u32 = 0x4f4d_4450; // "OMDP"
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// Zoveel plug-ins tegelijk.
 pub const MAX_SLOTS: usize = 256;
 /// Zoveel monsters per verzoek; een grotere buffer gaat in stukken.
@@ -29,7 +29,8 @@ pub const MAX_FRAMES: usize = 4096;
 const HEADER: usize = 64;
 const SLOT_FLAGS: usize = 64;
 const AUDIO_OFFSET: usize = HEADER + MAX_SLOTS * SLOT_FLAGS;
-const SLOT_AUDIO: usize = 4 * MAX_FRAMES * 4;
+/// Per vak zes banen: in links, in rechts, uit links, uit rechts, sleutel links, sleutel rechts.
+const SLOT_AUDIO: usize = 6 * MAX_FRAMES * 4;
 const BATCH_OFFSET: usize = AUDIO_OFFSET + MAX_SLOTS * SLOT_AUDIO;
 /// Note-events per vak (een instrument): zoveel per verzoek.
 pub const MAX_EVENTS: usize = 1024;
@@ -245,12 +246,19 @@ impl Shm {
         self.u32_at(EVENTS_OFFSET + (slot * MAX_EVENTS + i) * 4)
     }
 
-    /// Het geluid van een vak: 0 = in links, 1 = in rechts, 2 = uit links, 3 = uit rechts.
+    /// Kanalen van de sidechain-sleutel bij dit verzoek (0: geen sleutel, 2: banen 4 en 5;
+    /// de motor zet dit). De host geeft hem aan de tweede ingangsbus van de plug-in.
+    pub fn key_channels(&self, slot: usize) -> &AtomicU32 {
+        self.flag(slot, 8)
+    }
+
+    /// Het geluid van een vak: 0 = in links, 1 = in rechts, 2 = uit links, 3 = uit rechts,
+    /// 4 = sleutel links, 5 = sleutel rechts (sidechain).
     /// # Safety
     /// Alleen wie aan de beurt is (de motor voor het verzoek, de host tijdens het rekenen) mag erin.
     #[allow(clippy::mut_from_ref)]
     pub unsafe fn audio(&self, slot: usize, lane: usize) -> &mut [f32] {
-        assert!(slot < MAX_SLOTS && lane < 4);
+        assert!(slot < MAX_SLOTS && lane < 6);
         let p = self.base().add(AUDIO_OFFSET + slot * SLOT_AUDIO + lane * MAX_FRAMES * 4) as *mut f32;
         std::slice::from_raw_parts_mut(p, MAX_FRAMES)
     }

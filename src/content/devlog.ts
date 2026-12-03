@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.49.0",
+    title: "Sidechain",
+    items: [
+      "Let the kick push the bass down: open a compressor, pick another track under Sidechain, and the compressor listens to that track instead of its own input.",
+      "Works with the built-in compressor and with plug-ins that have a sidechain input (CLAP, VST3 and AU), live and in the export.",
+      "The key is the track after its fader. Click Pre to take it before the fader. Want a key you do not hear? Send the kick to an aux, pull the aux fader down, and use the aux with Pre.",
+      "Tracks that would make a loop are greyed out, and the key track is always mixed first, with latency compensation, so the ducking lands on the beat.",
+    ],
+    media: [{ src: "/devlog/sidechain.jpg", alt: "A compressor on the guitar with the drum track picked as its sidechain in the effect window", caption: "The drums as the key for the compressor on the guitar." }],
+  },
+  {
+    date: "2026-12-03",
     version: "0.48.0",
     title: "Project templates",
     items: [

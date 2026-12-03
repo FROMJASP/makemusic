@@ -149,6 +149,8 @@ struct AudioUnit {
     out_ports: AudioPorts,
     in_ch: usize,
     out_ch: usize,
+    /// Kanalen van de sidechain (ingangspoort 1), 0 als er geen is.
+    sc_ch: usize,
     ev_in: EventBuffer,
     ev_out: EventBuffer,
     /// Stilte als ingang voor een plug-in zonder geluid in (een instrument).
@@ -174,10 +176,23 @@ impl AudioUnit {
             _ => vec![&mut il[..frames], &mut ir[..frames]],
         };
         let _ = &self.silence;
-        let input = self.in_ports.with_input_buffers([AudioPortBuffer {
+        // De sidechain op poort 1: de sleutel, of stilte als dit verzoek er geen heeft.
+        let (kl, kr) = unsafe { (shm.audio(slot, 4), shm.audio(slot, 5)) };
+        if self.sc_ch > 0 && shm.key_channels(slot).load(Ordering::Acquire) == 0 {
+            kl[..frames].fill(0.0);
+            kr[..frames].fill(0.0);
+        }
+        let keys: Vec<&mut [f32]> = match self.sc_ch {
+            0 => vec![],
+            1 => vec![&mut kl[..frames]],
+            _ => vec![&mut kl[..frames], &mut kr[..frames]],
+        };
+        let ports = [ins, keys];
+        let used = if self.sc_ch > 0 { 2 } else { 1 };
+        let input = self.in_ports.with_input_buffers(ports.into_iter().take(used).map(|ch| AudioPortBuffer {
             latency: 0,
-            channels: AudioPortBufferType::f32_input_only(ins.into_iter().map(InputChannel::variable)),
-        }]);
+            channels: AudioPortBufferType::f32_input_only(ch.into_iter().map(InputChannel::variable)),
+        }));
         let outs: Vec<&mut [f32]> = if self.out_ch >= 2 { vec![&mut ol[..frames], &mut or[..frames]] } else { vec![&mut ol[..frames]] };
         let mut output = self.out_ports.with_output_buffers([AudioPortBuffer { latency: 0, channels: AudioPortBufferType::f32_output_only(outs.into_iter()) }]);
         self.ev_in.clear();
@@ -230,6 +245,17 @@ fn main_ports(instance: &mut PluginInstance<Omd>) -> (usize, usize) {
     let i = ch(true);
     let o = ch(false);
     (i.min(2), o.clamp(1, 2))
+}
+
+/// De sidechain-ingang (poort 1 als die er is): aantal kanalen, 0 zonder.
+fn side_port(instance: &mut PluginInstance<Omd>) -> usize {
+    let Some(ext) = instance.access_shared_handler(|s| s.ports.get().copied().flatten()) else { return 0 };
+    let mut h = instance.plugin_handle();
+    if ext.count(&mut h, true) < 2 {
+        return 0;
+    }
+    let mut buf = AudioPortInfoBuffer::new();
+    ext.get(&mut h, 1, true, &mut buf).map(|p| (p.channel_count as usize).min(2)).unwrap_or(0)
 }
 
 fn latency_of(instance: &mut PluginInstance<Omd>) -> u32 {
@@ -584,14 +610,14 @@ impl App {
         let bytes = state.and_then(b64::decode);
         match crate::auhost::Inst::load(id, sample_rate, max_frames, bytes.as_deref()) {
             Ok((inst, proc, name)) => {
-                let (ins, outs, latency) = (proc.in_ch as u32, proc.out_ch as u32, inst.latency());
+                let (ins, outs, latency, sc) = (proc.in_ch as u32, proc.out_ch as u32, inst.latency(), proc.sc_ch as u32);
                 self.shm.latency(slot).store(latency, Ordering::Release);
                 self.shm.ready(slot).store(1, Ordering::Release);
                 let _ = self.to_audio.send(ToAudio::Put(slot, Unit::Au(Box::new(proc))));
                 self.signal.post();
                 self.aus.insert(slot, inst);
                 self.vst_ids.insert(slot, id.to_string());
-                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency });
+                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency, sidechain: sc });
             }
             Err(message) => send(&Reply::Error { req, message }),
         }
@@ -613,14 +639,14 @@ impl App {
         let bytes = state.and_then(b64::decode);
         match vst3host::Inst::load(module, id, sample_rate, max_frames, bytes.as_deref()) {
             Ok((inst, proc, name)) => {
-                let (ins, outs, latency) = (proc.in_ch as u32, proc.out_ch as u32, inst.latency());
+                let (ins, outs, latency, sc) = (proc.in_ch as u32, proc.out_ch as u32, inst.latency(), proc.sc_ch as u32);
                 self.shm.latency(slot).store(latency, Ordering::Release);
                 self.shm.ready(slot).store(1, Ordering::Release);
                 let _ = self.to_audio.send(ToAudio::Put(slot, Unit::Vst3(Box::new(proc))));
                 self.signal.post();
                 self.vsts.insert(slot, inst);
                 self.vst_ids.insert(slot, id.to_string());
-                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency });
+                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency, sidechain: sc });
             }
             Err(message) => send(&Reply::Error { req, message }),
         }
@@ -676,13 +702,13 @@ impl App {
                 }
                 match load(&self.entries, &path, &id, sample_rate, max_frames, state.as_deref()) {
                     Ok((mut instance, unit, name)) => {
-                        let (ins, outs, latency) = (unit.in_ch as u32, unit.out_ch as u32, latency_of(&mut instance));
+                        let (ins, outs, latency, sc) = (unit.in_ch as u32, unit.out_ch as u32, latency_of(&mut instance), unit.sc_ch as u32);
                         self.shm.latency(slot).store(latency, Ordering::Release);
                         self.shm.ready(slot).store(1, Ordering::Release);
                         let _ = self.to_audio.send(ToAudio::Put(slot, Unit::Clap(unit)));
                         self.signal.post();
                         self.insts.insert(slot, Inst { instance, plugin_id: id });
-                        send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency });
+                        send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency, sidechain: sc });
                     }
                     Err(message) => send(&Reply::Error { req, message }),
                 }
@@ -1106,16 +1132,18 @@ fn load(entries: &std::cell::RefCell<HashMap<String, PluginEntry>>, path: &str, 
         load_state(&mut instance, &s);
     }
     let (in_ch, out_ch) = main_ports(&mut instance);
+    let sc_ch = if in_ch > 0 { side_port(&mut instance) } else { 0 };
     let max = max_frames.clamp(1, MAX_FRAMES as u32);
     let cfg = PluginAudioConfiguration { sample_rate: sample_rate as f64, min_frames_count: 1, max_frames_count: max };
     let stopped = instance.activate(|_, _| (), cfg).map_err(|e| format!("{e}"))?;
     let proc = stopped.start_processing().map_err(|e| format!("{e:?}"))?;
     let unit = AudioUnit {
         proc,
-        in_ports: AudioPorts::with_capacity(in_ch.max(1), 1),
+        in_ports: AudioPorts::with_capacity(in_ch.max(1) + sc_ch, 2),
         out_ports: AudioPorts::with_capacity(out_ch, 1),
         in_ch,
         out_ch,
+        sc_ch,
         ev_in: EventBuffer::with_capacity(64),
         ev_out: EventBuffer::with_capacity(64),
         silence: vec![0.0; MAX_FRAMES],

@@ -87,6 +87,35 @@ pub struct FxSpec {
     /// Bij `type: "plugin"`: welke plug-in van anderen (draait in het hostproces).
     #[serde(default)]
     pub plugin: Option<PluginRef>,
+    /// Sidechain (compressor of plug-in): het spoor dat de sleutel geeft (docs/sidechain.md).
+    #[serde(default)]
+    pub key: Option<KeySpec>,
+}
+
+/// Waar de sleutel van een sidechain vandaan komt: een spoor, na zijn inserts en fase
+/// (`pre`) of na zijn fader en volumelijn, zonder pan.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeySpec {
+    pub from: String,
+    #[serde(default)]
+    pub pre: bool,
+}
+
+/// De sleutels van een keten deze buffer: per sleutelvak links en rechts (zie Mixdown).
+#[derive(Clone, Copy)]
+pub struct Keys<'a> {
+    pub l: &'a [Vec<f32>],
+    pub r: &'a [Vec<f32>],
+}
+
+impl<'a> Keys<'a> {
+    pub const NONE: Keys<'static> = Keys { l: &[], r: &[] };
+
+    fn of(&self, p: &FxPlan, n: usize) -> Option<(&'a [f32], &'a [f32])> {
+        let k = p.key?;
+        Some((self.l.get(k)?.get(..n)?, self.r.get(k)?.get(..n)?))
+    }
 }
 
 /// Een plug-in van anderen zoals het project hem kent.
@@ -145,6 +174,9 @@ pub struct FxPlan {
     vals: [f64; MAX_PARAMS],
     curves: [Option<Curve>; MAX_PARAMS],
     moving: bool,
+    /// Sidechain zoals het scherm hem vroeg, en (als de graaf hem toelaat) het sleutelvak.
+    pub sc: Option<KeySpec>,
+    pub key: Option<usize>,
 }
 
 impl FxPlan {
@@ -235,7 +267,7 @@ struct Dyn {
 }
 
 impl Dyn {
-    fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool) {
+    fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool, key: Option<(&[f32], &[f32])>) {
         let n = l.len();
         // Limiter: een versterker ervoor (gain), plafond als drempel, vaste rest.
         if self.limiter {
@@ -248,7 +280,8 @@ impl Dyn {
             }
         }
         let limiter = self.limiter;
-        self.c.process(from, l, r, stereo, |at| {
+        let key = if limiter { None } else { key };
+        self.c.process_keyed(from, l, r, stereo, key, |at| {
             if limiter {
                 Settings { threshold: p.at(0, at) as f32, knee: 0.0, ratio: 20.0, attack: 0.001, release: 0.08 }
             } else {
@@ -372,9 +405,12 @@ impl Drop for Plug {
 }
 
 impl Plug {
-    fn process(&mut self, l: &mut [f32], r: &mut [f32], stereo: bool) -> bool {
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], stereo: bool, key: Option<(&[f32], &[f32])>) -> bool {
         let budget = if self.realtime { Duration::from_secs_f64(l.len() as f64 / self.sr * 0.6) } else { Duration::from_secs(10) };
-        self.bridge.process(self.slot, l, r, stereo, budget).unwrap_or(stereo)
+        match key {
+            Some(k) => self.bridge.process_keyed(self.slot, l, r, stereo, k, budget).unwrap_or(stereo),
+            None => self.bridge.process(self.slot, l, r, stereo, budget).unwrap_or(stereo),
+        }
     }
 }
 
@@ -478,13 +514,20 @@ impl FxUnit {
     }
 
     pub fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool) -> bool {
+        self.process_keyed(p, from, l, r, stereo, None)
+    }
+
+    /// Zoals `process`, met de sleutel van een sidechain (alleen de compressor en plug-ins
+    /// van anderen gebruiken hem).
+    pub fn process_keyed(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool, key: Option<(&[f32], &[f32])>) -> bool {
         if let Body::Plug(pl) = &mut self.body {
             // Van een plug-in weten we niet hoe lang hij naklinkt: altijd rekenen.
-            return pl.process(l, r, stereo);
+            return pl.process(l, r, stereo, key);
         }
         let n = l.len() as u64;
         let out_stereo = stereo || self.widens();
-        let silent = l.iter().all(|v| *v == 0.0) && (!stereo || r.iter().all(|v| *v == 0.0));
+        // Met een sleutel die klinkt rekent hij door: de omhullende volgt de sleutel ook in stilte.
+        let silent = l.iter().all(|v| *v == 0.0) && (!stereo || r.iter().all(|v| *v == 0.0)) && key.is_none_or(|(kl, kr)| kl.iter().chain(kr.iter()).all(|v| *v == 0.0));
         if silent {
             let tail = match &self.body {
                 Body::Echo(e) => e.tail(p, from),
@@ -502,7 +545,7 @@ impl FxUnit {
         }
         match &mut self.body {
             Body::Eq(e) => e.process(p, from, l, r, stereo),
-            Body::Dyn(d) => d.process(p, from, l, r, stereo),
+            Body::Dyn(d) => d.process(p, from, l, r, stereo, key),
             Body::Rev(v) => v.process(p, from, l, r, stereo),
             Body::Echo(e) => e.process(p, from, l, r, stereo),
             Body::Plug(_) => {}
@@ -549,8 +592,9 @@ fn plug_run<'a>(chain: &[FxPlan], rack: &'a Rack, i: usize) -> Option<(&'a Arc<B
     let mut slots = [0usize; MAX_RUN];
     slots[0] = first;
     let mut n = 1;
-    // `OHMYDAW_NO_CHAIN=1`: elke plug-in een eigen verzoek (om te vergelijken).
-    while !no_chain() && n < MAX_RUN && i + n < chain.len() {
+    // `OHMYDAW_NO_CHAIN=1`: elke plug-in een eigen verzoek (om te vergelijken). Een plug-in
+    // met een sidechain krijgt altijd een eigen verzoek (met de sleutel erbij).
+    while !no_chain() && n < MAX_RUN && i + n < chain.len() && chain[i].key.is_none() && chain[i + n].key.is_none() {
         match unit(&chain[i + n]) {
             Some((b, s, _, _)) if Arc::ptr_eq(b, bridge) => {
                 slots[n] = s;
@@ -581,22 +625,33 @@ pub fn chain_deadline(chain: &[FxPlan], rack: &Rack, start: Instant, frames: usi
 /// Een keten door: elk plan met zijn effect uit het rek (ontbreekt het, of is
 /// het van een andere soort, dan gaat het geluid er ongemoeid langs). Met een
 /// `deadline` wacht de keten op plug-ins van anderen hooguit tot dan.
-pub fn run_chain(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f32], r: &mut [f32], mut stereo: bool, deadline: Option<Instant>) -> bool {
+pub fn run_chain(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool, deadline: Option<Instant>) -> bool {
+    run_chain_keyed(chain, rack, from, l, r, stereo, deadline, Keys::NONE)
+}
+
+/// Zoals `run_chain`, met de sleutels van sidechains in deze keten.
+#[allow(clippy::too_many_arguments)]
+pub fn run_chain_keyed(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f32], r: &mut [f32], mut stereo: bool, deadline: Option<Instant>, keys: Keys) -> bool {
     let mut i = 0;
     while i < chain.len() {
         let p = &chain[i];
+        let key = keys.of(p, l.len());
         // Plug-ins van anderen die achter elkaar staan en in dezelfde host zitten: in één
         // verzoek (stap 6b). Lukt dat niet, dan ongemoeid door.
         if let Some((bridge, slots, n, realtime, sr)) = plug_run(chain, rack, i) {
             let budget = budget_for(deadline, realtime, l.len(), sr);
-            let out = if n > 1 { bridge.process_chain(&slots[..n], l, r, stereo, budget) } else { bridge.process(slots[0], l, r, stereo, budget) };
+            let out = match key {
+                Some(k) => bridge.process_keyed(slots[0], l, r, stereo, k, budget),
+                None if n > 1 => bridge.process_chain(&slots[..n], l, r, stereo, budget),
+                None => bridge.process(slots[0], l, r, stereo, budget),
+            };
             stereo = out.unwrap_or(stereo);
             i += n;
             continue;
         }
         if let Some(Some(u)) = rack.get_mut(p.slot) {
             if u.kind == p.kind {
-                stereo = u.process(p, from, l, r, stereo);
+                stereo = u.process_keyed(p, from, l, r, stereo, key);
             }
         }
         i += 1;
@@ -678,7 +733,8 @@ pub fn no_batch() -> bool {
 /// (of er geen plek is): dan rekent de motor de keten in één keer met `run_chain`, en
 /// is er hier nog niets gerekend.
 pub fn begin_chain(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool, hosts: &mut Hosts) -> Option<Pending> {
-    if no_batch() || l.len() > ohmydaw_plugins::shm::MAX_FRAMES {
+    // Een keten met een sidechain rekent in één keer (de sleutel is er pas als de bron klaar is).
+    if no_batch() || l.len() > ohmydaw_plugins::shm::MAX_FRAMES || chain.iter().any(|p| p.key.is_some()) {
         return None;
     }
     let at = (0..chain.len()).find(|&i| plug_run(chain, rack, i).is_some())?;
@@ -919,7 +975,8 @@ impl FxPass<'_> {
             };
             if let Some(slot) = slot {
                 let moving = curves.iter().any(|c| c.is_some());
-                out.push(FxPlan { slot, kind, vals, curves, moving });
+                let sc = if matches!(kind, Kind::Comp | Kind::Plugin) { s.key.clone() } else { None };
+                out.push(FxPlan { slot, kind, vals, curves, moving, sc, key: None });
             }
         }
         out
@@ -945,7 +1002,7 @@ mod tests {
     use super::*;
 
     fn spec(id: &str, kind: &str, params: &[(&str, f64)]) -> FxSpec {
-        FxSpec { id: id.into(), kind: kind.into(), bypass: false, params: params.iter().map(|(k, v)| (k.to_string(), *v)).collect(), auto: HashMap::new(), plugin: None }
+        FxSpec { id: id.into(), kind: kind.into(), bypass: false, params: params.iter().map(|(k, v)| (k.to_string(), *v)).collect(), auto: HashMap::new(), plugin: None, key: None }
     }
 
     #[test]

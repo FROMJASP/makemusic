@@ -311,7 +311,7 @@ mod tests {
     const SR: u32 = 48000;
 
     fn fx(id: String, kind: &str) -> FxSpec {
-        FxSpec { id, kind: kind.into(), bypass: false, params: HashMap::new(), auto: HashMap::new(), plugin: None }
+        FxSpec { id, kind: kind.into(), bypass: false, params: HashMap::new(), auto: HashMap::new(), plugin: None, key: None }
     }
 
     fn spec() -> ArrangementSpec {

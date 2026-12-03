@@ -99,6 +99,30 @@ async function glide(p, from, to, ms = 700) {
 }
 
 const SHOTS = {
+  // 2026-12-03: sidechain: compressor op de gitaar met de drums als sleutel, in het Mix-venster
+  sidechain: () =>
+    still("sidechain", async (p) => {
+      await project(p, { tracks: 2, drums: true });
+      await p.keyboard.press("Tab");
+      await p.waitForTimeout(600);
+      const gtr = p.locator(".mixer:not(.inspector) .strip", { has: p.locator(".plate span", { hasText: /^Guitar$/ }) });
+      await gtr.locator(".sec.ins .slot.add").click();
+      await p.locator(".ctxmenu button", { hasText: "Compressor" }).click();
+      await p.waitForTimeout(400);
+      if (!(await p.locator(".fxwin").count())) await gtr.locator(".sec.ins .slot.fx.on").first().click();
+      await p.locator(".fxwin .fxkey .osel").click();
+      await p.locator(".selmenu [role=option]", { hasText: /Drum/ }).first().click();
+      await p.waitForTimeout(200);
+      await p.locator(".fxwin .fxkey .osel").click();
+      await p.waitForTimeout(300);
+      const w = await p.locator(".fxwin").boundingBox();
+      await p.locator(".fxwin").evaluate((el, x) => (el.style.left = `${x}px`), 560);
+      await p.waitForTimeout(100);
+      await p.locator(".fxwin .fxkey .osel").click();
+      await p.locator(".fxwin .fxkey .osel").click();
+      await p.waitForTimeout(300);
+      return { x: 0, y: 70, width: 560 + w.width + 30, height: 380 };
+    }),
   // 2026-12-03: MIDI-invoer: een opgenomen keyboardpartij in de piano roll, en de keuze van de MIDI-ingang
   // (rechtsklik op ●). De app wordt nagebootst: de motor geeft een opgenomen take terug.
   midirec: () =>

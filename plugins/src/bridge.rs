@@ -35,6 +35,8 @@ pub struct Loaded {
     pub inputs: u32,
     pub outputs: u32,
     pub latency: u32,
+    /// Kanalen van de sidechain-ingang (0: geen).
+    pub sidechain: u32,
 }
 
 /// Iets dat de host uit zichzelf meldt, voor het scherm.
@@ -220,7 +222,7 @@ impl Bridge {
             Duration::from_secs(30),
         )?;
         match r {
-            Reply::Loaded { slot, name, inputs, outputs, latency, .. } => Ok(Loaded { slot: slot as usize, name, inputs, outputs, latency }),
+            Reply::Loaded { slot, name, inputs, outputs, latency, sidechain, .. } => Ok(Loaded { slot: slot as usize, name, inputs, outputs, latency, sidechain }),
             _ => Err("onverwacht antwoord".into()),
         }
     }
@@ -315,6 +317,16 @@ impl Bridge {
     /// of het daarna stereo is, of None als het geluid ongemoeid bleef (host
     /// weg, nog niet geladen, of te laat).
     pub fn process(&self, slot: usize, l: &mut [f32], r: &mut [f32], stereo: bool, budget: Duration) -> Option<bool> {
+        self.process_inner(slot, l, r, stereo, None, budget)
+    }
+
+    /// Zoals `process`, met een sidechain-sleutel (links en rechts, even lang als `l`) voor
+    /// de tweede ingangsbus van de plug-in. Een plug-in zonder zo'n bus hoort hem niet.
+    pub fn process_keyed(&self, slot: usize, l: &mut [f32], r: &mut [f32], stereo: bool, key: (&[f32], &[f32]), budget: Duration) -> Option<bool> {
+        self.process_inner(slot, l, r, stereo, Some(key), budget)
+    }
+
+    fn process_inner(&self, slot: usize, l: &mut [f32], r: &mut [f32], stereo: bool, key: Option<(&[f32], &[f32])>, budget: Duration) -> Option<bool> {
         if slot >= MAX_SLOTS || self.down.load(Ordering::Acquire) || self.shm.ready(slot).load(Ordering::Acquire) == 0 {
             return None;
         }
@@ -339,7 +351,12 @@ impl Bridge {
                 } else {
                     self.shm.audio(slot, 1)[..n].copy_from_slice(&l[at..at + n]);
                 }
+                if let Some((kl, kr)) = key {
+                    self.shm.audio(slot, 4)[..n].copy_from_slice(&kl[at..at + n]);
+                    self.shm.audio(slot, 5)[..n].copy_from_slice(&kr[at..at + n]);
+                }
             }
+            self.shm.key_channels(slot).store(if key.is_some() { 2 } else { 0 }, Ordering::Release);
             self.shm.in_channels(slot).store(if stereo { 2 } else { 1 }, Ordering::Release);
             self.shm.next(slot).store(0, Ordering::Release);
             self.shm.event_base(slot).store(at as u32, Ordering::Release);
@@ -402,6 +419,9 @@ impl Bridge {
                 self.shm.audio(first, 1)[..n].copy_from_slice(if stereo { &r[at..at + n] } else { &l[at..at + n] });
             }
             self.shm.in_channels(first).store(if stereo { 2 } else { 1 }, Ordering::Release);
+            for &s in slots {
+                self.shm.key_channels(s).store(0, Ordering::Release);
+            }
             self.shm.event_base(first).store(at as u32, Ordering::Release);
             let gen = self.gen.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
             self.shm.request().store(pack(gen, first as u16, n as u16), Ordering::Release);
@@ -463,6 +483,9 @@ impl Bridge {
         }
         self.shm.next(last).store(0, Ordering::Release);
         self.shm.in_channels(first).store(if stereo { 2 } else { 1 }, Ordering::Release);
+        for &s in slots {
+            self.shm.key_channels(s).store(0, Ordering::Release);
+        }
         self.shm.batch(count).store(first as u32, Ordering::Release);
         self.queued.store(count as u32 + 1, Ordering::Relaxed);
         self.queued_frames.store(n as u32, Ordering::Relaxed);

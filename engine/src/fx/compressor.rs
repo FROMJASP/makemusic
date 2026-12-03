@@ -260,7 +260,14 @@ impl Compressor {
     /// Rekent `l` (en `r` als `stereo`) door, in plaats. Monster i ligt op
     /// `from + i` van de tijdbalk; `settings(at)` geeft de instellingen op een
     /// blokgrens. Schrijft altijd twee kanalen.
-    pub fn process(&mut self, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool, mut settings: impl FnMut(u64) -> Settings) {
+    pub fn process(&mut self, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool, settings: impl FnMut(u64) -> Settings) {
+        self.process_keyed(from, l, r, stereo, None, settings);
+    }
+
+    /// Zoals `process`, met een sidechain: de omhullende volgt `key` (links en rechts,
+    /// even lang als `l`) in plaats van de ingang zelf. Het geluid zelf komt nog steeds
+    /// 6 ms later, zodat de sleutel net zo vooruitkijkt als de ingang zonder sleutel.
+    pub fn process_keyed(&mut self, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool, key: Option<(&[f32], &[f32])>, mut settings: impl FnMut(u64) -> Settings) {
         for i in 0..l.len() {
             let at = from + i as u64;
             if at % 128 == 0 || !self.started {
@@ -275,6 +282,9 @@ impl Compressor {
             for (j, s) in src.iter().enumerate() {
                 self.pre[j][self.write] = *s;
                 input = input.max(s.abs());
+            }
+            if let Some((kl, kr)) = key {
+                input = kl[i].abs().max(kr[i].abs());
             }
             let shaped = self.saturate(input, self.k);
             let attenuation = if input <= 0.0001 { 1.0 } else { shaped / input };
@@ -326,6 +336,21 @@ mod tests {
         assert_eq!(at, 10 + 288);
         // Mono in, twee kanalen uit.
         assert_eq!(l[298], r[298]);
+    }
+
+    #[test]
+    fn de_sleutel_laat_een_zacht_signaal_duiken() {
+        // Een zacht signaal (ver onder de drempel) met een harde sleutel: het duikt. Zonder
+        // sleutel blijft het gelijk.
+        let n = 48000;
+        let sleutel = vec![1.0f32; n];
+        let mut c = Compressor::new(48000);
+        let (mut l, mut r) = (vec![0.01f32; n], vec![0f32; n]);
+        c.process_keyed(0, &mut l, &mut r, false, Some((&sleutel, &sleutel)), |_| s(-30.0, 20.0));
+        let mut d = Compressor::new(48000);
+        let (mut l2, mut r2) = (vec![0.01f32; n], vec![0f32; n]);
+        d.process(0, &mut l2, &mut r2, false, |_| s(-30.0, 20.0));
+        assert!(l[n - 100] < l2[n - 100] * 0.2, "{} {}", l[n - 100], l2[n - 100]);
     }
 
     #[test]
