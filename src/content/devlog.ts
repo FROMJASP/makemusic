@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.82.0",
+    title: "Panels in their own window",
+    items: [
+      "Right-click the header of any panel (Inspector, Tracks, the side panel, Files) and pick Open in its own window. Put it next to the Edit window, or on another screen.",
+      "The panel works just like before: change a fader in the Inspector window or add a track in the Tracks window and it happens in the project right away.",
+      "Right-click its header and pick Back to the main window, or close the window, and the panel returns to exactly where it was.",
+    ],
+    media: [{ src: "/devlog/panelwin.jpg", alt: "The Edit window with the Inspector in a separate narrow window next to it", caption: "The Inspector in its own window next to the Edit window." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.81.0",
     title: "Count In and Pre-roll in one button",
     items: [

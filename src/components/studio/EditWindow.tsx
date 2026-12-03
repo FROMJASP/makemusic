@@ -74,7 +74,8 @@ import { MeterFader } from "./MeterFader";
 /** Elders (mixer, inspector) staan alle knoppen er altijd. */
 const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: true, solo: true, mute: true };
 import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteItem, type RemoteStrip } from "@/lib/mixLink";
-import { openProjectWindow, type SharedStudio, type WinFull, type WinTx } from "@/lib/winLink";
+import { closeThisWindow, openProjectWindow, type SharedStudio, type WinFull, type WinTx } from "@/lib/winLink";
+import { awayPanels, panelCss, panelLabel, panelLayout, panelOfHeader, soloPanelOf } from "@/lib/panelWindows";
 import { applyShallow, FollowerConn, peaksOf, remoteSources, sendEdit, useWindowSync } from "./windowSync";
 import { keepStorage } from "@/lib/takeStore";
 import { localBackend, serverBackend, type ProjectBackend } from "@/lib/projectStore";
@@ -513,7 +514,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** De melding over ontbrekende audio weggeklikt (tot het project opnieuw opent). */
   const [missingDismissed, setMissingDismissed] = useState(false);
   const panelDrag = usePanelDrag(s);
-  const layout = panelDrag.preview ?? layoutSaved;
+  /** Een paneel in een eigen venster (panelWindows.ts): dit venster is dat paneel, of (hoofdvenster) welke panelen los staan. */
+  const soloPanel = soloPanelOf(follower?.win);
+  const [away, setAway] = useState<PanelId[]>([]);
+  const layout = soloPanel ? panelLayout(panelDrag.preview ?? layoutSaved, soloPanel) : (panelDrag.preview ?? layoutSaved);
   useSlidePanels(`${layout.left.join()}|${layout.right.join()}`);
   const layoutRef = useRef(layout);
   useEffect(() => {
@@ -6006,6 +6010,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       if (followRef.current) keepInView(at);
     },
     onMenu: (id) => void runMenu(id),
+    onWindows: (labels) => setAway(awayPanels(labels)),
   });
   // Extra venster in de app: playhead en meters uit de status van de motor, door dit venster zelf gelezen.
   const anyArmed = tracks.some((t) => t.armed) || monitoring.size > 0;
@@ -6021,6 +6026,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [follower, ftx, anyArmed, tmap, showPos]);
+  /** Rechtsklik op de kop van een paneel: in een eigen venster, of (in dat venster) terug. */
+  function panelHeadMenu(e: React.MouseEvent) {
+    const p = panelOfHeader(e.target);
+    if (!p || e.defaultPrevented) return;
+    e.preventDefault();
+    ctx.open(e, [
+      soloPanel
+        ? { label: WIN.panelBack, onClick: () => void closeThisWindow() }
+        : { label: WIN.panelOwn, onClick: () => void openProjectWindow(song.id, "edit", title, { label: panelLabel(p), w: 400, h: 760 }).catch(() => setNotice(s.mixDetachOld)) },
+    ]);
+  }
   /** Een nieuw venster van dit project. */
   function newWindow(kind: "edit" | "mix") {
     void openProjectWindow(song.id, kind, `${kind === "mix" ? s.mix : s.edit}: ${title}`).catch(() => setNotice(s.mixDetachOld));
@@ -6375,7 +6391,8 @@ tb("grid") && (
   };
 
   return (
-    <div className={`studio ${hot.mapping ? "mapping" : ""}`}>
+    <div className={`studio ${hot.mapping ? "mapping" : ""} ${soloPanel ? "solo-panel" : ""}`} onContextMenu={panelHeadMenu}>
+      {(soloPanel || away.length > 0) && <style>{panelCss(soloPanel, away)}</style>}
       <div className="appbar" data-tauri-drag-region>
         <Brand />
         <StudioMenus lang={lang} account={account} setupItems={<button data-close onClick={() => setCleanOpen(true)}>{s.cleanup}…</button>}>

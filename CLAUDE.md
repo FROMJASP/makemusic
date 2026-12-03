@@ -170,6 +170,10 @@ nooit een tweede.
   in `ohmydaw-window-places`; hoofdvenster dicht sluit alles (`close`), hartslag elke seconde. Menubalk van macOS:
   een item gaat naar het extra venster dat vooraan staat (`focusedExtra`). Kosten (gemeten, `scripts/winbench.swift`):
   ~85 MB en 3% stil per venster bij 20 sporen, ~210 MB en 6% bij 150. Test: `.qa-out/site/windows.mjs`.
+  **Panelen los** (app 0.82.0, `src/lib/panelWindows.ts`): rechtsklik op de kop (`.ph`/`.dtab` in `[data-panel]`) >
+  Open in its own window: venster `panel-<id>`, het Edit-venster met alleen dat paneel (`panelLayout`, CSS `panelCss`,
+  klasse `solo-panel`); het hoofdvenster verbergt het zolang dat venster leeft (`onWindows`, `awayPanels`), de indeling
+  blijft. Een nieuw paneel krijgt het vanzelf (id in `PANELS`, `data-panel`, kop `.ph`). Test: `.qa-out/site/panelwin.mjs`.
 - **Inspector** (`Inspector` in `MixWindow.tsx`): de strook van het gekozen spoor en
   de master, zoals in Logic; een paneel van de indeling. Commando `inspector` (Logic: I).
 - **Instrument bovenaan de strook** (3-12-2026, Jasper: "het eerste in je signal pad"): `StripSpec.instrument`

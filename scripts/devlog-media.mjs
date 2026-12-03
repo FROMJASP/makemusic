@@ -209,6 +209,27 @@ async function voiceProject(p) {
 }
 
 const SHOTS = {
+  // 2026-12-04: een paneel in een eigen venster (panelWindows.ts): de inspector los naast het Edit-venster.
+  panelwin: () =>
+    still("panelwin", async (p) => {
+      await project(p, { tracks: 4, drums: true });
+      await p.keyboard.press("ControlOrMeta+Alt+I");
+      await p.waitForTimeout(400);
+      await p.locator('[data-panel="inspector"] > .ph').click({ button: "right", position: { x: 5, y: 5 } });
+      const [w] = await Promise.all([p.context().waitForEvent("page"), p.locator(".ctxmenu button", { hasText: /own window/ }).click()]);
+      await w.waitForSelector('.studio.solo-panel [data-panel="inspector"]', { timeout: 20000 });
+      await w.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+      await w.setViewportSize({ width: 300, height: 860 });
+      await w.waitForTimeout(1000);
+      const a = (await p.screenshot({ type: "jpeg", quality: 90 })).toString("base64");
+      const m = (await w.screenshot({ type: "jpeg", quality: 90 })).toString("base64");
+      await p.setContent(
+        `<body style="margin:0;background:#101112;display:flex;gap:18px;padding:18px;box-sizing:border-box;height:100vh;align-items:center;justify-content:center">` +
+          `<img src="data:image/jpeg;base64,${a}" style="width:1000px;height:auto;border-radius:8px;box-shadow:0 8px 30px #0008">` +
+          `<img src="data:image/jpeg;base64,${m}" style="width:208px;height:auto;border-radius:8px;box-shadow:0 8px 30px #0008"></body>`,
+      );
+      await p.waitForTimeout(300);
+    }),
   // 2026-12-03: audio kwantiseren (docs/quantize.md): twee drumsporen in een groep, streepjes bij de
   // aanslagen, het venster met voorbeeld (markers op beide sporen).
   quantize: () =>

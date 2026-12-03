@@ -175,6 +175,8 @@ export interface SyncOpts {
   onTx: (tx: WinTx) => void;
   onPos: (at: number) => void;
   onMenu: (id: string) => void;
+  /** Hoofdvenster: welke extra vensters er open zijn (labels); paneelvensters laten hun paneel hier weg. */
+  onWindows?: (labels: string[]) => void;
 }
 
 export function useWindowSync(o: SyncOpts): { followers: () => number } {
@@ -192,6 +194,15 @@ export function useWindowSync(o: SyncOpts): { followers: () => number } {
   const lastTitle = useRef(o.title);
   const takesFrom = useRef<Take[] | null>(null);
   const flushRef = useRef<() => void>(() => {});
+  /** De open vensters melden als dat verandert. */
+  const shownWins = useRef("");
+  const tellWindows = () => {
+    const list = [...followers.current.keys()].sort();
+    const key = list.join();
+    if (key === shownWins.current) return;
+    shownWins.current = key;
+    ref.current.onWindows?.(list);
+  };
 
   // Hoofdvenster: alles wat ze nog niet kennen, eens per beeld.
   useEffect(() => {
@@ -269,10 +280,12 @@ export function useWindowSync(o: SyncOpts): { followers: () => number } {
         if (m.t === "bye") {
           followers.current.delete(m.win);
           if (!followers.current.size) known.current = null;
+          tellWindows();
           return;
         }
         const isNew = !followers.current.has(m.win);
         followers.current.set(m.win, Date.now());
+        tellWindows();
         if (m.t === "ping" && !isNew) return;
         // Eerst wat de anderen nog niet hebben, dan de hele stand voor de nieuwe.
         flushRef.current();
@@ -302,6 +315,7 @@ export function useWindowSync(o: SyncOpts): { followers: () => number } {
     const sweep = setInterval(() => {
       const now = Date.now();
       for (const [w, at] of followers.current) if (now - at > 3500) followers.current.delete(w);
+      tellWindows();
       if (!followers.current.size) known.current = null;
       // Een hartslag, zodat een extra venster weet dat het hoofdvenster er nog is.
       else l.send({ t: "tx", song, tx: ref.current.tx });

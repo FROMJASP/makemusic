@@ -145,13 +145,24 @@ async function freeLabel(kind: "edit" | "mix"): Promise<string> {
  * Een nieuw Edit- of Mix-venster van dit project. Het venster opent `/studio/window`
  * en krijgt het project van het hoofdvenster.
  */
-export async function openProjectWindow(song: string, kind: "edit" | "mix", title: string): Promise<string> {
-  const label = await freeLabel(kind);
+export async function openProjectWindow(song: string, kind: "edit" | "mix", title: string, opts: { label?: string; w?: number; h?: number } = {}): Promise<string> {
+  // Een paneelvenster (panelWindows.ts) heeft een vast label: bestaat hij al, dan naar voren.
+  const label = opts.label ?? (await freeLabel(kind));
+  if (opts.label && hasEngine()) {
+    const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+    const open = await WebviewWindow.getByLabel(opts.label);
+    if (open) {
+      await open.setFocus();
+      return opts.label;
+    }
+  }
+  const W = opts.w ?? 1280;
+  const H = opts.h ?? 800;
   const url = `${window.location.origin}/studio/window?song=${encodeURIComponent(song)}&win=${label}`;
   const saved = places()[label];
   const p = saved && (await onScreen(saved)) ? saved : null;
   if (!hasEngine()) {
-    const size = p ? `,left=${p.x},top=${p.y},width=${p.w},height=${p.h}` : ",width=1280,height=800";
+    const size = p ? `,left=${p.x},top=${p.y},width=${p.w},height=${p.h}` : `,width=${W},height=${H}`;
     window.open(url, `ohmydaw-${song}-${label}`, `popup${size}`);
     return label;
   }
@@ -159,10 +170,10 @@ export async function openProjectWindow(song: string, kind: "edit" | "mix", titl
   const w = new WebviewWindow(label, {
     url,
     title,
-    width: p?.w ?? 1280,
-    height: p?.h ?? 800,
+    width: p?.w ?? W,
+    height: p?.h ?? H,
     ...(p ? { x: p.x, y: p.y } : {}),
-    minWidth: 480,
+    minWidth: Math.min(480, W),
     minHeight: 360,
     acceptFirstMouse: true,
     titleBarStyle: "overlay",

@@ -28,6 +28,29 @@ merkbaar trager. Cijfers onderaan.
 - Het oude losse Mix-venster (`/studio/mixer`, "Mix in its own window") blijft bestaan: dat is een
   lichte afstandsbediening die alleen de stroken krijgt.
 
+## Panelen in een eigen venster (4-12-2026)
+
+Jasper: "er moet een scherm zijn die je of ergens naast kan zetten zoals inspector of als aparte
+scherm(en), dat zou overigens voor alle schermen moeten werken".
+
+- Rechtsklik op de kop van een paneel (Inspector, Tracks, het zijpaneel met Theory, Key, Song en
+  Clips, de Files-browser, en elk paneel dat erbij komt): **Open in its own window**. In dat venster
+  rechtsklik op de kop: **Back to the main window** (of gewoon sluiten). Het paneel komt terug op
+  zijn plek.
+- **Algemene route** (`src/lib/panelWindows.ts`): een paneelvenster is een extra venster met label
+  `panel-<id>` (vast, dus één venster per paneel; nog eens openen haalt hem naar voren). Het draait
+  het gewone Edit-venster met indeling "alleen dit paneel" (`panelLayout`) en CSS die de rest
+  verbergt (`panelCss`, klasse `solo-panel`). Alles wat het paneel doet, gaat dus langs dezelfde weg
+  als bij een extra Edit-venster: bewerkingen als patch naar het hoofdvenster.
+- Het hoofdvenster laat een los paneel alleen met CSS weg, zolang zijn venster leeft
+  (`onWindows` uit `useWindowSync`, `awayPanels`). De indeling zelf verandert niet, dus er gaat
+  niets verloren en het paneel komt precies terug waar het stond.
+- **Een nieuw paneel** (zoals Notes) hoeft niets te doen: een element met `data-panel="<id>"` in
+  `.main`, met als kop een `.ph` (of `.dtab`), en de id in `PANELS` in layout.ts. Het menu op de
+  kop en het losse venster komen vanzelf.
+- Test: `node .qa-out/site/panelwin.mjs` (Tracks los, een spoor erbij vanuit het paneelvenster,
+  terug).
+
 ## Twee routes, en de keuze
 
 **(a) Volgvensters** (zoals het losse Mix-venster): het venster krijgt een samengevatte stand van
