@@ -185,10 +185,25 @@ fn prune_recordings(dir: &std::path::Path) {
     let limit = std::time::Duration::from_secs(14 * 24 * 3600);
     for e in entries.flatten() {
         let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > limit);
-        if old && e.path().extension().is_some_and(|x| x == "wav") {
-            let _ = std::fs::remove_file(e.path());
+        if old {
+            let _ = remove_recording(&e.path());
         }
     }
+}
+
+/// Een ruwe opname weg: een oude wav, of een map van nu (per ingang een bestand).
+/// Geeft de vrijgekomen bytes; de map `capture` en andere dingen blijven staan.
+fn remove_recording(p: &std::path::Path) -> Option<u64> {
+    let name = p.file_name()?.to_string_lossy().into_owned();
+    if p.is_file() && p.extension().is_some_and(|x| x == "wav") {
+        let len = p.metadata().ok()?.len();
+        return std::fs::remove_file(p).ok().map(|_| len);
+    }
+    if p.is_dir() && name.starts_with("take-") && p.join("order").is_file() {
+        let len: u64 = std::fs::read_dir(p).ok()?.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum();
+        return std::fs::remove_dir_all(p).ok().map(|_| len);
+    }
+    None
 }
 
 /// Ruwe opnames van de app nu weggooien (opruimen), behalve een die nog loopt.
@@ -203,14 +218,7 @@ fn recordings_clear(app: tauri::AppHandle, audio: State<Audio>) -> Result<u64, S
     let Ok(entries) = std::fs::read_dir(&dir) else { return Ok(0) };
     let mut freed = 0;
     for e in entries.flatten() {
-        let p = e.path();
-        if p.is_file() && p.extension().is_some_and(|x| x == "wav") {
-            if let Ok(m) = e.metadata() {
-                if std::fs::remove_file(&p).is_ok() {
-                    freed += m.len();
-                }
-            }
-        }
+        freed += remove_recording(&e.path()).unwrap_or(0);
     }
     Ok(freed)
 }
@@ -292,7 +300,7 @@ fn engine_load_file(audio: State<Audio>, projects: State<Projects>, take: String
 #[tauri::command]
 fn engine_discard_recording(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let p = take_path(&app, &path)?;
-    std::fs::remove_file(p).map_err(|e| e.to_string())
+    remove_recording(&p).map(|_| ()).ok_or_else(|| "die opname kan niet weg".to_string())
 }
 
 #[tauri::command]
@@ -367,7 +375,8 @@ fn engine_record_start(app: tauri::AppHandle, audio: State<Audio>, channels: Vec
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let path = dir.join(format!("take-{stamp}.wav"));
+    // Een map met per ingang een eigen bestand (engine/src/recfile.rs).
+    let path = dir.join(format!("take-{stamp}"));
     with(&audio, |e| e.record_start(path.clone(), channels))?;
     Ok(path.to_string_lossy().into_owned())
 }

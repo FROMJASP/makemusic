@@ -13,6 +13,7 @@ hound = "3.5"
 arc-swap = "1.7"
 serde = { version = "1", features = ["derive"] }
 realfft = "3"
+libc = "0.2"
 ohmydaw-plugins = { path = "../plugins" }
 
 [target.'cfg(windows)'.dependencies]

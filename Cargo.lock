@@ -3333,6 +3333,7 @@ dependencies = [
  "arc-swap",
  "cpal",
  "hound",
+ "libc",
  "ohmydaw-plugins",
  "realfft",
  "rtrb",

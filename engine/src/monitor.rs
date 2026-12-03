@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::arrange::{db_to_gain, pan_mono};
 
 /// Zoveel sporen kunnen tegelijk meeluisteren.
-pub const MAX_MONITORS: usize = 64;
+pub const MAX_MONITORS: usize = 256;
 
 /// Een spoor waarnaar je meeluistert.
 #[derive(Debug, Clone, Serialize, Deserialize)]

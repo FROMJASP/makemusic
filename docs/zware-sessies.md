@@ -36,6 +36,18 @@ Een orkestsessie die soepel moet lopen op een gewone moderne computer (Apple M1/
 | Scherm | 60 beelden per seconde bij scrollen, zoomen en afspelen met 150 sporen in beeld |
 | Openen | een sessie van 150 sporen en 2 uur binnen 5 seconden speelklaar |
 
+## Nulmeting (3-12-2026, Mac mini van Jasper, `--example orchestra`)
+
+| | |
+|---|---|
+| Opnemen, 128 ingangen x 60 s (1,5 GB), per kanaal | 21x sneller dan realtime, 525 MB/s (de schrijfthread; realtime is 25 MB/s) |
+| 128 takes knippen uit die opname | 0,24 s (2 ms per take; leest alleen het eigen kanaal) |
+| Afspelen, 150 sporen met EQ en compressor, 16 groepen, buffer 128 | 21% van één kern; mediaan 21%, 99% 22%, zwaarste buffer 29% van de beschikbare tijd |
+| Geheugen (alles nog in RAM) | 0,69 GB per mic per uur; 128 mics x 2 uur is 177 GB |
+
+Stap 1 (opnemen per kanaal) is daarmee af. Afspelen met eigen effecten past ruim op één kern; de rek
+zit in plug-ins van anderen (stap 6) en in het geheugen (stap 3).
+
 ## Wat er nu misgaat (gemeten in de code)
 
 1. **Alles in het geheugen.** Een take is een `Sample` met `Vec<f32>` per kanaal (`engine/src/arrange.rs`),
@@ -103,14 +115,14 @@ Een orkestsessie die soepel moet lopen op een gewone moderne computer (Apple M1/
 Elke stap is los te leveren en wordt gemeten tegen de meetlat. Niets wordt in één grote verbouwing
 gedaan.
 
-0. **Meetlat bouwen.** Een voorbeeld `orchestra` in `engine/examples`:
+0. **Meetlat bouwen.** (Af voor de motor, 3-12-2026; de headless test van het scherm nog niet.) Een voorbeeld `orchestra` in `engine/examples`:
    - maakt 128 lange wav's aan;
    - speelt 150 sporen met effecten zonder geluidskaart;
    - meet per buffer de rekentijd, het geheugen en het lezen van schijf.
 
    Plus een headless test met 150 sporen in het scherm die de beeldtijd meet bij scrollen en zoomen.
    Alle volgende stappen worden met deze cijfers vergeleken.
-1. **Opnemen per kanaal, met RF64 en peakbestanden.** Eerst, omdat je nu bij veel ingangen opnames
+1. **Opnemen per kanaal, met RF64 en peakbestanden.** (Af, 3-12-2026, app 0.29.0.) Eerst, omdat je nu bij veel ingangen opnames
    kunt verliezen. Ook de grenzen van 64 omhoog.
 2. **De studio in de app** (zie hieronder). Lost de herlaadproblemen op en maakt offline werken
    mogelijk.

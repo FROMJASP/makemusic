@@ -648,7 +648,15 @@ nooit een tweede.
   your microphones" meer). Meters lezen de pieken uit `watchEngine` (één lezer:
   de motor zet pieken bij elke statusvraag terug). Aftellen doet de motor
   (`Player::count_in`); de klok rekent het aftellen mee zodat `startFrame`
-  klopt. Alle ingangen van de scherpe sporen gaan in één wav; na het stoppen
+  klopt. **Per kanaal** (3-12-2026, 0.29.0, stap 1 van `docs/zware-sessies.md`): een opname is een map
+  `takes/take-<stamp>` met per ingang een mono 32-bit-float wav (`inNNN.wav`, `engine/src/recfile.rs`),
+  een `order`-bestand (de ingangen in de volgorde van het scherm) en per bestand een `.peaks` (hop 256,
+  i16 min/max, voor stap 4). Boven 4 GB wordt een bestand RF64 (JUNK wordt ds64); de kop wordt elke ~5 s
+  bijgewerkt, dus na een crash is hij nog leesbaar. `extract` leest bij een map alleen de gevraagde
+  kanalen; oude enkele wavs blijven werken. `remove_recording` ruimt beide op. `MAX_CHANNELS` en
+  `MAX_MONITORS` 256, `raise_file_limit` voor de open bestanden. Meetlat zonder kaart:
+  `cargo run --release -p ohmydaw-engine --example orchestra` (`OfflineRecorder`). Eerder gingen alle
+  ingangen in één wav (vol na 2,9 min bij 128 kanalen); na het stoppen
   knipt `saveNativeTakes` takes op maatgrenzen (per ronde in een lus) via
   `engine_take_from_recording`, dat het geluid meteen in de motor zet en een
   wav aan het scherm geeft voor IndexedDB. Daarna gaat het bestand weg.
@@ -698,7 +706,7 @@ nooit een tweede.
   vraagt het anders.
 - **Meeluisteren via de motor** (`engine/src/monitor.rs`): elk spoor met I aan
   tegelijk, met zijn fader, pan en demp/solo en de master erover. De ingangsthread
-  mengt naar een stereopaar (vaste plekken met atomics, `MAX_MONITORS` 64); de
+  mengt naar een stereopaar (vaste plekken met atomics, `MAX_MONITORS` 256); de
   pan-wetten zijn die van `arrange.rs`, nagerekend in de tests. Apps van voor
   0.9.0 kennen alleen `engine_set_monitor_pair` (het eerste spoor).
 - **Herladen tijdens afspelen** (3-12-2026, Jasper: playhead stond stil, Play uit, maar het geluid liep door): een
@@ -863,6 +871,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `engine/src/tempo.rs` | tempo- en maatsoortkaart, waar de klik valt |
 | `engine/src/engine.rs` | de draaiende motor: klik, meeluisteren, opnemen |
 | `engine/src/align.rs` | een opname op de goede plek op de tijdbalk |
+| `engine/src/recfile.rs` | opnemen per kanaal: mono wav, RF64 boven 4 GB, peakbestanden, lezen van een opnamemap |
 | `src-tauri/src/lib.rs` | de commando's van de desktop-app |
 | `src/lib/useRecorder.ts` | alle kanalen van de geluidskaart tegelijk, knippen per ronde |
 | `src/lib/comp.ts` | samenstellen: per maat een take kiezen en dat afspelen |

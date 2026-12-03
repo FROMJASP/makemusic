@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.29.0",
+    title: "Record as many mics as your interface has",
+    items: [
+      "Every input is now recorded to its own file, like a tape machine with a track per mic. Recording 64 or 128 inputs at once no longer stops after a few minutes: a file simply keeps growing, past 4 GB if it has to.",
+      "If the app or your computer crashes while recording, what you played up to a few seconds before is still there.",
+      "Inputs and input monitoring go up to 256 channels.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     title: "Duplicate, select by time, and an Ableton-style loop",
     items: [
       "Ctrl+D (Cmd+D on a Mac) duplicates. With a time selection it copies what is inside the selection right after it, and the selection moves along, so pressing it again keeps repeating. Without one it duplicates the selected regions and drum blocks right after themselves.",

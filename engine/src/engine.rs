@@ -9,8 +9,6 @@
 //! motor: de vertraging is dan alleen nog de buffer van je kaart, niet de
 //! omweg via een browser.
 
-use std::fs::File;
-use std::io::BufWriter;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -21,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwap;
 
+use crate::recfile::{self, MonoWriter};
 use crate::fx::{FxBuilder, FxMsg, FxUnit};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
@@ -35,7 +34,7 @@ use crate::devices;
 use crate::tempo::{Position, TempoMap};
 
 const NONE: u64 = u64::MAX;
-const MAX_CHANNELS: usize = 64;
+const MAX_CHANNELS: usize = 256;
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -204,15 +203,17 @@ struct Shared {
     audition_stop: AtomicBool,
 }
 
-struct WavJob {
-    writer: hound::WavWriter<BufWriter<File>>,
+/// Een opname die loopt: per ingang een eigen bestand in de map `dir` (recfile.rs).
+struct RecJob {
+    files: Vec<MonoWriter>,
     path: PathBuf,
     channels: Vec<u16>,
     frames: u64,
+    sample_rate: u32,
 }
 
 struct Writer {
-    job: Mutex<Option<WavJob>>,
+    job: Mutex<Option<RecJob>>,
     carry: Mutex<Vec<f32>>,
 }
 
@@ -613,14 +614,7 @@ impl Engine {
         if channels.is_empty() || channels.iter().any(|&c| c >= self.info.input_channels) {
             return Err("die ingangskanalen bestaan niet".into());
         }
-        let spec = hound::WavSpec {
-            channels: channels.len() as u16,
-            sample_rate: self.info.sample_rate,
-            bits_per_sample: 32,
-            sample_format: hound::SampleFormat::Float,
-        };
-        let writer = hound::WavWriter::create(&path, spec).map_err(|e| e.to_string())?;
-        *self.writer.job.lock().unwrap() = Some(WavJob { writer, path, channels, frames: 0 });
+        *self.writer.job.lock().unwrap() = Some(RecJob::open(path, channels, self.info.sample_rate)?);
         self.writer.carry.lock().unwrap().clear();
         self.shared.record_start.store(NONE, Ordering::Release);
         self.shared.record_start_pos.store(NONE, Ordering::Release);
@@ -660,7 +654,10 @@ impl Engine {
             frames_expected: self.shared.rec_expected.load(Ordering::Acquire),
             frames_lost: self.shared.rec_lost.load(Ordering::Acquire) / self.info.input_channels.max(1) as u64,
         };
-        job.writer.finalize().map_err(|e| e.to_string())?;
+        let sr = job.sample_rate;
+        for f in job.files {
+            f.finish(sr).map_err(|e| e.to_string())?;
+        }
         Ok(Some(rec))
     }
 
@@ -778,6 +775,54 @@ impl Drop for Engine {
     }
 }
 
+impl RecJob {
+    /// Een map met per ingang een mono-bestand, en de volgorde zoals het scherm hem kent.
+    fn open(path: PathBuf, channels: Vec<u16>, sr: u32) -> Result<RecJob, String> {
+        if channels.iter().enumerate().any(|(i, c)| channels[..i].contains(c)) {
+            return Err("een ingang staat er twee keer in".into());
+        }
+        std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+        raise_file_limit(channels.len() * 2 + 64);
+        let order: Vec<String> = channels.iter().map(|c| c.to_string()).collect();
+        std::fs::write(path.join("order"), order.join(",")).map_err(|e| e.to_string())?;
+        let files = channels
+            .iter()
+            .map(|&c| MonoWriter::create(&path.join(recfile::channel_name(c)), sr))
+            .collect::<std::io::Result<Vec<_>>>()
+            .map_err(|e| e.to_string())?;
+        Ok(RecJob { files, path, channels, frames: 0, sample_rate: sr })
+    }
+}
+
+/// Opnemen zonder geluidskaart, met dezelfde schrijver als de motor: voor de
+/// meetlat (`examples/orchestra.rs`) en de tests.
+pub struct OfflineRecorder {
+    writer: Writer,
+    in_ch: usize,
+}
+
+impl OfflineRecorder {
+    pub fn start(dir: PathBuf, channels: Vec<u16>, input_channels: usize, sample_rate: u32) -> Result<OfflineRecorder, String> {
+        let job = RecJob::open(dir, channels, sample_rate)?;
+        Ok(OfflineRecorder { writer: Writer { job: Mutex::new(Some(job)), carry: Mutex::new(vec![]) }, in_ch: input_channels })
+    }
+
+    /// Interleaved monsters van alle ingangen, zoals de ingangsthread ze aanlevert.
+    pub fn write(&self, data: &[f32]) {
+        self.writer.write(data, self.in_ch);
+    }
+
+    /// Afsluiten; geeft het aantal monsters per kanaal.
+    pub fn finish(self) -> Result<u64, String> {
+        let Some(job) = self.writer.job.lock().unwrap().take() else { return Ok(0) };
+        let sr = job.sample_rate;
+        for f in job.files {
+            f.finish(sr).map_err(|e| e.to_string())?;
+        }
+        Ok(job.frames)
+    }
+}
+
 impl Writer {
     /// Schrijft interleaved monsters van alle ingangskanalen; houdt alleen de
     /// gekozen kanalen. Een halve frame aan het eind wacht op de volgende keer.
@@ -788,12 +833,16 @@ impl Writer {
         carry.extend_from_slice(data);
         let whole = carry.len() / in_ch * in_ch;
         for frame in carry[..whole].chunks_exact(in_ch) {
-            for &c in &job.channels {
-                let _ = job.writer.write_sample(frame[c as usize]);
+            for (w, &c) in job.files.iter_mut().zip(&job.channels) {
+                let _ = w.push(frame[c as usize]);
             }
             job.frames += 1;
         }
         carry.drain(..whole);
+        let sr = job.sample_rate;
+        for w in &mut job.files {
+            let _ = w.maybe_sync(sr);
+        }
     }
 }
 
@@ -1312,6 +1361,15 @@ pub fn extract(path: &std::path::Path, file_channels: &[usize], from: i64, to: i
     if to <= from {
         return Err("leeg stuk".into());
     }
+    // Een opname van nu: een map met per ingang een bestand. Alleen die kanalen lezen.
+    if path.is_dir() {
+        let files = recfile::channel_files(path)?;
+        return file_channels
+            .iter()
+            .map(|&c| files.get(c).ok_or_else(|| "dat kanaal staat niet in de opname".to_string()).and_then(|p| recfile::read_range(p, from, to)))
+            .collect();
+    }
+    // Opnames van vóór 0.29.0: alle kanalen samen in één wav.
     let mut reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
     let spec = reader.spec();
     let n = spec.channels as usize;
@@ -1403,6 +1461,30 @@ pub fn wav_bytes(channels: &[Vec<f32>], sample_rate: u32) -> Result<Vec<u8>, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opnemen_per_kanaal_en_knippen() {
+        // Vier ingangen op de kaart, opnemen van ingang 3 en 1 (in die volgorde, zoals het scherm ze kent).
+        let dir = std::env::temp_dir().join(format!("ohmydaw-rec-{}", std::process::id())).join("take-1");
+        let _ = std::fs::remove_dir_all(&dir);
+        let rec = OfflineRecorder::start(dir.clone(), vec![3, 1], 4, 48000).unwrap();
+        // Monster i van ingang c is c * 1000 + i; aangeleverd in stukken die midden in een frame breken.
+        let data: Vec<f32> = (0..100).flat_map(|i| (0..4).map(move |c| (c * 1000 + i) as f32)).collect();
+        for part in data.chunks(7) {
+            rec.write(part);
+        }
+        assert_eq!(rec.finish().unwrap(), 100);
+        assert_eq!(std::fs::read_to_string(dir.join("order")).unwrap(), "3,1");
+        assert!(dir.join("in004.wav").is_file() && dir.join("in002.wav").is_file() && dir.join("in004.peaks").is_file());
+        // Kanaal 0 van de opname is ingang 3, kanaal 1 is ingang 1; van 98 tot 102 (voorbij het eind stil).
+        let got = extract(&dir, &[1, 0], 98, 102).unwrap();
+        assert_eq!(got, vec![vec![1098.0, 1099.0, 0.0, 0.0], vec![3098.0, 3099.0, 0.0, 0.0]]);
+        // Voor het begin ook stil.
+        assert_eq!(extract(&dir, &[0], -1, 1).unwrap(), vec![vec![0.0, 3000.0]]);
+        assert!(extract(&dir, &[2], 0, 1).is_err());
+        // Dezelfde ingang twee keer weigert hij.
+        assert!(OfflineRecorder::start(dir.with_file_name("take-2"), vec![1, 1], 4, 48000).is_err());
+    }
 
     #[test]
     fn low_latency_kiest_de_kleinste_buffer_eerst() {
@@ -1516,3 +1598,22 @@ mod tests {
         assert_eq!(v, vec![0, 8_388_607, 4_194_304, -4_194_304, -8_388_607, 2_097_152]);
     }
 }
+
+/// Zoveel open bestanden tegelijk toestaan (macOS begint bij 256): een opname met
+/// 128 ingangen heeft per ingang een wav en een peakbestand open.
+#[cfg(unix)]
+fn raise_file_limit(want: usize) {
+    unsafe {
+        let mut l = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut l) != 0 {
+            return;
+        }
+        let want = (want as libc::rlim_t).max(4096).min(l.rlim_max);
+        if l.rlim_cur < want {
+            l.rlim_cur = want;
+            libc::setrlimit(libc::RLIMIT_NOFILE, &l);
+        }
+    }
+}
+#[cfg(not(unix))]
+fn raise_file_limit(_want: usize) {}

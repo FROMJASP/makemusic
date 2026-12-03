@@ -12,6 +12,7 @@ pub mod engine;
 pub mod fx;
 pub mod monitor;
 pub mod playback;
+pub mod recfile;
 pub mod tempo;
 pub mod varispeed;
 
