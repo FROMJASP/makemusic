@@ -652,11 +652,19 @@ nooit een tweede.
   op Play, "Native audio engine (beta)", alleen in de app. Nog niet in de
   motor: drums, akkoordbegeleiding, inserts, export, meters per spoor.
   Proefrit zonder geluid: `cargo run -p ohmydaw-engine --example playback`.
-- **Plug-ins in zware sessies** (3-12-2026, 0.30.2 en 0.31.0, stap 6a en 6b): meer hostprocessen (`FxBuilder::bridges`,
-  een nieuwe als de vorige vol is, tot één per kern; een keten houdt zijn plug-ins in één host via `chain_host`).
-  `run_chain` stuurt plug-ins die achter elkaar staan in dezelfde host in één verzoek (`Bridge::process_chain`,
-  `Shm::next`, shm VERSION 2); de host rekent ze achter elkaar. `OHMYDAW_NO_CHAIN=1` zet dat uit. Meten:
-  `cargo run --release -p ohmydaw-engine --example plugin_load -- <sporen> <per spoor> [naam]` op een rustige Mini.
+- **Plug-ins in zware sessies** (3-12-2026, 0.30.2, 0.31.0 en 0.32.0, stap 6a, 6b en 6c): meer hostprocessen
+  (`FxBuilder::bridges`, een nieuwe na `per_host()` = 32 plug-ins, tot één per kern; een keten houdt zijn plug-ins in
+  één host via `chain_host`). `run_chain` stuurt plug-ins die achter elkaar staan in dezelfde host in één verzoek
+  (`Bridge::process_chain`, `Shm::next`); de host rekent ze achter elkaar. `OHMYDAW_NO_CHAIN=1` zet dat uit.
+  **Alle hosts tegelijk** (6c): `mix_fx` zet per buffer eerst elk spoor met plug-ins klaar (`begin_chain`,
+  `Bridge::queue`, bundellijst `Shm::batch`, verzoek met `BATCH`, shm VERSION 3), wekt elke host één keer
+  (`Hosts::kick`) en haalt in de gewone volgorde op (`finish_chain`, `Bridge::collect`); groepen daarna in een eigen
+  bundel. Eén wachtgrens per buffer (`Mixdown::deadline`, 60%, ook voor de master), geen 60% per verzoek meer. Een
+  los verzoek naar een host met een lopende bundel wacht eerst (`settle`), anders overschrijft het de bundel.
+  `OHMYDAW_NO_BATCH=1` zet 6c uit, `OHMYDAW_PER_HOST=<n>` voor meten. Meten:
+  `cargo run --release -p ohmydaw-engine --example plugin_load -- <sporen> <per spoor> [naam]` op een rustige Mini
+  (meldt ook hoe vaak een host te laat was); `OFFLINE=1` geeft een controlegetal dat met en zonder bundels en
+  ketens gelijk moet zijn. Cijfers in `docs/zware-sessies.md`.
 - **Golfvormen uit de motor** (3-12-2026, 0.30.1, stap 4): `rangePeaks` (`src/lib/wavePeaks.ts`) vraagt in de app
   `engine_take_peaks` (take, monster van/tot, aantal stapjes = pixels): de motor rekent per bestand één keer een
   peaktabel (`DiskSource::peaks`, hop 256, grootste uitslag; bij een verse opname meteen uit het geheugen,

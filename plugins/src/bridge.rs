@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::proto::{Command, PluginInfo, Reply};
-use crate::shm::{pack, Shm, MAX_FRAMES, MAX_SLOTS};
+use crate::shm::{pack, Shm, BATCH, MAX_FRAMES, MAX_SLOTS};
 use crate::signal::Signal;
 
 /// Wat nodig is om een plug-in (opnieuw) te laden.
@@ -72,6 +72,11 @@ pub struct Bridge {
     closing: AtomicBool,
     /// Volgnummer van verzoeken (alleen de audiothread telt).
     gen: AtomicU32,
+    /// De bundel van deze buffer (stap 6c, alleen de audiothread): zoveel ketens staan
+    /// klaar, met zoveel monsters, en het volgnummer waarmee hij verstuurd is (0 = geen).
+    queued: AtomicU32,
+    queued_frames: AtomicU32,
+    sent: AtomicU32,
     /// Hoe vaak de host te laat was.
     pub late: AtomicU64,
     pub crashes: AtomicU64,
@@ -103,6 +108,9 @@ impl Bridge {
             down: AtomicBool::new(true),
             closing: AtomicBool::new(false),
             gen: AtomicU32::new(0),
+            queued: AtomicU32::new(0),
+            queued_frames: AtomicU32::new(0),
+            sent: AtomicU32::new(0),
             late: AtomicU64::new(0),
             crashes: AtomicU64::new(0),
         });
@@ -296,7 +304,15 @@ impl Bridge {
         if slot >= MAX_SLOTS || self.down.load(Ordering::Acquire) || self.shm.ready(slot).load(Ordering::Acquire) == 0 {
             return None;
         }
+        if budget.is_zero() {
+            // De wachtgrens van deze buffer is al op: niet nog een verzoek erachteraan.
+            self.late.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
         let start = Instant::now();
+        if !self.settle(start + budget) {
+            return None;
+        }
         let mut out_stereo = stereo;
         let mut at = 0;
         while at < l.len() {
@@ -349,11 +365,18 @@ impl Bridge {
         if self.down.load(Ordering::Acquire) || slots.iter().any(|&s| s >= MAX_SLOTS || self.shm.ready(s).load(Ordering::Acquire) == 0) {
             return None;
         }
+        if budget.is_zero() {
+            self.late.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+        let start = Instant::now();
+        if !self.settle(start + budget) {
+            return None;
+        }
         for w in slots.windows(2) {
             self.shm.next(w[0]).store(w[1] as u32 + 1, Ordering::Release);
         }
         self.shm.next(last).store(0, Ordering::Release);
-        let start = Instant::now();
         let mut out_stereo = stereo;
         let mut at = 0;
         while at < l.len() {
@@ -387,6 +410,126 @@ impl Bridge {
             at += n;
         }
         Some(out_stereo)
+    }
+}
+
+/// Alle hosts tegelijk (stap 6c van docs/zware-sessies.md). Per buffer zet de motor elke
+/// keten klaar (`queue`), wekt elke host één keer (`kick`) en haalt de uitkomsten pas op
+/// als hij ze nodig heeft (`collect`), met één wachtgrens voor de hele buffer. Terwijl de
+/// hosts rekenen, mengt de motor de sporen zonder plug-ins. Alles mag in de audiothread.
+impl Bridge {
+    /// Een rij plug-ins (in deze host) klaarzetten voor de bundel van deze buffer: het
+    /// geluid gaat naar het eerste vak. Geeft false als het niet kan (host weg, een vak
+    /// nog niet geladen, buffer te groot, of een andere lengte dan de rest van de bundel);
+    /// dan rekent de motor de keten zoals vroeger.
+    pub fn queue(&self, slots: &[usize], l: &[f32], r: &[f32], stereo: bool) -> bool {
+        let (Some(&first), Some(&last)) = (slots.first(), slots.last()) else { return false };
+        let n = l.len();
+        if n == 0 || n > MAX_FRAMES || slots.iter().any(|&s| s >= MAX_SLOTS) {
+            return false;
+        }
+        // Het geluid gaat altijd naar het eerste vak: komt de keten niet in de bundel,
+        // dan haalt `collect` het daar ongemoeid terug.
+        // SAFETY: de motor is aan de beurt tot hij het verzoek schrijft.
+        unsafe {
+            self.shm.audio(first, 0)[..n].copy_from_slice(l);
+            self.shm.audio(first, 1)[..n].copy_from_slice(if stereo { &r[..n] } else { l });
+        }
+        if self.down.load(Ordering::Acquire) || slots.iter().any(|&s| self.shm.ready(s).load(Ordering::Acquire) == 0) {
+            return false;
+        }
+        let count = self.queued.load(Ordering::Relaxed) as usize;
+        if count >= MAX_SLOTS || (count > 0 && self.queued_frames.load(Ordering::Relaxed) as usize != n) {
+            return false;
+        }
+        for w in slots.windows(2) {
+            self.shm.next(w[0]).store(w[1] as u32 + 1, Ordering::Release);
+        }
+        self.shm.next(last).store(0, Ordering::Release);
+        self.shm.in_channels(first).store(if stereo { 2 } else { 1 }, Ordering::Release);
+        self.shm.batch(count).store(first as u32, Ordering::Release);
+        self.queued.store(count as u32 + 1, Ordering::Relaxed);
+        self.queued_frames.store(n as u32, Ordering::Relaxed);
+        true
+    }
+
+    /// Of de host verzoek `gen` (of een later) af heeft.
+    fn reached(&self, gen: u32) -> bool {
+        (self.shm.done().load(Ordering::Acquire).wrapping_sub(gen) as i32) >= 0
+    }
+
+    /// Ligt er nog een bundel bij de host, dan eerst wachten tot hij af is (hooguit tot
+    /// `until`): een los verzoek erachteraan zou het bundelverzoek overschrijven. False =
+    /// te laat (de bundel telt dan als te laat, de rest van de buffer gaat ongemoeid).
+    fn settle(&self, until: Instant) -> bool {
+        let gen = self.sent.load(Ordering::Relaxed);
+        if gen == 0 {
+            return true;
+        }
+        while !self.reached(gen) {
+            if Instant::now() >= until {
+                self.sent.store(0, Ordering::Relaxed);
+                self.late.fetch_add(1, Ordering::Relaxed);
+                return false;
+            }
+            std::hint::spin_loop();
+        }
+        true
+    }
+
+    /// De bundel versturen: één verzoek en één seintje. Niets klaar = niets.
+    pub fn kick(&self) {
+        let count = self.queued.swap(0, Ordering::Relaxed);
+        if count == 0 {
+            return;
+        }
+        let n = self.queued_frames.load(Ordering::Relaxed);
+        let gen = self.gen.fetch_add(1, Ordering::Relaxed).wrapping_add(1).max(1);
+        self.gen.store(gen, Ordering::Relaxed);
+        self.sent.store(gen, Ordering::Relaxed);
+        self.shm.request().store(pack(gen, BATCH | count as u16, n as u16), Ordering::Release);
+        self.signal.post();
+    }
+
+    /// De uitkomst van een keten uit de verstuurde bundel in `l` (en `r`). Wacht tot de
+    /// host de hele bundel af heeft, of tot `deadline` (None: de keten zat niet in de
+    /// bundel). None = te laat, host weg of niet in de bundel: dan krijgt `l`/`r` het
+    /// geluid van vóór de plug-ins terug (ongemoeid door).
+    pub fn collect(&self, slots: &[usize], l: &mut [f32], r: &mut [f32], stereo: bool, deadline: Option<Instant>) -> Option<bool> {
+        let (&first, &last) = (slots.first()?, slots.last()?);
+        let n = l.len().min(MAX_FRAMES);
+        let (l, r) = (&mut l[..n], &mut r[..n]);
+        let gen = self.sent.load(Ordering::Relaxed);
+        let mut ok = deadline.is_some() && gen != 0 && !self.down.load(Ordering::Acquire);
+        let deadline = deadline.unwrap_or_else(Instant::now);
+        while ok && !self.reached(gen) {
+            if Instant::now() >= deadline {
+                // Eén keer tellen per bundel, niet per spoor.
+                if self.sent.swap(0, Ordering::Relaxed) != 0 {
+                    self.late.fetch_add(1, Ordering::Relaxed);
+                }
+                ok = false;
+                break;
+            }
+            std::hint::spin_loop();
+        }
+        // SAFETY: de host is klaar met de bundel (done), of we lezen alleen de ingang van
+        // het eerste vak, waar de host nooit in schrijft.
+        unsafe {
+            if !ok {
+                l.copy_from_slice(&self.shm.audio(first, 0)[..n]);
+                if stereo {
+                    r.copy_from_slice(&self.shm.audio(first, 1)[..n]);
+                }
+                return None;
+            }
+            let out_stereo = self.shm.out_channels(last).load(Ordering::Acquire) >= 2;
+            l.copy_from_slice(&self.shm.audio(last, 2)[..n]);
+            if out_stereo {
+                r.copy_from_slice(&self.shm.audio(last, 3)[..n]);
+            }
+            Some(out_stereo)
+        }
     }
 }
 

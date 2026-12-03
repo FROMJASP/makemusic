@@ -7,6 +7,11 @@
 //! het verzoek (volgnummer, vak, aantal monsters) in één atomic, en wekt de
 //! host. De host rekent en zet `done` op het volgnummer. De motor wacht daar
 //! kort op (tot een grens) en leest het geluid terug.
+//!
+//! Een bundel (stap 6c): in plaats van één vak zet de motor een lijst begin-vakken
+//! in de bundellijst (`batch`) en zet hij in het verzoek `BATCH` plus het aantal.
+//! De host rekent elke keten uit de lijst en zet daarna één keer `done`. Zo gaan alle
+//! sporen van een buffer met één seintje naar elke host, en rekenen de hosts tegelijk.
 
 use std::fs::OpenOptions;
 use std::path::Path;
@@ -15,7 +20,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use memmap2::MmapMut;
 
 pub const MAGIC: u32 = 0x4f4d_4450; // "OMDP"
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// Zoveel plug-ins tegelijk.
 pub const MAX_SLOTS: usize = 256;
 /// Zoveel monsters per verzoek; een grotere buffer gaat in stukken.
@@ -25,7 +30,10 @@ const HEADER: usize = 64;
 const SLOT_FLAGS: usize = 64;
 const AUDIO_OFFSET: usize = HEADER + MAX_SLOTS * SLOT_FLAGS;
 const SLOT_AUDIO: usize = 4 * MAX_FRAMES * 4;
-pub const SIZE: usize = AUDIO_OFFSET + MAX_SLOTS * SLOT_AUDIO;
+const BATCH_OFFSET: usize = AUDIO_OFFSET + MAX_SLOTS * SLOT_AUDIO;
+pub const SIZE: usize = BATCH_OFFSET + MAX_SLOTS * 4;
+/// In het vakveld van een verzoek: dit is een bundel, de rest is het aantal ketens.
+pub const BATCH: u16 = 0x8000;
 
 pub struct Shm {
     map: MmapMut,
@@ -97,6 +105,12 @@ impl Shm {
         self.u32_at(24)
     }
 
+    /// Plek `i` in de bundellijst: het begin-vak van een keten (de motor schrijft, de host leest).
+    pub fn batch(&self, i: usize) -> &AtomicU32 {
+        assert!(i < MAX_SLOTS);
+        self.u32_at(BATCH_OFFSET + i * 4)
+    }
+
     fn flag(&self, slot: usize, i: usize) -> &AtomicU32 {
         assert!(slot < MAX_SLOTS && i < SLOT_FLAGS / 4);
         self.u32_at(HEADER + slot * SLOT_FLAGS + i * 4)
@@ -146,6 +160,8 @@ mod tests {
     fn een_verzoek_past_in_een_getal() {
         assert_eq!(unpack(pack(7, 300, 4096)), (7, 300, 4096));
         assert_eq!(unpack(pack(u32::MAX, u16::MAX, 1)), (u32::MAX, u16::MAX, 1));
+        // Een bundel van alle vakken past ook.
+        assert_eq!(unpack(pack(3, BATCH | MAX_SLOTS as u16, 128)), (3, BATCH | 256, 128));
     }
 
     #[test]

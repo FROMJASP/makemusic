@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
-use crate::fx::{chain_latency, run_chain, FxPass, FxPlan, FxSpec, Rack};
+use crate::fx::{begin_chain, chain_deadline, chain_latency, finish_chain, run_chain, FxPass, FxPlan, FxSpec, Hosts, Pending, Rack};
 use crate::disk::{DiskSource, Tap, BLOCK};
 use crate::varispeed::Kernel;
 
@@ -571,6 +571,11 @@ pub struct Mixdown {
     /// Per spoor de hoogste uitslag na fader en pan, links en rechts, sinds de
     /// meters het laatst gelezen werden.
     pub peaks: Vec<[f32; 2]>,
+    /// Stap 6c: per spoor (en groep) de keten die deze buffer bij een host ligt, de hosts
+    /// die een bundel hebben, en de wachtgrens van deze buffer (ook voor de master).
+    pend: Vec<Option<Pending>>,
+    hosts: Hosts,
+    pub deadline: Option<std::time::Instant>,
 }
 
 pub const MAX_TRACKS: usize = 512;
@@ -590,6 +595,9 @@ impl Mixdown {
             auto_g: vec![0.0; max_frames],
             auto_p: vec![0.0; max_frames],
             peaks: vec![[0.0; 2]; MAX_TRACKS],
+            pend: vec![None; MAX_TRACKS],
+            hosts: Hosts::default(),
+            deadline: None,
         }
     }
 
@@ -634,33 +642,62 @@ impl Mixdown {
                 self.bus_r[b][..n].fill(0.0);
             }
         }
+        // Stap 6c: één wachtgrens voor de hele buffer (sporen, groepen en master).
+        let start = std::time::Instant::now();
+        self.deadline = arr.tracks.iter().take(MAX_TRACKS).map(|t| &t.fx).chain(std::iter::once(&arr.master_fx)).find_map(|c| chain_deadline(c, rack, start, n));
+        // Eerst elk spoor met plug-ins van anderen tot aan die plug-ins rekenen en in de
+        // bundel van zijn host zetten; dan elke host één seintje, en ze rekenen tegelijk
+        // terwijl de motor hieronder de rest mengt.
+        if self.deadline.is_some() {
+            for (ti, t) in arr.tracks.iter().enumerate().take(MAX_TRACKS) {
+                self.pend[ti] = None;
+                if t.bus_slot.is_some() || t.fx.is_empty() {
+                    continue;
+                }
+                let (mono, left, right) = (&mut self.mono[..n], &mut self.left[..n], &mut self.right[..n]);
+                let ahead = (chain_latency(&t.fx, rack) as u64 + t.to_bus.map(|b| self.bus_lat[b]).unwrap_or(0) + master_lat).min(crate::fx::MAX_COMPENSATION as u64);
+                // Zonder plug-in van anderen in de keten verandert hier niets (ook geen render).
+                if !t.fx.iter().any(|p| p.kind == crate::fx::Kind::Plugin) {
+                    continue;
+                }
+                arr.render_track(ti, from + ahead, entry + ahead, mono, left, right);
+                fold_mono(t.stereo_src, mono, left, right);
+                // None (geen plek): straks gewoon; nog niets gerekend, alleen gelezen.
+                self.pend[ti] = begin_chain(&t.fx, rack, from + ahead, left, right, t.stereo_src, &mut self.hosts);
+            }
+            self.hosts.kick();
+        } else {
+            self.pend.iter_mut().take(arr.tracks.len().min(MAX_TRACKS)).for_each(|p| *p = None);
+        }
         for (ti, t) in arr.tracks.iter().enumerate().take(MAX_TRACKS) {
             if t.bus_slot.is_some() {
                 continue;
             }
             let (mono, left, right) = (&mut self.mono[..n], &mut self.left[..n], &mut self.right[..n]);
             let ahead = (chain_latency(&t.fx, rack) as u64 + t.to_bus.map(|b| self.bus_lat[b]).unwrap_or(0) + master_lat).min(crate::fx::MAX_COMPENSATION as u64);
-            let (has_mono, has_stereo) = arr.render_track(ti, from + ahead, entry + ahead, mono, left, right);
-            if t.fx.is_empty() {
-                if !has_mono && !has_stereo {
-                    continue;
-                }
-            } else {
-                // Door de inserts: ook in stilte, want een galm of echo klinkt na.
-                if t.stereo_src {
-                    for i in 0..n {
-                        left[i] += mono[i];
-                        right[i] += mono[i];
-                    }
-                    mono.fill(0.0);
-                } else {
-                    left.copy_from_slice(mono);
-                    mono.fill(0.0);
-                }
-                if !run_chain(&t.fx, rack, from + ahead, left, right, t.stereo_src) {
+            if let Some(p) = self.pend[ti].take() {
+                // Klaargezet in de bundel: de uitkomst ophalen en de rest van de keten.
+                mono.fill(0.0);
+                let deadline = self.deadline.unwrap_or(start);
+                if !finish_chain(&t.fx, rack, from + ahead, left, right, p, deadline) {
                     mono.copy_from_slice(left);
                     left.fill(0.0);
                     right.fill(0.0);
+                }
+            } else {
+                let (has_mono, has_stereo) = arr.render_track(ti, from + ahead, entry + ahead, mono, left, right);
+                if t.fx.is_empty() {
+                    if !has_mono && !has_stereo {
+                        continue;
+                    }
+                } else {
+                    // Door de inserts: ook in stilte, want een galm of echo klinkt na.
+                    fold_mono(t.stereo_src, mono, left, right);
+                    if !run_chain(&t.fx, rack, from + ahead, left, right, t.stereo_src, self.deadline) {
+                        mono.copy_from_slice(left);
+                        left.fill(0.0);
+                        right.fill(0.0);
+                    }
                 }
             }
             let (dl, dr): (&mut [f32], &mut [f32]) = match t.to_bus {
@@ -713,12 +750,30 @@ impl Mixdown {
                 pk[1] = pk[1].max(or.abs());
             }
         }
+        // De groepen met plug-ins van anderen ook in een bundel (na hun leden).
+        if self.deadline.is_some() {
+            for (ti, t) in arr.tracks.iter().enumerate().take(MAX_TRACKS) {
+                let Some(b) = t.bus_slot else { continue };
+                if t.fx.iter().any(|p| p.kind == crate::fx::Kind::Plugin) {
+                    let ahead = self.bus_lat[b] + master_lat;
+                    self.pend[ti] = begin_chain(&t.fx, rack, from + ahead, &mut self.bus_l[b][..n], &mut self.bus_r[b][..n], true, &mut self.hosts);
+                }
+            }
+            self.hosts.kick();
+        }
         // De groepen: hun bus door fader en pan naar de master.
         for (ti, t) in arr.tracks.iter().enumerate().take(MAX_TRACKS) {
             let Some(b) = t.bus_slot else { continue };
             if !t.fx.is_empty() {
                 let ahead = self.bus_lat[b] + master_lat;
-                run_chain(&t.fx, rack, from + ahead, &mut self.bus_l[b][..n], &mut self.bus_r[b][..n], true);
+                match self.pend[ti].take() {
+                    Some(p) => {
+                        finish_chain(&t.fx, rack, from + ahead, &mut self.bus_l[b][..n], &mut self.bus_r[b][..n], p, self.deadline.unwrap_or(start));
+                    }
+                    None => {
+                        run_chain(&t.fx, rack, from + ahead, &mut self.bus_l[b][..n], &mut self.bus_r[b][..n], true, self.deadline);
+                    }
+                }
             }
             let (bl, br) = (&self.bus_l[b][..n], &self.bus_r[b][..n]);
             let pk = &mut self.peaks[ti];
@@ -758,6 +813,20 @@ impl Mixdown {
             }
         }
     }
+}
+
+/// Een spoor met inserts gaat als links en rechts door de keten: mono komt in links
+/// (of, bij een stereobron, in allebei) en is daarna leeg.
+fn fold_mono(stereo_src: bool, mono: &mut [f32], left: &mut [f32], right: &mut [f32]) {
+    if stereo_src {
+        for i in 0..mono.len() {
+            left[i] += mono[i];
+            right[i] += mono[i];
+        }
+    } else {
+        left.copy_from_slice(mono);
+    }
+    mono.fill(0.0);
 }
 
 /// De automation van een spoor in de kladblokken: versterking (met demp en

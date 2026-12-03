@@ -187,7 +187,8 @@ impl Player {
             }
             // De inserts van de master, vóór de masterfader (zoals de export: de klik gaat erdoor).
             if !arr.master_fx.is_empty() {
-                run_chain(&arr.master_fx, &mut self.rack, pos + master_lat, &mut l[done..done + seg], &mut r[done..done + seg], true);
+                let deadline = self.mixdown.deadline;
+                run_chain(&arr.master_fx, &mut self.rack, pos + master_lat, &mut l[done..done + seg], &mut r[done..done + seg], true, deadline);
             }
             done += seg;
             pos += seg as u64;

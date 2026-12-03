@@ -44,7 +44,7 @@ fn main() {
         for f in (0..n).step_by(128) {
             let e = (f + 128).min(n);
             let b0 = Instant::now();
-            run_chain(&plans, &mut rack, f as u64, &mut l[f..e], &mut r[f..e], true);
+            run_chain(&plans, &mut rack, f as u64, &mut l[f..e], &mut r[f..e], true, None);
             worst = worst.max(b0.elapsed().as_secs_f64());
         }
         let used = t.elapsed().as_secs_f64() / secs as f64 * 100.0;

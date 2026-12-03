@@ -32,7 +32,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use clack_host::prelude::*;
 
 use crate::proto::{b64, Command, PluginInfo, Reply};
-use crate::shm::{unpack, Shm, MAX_FRAMES, MAX_SLOTS};
+use crate::shm::{unpack, Shm, BATCH, MAX_FRAMES, MAX_SLOTS};
 use crate::signal::Signal;
 use crate::vst3host;
 
@@ -768,6 +768,40 @@ impl ApplicationHandler<HostEvent> for App {
     }
 }
 
+/// Eén keten in de host: vanaf `slot` elk vak, met de uitgang als ingang van het volgende
+/// (stap 6b). Draait in de audiothread van de host.
+fn run_chain(shm: &Shm, units: &mut [Option<Unit>], mut slot: usize, frames: usize) {
+    if slot >= MAX_SLOTS {
+        return;
+    }
+    // Een keten: na dit vak het volgende, met de uitgang als ingang (stap 6b).
+    for _ in 0..MAX_SLOTS {
+        match units.get_mut(slot).and_then(|u| u.as_mut()) {
+            Some(u) => u.process(shm, slot, frames),
+            None => {
+                // Nog niet geladen: ongemoeid door.
+                let (il, ir, ol, or) = unsafe { (shm.audio(slot, 0), shm.audio(slot, 1), shm.audio(slot, 2), shm.audio(slot, 3)) };
+                ol[..frames].copy_from_slice(&il[..frames]);
+                or[..frames].copy_from_slice(&ir[..frames]);
+                shm.out_channels(slot).store(shm.in_channels(slot).load(Ordering::Acquire), Ordering::Release);
+            }
+        }
+        let next = shm.next(slot).load(Ordering::Acquire) as usize;
+        if next == 0 || next > MAX_SLOTS {
+            break;
+        }
+        let to = next - 1;
+        // SAFETY: de host is aan de beurt tot hij `done` zet; elk vak heeft eigen geheugen.
+        unsafe {
+            let (ol, or) = (shm.audio(slot, 2), shm.audio(slot, 3));
+            shm.audio(to, 0)[..frames].copy_from_slice(&ol[..frames]);
+            shm.audio(to, 1)[..frames].copy_from_slice(&or[..frames]);
+        }
+        shm.in_channels(to).store(shm.out_channels(slot).load(Ordering::Acquire), Ordering::Release);
+        slot = to;
+    }
+}
+
 /// Het hostproces. Komt terug als de motor stopt (of weg is).
 pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
     let shm = match Shm::open(shm_path) {
@@ -811,37 +845,21 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
                             }
                         }
                     }
-                    let (gen, slot, frames) = unpack(shm.request().load(Ordering::Acquire));
+                    let (gen, head, frames) = unpack(shm.request().load(Ordering::Acquire));
                     if gen == last {
                         continue;
                     }
                     last = gen;
-                    let (mut slot, frames) = (slot as usize, (frames as usize).min(MAX_FRAMES));
-                    // Een keten: na dit vak het volgende, met de uitgang als ingang (stap 6b).
-                    for _ in 0..MAX_SLOTS {
-                        match units.get_mut(slot).and_then(|u| u.as_mut()) {
-                            Some(u) => u.process(&shm, slot, frames),
-                            None => {
-                                // Nog niet geladen: ongemoeid door.
-                                let (il, ir, ol, or) = unsafe { (shm.audio(slot, 0), shm.audio(slot, 1), shm.audio(slot, 2), shm.audio(slot, 3)) };
-                                ol[..frames].copy_from_slice(&il[..frames]);
-                                or[..frames].copy_from_slice(&ir[..frames]);
-                                shm.out_channels(slot).store(shm.in_channels(slot).load(Ordering::Acquire), Ordering::Release);
-                            }
+                    let frames = (frames as usize).min(MAX_FRAMES);
+                    if head & BATCH != 0 {
+                        // Een bundel (stap 6c): elke keten uit de lijst, dan één keer klaar.
+                        let count = ((head & !BATCH) as usize).min(MAX_SLOTS);
+                        for i in 0..count {
+                            let first = shm.batch(i).load(Ordering::Acquire) as usize;
+                            run_chain(&shm, &mut units, first, frames);
                         }
-                        let next = shm.next(slot).load(Ordering::Acquire) as usize;
-                        if next == 0 || next > MAX_SLOTS {
-                            break;
-                        }
-                        let to = next - 1;
-                        // SAFETY: de host is aan de beurt tot hij `done` zet; elk vak heeft eigen geheugen.
-                        unsafe {
-                            let (ol, or) = (shm.audio(slot, 2), shm.audio(slot, 3));
-                            shm.audio(to, 0)[..frames].copy_from_slice(&ol[..frames]);
-                            shm.audio(to, 1)[..frames].copy_from_slice(&or[..frames]);
-                        }
-                        shm.in_channels(to).store(shm.out_channels(slot).load(Ordering::Acquire), Ordering::Release);
-                        slot = to;
+                    } else {
+                        run_chain(&shm, &mut units, head as usize, frames);
                     }
                     shm.done().store(gen, Ordering::Release);
                 }

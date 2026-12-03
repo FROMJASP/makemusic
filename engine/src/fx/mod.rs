@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ohmydaw_plugins::bridge::{Bridge, LoadSpec, Loaded};
 
@@ -55,11 +55,14 @@ pub fn scan_plugins(extra: &[String]) -> (Vec<ohmydaw_plugins::proto::PluginInfo
 /// Zoveel effecten kan de motor tegelijk hebben (512 sporen met tien inserts, plus wat ruimte).
 pub const MAX_FX_SLOTS: usize = 8192;
 
-/// Zoveel plug-ins per hostproces voordat er een volgende bij komt. Nu nog "pas als hij
-/// vol is": zolang de motor elke plug-in los vraagt, maakt verdelen het trager (elke host
-/// moet per verzoek wakker worden). Met verzoeken per keten en per host (stap 6b en 6c)
-/// gaat dit omlaag, zodat hosts naast elkaar rekenen.
-const PER_HOST: usize = ohmydaw_plugins::shm::MAX_SLOTS;
+/// Zoveel plug-ins per hostproces voordat er een volgende bij komt (tot `max_hosts`).
+/// Sinds stap 6c wordt elke host één keer per buffer gewekt en rekenen ze tegelijk, dus
+/// spreiden loont: 32 was het snelst gemeten (docs/zware-sessies.md). Een keten blijft in
+/// één host. `OHMYDAW_PER_HOST=<n>` om te meten.
+fn per_host() -> usize {
+    static V: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("OHMYDAW_PER_HOST").ok().and_then(|v| v.parse().ok()).unwrap_or(32).clamp(1, ohmydaw_plugins::shm::MAX_SLOTS))
+}
 
 /// Hoogstens zoveel hostprocessen: één per kern (min één voor de motor), tussen 2 en 16.
 fn max_hosts() -> usize {
@@ -527,37 +530,58 @@ pub fn chain_latency(chain: &[FxPlan], rack: &Rack) -> u32 {
 /// opgeeft is stuk of bedoelt iets anders.
 pub const MAX_COMPENSATION: u32 = 96_000;
 
+/// Een rij plug-ins van anderen vanaf `chain[i]` die achter elkaar staan en in dezelfde
+/// host zitten: de host, hun vakken en hoeveel, en of het live is (met de samplerate).
+fn plug_run<'a>(chain: &[FxPlan], rack: &'a Rack, i: usize) -> Option<(&'a Arc<Bridge>, [usize; MAX_RUN], usize, bool, f64)> {
+    let unit = |q: &FxPlan| rack.get(q.slot).and_then(|u| u.as_ref()).filter(|u| u.kind == q.kind).and_then(|u| u.plug());
+    let (bridge, first, realtime, sr) = unit(chain.get(i)?)?;
+    let mut slots = [0usize; MAX_RUN];
+    slots[0] = first;
+    let mut n = 1;
+    // `OHMYDAW_NO_CHAIN=1`: elke plug-in een eigen verzoek (om te vergelijken).
+    while !no_chain() && n < MAX_RUN && i + n < chain.len() {
+        match unit(&chain[i + n]) {
+            Some((b, s, _, _)) if Arc::ptr_eq(b, bridge) => {
+                slots[n] = s;
+                n += 1;
+            }
+            _ => break,
+        }
+    }
+    Some((bridge, slots, n, realtime, sr))
+}
+
+/// Hoe lang een verzoek mag duren: tot de wachtgrens van de buffer als die er is
+/// (stap 6c), anders live 60% van de buffertijd en offline ruim.
+fn budget_for(deadline: Option<Instant>, realtime: bool, frames: usize, sr: f64) -> Duration {
+    match deadline {
+        Some(d) => d.saturating_duration_since(Instant::now()),
+        None if realtime => Duration::from_secs_f64(frames as f64 / sr * 0.6),
+        None => Duration::from_secs(10),
+    }
+}
+
+/// De wachtgrens voor een hele buffer van `frames` monsters, als er een plug-in van
+/// anderen in de keten staat: live 60% van de buffertijd, offline tien seconden.
+pub fn chain_deadline(chain: &[FxPlan], rack: &Rack, start: Instant, frames: usize) -> Option<Instant> {
+    (0..chain.len()).find_map(|i| plug_run(chain, rack, i)).map(|(_, _, _, realtime, sr)| start + budget_for(None, realtime, frames, sr))
+}
+
 /// Een keten door: elk plan met zijn effect uit het rek (ontbreekt het, of is
-/// het van een andere soort, dan gaat het geluid er ongemoeid langs).
-pub fn run_chain(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f32], r: &mut [f32], mut stereo: bool) -> bool {
+/// het van een andere soort, dan gaat het geluid er ongemoeid langs). Met een
+/// `deadline` wacht de keten op plug-ins van anderen hooguit tot dan.
+pub fn run_chain(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f32], r: &mut [f32], mut stereo: bool, deadline: Option<Instant>) -> bool {
     let mut i = 0;
     while i < chain.len() {
         let p = &chain[i];
         // Plug-ins van anderen die achter elkaar staan en in dezelfde host zitten: in één
-        // verzoek (stap 6b). Lukt dat niet, dan zoals altijd één voor één.
-        if let Some((bridge, first, realtime, sr)) = rack.get(p.slot).and_then(|u| u.as_ref()).filter(|u| u.kind == p.kind).and_then(|u| u.plug()) {
-            let mut slots = [0usize; MAX_RUN];
-            slots[0] = first;
-            let mut n = 1;
-            while n < MAX_RUN && i + n < chain.len() {
-                let q = &chain[i + n];
-                match rack.get(q.slot).and_then(|u| u.as_ref()).filter(|u| u.kind == q.kind).and_then(|u| u.plug()) {
-                    Some((b, s, _, _)) if Arc::ptr_eq(b, bridge) => {
-                        slots[n] = s;
-                        n += 1;
-                    }
-                    _ => break,
-                }
-            }
-            if n > 1 && !no_chain() {
-                let budget = if realtime { Duration::from_secs_f64(l.len() as f64 / sr * 0.6) } else { Duration::from_secs(10) };
-                let bridge = bridge.clone();
-                if let Some(st) = bridge.process_chain(&slots[..n], l, r, stereo, budget) {
-                    stereo = st;
-                    i += n;
-                    continue;
-                }
-            }
+        // verzoek (stap 6b). Lukt dat niet, dan ongemoeid door.
+        if let Some((bridge, slots, n, realtime, sr)) = plug_run(chain, rack, i) {
+            let budget = budget_for(deadline, realtime, l.len(), sr);
+            let out = if n > 1 { bridge.process_chain(&slots[..n], l, r, stereo, budget) } else { bridge.process(slots[0], l, r, stereo, budget) };
+            stereo = out.unwrap_or(stereo);
+            i += n;
+            continue;
         }
         if let Some(Some(u)) = rack.get_mut(p.slot) {
             if u.kind == p.kind {
@@ -567,6 +591,87 @@ pub fn run_chain(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f32], r:
         i += 1;
     }
     stereo
+}
+
+/// Een keten die in de bundel van deze buffer staat (stap 6c): tot `at` is gerekend,
+/// de rij plug-ins `at..at + n` ligt bij de host.
+#[derive(Clone, Copy, Debug)]
+pub struct Pending {
+    at: usize,
+    n: usize,
+    stereo: bool,
+    batched: bool,
+}
+
+/// De hosts met een bundel in deze buffer. Vaste ruimte: vol is vol (dan rekent een
+/// keten zoals vroeger), zodat de audiothread nooit geheugen vraagt.
+pub struct Hosts(Vec<Arc<Bridge>>);
+
+impl Default for Hosts {
+    fn default() -> Hosts {
+        Hosts(Vec::with_capacity(MAX_HOSTS))
+    }
+}
+
+/// Zoveel hosts kunnen tegelijk een bundel hebben.
+const MAX_HOSTS: usize = 128;
+
+impl Hosts {
+    fn has_room(&self, b: &Arc<Bridge>) -> bool {
+        self.0.iter().any(|h| Arc::ptr_eq(h, b)) || self.0.len() < self.0.capacity()
+    }
+    fn add(&mut self, b: &Arc<Bridge>) {
+        if !self.0.iter().any(|h| Arc::ptr_eq(h, b)) && self.0.len() < self.0.capacity() {
+            self.0.push(b.clone());
+        }
+    }
+    /// Elke host één seintje: ze rekenen nu allemaal tegelijk.
+    pub fn kick(&mut self) {
+        for h in &self.0 {
+            h.kick();
+        }
+        // De klonen gaan weg, de hosts zelf niet (het rek houdt ze vast).
+        self.0.clear();
+    }
+}
+
+/// `OHMYDAW_NO_BATCH=1`: geen bundels, elke keten wacht zelf (om te vergelijken).
+pub fn no_batch() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var_os("OHMYDAW_NO_BATCH").is_some())
+}
+
+/// Stap 6c, eerste helft: de keten rekenen tot zijn eerste rij plug-ins van anderen en
+/// die in de bundel van zijn host zetten. None als er geen plug-in van anderen in staat
+/// (of er geen plek is): dan rekent de motor de keten in één keer met `run_chain`, en
+/// is er hier nog niets gerekend.
+pub fn begin_chain(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool, hosts: &mut Hosts) -> Option<Pending> {
+    if no_batch() || l.len() > ohmydaw_plugins::shm::MAX_FRAMES {
+        return None;
+    }
+    let at = (0..chain.len()).find(|&i| plug_run(chain, rack, i).is_some())?;
+    if !hosts.has_room(plug_run(chain, rack, at)?.0) {
+        return None;
+    }
+    let stereo = run_chain(&chain[..at], rack, from, l, r, stereo, None);
+    let (bridge, slots, n, _, _) = plug_run(chain, rack, at)?;
+    let batched = bridge.queue(&slots[..n], l, if stereo { &*r } else { &*l }, stereo);
+    if batched {
+        hosts.add(bridge);
+    }
+    Some(Pending { at, n, stereo, batched })
+}
+
+/// Stap 6c, tweede helft: de uitkomst van de host ophalen (hooguit tot `deadline`) en de
+/// rest van de keten rekenen. Geeft terug of het daarna stereo is.
+pub fn finish_chain(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f32], r: &mut [f32], p: Pending, deadline: Instant) -> bool {
+    let mut stereo = p.stereo;
+    if let Some((bridge, slots, n, _, _)) = plug_run(chain, rack, p.at) {
+        let slots = &slots[..n.min(p.n)];
+        let got = bridge.collect(slots, l, r, stereo, p.batched.then_some(deadline));
+        stereo = got.unwrap_or(stereo);
+    }
+    run_chain(&chain[p.at + p.n..], rack, from, l, r, stereo, Some(deadline))
 }
 
 /// Zoveel plug-ins hoogstens in één verzoek.
@@ -641,7 +746,7 @@ impl FxBuilder {
         }
         let least = self.bridges.iter().min_by_key(|b| b.count()).cloned();
         let b = match least {
-            Some(b) if b.count() < PER_HOST || (self.bridges.len() >= max_hosts() && b.count() < ohmydaw_plugins::shm::MAX_SLOTS) => b,
+            Some(b) if b.count() < per_host() || (self.bridges.len() >= max_hosts() && b.count() < ohmydaw_plugins::shm::MAX_SLOTS) => b,
             _ => {
                 let exe = match &self.plughost {
                     Some(p) => p.clone(),
@@ -664,6 +769,11 @@ impl FxBuilder {
     /// Alle inserts met een geladen plug-in.
     pub fn plugin_ids(&self) -> Vec<String> {
         self.plugins.keys().cloned().collect()
+    }
+
+    /// Hoe vaak een host te laat was (dan klonk die buffer zonder zijn plug-ins), en hoeveel hosts er zijn.
+    pub fn plugin_late(&self) -> (u64, usize) {
+        (self.bridges.iter().map(|b| b.late.load(std::sync::atomic::Ordering::Relaxed)).sum(), self.bridges.len())
     }
 
     /// Wat de host uit zichzelf meldde (gecrasht, opnieuw, toestand veranderd).
@@ -874,7 +984,7 @@ mod tests {
         let n = 48000;
         let x: Vec<f32> = (0..n).map(|i| (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / 48000.0).sin() * 0.5).collect();
         let (mut l, mut r) = (x.clone(), vec![0.0; n]);
-        assert!(!run_chain(&plans, &mut rack, 0, &mut l, &mut r, false));
+        assert!(!run_chain(&plans, &mut rack, 0, &mut l, &mut r, false, None));
         // Even hard (de lage snee schuift de fase op 1 kHz een beetje, niet het volume).
         let rms = |v: &[f32]| (v.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / v.len() as f64).sqrt();
         let ratio = rms(&l[n / 2..]) / rms(&x[n / 2..]);

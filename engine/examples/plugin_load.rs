@@ -4,6 +4,10 @@
 //! kost en hoeveel buffers te laat waren.
 //!
 //! cargo run --release -p ohmydaw-engine --example plugin_load [-- <sporen> <per spoor> <naamdeel>]
+//!
+//! Vergelijken: `OFFLINE=1` (geen wachtgrens, dus nooit te laat) geeft een controlegetal dat
+//! met en zonder bundels (`OHMYDAW_NO_BATCH=1`) en ketens (`OHMYDAW_NO_CHAIN=1`) gelijk moet
+//! zijn. `OHMYDAW_PER_HOST=<n>` zet hoeveel plug-ins een host krijgt voor de volgende komt.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -60,6 +64,8 @@ fn main() {
         click_audible: false,
     };
     let mut b = FxBuilder::new(sr);
+    // OFFLINE=1: zoals de export (ruime wachtgrens), om de uitvoer bit voor bit te vergelijken.
+    b.realtime = std::env::var_os("OFFLINE").is_none();
     let t = Instant::now();
     let mut pass = b.pass();
     let arr = Arrangement::build_fx(&spec, &samples, sr, &mut pass);
@@ -77,10 +83,14 @@ fn main() {
     let mut times = vec![];
     let mut sum = 0f64;
     for k in 0..n {
+        // `render` telt op bij wat er staat (zoals de geluidskaart-callback na het wissen).
+        l.fill(0.0);
+        r.fill(0.0);
         let t = Instant::now();
         player.render(&arr, &map, ctl, (k * buf) as u64, &mut l, &mut r);
         times.push(t.elapsed().as_secs_f64() / budget * 100.0);
-        sum += l.iter().chain(r.iter()).enumerate().map(|(i, v)| *v as f64 * (1.0 + (i % 7) as f64)).sum::<f64>();
+        let part = l.iter().chain(r.iter()).enumerate().map(|(i, v)| *v as f64 * (1.0 + (i % 7) as f64)).sum::<f64>();
+        sum += part;
     }
     println!("controlegetal {sum:.9}");
     let late = times.iter().filter(|v| **v > 100.0).count();
@@ -92,4 +102,6 @@ fn main() {
         times[n * 99 / 100],
         times[n - 1]
     );
+    let (host_late, hosts) = b.plugin_late();
+    println!("{hosts} hosts, {host_late} keer een host te laat (die buffer zonder zijn plug-ins)");
 }

@@ -79,8 +79,40 @@ Stap 6b (0.31.0): plug-ins die achter elkaar op een spoor staan (in dezelfde hos
 de host geeft de uitgang van de een door aan de volgende (`next` per vak in het gedeelde geheugen) en
 wordt één keer gewekt. Uitvoer bit voor bit gelijk aan één voor één (`OHMYDAW_NO_CHAIN=1` om te
 vergelijken). 32 sporen x 3: mediaan 7% in plaats van 12%, zwaarste buffer 36% in plaats van 66 tot
-124%. 150 x 3 (op een drukke Mini): mediaan 91% in plaats van 253%. Nog niet: 6c (hosts tegelijk laten
-rekenen) en de wachtgrens per verzoek in plaats van per buffer.
+124%. 150 x 3 (op een drukke Mini): mediaan 91% in plaats van 253%.
+
+Stap 6c (0.32.0): alle hosts rekenen tegelijk. Per buffer zet de motor eerst elk spoor met plug-ins
+van anderen klaar tot aan die plug-ins (`begin_chain`: render, eigen effecten ervoor, geluid naar het
+eerste vak, het begin-vak in de bundellijst van zijn host, `Bridge::queue`), wekt dan elke host één
+keer (`Hosts::kick`, één verzoek met `BATCH` en het aantal ketens, shm VERSION 3), en mengt daarna in
+de gewone volgorde: sporen zonder plug-ins terwijl de hosts rekenen, en bij een klaargezet spoor de
+uitkomst ophalen (`finish_chain`, `Bridge::collect`) en de rest van de keten. Groepen met plug-ins
+krijgen na hun leden een eigen bundel. Eén wachtgrens per buffer (`Mixdown::deadline`, live 60% van de
+buffertijd, ook voor de master) in plaats van 60% per verzoek; is hij op, dan gaat de rest ongemoeid
+door en telt de host één keer als te laat. Een los verzoek naar een host met een lopende bundel
+(een keten die over twee hosts verdeeld is) wacht eerst tot die bundel af is (`settle`). Nu elke host
+één keer per buffer wakker wordt, loont spreiden: een nieuwe host na 32 plug-ins (`per_host`, was 256),
+tot één per kern. `OHMYDAW_NO_BATCH=1` en `OHMYDAW_PER_HOST=<n>` om te vergelijken.
+
+Klank: offline (`OFFLINE=1` in `plugin_load`, nooit te laat) bit voor bit gelijk met en zonder bundels
+en ketens, 40 x 3 en 150 x 3, met 2 en met 11 hosts. Gemeten (AUBandpass, buffer 128, oud en nieuw om
+en om, twee rondes, Mini met load 4 tot 5 en een headless Chrome van een andere sessie):
+
+| | 0.31.0 | 0.32.0 |
+|---|---|---|
+| 8 x 1 | mediaan 2%, zwaarste 11 tot 46% | 1%, zwaarste 6 tot 8% (1 host) |
+| 32 x 3 | 12 tot 13%, 99% 18 tot 46%, 0 tot 3 te laat | 3 tot 4%, 99% 7 tot 18%, 0 te laat (3 hosts) |
+| 128 x 1 | 37%, 99% 59 tot 80%, 2 tot 8 te laat | 8 tot 10%, 99% 16 tot 33%, 0 tot 1 te laat (4 hosts) |
+| 150 x 3 | 72 tot 77%, 99% 106 tot 134%, 19 tot 59 te laat | 12 tot 13%, 99% 17 tot 23%, 0 tot 1 te laat (11 hosts) |
+
+"Te laat" is een buffer boven 100% (de kaart mist hem). Daarnaast telt de meetlat nu hoe vaak een host
+zijn grens niet haalde (die buffer klonk zonder zijn plug-ins): bij 150 x 3 11 tot 51 keer op 1125
+buffers, bij kleinere sessies 0 tot 4. De oude versie telde dat niet, maar liet bij 150 x 3 met
+wachten per verzoek ook veel plug-ins vallen. Les uit het meten: de meetlat zette de buffers niet op
+nul (`render` telt op), dus het controlegetal van 6a en 6b zei niets; de tijden wel.
+
+Nog niet: hosts rekenen hun ketens nog achter elkaar (een host met meer threads), en vooruit rekenen
+(stap 7) zodat een te late host niet meteen een gat geeft.
 
 Losse uitschieters in de zwaarste buffer komen even vaak voor als alles in het geheugen staat
 (`MEM=1`): dat is een gewone thread op een drukke Mini, niet de schijf. De audiothread van de motor
@@ -170,7 +202,8 @@ gedaan.
 4. **Golfvormen uit peakbestanden**, ook voor oude takes: die worden één keer op de achtergrond
    uitgerekend.
 5. **Rekenen op alle kernen** (graaf en werkthreads).
-6. **Plug-ins per keten en meer hostprocessen.**
+6. **Plug-ins per keten en meer hostprocessen.** (Af, 3-12-2026: 6a meer hosts 0.30.2, 6b een keten in één
+   verzoek 0.31.0, 6c alle hosts tegelijk met één wachtgrens per buffer 0.32.0.)
 7. **Vooruit rekenen** voor sporen zonder live ingang.
 8. **Tijdlijn en meters op canvas.**
 9. **Status en meters via gedeeld geheugen.**

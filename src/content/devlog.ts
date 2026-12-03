@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.32.0",
+    title: "Big plugin sessions, much lighter",
+    items: [
+      "Plugins on different tracks now work at the same time instead of waiting for each other. A session with 450 plugins uses about a sixth of the time per buffer it used to, and dropouts went from dozens to almost none in our tests.",
+      "Plugins are spread over more helper processes sooner, so they use more of your computer's cores. A track still keeps its plugins together.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.31.0",
     title: "Room for hundreds of plugins",
     items: [
