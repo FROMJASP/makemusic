@@ -87,6 +87,13 @@ audiospoor "Reverb" met de reverb op 100% nat, uitgang naar de master, en een se
 `verify:parity` krijgt een variant "sends": pre en post, een aux met reverb, een send met een lijn, een
 aux in een groep. Moet onder -50 dB.
 
+## Gebouwd (3-12-2026, app 0.42.0)
+
+Stap 1 tot en met 5 hieronder zijn af. `verify:parity` variant `sends` haalt -101 dB (pre en post, een send met een
+lijn, aux naar aux, een aux in een groep, een spoor met eigen geluid dat ook een send ontvangt). Een app tot en met
+0.32 laadt het scherm van de server en kent geen sends in de motor: daar klinken ze in de app niet (wel in de export).
+De vertraaglijnen voor PDC zijn 16384 monsters lang (340 ms bij 48 kHz) en er zijn er 32; daarboven geen compensatie.
+
 ## Volgorde van bouwen
 
 1. Dit plan, `sends.ts` met tests in `verify:theory` (graaf, kringen, volgorde, solo, aux-herkenning,

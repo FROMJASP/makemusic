@@ -92,6 +92,47 @@ async function glide(p, from, to, ms = 700) {
 }
 
 const SHOTS = {
+  // 2026-12-03: sends en aux-sporen: New aux with Reverb vanuit een send-vak, niveau slepen, tweede spoor erbij
+  sends: () =>
+    clip(
+      "sends",
+      async (p) => {
+        await project(p, { tracks: 3, drums: false });
+        await p.locator("button", { hasText: /^Mix$/ }).first().click();
+        await p.waitForTimeout(600);
+      },
+      async (p) => {
+        const strip = (i) => p.locator(".mixer:not(.inspector) .strip:not(.master)").nth(i);
+        const add = async (i) => {
+          const b = await strip(i).locator(".sec.snd .slot.add").boundingBox();
+          await glide(p, { x: b.x + 40, y: b.y + 120 }, { x: b.x + b.width / 2, y: b.y + b.height / 2 }, 500);
+          await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+          await p.waitForTimeout(700);
+        };
+        const pick = async (re) => {
+          const it = await p.locator(".ctxmenu button", { hasText: re }).first().boundingBox();
+          await glide(p, { x: it.x + 10, y: it.y - 20 }, { x: it.x + 40, y: it.y + it.height / 2 }, 400);
+          await p.mouse.click(it.x + 40, it.y + it.height / 2);
+          await p.waitForTimeout(900);
+        };
+        const level = async (i, frac) => {
+          const b = await strip(i).locator(".slot.snd").first().boundingBox();
+          const y = b.y + b.height / 2;
+          await glide(p, { x: b.x + 20, y: y + 30 }, { x: b.x + b.width * 0.78, y }, 300);
+          await p.mouse.down();
+          await glide(p, { x: b.x + b.width * 0.78, y }, { x: b.x + b.width * frac, y }, 700);
+          await p.mouse.up();
+          await p.waitForTimeout(700);
+        };
+        await add(1);
+        await pick(/New aux with Reverb/);
+        await level(1, 0.55);
+        await add(2);
+        await pick(/^Reverb$/);
+        await level(2, 0.4);
+      },
+      { x: 0, y: 70, width: 900, height: 420 },
+    ),
   // 2026-12-03: MIDI-sporen: spoor erbij, noten tekenen in de piano roll, blok op de tijdlijn
   midi: () =>
     clip(

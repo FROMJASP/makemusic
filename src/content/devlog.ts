@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.42.0",
+    title: "Sends and aux tracks",
+    items: [
+      "Every track now has sends, under the inserts in the mixer and the inspector. Drag a send sideways for its level (Shift for fine), drag the dot on the right for its pan, double-click to reset. Click it for pre or post fader, off, another destination, automation or remove.",
+      "Right-click an empty send and pick New aux with Reverb (or Delay): you get a track with the effect fully wet and a send to it. With several tracks selected they all send to the same aux.",
+      "There is no special aux track. A track without recordings that receives sends is an aux, and shows AUX instead of an input. You can send to any track or group, as long as it doesn't loop back.",
+      "Solo a track and the reverb it feeds plays along. Send levels can be automated like the fader. Sends sound the same while playing, in the engine and in the export, and stems of an aux include what's sent to it.",
+    ],
+    media: [{ src: "/devlog/sends.mp4", alt: "A send to a new reverb aux in the mixer, then a second track sending to it", caption: "New aux with Reverb, straight from a send." }],
+  },
+  {
+    date: "2026-12-03",
     version: "0.41.0",
     title: "MIDI on any track",
     items: [

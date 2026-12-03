@@ -470,6 +470,19 @@ nooit een tweede.
   `notes` en `instrument` in de spec van een gewoon spoor, naast zijn regions. Export met MIDI via de motor (`usesMidi`).
   `verify:parity` variant "midi" vergelijkt met een losse rekensom in `scripts/parity.mjs` (verander je een preset, dan
   ook daar). Instrument-plug-ins: nog niet (`INSTRUMENT_PLUGINS` uit). Test: `.qa-out/site/midi.mjs`.
+- **Sends en aux-sporen** (3-12-2026, app 0.42.0, plan en keuzes in `docs/sends.md`): `TrackSpec.sends` (`id`, `to`,
+  `db`, `pan`, `pre`, `off`), regels in `src/lib/sends.ts` (in `verify:theory`): `routedSends`/`liveSends` (kringen en
+  verdwenen doelen tellen niet, uitgezet telt wel voor kringen), `canSend`, `routeOrder` (lagen), `audibleOf` (solo
+  stroomafwaarts: een gesoloed spoor laat zijn groep en send-doelen klinken; vervangt de oude `audible` in EditWindow),
+  `isAux` (geen soort: een audiospoor zonder eigen geluid dat sends ontvangt; kop en strook tonen AUX, geen opnameknoppen),
+  `withNewAux` ("New aux with Reverb/Delay", effect op 100% nat met de nieuwe `dry`-schuif 0). Signaalweg: inserts, Ø,
+  [pre], fader en volumelijn, [post], pan. Mixer: `ch.pre` (fase en `on`) en `setSends`; export: `strip()` in bounce.ts
+  (eerst alle kanalen, dan verbinden; stem van een aux is wat erin gestuurd wordt); motor: `SendSpec`, `Routing`, elk spoor
+  dat iets ontvangt is een bus (`bus_slot`), bussen per laag na de bronnen (`bus_order`), `route()` doet sends en uitgang,
+  PDC over sends met vertraaglijnen (`Ring`, 32 x 16384 monsters). Automation `send:<id>` (dB, faderschaal). UI: `SendSlot`
+  in MixWindow, menu's in `sendMenu.ts` (gedeeld met RemoteMix, actie `send`), teksten `src/i18n/sends.ts`. Testen:
+  `verify:parity` variant `sends` (-101 dB), motortests `sends_naar_een_aux`, `de_graaf_...`, `.qa-out/site/sends.mjs`.
+  Nog niet: send op de ingang bij meeluisteren, sidechain.
 - **Drumblokken knippen** (1-12-2026): Mod+E knipt ook drumblokken (`splitClip` in
   drums.ts, in `verify:theory`). `DrumClip.offset` is waar in het patroon het blok begint;
   `hitsInRange` en de tekening (`clipPhase`) volgen die, ook bij links bijsnijden en `placeClip`.
