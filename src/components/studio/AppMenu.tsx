@@ -45,7 +45,7 @@ function own(id: string, go: (href: string) => void): boolean {
     return true;
   }
   // De panelen en de weergave horen bij de indeling (deze computer); die kan het menu zelf zetten.
-  const panel = id === "view:tracks" ? "tracks" : id === "view:inspector" ? "inspector" : id === "view:panel" ? "panel" : null;
+  const panel = id === "view:tracks" ? "tracks" : id === "view:inspector" ? "inspector" : id === "view:panel" ? "panel" : id === "view:browser" ? "browser" : null;
   if (panel) return void setLayout(togglePanel(layoutNow(), panel)), true;
   if (id === "view:vertical") return void setLayout({ ...layoutNow(), vertical: !layoutNow().vertical }), true;
   if (id === "view:waveDb") {
@@ -56,7 +56,7 @@ function own(id: string, go: (href: string) => void): boolean {
 }
 
 /** Ids die het menu zelf afhandelt en die in de studio aan moeten staan. */
-const STUDIO_ONLY = new Set(["view:tracks", "view:inspector", "view:panel", "view:vertical", "view:waveDb"]);
+const STUDIO_ONLY = new Set(["view:tracks", "view:inspector", "view:panel", "view:browser", "view:vertical", "view:waveDb"]);
 
 export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
   const [on, setOn] = useState(false);
@@ -165,6 +165,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         { sep: true },
         { id: "view:tracks", text: s.layTracks, accel: keyOf("toggleTracks"), check: true },
         { id: "view:inspector", text: s.viewInspector, accel: keyOf("inspector"), check: true },
+        { id: "view:browser", text: s.viewBrowser, accel: keyOf("toggleBrowser"), check: true },
         { id: "view:panel", text: s.viewPanel, accel: keyOf("togglePanel"), check: true },
         { id: "view:capture", text: s.captureShow, check: true },
         c("showHidden"),
@@ -270,6 +271,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         if (id === "view:tracks") v = layout.left.includes("tracks") || layout.right.includes("tracks");
         if (id === "view:inspector") v = layout.left.includes("inspector") || layout.right.includes("inspector");
         if (id === "view:panel") v = layout.left.includes("panel") || layout.right.includes("panel");
+        if (id === "view:browser") v = layout.left.includes("browser") || layout.right.includes("browser");
         if (id === "view:vertical") v = !!layout.vertical;
         if (id === "view:waveDb") v = (layout.waveform ?? "db") === "db";
         void ref.setChecked(!!v).catch(() => {});

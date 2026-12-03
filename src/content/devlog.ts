@@ -14,6 +14,20 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.69.0",
+    title: "The browser, like in Ableton",
+    items: [
+      "The browser is its own panel now, on the left by default and hidden until you open it: View > Browser, Cmd/Ctrl+B, or click its edge. Drag it to the other side or make it wider, like any panel. It works in Edit and in Mix.",
+      "On the left your places: the clips of this project, the built-in instruments and audio effects, your plug-ins, and your sample folders. On the right the folder or list, with search on top. Search looks everywhere at once.",
+      "Click a sample to hear it, with a small waveform at the bottom. Auto preview plays whatever you select, so you can walk through a folder with the arrow keys.",
+      "Drag anything onto a track: a sample or clip lands where the line shows, an instrument or effect goes on that track. Drop it below the tracks for a new track, or on a channel strip in the mixer. Enter puts it on the selected track at the cursor.",
+      "The whole browser works from the keyboard: arrows, left and right to open folders or jump between places and list, Enter, Space to listen, and just start typing to search.",
+      "In the app your sample folders stay, also after a restart (the app reads them from disk itself).",
+    ],
+    media: [{ src: "/devlog/browser.jpg", alt: "The browser on the left: places Clips, Instruments, Audio Effects and a Drums folder; the Kicks folder open with Kick Dry 01 selected and its waveform at the bottom", caption: "Places on the left, the folder on the right, preview at the bottom." }],
+  },
+  {
+    date: "2026-12-03",
     version: "0.68.0",
     title: "A calmer Voice-over workspace",
     items: [

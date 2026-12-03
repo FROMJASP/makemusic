@@ -114,7 +114,9 @@ import { MeterRuler, meterGrid, TempoRuler } from "./TempoRulers";
 import { useHotkeys } from "./Hotkeys";
 import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
-import { SampleBrowser } from "./SampleBrowser";
+import { Browser } from "./Browser";
+import { DEVICE_DRAG, isInstrumentDevice, readDevice, type BrowserDevice } from "@/lib/browserItems";
+import { BROWSER } from "@/i18n/browser";
 import { fileAt, SAMPLE_DRAG } from "@/lib/sampleLibrary";
 import { PluginPicker } from "./PluginPicker";
 import { ClipsList, TAKE_DRAG, type ClipRow, type RegionRow } from "./ClipsList";
@@ -706,7 +708,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }, [barW]);
   /** Welk paneel rechts open staat. */
   const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge" | "files" | "clips" | "video">(
-    saved0.tab && (saved0.tab !== "challenge" || challenge) ? saved0.tab : challenge ? "challenge" : "theory",
+    // Files staat sinds 0.69.0 in de browser (een eigen paneel); een project dat daar stond opent op Clips.
+    saved0.tab === "files" ? "clips" : saved0.tab && (saved0.tab !== "challenge" || challenge) ? saved0.tab : challenge ? "challenge" : "theory",
   );
   /** Welk spoor hernoemd wordt, en waar: in de sporenlijst of in de spoorkop. */
   const [renaming, setRenaming] = useState<{ id: string; at: "side" | "head" } | null>(null);
@@ -788,7 +791,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setSelTracks(new Set([id]));
       // Meteen een naam geven: het veld staat open en geselecteerd, met snelle keuzes eronder.
       setRenaming({ id, at: "head" });
-      return;
+      return id;
     }
     const newId = crypto.randomUUID();
     update((d) => {
@@ -802,6 +805,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
     setSelected(newId);
     setSelTracks(new Set([newId]));
+    return newId;
   }
 
   // ---------------------------------------------------------------- spoorhoogte
@@ -3069,6 +3073,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const fileInput = useRef<HTMLInputElement>(null);
   const importAt = useRef<{ trackId: string; at: number } | null>(null);
   const [dropLane, setDropLane] = useState<string | null>(null);
+  /** Waar iets uit de browser zou landen (maat), voor de lijn tijdens het slepen. */
+  const [dropBar, setDropBar] = useState<number | null>(null);
   function askImport(trackId = selected, at = cursor) {
     setAddMenu(false);
     importAt.current = { trackId, at };
@@ -3615,6 +3621,25 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // staat alleen wat elk commando doet. A tot G typen een akkoord, behalve als
   // je set zo'n letter aan een commando gegeven heeft.
   const hot = useHotkeys();
+  /** De browser (Ableton): een eigen paneel, in Edit en in Mix. */
+  const browserPanel = shownPanel("browser") && (
+    <div data-panel="browser" className={`bpanel lpanel ${panelAt("browser")} ${panelDrag.dragging === "browser" ? "lifted" : ""}`} style={{ order: panelOrder("browser"), width: layout.widths?.browser }}>
+      <PanelResizer p="browser" side={panelAt("browser") === "at-left" ? "left" : "right"} s={s} />
+      {customizing && <PanelOverlay p="browser" s={s} />}
+      <div className="ph" onPointerDown={panelDrag.start("browser")} title={s.dragPanelHint}>
+        <span className="pt">{BROWSER.title}</span>
+        <button className="b dark hidep" title={BROWSER.hide} {...hot.hk("toggleBrowser")} onClick={() => setLayout(togglePanel(layout, "browser"))}>×</button>
+      </div>
+      <Browser
+        s={s}
+        clips={clipRows}
+        plugins={native && enginePlugins()}
+        onAddFile={(f) => !recording && void importFiles([f], selected, cursor)}
+        onPlaceClip={(t) => placeTakeAt(t, selected, cursor)}
+        onDevice={(d) => applyDevice(selected, d)}
+      />
+    </div>
+  );
   const cmdRun = useRef<Partial<Record<CommandId, (e: Event) => void>>>({});
   const chordLetter = useRef<(e: KeyboardEvent) => boolean>(() => false);
   const keys = useRef({ stop: () => {} });
@@ -3666,6 +3691,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       groupTracks: () => groupSelected(),
       toggleTracks: () => setLayout(togglePanel(layoutNow(), "tracks")),
       togglePanel: () => setLayout(togglePanel(layoutNow(), "panel")),
+      toggleBrowser: () => setLayout(togglePanel(layoutNow(), "browser")),
       customizeLayout: () => { setView("edit"); setCustomizing((v) => !v); },
       showHidden: () => setRevealHidden((v) => !v),
       showAutomation: () => toggleAllAuto(),
@@ -4437,6 +4463,68 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: `${s.fxPlugins}…`, hint: plugins.scanning ? s.fxScanning : n ? String(n) : undefined, onClick: () => setPluginPick({ mode: "effect", strip }) },
     ];
   };
+  /**
+   * Iets uit de browser op een spoor zetten: een instrument vooraan in de keten, of een effect
+   * achteraan in de inserts (de master neemt alleen effecten). Zonder spoor gebeurt er niets.
+   */
+  function applyDevice(trackId: string | null, dev: BrowserDevice) {
+    if (recording || !trackId) return;
+    const tr = trackId === "__master" ? null : tracks.find((t) => t.id === trackId);
+    if (trackId !== "__master" && !tr) return;
+    const inst = isInstrumentDevice(dev);
+    if (inst && (!tr || tr.kind === "group")) return;
+    if (dev.kind === "synth") setInstrument(trackId, { type: "synth", preset: dev.preset });
+    else if (dev.kind === "kit") takeKit(trackId);
+    else if (dev.kind === "fx") editInserts(trackId, (l) => [...l, newEffect(dev.fx)].slice(0, MAX_INSERTS));
+    else if (dev.kind === "voiceChain") editInserts(trackId, (l) => withVoiceChain(l).slice(0, MAX_INSERTS));
+    else if (dev.kind === "plugin" && native && enginePlugins()) pickPlugin(dev.plugin, { mode: inst ? "instrument" : "effect", strip: trackId });
+    if (tr) setSelected(tr.id);
+  }
+  const applyDeviceRef = useRef(applyDevice);
+  applyDeviceRef.current = applyDevice;
+  /**
+   * Iets uit de browser (of de Finder) op de lege plek onder de sporen: een nieuw spoor met
+   * dat geluid of instrument erop, zoals in Ableton. Het nieuwe spoor bestaat pas na de
+   * volgende tekening, vandaar de ref.
+   */
+  const dropRef = useRef<(trackId: string, e: { takeId?: string; sample?: string; files?: File[]; device?: BrowserDevice | null }, at: number) => void>(() => {});
+  function dropOnNewTrack(dt: DataTransfer) {
+    if (recording) return;
+    const device = readDevice(dt);
+    const takeId = dt.getData(TAKE_DRAG) || undefined;
+    const sample = dt.getData(SAMPLE_DRAG) || undefined;
+    const files = [...dt.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?)$/i.test(f.name));
+    if (!device && !takeId && !sample && !files.length) return;
+    if (device && !isInstrumentDevice(device)) return;
+    const take = takeId ? takes.find((t) => t.id === takeId) : undefined;
+    const id = addTrack(!!take && !!tracks.find((t) => t.id === take.trackId)?.stereo);
+    const at = Math.max(0, cursor);
+    requestAnimationFrame(() => requestAnimationFrame(() => dropRef.current(id, { takeId, sample, files, device }, at)));
+  }
+  dropRef.current = (trackId, e, at) => {
+    if (e.device) return applyDeviceRef.current(trackId, e.device);
+    const take = e.takeId ? takesRef.current.find((t) => t.id === e.takeId) : undefined;
+    if (take) return placeTakeAt(take, trackId, at);
+    if (e.sample) return void fileAt(e.sample).then((f) => f && importFiles([f], trackId, at));
+    if (e.files?.length) void importFiles(e.files, trackId, at);
+  };
+  /** Kan dit op een spoor of strook vallen (geluid, een clip, een instrument of effect)? */
+  const droppable = (dt: DataTransfer) =>
+    !recording && (dt.types.includes("Files") || dt.types.includes(SAMPLE_DRAG) || dt.types.includes(TAKE_DRAG) || dt.types.includes(DEVICE_DRAG));
+  /** Iets uit de browser op een strook van het Mix-venster (null: naast de stroken, een nieuw spoor). */
+  function dropOnStrip(id: string | null, dt: DataTransfer) {
+    if (id === null) return dropOnNewTrack(dt);
+    const device = readDevice(dt);
+    if (device) return applyDevice(id, device);
+    if (id === "__master" || !tracks.some((t) => t.id === id)) return;
+    const takeId = dt.getData(TAKE_DRAG);
+    const take = takeId ? takes.find((t) => t.id === takeId) : undefined;
+    if (take) return placeTakeAt(take, id, cursor);
+    const sample = dt.getData(SAMPLE_DRAG);
+    if (sample) return void fileAt(sample).then((f) => f && importFiles([f], id, cursor));
+    const files = [...dt.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?)$/i.test(f.name));
+    if (files.length) void importFiles(files, id, cursor);
+  }
   /** Een plug-in uit de kiezer neerzetten: een effect in een insert, of het instrument van een spoor. */
   function pickPlugin(p: PluginInfo, at: { mode: "effect" | "instrument"; strip: string }) {
     if (at.mode === "instrument") {
@@ -5635,7 +5723,12 @@ tb("countIn") && (
 
       <div className="workmain">
       {view === "mix" ? (
-        <MixWindow strips={strips} s={s} onAdd={recording ? undefined : openAddMenu} onReorder={reorderTrack} />
+        <div className="main mixmain">
+          {!customizing && <PanelRail side="left" s={s} start={panelDrag.start} only={["browser"]} />}
+          {browserPanel}
+          <MixWindow strips={strips} s={s} onAdd={recording ? undefined : openAddMenu} onReorder={reorderTrack} canDrop={droppable} onDropOn={dropOnStrip} />
+          {!customizing && <PanelRail side="right" s={s} start={panelDrag.start} only={["browser"]} />}
+        </div>
       ) : (
       <>
       {customizing && <LayoutBar s={s} account={!!account} onDone={() => setCustomizing(false)} />}
@@ -5651,6 +5744,7 @@ tb("countIn") && (
         )}
         {!customizing && <PanelRail side="left" s={s} start={panelDrag.start} />}
         {!customizing && <PanelRail side="right" s={s} start={panelDrag.start} />}
+        {browserPanel}
         {inspector && (
           <div data-panel="inspector" className={`lpanel inspw ${panelAt("inspector")} ${panelDrag.dragging === "inspector" ? "lifted" : ""}`} style={{ order: panelOrder("inspector") }}>
             {customizing && <PanelOverlay p="inspector" s={s} />}
@@ -6204,14 +6298,22 @@ tb("countIn") && (
                       setMidiEdit({ trackId: tr.id, clipId: id });
                     }}
                     onDragOver={(e) => {
-                      if (recording || !(e.dataTransfer.types.includes("Files") || e.dataTransfer.types.includes(SAMPLE_DRAG) || e.dataTransfer.types.includes(TAKE_DRAG))) return;
+                      if (!droppable(e.dataTransfer)) return;
                       e.preventDefault();
+                      e.dataTransfer.dropEffect = "copy";
                       setDropLane(tr.id);
+                      // De lijn staat waar het geluid komt (op het raster, Alt vrij); een instrument of effect geldt het hele spoor.
+                      const box = e.currentTarget.getBoundingClientRect();
+                      const raw = Math.max(0, (e.clientX - box.left) / barW);
+                      setDropBar(e.dataTransfer.types.includes(DEVICE_DRAG) ? null : e.altKey ? raw : snap(raw, grid, tmap));
                     }}
-                    onDragLeave={() => setDropLane(null)}
+                    onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && (setDropLane(null), setDropBar(null))}
                     onDrop={(e) => {
                       e.preventDefault();
                       setDropLane(null);
+                      setDropBar(null);
+                      const device = readDevice(e.dataTransfer);
+                      if (device) return applyDevice(tr.id, device);
                       const takeId = e.dataTransfer.getData(TAKE_DRAG);
                       if (takeId) {
                         const take = takes.find((t) => t.id === takeId);
@@ -6235,6 +6337,7 @@ tb("countIn") && (
                     }}
                   >
                     <div className="grid" style={{ background: gridBg }} />
+                    {dropLane === tr.id && dropBar !== null && <div className="dropline" style={{ left: dropBar * barW }} />}
                     {tr.drums && instrumentOf(tr, data) && (
                       <div
                         className="drumhit"
@@ -6652,7 +6755,25 @@ tb("countIn") && (
               </div>
               <div className="tl" style={{ width }} />
             </div>
-            <div className="lanefill" onDoubleClick={openAddMenu} onContextMenu={openAddMenu} title={s.addTrackHint} />
+            <div
+              className={`lanefill ${dropLane === "__new" ? "drop" : ""}`}
+              onDoubleClick={openAddMenu}
+              onContextMenu={openAddMenu}
+              title={s.addTrackHint}
+              onDragOver={(e) => {
+                const dev = e.dataTransfer.types.includes(DEVICE_DRAG);
+                if (!droppable(e.dataTransfer)) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+                if (!dev || dropLane !== "__new") setDropLane("__new");
+              }}
+              onDragLeave={() => setDropLane(null)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDropLane(null);
+                dropOnNewTrack(e.dataTransfer);
+              }}
+            />
             {laneDrag && <div className="lanedrop" style={{ top: laneDrag.line }} />}
             {(revealHidden || !laneHidden("__master")) && masterLane}
             {rulers.minsec && timeBottom && <div className="rulers bottom">{minsecLaneEl()}</div>}
@@ -6675,7 +6796,6 @@ tb("countIn") && (
             <button className={tab === "key" ? "on" : ""} onClick={() => setTab("key")}>{s.keyTab}</button>
             <button className={tab === "song" ? "on" : ""} onClick={() => setTab("song")}>{s.songTab}</button>
             <button className={tab === "clips" ? "on" : ""} onClick={() => setTab("clips")}>{s.clipsTab}</button>
-            <button className={tab === "files" ? "on" : ""} onClick={() => setTab("files")}>{s.filesTab}</button>
             {video && <button className={tab === "video" ? "on" : ""} onClick={() => showVideo("dock")}>{VIDEO.tab}</button>}
             <button className="hidep" title={s.hidePanel(s.layPanel)} onClick={() => setLayout(togglePanel(layout, "panel"))}>
               <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d={panelAt("panel") === "at-right" ? "M3.5 1.5 7 5 3.5 8.5" : "M6.5 1.5 3 5l3.5 3.5"} fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
@@ -6746,7 +6866,6 @@ tb("countIn") && (
               })}
             />
           )}
-          {tab === "files" && <SampleBrowser s={s} onAdd={(f) => !recording && void importFiles([f], selected, cursor)} />}
           {tab === "challenge" && challenge && <ChallengePanel title={challenge.title} brief={challenge.brief} results={results} s={s} />}
         </div>
         )}

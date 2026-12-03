@@ -8,13 +8,16 @@
 // Twee bronnen, met dezelfde vorm naar buiten:
 // - "handle": een map via de File System Access API (Chrome, Edge). De browser
 //   onthoudt hem; na herladen vraagt hij eenmalig opnieuw om toestemming.
-// - "list": een map gekozen met een gewoon bestandsvenster (Safari, Firefox,
-//   het Mac-venster van de app). Die geldt alleen tot je de pagina sluit.
-// De desktop-app kan hier later een derde bron naast zetten met echte schijftoegang.
+// - "list": een map gekozen met een gewoon bestandsvenster (Safari, Firefox).
+//   Die geldt alleen tot je de pagina sluit.
+// - "disk": in de desktop-app (vanaf 0.69.0) kiest de app de map in een venster
+//   van het systeem en leest hij zelf van schijf (src-tauri/src/samples.rs). Die
+//   blijft staan, ook na het sluiten van de app.
 
 import { runIn } from "@/lib/takeStore";
+import { hasEngine } from "@/lib/engine";
 
-export const AUDIO_EXT = /\.(wav|wave|aiff?|mp3|flac|ogg|oga|opus|m4a|aac|caf)$/i;
+export const AUDIO_EXT = /\.(wav|wave|aiff?|mp3|flac|ogg|oga|opus|m4a|aac|caf|midi?)$/i;
 
 export interface SampleNode {
   kind: "dir" | "file";
@@ -26,7 +29,7 @@ export interface SampleNode {
 export interface SampleRoot {
   id: string;
   name: string;
-  kind: "handle" | "list";
+  kind: "handle" | "list" | "disk";
 }
 
 // Minimale typen voor de File System Access API; TypeScript kent ze nog niet allemaal.
@@ -52,6 +55,54 @@ export function canKeepFolders(): boolean {
   return typeof window !== "undefined" && typeof (window as unknown as { showDirectoryPicker?: Picker }).showDirectoryPicker === "function";
 }
 
+// ---------------------------------------------------------------- schijf (de app)
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<T>(cmd, args);
+}
+
+/** Id van een schijfmap naar zijn pad (een id bevat nooit een "/"). */
+const disks = new Map<string, string>();
+let diskOk: Promise<boolean> | null = null;
+const SEP = /[\\/]/;
+const diskId = (abs: string) => `disk-${abs.split("").reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7) >>> 0}`;
+const baseName = (abs: string) => abs.split(SEP).filter(Boolean).pop() ?? abs;
+
+/** Kent deze app de samplemappen van schijf? (alleen de desktop-app vanaf 0.69.0) */
+export function hasDisk(): Promise<boolean> {
+  if (!diskOk) diskOk = hasEngine() ? call<string[]>("samples_roots").then(() => true, () => false) : Promise.resolve(false);
+  return diskOk;
+}
+
+async function diskRoots(): Promise<SampleRoot[]> {
+  if (!(await hasDisk())) return [];
+  const list = await call<string[]>("samples_roots").catch(() => [] as string[]);
+  return list.map((abs) => {
+    const id = diskId(abs);
+    disks.set(id, abs);
+    return { id, name: baseName(abs), kind: "disk" as const };
+  });
+}
+
+/** Het absolute pad achter een bibliotheekpad van een schijfmap. */
+function diskPath(root: string, parts: string[]): string | null {
+  const abs = disks.get(root);
+  if (!abs) return null;
+  const sep = abs.includes("\\") && !abs.includes("/") ? "\\" : "/";
+  return [abs.replace(/[\\/]+$/, ""), ...parts].join(sep);
+}
+
+/** Een map kiezen in een venster van de app. Null als je annuleert of het niet kan. */
+export async function pickDiskFolder(title: string): Promise<SampleRoot | null> {
+  if (!(await hasDisk())) return null;
+  const abs = await call<string | null>("samples_pick", { title }).catch(() => null);
+  if (!abs) return null;
+  const id = diskId(abs);
+  disks.set(id, abs);
+  return { id, name: baseName(abs), kind: "disk" };
+}
+
 // ---------------------------------------------------------------- bronnen
 
 interface Stored {
@@ -74,6 +125,7 @@ export async function listRoots(): Promise<SampleRoot[]> {
   }
   for (const r of stored) handles.set(r.id, r.handle);
   return [
+    ...(await diskRoots()),
     ...stored.sort((a, b) => a.added - b.added).map((r) => ({ id: r.id, name: r.name, kind: "handle" as const })),
     ...[...lists.entries()].map(([id, l]) => ({ id, name: l.name, kind: "list" as const })),
   ];
@@ -107,6 +159,11 @@ export function addFileList(files: File[]): SampleRoot | null {
 }
 
 export async function removeRoot(id: string): Promise<void> {
+  const abs = disks.get(id);
+  if (abs) {
+    disks.delete(id);
+    await call("samples_forget", { path: abs }).catch(() => {});
+  }
   lists.delete(id);
   handles.delete(id);
   index.delete(id);
@@ -115,6 +172,7 @@ export async function removeRoot(id: string): Promise<void> {
 
 /** Mag de browser in deze map kijken? Na herladen is het antwoord vaak "prompt". */
 export async function access(id: string, ask = false): Promise<PermState> {
+  if (disks.has(id)) return "granted";
   const h = handles.get(id);
   if (!h) return lists.has(id) ? "granted" : "denied";
   try {
@@ -164,6 +222,11 @@ export async function children(path: string): Promise<SampleNode[]> {
     }
     return [...out.values()].sort(sortNodes);
   }
+  const abs = diskPath(root, parts);
+  if (abs) {
+    const list = await call<{ name: string; dir: boolean }[]>("samples_list", { dir: abs }).catch(() => []);
+    return list.map((e) => ({ kind: e.dir ? ("dir" as const) : ("file" as const), name: e.name, path: `${path}/${e.name}` })).sort(sortNodes);
+  }
   const h = handles.get(root);
   if (!h) return [];
   const dir = await dirAt(h, parts);
@@ -185,6 +248,16 @@ export async function fileAt(path: string): Promise<File | null> {
     const want = parts.join("/");
     return list.files.find((f) => ((f as File & { webkitRelativePath?: string }).webkitRelativePath ?? "").split("/").slice(1).join("/") === want) ?? null;
   }
+  const abs = diskPath(root, parts);
+  if (abs) {
+    try {
+      const buf = await call<ArrayBuffer>("samples_read", { path: abs });
+      const name = parts[parts.length - 1] ?? "sample";
+      return new File([buf], name, { type: mimeOf(name) });
+    } catch {
+      return null;
+    }
+  }
   const h = handles.get(root);
   if (!h) return null;
   const dir = await dirAt(h, parts.slice(0, -1));
@@ -195,6 +268,9 @@ export async function fileAt(path: string): Promise<File | null> {
     return null;
   }
 }
+
+const MIME: Record<string, string> = { wav: "audio/wav", wave: "audio/wav", aif: "audio/aiff", aiff: "audio/aiff", mp3: "audio/mpeg", flac: "audio/flac", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", m4a: "audio/mp4", aac: "audio/aac", caf: "audio/x-caf", mid: "audio/midi", midi: "audio/midi" };
+const mimeOf = (name: string) => MIME[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
 
 // ---------------------------------------------------------------- zoeken
 

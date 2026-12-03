@@ -28,11 +28,11 @@ export function useLayout(): Layout {
 const ACCENT_SWATCH: Record<Accent, string> = { neutral: "#d6d6da", blue: "#3d6fd1", green: "#4fcf7f", orange: "#f08a3c", purple: "#9273e6" };
 
 function panelName(p: PanelId, s: StudioDict) {
-  return p === "tracks" ? s.layTracks : p === "inspector" ? s.layInspector : s.layPanel;
+  return p === "tracks" ? s.layTracks : p === "inspector" ? s.layInspector : p === "browser" ? s.viewBrowser : s.layPanel;
 }
 
 /** Het View-menu in de kopbalk. */
-export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capture, workspace, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; onToolbar(): void; mixWindow?: { on: boolean; toggle(): void }; capture?: { on: boolean; toggle(): void }; workspace?: { apply(w: WorkspaceStudio): void; now(): WorkspaceStudio }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
+export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capture, workspace, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; onToolbar(): void; mixWindow?: { on: boolean; toggle(): void }; capture?: { on: boolean; toggle(): void }; workspace?: { apply(w: WorkspaceStudio): void; now(): WorkspaceStudio }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "toggleBrowser" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
   const l = useLayout();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -45,7 +45,7 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capt
     return () => window.removeEventListener("pointerdown", down, true);
   }, [open]);
   const shown = (p: PanelId) => l.left.includes(p) || l.right.includes(p);
-  const item = (p: PanelId, cmd: "inspector" | "toggleTracks" | "togglePanel", label: string) => {
+  const item = (p: PanelId, cmd: "inspector" | "toggleTracks" | "togglePanel" | "toggleBrowser", label: string) => {
     const h = hk(cmd);
     return (
       <button {...h.props} onClick={() => setLayout(togglePanel(l, p))}>
@@ -98,6 +98,7 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capt
           <span className="dtitle">{s.viewShow}</span>
           {item("tracks", "toggleTracks", s.layTracks)}
           {item("inspector", "inspector", s.viewInspector)}
+          {item("browser", "toggleBrowser", s.viewBrowser)}
           {item("panel", "togglePanel", s.viewPanel)}
           {capture && (
             <button onClick={capture.toggle}>
@@ -305,15 +306,17 @@ export function DropZone({ side, inner = false, s }: { side: "left" | "right"; i
  */
 let railDragged = 0;
 
-export function PanelRail({ side, s, start }: {
+export function PanelRail({ side, s, start, only }: {
   side: "left" | "right";
   s: StudioDict;
+  /** Alleen deze panelen (het Mix-venster kent alleen de browser). */
+  only?: PanelId[];
   /** Slepen aan een verborgen paneel zet het waar je het loslaat. */
   start?: (p: PanelId, fromRail: boolean) => (e: React.PointerEvent<HTMLElement>) => void;
 }) {
   const l = useLayout();
   // De rand van een verborgen paneel staat aan de kant waar het laatst stond.
-  const off = hidden(l).filter((p) => sideOf(l, p) === side);
+  const off = hidden(l).filter((p) => sideOf(l, p) === side && (!only || only.includes(p)));
   if (!off.length) return null;
   return (
     <div className={`prail ${side}`} style={{ order: side === "left" ? -1 : 999 }}>
@@ -324,7 +327,7 @@ export function PanelRail({ side, s, start }: {
           onPointerDown={start?.(p, true)}
           onClick={() => performance.now() - railDragged > 300 && setLayout(togglePanel(l, p))}
         >
-          <span>{p === "tracks" ? s.tracks : p === "inspector" ? s.layInspectorShort : s.layPanelShort}</span>
+          <span>{p === "tracks" ? s.tracks : p === "inspector" ? s.layInspectorShort : p === "browser" ? s.layBrowserShort : s.layPanelShort}</span>
         </button>
       ))}
     </div>

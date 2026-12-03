@@ -84,14 +84,19 @@ export function sendRows(strips: StripSpec[]): number {
 /** Waar de streepjes naast de fader staan. */
 const SCALE = [12, 6, 0, -5, -10, -20, -40, -60];
 
-export function MixWindow({ strips, s, onAdd, onReorder }: {
+export function MixWindow({ strips, s, onAdd, onReorder, canDrop, onDropOn }: {
   strips: StripSpec[];
   s: StudioDict;
   onAdd?: (e: React.MouseEvent) => void;
   /** Een strook verslepen: neerzetten vóór `before` (of achteraan als null). */
   onReorder?: (id: string, before: string | null) => void;
+  /** Iets uit de browser op een strook (id) of naast de stroken (null: een nieuw spoor). */
+  canDrop?: (dt: DataTransfer) => boolean;
+  onDropOn?: (id: string | null, dt: DataTransfer) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState<string | null | undefined>(undefined);
+  const dropAt = (e: React.DragEvent) => (e.target as Element).closest<HTMLElement>("[data-strip]")?.dataset.strip ?? null;
   // Slepen aan het naambordje: de strook volgt de muis, een lijn toont waar hij landt.
   const [drag, setDrag] = useState<{ id: string; dx: number; line: number } | null>(null);
   const dragged = useRef(false);
@@ -144,7 +149,24 @@ export function MixWindow({ strips, s, onAdd, onReorder }: {
   // Het instrumentvak staat er alleen als een strook een instrument heeft; dan bij allemaal, zodat de vakken gelijk lopen.
   const inst = strips.some((x) => x.instrument);
   return (
-    <div className={`mixer ${inst ? "with-inst" : ""}`} ref={box} style={{ "--snd-rows": rows } as React.CSSProperties}>
+    <div
+      className={`mixer ${inst ? "with-inst" : ""} ${over === null ? "dropnew" : ""}`}
+      ref={box}
+      style={{ "--snd-rows": rows } as React.CSSProperties}
+      onDragOver={(e) => {
+        if (!canDrop?.(e.dataTransfer)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        setOver(dropAt(e));
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(undefined)}
+      onDrop={(e) => {
+        setOver(undefined);
+        if (!canDrop?.(e.dataTransfer)) return;
+        e.preventDefault();
+        onDropOn?.(dropAt(e), e.dataTransfer);
+      }}
+    >
       <div className="labels">
         {inst && <div className="sec inst">{s.instrumentWord.toUpperCase()}</div>}
         <div className="sec ins">{s.inserts}</div>
@@ -166,6 +188,7 @@ export function MixWindow({ strips, s, onAdd, onReorder }: {
           rows={rows}
           inst={inst}
           dx={drag?.id === st.id ? drag.dx : 0}
+          dropOver={over === st.id}
           onPlateDown={st.movable ? (e) => startDrag(st.id, e) : undefined}
           wasDragged={dragged}
         />
@@ -176,7 +199,7 @@ export function MixWindow({ strips, s, onAdd, onReorder }: {
           <span>{s.addTrack}</span>
         </button>
       )}
-      {master && <Strip st={master} s={s} rows={rows} inst={inst} />}
+      {master && <Strip st={master} s={s} rows={rows} inst={inst} dropOver={over === master.id} />}
       {drag && <span className="stripdrop" style={{ left: drag.line }} />}
     </div>
   );
@@ -196,13 +219,15 @@ export function Inspector({ strips, selected, s }: { strips: StripSpec[]; select
   );
 }
 
-function Strip({ st, s, rows, inst = false, dx = 0, onPlateDown, wasDragged }: {
+function Strip({ st, s, rows, inst = false, dx = 0, dropOver = false, onPlateDown, wasDragged }: {
   st: StripSpec;
   s: StudioDict;
   rows: number;
   /** Een rij voor het instrument (leeg bij een strook zonder). */
   inst?: boolean;
   dx?: number;
+  /** Er hangt iets uit de browser boven deze strook. */
+  dropOver?: boolean;
   onPlateDown?: (e: React.PointerEvent<HTMLElement>) => void;
   wasDragged?: React.RefObject<boolean>;
 }) {
@@ -211,7 +236,7 @@ function Strip({ st, s, rows, inst = false, dx = 0, onPlateDown, wasDragged }: {
     <div
       data-strip={st.id}
       data-movable={st.movable ? "" : undefined}
-      className={`strip ${st.master ? "master" : ""} ${st.selected ? "sel" : ""} ${dx ? "dragging" : ""}`}
+      className={`strip ${st.master ? "master" : ""} ${st.selected ? "sel" : ""} ${dx ? "dragging" : ""} ${dropOver ? "dropover" : ""}`}
       style={dx ? { transform: `translateX(${dx}px)` } : undefined}
       onClick={(e) => {
         // Klikken op de strook zelf (niet op een knop, fader of veld) selecteert hem.

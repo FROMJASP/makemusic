@@ -6,7 +6,7 @@
 
 import { api } from "@/lib/api";
 
-export const PANELS = ["inspector", "tracks", "panel"] as const;
+export const PANELS = ["inspector", "tracks", "panel", "browser"] as const;
 export type PanelId = (typeof PANELS)[number];
 export const ACCENTS = ["neutral", "blue", "green", "orange", "purple"] as const;
 export type Accent = (typeof ACCENTS)[number];
@@ -81,7 +81,7 @@ export interface Layout {
 }
 
 /** Panelen met een sleeprand voor hun breedte, met de grenzen. */
-export const PANEL_WIDTHS = { tracks: { min: 120, max: 420, def: 160 }, panel: { min: 220, max: 640, def: 300 } } as const;
+export const PANEL_WIDTHS = { tracks: { min: 120, max: 420, def: 160 }, panel: { min: 220, max: 640, def: 300 }, browser: { min: 240, max: 640, def: 340 } } as const;
 export type SizedPanel = keyof typeof PANEL_WIDTHS;
 
 export type MeterMode = "peak" | "rms" | "peakrms" | "vu";
@@ -98,11 +98,11 @@ export const LAYOUT_TEMPLATES: Record<LayoutTemplate, { name: string; parts: Omi
   // Logic: de inspector links, rechts de bibliotheek en browsers.
   logic: { name: "Logic Pro", parts: T(["inspector"], ["panel"], "left") },
   // Ableton: de browser links, de spoorkoppen rechts van de clips.
-  ableton: { name: "Ableton Live", parts: T(["panel"], [], "right") },
+  ableton: { name: "Ableton Live", parts: T(["browser"], [], "right") },
 };
 
-/** Waar een paneel komt als je het voor het eerst opent: de inspector links, de rest rechts. */
-export const PANEL_HOME: Record<PanelId, "left" | "right"> = { inspector: "left", tracks: "right", panel: "right" };
+/** Waar een paneel komt als je het voor het eerst opent: de inspector en de browser (zoals Ableton) links, de rest rechts. */
+export const PANEL_HOME: Record<PanelId, "left" | "right"> = { inspector: "left", tracks: "right", panel: "right", browser: "left" };
 
 export function defaultLayout(): Layout {
   return { v: 1, rev: 3, ...LAYOUT_TEMPLATES.default.parts, parts: { ...DEFAULT_PARTS }, toolbar: { place: "top", hide: [...TOOL_HIDDEN] }, accent: "neutral", updatedAt: 0 };

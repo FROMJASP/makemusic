@@ -228,7 +228,7 @@ nooit een tweede.
   Opslag: `ohmydaw-templates`/`ohmydaw-templates-deleted` en met een account `users.prefs.templates` (zelfde samenvoegen
   als workspaces: `mergeTemplates`, weggooien telt overal; hoogstens 50, elk tot 2 MB). Rekenwerk in `verify:theory`
   (`scripts/verify-templates.ts`). Test: `.qa-out/site/templates.mjs`.
-- **Indeling** (`src/lib/layout.ts`, `LayoutUI.tsx`, 30-11-2026): panelen `inspector`,
+- **Indeling** (`src/lib/layout.ts`, `LayoutUI.tsx`, 30-11-2026): panelen `browser` (zie **Browser**), `inspector`,
   `tracks`, `panel` links of rechts of verborgen (CSS `order`, geen JSX verplaatsen),
   spoorkoppen links of rechts (`.edit.hdr-right`, `--hdl` is waar de tijdlijn begint:
   gebruik die, niet `--hd`, voor posities), accentkleur (`data-accent` op html, de
@@ -754,14 +754,22 @@ nooit een tweede.
 - **Meerdere toetsen per commando** (`Bindings` is een lijst). Mod+, opent
   Voorkeuren, Delete en Backspace wissen, Tab wisselt Edit en Mix, Ctrl/Cmd +
   scrollwiel zoomt rond de muis. TAP zet de tapmodus aan en uit.
-- **Files** (paneel rechts, `SampleBrowser.tsx`, `src/lib/sampleLibrary.ts`):
-  samplemappen van deze computer, ook gesynchroniseerde cloudmappen. Chrome en
-  Edge onthouden de map (File System Access, vak `folders`; na herladen eenmaal
-  "Allow access"); elders een gewoon mapvenster dat alleen deze sessie geldt.
-  Klik luistert voor (Auto: ook met de pijltjes), dubbelklik, Enter of slepen
-  naar een spoor zet hem erin via `importFiles` (kopie in het project). De
-  mappen horen bij de computer, niet bij het project. Desktop kan hier later
-  een bron met echte schijftoegang naast zetten.
+- **Browser** (3-12-2026, app 0.69.0, Jasper: "files browser als apart ding ... zoals in ableton"; alles in `docs/browser.md`):
+  een eigen paneel `browser` (vierde `PanelId`, `PANEL_HOME` links, standaard dicht, breedte `PANEL_WIDTHS.browser`), in
+  Edit en in Mix (`browserPanel` in EditWindow; in Mix `.main.mixmain` met een `PanelRail only={["browser"]}`). Tonen:
+  View, AppMenu `view:browser`, commando `toggleBrowser` (OhMyDAW Mod+B, Ableton Mod+Alt+B, Logic F, Pro Tools Alt+;,
+  REAPER Mod+Alt+X; TEMPLATE_REV +1), de rand. `Browser.tsx`: links plekken (Clips van het project, Instruments,
+  Audio Effects, Plug-ins alleen met `enginePlugins()`, dan de samplemappen, + voegt een map toe), rechts de boom met
+  zoeken bovenaan (zoeken gaat over alles, in kopjes per bron). Onderin voorluisteren: golfvorm, ▶, Auto (koptelefoon),
+  volume; een instrument of effect toont zijn formaten (CLAP/VST3/AU). Toetsenbord: pijltjes, rechts/links klappen of
+  wisselen tussen plekken en lijst, Enter zet erin, spatie luistert, een letter zoekt, Esc. Slepen: `SAMPLE_DRAG`,
+  `TAKE_DRAG`, `DEVICE_DRAG` (json `BrowserDevice`, `src/lib/browserItems.ts`, eigen sleepbeeld `dragImage`). Neerzetten:
+  op een spoor (lijn waar het landt, `dropBar`), op de lege plek onder de sporen (`dropOnNewTrack`: nieuw spoor) of op een
+  strook in Mix (`MixWindow` `canDrop`/`onDropOn`, `dropOnStrip`); `applyDevice` zet een instrument of effect. **Mappen**:
+  `src/lib/sampleLibrary.ts`; in de app (vanaf 0.69.0) kiest de app de map zelf en leest hij van schijf
+  (`src-tauri/src/samples.rs`, `samples_*`, `sample-roots.json`, alleen binnen gekozen mappen); Chrome/Edge onthouden de
+  map (File System Access, vak `folders`), elders een gewoon mapvenster voor deze sessie. Files staat niet meer in het
+  zijpaneel (een bewaard tabblad `files` opent Clips). Test: `.qa-out/site/browser.mjs` (`BASE=` voor een andere server).
 - **Clips** (3-12-2026, Jasper: "een scherm met alle opnames gemaakt in de sessie zoals Pro Tools"): tab CLIPS
   in het zijpaneel (`ClipsList.tsx`, rijen `clipRows` in EditWindow): alle takes (niet `removedTakes`), nieuwste
   bovenaan, spoor en lengte, gedimd als hij nergens op de tijdlijn ligt (teller ernaast filtert die), rood als het
@@ -1267,6 +1275,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
 | `docs/offline.md` | freeze, bounce in place en audio bewerken (AudioSuite): hoe en waar |
 | `docs/export.md` | het exportvenster: doelen, bereik, formaten, naam en map, hoe het rekent, waarom geen AAC |
+| `docs/browser.md` | de browser als eigen paneel: plekken, mappen (ook van schijf in de app), slepen, toetsen |
 | `docs/stretch.md` | time-stretch en transponeren: elastische regions, TCE, het algoritme, metingen |
 | `stretch/` | crate `ohmydaw-stretch`: Signalsmith Stretch (vendor/) achter een C-schil, ritmisch knippen |
 | `docs/projectmappen.md` | plan: projecten als map op schijf in plaats van browseropslag en server (1-12-2026) |

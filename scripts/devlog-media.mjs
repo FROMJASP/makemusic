@@ -177,6 +177,33 @@ async function voiceProject(p) {
 }
 
 const SHOTS = {
+  // 2026-12-03: de browser als eigen paneel (zoals Ableton): plekken links, een samplemap open, een sample gekozen.
+  browser: () =>
+    still("browser", async (p) => {
+      const dir = mkdtempSync(join(tmpdir(), "devlog-samples-"));
+      const wav = (sec, f, decay) => {
+        const SR = 44100, n = Math.round(SR * sec), b = Buffer.alloc(44 + n * 2);
+        b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVE", 8); b.write("fmt ", 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+        b.writeUInt32LE(SR, 24); b.writeUInt32LE(SR * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40);
+        for (let i = 0; i < n; i++) { const t = i / SR; b.writeInt16LE(Math.round(Math.sin(2 * Math.PI * f * t * (1 + 2 * Math.exp(-t * 30))) * 20000 * Math.exp(-t * decay)), 44 + i * 2); }
+        return b;
+      };
+      const root = join(dir, "Drums");
+      for (const d of ["Kicks", "Snares", "Hats", "Loops 92 bpm"]) mkdirSync(join(root, d), { recursive: true });
+      for (const [f, hz, sec, dec] of [["Kicks/Kick 808 Long.wav", 50, 1.8, 2], ["Kicks/Kick Dry 01.wav", 60, 0.45, 9], ["Kicks/Kick Dry 02.wav", 64, 0.4, 10], ["Kicks/Kick Room.wav", 55, 0.9, 5], ["Snares/Snare Tight.wav", 190, 0.3, 14], ["Hats/Hat Closed.wav", 900, 0.12, 40], ["Loops 92 bpm/Brush Groove.wav", 140, 2.6, 1], ["Clap Stack.wav", 700, 0.7, 8]])
+        writeFileSync(join(root, f), wav(sec, hz, dec));
+      await project(p, { tracks: 3, drums: true });
+      await p.locator("button.m", { hasText: /^View$/ }).click();
+      await p.locator(".viewdrop button", { hasText: /^Browser/ }).click();
+      await p.waitForTimeout(400);
+      await p.locator(".brw input[type=file][webkitdirectory]").setInputFiles(root);
+      await p.waitForTimeout(800);
+      await p.locator(".brw .br", { hasText: "Kicks" }).click();
+      await p.locator(".brw .br", { hasText: "Loops 92 bpm" }).click();
+      await p.locator(".brw .br", { hasText: "Kick Dry 01" }).click();
+      await p.waitForTimeout(900);
+      return { x: 0, y: 28, width: 980, height: 832 };
+    }),
   // 2026-12-03: de balk met 1234, PRE, LL en het stemapparaat, en het instrument bovenaan de kanaalstrook (Mix).
   // Met een nagebootste app, want Pre-roll en LL bestaan alleen met de motor.
   toolbar3: () =>

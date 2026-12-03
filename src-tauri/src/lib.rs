@@ -15,6 +15,7 @@ use tauri::{Manager, State};
 
 mod auth;
 mod projects;
+mod samples;
 mod statusbin;
 use projects::Projects;
 
@@ -692,6 +693,13 @@ pub fn run() {
                 }
                 Err(e) => eprintln!("projectmappen niet beschikbaar: {e}"),
             }
+            // Samplemappen voor de browser (gekozen in een venster van de app, onthouden in de app).
+            match samples::Samples::new(app.handle()) {
+                Ok(x) => {
+                    app.manage(x);
+                }
+                Err(e) => eprintln!("samplemappen niet beschikbaar: {e}"),
+            }
             // Geopend met een projectbestand (Windows en Linux geven het als argument).
             let args: Vec<String> = std::env::args().collect();
             projects::open_from_args(app.handle(), &args);
@@ -769,6 +777,11 @@ pub fn run() {
             projects::project_lock,
             projects::project_unlock,
             projects::project_reveal,
+            samples::samples_roots,
+            samples::samples_pick,
+            samples::samples_forget,
+            samples::samples_list,
+            samples::samples_read,
             projects::export_pick_folder,
             projects::export_write,
         ])

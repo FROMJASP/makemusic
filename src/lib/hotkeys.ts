@@ -28,6 +28,7 @@ export const COMMANDS = [
   { id: "inspector", group: "windows" },
   { id: "toggleTracks", group: "windows" },
   { id: "togglePanel", group: "windows" },
+  { id: "toggleBrowser", group: "windows" },
   { id: "customizeLayout", group: "windows" },
   { id: "showHidden", group: "windows" },
   { id: "showAutomation", group: "windows" },
@@ -238,7 +239,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       armTrack: "Shift+R", muteTrack: "Shift+M", soloTrack: "Shift+S", taller: "Mod+Up", shorter: "Mod+Down",
       zoomIn: ["Mod+]", "Mod+Shift+="], zoomOut: ["Mod+[", "Mod+-"], hotkeys: "Mod+/",
       split: "Mod+E", gridCycle: "Mod+Alt+G", groupTracks: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
-      toggleTracks: "Mod+Alt+T", inspector: ["I", "Mod+Alt+I"], togglePanel: "Mod+Alt+P", showHidden: "H", hideTrack: "Shift+H",
+      toggleTracks: "Mod+Alt+T", inspector: ["I", "Mod+Alt+I"], togglePanel: "Mod+Alt+P", showHidden: "H", hideTrack: "Shift+H", toggleBrowser: "Mod+B",
       lowLatency: "Mod+Alt+L", duplicate: "Mod+D", loopSelection: "Mod+L",
     },
   },
@@ -252,7 +253,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       // Met Commands Keyboard Focus aan (zoals de meeste Pro Tools-gebruikers werken): T en R zoomen,
       // B is Separate, F is Fades. B en F typen in deze set dus geen akkoord.
       zoomIn: ["Mod+]", "T"], zoomOut: ["Mod+[", "R"], split: ["Mod+E", "B"], importAudio: "Mod+Shift+I", crossfade: ["Mod+F", "F"], bounce: "Mod+Alt+B",
-      toggleTracks: "Mod+Alt+T", inspector: "Mod+Alt+I", togglePanel: "Mod+Alt+P", groupTracks: "Mod+G", duplicate: "Mod+D",
+      toggleTracks: "Mod+Alt+T", inspector: "Mod+Alt+I", togglePanel: "Mod+Alt+P", groupTracks: "Mod+G", duplicate: "Mod+D", toggleBrowser: "Alt+;",
     },
   },
   logic: {
@@ -260,7 +261,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
     bindings: {
       ...COMMON,
       play: "Space", toStart: "Enter", record: "R", loop: "C", click: "K", countIn: "Shift+K",
-      toggleEditMix: "X", newMono: "Mod+Alt+N", inspector: "I", togglePanel: "Y", toggleTracks: "Mod+Alt+T",
+      toggleEditMix: "X", newMono: "Mod+Alt+N", inspector: "I", togglePanel: "Y", toggleTracks: "Mod+Alt+T", toggleBrowser: "F",
       muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
       zoomIn: "Mod+Right", zoomOut: "Mod+Left", split: "Mod+T", importAudio: "Mod+Shift+I", bounce: "Mod+B",
       duplicate: "Mod+R", loopSelection: "Mod+U",
@@ -273,7 +274,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       play: "Space", toStart: "Home", record: "F9", loopSelection: "Mod+L", duplicate: "Mod+D",
       toggleEditMix: "Tab", newMono: "Mod+T", renameTrack: "Mod+R",
       taller: "Alt+=", shorter: "Alt+-", zoomIn: "=", zoomOut: "-", split: "Mod+E", bounce: "Mod+Shift+R",
-      togglePanel: "Mod+Alt+B", inspector: "Mod+Alt+I", toggleTracks: "Mod+Alt+T",
+      toggleBrowser: "Mod+Alt+B", inspector: "Mod+Alt+I", toggleTracks: "Mod+Alt+T",
     },
   },
   cubase: {
@@ -290,7 +291,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
     bindings: {
       ...COMMON,
       play: "Space", toStart: "Home", record: "Mod+R", loop: "R",
-      toggleEditMix: "Mod+M", newMono: "Mod+T", split: "S", zoomIn: "=", zoomOut: "-", bounce: "Mod+Alt+R", duplicate: "Mod+D",
+      toggleEditMix: "Mod+M", newMono: "Mod+T", split: "S", zoomIn: "=", zoomOut: "-", bounce: "Mod+Alt+R", duplicate: "Mod+D", toggleBrowser: "Mod+Alt+X",
     },
   },
 };
@@ -309,7 +310,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 8;
+export const TEMPLATE_REV = 9;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen
