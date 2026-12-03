@@ -90,7 +90,7 @@ import { bounce, renderStem, saveFile } from "@/lib/bounce";
 import { learnProfile, quietestPart } from "@/lib/voiceFx";
 import { DrumEditor, type FloatBox } from "./DrumEditor";
 import { FxWindow } from "./FxWindow";
-import { effectName, MAX_INSERTS, newEffect, newPluginEffect, voiceChain, type Effect, type EffectType } from "@/lib/effects";
+import { effectName, MAX_INSERTS, newEffect, newPluginEffect, withVoiceChain, type Effect, type EffectType } from "@/lib/effects";
 import { MidiClipView } from "./MidiClip";
 import { PianoRoll } from "./PianoRoll";
 import { readSmf, writeSmf } from "@/lib/smf";
@@ -1786,7 +1786,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const connect = rec.connect;
   useEffect(() => {
     // Met de eigen motor opent die de ingang; de browser vraagt dan niets.
-    if (native || !armedKey || tried.current === armedKey) return;
+    // In de app nooit de browser: daar bestaat navigator.mediaDevices niet, en de motor is de weg.
+    if (native || hasEngine() || !armedKey || tried.current === armedKey) return;
     tried.current = armedKey;
     void connect();
   }, [armedKey, connect, native]);
@@ -3748,6 +3749,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     return Math.max(0, Math.min(total, (e.clientX - r.left) / barW));
   };
   const onDown = (e: React.PointerEvent<HTMLElement>) => {
+    // Alleen de linkerknop zet de cursor of begint een selectie. Rechts is voor menu's:
+    // de pointer hier vastpakken stuurde het contextmenu naar de tijdlijn in plaats van de region.
+    if (e.button !== 0) return;
     if (recordingRef.current) return;
     const raw = barAt(e);
     // Shift-klik: alles tussen de cursor (of de vorige selectie) en hier selecteren,
@@ -4409,7 +4413,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           },
         })),
         // Eén klik: gate, EQ, de-esser, compressor en limiter achter wat er al zit.
-        { label: VOICE.chain, onClick: () => editInserts(strip, (l) => [...l, ...voiceChain()].slice(0, MAX_INSERTS)) },
+        { label: VOICE.chain, onClick: () => editInserts(strip, (l) => withVoiceChain(l).slice(0, MAX_INSERTS)) },
         ...pluginMenu(strip),
   ];
   /** Het menu van een effect in een insertvak. */
@@ -6857,7 +6861,7 @@ tb("countIn") && (
         )}
         {(rec.error || notice) && (
           <div className={`toast ${rec.error ? "err" : ""}`}>
-            <span>{rec.error ? s.micDenied : notice}</span>
+            <span>{rec.error ? (hasEngine() ? s.micDeniedApp : s.micDenied) : notice}</span>
             {!rec.error && <button className="x" title={s.close} onClick={() => setNotice(null)}>×</button>}
           </div>
         )}

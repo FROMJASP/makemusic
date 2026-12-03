@@ -980,6 +980,12 @@ nooit een tweede.
   geeft elk bestand hooguit 15 s (`scan_limit`, `OHMYDAW_PLUGSCAN_MS`; iLok/PACE-plug-ins wachtten eindeloos op een
   licentievenster) en slaat in een volgende ronde over wat al klaar is; foutmeldingen uit Rust zijn Engels (de app is
   Engels); kortere teksten in Audio en het systeemmenu (`appMenu.short`). Proef: `--example scantime`.
+- **Testronde 2** (3-12-2026): export met luidheidsdoel haalt het doel nu ook met harde pieken (`limitPeaks` in
+  bounce.ts: 5 ms vooruitkijken, onder het plafond min 0,3 dB, daarna meten en bijstellen); de stemketen vervangt
+  eigen effecten van dezelfde soort (`withVoiceChain`); `src-tauri/Info.plist` met `NSMicrophoneUsageDescription`
+  (zonder vraagt macOS nooit om de microfoon en krijgt de motor geen ingang); in de app nooit de browseringang
+  (`micDeniedApp`); rechtsklik op een region gaf geen menu omdat de tijdlijn (`onDown`) ook de rechterknop vastpakte
+  (alleen links nu). Test: `.qa-out/site/regionmenu.mjs`.
 - **Setup > Audio** (`EngineSettings.tsx`): in de app de motor (driver, met
   ASIO voorop op Windows; interface; samplerate; buffer), per computer bewaard
   in `ohmydaw-engine-config` en gebruikt door `ensureEngine`. In de browser de

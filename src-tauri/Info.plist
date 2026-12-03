@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Zonder deze tekst vraagt macOS nooit om de microfoon en krijgt de motor geen ingang (ook niet van een audiokaart). Tauri voegt dit samen met zijn eigen Info.plist. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>OhMyDAW records from your microphone and audio interface.</string>
+</dict>
+</plist>

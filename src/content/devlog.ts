@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.61.0",
+    title: "More fixes from testing in the app",
+    items: [
+      "Export with a loudness target now reaches it, also with loud peaks: a limiter keeps the true peak under the ceiling (Podcast lands on -16 LUFS, -1 dBTP).",
+      "On a Mac the app now asks for microphone access, so recording works with the built-in mic and with audio interfaces.",
+      "Right-click on a region opens its menu again.",
+      "The voice chain replaces the EQ, compressor and other effects of the same kind instead of adding a second one.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.60.0",
     title: "Fixes from the first real-app test",
     items: [

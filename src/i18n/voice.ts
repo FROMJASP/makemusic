@@ -17,5 +17,5 @@ export const VOICE = {
   loudPresets: { podcast: "Podcast", broadcast: "Broadcast", streaming: "Streaming" } as Record<string, string>,
   loudCustom: "Custom",
   peakCeiling: "Peak",
-  loudDone: (lufs: number, tp: number, limited: boolean) => `${lufs.toFixed(1)} LUFS, ${tp.toFixed(1)} dBTP${limited ? " (peak limit)" : ""}`,
+  loudDone: (lufs: number, tp: number, limited: boolean) => `${lufs.toFixed(1)} LUFS, ${tp.toFixed(1)} dBTP${limited ? " (limiter)" : ""}`,
 };

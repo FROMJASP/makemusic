@@ -143,6 +143,19 @@ export function voiceChain(): Effect[] {
   ];
 }
 
+/**
+ * De stemketen op een spoor zetten dat al effecten heeft: eigen effecten van dezelfde
+ * soort (gate, EQ, de-esser, compressor, limiter) gaan eruit, zodat er niets dubbel
+ * staat. Ruisonderdrukking blijft vooraan, galm, delay en plug-ins komen erachter.
+ */
+export function withVoiceChain(list: Effect[]): Effect[] {
+  const chain = voiceChain();
+  const same = new Set(chain.map((e) => e.type));
+  const before = list.filter((e) => e.type === "denoise");
+  const after = list.filter((e) => e.type !== "denoise" && !same.has(e.type));
+  return [...before, ...chain, ...after];
+}
+
 const dbGain = (db: number) => Math.pow(10, db / 20);
 const p = (e: Effect, key: string) => e.params[key] ?? EFFECTS[e.type].find((x) => x.key === key)!.def;
 
