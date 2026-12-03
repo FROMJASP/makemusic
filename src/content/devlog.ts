@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.63.0",
+    title: "Plug-in windows and updates",
+    items: [
+      "A plug-in you just added opens its own window as soon as it has loaded, instead of a plain fallback window.",
+      "Updating always installs the newest version in one go, and tries once more if the download breaks off.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.62.0",
     title: "A plug-in picker",
     items: [

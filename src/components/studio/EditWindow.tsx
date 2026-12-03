@@ -1747,7 +1747,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const want = pendingEditor.current;
       if (want && Date.now() - want.at < 30_000) {
         const p = st.plugins.find((x) => x.id === want.id);
-        if (p) {
+        // Pas als hij echt geladen is (naam bekend) of niet laden kon; daarvoor opent er nog geen venster.
+        if (p && (p.name || p.error)) {
           pendingEditor.current = null;
           if (p.error) setOpenFx({ strip: want.strip, id: want.id });
           else openInsert(want.strip, want.id);
@@ -4360,7 +4361,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const fx = insertsOf(strip).find((x) => x.id === id);
     if (fx?.type !== "plugin" || !native || !enginePlugins()) return setOpenFx({ strip, id });
     const where = strip === "__master" ? s.master : (tracks.find((t) => t.id === strip)?.name ?? "");
-    void engine.pluginEditor(id, true, `${where}: ${effectName(fx, s.fxNames)}`).catch(() => setOpenFx({ strip, id }));
+    // Net toegevoegd of de host start nog: een paar keer opnieuw proberen, dan pas ons eigen venster.
+    const tryOpen = (left: number) =>
+      void engine.pluginEditor(id, true, `${where}: ${effectName(fx, s.fxNames)}`).catch(() => {
+        if (left > 0) setTimeout(() => tryOpen(left - 1), 700);
+        else setOpenFx({ strip, id });
+      });
+    tryOpen(4);
   }
   /** Het menu van een leeg insertvak (ook voor het losse Mix-venster). */
   const addInsertItems = (strip: string): MenuItem[] => [

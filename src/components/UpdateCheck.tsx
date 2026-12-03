@@ -56,7 +56,7 @@ async function findUpdate(): Promise<Update | null> {
 }
 
 /** Downloaden, installeren en opnieuw starten, met de voortgang erbij. */
-async function install(update: Update, onPhase: (p: Phase) => void) {
+async function installOnce(update: Update, onPhase: (p: Phase) => void) {
   let total = 0;
   let got = 0;
   onPhase({ at: "downloading", pct: null });
@@ -70,6 +70,21 @@ async function install(update: Update, onPhase: (p: Phase) => void) {
   onPhase({ at: "restarting" });
   const { relaunch } = await import("@tauri-apps/plugin-process");
   await relaunch();
+}
+
+/**
+ * Bijwerken naar wat er nu het nieuwst is (niet wat er bij het openen gevonden werd: dan
+ * ging je soms in twee stappen), en bij een fout (download onderbroken) één keer opnieuw.
+ */
+async function install(found: Update, onPhase: (p: Phase) => void) {
+  onPhase({ at: "downloading", pct: null });
+  const latest = (await findUpdate().catch(() => null)) ?? found;
+  try {
+    await installOnce(latest, onPhase);
+  } catch {
+    const again = (await findUpdate().catch(() => null)) ?? latest;
+    await installOnce(again, onPhase);
+  }
 }
 
 const SEEN = "makemusic-update-later";
