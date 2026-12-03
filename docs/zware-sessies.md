@@ -250,7 +250,8 @@ de app start de motor lang voor Play. `orchestra` en `plugin_load` wachten nu 10
 `AvSetMmThreadPriority`: dan krijgt een thread de gewone stand binnen de taak. Nu `AVRT_PRIORITY_HIGH`
 voor rekenthread, werkthreads en de audiothread van elke plug-in-host. De test
 `rt::tests::rekenthread_krijgt_realtime_voorrang` draait in de CI-job `plugins-windows` en eist dat
-MMCSS de thread aanneemt en zijn prioriteit verhoogt (boven THREAD_PRIORITY_HIGHEST).
+MMCSS de thread aanneemt en zijn prioriteit verhoogt (boven THREAD_PRIORITY_HIGHEST). Op de
+Windows-runner van GitHub: aangenomen, prioriteit 19 (realtime-band).
 
 ### Restpunt van stap 6: een host rekent zijn ketens tegelijk (3-12-2026, app 0.36.0)
 
