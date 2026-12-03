@@ -89,8 +89,9 @@ import { DICTS } from "@/i18n/dict";
 import { ALL_KEYS, keyFromId, keyId } from "@/lib/keys";
 import { parseNote, transposeChord } from "@/lib/theory";
 
-const TRACK_COLORS = ["#e7a33b", "#d9823f", "#3fbf9f", "#3aa0c9", "#7b7bf0", "#e0629a", "#a8c94f", "#b58ae8", "#c9b45a"];
-const MARKER_COLORS = ["#c9a26a", "#4fd3b5", "#f0a83c", "#b58ae8", "#e0629a", "#8fb4ff"];
+// Standaardkleuren per plek; geel en oranje niet meer vooraan (Jasper, 3-12-2026: "lelijk").
+const TRACK_COLORS = ["#3aa0c9", "#3fbf9f", "#7b7bf0", "#e0629a", "#a8c94f", "#b58ae8", "#5b9e8f", "#6f8796", "#c9b45a"];
+const MARKER_COLORS = ["#8fb4ff", "#4fd3b5", "#b58ae8", "#e0629a", "#a8c94f", "#6f8796"];
 const ROLE_COLOR: Record<number, string> = { 1: "var(--root)", 3: "var(--third)", 5: "var(--fifth)", 7: "#b79cff" };
 
 
@@ -369,6 +370,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }, [detached]);
   /** Het kleurenpalet voor een spoor, bij de muis. */
   const [colorPick, setColorPick] = useState<{ id: string; x: number; y: number } | null>(null);
+  /** Net dichtgegaan door een klik op hetzelfde vakje: die klik opent hem niet opnieuw. */
+  const colorClosed = useRef<{ id: string; t: number } | null>(null);
+  const openColorPick = (id: string, e: React.MouseEvent) => {
+    const c = colorClosed.current;
+    colorClosed.current = null;
+    if (c && c.id === id && performance.now() - c.t < 800) return;
+    // Onder het vakje, niet eroverheen: dan kun je er nog eens op klikken om hem te sluiten.
+    const r = (e.currentTarget as Element).getBoundingClientRect();
+    setColorPick({ id, x: r.left, y: r.bottom + 4 });
+  };
   const [click, setClick] = useState((saved0.click ?? true) && !saved0.mute?.__click);
   const [countIn, setCountIn] = useState(saved0.countIn ?? false);
   const [clickAccent, setClickAccent] = useState(saved0.clickAccent ?? true);
@@ -4190,7 +4201,7 @@ tb("countIn") && (
                 className="pick"
                 style={{ background: data.mix?.click?.color ?? "#8c8c8c" }}
                 title={s.trackColor}
-                onClick={(e) => { e.stopPropagation(); setColorPick({ id: "__click", x: e.clientX, y: e.clientY }); }}
+                onClick={(e) => { e.stopPropagation(); openColorPick("__click", e); }}
               />
               <span className="tn">{s.clickTrack}</span>
               <Eye on={!laneHidden("__click")} title={laneHidden("__click") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__click")} />
@@ -4214,7 +4225,7 @@ tb("countIn") && (
                   title={s.trackColor}
                   onClick={(e) => {
                     e.stopPropagation();
-                    setColorPick({ id: tr.id, x: e.clientX, y: e.clientY });
+                    openColorPick(tr.id, e);
                   }}
                 />
                 {renaming?.id === tr.id && renaming.at === "side" ? (
@@ -4408,7 +4419,7 @@ tb("countIn") && (
               eye={revealHidden && <Eye on={!laneHidden("__click")} title={laneHidden("__click") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__click")} />}
               icon={<svg className="sp-ico" viewBox="0 0 14 14" aria-hidden><path d="M5 1.5h4l2.6 11H2.4z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /><path d="M7 9.5 10.5 3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>}
               name={s.clickTrack} color={data.mix?.click?.color ?? "#8c8c8c"}
-              onColor={(e) => setColorPick({ id: "__click", x: e.clientX, y: e.clientY })} info={s.click} width={width} grid={gridBg} tl={tlProps}
+              onColor={(e) => openColorPick("__click", e)} info={s.click} width={width} grid={gridBg} tl={tlProps}
               height={pseudoH("__click")} resizer={pseudoResizer("__click")}
               db={data.mix?.click?.volumeDb ?? 0} onDb={(v) => setMix("click", (x) => void (x.volumeDb = v))} dbHint={s.volHint}
               muted={!click} soloed={!!solo.__click}
@@ -4519,7 +4530,7 @@ tb("countIn") && (
                       title={s.trackColor}
                       onClick={(e) => {
                         e.stopPropagation();
-                        setColorPick({ id: tr.id, x: e.clientX, y: e.clientY });
+                        openColorPick(tr.id, e);
                       }}
                     />
                     <TrackHeadBody
@@ -5159,7 +5170,10 @@ tb("countIn") && (
                   else delete x.color;
                 })
           }
-          onClose={() => setColorPick(null)}
+          onClose={() => {
+            colorClosed.current = { id: colorPick.id, t: performance.now() };
+            setColorPick(null);
+          }}
         />
       )}
       {showExport && (

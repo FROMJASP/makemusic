@@ -29,7 +29,16 @@ export interface MenuState {
    * gebouwd met `live[id]` van de ouder (dus met de staat van nu), en klikken sluit het niet.
    */
   live?: string;
+  /** De knop die het menu opende. */
+  anchor?: Element | null;
 }
+
+/**
+ * Het menu ging net dicht door een klik op de knop die het opende: dan opent die
+ * klik het niet opnieuw. Zo sluit een tweede klik op een menuknop (raster, Play,
+ * Record) het menu, zoals overal (Jasper, 3-12-2026).
+ */
+let closedBy: { el: Element; t: number } | null = null;
 
 export function useContextMenu() {
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -38,7 +47,13 @@ export function useContextMenu() {
     open: (e: React.MouseEvent, items: MenuItem[], onDouble?: () => void, live?: string) => {
       e.preventDefault();
       e.stopPropagation();
-      setMenu({ x: e.clientX, y: e.clientY, items, onDouble, at: e.timeStamp, live });
+      const anchor = e.currentTarget instanceof Element ? e.currentTarget : null;
+      if (e.type === "click" && anchor && closedBy?.el === anchor && performance.now() - closedBy.t < 800) {
+        closedBy = null;
+        return;
+      }
+      closedBy = null;
+      setMenu({ x: e.clientX, y: e.clientY, items, onDouble, at: e.timeStamp, live, anchor });
     },
     close: () => setMenu(null),
   };
@@ -60,6 +75,8 @@ export function ContextMenu({ menu, onClose, live }: { menu: MenuState | null; o
     const close = (e: Event) => {
       if (e.type === "keydown" && (e as KeyboardEvent).key !== "Escape") return;
       if (e.type === "pointerdown" && box.current?.contains(e.target as Node)) return;
+      // Dicht door een klik op de eigen knop: de klik die volgt opent het niet weer.
+      if (e.type === "pointerdown" && menu.anchor?.contains(e.target as Node)) closedBy = { el: menu.anchor, t: performance.now() };
       onClose();
     };
     window.addEventListener("pointerdown", close, true);

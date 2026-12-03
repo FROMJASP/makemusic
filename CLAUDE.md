@@ -166,6 +166,15 @@ nooit een tweede.
   stuurt elke seconde `ping`; drie seconden niets is dicht. Dezelfde knop haalt de
   Mix terug (`close`), Mix en de wisseltoets halen het losse venster naar voren.
   Edit los: het hoofdvenster is dan Edit, dus dat sleep je zelf naar een scherm.
+- **Highlight en menuknoppen** (3-12-2026, Jasper: oranje/geel "lelijk", labels "zitten in elkaar", "zorg dat dit
+  altijd goed gaat"). `--hl`/`--hl-ink` op html (globals.css): standaard het groen van het OMD-logo, anders de
+  accentkleur; `--amber` in studio.css wijst ernaar, `--warn` is alleen voor waarschuwingen. Nooit meer een vaste
+  oranje kleur. Standaard spoorkleuren (`TRACK_COLORS`) en sectiekleuren beginnen niet meer met geel/oranje.
+  **Sneltoetslabels** in de mapping-stand: `KeyBadges` in Hotkeys.tsx, een eigen laag bovenop alles (geen ::after
+  meer), `placeBadges` zoekt per label een vrije plek (onder, opzij, boven, naast); knoppen onder een venster krijgen
+  geen label. **Tweede klik sluit**: `ctx.open` opent niet opnieuw als het menu net dichtging door een klik op
+  dezelfde knop (`closedBy` in ContextMenu.tsx); kleurvakjes via `openColorPick` (opent onder het vakje). Nieuwe
+  menuknoppen: gebruik `ctx.open` of doe hetzelfde. Test: `.qa-out/site/menutoggle.mjs`, `keysview.mjs`.
 - **Kleur per spoor**: klik op het kleurvakje in de sporenlijst of de spoorkop
   (`ColorPicker.tsx`, `TrackSpec.color`).
 - **Fader en pan**: dubbelklik of Alt-klik zet terug op 0 dB of het midden.

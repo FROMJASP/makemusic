@@ -11,7 +11,7 @@ body:has(.studio)::after { display: none; }
 .studio {
   --win: #3a3a3c; --win2: #2d2d2f; --well: #1c1c1d; --deep: #141415; --hi: rgba(255, 255, 255, 0.07);
   --ink: #e4e4e4; --ink2: #b4b4b4; --ink3: #8a8a8a;
-  --lcd: #57f07c; --lcd2: #9bf5b0; --lcdk: #8fd9a2; --amber: #f0a83c; --red: #e8443a; --green: #4fd36a;
+  --lcd: #57f07c; --lcd2: #9bf5b0; --lcdk: #8fd9a2; --amber: var(--hl); --warn: #e6b450; --red: #e8443a; --green: #4fd36a;
   --root: #ff6a4d; --third: #f6c445; --fifth: #5aa7ff;
   --hd: 360px; /* breedte van de trackkoppen */
   position: fixed; inset: 0; display: flex; flex-direction: column;
@@ -103,8 +103,8 @@ body:has(.studio)::after { display: none; }
 .studio .ruler .t { position: absolute; top: 0; height: 100%; padding-left: 3px; font-size: 10px; line-height: 18px; color: var(--ink2); border-left: 1px solid #4a4a4c; white-space: nowrap; }
 .studio .ruler .ch { font-size: 11px; font-weight: 700; color: var(--ink); }
 .studio .ruler .ch small { font-weight: 500; color: var(--ink3); margin-left: 3px; font-size: 9.5px; }
-.studio .ruler .ch.cur { background: rgba(240, 168, 60, 0.16); }
-.studio .ruler .kb { position: absolute; top: 2px; bottom: 2px; padding-left: 6px; font-size: 10.5px; font-weight: 600; line-height: 13px; background: rgba(240, 168, 60, 0.16); border-left: 2px solid var(--amber); white-space: nowrap; overflow: hidden; }
+.studio .ruler .ch.cur { background: color-mix(in srgb, var(--hl) 16%, transparent); }
+.studio .ruler .kb { position: absolute; top: 2px; bottom: 2px; padding-left: 6px; font-size: 10.5px; font-weight: 600; line-height: 13px; background: color-mix(in srgb, var(--hl) 16%, transparent); border-left: 2px solid var(--amber); white-space: nowrap; overflow: hidden; }
 .studio .ruler .mk { position: absolute; top: 2px; height: 14px; padding: 0 8px 0 5px; font-size: 10.5px; font-weight: 700; line-height: 14px; color: #000; border-radius: 2px; white-space: nowrap; }
 
 .studio .trk > .hd { height: 56px; display: flex; gap: 6px; padding: 5px; background: #38383a; }
@@ -260,7 +260,7 @@ body:has(.studio)::after { display: none; }
   --parch: #2b2b2d; --parch-lit: #3a3a3c; --parch-panel: #333335; --parch-deep: #1c1c1d;
   --ink: #e4e4e4; --ink-2: #b4b4b4; --ink-3: #8a8a8a;
   --sage: #3f8f5a; --sage-deep: #4fd36a; --lavender: #7b7bf0; --lavender-deep: #9a9af5;
-  --blush: #e0629a; --sky: #3aa0c9; --gold: #f0a83c; --rust: #e8443a;
+  --blush: #e0629a; --sky: #3aa0c9; --gold: var(--hl); --rust: #e8443a;
   --font-display: var(--font-inter), system-ui, sans-serif; --font-ui: var(--font-inter), system-ui, sans-serif;
   color: var(--ink); font-family: var(--font-ui); font-size: 13px;
 }
@@ -366,26 +366,28 @@ body:has(.studio)::after { display: none; }
 
 /* sneltoetsen: de mapping-stand, zoals Key Map in Ableton */
 .studio .appbar .m.keys { margin-left: 6px; border: 1px solid #555; padding: 2px 8px; }
-.studio .appbar .m.keys.on { background: var(--amber); border-color: var(--amber); color: #1a1200; }
+.studio .appbar .m.keys.on { background: var(--amber); border-color: var(--amber); color: var(--hl-ink); }
 .studio .appbar .drop kbd { margin-left: auto; padding-left: 16px; font: inherit; font-size: 11px; color: var(--ink3); }
 .studio .appbar .drop button { display: flex; }
 .studio .side .ph .drop button { display: flex; }
 .studio .side .ph .drop kbd { margin-left: auto; padding-left: 14px; font: inherit; font-size: 11px; color: var(--ink3); }
-.studio.mapping [data-cmd] { position: relative; outline: 1px dashed rgba(240, 168, 60, .75); outline-offset: 1px; }
-.studio.mapping [data-cmd]::after {
-  content: attr(data-key); position: absolute; bottom: -9px; left: 50%; transform: translateX(-50%); z-index: 30; pointer-events: none;
-  padding: 0 4px; border-radius: 3px; background: var(--amber); color: #1a1200;
-  font: 700 9.5px/14px var(--font-inter), system-ui, sans-serif; letter-spacing: 0; white-space: nowrap; text-transform: none;
+.studio.mapping [data-cmd] { outline: 1px dashed color-mix(in srgb, var(--hl) 75%, transparent); outline-offset: 1px; }
+/* De labels zelf staan in een eigen laag bovenop alles (KeyBadges in Hotkeys.tsx), buiten .studio. */
+.hkbadges { position: fixed; inset: 0; z-index: 190; pointer-events: none; }
+.hkb {
+  position: absolute; height: 15px; box-sizing: border-box; padding: 0 4px; border-radius: 3px; text-align: center;
+  background: var(--hl); color: var(--hl-ink); box-shadow: 0 1px 3px rgba(0,0,0,.6), 0 0 0 1px rgba(0,0,0,.35);
+  font: 700 10px/15px var(--font-inter), Inter, system-ui, sans-serif; letter-spacing: 0; white-space: nowrap;
 }
-.studio.mapping [data-cmd][data-key=""]::after { content: "+"; background: #4a4a4d; color: var(--ink2); }
-.studio.mapping .trk > .hd { overflow: visible; }
+.hkb.empty { background: #4a4a4d; color: #d0d0d4; }
+.hkb.on { background: #fff; color: #111; }
 /* De mapping-balk staat buiten .studio (hij hoort bij de provider), dus hier
    alles met eigen waarden in plaats van de variabelen van de studio. */
 .mapbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 200; height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
-  background: #2b2110; border-top: 1px solid #f0a83c; color: #e4e4e4; font: 500 12px/1.25 var(--font-inter), system-ui, sans-serif;
+  background: #15241a; border-top: 1px solid var(--hl); color: #e4e4e4; font: 500 12px/1.25 var(--font-inter), system-ui, sans-serif;
 }
-.mapbar .mtag { font-weight: 800; letter-spacing: .1em; color: #f0a83c; font-size: 10.5px; }
+.mapbar .mtag { font-weight: 800; letter-spacing: .1em; color: var(--hl); font-size: 10.5px; }
 .mapbar select, .mapbar .osel { height: 22px; background: #1d1d1f; color: #e4e4e4; border: 1px solid #111; border-radius: 3px; font: inherit; }
 .mapbar .msg { display: flex; align-items: center; gap: 8px; color: #b4b4b4; }
 .mapbar .msg.live { color: #fff; font-weight: 600; }
@@ -467,12 +469,12 @@ body:has(.studio)::after { display: none; }
 .studio .clip.rg .fades polygon { fill: rgba(10, 10, 12, .55); }
 .studio .clip.rg .fades line { stroke: #fff; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .studio .clip.rg .locate { position: absolute; left: 6px; top: 16px; z-index: 5; height: 18px; padding: 0 8px; border-radius: 3px; border: 1px solid #000;
-  background: var(--amber); color: #1a1200; font-weight: 700; font-size: 10.5px; cursor: var(--cur-pointer); }
+  background: var(--amber); color: var(--hl-ink); font-weight: 700; font-size: 10.5px; cursor: var(--cur-pointer); }
 .studio .trk > .tl.drop { box-shadow: inset 0 0 0 2px var(--sel); background: var(--selbg); }
 .studio .droph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #cfe0ff; font-weight: 600; pointer-events: none; }
 
 /* ontbrekende audio */
-.studio .status .missing { all: unset; cursor: var(--cur-pointer); padding: 0 8px; border-radius: 3px; background: #3a2a10; color: var(--amber); font-weight: 600; }
+.studio .status .missing { all: unset; cursor: var(--cur-pointer); padding: 0 8px; border-radius: 3px; background: #3a2a10; color: var(--warn); font-weight: 600; }
 .studio .status .missing:hover { background: #4a3514; }
 .studio .missingwin { display: grid; gap: 6px; font-size: 12px; }
 .studio .missingwin .hint { color: var(--ink3); margin: 0 0 6px; }
@@ -558,7 +560,7 @@ body:has(.studio)::after { display: none; }
 .studio .exportwin label { display: inline-flex; align-items: center; gap: 6px; cursor: var(--cur-pointer); }
 .studio .exportwin input { accent-color: var(--sel); }
 .studio .exportwin .stems { margin-top: 2px; }
-.studio .exportwin .warn { margin: 0; color: var(--amber); }
+.studio .exportwin .warn { margin: 0; color: var(--warn); }
 .studio .exportwin .msg { margin: 0; color: var(--ink2); }
 .studio .exportwin .go { display: flex; justify-content: flex-end; }
 .studio .exportwin .go .b { height: 26px; padding: 0 18px; font-size: 12px; }
@@ -600,12 +602,12 @@ body:has(.studio)::after { display: none; }
 .studio .drumed .st.odd { background: #313134; }
 .studio .drumed .st:nth-child(4n+1) { margin-left: 3px; }
 .studio .drumed .st:hover { filter: brightness(1.25); }
-.studio .drumed .st.on { background: #e7a33b; }
+.studio .drumed .st.on { background: var(--hl); }
 .studio .drumed .st.acc { background: #ff7a3c; box-shadow: inset 0 0 0 1px #fff8; }
 .studio .drumed .st.ghost { background: #8a6a3a; }
 .studio .drumed .st.now { outline: 2px solid #9ad1ff; outline-offset: -1px; }
 .studio .drumed .st.on, .studio .drumed .st.acc, .studio .drumed .st.ghost { opacity: calc(0.5 + var(--v, 0.8) * 0.5); }
-.studio .drumed .pn.vsel { box-shadow: inset 3px 0 0 #e7a33b; }
+.studio .drumed .pn.vsel { box-shadow: inset 3px 0 0 var(--hl); }
 .studio .drumed .pan { width: 44px; accent-color: #8a8a8f; }
 /* Los venster: zwevend, te verslepen aan de kop, groter te trekken in de hoek. */
 .drumed.float { position: fixed; z-index: 60; resize: both; overflow: hidden; border: 1px solid #111; border-radius: 6px; box-shadow: 0 18px 48px rgba(0,0,0,.55); min-width: 520px; min-height: 220px; }
@@ -620,7 +622,7 @@ body:has(.studio)::after { display: none; }
 .studio .drumed .vbars { height: 64px; display: grid; grid-template-columns: repeat(var(--steps), minmax(14px, 1fr)); gap: 2px; cursor: ns-resize; touch-action: none; }
 .studio .drumed .vb { position: relative; background: #2b2b2e; border-radius: 2px; }
 .studio .drumed .vb:nth-child(4n+1) { margin-left: 3px; }
-.studio .drumed .vb i { position: absolute; left: 2px; right: 2px; bottom: 0; background: #e7a33b; border-radius: 2px 2px 0 0; }
+.studio .drumed .vb i { position: absolute; left: 2px; right: 2px; bottom: 0; background: var(--hl); border-radius: 2px 2px 0 0; }
 .studio .drumed .vb.acc i { background: #ff7a3c; }
 .studio .drumed .vb.ghost i { background: #8a6a3a; }
 .studio .drumed .vb.now { outline: 1px solid #9ad1ff; }
@@ -748,7 +750,7 @@ body:has(.studio)::after { display: none; }
 
 /* De lus in de Bars|Beats-liniaal (cycle) */
 .studio .ruler .tl .loopbar { position: absolute; top: 1px; bottom: 1px; background: rgba(140,140,140,.28); border: 1px solid #777; border-radius: 2px; cursor: var(--cur-pointer); z-index: 1; }
-.studio .ruler .tl .loopbar.on { background: rgba(240,168,60,.35); border-color: var(--amber); }
+.studio .ruler .tl .loopbar.on { background: color-mix(in srgb, var(--hl) 35%, transparent); border-color: var(--amber); }
 /* Lusbalk zoals Ableton: randen zijn grepen (langer/korter), het midden verschuift. */
 .studio .ruler .tl .loopbar { cursor: var(--cur-grab); touch-action: none; }
 .studio .ruler .tl .loopbar[data-edge="start"] { cursor: var(--cur-trimstart); }
@@ -1837,7 +1839,7 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 /* Het oogje in een spoorkop, alleen als verborgen sporen getoond worden (H). */
 .studio .lane.trk > .hd .name .eye { all: unset; cursor: var(--cur-pointer); flex: none; width: 18px; height: 18px; margin-right: 4px; display: inline-grid; place-items: center; border-radius: 3px; color: var(--ink2); }
 .studio .lane.trk > .hd .name .eye:hover { color: var(--ink); background: rgba(255,255,255,.1); }
-.studio .lane.trk > .hd .name .eye.off { color: var(--amber, #f0a83c); }
+.studio .lane.trk > .hd .name .eye.off { color: var(--hl); }
 /* Verborgen maar getoond: de tijdlijn gedimd, de kop gestreept met een dimme naam; het oogje blijft helder. */
 .studio .lane.trk.ghost { opacity: 1; }
 .studio .lane.trk.ghost > .tl { opacity: .45; }

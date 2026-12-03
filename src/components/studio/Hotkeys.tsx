@@ -316,6 +316,7 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
     <Ctx.Provider value={api}>
       {children}
       <DialogHost />
+      {mapping && <KeyBadges listening={listening} />}
       {(mapping || listening) && (
         <MapBar
           s={s}
@@ -336,6 +337,124 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
         />
       )}
     </Ctx.Provider>
+  );
+}
+
+// ---------------------------------------------------------------- labels in de mapping-stand
+// Bij elke knop zijn toets, in een eigen laag bovenop alles (Jasper, 3-12-2026: "sommige
+// hotkeys kun je niet zien of zitten in elkaar"). Een label kan dus nooit wegvallen achter
+// een rand van zijn vak, en elk label zoekt een vrije plek: onder de knop, erboven, ernaast,
+// en anders een stukje verder. Knoppen die je niet ziet (onder een venster, buiten beeld)
+// krijgen geen label.
+
+interface Badge {
+  key: string;
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  on: boolean;
+  empty: boolean;
+}
+
+const BADGE_H = 15;
+/** De breedte van een label, gemeten met precies de stijl van een label (en onthouden). */
+const widths = new Map<string, number>();
+function textW(t: string): number {
+  let w = widths.get(t);
+  if (w === undefined) {
+    const probe = document.createElement("span");
+    probe.className = "hkb";
+    probe.style.cssText = "position:fixed;visibility:hidden;left:-999px;top:0";
+    probe.textContent = t;
+    document.body.appendChild(probe);
+    w = Math.ceil(probe.getBoundingClientRect().width) + 1;
+    probe.remove();
+    if (w > 1) widths.set(t, w);
+  }
+  return w;
+}
+
+/** Waar de labels komen: per knop de eerste plek die vrij is en in beeld. Los na te rekenen. */
+export function placeBadges(
+  items: { id: string; text: string; w: number; r: { x: number; y: number; w: number; h: number } }[],
+  view: { w: number; h: number },
+): { id: string; x: number; y: number }[] {
+  const taken: { x: number; y: number; w: number; h: number }[] = [];
+  const hit = (a: { x: number; y: number; w: number; h: number }) =>
+    taken.some((b) => a.x < b.x + b.w + 2 && b.x < a.x + a.w + 2 && a.y < b.y + b.h + 1 && b.y < a.y + a.h + 1);
+  const inView = (a: { x: number; y: number; w: number; h: number }) => a.x >= 2 && a.y >= 2 && a.x + a.w <= view.w - 2 && a.y + a.h <= view.h - 2;
+  const out: { id: string; x: number; y: number }[] = [];
+  // Van boven naar beneden, links naar rechts: zo landen labels van een rij knoppen netjes naast elkaar.
+  const order = [...items].sort((p, q) => p.r.y - q.r.y || p.r.x - q.r.x);
+  for (const it of order) {
+    const { r, w } = it;
+    const cx = r.x + r.w / 2 - w / 2;
+    const cy = r.y + r.h / 2 - BADGE_H / 2;
+    const below = r.y + r.h - 5;
+    const tries = [
+      { x: cx, y: below },
+      // Eerst een stukje opzij onder de knop, zodat labels van knoppen naast elkaar allebei onder blijven.
+      ...[4, 8, 12].flatMap((d) => [{ x: cx + d, y: below }, { x: cx - d, y: below }]),
+      { x: cx, y: r.y - BADGE_H + 5 },
+      { x: r.x + r.w + 2, y: cy },
+      { x: r.x - w - 2, y: cy },
+      { x: cx, y: cy },
+    ];
+    for (let k = 1; k <= 6; k++) tries.push({ x: cx, y: r.y + r.h - 5 + k * (BADGE_H + 1) }, { x: cx + k * 14, y: r.y + r.h - 5 });
+    const clamp = (p: { x: number; y: number }) => ({ x: Math.max(2, Math.min(view.w - w - 2, p.x)), y: Math.max(2, Math.min(view.h - BADGE_H - 2, p.y)) });
+    let pick = tries.map((p) => ({ ...p, w, h: BADGE_H })).find((a) => inView(a) && !hit(a));
+    if (!pick) pick = { ...clamp(tries[0]), w, h: BADGE_H };
+    taken.push(pick);
+    out.push({ id: it.id, x: Math.round(pick.x), y: Math.round(pick.y) });
+  }
+  return out;
+}
+
+function KeyBadges({ listening }: { listening: CommandId | null }) {
+  const [badges, setBadges] = useState<Badge[]>([]);
+  useEffect(() => {
+    let raf = 0;
+    let last = "";
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const els = [...document.querySelectorAll<HTMLElement>(".studio [data-cmd], .remote-mix [data-cmd]")].filter((el) => !el.closest("[data-hk-ui]"));
+      const items: Parameters<typeof placeBadges>[0] = [];
+      const meta = new Map<string, { text: string; on: boolean; empty: boolean }>();
+      els.forEach((el, i) => {
+        const b = el.getBoundingClientRect();
+        if (b.width < 2 || b.height < 2 || b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) return;
+        // Ligt er iets anders bovenop (een venster, een menu)? Dan geen label.
+        const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, b.left + b.width / 2)), Math.min(innerHeight - 1, Math.max(0, b.top + b.height / 2)));
+        if (top && !el.contains(top) && !top.contains(el) && !top.closest("[data-hk-badges]")) return;
+        const key = el.dataset.key ?? "";
+        const id = `${el.dataset.cmd}#${i}`;
+        const text = key || "+";
+        meta.set(id, { text, on: el.dataset.cmd === listening, empty: !key });
+        items.push({ id, text, w: textW(text), r: { x: b.left, y: b.top, w: b.width, h: b.height } });
+      });
+      const placed = placeBadges(items, { w: innerWidth, h: innerHeight });
+      const next = placed.map((p) => {
+        const m = meta.get(p.id)!;
+        return { key: p.id, text: m.text, x: p.x, y: p.y, w: items.find((x) => x.id === p.id)!.w, on: m.on, empty: m.empty };
+      });
+      const sig = JSON.stringify(next);
+      if (sig !== last) {
+        last = sig;
+        setBadges(next);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [listening]);
+  return (
+    <div className="hkbadges" data-hk-badges aria-hidden>
+      {badges.map((b) => (
+        <span key={b.key} className={`hkb ${b.on ? "on" : ""} ${b.empty ? "empty" : ""}`} style={{ left: b.x, top: b.y, width: b.w }}>
+          {b.text}
+        </span>
+      ))}
+    </div>
   );
 }
 

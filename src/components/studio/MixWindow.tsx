@@ -331,7 +331,7 @@ export function Knob({ value, onChange, title }: { value: number; onChange(v: nu
           <stop offset="1" stopColor="#3c3c3f" />
         </linearGradient>
       </defs>
-      <line x1="15" y1="15" x2="15" y2="6.5" stroke="#f0a83c" strokeWidth="2" strokeLinecap="round" transform={`rotate(${angle} 15 15)`} />
+      <line x1="15" y1="15" x2="15" y2="6.5" style={{ stroke: "var(--hl)" }} strokeWidth="2" strokeLinecap="round" transform={`rotate(${angle} 15 15)`} />
     </svg>
   );
 }
