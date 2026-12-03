@@ -42,7 +42,9 @@ Linux-vensters (VST3 via `IRunLoop`, CLAP via posix-fd), AUv3-vensters en het op
   gecrasht) en hangt de hoofdthread van de host, dan stopt hij zichzelf na 3 s.
 - **Getest**: op de Mini `proefrit` met Surge XT (CLAP en VST3) en AUDelay (AUv2): venster open, crash,
   bevriezen, venster terug op dezelfde plek; de runloop met een pipe en een timer in een eenheidstest. Op
-  Linux de CI-job `plugins` (Surge XT CLAP en VST3 onder Xvfb). **Niet getest**: een echte AUv3. Op de
+  Linux de CI-job `plugins` (Surge XT CLAP en VST3 onder Xvfb): beide vensters tekenen, Surge VST3 meldt
+  twee fd's bij `IRunLoop`. Surge CLAP gebruikt geen posix-fd (alleen timers), dus die weg is gebouwd maar
+  nog door geen echte plug-in aangeroepen. **Niet getest**: een echte AUv3. Op de
   Mini draait de AudioComponentRegistrar als root zonder GUI-sessie en ziet hij extensies van de gebruiker
   niet (een zelfgebouwde test-AUv3 werd wel ontdekt maar niet aan apps gegeven). `plugins/ci/auv3/`
   heeft de bron en een bouwscript voor die test-AUv3 (clang, geen Xcode), voor een Mac met een gewone

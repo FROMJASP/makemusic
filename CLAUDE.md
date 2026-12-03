@@ -628,7 +628,9 @@ nooit een tweede.
   vensters terug (`editors`, `open_editors`); een host waarvan de hoofdthread 30 s niet tikt zonder lopend verzoek
   wordt gestopt en herstart (`OHMYDAW_PLUGHOST_HANG_MS`); een host zonder motor stopt na 3 s ook als zijn hoofdthread
   hangt. Testen: `proefrit` (crash en bevriezen met het venster open, `WINLIST=<script>`), CI-job `plugins`
-  (`plugins/ci/linux-proef.sh`: Surge XT CLAP en VST3 onder Xvfb, schermafdrukken als artifact) en `plugins-windows`.
+  (`plugins/ci/linux-proef.sh`: Surge XT CLAP en VST3 onder Xvfb, schermafdrukken als artifact; Surge VST3 meldt
+  twee fd's bij IRunLoop, Surge CLAP gebruikt geen posix-fd, die weg is dus nog niet door een echte plug-in
+  aangeroepen) en `plugins-windows`.
   AUv3 op de Mini niet echt te testen: de AudioComponentRegistrar draait daar als root zonder GUI-sessie en ziet
   extensies van iam niet. Een test-AUv3 bouwen: `plugins/ci/auv3/build.sh` (in een gewone Mac-sessie).
   Nog niet: AUv3 op een Mac met GUI-sessie nagelopen, Wayland zonder XWayland.

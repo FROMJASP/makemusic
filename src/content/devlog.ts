@@ -22,6 +22,7 @@ export const DEVLOG: DevlogEntry[] = [
       "A plug-in crashed or froze? It comes back with your settings, and so does its window, in the same spot. A frozen plug-in no longer leaves a dead window on your screen.",
       "Plug-in windows remember where they were and how big, also after you quit and reopen OhMyDAW. Unplugged the second screen? Then the window opens where you can see it.",
     ],
+    media: [{ src: "/devlog/linux-vst3.jpg", alt: "The Surge XT Effects VST3 window open on Linux, with its delay controls", caption: "A VST3 plug-in window on Linux." }],
   },
   {
     date: "2026-12-03",
