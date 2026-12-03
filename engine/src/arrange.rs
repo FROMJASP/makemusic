@@ -19,16 +19,38 @@ use std::sync::Arc;
 use serde::Deserialize;
 
 use crate::fx::{chain_latency, run_chain, FxPass, FxPlan, FxSpec, Rack};
+use crate::disk::{DiskSource, Tap, BLOCK};
 use crate::varispeed::Kernel;
 
-/// Een take, uitgepakt op de samplerate van de motor. Per kanaal een rij.
+/// Een take op de samplerate van de motor: uitgepakt in het geheugen (per kanaal
+/// een rij), of op schijf (`disk`, zie disk.rs), dan blijft `channels` leeg.
 pub struct Sample {
     pub channels: Vec<Vec<f32>>,
+    pub disk: Option<Arc<DiskSource>>,
 }
 
 impl Sample {
+    pub fn mem(channels: Vec<Vec<f32>>) -> Sample {
+        Sample { channels, disk: None }
+    }
+    pub fn from_disk(src: DiskSource) -> Sample {
+        Sample { channels: vec![], disk: Some(Arc::new(src)) }
+    }
     pub fn frames(&self) -> usize {
-        self.channels.first().map(|c| c.len()).unwrap_or(0)
+        match &self.disk {
+            Some(d) => d.frames(),
+            None => self.channels.first().map(|c| c.len()).unwrap_or(0),
+        }
+    }
+    pub fn channel_count(&self) -> usize {
+        match &self.disk {
+            Some(d) => d.channels(),
+            None => self.channels.len(),
+        }
+    }
+    /// Om monsters te lezen; `sync` leest een ontbrekend blok meteen (alleen offline).
+    pub fn tap(&self, sync: bool) -> Tap<'_> {
+        Tap::new(&self.channels, self.disk.as_deref(), sync)
     }
 }
 
@@ -150,6 +172,8 @@ pub struct Arrangement {
     pub click_pan: f32,
     /// Hoeveel monsters de afronding aan de randen van een region duurt.
     edge: f64,
+    /// Offline (export): een blok van schijf dat er nog niet is meteen lezen.
+    pub sync_disk: bool,
 }
 
 /// Decibel naar versterking; -100 en lager is stil, zoals in de mixer van de webkant.
@@ -324,7 +348,7 @@ impl RegionPlan {
 
 impl Arrangement {
     pub fn empty() -> Arrangement {
-        Arrangement { tracks: vec![], master: 1.0, master_curve: None, master_fx: vec![], click_gain: 1.0, click_pan: 0.0, edge: 0.0 }
+        Arrangement { tracks: vec![], master: 1.0, master_curve: None, master_fx: vec![], click_gain: 1.0, click_pan: 0.0, edge: 0.0, sync_disk: false }
     }
 
     /// Zonder effecten in het rek (tests, en wie de inserts niet nodig heeft):
@@ -352,7 +376,7 @@ impl Arrangement {
             .iter()
             .map(|t| TrackPlan {
                 fx: fx.chain(&t.inserts),
-                stereo_src: t.regions.iter().any(|r| samples.get(&r.take_id).is_some_and(|s| s.channels.len() >= 2)),
+                stereo_src: t.regions.iter().any(|r| samples.get(&r.take_id).is_some_and(|s| s.channel_count() >= 2)),
                 bus_slot: if t.is_bus { slots.get(t.id.as_str()).copied() } else { None },
                 to_bus: if t.is_bus { None } else { t.bus.as_deref().and_then(|b| slots.get(b).copied()) },
                 gain: if !t.audible { 0.0 } else if t.invert { -db_to_gain(t.volume_db) } else { db_to_gain(t.volume_db) },
@@ -419,6 +443,40 @@ impl Arrangement {
             click_pan: spec.click_pan as f32,
             // 4 ms, net als de webkant.
             edge: 0.004 * sr,
+            sync_disk: false,
+        }
+    }
+
+    /// Welke blokken van schijf nodig zijn om monster `from` tot `to` op de tijdbalk
+    /// te spelen: per bron het blok, en waar op de tijdbalk het eerst klinkt (om
+    /// het dichtstbijzijnde eerst te laden).
+    pub fn disk_needs(&self, from: i64, to: i64, out: &mut Vec<(Arc<DiskSource>, usize, i64)>) {
+        for t in &self.tracks {
+            for r in &t.regions {
+                let Some(d) = &r.sample.disk else { continue };
+                let a = r.start.max(from);
+                let b = (r.start + r.length).min(to);
+                if a >= b {
+                    continue;
+                }
+                let (fa, fb) = match &r.tape {
+                    // Tape-stand: het filter kijkt een paar monsters om zich heen.
+                    Some((k, pos)) => (pos + (a - r.start) as f64 * k.rate - 64.0, pos + (b - r.start) as f64 * k.rate + 64.0),
+                    None => ((r.offset + a - r.start) as f64, (r.offset + b - r.start) as f64),
+                };
+                let fa = fa.max(0.0) as usize;
+                let fb = (fb.max(0.0) as usize).min(d.frames());
+                if fa >= fb {
+                    continue;
+                }
+                for blk in fa / BLOCK..=(fb - 1) / BLOCK {
+                    // Waar dit blok op de tijdbalk begint te klinken (ongeveer).
+                    let first = (blk * BLOCK).max(fa);
+                    let rate = r.tape.as_ref().map(|(k, _)| k.rate).unwrap_or(1.0);
+                    let tl = a + ((first - fa) as f64 / rate) as i64;
+                    out.push((d.clone(), blk, tl));
+                }
+            }
         }
     }
 
@@ -442,8 +500,8 @@ impl Arrangement {
             if a >= b {
                 continue;
             }
-            let chans = &r.sample.channels;
-            let stereo = chans.len() >= 2;
+            let mut tap = r.sample.tap(self.sync_disk);
+            let stereo = tap.channels() >= 2;
             let mut tv = [0f64; 2];
             for at in a..b {
                 let i = (at - from) as usize;
@@ -458,7 +516,7 @@ impl Arrangement {
                 if let Some((k, pos)) = &r.tape {
                     // Tape-stand: monster `into` van de region komt van plek pos + into * rate.
                     if g != 0.0 {
-                        k.read(chans, pos + into as f64 * k.rate, &mut tv);
+                        k.read_tap(&mut tap, pos + into as f64 * k.rate, &mut tv);
                         if stereo {
                             left[i] += tv[0] as f32 * g;
                             right[i] += tv[1] as f32 * g;
@@ -470,10 +528,10 @@ impl Arrangement {
                 }
                 let src = (r.offset + into) as usize;
                 if stereo {
-                    left[i] += chans[0][src] * g;
-                    right[i] += chans[1][src] * g;
+                    left[i] += tap.get(0, src) * g;
+                    right[i] += tap.get(1, src) * g;
                 } else {
-                    mono[i] += chans[0][src] * g;
+                    mono[i] += tap.get(0, src) * g;
                 }
             }
             if stereo {
@@ -822,7 +880,7 @@ mod tests {
     }
 
     fn ramp(frames: usize) -> Arc<Sample> {
-        Arc::new(Sample { channels: vec![(0..frames).map(|i| i as f32).collect()] })
+        Arc::new(Sample::mem(vec![(0..frames).map(|i| i as f32).collect()]))
     }
 
     fn one(region: RegionSpec, samples: &HashMap<String, Arc<Sample>>) -> Arrangement {
@@ -858,7 +916,7 @@ mod tests {
 
     #[test]
     fn fades_als_rechte_lijnen() {
-        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 2000]] }))]);
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![vec![1.0; 2000]])))]);
         // 1 s lang, fade in 0,1 s, fade out 0,2 s.
         let mut spec = region(0.0, 0.0, 1.0);
         spec.fade_in = 0.1;
@@ -875,7 +933,7 @@ mod tests {
 
     #[test]
     fn fade_in_begint_na_de_afronding_zoals_in_de_browser() {
-        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 2000]] }))]);
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![vec![1.0; 2000]])))]);
         let mut spec = region(0.0, 0.0, 1.0);
         spec.fade_in = 0.104;
         let mut a = one(spec, &samples);
@@ -890,7 +948,7 @@ mod tests {
 
     #[test]
     fn instappen_midden_in_een_region() {
-        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 2000]] }))]);
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![vec![1.0; 2000]])))]);
         let mut a = one(region(0.0, 0.0, 1.0), &samples);
         a.edge = 4.0;
         let (mut m, mut l, mut r) = (vec![0.0; 10], vec![0.0; 10], vec![0.0; 10]);
@@ -901,7 +959,7 @@ mod tests {
 
     #[test]
     fn eigen_volume_van_een_region() {
-        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 100]] }))]);
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![vec![1.0; 100]])))]);
         let mut spec = region(0.0, 0.0, 0.1);
         spec.gain_db = -6.020_6;
         let a = one(spec, &samples);
@@ -923,7 +981,7 @@ mod tests {
 
     #[test]
     fn randen_worden_afgerond() {
-        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 1000]] }))]);
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![vec![1.0; 1000]])))]);
         let mut a = one(region(0.0, 0.0, 0.1), &samples);
         a.edge = 4.0;
         let (mut m, mut l, mut r) = (vec![0.0; 100], vec![0.0; 100], vec![0.0; 100]);
@@ -938,7 +996,7 @@ mod tests {
 
     #[test]
     fn een_stem_wordt_niet_afgerond() {
-        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 1000]] }))]);
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![vec![1.0; 1000]])))]);
         let mut spec = region(0.0, 0.0, 0.1);
         spec.raw = true;
         let mut a = one(spec, &samples);
@@ -952,7 +1010,7 @@ mod tests {
     fn mengen_in_stukjes_is_hetzelfde_als_in_een_keer() {
         let samples = HashMap::from([
             ("t".to_string(), ramp(3000)),
-            ("s".to_string(), Arc::new(Sample { channels: vec![vec![0.5; 3000], vec![-0.25; 3000]] })),
+            ("s".to_string(), Arc::new(Sample::mem(vec![vec![0.5; 3000], vec![-0.25; 3000]]))),
         ]);
         let spec = ArrangementSpec {
             tracks: vec![
@@ -995,7 +1053,7 @@ mod tests {
     }
 
     fn sine(freq: f64, frames: usize) -> Arc<Sample> {
-        Arc::new(Sample { channels: vec![(0..frames).map(|i| (2.0 * std::f64::consts::PI * freq * i as f64 / SR as f64).sin() as f32).collect()] })
+        Arc::new(Sample::mem(vec![(0..frames).map(|i| (2.0 * std::f64::consts::PI * freq * i as f64 / SR as f64).sin() as f32).collect()]))
     }
 
     /// Hoe vaak het signaal van onder naar boven door nul gaat.
@@ -1038,7 +1096,7 @@ mod tests {
     #[test]
     fn tape_fades_en_offset_rekenen_in_het_bestand() {
         // Constant 1, 1 s fade in in het bestand: twee keer zo snel is dat 0,5 s op de tijdbalk.
-        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 4000]] }))]);
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![vec![1.0; 4000]])))]);
         let mut spec = region(0.0, 0.5, 2.0);
         spec.fade_in = 1.0;
         spec.rate = Some(2.0);
@@ -1054,7 +1112,7 @@ mod tests {
     fn tape_in_stukjes_is_hetzelfde_als_in_een_keer() {
         let samples = HashMap::from([
             ("t".to_string(), sine(37.0, 3000)),
-            ("s".to_string(), Arc::new(Sample { channels: vec![(0..3000).map(|i| ((i as f32) * 0.01).sin()).collect(), (0..3000).map(|i| ((i as f32) * 0.023).cos()).collect()] })),
+            ("s".to_string(), Arc::new(Sample::mem(vec![(0..3000).map(|i| ((i as f32) * 0.01).sin()).collect(), (0..3000).map(|i| ((i as f32) * 0.023).cos()).collect()]))),
         ]);
         let mut ra = region(0.2, 0.1, 1.5);
         ra.rate = Some(1.37);
@@ -1130,7 +1188,7 @@ mod tests {
     }
 
     fn enen() -> HashMap<String, Arc<Sample>> {
-        HashMap::from([("een".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 3000]] }))])
+        HashMap::from([("een".to_string(), Arc::new(Sample::mem(vec![vec![1.0; 3000]])))])
     }
 
     #[test]

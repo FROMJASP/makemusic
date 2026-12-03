@@ -81,8 +81,14 @@ impl Kernel {
     /// Buiten het bestand is het stil. Schrijft in `out` (zoveel kanalen als er zijn).
     #[inline]
     pub fn read(&self, channels: &[Vec<f32>], p: f64, out: &mut [f64; 2]) {
+        self.read_tap(&mut crate::disk::Tap::new(channels, None, false), p, out);
+    }
+
+    /// Als `read`, maar uit een take in het geheugen of op schijf.
+    #[inline]
+    pub fn read_tap(&self, tap: &mut crate::disk::Tap, p: f64, out: &mut [f64; 2]) {
         let t = table();
-        let len = channels.first().map(|c| c.len()).unwrap_or(0) as i64;
+        let len = tap.frames() as i64;
         let i0 = p.floor() as i64;
         let first = i0 - self.taps + 1;
         let count = (2 * self.taps) as usize;
@@ -96,12 +102,12 @@ impl Kernel {
         let hi = ((len - first).max(0) as usize).min(count);
         out[0] = 0.0;
         out[1] = 0.0;
-        for (c, src) in channels.iter().take(2).enumerate() {
+        for (c, o) in out.iter_mut().enumerate().take(tap.channels().min(2)) {
             let mut acc = 0.0f64;
             for k in lo..hi {
-                acc += src[(first + k as i64) as usize] as f64 * w[k];
+                acc += tap.get(c, (first + k as i64) as usize) as f64 * w[k];
             }
-            out[c] = acc;
+            *o = acc;
         }
     }
 }

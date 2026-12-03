@@ -33,15 +33,32 @@ fn main() {
     let mut samples = HashMap::new();
     for (i, s) in meta["samples"].as_array().unwrap().iter().enumerate() {
         let n = s["channels"].as_u64().unwrap() as usize;
-        let channels = (0..n).map(|c| floats(&dir.join(format!("{i}-{c}.f32")))).collect();
-        samples.insert(s["id"].as_str().unwrap().to_string(), Arc::new(Sample { channels }));
+        let channels: Vec<Vec<f32>> = (0..n).map(|c| floats(&dir.join(format!("{i}-{c}.f32")))).collect();
+        // DISK=1: elke take als wav op schijf en van daar gelezen (stap 3), om te zien dat
+        // het precies hetzelfde klinkt als uit het geheugen.
+        let sample = if std::env::var("DISK").is_ok() {
+            let p = dir.join(format!("{i}.wav"));
+            let spec = hound::WavSpec { channels: n as u16, sample_rate: sr, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+            let mut w = hound::WavWriter::create(&p, spec).unwrap();
+            for k in 0..channels[0].len() {
+                for ch in &channels {
+                    w.write_sample(ch[k]).unwrap();
+                }
+            }
+            w.finalize().unwrap();
+            Sample::from_disk(ohmydaw_engine::disk::DiskSource::open(&p, sr).unwrap())
+        } else {
+            Sample::mem(channels)
+        };
+        samples.insert(s["id"].as_str().unwrap().to_string(), Arc::new(sample));
     }
     // De inserts: effecten maken en in het rek van de speler zetten, zoals de motor doet.
     let mut fx = FxBuilder::new(sr);
     // Offline: op plug-ins wachten mag.
     fx.realtime = false;
     let mut pass = fx.pass();
-    let arr = Arrangement::build_fx(&spec, &samples, sr, &mut pass);
+    let mut arr = Arrangement::build_fx(&spec, &samples, sr, &mut pass);
+    arr.sync_disk = true;
     let map = TempoMap::new(120.0, 4, 4);
     let mut p = Player::new(sr, 512);
     for (slot, unit) in pass.finish() {

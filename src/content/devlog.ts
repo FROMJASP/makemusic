@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.30.0",
+    title: "Long sessions without filling your memory",
+    items: [
+      "Recordings now play straight from your drive. Only the next few seconds of each track are in memory, so a session of 128 mics for two hours needs about as much memory as a short song.",
+      "Opening a big project is quicker too: nothing has to be loaded before you press play.",
+      "If your drive ever can't keep up, you'll get a short note instead of a mystery gap.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.29.0",
     title: "Record as many mics as your interface has",
     items: [

@@ -1711,9 +1711,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   function watchNativeRun(run: NonNullable<typeof nativeRun.current>) {
     // Pas als de motor gezien heeft dat hij speelt, telt "speelt niet meer" als het eind.
     let seen = false;
+    // Haalde de schijf het niet bij (stukjes stilte)? Dan één keer zeggen.
+    let misses: number | null = null;
     run.unwatch = watchEngine((st) => {
       if (nativeRun.current !== run) return;
       if (st.playing) seen = true;
+      if (st.diskMisses !== undefined) {
+        if (misses !== null && st.diskMisses > misses) setNotice(s.diskSlow);
+        misses = st.diskMisses;
+      }
       if (!seen) return;
       if (!st.playing) {
         // Het eind van het bereik. Liep er een opname, dan is die nu af.

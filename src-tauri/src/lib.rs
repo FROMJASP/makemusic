@@ -279,7 +279,11 @@ fn engine_take_to_project(
     let rate = with(&audio, |e| Ok(e.info().sample_rate))?;
     let bytes = ohmydaw_engine::engine::wav_bytes(&data, rate)?;
     let rel = ohmydaw_project::audio_write(&d, ohmydaw_project::AUDIO, &name, "wav", &bytes)?;
-    with(&audio, |e| e.load_sample(take, data))?;
+    drop(bytes);
+    // De motor leest de take van schijf (stap 3 van docs/zware-sessies.md); lukt dat
+    // niet, dan zoals vroeger uit het geheugen.
+    let file = ohmydaw_project::inside(&d, &rel)?;
+    with(&audio, |e| e.load_disk(take.clone(), &file).or_else(|_| e.load_sample(take, data)))?;
     Ok(rel)
 }
 
@@ -291,6 +295,11 @@ fn engine_load_file(audio: State<Audio>, projects: State<Projects>, take: String
     let d = PathBuf::from(dir);
     projects::check_dir(&projects, &d)?;
     let path = ohmydaw_project::inside(&d, &rel)?;
+    // Van schijf afspelen: alleen de komende seconden staan in het geheugen. Een wav
+    // die we zo niet lezen (een ander formaat) gaat zoals vroeger helemaal in het geheugen.
+    if with(&audio, |e| e.load_disk(take.clone(), &path)).is_ok() {
+        return Ok(());
+    }
     let rate = with(&audio, |e| Ok(e.info().sample_rate))?;
     let data = ohmydaw_engine::engine::read_wav(&path, rate)?;
     with(&audio, |e| e.load_sample(take, data))

@@ -54,6 +54,9 @@ export interface EngineStatus {
   /** De buffer die de uitgang echt kreeg (vanaf 0.21.0). */
   bufferFrames?: number;
   laps: number;
+  /** Afspelen van schijf (vanaf 0.30.0): blokken die niet op tijd geladen waren, en MB in het geheugen. */
+  diskMisses?: number;
+  diskMb?: number;
 }
 
 /** Wat de motor afspeelt: alles in seconden op de tijdbalk (zie engine/src/arrange.rs). */

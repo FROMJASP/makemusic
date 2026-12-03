@@ -231,7 +231,7 @@ mod tests {
     }
 
     fn arrangement_at(sr: u32) -> Arrangement {
-        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![(0..5000).map(|i| i as f32).collect()] }))]);
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![(0..5000).map(|i| i as f32).collect()])))]);
         let spec = ArrangementSpec {
             // Helemaal links, zodat links precies het bestand is (pan_mono(-1) = (1, 0)).
             tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None }] }],
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn opkomen_midden_in_een_region_en_uitfaden_bij_stoppen() {
-        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 5000]] }))]);
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![vec![1.0; 5000]])))]);
         let spec = ArrangementSpec {
             tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 5.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None }] }],
             master_db: 0.0, master_auto: vec![], master_inserts: vec![],
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn tape_met_lus_in_stukjes_is_hetzelfde_als_in_een_keer() {
         // Tape-stand op 1,5 keer: een lus over het midden, in een keer en in stukjes van 97.
-        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![(0..6000).map(|i| ((i as f32) * 0.05).sin()).collect()] }))]);
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![(0..6000).map(|i| ((i as f32) * 0.05).sin()).collect()])))]);
         let spec = ArrangementSpec {
             tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.1, offset: 0.2, length: 5.0, fade_in: 0.1, fade_out: 0.3, gain_db: 0.0, raw: false, rate: Some(1.5) }] }],
             master_db: 0.0, master_auto: vec![], master_inserts: vec![],
@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn vanaf_het_begin_van_een_region_klinkt_hij_meteen() {
-        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 5000]] }))]);
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![vec![1.0; 5000]])))]);
         let spec = ArrangementSpec {
             tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.01, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None }] }],
             master_db: 0.0, master_auto: vec![], master_inserts: vec![],
@@ -412,7 +412,7 @@ mod tests {
 
     #[test]
     fn meters_per_spoor_en_master() {
-        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![0.5; 5000]] }))]);
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![vec![0.5; 5000]])))]);
         let spec = ArrangementSpec {
             // Fader -6,0206 dB (de helft), helemaal links: links 0,5 * 0,5 = 0,25, rechts niets.
             tracks: vec![TrackSpec { id: "a".into(), volume_db: -6.020_6, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None }] }],
@@ -464,7 +464,7 @@ mod tests {
 
     #[test]
     fn mastervolume_volgt_zijn_lijn_ook_over_de_lusgrens() {
-        let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![vec![1.0; 5000]] }))]);
+        let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![vec![1.0; 5000]])))]);
         let spec = ArrangementSpec {
             tracks: vec![TrackSpec { id: "a".into(), volume_db: 0.0, pan: -1.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], inserts: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None }] }],
             // Masterfader op -40 dB, maar de lijn gaat van 0 dB (0 s) naar -20 dB (2 s).

@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwap;
 
+use crate::disk::Prefetcher;
 use crate::recfile::{self, MonoWriter};
 use crate::fx::{FxBuilder, FxMsg, FxUnit};
 use cpal::traits::{DeviceTrait, StreamTrait};
@@ -125,6 +126,10 @@ pub struct Status {
     pub buffer_frames: u32,
     /// Hoe vaak een lus rond is gegaan sinds het afspelen begon.
     pub laps: u64,
+    /// Afspelen van schijf: blokken die niet op tijd geladen waren (sinds het starten),
+    /// en hoeveel MB er nu van schijf in het geheugen staat.
+    pub disk_misses: u64,
+    pub disk_mb: f64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -225,6 +230,10 @@ pub struct Engine {
     thread: Option<JoinHandle<()>>,
     writer_thread: Option<JoinHandle<()>>,
     writer_stop: Arc<AtomicBool>,
+    /// Afspelen van schijf: de leesthread en wat er geladen is.
+    disk_thread: Option<JoinHandle<()>>,
+    disk_stop: Arc<AtomicBool>,
+    prefetch: Arc<Mutex<Prefetcher>>,
     /// Altijd meeopnemen: segmenten op schijf en pieken voor het scherm.
     capture: Arc<Capture>,
     /// Het geluid van de takes, op de samplerate van de motor.
@@ -261,7 +270,9 @@ impl BounceJob {
         let mut fx = crate::fx::FxBuilder::new(self.sample_rate);
         fx.realtime = false;
         let mut pass = fx.pass();
-        let arr = Arrangement::build_fx(&self.spec, &self.samples, self.sample_rate, &mut pass);
+        let mut arr = Arrangement::build_fx(&self.spec, &self.samples, self.sample_rate, &mut pass);
+        // Offline mag wachten: blokken van schijf meteen lezen.
+        arr.sync_disk = true;
         let mut player = Player::new(self.sample_rate, 1024);
         for (slot, unit) in pass.finish() {
             player.install(slot, unit);
@@ -370,6 +381,28 @@ impl Engine {
                 .map_err(|e| e.to_string())?
         };
 
+        // Afspelen van schijf: steeds de komende seconden klaarzetten (disk.rs).
+        let prefetch = Arc::new(Mutex::new(Prefetcher::default()));
+        let disk_stop = Arc::new(AtomicBool::new(false));
+        let disk_thread = {
+            let shared = shared.clone();
+            let prefetch = prefetch.clone();
+            let stop = disk_stop.clone();
+            std::thread::Builder::new()
+                .name("ohmydaw-disk".into())
+                .spawn(move || {
+                    while !stop.load(Ordering::Acquire) {
+                        let windows = disk_windows(&shared, None);
+                        let arr = shared.arrangement.load_full();
+                        let more = prefetch.lock().unwrap().step(&arr, &windows, 64, true);
+                        if !more {
+                            std::thread::sleep(Duration::from_millis(15));
+                        }
+                    }
+                })
+                .map_err(|e| e.to_string())?
+        };
+
         Ok(Engine {
             shared,
             writer,
@@ -378,6 +411,9 @@ impl Engine {
             thread: Some(thread),
             writer_thread: Some(writer_thread),
             writer_stop,
+            disk_thread: Some(disk_thread),
+            disk_stop,
+            prefetch,
             capture,
             samples: Mutex::new(HashMap::new()),
             fx: Mutex::new((FxBuilder::new(sample_rate), fx_link)),
@@ -397,6 +433,8 @@ impl Engine {
 
     /// Afspelen vanaf `start`, tot `end` of in een lus. Alles in monsters op de tijdbalk.
     pub fn play_range(&self, start: u64, end: Option<u64>, looped: Option<(u64, u64)>, count_in: u64) {
+        // Eerst het begin van schijf klaarzetten, zodat de eerste tellen er meteen zijn.
+        self.prefetch_at(start, looped.filter(|(a, b)| b > a));
         let s = &self.shared;
         s.stop_request.store(false, Ordering::Release);
         // Niet eerst stoppen: dan springt hij tijdens het spelen zonder gat, en
@@ -440,7 +478,7 @@ impl Engine {
         if channels.is_empty() || channels.iter().any(|c| c.len() != channels[0].len()) {
             return Err("kanalen van ongelijke lengte".into());
         }
-        self.samples.lock().unwrap().insert(id, Arc::new(Sample { channels }));
+        self.samples.lock().unwrap().insert(id, Arc::new(Sample::mem(channels)));
         Ok(())
     }
 
@@ -555,7 +593,26 @@ impl Engine {
     }
 
     pub fn seek(&self, frame: u64) {
+        self.prefetch_at(frame, None);
         self.shared.seek_to.store(frame, Ordering::Release);
+    }
+
+    /// De eerste seconde vanaf `at` (en het begin van een lus) nu meteen van schijf laden.
+    fn prefetch_at(&self, at: u64, looped: Option<(u64, u64)>) {
+        let mut w = disk_windows(&self.shared, Some((at, looped)));
+        let second = self.info.sample_rate as i64;
+        for x in &mut w {
+            x.1 = x.1.min(x.0 + crate::disk::BLOCK as i64 + second);
+        }
+        let arr = self.shared.arrangement.load_full();
+        self.prefetch.lock().unwrap().step(&arr, &w, usize::MAX, false);
+    }
+
+    /// Een take op schijf: de motor leest hem tijdens het afspelen stukje voor stukje.
+    pub fn load_disk(&self, id: String, path: &std::path::Path) -> Result<(), String> {
+        let src = crate::disk::DiskSource::open(path, self.info.sample_rate)?;
+        self.samples.lock().unwrap().insert(id, Arc::new(Sample::from_disk(src)));
+        Ok(())
     }
 
     pub fn set_tempo(&self, map: TempoMap) -> Result<(), String> {
@@ -755,6 +812,8 @@ impl Engine {
             buffer_frames: s.out_frames.load(Ordering::Relaxed),
             dropouts: s.dropouts.load(Ordering::Acquire),
             laps: s.laps.load(Ordering::Acquire),
+            disk_misses: crate::disk::MISSES.load(Ordering::Relaxed),
+            disk_mb: crate::disk::LOADED_BYTES.load(Ordering::Relaxed) as f64 / 1e6,
         }
     }
 }
@@ -772,7 +831,31 @@ impl Drop for Engine {
         if let Some(t) = self.writer_thread.take() {
             let _ = t.join();
         }
+        self.disk_stop.store(true, Ordering::Release);
+        if let Some(t) = self.disk_thread.take() {
+            let _ = t.join();
+        }
     }
+}
+
+/// Wat de leesthread klaarzet: vanaf de afspeelkop (of waar hij heen springt) een
+/// paar seconden vooruit, en bij een lus ook het begin van de lus.
+fn disk_windows(s: &Shared, start: Option<(u64, Option<(u64, u64)>)>) -> Vec<(i64, i64)> {
+    let ahead = (crate::disk::AHEAD_SECONDS * s.sample_rate as f64) as i64;
+    let (pos, looped) = match start {
+        Some((at, l)) => (at as i64, l),
+        None => {
+            let seek = s.seek_to.load(Ordering::Acquire);
+            let at = if seek != NONE { seek } else { s.frame.load(Ordering::Acquire) };
+            let (a, b) = (s.loop_start.load(Ordering::Acquire), s.loop_end.load(Ordering::Acquire));
+            (at as i64, (b != NONE && b > a).then_some((a, b)))
+        }
+    };
+    let mut w = vec![(pos - crate::disk::BLOCK as i64, pos + ahead)];
+    if let Some((a, b)) = looped {
+        w.push((a as i64, (a as i64 + ahead).min(b as i64)));
+    }
+    w
 }
 
 impl RecJob {

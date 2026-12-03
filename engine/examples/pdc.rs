@@ -26,7 +26,7 @@ fn main() {
     for k in 0..6 {
         clicks[k * sr as usize / 2 + 1000] = 0.5;
     }
-    let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![clicks] }))]);
+    let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![clicks])))]);
     let plug = |id: &str| FxSpec {
         id: id.into(),
         kind: "plugin".into(),

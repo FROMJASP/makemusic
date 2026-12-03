@@ -652,6 +652,15 @@ nooit een tweede.
   op Play, "Native audio engine (beta)", alleen in de app. Nog niet in de
   motor: drums, akkoordbegeleiding, inserts, export, meters per spoor.
   Proefrit zonder geluid: `cargo run -p ohmydaw-engine --example playback`.
+- **Afspelen van schijf** (3-12-2026, 0.30.0, stap 3 van `docs/zware-sessies.md`): een take uit een projectmap
+  (`engine_load_file`, `engine_take_to_project`) is een `Sample::from_disk` (`engine/src/disk.rs`): alleen de
+  blokken (32768 monsters) van de komende 4 s staan in het geheugen. Leesthread `ohmydaw-disk` met een
+  `Prefetcher` (laadt dichtstbij eerst, gooit de rest weg, weggegooide blokken 2 s in `grave` zodat de audiothread
+  nooit vrijgeeft); `play_range` en `seek` laden de eerste seconde vooraf (`prefetch_at`). De audiothread leest via
+  `Tap` (laatste blok onthouden; niet geladen = stil plus `MISSES`). Export (`BounceJob`, `sync_disk`) leest zelf,
+  in een eigen blok, niet in de gedeelde cache. Status `diskMisses`/`diskMb`; het scherm meldt `diskSlow`. Een wav
+  die `DiskSource` niet leest (ander formaat, andere samplerate) gaat zoals vroeger in het geheugen. Klank:
+  `DISK=1 pnpm verify:parity` moet gelijk zijn aan zonder; meetlat `--example orchestra` (`MEM=1` ter vergelijking).
 - **Opnemen via de motor** (native stand, 30-11-2026): scherpstellen opent de
   ingang van de motor, niet de browsermicrofoon (geen "ohmydaw.com wants to use
   your microphones" meer). Meters lezen de pieken uit `watchEngine` (één lezer:

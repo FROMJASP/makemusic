@@ -66,6 +66,11 @@ fn main() {
     }
     let cut = t.elapsed().as_secs_f64();
     println!("Knippen: {inputs} takes van {secs} s in {cut:.2} s ({:.0} ms per take, {} monsters)", cut * 1000.0 / inputs as f64, total);
+
+    // ---------------------------------------------------------------- 4. van schijf afspelen
+    // De 128 opgenomen kanalen als takes op schijf, in echte tijd afgespeeld met een
+    // leesthread ernaast, zoals in de motor. Telt missers en het geheugen.
+    disk_playback(&dir, inputs, got as usize);
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 
     // ---------------------------------------------------------------- 3. afspelen
@@ -73,7 +78,7 @@ fn main() {
     let len = 20usize;
     let mut g = noise(2);
     let sample: Vec<f32> = (0..SR as usize * len).map(|_| g()).collect();
-    let samples = HashMap::from([("t".to_string(), Arc::new(Sample { channels: vec![sample] }))]);
+    let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![sample])))]);
     let fx = |id: String, kind: &str, params: &[(&str, f64)]| FxSpec {
         id,
         kind: kind.into(),
@@ -155,4 +160,103 @@ fn main() {
     // Geheugen zoals nu (elke take helemaal als 32-bit float in RAM).
     let per_hour = SR as f64 * 3600.0 * 4.0 / 1e9;
     println!("Geheugen nu: {:.2} GB per mic per uur; 128 mics x 2 uur = {:.0} GB", per_hour, per_hour * 128.0 * 2.0);
+}
+
+fn disk_playback(dir: &std::path::Path, inputs: usize, frames: usize) {
+    use ohmydaw_engine::disk::{DiskSource, Prefetcher, LOADED_BYTES, MISSES};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    let mut samples = HashMap::new();
+    for k in 0..inputs {
+        let p = dir.join(format!("in{:03}.wav", k + 1));
+        // MEM=1: ter vergelijking alles in het geheugen (zoals vóór stap 3).
+        let s = if std::env::var("MEM").is_ok() {
+            Sample::mem(vec![ohmydaw_engine::recfile::read_range(&p, 0, frames as i64).unwrap()])
+        } else {
+            Sample::from_disk(DiskSource::open(&p, SR).unwrap())
+        };
+        samples.insert(format!("in{k}"), Arc::new(s));
+    }
+    let secs = frames as f64 / SR as f64;
+    let tracks = (0..inputs)
+        .map(|k| TrackSpec {
+            id: format!("t{k}"),
+            volume_db: -18.0,
+            pan: 0.0,
+            audible: true,
+            invert: false,
+            is_bus: false,
+            bus: None,
+            volume_auto: vec![],
+            pan_auto: vec![],
+            inserts: vec![],
+            regions: vec![RegionSpec { take_id: format!("in{k}"), start: 0.0, offset: 0.0, length: secs, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None }],
+        })
+        .collect();
+    let spec = ArrangementSpec { tracks, master_db: 0.0, master_auto: vec![], master_inserts: vec![], click_db: 0.0, click_pan: 0.0, click_audible: false };
+    let mut b = FxBuilder::new(SR);
+    let mut pass = b.pass();
+    let arr = Arc::new(Arrangement::build_fx(&spec, &samples, SR, &mut pass));
+    let pos = Arc::new(AtomicU64::new(0));
+    let stop = Arc::new(AtomicBool::new(false));
+    let ahead = (ohmydaw_engine::disk::AHEAD_SECONDS * SR as f64) as i64;
+    let mut pre = Prefetcher::default();
+    // Zoals bij Play: de eerste seconde vooraf.
+    let t0 = Instant::now();
+    pre.step(&arr, &[(0, SR as i64 + ohmydaw_engine::disk::BLOCK as i64)], usize::MAX, false);
+    let start_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let reader = {
+        let (arr, pos, stop) = (arr.clone(), pos.clone(), stop.clone());
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Acquire) {
+                let at = pos.load(Ordering::Acquire) as i64;
+                if !pre.step(&arr, &[(at - ohmydaw_engine::disk::BLOCK as i64, at + ahead)], 64, true) {
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
+            }
+        })
+    };
+    let mut pl = Player::new(SR, 128);
+    pl.restart(0);
+    let ctl = Controls { click_on: false, loop_start: 0, loop_end: NONE, end: NONE, stopping: false };
+    let map = TempoMap::new(120.0, 4, 4);
+    let play = (secs as usize).min(20);
+    let n = SR as usize * play;
+    let (mut l, mut r) = (vec![0f32; 128], vec![0f32; 128]);
+    let misses0 = MISSES.load(Ordering::Relaxed);
+    let mut peak_mb = 0f64;
+    let mut worst = 0f64;
+    let mut busy = 0f64;
+    let mut each = Vec::with_capacity(n / 128);
+    let begin = Instant::now();
+    for f in (0..n).step_by(128) {
+        // In echte tijd: wachten tot deze buffer aan de beurt is.
+        let due = f as f64 / SR as f64;
+        let now = begin.elapsed().as_secs_f64();
+        if due > now {
+            std::thread::sleep(std::time::Duration::from_secs_f64(due - now));
+        }
+        pos.store(f as u64, Ordering::Release);
+        let b0 = Instant::now();
+        pl.render(&arr, &map, ctl, f as u64, &mut l, &mut r);
+        let e = b0.elapsed().as_secs_f64();
+        busy += e;
+        worst = worst.max(e);
+        each.push((e, f / 128));
+        peak_mb = peak_mb.max(LOADED_BYTES.load(Ordering::Relaxed) as f64 / 1e6);
+    }
+    stop.store(true, Ordering::Release);
+    reader.join().unwrap();
+    let misses = MISSES.load(Ordering::Relaxed) - misses0;
+    let budget = 128.0 / SR as f64;
+    each.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+    let p99 = each[each.len() / 100].0 / budget * 100.0;
+    let slow: Vec<String> = each.iter().take(5).map(|(e, i)| format!("#{i} {:.0}%", e / budget * 100.0)).collect();
+    println!("Van schijf: 99% van de buffers onder {p99:.0}%; zwaarste: {}", slow.join(", "));
+    println!(
+        "Van schijf: {inputs} sporen x {secs:.0} s, {play} s in echte tijd: start {start_ms:.0} ms, {misses} missers, geheugen hoogstens {peak_mb:.0} MB ({:.1} MB per spoor, alles in RAM zou {:.0} MB zijn), {:.0}% van één kern, zwaarste buffer {:.0}%",
+        peak_mb / inputs as f64,
+        frames as f64 * 4.0 * inputs as f64 / 1e6,
+        busy / play as f64 * 100.0,
+        worst / budget * 100.0
+    );
 }

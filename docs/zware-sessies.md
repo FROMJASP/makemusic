@@ -48,6 +48,21 @@ Een orkestsessie die soepel moet lopen op een gewone moderne computer (Apple M1/
 Stap 1 (opnemen per kanaal) is daarmee af. Afspelen met eigen effecten past ruim op één kern; de rek
 zit in plug-ins van anderen (stap 6) en in het geheugen (stap 3).
 
+### Stap 3: afspelen van schijf (3-12-2026, app 0.30.0)
+
+| | |
+|---|---|
+| 128 sporen van schijf, 20 s in echte tijd met de leesthread ernaast | 0 missers |
+| Geheugen | hoogstens 134 MB (1,0 MB per spoor), wat de lengte ook is; uit het geheugen was dat 1,5 GB voor 60 s |
+| Starten (de eerste seconde vooraf laden) | 20 tot 25 ms |
+| Rekentijd | 6% van één kern; 99% van de buffers onder 15 tot 20% |
+| Klank (`DISK=1 pnpm verify:parity`) | precies gelijk aan uit het geheugen, ook tape-stand en effecten |
+
+Losse uitschieters in de zwaarste buffer komen even vaak voor als alles in het geheugen staat
+(`MEM=1`): dat is een gewone thread op een drukke Mini, niet de schijf. De audiothread van de motor
+draait met realtime-voorrang. Let op: de bestanden staan na het opnemen nog in de cache van het
+systeem; een koude harde schijf is trager. Daarom laadt de leesthread 4 s vooruit.
+
 ## Wat er nu misgaat (gemeten in de code)
 
 1. **Alles in het geheugen.** Een take is een `Sample` met `Vec<f32>` per kanaal (`engine/src/arrange.rs`),
