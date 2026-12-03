@@ -125,7 +125,7 @@ export async function openMixWindow(song: string, title: string): Promise<void> 
     await existing.setFocus();
     return;
   }
-  const w = new WebviewWindow("mix", { url, title, width: 1180, height: 720, minWidth: 480, minHeight: 360 });
+  const w = new WebviewWindow("mix", { url, title, width: 1180, height: 720, minWidth: 480, minHeight: 360, acceptFirstMouse: true });
   await new Promise<void>((resolve, reject) => {
     void w.once("tauri://created", () => resolve());
     void w.once("tauri://error", (e) => reject(new Error(String(e.payload))));

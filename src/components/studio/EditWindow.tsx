@@ -1751,7 +1751,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         if (p && (p.name || p.error)) {
           pendingEditor.current = null;
           if (p.error) setOpenFx({ strip: want.strip, id: want.id });
-          else openInsert(want.strip, want.id);
+          else openInsert(want.strip, want.id, true);
         }
       }
     };
@@ -4352,7 +4352,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
   // Een plug-in van anderen opent zijn eigen venster (in het hostproces); lukt dat
   // niet (geen venster, nog niet geladen), dan ons eigen effectvenster.
-  function openInsert(strip: string, id: string) {
+  /** `auto`: vanzelf na het toevoegen; mislukt het dan, dan geen eigen venster (een klik later opent het echte). */
+  function openInsert(strip: string, id: string, auto = false) {
     if (id.startsWith("inst:")) {
       const tr = tracks.find((t) => t.id === strip);
       if (tr?.instrument?.type === "plugin" && native && enginePlugins()) void engine.pluginEditor(id, true, `${tr.name}: ${tr.instrument.plugin.name}`).catch(() => {});
@@ -4364,10 +4365,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     // Net toegevoegd of de host start nog: een paar keer opnieuw proberen, dan pas ons eigen venster.
     const tryOpen = (left: number) =>
       void engine.pluginEditor(id, true, `${where}: ${effectName(fx, s.fxNames)}`).catch(() => {
-        if (left > 0) setTimeout(() => tryOpen(left - 1), 700);
-        else setOpenFx({ strip, id });
+        if (left > 0) setTimeout(() => tryOpen(left - 1), 800);
+        else if (!auto) setOpenFx({ strip, id });
       });
-    tryOpen(4);
+    tryOpen(auto ? 12 : 4);
   }
   /** Het menu van een leeg insertvak (ook voor het losse Mix-venster). */
   const addInsertItems = (strip: string): MenuItem[] => [
