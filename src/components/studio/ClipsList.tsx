@@ -29,8 +29,27 @@ const time = (sec: number) => {
   return `${m}:${String(s).padStart(2, "0")}`;
 };
 
-export function ClipsList({ s, rows, onPlace, onRename, openMenu }: { s: StudioDict; rows: ClipRow[]; onPlace(take: Take): void; onRename(id: string, name: string): void; openMenu(e: React.MouseEvent, items: MenuItem[]): void }) {
+/** Een stuk op de tijdlijn (region), voor de stand "stukken" van de lijst. */
+export interface RegionRow {
+  id: string;
+  trackId: string;
+  name: string;
+  track: { name: string; color: string };
+  /** Begin in maten (vanaf nul). */
+  start: number;
+  seconds: number;
+}
+
+export function ClipsList({ s, rows, regions, onPlace, onRename, onGo, openMenu }: {
+  s: StudioDict; rows: ClipRow[]; regions: RegionRow[]; onPlace(take: Take): void; onRename(id: string, name: string): void;
+  /** Naar een stuk op de tijdlijn: kiezen en in beeld brengen. */
+  onGo(r: RegionRow): void;
+  openMenu(e: React.MouseEvent, items: MenuItem[]): void;
+}) {
   const [editing, setEditing] = useState<string | null>(null);
+  /** Bestanden (zoals de Clips-lijst van Pro Tools met alleen hele clips) of alle stukken op de tijdlijn. */
+  const [mode, setMode] = useState<"files" | "regions">("files");
+  const [selR, setSelR] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
@@ -44,6 +63,13 @@ export function ClipsList({ s, rows, onPlace, onRename, openMenu }: { s: StudioD
       .filter((r) => (!onlyUnused || !r.used) && (!needle || r.take.name.toLowerCase().includes(needle) || r.track?.name.toLowerCase().includes(needle)))
       .sort((a, b) => new Date(b.take.createdAt).getTime() - new Date(a.take.createdAt).getTime());
   }, [rows, q, onlyUnused]);
+
+  const shownRegions = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return regions
+      .filter((r) => !needle || r.name.toLowerCase().includes(needle) || r.track.name.toLowerCase().includes(needle))
+      .sort((a, b) => a.start - b.start || a.track.name.localeCompare(b.track.name));
+  }, [regions, q]);
 
   const stop = () => {
     player.current?.stop();
@@ -88,12 +114,40 @@ export function ClipsList({ s, rows, onPlace, onRename, openMenu }: { s: StudioD
     <div className="clipslist" tabIndex={0} ref={listRef} onKeyDown={onKey}>
       <div className="clh">
         <input className="field clq" placeholder={s.clipsSearch} value={q} onChange={(e) => setQ(e.target.value)} />
-        {(unused > 0 || onlyUnused) && (
+        <span className="seg clmode">
+          <button className={`b dark ${mode === "files" ? "on" : ""}`} title={s.clipsFiles} onClick={() => setMode("files")}>
+            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><path d="M2 1.5h5l3 3v6H2z" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
+          </button>
+          <button className={`b dark ${mode === "regions" ? "on" : ""}`} title={s.clipsRegions} onClick={() => setMode("regions")}>
+            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><path d="M1 3h4v2H1zM6 3h5v2H6zM2 7h6v2H2z" fill="currentColor" /></svg>
+          </button>
+        </span>
+        {mode === "files" && (unused > 0 || onlyUnused) && (
           <button className={`b dark clu ${onlyUnused ? "on" : ""}`} title={s.clipsUnused} onClick={() => setOnlyUnused((v) => !v)}>
             {unused}
           </button>
         )}
       </div>
+      {mode === "regions" ? (
+        <div className="clrows">
+          {shownRegions.length === 0 && <div className="clempty">{regions.length ? s.clipsNone : s.clipsEmpty}</div>}
+          {shownRegions.map((r) => (
+            <div
+              key={`${r.trackId}:${r.id}`}
+              className={`clrow ${selR === r.id ? "on" : ""}`}
+              onClick={() => {
+                setSelR(r.id);
+                onGo(r);
+              }}
+            >
+              <span className="cldot" style={{ background: r.track.color }} />
+              <span className="clname">{r.name}</span>
+              <span className="cltrack">{r.track.name}</span>
+              <span className="cllen num">{Math.floor(r.start) + 1}</span>
+            </div>
+          ))}
+        </div>
+      ) : (<>
       {shown.length === 0 && <div className="clempty">{rows.length ? s.clipsNone : s.clipsEmpty}</div>}
       <div className="clrows">
         {shown.map((r) => {
@@ -174,6 +228,7 @@ export function ClipsList({ s, rows, onPlace, onRename, openMenu }: { s: StudioD
           );
         })}
       </div>
+      </>)}
     </div>
   );
 }

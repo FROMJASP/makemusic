@@ -96,7 +96,7 @@ import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
 import { SampleBrowser } from "./SampleBrowser";
 import { fileAt, SAMPLE_DRAG } from "@/lib/sampleLibrary";
-import { ClipsList, TAKE_DRAG, type ClipRow } from "./ClipsList";
+import { ClipsList, TAKE_DRAG, type ClipRow, type RegionRow } from "./ClipsList";
 import { checkAll, type Constraint } from "@/lib/constraints";
 import { DICTS } from "@/i18n/dict";
 import { audibleOf, canKey, canSend, isAux, liveSends, MAX_SENDS, routedInserts, sendKey, withNewAux, type Send } from "@/lib/sends";
@@ -2749,6 +2749,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [takes, data, missing]);
+  /** De stukken op de tijdlijn voor de Clips-lijst (stand "stukken"). */
+  const regionRows = useMemo((): RegionRow[] => {
+    const byId = new Map(takes.map((t) => [t.id, t]));
+    const out: RegionRow[] = [];
+    tracks.forEach((tr, i) => {
+      if (tr.kind === "group" || tr.kind === "drums") return;
+      for (const r of regionsOf(data, takes, tr.id, firstTrackId)) {
+        out.push({ id: r.id, trackId: tr.id, name: byId.get(r.takeId)?.name ?? "", track: { name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }, start: r.start, seconds: r.length });
+      }
+    });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [takes, data]);
   const locateFor = useRef<string | null>(null);
   const relinkInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
@@ -5824,6 +5837,16 @@ tb("countIn") && (
               rows={clipRows}
               onPlace={(t) => placeTakeAt(t, selected, cursor)}
               openMenu={(e, items) => ctx.open(e, items)}
+              regions={regionRows}
+              onGo={(r) => {
+                if (playing) stop();
+                setView("edit");
+                setSelected(r.trackId);
+                setSelRegion({ trackId: r.trackId, id: r.id });
+                setSel(null);
+                setCursor(r.start);
+                keepInView(r.start);
+              }}
               onRename={(id, name) => update((d) => {
                 const next = { ...(d.clipNames ?? {}) };
                 const orig = allTakes.find((t) => t.id === id)?.name;
