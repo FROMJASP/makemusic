@@ -387,6 +387,14 @@ function poll() {
     .finally(() => (busy = false));
 }
 
+/**
+ * De samplerate van een motor die al draait, zonder hem te herstarten (een
+ * draaiende motor geeft bij `ensure` zonder ingang gewoon zijn gegevens terug).
+ */
+export async function runningSampleRate(): Promise<number> {
+  return (await engine.ensure({ ...engineConfigOf(engineChoice()), useInput: false })).sampleRate;
+}
+
 /** Meelezen met de motorstatus; geeft een functie om te stoppen. */
 export function watchEngine(fn?: (s: EngineStatus) => void): () => void {
   if (fn) statusListeners.add(fn);

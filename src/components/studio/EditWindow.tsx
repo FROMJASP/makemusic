@@ -56,7 +56,7 @@ const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: tru
 import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
 import { keepStorage } from "@/lib/takeStore";
 import { localBackend, serverBackend, type ProjectBackend } from "@/lib/projectStore";
-import { engineBounce, enginePlugins, engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, watchEngine } from "@/lib/nativePlayback";
+import { engineBounce, enginePlugins, engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, runningSampleRate, watchEngine } from "@/lib/nativePlayback";
 import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
 import { buildSpec, takeSegments } from "@/lib/nativeSpec";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
@@ -126,6 +126,26 @@ export interface ChallengeInfo {
   title: string;
   brief: string;
   constraints: Constraint[];
+}
+
+/** Welk project de motor speelt, zodat een herladen scherm het afspelen kan overnemen (per venster). */
+const NATIVE_RUN = "ohmydaw-native-run";
+function rememberNativeRun(r: { song: string; from: number; looping: boolean }) {
+  try {
+    sessionStorage.setItem(NATIVE_RUN, JSON.stringify(r));
+  } catch {}
+}
+function recallNativeRun(): { song: string; from: number; looping: boolean } | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(NATIVE_RUN) ?? "null");
+  } catch {
+    return null;
+  }
+}
+function forgetNativeRun() {
+  try {
+    sessionStorage.removeItem(NATIVE_RUN);
+  } catch {}
 }
 
 export function EditWindow({ song, takes: initialTakes, lang, challenge, account, local = false, backend }: { song: Song; takes: Take[]; lang: Lang; challenge: ChallengeInfo | null; account: Account | null; local?: boolean; backend?: ProjectBackend }) {
@@ -360,6 +380,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** De cursor is tijdens het afspelen verzet: stoppen laat hem dan staan. */
   const cursorMoved = useRef(false);
   const [follow, setFollow] = useState(saved0.follow ?? true);
+  const followRef = useRef(follow);
+  useEffect(() => {
+    followRef.current = follow;
+  }, [follow]);
   const [autoArm, setAutoArm] = useState(saved0.autoArm ?? true);
   /** Maten die al meespelen (en opgenomen worden, verborgen) voor het begin van de opname. */
   // Pre-roll in seconden, zoals in de meeste DAW's (oude projecten hadden hem in maten).
@@ -1539,6 +1563,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       nativeRun.current.unwatch();
       nativeRun.current = null;
       nativeStopped.current = engine.stop();
+      forgetNativeRun();
     }
     stopComps();
     setPlaying(false);
@@ -1668,6 +1693,61 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
 
   /**
+   * De playhead, meters en het eind van het bereik volgen de status van de motor.
+   * Ook na een herlaad van het scherm (een update van de site) terwijl de motor
+   * doorspeelt: dan neemt het nieuwe scherm het lopende afspelen over.
+   */
+  function watchNativeRun(run: NonNullable<typeof nativeRun.current>) {
+    // Pas als de motor gezien heeft dat hij speelt, telt "speelt niet meer" als het eind.
+    let seen = false;
+    run.unwatch = watchEngine((st) => {
+      if (nativeRun.current !== run) return;
+      if (st.playing) seen = true;
+      if (!seen) return;
+      if (!st.playing) {
+        // Het eind van het bereik. Liep er een opname, dan is die nu af.
+        run.unwatch();
+        nativeRun.current = null;
+        forgetNativeRun();
+        setPlaying(false);
+        lastPos.current = null;
+        drumFollow.current?.(null);
+        if (recordingRef.current) void stopRecording();
+        else showPos(cursorRef.current);
+        return;
+      }
+      // Wat de motor nu rekent klinkt pas na de vertraging van de uitgang.
+      const heard = Math.max(0, st.frame / run.sr - (st.outputLatencyMs ?? 0) / 1000) / run.barDur;
+      const at = run.looping ? Math.max(run.from, heard) : heard;
+      lastPos.current = at;
+      showPos(at);
+      drumFollow.current?.(at);
+      if (followRef.current) keepInView(at);
+      if (recordingRef.current) drawLive(at, run.from);
+    });
+  }
+  // Na een herlaad: speelt de motor nog dit project, dan loopt het scherm weer mee.
+  const adoptRef = useRef<() => void>(() => {});
+  adoptRef.current = () => {
+    const saved = recallNativeRun();
+    if (!saved || saved.song !== song.id || nativeRun.current || recordingRef.current) return;
+    void (async () => {
+      const st = await engine.status().catch(() => null);
+      if (!st?.playing || st.recording || nativeRun.current) return forgetNativeRun();
+      const sr = await runningSampleRate().catch(() => 0);
+      if (!sr || nativeRun.current) return;
+      const run = { sr, barDur: 240 / bpm, from: saved.from, looping: saved.looping, unwatch: () => {} };
+      nativeRun.current = run;
+      loopingRef.current = saved.looping;
+      setPlaying(true);
+      watchNativeRun(run);
+    })();
+  };
+  useEffect(() => {
+    if (native) adoptRef.current();
+  }, [native]);
+
+  /**
    * Afspelen via de motor: alles in monsters op de tijdbalk, de playhead uit
    * zijn status. Bij opnemen spelen de sporen waarop je speelt niet mee, en
    * telt de motor zelf af.
@@ -1695,33 +1775,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setNotice(`${s.nativeFailed}: ${e instanceof Error ? e.message : String(e)}`);
       return false;
     }
-    const run = nativeRun.current;
-    // Pas als de motor gezien heeft dat hij speelt, telt "speelt niet meer" als het eind.
-    let seen = false;
-    run.unwatch = watchEngine((st) => {
-      if (nativeRun.current !== run) return;
-      if (st.playing) seen = true;
-      if (!seen) return;
-      if (!st.playing) {
-        // Het eind van het bereik. Liep er een opname, dan is die nu af.
-        run.unwatch();
-        nativeRun.current = null;
-        setPlaying(false);
-        lastPos.current = null;
-        drumFollow.current?.(null);
-        if (recordingRef.current) void stopRecording();
-        else showPos(cursor);
-        return;
-      }
-      // Wat de motor nu rekent klinkt pas na de vertraging van de uitgang.
-      const heard = Math.max(0, st.frame / run.sr - (st.outputLatencyMs ?? 0) / 1000) / run.barDur;
-      const at = run.looping ? Math.max(run.from, heard) : heard;
-      lastPos.current = at;
-      showPos(at);
-      drumFollow.current?.(at);
-      if (follow) keepInView(at);
-      if (recordingRef.current) drawLive(at, from);
-    });
+    rememberNativeRun({ song: song.id, from, looping });
+    watchNativeRun(nativeRun.current);
     return true;
   }
 

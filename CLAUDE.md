@@ -701,6 +701,10 @@ nooit een tweede.
   mengt naar een stereopaar (vaste plekken met atomics, `MAX_MONITORS` 64); de
   pan-wetten zijn die van `arrange.rs`, nagerekend in de tests. Apps van voor
   0.9.0 kennen alleen `engine_set_monitor_pair` (het eerste spoor).
+- **Herladen tijdens afspelen** (3-12-2026, Jasper: playhead stond stil, Play uit, maar het geluid liep door): een
+  herlaad (update van de site, assetGuard, server-guard) laat de motor doorspelen. `rememberNativeRun` zet song,
+  from en looping in sessionStorage (`ohmydaw-native-run`); bij het openen neemt `adoptRef` een lopende motor van
+  hetzelfde project over (`runningSampleRate`, `watchNativeRun`). Test: `.qa-out/site/adopt.mjs`.
 - **Opnemen begint pas als de uitgang de start zag** (`rolling` in engine.rs,
   30-11-2026, 0.10.2): daarvoor las de ingang de oude plek zonder aftellen en
   kwam een take seconden te laat (Jaspers take van 21:03 stond 3 s stilte plus
