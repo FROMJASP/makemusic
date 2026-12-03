@@ -239,7 +239,7 @@ export function stemsNeeded(song: SongData, skip: ReadonlySet<string> = new Set(
 // ---------------------------------------------------------------- freeze (docs/offline.md)
 
 /** Zonder de toestand van plug-ins: die meldt zich soms vanzelf anders, ook als er niets verandert. */
-const noState = <T extends object>(x: T | undefined) => (x ? JSON.parse(JSON.stringify(x, (k, v) => (k === "state" ? undefined : v))) : null);
+const noState = <T extends object>(x: T | undefined) => (x ? JSON.parse(JSON.stringify(x, (k, v) => (k === "state" || k === "ab" ? undefined : v))) : null);
 
 /**
  * Een vingerafdruk van alles wat een bevroren spoor bepaalt: zijn regions of drumblokken, MIDI,

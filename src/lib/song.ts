@@ -9,6 +9,7 @@ import type { Automation, AutoMode } from "./automation";
 import type { Send } from "./sends";
 import type { Instrument, MidiClip } from "./midi";
 import type { VideoRef } from "./video";
+import type { FocusParam } from "./autoFocus";
 
 export interface Bar {
   chord: string;
@@ -232,6 +233,8 @@ export interface StudioState {
   openTakes?: Record<string, boolean>;
   /** Per spoor (of `__master`) welke automationlijn open staat. */
   autoLanes?: Record<string, string>;
+  /** De automation-stand: welke parameter nu op elk spoor staat (`autoLanes` blijft de eigen keuze). */
+  autoFocus?: { focus: FocusParam };
   selected?: string;
   /** Het raster in maten (1, 0.25, 0.125), 0 is uit. */
   grid?: number;

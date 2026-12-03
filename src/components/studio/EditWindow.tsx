@@ -43,7 +43,10 @@ import { ColorPicker } from "./ColorPicker";
 import { headSize, TakesChip, TrackHeadBody } from "./TrackHead";
 import { AutomationLane } from "./AutomationLane";
 import { autoModeItem, AUTO_MODE_LABEL } from "./autoModeMenu";
-import { autoBar, autoId, autoPlaying, setAutoBar, setAutoLanes as setLiveLanes, setAutoPlaying, setTouchSink, touchEnd, touchMove, touchStart, splitId } from "@/lib/autoLive";
+import { autoBar, autoId, autoPlaying, onTouched, setAutoBar, setAutoLanes as setLiveLanes, setAutoPlaying, setTouchSink, touchEnd, touchMove, touchStart, splitId } from "@/lib/autoLive";
+import { focusLanes, focusOf, sameFocus, type FocusParam } from "@/lib/autoFocus";
+import { abCopy, abSelect, abSide, abSwitch } from "@/lib/abCompare";
+import { AB } from "@/i18n/ab";
 import { AutoWriter, withLanes, type WriterEnv } from "@/lib/autoWrite";
 import { moveTo, orderOf } from "@/lib/trackOrder";
 import { useFlip } from "./useFlip";
@@ -3015,9 +3018,36 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Klik of sleep over de maten van een take: die maten klinken dan uit die take.
   const [openTakes, setOpenTakes] = useState<Record<string, boolean>>(saved0.openTakes ?? {});
   /** Per spoor (of `__master`) de automationlijn die open staat. */
-  const [autoLanes, setAutoLanes] = useState<Record<string, string>>(saved0.autoLanes ?? {});
+  const [autoLanesOwn, setAutoLanesOwn] = useState<Record<string, string>>(saved0.autoLanes ?? {});
+  /** De automation-stand (autoFocus.ts): op elk spoor de lijn van de laatst aangeraakte knop. */
+  const [autoFocusSt, setAutoFocusSt] = useState<{ focus: FocusParam } | null>(saved0.autoFocus ?? null);
+  /** Wat er open staat: in de stand afgeleid van de parameter, anders de eigen keuze per spoor. */
+  const autoLanes = autoFocusSt
+    ? focusLanes(
+        autoFocusSt.focus,
+        Object.fromEntries(
+          ["__master", ...tracksOf(data).filter((t) => !t.hidden).map((t) => t.id)].map((o) => {
+            const t = tracksOf(data).find((x) => x.id === o);
+            return [o, o === "__master" ? { inserts: data.mix?.masterInserts ?? [], sends: [], pan: false } : { inserts: t?.inserts ?? [], sends: t?.sends ?? [], pan: true }];
+          }),
+        ),
+      )
+    : autoLanesOwn;
+  /** Een baan zelf kiezen of sluiten beëindigt de stand; wat hij toonde wordt het begin. */
+  let focusEnded = false;
+  const setAutoLanes = (v: React.SetStateAction<Record<string, string>>) => {
+    if (autoFocusSt && !focusEnded) {
+      focusEnded = true;
+      const base = autoLanes;
+      setAutoFocusSt(null);
+      setAutoLanesOwn(() => base);
+    }
+    setAutoLanesOwn(v);
+  };
   /** Staat er ergens een automationbaan open (de knop boven de spoorkoppen licht dan op)? */
   const autoShown = Object.keys(autoLanes).length > 0;
+  /** De laatst aangeraakte knop, ook als de stand uit staat (aanzetten begint daarmee). */
+  const lastFocus = useRef<FocusParam | null>(saved0.autoFocus?.focus ?? null);
   /** Tijdens een automation-pas: de voorlopige lijnen per spoor (null: er wordt niet geschreven). */
   const [autoPass, setAutoPass] = useState<Record<string, Automation | undefined> | null>(null);
   const passRef = useRef<Record<string, Automation | undefined> | null>(null);
@@ -3714,6 +3744,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       customizeLayout: () => { setView("edit"); setCustomizing((v) => !v); },
       showHidden: () => setRevealHidden((v) => !v),
       showAutomation: () => toggleAllAuto(),
+      autoFocus: () => toggleAutoFocus(),
       hideTrack: () => {
         const ids = [...chosen].filter(Boolean);
         if (!ids.length) return;
@@ -4261,7 +4292,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         </button>
       )}
       {tb("automation") && (
-        <button className={`b dark ico autotog ${autoShown ? "on" : ""}`} {...hot.hk("showAutomation")} title={s.automationLanes} onClick={() => toggleAllAuto()}>
+        <button className={`b dark ico autotog ${autoShown ? "on" : ""}${autoFocusSt ? " focus" : ""}`} {...hot.hk("showAutomation")} title={s.automationLanes} onClick={() => toggleAllAuto()}>
           <AutoIcon />
         </button>
       )}
@@ -4324,7 +4355,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
-    autoLanes,
+    autoLanes: autoLanesOwn,
+    ...(autoFocusSt ? { autoFocus: autoFocusSt } : {}),
   });
   const firstStudio = useRef(studioState);
   useEffect(() => {
@@ -4668,6 +4700,23 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         { label: VOICE.chain, onClick: () => editInserts(strip, (l) => withVoiceChain(l).slice(0, MAX_INSERTS)) },
         ...pluginMenu(strip),
   ];
+  /**
+   * A/B van een insert (abCompare.ts). Bij een plug-in eerst zijn toestand van nu uit de motor,
+   * daarna zet de undo-synchronisatie hieronder de andere stand in de plug-in.
+   */
+  async function abInsert(strip: string, id: string, op: "a" | "b" | "switch" | "copy") {
+    const fx = insertsOf(strip).find((x) => x.id === id);
+    if (!fx) return;
+    const fresh = fx.type === "plugin" && native && enginePlugins() ? await engine.pluginState(id).catch(() => null) : null;
+    if (fresh) pluginSynced.current.set(id, fresh);
+    editInserts(strip, (l) =>
+      l.map((x) => {
+        if (x.id !== id) return x;
+        const cur = fresh ? { ...x, state: fresh } : x;
+        return op === "copy" ? abCopy(cur) : op === "switch" ? abSwitch(cur) : abSelect(cur, op);
+      }),
+    );
+  }
   /** Het menu van een effect in een insertvak. */
   const insertItems = (strip: string, id: string): MenuItem[] => {
     const fx = insertsOf(strip).find((x) => x.id === id);
@@ -4676,6 +4725,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: s.fxOpen, onClick: () => openInsert(strip, id) },
       { label: s.fxBypassAction, checked: !!fx?.bypass, onClick: () => editInserts(strip, (l) => l.map((x) => (x.id === id ? { ...x, bypass: !x.bypass } : x))) },
       { kind: "sep" },
+      ...(fx
+        ? ([
+            { label: AB.switchTo(abSide(fx) === "a" ? "B" : "A"), hint: abSide(fx).toUpperCase(), onClick: () => void abInsert(strip, id, "switch") },
+            { label: abSide(fx) === "a" ? AB.copyAB : AB.copyBA, onClick: () => void abInsert(strip, id, "copy") },
+            { kind: "sep" },
+          ] as MenuItem[])
+        : []),
       { label: s.fxRemove, onClick: () => editInserts(strip, (l) => l.filter((x) => x.id !== id)) },
     ];
   };
@@ -5042,6 +5098,23 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (autoShown) return setAutoLanes({});
     for (const tr of tracks) if (!isHiddenTrack(tr)) toggleAuto(tr.id, true);
   }
+  /** Aan: op elk spoor de lijn van de laatst aangeraakte knop. Uit: de banen van daarvoor terug. */
+  function toggleAutoFocus() {
+    setAutoFocusSt(autoFocusSt ? null : { focus: lastFocus.current ?? { kind: "volume" } });
+  }
+  const autoOwnerRef = useRef(autoOwner);
+  autoOwnerRef.current = autoOwner;
+  useEffect(
+    () =>
+      onTouched((id) => {
+        const [owner, key] = splitId(id);
+        const f = focusOf(key, autoOwnerRef.current(owner));
+        if (!f) return;
+        lastFocus.current = f;
+        setAutoFocusSt((st) => (st && !sameFocus(st.focus, f) ? { ...st, focus: f } : st));
+      }),
+    [],
+  );
   const autoChoices = (owner: string): MenuItem[] => {
     const o = autoOwner(owner);
     const cur = autoLanes[owner] ? autoKeyOf(owner) : null;
@@ -5400,6 +5473,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       "cmd:countIn": countIn,
       "cmd:lowLatency": lowLatency,
       "cmd:showAutomation": autoShown,
+      "cmd:autoFocus": !!autoFocusSt,
       "rec:armFollows": armFollows,
       "view:capture": captureCfg.visible,
       "view:mixWindow": detached,
@@ -7121,6 +7195,7 @@ tb("countIn") && (
           learnFromSel={!!sel && sel.to > sel.from}
           keys={openFx.strip === "__master" ? undefined : tracks.filter((t) => t.id !== openFx.strip).map((t) => ({ id: t.id, name: t.name, ok: canKey(data, openFx.strip, t.id) }))}
           onChange={(fx) => editInserts(openFx.strip, (l) => l.map((x) => (x.id === fx.id ? fx : x)))}
+          onAb={(op) => void abInsert(openFx.strip, openFx.id, op)}
           onRemove={() => {
             editInserts(openFx.strip, (l) => l.filter((x) => x.id !== openFx.id));
             setOpenFx(null);

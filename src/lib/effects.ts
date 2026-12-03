@@ -6,6 +6,7 @@
 
 import { hasKeyComp, KEY_COMP } from "./keyComp";
 import { isVoice, VOICE_NODES } from "./voiceFx";
+import type { AbStore } from "./abCompare";
 
 export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "deesser" | "gate" | "denoise" | "plugin";
 
@@ -33,6 +34,8 @@ export interface Effect {
   sidechain?: Sidechain;
   /** Ruisonderdrukking: het ruisprofiel (`BINS` waarden, voiceFx.ts), geleerd uit een stuk stilte. */
   profile?: number[];
+  /** A/B: de stand die nu niet klinkt (abCompare.ts). Zonder: alleen A. */
+  ab?: AbStore;
 }
 
 /**

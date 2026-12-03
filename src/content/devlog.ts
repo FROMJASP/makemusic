@@ -14,6 +14,20 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.72.0",
+    title: "A/B on every effect, and automation that follows your hand",
+    items: [
+      "Every effect and plug-in has two settings, A and B. Click A or B in the top of the effect window to switch, and the copy button puts the setting you hear into the other one. Try a bolder compressor on B and flip back and forth while the song plays.",
+      "Plug-ins from other makers have A/B too: right-click the insert and pick Switch to B or Copy A to B. Their whole state is swapped, not just a few knobs.",
+      "A and B are saved with the project, and Undo goes back a switch. It works in Edit, in Mix and in the separate Mix window.",
+      "Automation mode: press Alt+A (or View > Automation follows touch) and every track shows the automation lane of the control you touched last. Touch a pan knob and every track shows pan; touch the threshold of a compressor and every track with a compressor shows its threshold. Press Alt+A again and your lanes come back as they were.",
+    ],
+    media: [
+      { src: "/devlog/abcompare.jpg", alt: "The compressor window with A and B in its title bar, B selected, and a copy button next to it", caption: "B selected: a lower threshold to compare with A." },
+      { src: "/devlog/autofocus.jpg", alt: "The Edit window with a Pan automation lane under every track after touching a pan knob", caption: "Touched a pan knob: pan on every track." },
+    ],
+  },  {
+    date: "2026-12-03",
     version: "0.71.0",
     title: "Ableton Link",
     items: [

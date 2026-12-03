@@ -177,6 +177,38 @@ async function voiceProject(p) {
 }
 
 const SHOTS = {
+  // 2026-12-03: A/B per insert: het effectvenster met A|B en kopiëren, B gekozen.
+  abcompare: () =>
+    still("abcompare", async (p) => {
+      await project(p, { tracks: 2, drums: false });
+      await p.locator(".views .b", { hasText: /^Mix$/ }).click();
+      await p.waitForTimeout(500);
+      const strip = p.locator(".mixer .strip:not(.master)").filter({ has: p.locator(".slot.fx.add") }).first();
+      await strip.locator(".slot.fx.add").first().click();
+      await p.locator(".ctxmenu button", { hasText: /^Compressor/ }).first().click();
+      await p.waitForTimeout(500);
+      await p.locator(".fxwin .abswitch .seg button", { hasText: "B" }).click();
+      const r = p.locator(".fxwin input[type=range]").first();
+      await r.evaluate((el) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "-30"); el.dispatchEvent(new Event("input", { bubbles: true })); });
+      await p.waitForTimeout(400);
+      const box = await p.locator(".fxwin").boundingBox();
+      return { x: box.x - 24, y: box.y - 24, width: box.width + 48, height: box.height + 48 };
+    }),
+  // 2026-12-03: de automation-stand: na Alt+A en de pan aanraken staat op elk spoor de pan.
+  autofocus: () =>
+    still("autofocus", async (p) => {
+      await project(p, { tracks: 3, drums: false });
+      await p.mouse.click(600, 600);
+      await p.keyboard.press("Alt+a");
+      const knob = p.locator(".lane.trk[data-track] > .hd svg.knob").first();
+      const kb = await knob.boundingBox();
+      await p.mouse.move(kb.x + kb.width / 2, kb.y + kb.height / 2);
+      await p.mouse.down();
+      await p.mouse.move(kb.x + kb.width / 2, kb.y + kb.height / 2 - 12);
+      await p.mouse.up();
+      await p.waitForTimeout(600);
+      return { x: 0, y: 28, width: VIEW.width, height: 420 };
+    }),
   // 2026-12-03: de browser als eigen paneel (zoals Ableton): plekken links, een samplemap open, een sample gekozen.
   browser: () =>
     still("browser", async (p) => {

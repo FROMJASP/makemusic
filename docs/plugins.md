@@ -336,6 +336,15 @@ app via de motor: offline, sneller dan realtime, plug-ins in offline-stand (CLAP
 `kOffline`), dezelfde keten en compensatie. `bounce.ts` blijft voor de browserstudio zolang die er
 is. `verify:parity` vergelijkt dan export-via-motor met afspelen-via-motor.
 
+### A/B (3-12-2026)
+
+Elke insert heeft twee standen (`src/lib/abCompare.ts`). Wat klinkt staat gewoon in `params` en `state`;
+de andere stand in `Effect.ab.other`. Wisselen ruilt ze om, kopiëren zet de klinkende in de andere. Bij een
+plug-in van anderen haalt `abInsert` (EditWindow) eerst de toestand van nu op (`engine_plugin_state`) en
+zet de undo-synchronisatie daarna de andere stand in de plug-in (`engine_plugin_set_state`). Het venster van
+een plug-in tekent de plug-in zelf, dus daar staat A/B in het rechtsklikmenu van de insert. `ab` telt niet
+mee voor freeze en de motor (`noState`, `insertSpecs`).
+
 ## 7. Stappen
 
 Elke stap is los uit te brengen (eigen versie van de app) en laat de app werkend achter. Inschatting

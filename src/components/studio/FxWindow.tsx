@@ -11,12 +11,16 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { VOICE } from "@/i18n/voice";
 import { autoId, useAutoValue } from "@/lib/autoLive";
 import { fxKey } from "@/lib/automation";
+import { abCopy, abSelect, abSide } from "@/lib/abCompare";
+import { AB } from "@/i18n/ab";
 
-export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin, auto, keys, onLearn, learnFromSel }: {
+export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, plugin, auto, keys, onLearn, learnFromSel }: {
   effect: Effect;
   strip: string;
   s: StudioDict;
   onChange(e: Effect): void;
+  /** A/B: wisselen of kopiëren (plug-ins: via de motor). Zonder: hier zelf, via `onChange`. */
+  onAb?: (op: "a" | "b" | "copy") => void;
   onRemove(): void;
   onClose(): void;
   /** Bij een plug-in van anderen: hoe de motor hem laadde (null: nog niet bekend). */
@@ -37,6 +41,7 @@ export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin
     <div className="fxwin" role="dialog" aria-label={effectName(effect, s.fxNames)} style={win.style}>
       <div className="wt" {...win.handle}>
         <span>{strip}: {effectName(effect, s.fxNames)}</span>
+        <AbSwitch effect={effect} onAb={onAb ?? ((op) => onChange(op === "copy" ? abCopy(effect) : abSelect(effect, op)))} />
         <button className="b dark" onClick={onClose} aria-label={s.close}>×</button>
       </div>
       <div className="fxb">
@@ -160,5 +165,22 @@ function FxParam({ label, p, value, disabled, fmt, auto, onChange }: {
       />
       <span className="num v" ref={num}>{fmt(value, p.unit)}</span>
     </label>
+  );
+}
+
+/** A|B en kopiëren, klein in de kop van het venster (zoals Ableton 12.3). */
+export function AbSwitch({ effect, onAb }: { effect: Effect; onAb: (op: "a" | "b" | "copy") => void }) {
+  const on = abSide(effect);
+  const off = on === "a" ? "B" : "A";
+  return (
+    <span className="abswitch" title={AB.compare} onPointerDown={(e) => e.stopPropagation()}>
+      <span className="seg">
+        <button className={on === "a" ? "on" : ""} aria-pressed={on === "a"} onClick={() => onAb("a")}>A</button>
+        <button className={on === "b" ? "on" : ""} aria-pressed={on === "b"} onClick={() => onAb("b")}>B</button>
+      </span>
+      <button className="abcopy" title={AB.copyTip(on.toUpperCase(), off)} aria-label={AB.copyTip(on.toUpperCase(), off)} onClick={() => onAb("copy")}>
+        <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><rect x="1.5" y="3.5" width="6" height="7" rx="1" fill="none" stroke="currentColor" /><path d="M4.5 3.5V2a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-.5.5H7.5" fill="none" stroke="currentColor" /></svg>
+      </button>
+    </span>
   );
 }

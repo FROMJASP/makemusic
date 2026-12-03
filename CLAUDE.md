@@ -709,6 +709,19 @@ nooit een tweede.
   toon) is een nieuw effect. Na de naklank rekent een effect in stilte niet. Zwaarte meten:
   `cargo run --release -p ohmydaw-engine --example fxbench`. Licenties in `THIRD-PARTY-LICENSES.md`.
   Een nieuwe effectsoort: `fxInEngine` in nativeSpec.ts weigert de compiler tot hij er staat.
+- **A/B per insert** (3-12-2026, app 0.72.0, zoals Ableton 12.3): `src/lib/abCompare.ts` (`abSwitch`, `abSelect`,
+  `abCopy`), `Effect.ab` = `{ on, other: { params, state } }`; wat klinkt blijft in `params`/`state`, dus motor, export en
+  automation merken niets (freeze: `noState` slaat `ab` over). Kleine A|B plus kopieerknop in de kop van `FxWindow`
+  (`AbSwitch`); zonder `onAb` doet het venster het zelf via `onChange` (zo werkt het losse Mix-venster via `fxSet`).
+  Plug-ins: `abInsert` in EditWindow haalt eerst de toestand op, de undo-synchronisatie zet de andere stand terug; in
+  het insertmenu "Switch to B" en "Copy A to B" (ook Edit, Mix en los venster). Teksten `src/i18n/ab.ts`. Nog niet: A/B
+  op een instrument-plug-in. Rekenwerk in `verify:theory` (`scripts/verify-abfocus.ts`). Test: `.qa-out/site/abfocus.mjs`.
+- **Automation-stand** (3-12-2026, zoals Bitwig 6): commando `autoFocus` (OhMyDAW-set Alt+A, View > "Automation follows
+  touch", ook in het macOS-menu). `src/lib/autoFocus.ts`: `focusOf` maakt van een lijn een parameter los van het spoor
+  (volume, pan, send naar hetzelfde doel, de n-de compressor enz.), `focusLanes` geeft per spoor de lijn. In EditWindow
+  is `autoLanes` dan afgeleid (de eigen keuze blijft in `autoLanesOwn`), `onTouched` in autoLive meldt elke aanraking
+  (Edit, Mix, los venster, MIDI). Zelf een baan kiezen of sluiten beëindigt de stand. `StudioState.autoFocus`. Rand om
+  de Automation-knop (`.autotog.focus`). Staand bewerken heeft geen automationbanen, dus daar nog niet.
 - **Plug-ins van anderen** (2-12-2026, app 0.25.0, beta; stappen in `docs/plugins.md`, Jasper: "moet
   gewoon met elke plugin werken"): crate `plugins/` (`ohmydaw-plugins`). Ze draaien in een eigen proces:
   de app start zichzelf met `--plughost <shm> <sein>` (`host_from_args` vooraan in elke `main` die de

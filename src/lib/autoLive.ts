@@ -117,8 +117,16 @@ export function subscribe(id: string, fn: (v: number | null) => void): () => voi
 let probe: ((id: string) => boolean) | null = null;
 export const setTouchProbe = (p: ((id: string) => boolean) | null) => void (probe = p);
 
+/** Wie wil weten welke knop het laatst is aangeraakt (de automation-stand, autoFocus.ts). */
+const touchedBy = new Set<(id: string) => void>();
+export function onTouched(fn: (id: string) => void): () => void {
+  touchedBy.add(fn);
+  return () => void touchedBy.delete(fn);
+}
+
 export function touchStart(id: string, v: number) {
   if (probe?.(id)) return;
+  for (const fn of touchedBy) fn(id);
   if (!modes[splitId(id)[0]]) return;
   touched.set(id, null);
   sink?.start(id, v);

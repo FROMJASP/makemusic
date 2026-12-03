@@ -32,6 +32,7 @@ export const COMMANDS = [
   { id: "customizeLayout", group: "windows" },
   { id: "showHidden", group: "windows" },
   { id: "showAutomation", group: "windows" },
+  { id: "autoFocus", group: "windows" },
   { id: "tuner", group: "windows" },
   { id: "triads", group: "windows" },
   { id: "preferences", group: "windows" },
@@ -240,7 +241,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       zoomIn: ["Mod+]", "Mod+Shift+="], zoomOut: ["Mod+[", "Mod+-"], hotkeys: "Mod+/",
       split: "Mod+E", gridCycle: "Mod+Alt+G", groupTracks: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
       toggleTracks: "Mod+Alt+T", inspector: ["I", "Mod+Alt+I"], togglePanel: "Mod+Alt+P", showHidden: "H", hideTrack: "Shift+H", toggleBrowser: "Mod+B",
-      lowLatency: "Mod+Alt+L", duplicate: "Mod+D", loopSelection: "Mod+L",
+      lowLatency: "Mod+Alt+L", duplicate: "Mod+D", loopSelection: "Mod+L", autoFocus: "Alt+A",
     },
   },
   protools: {
@@ -310,7 +311,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 9;
+export const TEMPLATE_REV = 10;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen
