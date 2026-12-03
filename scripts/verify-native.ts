@@ -186,7 +186,7 @@ check("lus: een take per ronde", takeSegments({ ...base, to: 4, looping: true, s
   // Wat te automatiseren is: volume, pan en de EQ (vijf knoppen); de galm niet in grootte en toon.
   check("parameters van een spoor met EQ", paramsOf([eq], true).map((p) => p.key), ["volume", "pan", ...["low", "mid", "midFreq", "high", "lowCut"].map((k) => fxKey(eq.id, k))]);
   const rev = newEffect("reverb");
-  check("galm: alleen pre-delay en mix", paramsOf([rev], false).map((p) => p.key), ["volume", fxKey(rev.id, "predelay"), fxKey(rev.id, "mix")]);
+  check("galm: alleen pre-delay, mix en dry", paramsOf([rev], false).map((p) => p.key), ["volume", fxKey(rev.id, "predelay"), fxKey(rev.id, "mix"), fxKey(rev.id, "dry")]);
   // Een groep met effecten: de lijnen van een lid zitten in zijn stem.
   const lidAuto = { ...fx, tracks: fx.tracks!.map((t) => (t.id === "gtr" ? { ...t, automation: { volume: [{ at: 0, v: -6 }] } } : t)) };
   check("lijn van een lid verandert de groepsstem", stemKey(lidAuto, takes, "g", ["gtr"]) !== stemKey(fx, takes, "g", ["gtr"]), true);
