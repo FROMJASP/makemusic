@@ -114,6 +114,7 @@ import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from 
 import { clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplicateRegions, duplicateRegionsIn, overlaps, placeClip } from "@/lib/rangeEdit";
 import { scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
+import { useTouch } from "./useTouch";
 import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
@@ -748,6 +749,29 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     zoomAnchor.current = null;
     el.scrollLeft = Math.max(0, a.bar * barW - a.x);
   }, [barW]);
+  // Aanraken (useTouch.ts): knijpen zoomt, twee vingers scrollen, lang drukken opent het menu.
+  useTouch(
+    editRef,
+    {
+      pinch: (w, bar, x) => {
+        if (zoomGlide.current) cancelAnimationFrame(zoomGlide.current.raf);
+        zoomGlide.current = null;
+        zoomAnchor.current = { bar, x };
+        barWNow.current = w;
+        setBarW(w);
+      },
+      barW: () => barWNow.current,
+      timelineLeft: () => (editRef.current ? parseFloat(getComputedStyle(editRef.current).getPropertyValue("--hdl")) || 0 : 0),
+      // Lang drukken op een stuk: de cursor op de vinger, zodat Split in het menu daar knipt.
+      onLongPress: (x, _y, t) => {
+        const tl = t.closest(".clip") ? t.closest(".tl") : null;
+        if (!tl || playing) return;
+        const at = (x - tl.getBoundingClientRect().left) / barWNow.current;
+        setCursor(Math.max(0, Math.min(total - 0.001, snap(at, grid, tmap))));
+      },
+    },
+    [view],
+  );
   /** Welk paneel rechts open staat. */
   const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge" | "files" | "clips" | "video">(
     // Files staat sinds 0.69.0 in de browser (een eigen paneel); een project dat daar stond opent op Clips.

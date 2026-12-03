@@ -1,0 +1,28 @@
+/* Aanraken en tablet (useTouch.ts, docs/tablet.md). Muis en trackpad merken hier niets van. */
+
+/* Het Edit-venster doet zijn eigen gebaren: de browser scrolt en zoomt hier niet zelf. */
+.studio .edit { touch-action: none; }
+
+/* Een vinger is groter dan een muis: grotere knoppen en vlakken, zonder iets dubbel te bouwen. */
+@media (pointer: coarse) {
+  .studio .tools { --tb-h: 40px; height: 56px; }
+  .studio .tools .transport .b { width: 46px; height: 40px; }
+  .studio .tools .row .b { height: 40px; min-width: 40px; }
+  .studio .hd.th .th-btns { gap: 4px; }
+  .studio .hd.th .th-btns .b,
+  .studio .hd.th.s-s .th-btns .b,
+  .studio .hd.th.s-xs .th-btns .b { width: 34px; height: 30px; }
+  .ctxmenu { font-size: 15px; min-width: 260px; max-height: calc(100svh - 16px); }
+  .ctxmenu button { padding: 12px 14px 12px 10px; }
+  .studio .appbar .drop button { padding: 10px 12px; }
+  .studio .mixer .fader { width: 40px; }
+  .studio .mixer .knob { transform: scale(1.25); }
+  .studio .mixer .b, .studio .mixer button.b { min-height: 30px; min-width: 30px; }
+  .studio .mixer .sec.ins .slot, .studio .mixer .sec.ins .slot.fx { flex: none; height: 28px; line-height: 26px; font-size: 13px; }
+}
+
+/* De tablet-pagina zolang er geen project is (Tablet.tsx). */
+.studio.tablet-wait { height: 100dvh; display: grid; place-items: center; background: #1c1c1d; color: var(--ink2, #aaa); font-size: 16px; }
+.studio.tablet-wait .tw-box { display: flex; align-items: center; gap: 12px; }
+.studio.tablet-wait .tw-dot { width: 10px; height: 10px; border-radius: 50%; background: #555; }
+.studio.tablet-wait .tw-dot[data-on] { background: var(--hl, #5c5); }

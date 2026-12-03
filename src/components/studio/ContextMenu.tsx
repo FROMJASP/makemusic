@@ -69,9 +69,11 @@ export function ContextMenu({ menu, onClose, live }: { menu: MenuState | null; o
     const el = box.current;
     const w = el?.offsetWidth ?? 200;
     const h = el?.offsetHeight ?? 200;
-    const id = requestAnimationFrame(() =>
-      setPos({ x: Math.min(menu.x, window.innerWidth - w - 6), y: Math.min(menu.y, window.innerHeight - h - 6) }),
-    );
+    const id = requestAnimationFrame(() => {
+      // Hier staat hij goed: een eerdere verschuiving van keepInView (gemeten op de oude plek) eraf.
+      if (el) el.style.translate = "";
+      setPos({ x: Math.min(menu.x, window.innerWidth - w - 6), y: Math.max(6, Math.min(menu.y, window.innerHeight - h - 6)) });
+    });
     const close = (e: Event) => {
       if (e.type === "keydown" && (e as KeyboardEvent).key !== "Escape") return;
       if (e.type === "pointerdown" && box.current?.contains(e.target as Node)) return;
