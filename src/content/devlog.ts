@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.41.0",
+    title: "MIDI on any track",
+    items: [
+      "There is no separate MIDI track anymore. Any track can hold audio and MIDI clips: double-click an empty spot to start a clip. What's on a track decides what it is, like in REAPER.",
+      "Pick an instrument in the track header or at the top of the inserts. A track with MIDI but no instrument picked plays Keys, shown with a dashed outline.",
+      "MIDI tracks from 0.39 open as normal tracks with their instrument.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.40.0",
     title: "Lighter meters",
     items: [
