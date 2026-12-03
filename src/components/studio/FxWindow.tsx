@@ -6,8 +6,11 @@
 import { useDragWindow } from "./useDragWindow";
 import type { StudioDict } from "@/i18n/studio";
 import { EFFECTS, effectName, type Effect } from "@/lib/effects";
+import { useLayoutEffect, useRef } from "react";
+import { autoId, useAutoValue } from "@/lib/autoLive";
+import { fxKey } from "@/lib/automation";
 
-export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin }: {
+export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin, auto }: {
   effect: Effect;
   strip: string;
   s: StudioDict;
@@ -16,6 +19,8 @@ export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin
   onClose(): void;
   /** Bij een plug-in van anderen: hoe de motor hem laadde (null: nog niet bekend). */
   plugin?: { name: string | null; latency: number; error: string | null } | null;
+  /** Van wie de automationlijnen zijn (spoor-id of `__master`): de schuiven volgen ze. */
+  auto?: string;
 }) {
   const fmt = (v: number, unit: string) =>
     unit === "Hz" && v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : unit === ":1" ? `${v.toFixed(1)}:1` : `${Number.isInteger(v) ? v : v.toFixed(1)} ${unit}`;
@@ -37,21 +42,18 @@ export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin
             ) : null}
           </div>
         )}
-        {EFFECTS[effect.type].map((p) => {
-          const v = effect.params[p.key] ?? p.def;
-          return (
-            <label key={p.key} className="fxp">
-              <span>{s.fxParams[p.key] ?? p.key}</span>
-              <input
-                type="range" min={p.min} max={p.max} step={p.step} value={v}
-                disabled={effect.bypass}
-                onChange={(e) => onChange({ ...effect, params: { ...effect.params, [p.key]: Number(e.target.value) } })}
-                onDoubleClick={() => onChange({ ...effect, params: { ...effect.params, [p.key]: p.def } })}
-              />
-              <span className="num v">{fmt(v, p.unit)}</span>
-            </label>
-          );
-        })}
+        {EFFECTS[effect.type].map((p) => (
+          <FxParam
+            key={p.key}
+            label={s.fxParams[p.key] ?? p.key}
+            p={p}
+            value={effect.params[p.key] ?? p.def}
+            disabled={!!effect.bypass}
+            fmt={fmt}
+            auto={auto && p.auto !== false ? autoId(auto, fxKey(effect.id, p.key)) : undefined}
+            onChange={(v) => onChange({ ...effect, params: { ...effect.params, [p.key]: v } })}
+          />
+        ))}
         <div className="fxf">
           <label><input type="checkbox" checked={!!effect.bypass} onChange={(e) => onChange({ ...effect, bypass: e.target.checked })} /> {s.fxBypassAction}</label>
           {effect.type !== "plugin" && (
@@ -61,5 +63,50 @@ export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin
         </div>
       </div>
     </div>
+  );
+}
+
+/** Eén schuif: volgt zijn automationlijn (buiten React om); slepen schrijft in Touch, Latch en Write. */
+function FxParam({ label, p, value, disabled, fmt, auto, onChange }: {
+  label: string;
+  p: { min: number; max: number; step: number; def: number; unit: string };
+  value: number;
+  disabled: boolean;
+  fmt(v: number, unit: string): string;
+  auto?: string;
+  onChange(v: number): void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const num = useRef<HTMLSpanElement>(null);
+  const ctl = useAutoValue(auto, value, (v) => {
+    if (input.current) input.current.value = String(v);
+    if (num.current) num.current.textContent = fmt(v, p.unit);
+  });
+  const set = (v: number) => {
+    if (!ctl.move(v)) onChange(v);
+  };
+  // Ongecontroleerd: React zou de schuif anders tijdens het schrijven terugzetten.
+  useLayoutEffect(() => {
+    if (input.current) input.current.value = String(ctl.shown());
+  });
+  return (
+    <label className="fxp">
+      <span>{label}</span>
+      <input
+        ref={input}
+        type="range" min={p.min} max={p.max} step={p.step} defaultValue={value}
+        disabled={disabled}
+        onPointerDown={() => ctl.start()}
+        onPointerUp={() => ctl.end()}
+        onPointerCancel={() => ctl.end()}
+        onChange={(e) => set(Number(e.target.value))}
+        onDoubleClick={() => {
+          ctl.start();
+          set(p.def);
+          ctl.end();
+        }}
+      />
+      <span className="num v" ref={num}>{fmt(value, p.unit)}</span>
+    </label>
   );
 }

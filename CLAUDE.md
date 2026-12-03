@@ -993,8 +993,22 @@ nooit een tweede.
   UI: rechtsklik spoorkop of master "Show automation" (`StudioState.autoLanes`), `AutomationLane.tsx` (SVG,
   tekent zelf tijdens slepen, één `update` bij loslaten). `verify:parity` heeft een derde proefproject
   (`?auto=1`, haalt -138 dB); `verify:native` controleert de spec. Test: `.qa-out/site/automation.mjs`.
-  Nog niet: fader/knop die meebeweegt met de lijn, opnemen van automation (write/latch), effectlijnen op
-  de master in de motor (master-inserts zitten nog niet in de motor).
+  Effectlijnen op de master gaan via `insertSpecs(masterInserts, masterAutomation)` ook de motor in (sinds 0.24.0;
+  `verify:parity` variant "effecten" heeft een lijn op de limiter-gain van de master).
+  **Volgen en opnemen** (3-12-2026, 0.44.0): `src/lib/autoLive.ts` is per venster de plek met lijnen, modus, playhead
+  (`setAutoBar` in `showPos`) en of er gespeeld wordt. Een knop meldt zich met `useAutoValue(id, waarde, apply)`
+  (id `<spoor>|<parameter>`) en tekent buiten React om (MeterFader, Knob, `AutoNum`, SendSlot, `FxParam` in FxWindow).
+  `touchStart/Move/End`: `touchMove` geeft true als de beweging bij de lijn blijft (er is een lijn, of er wordt
+  geschreven); dan zet de knop het project niet. Modus per spoor `TrackSpec.autoMode`, master `mix.masterAutoMode`
+  (zonder: Read); menu `autoModeItem` (autoModeMenu.ts) in de spoorkop, de baan (`button.am`) en de strook (`.automode`
+  in `sec io`). Schrijven: `AutoWriter` (`src/lib/autoWrite.ts`): Touch schrijft zolang je vasthoudt en glijdt in
+  `GLIDE_S` terug, Latch tot Stop, Write vanaf Play (volume, pan en elke lijn die er is) en wordt daarna Latch;
+  stilstaan plus een knop met een lijn (niet Read) zet een punt op de cursor. Tijdens de pas gaan voorlopige lijnen
+  (`passRef`, `autoPass`, `withLanes`) naar mixer en motor (je hoort wat je doet); bij Stop alles in één `update`
+  (één undo). Uitdunnen `thinPoints` (1,5% van de baanhoogte), invoegen `writeSegment`, `placePoint`: in
+  `verify:theory`, met de schrijver als geheel. Het losse Mix-venster krijgt `lanes`/`autoMode` per strook en `at`
+  in de meters, en stuurt `touch`/`autoMode` terug. Test: `.qa-out/site/autowrite.mjs`, `autowrite-native.mjs`.
+  Nog niet: Trim, Off, alleen bepaalde parameters schrijven, automation van plug-ins van anderen.
 - **Audiothreads**: geen slot, geen allocatie, geen bestanden in de callbacks.
   Alleen atomics en ringbuffers; wav schrijven gebeurt in een eigen thread.
 

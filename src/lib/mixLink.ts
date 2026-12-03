@@ -7,6 +7,9 @@ import { hasEngine } from "./engine";
 
 export interface RemoteStrip {
   id: string;
+  /** Automation: de modus en de lijnen van dit spoor (of de master), zodat de knoppen hier meebewegen. */
+  autoMode?: import("./automation").AutoMode;
+  lanes?: import("./automation").Automation | null;
   name: string;
   color: string;
   db: number;
@@ -27,6 +30,10 @@ export interface RemoteStrip {
 }
 
 export type MixAction =
+  /** Een knop aangeraakt, verzet of losgelaten (automation schrijven); id is `<spoor>|<parameter>`. */
+  | { kind: "touch"; id: string; phase: "start" | "move" | "end"; value: number }
+  /** De automation-modus van een strook kiezen. */
+  | { kind: "autoMode"; id: string; mode: import("./automation").AutoMode }
   | { kind: "db" | "pan"; id: string; value: number }
   | { kind: "rename"; id: string; value: string }
   | { kind: "mute" | "solo" | "arm" | "monitor" | "phase"; id: string }
@@ -42,7 +49,7 @@ export type MixMsg =
   /** Vanuit het hoofdvenster: het losse venster gaat dicht (de Mix komt terug). */
   | { t: "close"; song: string }
   | { t: "state"; song: string; title: string; strips: RemoteStrip[]; recording: boolean }
-  | { t: "meters"; song: string; m: Record<string, number[]> }
+  | { t: "meters"; song: string; m: Record<string, number[]>; at?: [number, boolean] }
   | { t: "action"; song: string; a: MixAction };
 
 const EVENT = "ohmydaw-mix";

@@ -37,11 +37,14 @@ import { barSeconds, compWithoutTake, CompPick, formatBbt, formatMinSec, trackOf
 import { useAudioSettings } from "@/lib/audioSettings";
 import { useRecorder, Recording } from "@/lib/useRecorder";
 import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
-import { Inspector, Knob, MixWindow, StripSpec } from "./MixWindow";
+import { AutoNum, Inspector, Knob, MixWindow, StripSpec } from "./MixWindow";
 import { VerticalEdit } from "./VerticalEdit";
 import { ColorPicker } from "./ColorPicker";
 import { headSize, TakesChip, TrackHeadBody } from "./TrackHead";
 import { AutomationLane } from "./AutomationLane";
+import { autoModeItem, AUTO_MODE_LABEL } from "./autoModeMenu";
+import { autoBar, autoId, autoPlaying, setAutoBar, setAutoLanes as setLiveLanes, setAutoPlaying, setTouchSink, touchEnd, touchMove, touchStart, splitId } from "@/lib/autoLive";
+import { AutoWriter, withLanes, type WriterEnv } from "@/lib/autoWrite";
 import { moveTo, orderOf } from "@/lib/trackOrder";
 import { useFlip } from "./useFlip";
 import { setCapture, useCaptureSettings } from "@/lib/captureSettings";
@@ -85,7 +88,7 @@ import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
 import { bounceViaEngine, usesMidi, usesPlugins } from "@/lib/engineBounce";
 import { dbToFader, faderToDb } from "@/lib/mixer";
-import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoPoint } from "@/lib/automation";
+import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
 import { barSec as barSecOf, bpmFor, growToFit, crossfade, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionBpm, regionEnd, regionsOf, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
 import { useHotkeys } from "./Hotkeys";
 import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
@@ -1244,14 +1247,39 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Hoeveel ingangen de motor heeft, voor de keuze per spoor. */
   const [engineInputs, setEngineInputs] = useState(0);
 
+  // Automation opnemen (autoWrite.ts): één schrijver per venster; wat hij nodig heeft
+  // van het project staat in `autoEnv` (elke render bijgewerkt, zie het blok automation).
+  const autoEnv = useRef<WriterEnv | null>(null);
+  const [autoWriter] = useState(
+    () =>
+      new AutoWriter({
+        modeOf: (o) => autoEnv.current?.modeOf(o),
+        lanesOf: (o) => autoEnv.current?.lanesOf(o),
+        staticOf: (id) => autoEnv.current?.staticOf(id) ?? 0,
+        paramOf: (id) => autoEnv.current?.paramOf(id) ?? null,
+        writeKeys: (o) => autoEnv.current?.writeKeys(o) ?? [],
+        barDur: () => autoEnv.current?.barDur() ?? 2,
+        preview: (l) => autoEnv.current?.preview(l),
+        commit: (l, latch) => autoEnv.current?.commit(l, latch),
+      }),
+  );
+  /** Play begon: de eerste plek van de playhead begint de pas. */
+  const autoBegin = useRef(false);
   const showPos = useCallback(
     (pos: number) => {
+      // Knoppen volgen hun lijn op deze plek; de schrijver schrijft hier.
+      if (autoBegin.current) {
+        autoBegin.current = false;
+        autoWriter.begin(pos);
+      } else autoWriter.tick(pos);
+      setAutoBar(pos);
+
       if (mainRef.current) mainRef.current.textContent = formatBbt(pos);
       if (subRef.current) subRef.current.textContent = formatMinSec(pos, bpm);
       if (headRef.current) headRef.current.style.transform = `translateX(${pos * barW}px)`;
       if (vheadRef.current) vheadRef.current.style.transform = `translateY(${pos * barW}px)`;
     },
-    [barW, bpm],
+    [barW, bpm, autoWriter],
   );
   useEffect(() => showPos(cursor), [cursor, showPos]);
   /** Loopt de playhead uit beeld, dan een pagina verder, zoals in Pro Tools. */
@@ -1871,7 +1899,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   async function nativeSpec(sr: number, skip: ReadonlySet<string> = new Set()): Promise<ArrangementSpec> {
     const fx = engineFx();
     const stems = await stemsFor(data, takes, sr, skip, audible, fx);
-    const spec = buildSpec({ song: data, takes, audible, skip, stems, fx });
+    const spec = buildSpec({ song: withLanes(data, passRef.current), takes, audible, skip, stems, fx });
     const stemIds = new Set(Object.values(stems).flatMap((x) => (x ? [x.sampleId] : [])));
     await syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)).filter((id) => !stemIds.has(id)), sr);
     return spec;
@@ -2442,6 +2470,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [openTakes, setOpenTakes] = useState<Record<string, boolean>>(saved0.openTakes ?? {});
   /** Per spoor (of `__master`) de automationlijn die open staat. */
   const [autoLanes, setAutoLanes] = useState<Record<string, string>>(saved0.autoLanes ?? {});
+  /** Tijdens een automation-pas: de voorlopige lijnen per spoor (null: er wordt niet geschreven). */
+  const [autoPass, setAutoPass] = useState<Record<string, Automation | undefined> | null>(null);
+  const passRef = useRef<Record<string, Automation | undefined> | null>(null);
+  /** De lijnen van een spoor (of `__master`) met wat de pas schrijft erin. */
+  const lanesNow = (owner: string): Automation | undefined =>
+    autoPass && owner in autoPass ? autoPass[owner] : owner === "__master" ? data.mix?.masterAutomation : tracks.find((t) => t.id === owner)?.automation;
   /** Per spoor: ook de verborgen takes tonen (alleen nu, niet bewaard). */
   const [showHidden, setShowHidden] = useState<Record<string, boolean>>({});
   const [renamingComp, setRenamingComp] = useState<string | null>(null);
@@ -3453,7 +3487,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     // Een lid van een groep gaat naar de ingang van die groep, de rest naar de master.
     routes: Object.fromEntries(tracks.map((tr) => [tr.id, groupIdOf(tr.id)])),
     masterInserts: data.mix?.masterInserts ?? [],
-    auto: Object.fromEntries([...tracks.map((tr) => [tr.id, tr.automation ?? null]), ["__master", data.mix?.masterAutomation ?? null]]),
+    auto: Object.fromEntries([...tracks.map((tr) => [tr.id, lanesNow(tr.id) ?? null]), ["__master", lanesNow("__master") ?? null]]),
   });
   // Speelt de motor, dan krijgt hij elke wijziging in de mix of de regions meteen mee.
   const nativeSpecRef = useRef(nativeSpec);
@@ -3801,6 +3835,20 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     onSendPan: (sid, pan) => runSendOp(tr.id, { set: sid, patch: { pan } }),
   });
 
+  // Automation-modus per spoor en de master (Read, Touch, Latch, Write).
+  const autoModeOf = (owner: string): AutoMode => (owner === "__master" ? data.mix?.masterAutoMode : tracks.find((t) => t.id === owner)?.autoMode) ?? "read";
+  function setAutoMode(owner: string, mode: AutoMode) {
+    if (owner === "__master") {
+      update((d) => {
+        const mix: NonNullable<SongData["mix"]> = { ...(d.mix ?? {}), masterAutoMode: mode };
+        if (mode === "read") delete mix.masterAutoMode;
+        d.mix = mix;
+      });
+    } else updateTrack(owner, (x) => void (mode === "read" ? delete x.autoMode : (x.autoMode = mode)));
+  }
+  const autoModeMenu = (owner: string): MenuItem => autoModeItem(autoModeOf(owner), (m) => setAutoMode(owner, m));
+  const autoModeProps = (owner: string): Partial<StripSpec> => ({ auto: owner, autoMode: autoModeOf(owner), onAutoMode: (e) => ctx.open(e, [autoModeMenu(owner)]) });
+
   /** Verborgen sporen staan ook niet in de mixer. */
   const hiddenIds = new Set(tracks.filter((t) => isHiddenTrack(t)).map((t) => t.id));
   const strips: StripSpec[] = [
@@ -3820,6 +3868,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       meter: trackMeter(tr),
       ...insertProps(tr.id),
       ...sendProps(tr),
+      ...autoModeProps(tr.id),
       onRename: (name) => updateTrack(tr.id, (x) => void (x.name = name)),
       selected: chosen.has(tr.id),
       onSelect: (e) => selectTrack(tr.id, e),
@@ -3839,6 +3888,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       onDb: (db) => update((d) => void (d.mix = { ...(d.mix ?? {}), masterDb: db })),
       meter: () => (native ? engineMasterSources() : (mixerNow()?.masterMeters ?? [null, null])),
       ...insertProps("__master"),
+      ...autoModeProps("__master"),
     },
   ];
 
@@ -3853,9 +3903,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // punten bij het project (en dus bij Ctrl+Z).
   const AUTO_H = 64;
   const autoOwner = (owner: string) => {
-    if (owner === "__master") return { inserts: data.mix?.masterInserts ?? [], lanes: data.mix?.masterAutomation, pan: false, db: data.mix?.masterDb ?? 0, panV: 0, sends: [] as Send[] };
+    if (owner === "__master") return { inserts: data.mix?.masterInserts ?? [], lanes: lanesNow("__master"), pan: false, db: data.mix?.masterDb ?? 0, panV: 0, sends: [] as Send[] };
     const tr = tracks.find((t) => t.id === owner);
-    return { inserts: tr?.inserts ?? [], lanes: tr?.automation, pan: true, db: tr?.volumeDb ?? 0, panV: tr?.pan ?? 0, sends: (tr?.sends ?? []).filter((x) => tracks.some((t) => t.id === x.to)) };
+    return { inserts: tr?.inserts ?? [], lanes: lanesNow(owner), pan: true, db: tr?.volumeDb ?? 0, panV: tr?.pan ?? 0, sends: (tr?.sends ?? []).filter((x) => tracks.some((t) => t.id === x.to)) };
   };
   const autoLabel = (owner: string, key: string): string => {
     if (key === "volume") return s.autoVolume;
@@ -3936,7 +3986,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const fmt = (v: number) => autoFormat(key, param.unit, param.step, v);
     return (
       <>
-        <span className="autoname">{autoLabel(owner, key)}</span>
+        <span className="autoname">
+          {autoLabel(owner, key)}
+          {owner === "__master" && (
+            <button className={`am am-${autoModeOf(owner)}`} onClick={(e) => { e.stopPropagation(); ctx.open(e, [autoModeMenu(owner)]); }}>{AUTO_MODE_LABEL[autoModeOf(owner)]}</button>
+          )}
+        </span>
         <AutomationLane
           points={o.lanes?.[key] ?? []}
           param={param}
@@ -3966,6 +4021,107 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     );
   }
 
+  // ---------------------------------------------------------------- automation opnemen
+  // De schrijver (autoWrite.ts) krijgt het project via `autoEnv`; de knoppen (autoLive.ts)
+  // krijgen de lijnen, de modus en de plek. Een pas gaat bij Stop in één `update`.
+  const autoOwners = ["__master", ...tracks.map((t) => t.id)];
+  const committedLanes = (owner: string) => (owner === "__master" ? data.mix?.masterAutomation : tracks.find((t) => t.id === owner)?.automation);
+  const autoParamOf = (id: string) => {
+    const [owner, key] = splitId(id);
+    const o = autoOwner(owner);
+    return paramsOf(o.inserts, o.pan, o.sends).find((p) => p.key === key) ?? null;
+  };
+  const passTimer = useRef(0);
+  useEffect(() => {
+    autoWriter.setOwners(autoOwners);
+    autoEnv.current = {
+      modeOf: (o) => (autoOwners.includes(o) ? autoModeOf(o) : undefined),
+      lanesOf: committedLanes,
+      staticOf: (id) => {
+        const [owner, key] = splitId(id);
+        const o = autoOwner(owner);
+        if (key === "volume") return o.db;
+        if (key === "pan") return o.panV;
+        if (key.startsWith("send:")) return o.sends.find((v) => sendKey(v.id) === key)?.db ?? 0;
+        return autoParamOf(id)?.def ?? 0;
+      },
+      paramOf: autoParamOf,
+      writeKeys: (owner) => {
+        const o = autoOwner(owner);
+        const valid = new Set(paramsOf(o.inserts, o.pan, o.sends).map((p) => p.key));
+        const lanes = committedLanes(owner) ?? {};
+        return [...new Set(["volume", ...(o.pan ? ["pan"] : []), ...Object.keys(lanes).filter((k) => isActive(lanes[k]))])].filter((k) => valid.has(k));
+      },
+      barDur: () => 240 / bpm,
+      preview: (lanes) => {
+        passRef.current = lanes;
+        feedAutoLive();
+        // Het scherm, de mixer en de motor hooguit twintig keer per seconde.
+        if (!lanes) {
+          clearTimeout(passTimer.current);
+          passTimer.current = 0;
+          setAutoPass(null);
+        } else if (!passTimer.current) {
+          passTimer.current = window.setTimeout(() => {
+            passTimer.current = 0;
+            setAutoPass(passRef.current);
+          }, 50);
+        }
+      },
+      commit: (lanes, toLatch) =>
+        update((d) => {
+          for (const [owner, a] of Object.entries(lanes)) {
+            const clean = a && Object.keys(a).length ? a : undefined;
+            if (owner === "__master") {
+              const mix = { ...(d.mix ?? {}), masterAutomation: clean };
+              if (!clean) delete mix.masterAutomation;
+              d.mix = mix;
+            } else {
+              d.tracks = tracksOf(d).map((t) => {
+                if (t.id !== owner) return t;
+                const c = { ...t, automation: clean };
+                if (!clean) delete c.automation;
+                return c;
+              });
+            }
+          }
+          // Na een Write-pas: Latch, zodat de volgende pas niet alles overschrijft.
+          for (const owner of toLatch) {
+            if (owner === "__master") d.mix = { ...(d.mix ?? {}), masterAutoMode: "latch" };
+            else d.tracks = tracksOf(d).map((t) => (t.id === owner ? { ...t, autoMode: "latch" } : t));
+          }
+        }),
+    };
+  });
+  /** De knoppen in dit venster: lijnen (met de pas erin) en de modus per spoor. */
+  function feedAutoLive() {
+    const d = dataRef.current;
+    const pass = passRef.current;
+    const list = tracksOf(d);
+    const lanes = (owner: string, own: Automation | undefined) => (pass && owner in pass ? pass[owner] : own);
+    setLiveLanes(
+      Object.fromEntries([...list.map((t) => [t.id, lanes(t.id, t.automation)]), ["__master", lanes("__master", d.mix?.masterAutomation)]]),
+      Object.fromEntries([...list.map((t) => [t.id, t.autoMode ?? "read"]), ["__master", d.mix?.masterAutoMode ?? "read"]]),
+    );
+  }
+  useEffect(() => {
+    feedAutoLive();
+  });
+  useEffect(() => {
+    setTouchSink({ start: (id, v) => autoWriter.start(id, v), move: (id, v) => autoWriter.move(id, v), end: (id, v) => autoWriter.end(id, v) });
+    return () => setTouchSink(null);
+  }, [autoWriter]);
+  // Play en Stop: een pas begint bij de eerste plek van de playhead en eindigt bij Stop.
+  const rolling = playing || recording;
+  useEffect(() => {
+    setAutoPlaying(rolling);
+    if (rolling) autoBegin.current = true;
+    else {
+      autoBegin.current = false;
+      autoWriter.finish(autoBar());
+    }
+  }, [rolling, autoWriter]);
+
   // De master staat onderaan het Edit-venster vast, zoals in Ableton; hoogte slepen aan
   // zijn bovenrand (dubbelklik terug), bewaard in de studiostand.
   const masterH = dragH?.id === "__master" ? dragH.h : (pseudoHeights.__master ?? PSEUDO_LOW);
@@ -3979,6 +4135,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           ctx.open(e, [
             { kind: "title", label: s.master.toUpperCase() },
             { label: s.autoShow, checked: !!autoLanes.__master, onClick: () => toggleAuto("__master") },
+            autoModeMenu("__master"),
             ...(autoLanes.__master ? ([{ kind: "sep" }, { kind: "title", label: s.autoTitle }, ...autoChoices("__master")] as MenuItem[]) : []),
           ]);
         }}
@@ -4017,6 +4174,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 db={data.mix?.masterDb ?? 0}
                 sources={() => (native ? engineMasterSources() : (mixerNow()?.masterMeters ?? [null, null]))}
                 title={s.volHint}
+                auto={autoId("__master", "volume")}
                 onChange={(v) => update((d) => void (d.mix = { ...(d.mix ?? {}), masterDb: v }))}
               />
             ),
@@ -4042,10 +4200,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       inserts: insertsOf(tr.id).map((x) => ({ id: x.id, type: x.type, bypass: x.bypass })),
       armed: !!tr.armed, monitoring: monitoring.has(tr.id), muted: !!mute[tr.id], soloed: !!solo[tr.id], phase: !!tr.phase,
       sends: sendViews(tr), targets: sendTargets(tr.id), aux: isAux(data, tr),
+      autoMode: autoModeOf(tr.id), lanes: lanesNow(tr.id) ?? null,
     })),
     {
       id: "__master", name: s.master, color: "#e4e4e4", db: data.mix?.masterDb ?? 0, pan: null, kind: "master", output: s.out, muted: false, soloed: false,
       inserts: insertsOf("__master").map((x) => ({ id: x.id, type: x.type, bypass: x.bypass })),
+      autoMode: autoModeOf("__master"), lanes: lanesNow("__master") ?? null,
     },
   ];
   const remoteKey = JSON.stringify([title, recording, remoteStrips]);
@@ -4072,6 +4232,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       else if (a.kind === "phase") updateTrack(a.id, (x) => void (x.phase ? delete x.phase : (x.phase = true)));
       else if (a.kind === "openInsert") setOpenFx({ strip: a.id, id: a.value });
       else if (a.kind === "send") runSendOpRef.current(a.id, a.op);
+      else if (a.kind === "touch") {
+        // Een knop in het losse venster: hier schrijven, net als een knop in dit venster.
+        if (a.phase === "start") touchStart(a.id, a.value);
+        else if (a.phase === "move") touchMove(a.id, a.value);
+        else touchEnd(a.id);
+      } else if (a.kind === "autoMode") setAutoMode(a.id, a.mode);
       else if (a.kind === "cmd") cmdRun.current[a.cmd as CommandId]?.(new KeyboardEvent("keydown"));
     };
   });
@@ -4132,7 +4298,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           return Math.round(p * 1000) / 1000;
         });
       }
-      mixLink.current?.send({ t: "meters", song: song.id, m });
+      mixLink.current?.send({ t: "meters", song: song.id, m, at: [autoBar(), autoPlaying()] });
     }, 40);
     return () => clearInterval(id);
   }, [detached, song.id]);
@@ -4606,7 +4772,7 @@ tb("countIn") && (
                     {soloMute(c.tr.id)}
                   </div>
                   <div className="mixer vmix">
-                    <MeterFader vertical db={c.tr.volumeDb ?? 0} sources={trackMeter(c.tr)} title={s.faderHint} onChange={(v) => updateTrack(c.tr.id, (x) => void (x.volumeDb = v))} />
+                    <MeterFader vertical db={c.tr.volumeDb ?? 0} sources={trackMeter(c.tr)} title={s.faderHint} auto={autoId(c.tr.id, "volume")} onChange={(v) => updateTrack(c.tr.id, (x) => void (x.volumeDb = v))} />
                   </div>
                 </>
               )}
@@ -4779,6 +4945,7 @@ tb("countIn") && (
                       ctx.open(e, [
                         { kind: "title", label: `${s.trackMenuTitle.toUpperCase()}: ${tr.name}` },
                         { label: s.autoShow, checked: !!autoLanes[tr.id], onClick: () => toggleAuto(tr.id) },
+                        autoModeMenu(tr.id),
                         { label: s.partNames.phase, checked: !!tr.phase, onClick: () => updateTrack(tr.id, (x) => void (x.phase ? delete x.phase : (x.phase = true))) },
                         ...((tr.kind ?? "audio") === "audio" ? [{ label: s.recSafe, checked: !!tr.recSafe, onClick: () => updateTrack(tr.id, (x) => { if (x.recSafe) delete x.recSafe; else { x.recSafe = true; x.armed = false; } }) }] : []),
                         { label: s.soloSafe, checked: !!data.soloSafe?.includes(tr.id), onClick: () => update((d) => {
@@ -4947,8 +5114,8 @@ tb("countIn") && (
                         ),
                         pan: parts.pan && (
                           <div className="th-pan" title={s.panHint2}>
-                            <Knob value={tr.pan ?? 0} title={s.panHint2} onChange={(v) => updateTrack(tr.id, (x) => void (x.pan = v))} />
-                            <span className="pv">{formatPan(tr.pan ?? 0)}</span>
+                            <Knob value={tr.pan ?? 0} title={s.panHint2} auto={autoId(tr.id, "pan")} onChange={(v) => updateTrack(tr.id, (x) => void (x.pan = v))} />
+                            <AutoNum className="pv" value={tr.pan ?? 0} format={formatPan} auto={autoId(tr.id, "pan")} />
                           </div>
                         ),
                         fader: parts.volume && (
@@ -4958,6 +5125,7 @@ tb("countIn") && (
                             inHeader
                             sources={trackMeter(tr)}
                             title={s.volHint}
+                            auto={autoId(tr.id, "volume")}
                             onChange={(v) => updateTrack(tr.id, (x) => void (x.volumeDb = v))}
                           />
                         ),
@@ -5290,6 +5458,7 @@ tb("countIn") && (
                             <option key={p.key} value={p.key}>{`${autoLabel(tr.id, p.key)}${isActive(o.lanes?.[p.key]) ? " •" : ""}`}</option>
                           ))}
                         </Select>
+                        <button className={`b am am-${autoModeOf(tr.id)}`} onClick={(e) => { e.stopPropagation(); ctx.open(e, [autoModeMenu(tr.id)]); }}>{AUTO_MODE_LABEL[autoModeOf(tr.id)]}</button>
                         <button className="b" title={s.autoClose} onClick={() => toggleAuto(tr.id, false)}>×</button>
                       </div>
                       <div className="tl" style={{ width, height: AUTO_H }}>
@@ -5615,6 +5784,7 @@ tb("countIn") && (
           effect={insertsOf(openFx.strip).find((x) => x.id === openFx.id)!}
           strip={openFx.strip === "__master" ? s.master : (tracks.find((t) => t.id === openFx.strip)?.name ?? "")}
           s={s}
+          auto={openFx.strip}
           onChange={(fx) => editInserts(openFx.strip, (l) => l.map((x) => (x.id === fx.id ? fx : x)))}
           onRemove={() => {
             editInserts(openFx.strip, (l) => l.filter((x) => x.id !== openFx.id));

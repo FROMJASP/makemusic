@@ -30,6 +30,8 @@ import { formatBbt, formatMinSec, formatLength, compForTrack, compWithPicks, com
 import { renderPluck } from "../src/lib/pluckSynth";
 import { mergeWorkspaces, cleanSync } from "../src/lib/workspaceClean";
 import { diff as songDiff, apply as songApply, rebase as songRebase, validOps } from "../src/lib/songPatch";
+import { placePoint, thinPoints, tidy, writeSegment, paramsOf } from "../src/lib/automation";
+import { AutoWriter } from "../src/lib/autoWrite";
 import { audibleOf, canSend, isAux, liveSends, parseSendKey, routeOrder, sendKey, withNewAux } from "../src/lib/sends";
 
 let failures = 0;
@@ -1033,6 +1035,136 @@ check("pan midden", formatPan(0), "0");
   check("new aux: sporen", made.map((t) => t.id), ["a", "b", "aux"]);
   check("new aux: sends", made.map((t) => t.sends ?? null), [[{ id: "n0", to: "aux", pan: -0.5 }], [{ id: "n1", to: "aux" }], null]);
   check("new aux: galm helemaal nat", [made[2].inserts![0].type, made[2].inserts![0].params.mix, made[2].inserts![0].params.dry], ["reverb", 100, 0]);
+}
+
+
+// ------------------------------------------------------------------------- opslaan met alleen de wijziging
+{
+  // Met de hand: wat de bewerkingen moeten zijn.
+  check("patch: gelijk geeft niets", songDiff({ a: 1, b: [1, 2] }, { a: 1, b: [1, 2] }), []);
+  check("patch: een getal", songDiff({ a: { x: 1 } }, { a: { x: 2 } }), [{ p: ["a", "x"], v: 2 }]);
+  check("patch: sleutel weg en erbij", songDiff({ a: 1 }, { b: 2 }), [{ p: ["b"], v: 2 }, { p: ["a"] }]);
+  check("patch: undefined is weg", songDiff({ a: 1, u: undefined }, { a: 1 }), []);
+  check("patch: lijst langer", songDiff([1, 2], [1, 3, 4]), [{ p: [1], v: 3 }, { p: [2], v: 4 }]);
+  check("patch: lijst korter is de hele lijst", songDiff({ l: [1, 2, 3] }, { l: [1, 3] }), [{ p: ["l"], v: [1, 3] }]);
+  check("patch: soort anders", songDiff({ l: [1] }, { l: { 0: 1 } }), [{ p: ["l"], v: { 0: 1 } }]);
+  check("patch: geen __proto__", validOps([{ p: ["__proto__", "x"], v: 1 }]), false);
+  check("patch: negatieve plek", validOps([{ p: ["a", -1], v: 1 }]), false);
+  let threw = false;
+  try { songApply({ a: {} }, [{ p: ["b", "c"], v: 1 }]); } catch { threw = true; }
+  check("patch: pad dat niet bestaat is een fout", threw, true);
+  threw = false;
+  try { songApply({ l: [1] }, [{ p: ["l", 3], v: 1 }]); } catch { threw = true; }
+  check("patch: gat in een lijst is een fout", threw, true);
+
+  // Willekeurig: duizenden wijzigingen op een groot project, apply(diff(a, b), a) is b.
+  let seed = 12345;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const pick = <T,>(l: T[]) => l[Math.floor(rnd() * l.length)];
+  const big = { bpm: 92, sections: [{ bars: Array.from({ length: 64 }, (_, i) => ({ chord: i % 2 ? "C" : "G" })) }], tracks: [] as { id: string; name: string; gain?: number }[], regions: {} as Record<string, { id: string; start: number; length: number; gain?: number }[]> };
+  for (let t = 0; t < 100; t++) {
+    big.tracks.push({ id: `t${t}`, name: `Track ${t}` });
+    big.regions[`t${t}`] = Array.from({ length: 40 }, (_, k) => ({ id: `r${t}-${k}`, start: k * 2, length: 1.5 }));
+  }
+  let bad = 0;
+  for (let round = 0; round < 300; round++) {
+    const a = JSON.parse(JSON.stringify(big));
+    const b = JSON.parse(JSON.stringify(big));
+    for (let n = 0; n < 1 + Math.floor(rnd() * 6); n++) {
+      const tid = `t${Math.floor(rnd() * 100)}`;
+      const list: { id: string; start: number; length: number; gain?: number }[] = (b.regions[tid] ??= []);
+      const kind = pick(["move", "gain", "add", "del", "rename", "track", "dropKey", "chord"]);
+      if (kind === "move" && list.length) pick(list).start += rnd();
+      if (kind === "gain" && list.length) pick(list).gain = -rnd() * 12;
+      if (kind === "add") list.push({ id: `n${round}-${n}`, start: rnd() * 100, length: 1 });
+      if (kind === "del" && list.length) list.splice(Math.floor(rnd() * list.length), 1);
+      if (kind === "rename") pick(b.tracks as { name: string }[]).name = "x" + round;
+      if (kind === "track") b.tracks.splice(Math.floor(rnd() * b.tracks.length), 0, { id: `new${round}`, name: "new" });
+      if (kind === "dropKey") delete b.regions[tid];
+      if (kind === "chord") pick(b.sections[0].bars as { chord: string }[]).chord = "Am";
+    }
+    const ops = songDiff(a, b);
+    const got = songApply(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(ops)));
+    // Sleutelvolgorde telt niet (JSON-objecten hebben er geen).
+    const canon = (x: unknown): unknown => Array.isArray(x) ? x.map(canon) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, canon((x as Record<string, unknown>)[k])])) : x;
+    if (JSON.stringify(canon(got)) !== JSON.stringify(canon(b))) bad++;
+    if (!validOps(JSON.parse(JSON.stringify(ops)))) bad++;
+  }
+  check("patch: 300 willekeurige rondes komen precies uit", bad, 0);
+  // Twee vensters voegen elk een spoor toe: na het verplaatsen staan ze er allebei.
+  {
+    const base = { tracks: [{ id: "a" }], bpm: 90 };
+    const server = { tracks: [{ id: "a" }, { id: "fromA" }], bpm: 100 };
+    const mine = { tracks: [{ id: "a" }, { id: "fromB" }], bpm: 90 };
+    const ops = songRebase(songDiff(base, mine), base, server);
+    check("patch: toevoegen na een ander venster", songApply(structuredClone(server), ops), { tracks: [{ id: "a" }, { id: "fromA" }, { id: "fromB" }], bpm: 100 });
+    check("patch: niets verplaatsen als de lijst niet groeide", songRebase([{ p: ["l", 1], v: 2 }], { l: [1] }, { l: [5] }), [{ p: ["l", 1], v: 2 }]);
+  }
+  // Workspaces op het account: samenvoegen raakt niets kwijt, weggooien telt overal.
+  {
+    const w = (id: string) => cleanSync({ own: [{ id, name: id }] }).own[0];
+    const mac = { own: [w("a"), w("b")], deleted: [] };
+    const pc = { own: [w("c")], deleted: ["b"] };
+    check("workspaces: samen zonder wat weg is", mergeWorkspaces(mac, pc).own.map((x) => x.id), ["a", "c"]);
+    check("workspaces: weggooien onthouden", mergeWorkspaces(mac, pc).deleted, ["b"]);
+    check("workspaces: rommel eruit", cleanSync({ own: [{ id: 1 }, null, { id: "x", name: "X" }], deleted: [3, "y"] }).own.map((x) => x.id), ["x"]);
+  }
+  // Een wijziging in een groot project blijft klein.
+  const b2 = JSON.parse(JSON.stringify(big));
+  b2.regions.t50[7].start = 3.25;
+  check("patch: één region verschoven is één bewerking", songDiff(big, b2), [{ p: ["regions", "t50", 7, "start"], v: 3.25 }]);
+}
+
+
+// ------------------------------------------------------------------------- automation opnemen
+{
+  console.log("\nAutomation opnemen");
+  const P = (s: string) => s.split(" ").map((x) => { const [at, v] = x.split(":").map(Number); return { at, v }; });
+  const id = (v: number) => v;
+  check("uitdunnen: rechte lijn houdt begin en eind", thinPoints(P("0:0 1:0.25 2:0.5 3:0.75 4:1"), id), P("0:0 4:1"));
+  check("uitdunnen: kleine afwijking gaat weg", thinPoints(P("0:0 1:0.001 2:0"), id), P("0:0 2:0"));
+  check("uitdunnen: bult blijft", thinPoints(P("0:0 1:0 2:1 3:0 4:0"), id), P("0:0 1:0 2:1 3:0 4:0"));
+  check("uitdunnen: sprong blijft", thinPoints(P("0:0 1:0 1:1 2:1"), id), P("0:0 1:0 1:1 2:1"));
+  check("schrijven: in een bestaande lijn, terugglijden", writeSegment(P("0:0 4:-10"), { from: 1, to: 2, points: P("1:-3 1.5:-6"), glide: 0.5 }, 0), P("0:0 1:-2.5 1:-3 1.5:-6 2:-6 2.5:-6.25 4:-10"));
+  check("schrijven: lege lijn gebruikt de fader", writeSegment([], { from: 2, to: 3, points: P("2:-6 2.5:0"), glide: 0 }, -6), P("2:-6 2.5:0 3:0 3:-6"));
+  check("schrijven: loopt nog (geen eind)", writeSegment(P("0:0 4:-8"), { from: 2, to: Infinity, points: P("2:1"), glide: 0.5 }, 0), P("0:0 2:-4 2:1"));
+  check("opruimen: vlak stuk", tidy(P("0:1 1:1 2:1 3:2")), P("0:1 2:1 3:2"));
+  check("punt zetten: vervangt op dezelfde plek", placePoint(P("0:0 2:1"), 2, 5), P("0:0 2:5"));
+  check("punt zetten: ertussen", placePoint(P("0:0 2:1"), 1, 3), P("0:0 1:3 2:1"));
+
+  // De schrijver als geheel, met een nep-project: één spoor "a", volume -6 zonder lijn, 2 s per maat.
+  const run = (mode: "touch" | "latch" | "write", steps: (w: AutoWriter, id: string) => void) => {
+    const got: unknown[] = [];
+    const w = new AutoWriter({
+      modeOf: (o) => (o === "a" ? mode : undefined),
+      lanesOf: () => undefined,
+      staticOf: () => -6,
+      paramOf: () => paramsOf([], true)[0],
+      writeKeys: () => ["volume"],
+      barDur: () => 2,
+      preview: () => {},
+      commit: (lanes, latch) => void got.push(lanes, latch),
+    });
+    w.setOwners(["a"]);
+    steps(w, "a|volume");
+    return got;
+  };
+  check("touch: schrijft tijdens vasthouden, glijdt terug", run("touch", (w, i) => {
+    w.begin(0); w.tick(1); w.start(i, -6); w.tick(1.5); w.move(i, 0); w.tick(2); w.end(i, 0); w.tick(3); w.finish(3);
+  }), [{ a: { volume: P("1:-6 1.5:0 2:0 2.125:-6") } }, []]);
+  check("latch: blijft tot stop", run("latch", (w, i) => {
+    w.begin(0); w.tick(1); w.start(i, -6); w.tick(1.5); w.move(i, 0); w.end(i, 0); w.tick(2.5); w.tick(3); w.finish(3);
+  }), [{ a: { volume: P("1:-6 1.5:0 3:0 3.125:-6") } }, []]);
+  check("write: alles vanaf play, daarna latch", run("write", (w) => {
+    w.begin(0); w.tick(1); w.tick(2); w.finish(2);
+  }), [{ a: { volume: P("0:-6 2.125:-6") } }, ["a"]]);
+  check("stop: de sprong naar de cursor schrijft niets", run("latch", (w, i) => {
+    w.begin(0); w.tick(1); w.start(i, -6); w.tick(1.5); w.move(i, 0); w.end(i, 0); w.tick(2); w.tick(0); w.finish(0);
+  }), [{ a: { volume: P("1:-6 1.5:0 2:0 2.125:-6") } }, []]);
+  check("read: schrijft niets", run("touch", (w, i) => { w.begin(0); w.finish(1); void i; }), []);
+  check("lus: terugspringen begint een nieuw stuk", run("latch", (w, i) => {
+    w.begin(0); w.tick(1); w.start(i, -6); w.move(i, -6); w.tick(2); w.move(i, 0); w.end(i, 0); w.tick(0.5); w.tick(1); w.finish(1);
+  }), [{ a: { volume: P("0.5:-6 0.5:0 1:0 1.125:-5.25 2:0 2:-6") } }, []]);
 }
 
 

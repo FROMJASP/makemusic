@@ -2182,3 +2182,18 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .vclip .vfade.out { bottom: 0; }
 .studio .vclip .vfade path { fill: rgba(0,0,0,.34); stroke: rgba(255,255,255,.55); stroke-width: .25; vector-effect: non-scaling-stroke; }
 .studio .vclip .vfh { position: absolute; right: 2px; width: 7px; height: 7px; border-radius: 1px; background: rgba(255,255,255,.85); box-shadow: 0 0 0 1px rgba(0,0,0,.5); z-index: 2; pointer-events: none; }
+
+/* Automation-modus per strook (Read, Touch, Latch, Write), onder de uitgang. */
+.studio .mixer .sec.io { height: 74px; }
+.studio .mixer .slot.automode { all: unset; box-sizing: border-box; height: 19px; line-height: 17px; font-size: 11px; padding: 0 6px; border-radius: 3px; border: 1px solid #111; background: #1d1d1f; color: var(--ink2); text-align: center; cursor: var(--cur-pointer); }
+.studio .mixer .slot.automode:hover { background: #2a2a2d; color: var(--ink); }
+.studio .mixer .slot.automode.am-touch, .studio .mixer .slot.automode.am-latch { color: var(--hl); border-color: color-mix(in srgb, var(--hl) 45%, #111); }
+.studio .mixer .slot.automode.am-write { color: var(--red); border-color: #6a2020; }
+/* In de automationbaan: dezelfde modus naast de naam. */
+.studio .autoname .am { all: unset; margin-left: 6px; padding: 0 5px; border-radius: 3px; border: 1px solid #333; font-size: 10px; line-height: 13px; color: var(--ink2); cursor: var(--cur-pointer); pointer-events: auto; }
+.studio .autoname .am:hover { color: var(--ink); background: #2a2a2d; }
+.studio .autoname .am.am-touch, .studio .autoname .am.am-latch { color: var(--hl); }
+.studio .autoname .am.am-write { color: var(--red); }
+.studio .lane.trk.autolane .b.am { min-width: 46px; }
+.studio .lane.trk.autolane .b.am.am-touch, .studio .lane.trk.autolane .b.am.am-latch { color: var(--hl); }
+.studio .lane.trk.autolane .b.am.am-write { color: var(--red); }

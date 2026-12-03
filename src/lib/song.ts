@@ -3,7 +3,7 @@ import { Inversion, StringSet } from "./fretboard";
 import type { Region } from "./regions";
 import type { DrumClip, DrumKit } from "./drums";
 import type { Effect } from "./effects";
-import type { Automation } from "./automation";
+import type { Automation, AutoMode } from "./automation";
 import type { Send } from "./sends";
 import type { Instrument, MidiClip } from "./midi";
 
@@ -59,6 +59,8 @@ export interface TrackSpec {
    * in maten. Een lijn met punten gaat voor de fader of knop (zie automation.ts).
    */
   automation?: Automation;
+  /** Hoe het spoor automation leest of schrijft (Read, Touch, Latch, Write); zonder: Read. */
+  autoMode?: AutoMode;
   /** Takes die je niet meer wilt zien maar niet weggooit (hun id's). */
   hiddenTakes?: string[];
   /** Verborgen in het Edit-venster (en de mixer); in de Tracks-lijst grijs, H laat hem even zien. */
@@ -172,6 +174,7 @@ export interface SongData {
     masterInserts?: Effect[];
     /** Automation van de master: `volume` en de parameters van zijn effecten. */
     masterAutomation?: Automation;
+    masterAutoMode?: AutoMode;
   };
 }
 

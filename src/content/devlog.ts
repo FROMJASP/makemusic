@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.44.0",
+    title: "Record automation",
+    items: [
+      "Faders, pan knobs, send levels and effect settings now move along with their automation while you play, and jump to the right spot when you move the cursor. In the track headers, the mixer, the inspector, the detached mixer and the effect windows.",
+      "Each track and the master has an automation mode: Read, Touch, Latch or Write, like Pro Tools and Logic. Pick it from the button under the output in the mixer, in the automation lane, or by right-clicking the track header.",
+      "Touch writes while you hold a control and glides back to the line when you let go. Latch keeps writing your last value until you stop. Write records everything from Play and switches to Latch afterwards.",
+      "What you write is thinned out to the points that matter, and one undo takes back the whole pass.",
+      "Stopped in Touch or Latch? Move a control on a track with automation and it sets a point at the cursor.",
+    ],
+    media: [{ src: "/devlog/autowrite.mp4", alt: "Touch mode: the volume fader is moved while playing, the line is drawn under the track, then the fader follows it on the next play", caption: "Ride the fader, then watch it play back" }],
+  },  {
+    date: "2026-12-03",
     version: "0.45.0",
     title: "Saving that keeps up with big sessions",
     items: [

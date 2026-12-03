@@ -198,3 +198,99 @@ export function fxLanes(lanes: Automation | undefined): Automation {
 /** Voor de motor: de punten in seconden, op volgorde. */
 export const inSeconds = (points: AutoPoint[] | undefined, barDur: number): [number, number][] | undefined =>
   isActive(points) ? sorted(points).map((p) => [p.at * barDur, p.v]) : undefined;
+
+// ---------------------------------------------------------------- opnemen
+
+/** Hoe een spoor met zijn automation omgaat, zoals in Pro Tools en Logic. */
+export type AutoMode = "read" | "touch" | "latch" | "write";
+export const AUTO_MODES: AutoMode[] = ["read", "touch", "latch", "write"];
+
+/**
+ * Een geschreven stuk lijn uitdunnen (Ramer-Douglas-Peucker op de hoogte in de
+ * baan): een punt blijft alleen als de lijn zonder hem meer dan `tol` (van 0 tot 1
+ * van de baan) zou afwijken. Begin en eind blijven altijd; een sprong (twee punten
+ * op dezelfde plek) ook.
+ */
+export function thinPoints(points: AutoPoint[], toY: (v: number) => number, tol = 0.015): AutoPoint[] {
+  const n = points.length;
+  if (n <= 2) return points.slice();
+  const ys = points.map((p) => toY(p.v));
+  const keep = new Uint8Array(n);
+  keep[0] = keep[n - 1] = 1;
+  const stack: [number, number][] = [[0, n - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    if (b - a < 2) continue;
+    const pa = points[a];
+    const pb = points[b];
+    let worst = -1;
+    let at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const p = points[i];
+      // Een sprong houden we: de lijn ervoor en erna kan dan niet recht.
+      const span = pb.at - pa.at;
+      const lineY = span > 0 ? ys[a] + ((ys[b] - ys[a]) * (p.at - pa.at)) / span : ys[a];
+      const d = p.at === pa.at || p.at === pb.at ? Infinity : Math.abs(ys[i] - lineY);
+      if (d > worst) {
+        worst = d;
+        at = i;
+      }
+    }
+    if (worst > tol) {
+      keep[at] = 1;
+      stack.push([a, at], [at, b]);
+    }
+  }
+  return points.filter((_, i) => keep[i]);
+}
+
+/** Een geschreven stuk: van `from` tot `to` (Infinity: loopt nog), de punten ertussen. */
+export interface WriteSeg {
+  from: number;
+  to: number;
+  points: AutoPoint[];
+  /** Na het eind in zoveel maten terug naar de oude lijn (0: meteen). */
+  glide: number;
+}
+
+/**
+ * Een geschreven stuk in een lijn zetten. Voor `from` blijft de oude lijn, dan
+ * het geschreven stuk, en na `to` glijdt hij terug naar de oude lijn. Zonder
+ * oude punten is de oude lijn `fallback` (de fader of de knop).
+ */
+export function writeSegment(base: AutoPoint[], seg: WriteSeg, fallback: number): AutoPoint[] {
+  const old = sorted(base);
+  const was = (bar: number) => (old.length ? valueAt(old, bar) : fallback);
+  const out = old.filter((p) => p.at < seg.from);
+  const first = was(seg.from);
+  out.push({ at: seg.from, v: first });
+  const pts = seg.points.filter((p) => p.at >= seg.from && p.at <= seg.to);
+  out.push(...pts);
+  if (seg.to === Infinity) return out;
+  const last = pts.length ? pts[pts.length - 1].v : first;
+  out.push({ at: seg.to, v: last });
+  const back = seg.to + Math.max(0, seg.glide);
+  out.push({ at: back, v: was(back) });
+  out.push(...old.filter((p) => p.at > back));
+  return tidy(out);
+}
+
+/** Dubbele punten weg: gelijk aan de buren op dezelfde plek, of midden in een vlak stuk. */
+export function tidy(points: AutoPoint[]): AutoPoint[] {
+  const out: AutoPoint[] = [];
+  for (const p of points) {
+    const a = out[out.length - 1];
+    const b = out[out.length - 2];
+    if (a && a.at === p.at && a.v === p.v) continue;
+    // Drie op een rij met dezelfde waarde: de middelste doet niets.
+    if (a && b && a.v === p.v && b.v === p.v && b.at !== a.at && a.at !== p.at) out.pop();
+    out.push(p);
+  }
+  return out;
+}
+
+/** Eén punt zetten (stilstaan en een knop verzetten): op dezelfde plek vervangt hij. */
+export function placePoint(points: AutoPoint[], at: number, v: number): AutoPoint[] {
+  const near = (p: AutoPoint) => Math.abs(p.at - at) < 1e-6;
+  return [...sorted(points).filter((p) => !near(p)), { at, v }].sort((a, b) => a.at - b.at);
+}

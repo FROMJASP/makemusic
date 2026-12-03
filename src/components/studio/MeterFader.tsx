@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import { formatDb } from "@/lib/mixer";
 import { layoutNow, setLayout, type MeterMode, type PeakHold } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
+import { useAutoValue } from "@/lib/autoLive";
 
 const FLOOR = -60;
 const CEIL = 12;
@@ -71,7 +72,7 @@ const store = (db: number) => (db <= -100 ? -100 : Math.round(db * 10) / 10);
 const toDb = (v: number) => (v > 0 ? 20 * Math.log10(v) : FLOOR);
 
 export function MeterFader({
-  db, onChange, sources, meter = true, title, vertical = false, inHeader = false,
+  db, onChange, sources, meter = true, title, vertical = false, inHeader = false, auto,
 }: {
   db: number;
   onChange(db: number): void;
@@ -83,7 +84,25 @@ export function MeterFader({
   vertical?: boolean;
   /** In een spoorkop: dan geldt "Meter in track headers" uit het rechtsklikmenu. */
   inHeader?: boolean;
+  /** De automationlijn die de fader volgt (`<spoor>|volume`); aanraken schrijft. */
+  auto?: string;
 }) {
+  const knobEl = useRef<HTMLSpanElement>(null);
+  const valEl = useRef<HTMLSpanElement>(null);
+  const ctl = useAutoValue(auto, db, (v) => {
+    knobEl.current?.style.setProperty("--p", String(mfPos(v)));
+    if (valEl.current) valEl.current.textContent = formatDb(v);
+  });
+  /** Verzetten: blijft het bij de lijn (lezen of schrijven), dan zet de fader het project niet. */
+  const change = (v: number) => {
+    if (!ctl.move(v)) onChange(v);
+  };
+  /** Eén keer verzetten (dubbelklik, Alt-klik, menu): als een korte aanraking. */
+  const once = (v: number) => {
+    ctl.start();
+    change(v);
+    ctl.end();
+  };
   const layout = useLayout();
   const mode: MeterMode = layout.meter?.mode ?? "peak";
   const hold: PeakHold = layout.meter?.hold ?? "short";
@@ -112,13 +131,14 @@ export function MeterFader({
 
   // Het scrollwiel boven de fader verzet hem (Shift fijner); de tijdlijn scrolt dan niet mee.
   const box = useRef<HTMLDivElement>(null);
-  const now = useRef({ db, onChange });
+  const now = useRef({ shown: ctl.shown, change, ctl });
   useEffect(() => {
-    now.current = { db, onChange };
+    now.current = { shown: ctl.shown, change, ctl };
   });
   useEffect(() => {
     const el = box.current;
     if (!el) return;
+    let wheelEnd = 0;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -127,11 +147,24 @@ export function MeterFader({
       // Een klik van een muiswiel is ongeveer 100; dat is rond 0 dB zo'n 1 dB.
       const lines = e.deltaMode === 1 ? d / 3 : d / 100;
       const step = -lines * 0.02 * (e.shiftKey ? 0.25 : 1);
-      const { db: cur, onChange: set } = now.current;
-      set(store(mfDb(Math.max(0, Math.min(1, mfPos(cur) + step)))));
+      const { shown, change: set, ctl: c } = now.current;
+      // Het wiel is een aanraking zolang het draait (schrijven in Touch).
+      if (!wheelEnd) c.start();
+      clearTimeout(wheelEnd);
+      wheelEnd = window.setTimeout(() => {
+        wheelEnd = 0;
+        now.current.ctl.end();
+      }, 400);
+      set(store(mfDb(Math.max(0, Math.min(1, mfPos(shown()) + step)))));
     };
     el.addEventListener("wheel", wheel, { passive: false });
-    return () => el.removeEventListener("wheel", wheel);
+    return () => {
+      el.removeEventListener("wheel", wheel);
+      if (wheelEnd) {
+        clearTimeout(wheelEnd);
+        now.current.ctl.end();
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -240,7 +273,7 @@ export function MeterFader({
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => {
           e.stopPropagation();
-          onChange(0);
+          once(0);
         }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -250,8 +283,10 @@ export function MeterFader({
         onPointerDown={(e) => {
           e.stopPropagation();
           if (e.button !== 0) return;
-          if (e.altKey) return onChange(0);
+          if (e.altKey) return once(0);
           e.currentTarget.setPointerCapture(e.pointerId);
+          ctl.start();
+          const p = mfPos(ctl.shown());
           const r = e.currentTarget.getBoundingClientRect();
           // De kap loopt van rand tot rand; zijn midden is de waarde. Naast de kap
           // klikken springt erheen, op de kap pak je hem vast.
@@ -260,16 +295,25 @@ export function MeterFader({
           const raw = vertical ? 1 - (e.clientY - r.top - cap / 2) / len : (e.clientX - r.left - cap / 2) / len;
           const at = Math.max(0, Math.min(1, raw));
           const start = Math.abs(at - p) * len > Math.max(6, cap / 2) ? at : p;
-          if (start !== p) onChange(store(mfDb(start)));
+          if (start !== p) change(store(mfDb(start)));
           drag.current = { x: vertical ? -e.clientY : e.clientX, p: start, w: len };
         }}
         onPointerMove={(e) => {
           const d = drag.current;
           if (!d) return;
           const now = vertical ? -e.clientY : e.clientX;
-          onChange(store(mfDb(d.p + ((now - d.x) / d.w) * (e.shiftKey ? 0.2 : 1))));
+          change(store(mfDb(d.p + ((now - d.x) / d.w) * (e.shiftKey ? 0.2 : 1))));
         }}
-        onPointerUp={() => void (drag.current = null)}
+        onPointerUp={() => {
+          if (!drag.current) return;
+          drag.current = null;
+          ctl.end();
+        }}
+        onPointerCancel={() => {
+          if (!drag.current) return;
+          drag.current = null;
+          ctl.end();
+        }}
       >
         <span className="lanes">
           {Array.from({ length: lanes }, (_, i) => (
@@ -283,8 +327,8 @@ export function MeterFader({
         <span className="groove" />
         <span className="zero" style={{ ["--p" as string]: mfPos(0) }} />
         <span className="clip" ref={clip} onClick={(e) => { e.stopPropagation(); e.currentTarget.classList.remove("on"); }} />
-        <span className="knob" style={{ ["--p" as string]: p }} />
-        <span className="val num">{formatDb(db)}</span>
+        <span className="knob" ref={knobEl} style={{ ["--p" as string]: p }} />
+        <span className="val num" ref={valEl}>{formatDb(db)}</span>
       </div>
       {menu &&
         createPortal(
@@ -303,7 +347,7 @@ export function MeterFader({
             <hr />
             {item("Meter in track headers", headersMeter, () => setMeter({ headers: !headersMeter }))}
             {item("Reset clip light", false, () => { setClipReset((n) => n + 1); setMenu(null); })}
-            {item("Volume to 0 dB", false, () => { onChange(0); setMenu(null); })}
+            {item("Volume to 0 dB", false, () => { once(0); setMenu(null); })}
           </MeterMenu>,
           document.body,
         )}

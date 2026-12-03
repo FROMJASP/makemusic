@@ -15,6 +15,9 @@ import { MixWindow, type StripSpec } from "./MixWindow";
 import { useHotkeys } from "./Hotkeys";
 import { ContextMenu, useContextMenu } from "./ContextMenu";
 import { addSendMenu, sendMenu, type SendOp } from "./sendMenu";
+import { setAutoBar, setAutoLanes, setAutoPlaying, setTouchSink } from "@/lib/autoLive";
+import type { AutoMode } from "@/lib/automation";
+import { autoModeItem } from "./autoModeMenu";
 
 /** Dit venster sluiten; in de app via Tauri, anders als popup. */
 async function closeSelf() {
@@ -36,11 +39,25 @@ export function RemoteMix({ lang }: { lang: Lang }) {
     if (!song) return;
     const l = openMixLink((msg) => {
       if (!("song" in msg) || msg.song !== song) return;
-      if (msg.t === "state") setState({ title: msg.title, strips: msg.strips, recording: msg.recording });
-      if (msg.t === "meters") meters.current = msg.m;
+      if (msg.t === "state") {
+        setState({ title: msg.title, strips: msg.strips, recording: msg.recording });
+        // Automation: de knoppen hier volgen dezelfde lijnen als in het hoofdvenster.
+        const own = msg.strips.filter((x) => x.autoMode);
+        setAutoLanes(Object.fromEntries(own.map((x) => [x.id, x.lanes ?? null])), Object.fromEntries(own.map((x) => [x.id, x.autoMode as AutoMode])));
+      }
+      if (msg.t === "meters") {
+        meters.current = msg.m;
+        if (msg.at) {
+          setAutoPlaying(msg.at[1]);
+          setAutoBar(msg.at[0]);
+        }
+      }
       if (msg.t === "close") void closeSelf();
     });
     link.current = l;
+    // Aanraken van een knop gaat naar het hoofdvenster; dat schrijft de automation.
+    const touch = (phase: "start" | "move" | "end") => (id: string, value: number) => l.send({ t: "action", song, a: { kind: "touch", id, phase, value } });
+    setTouchSink({ start: touch("start"), move: touch("move"), end: touch("end") });
     l.send({ t: "hello", song });
     // Een hartslag: zo weet het hoofdvenster ook dat dit venster dicht is als het
     // afscheid niet aankwam (een venster dat sluit wacht niet op een bericht).
@@ -58,6 +75,7 @@ export function RemoteMix({ lang }: { lang: Lang }) {
       });
     }
     return () => {
+      setTouchSink(null);
       clearInterval(beat);
       bye();
       unClose?.();
@@ -113,6 +131,9 @@ export function RemoteMix({ lang }: { lang: Lang }) {
     onOpenInsert: (fx) => act({ kind: "openInsert", id: st.id, value: fx }),
     sends: st.sends,
     aux: st.aux,
+    auto: st.autoMode ? st.id : undefined,
+    autoMode: st.autoMode,
+    onAutoMode: st.autoMode ? (e) => ctx.open(e, [autoModeItem(st.autoMode!, (mode) => act({ kind: "autoMode", id: st.id, mode }))]) : undefined,
     onAddSend: st.sends ? (e) => ctx.open(e, addSendMenu(st.targets ?? [], sendOp(st.id))) : undefined,
     onSendMenu: (sid, e) => {
       const x = st.sends?.find((v) => v.id === sid);

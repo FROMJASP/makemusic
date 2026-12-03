@@ -346,6 +346,57 @@ const SHOTS = {
       return { x: m.x, y: m.y, width: m.width, height: Math.min(m.height, 860 - m.y) };
     }),
 
+  // 2026-12-03: automation opnemen (Touch) en de fader die meebeweegt
+  autowrite: () =>
+    clip(
+      "autowrite",
+      async (p) => {
+        await project(p, { tracks: 2, drums: false });
+        const head = p.locator(".edit .lane.trk[data-track] > .hd").first();
+        // Een hoger spoor, zodat de fader staat.
+        await head.locator(".nm").first().click();
+        for (let i = 0; i < 3; i++) await p.keyboard.press(`${process.platform === "darwin" ? "Meta" : "Control"}+ArrowUp`);
+        const hd = await head.boundingBox();
+        await p.mouse.click(hd.x + 8, hd.y + hd.height - 4, { button: "right" });
+        await p.locator(".ctxmenu button", { hasText: "Show automation" }).click();
+        await p.waitForTimeout(300);
+        await p.mouse.move(900, 600);
+      },
+      async (p) => {
+        // Touch kiezen in de baan.
+        const am = await p.locator(".lane.trk.autolane button.am").first().boundingBox();
+        await glide(p, { x: 900, y: 600 }, { x: am.x + am.width / 2, y: am.y + am.height / 2 }, 600);
+        await p.mouse.click(am.x + am.width / 2, am.y + am.height / 2);
+        await p.waitForTimeout(400);
+        const touch = await p.locator(".ctxmenu .choice button", { hasText: /^Touch$/ }).boundingBox();
+        await glide(p, { x: am.x + am.width / 2, y: am.y + am.height / 2 }, { x: touch.x + touch.width / 2, y: touch.y + touch.height / 2 }, 400);
+        await p.mouse.click(touch.x + touch.width / 2, touch.y + touch.height / 2);
+        await p.waitForTimeout(300);
+        // Spelen en de fader bewegen.
+        const fb = await p.locator(".edit .lane.trk[data-track] > .hd .mfader").first().boundingBox();
+        const v = fb.height > fb.width;
+        const at = (f) => (v ? { x: fb.x + fb.width / 2, y: fb.y + fb.height * (1 - f) } : { x: fb.x + fb.width * f, y: fb.y + fb.height / 2 });
+        await p.keyboard.press("Space");
+        await p.waitForTimeout(500);
+        await glide(p, { x: touch.x, y: touch.y }, at(0.75), 400);
+        await p.mouse.down();
+        await glide(p, at(0.75), at(0.35), 900);
+        await glide(p, at(0.35), at(0.85), 900);
+        await glide(p, at(0.85), at(0.6), 600);
+        await p.mouse.up();
+        await p.mouse.move(900, 600);
+        await p.waitForTimeout(1200);
+        await p.keyboard.press("Space");
+        await p.waitForTimeout(500);
+        // Nog eens afspelen: de fader volgt de lijn.
+        await p.keyboard.press("Enter");
+        await p.keyboard.press("Space");
+        await p.waitForTimeout(3500);
+        await p.keyboard.press("Space");
+      },
+      { x: 0, y: 70, width: 1440, height: 330 },
+    ),
+
   // 2026-12-02: automation (volume, pan, effecten)
   automation: () =>
     clip(

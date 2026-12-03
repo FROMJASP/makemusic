@@ -14,6 +14,9 @@ import { effectName, MAX_INSERTS, type Effect } from "@/lib/effects";
 import { MAX_SENDS } from "@/lib/sends";
 import { SENDS } from "@/i18n/sends";
 import type { SendView } from "./sendMenu";
+import { autoId, useAutoValue } from "@/lib/autoLive";
+import { AUTO_MODE_LABEL } from "./autoModeMenu";
+import type { AutoMode } from "@/lib/automation";
 
 export interface StripSpec {
   id: string;
@@ -56,6 +59,10 @@ export interface StripSpec {
   onSendPan?(id: string, pan: number): void;
   /** Een aux (ontvangt sends, geen eigen geluid): een klein teken op het naambordje. */
   aux?: boolean;
+  /** Automation: van wie de lijnen zijn (spoor-id of `__master`), en de modus met zijn menu. */
+  auto?: string;
+  autoMode?: AutoMode;
+  onAutoMode?(e: React.MouseEvent): void;
 }
 
 /** Hoeveel send-vakken alle stroken tonen: genoeg voor de drukste plus een lege, minstens twee. */
@@ -239,12 +246,19 @@ function Strip({ st, s, rows, dx = 0, onPlateDown, wasDragged }: {
       <div className="sec io">
         {st.input ?? <span className="slot" />}
         <span className="slot">{st.output}</span>
+        {st.autoMode ? (
+          <button className={`slot automode am-${st.autoMode}`} onClick={(e) => st.onAutoMode?.(e)} onContextMenu={(e) => st.onAutoMode?.(e)}>
+            {AUTO_MODE_LABEL[st.autoMode]}
+          </button>
+        ) : (
+          <span className="slot off" />
+        )}
       </div>
       <div className="sec pn">
         {st.pan !== null && st.onPan ? (
           <>
-            <Knob value={st.pan} onChange={st.onPan} title={s.panHint} />
-            <span className="lcd num">{formatPan(st.pan)}</span>
+            <Knob value={st.pan} onChange={st.onPan} title={s.panHint} auto={st.auto && autoId(st.auto, "pan")} />
+            <AutoNum className="lcd num" value={st.pan} format={formatPan} auto={st.auto && autoId(st.auto, "pan")} />
           </>
         ) : null}
       </div>
@@ -256,9 +270,9 @@ function Strip({ st, s, rows, dx = 0, onPlateDown, wasDragged }: {
           ))}
         </div>
         {/* Fader en meter in één: het niveau loopt door de fader, het greepje is het volume. */}
-        <MeterFader vertical db={st.db} onChange={st.onDb} sources={st.meter} title={s.faderHint} />
+        <MeterFader vertical db={st.db} onChange={st.onDb} sources={st.meter} title={s.faderHint} auto={st.auto && autoId(st.auto, "volume")} />
       </div>
-      <div className="lcd vol num">{formatDb(st.db)}</div>
+      <AutoNum className="lcd vol num" value={st.db} format={formatDb} auto={st.auto && autoId(st.auto, "volume")} />
       {renaming && st.onRename ? (
         <input
           className="plate edit"
@@ -303,6 +317,19 @@ function SendSlot({ x, st }: { x: SendView; st: StripSpec }) {
   const [live, setLive] = useState<string | null>(null);
   const drag = useRef<{ x0: number; v: number; w: number; pan: boolean; moved: boolean } | null>(null);
   const pos = dbToFader(x.db);
+  // Het niveau volgt zijn lijn (`send:<id>`); slepen schrijft in Touch, Latch en Write.
+  const lvl = useRef<HTMLSpanElement>(null);
+  const ctl = useAutoValue(st.auto && autoId(st.auto, `send:${x.id}`), x.db, (v) => {
+    if (lvl.current) lvl.current.style.width = `${dbToFader(v) * 100}%`;
+  });
+  const setDb = (db: number) => {
+    if (!ctl.move(db)) st.onSendDb?.(x.id, db);
+  };
+  const onceDb = (db: number) => {
+    ctl.start();
+    setDb(db);
+    ctl.end();
+  };
   return (
     <div
       className={`slot snd ${x.off ? "isoff" : ""} ${x.pre ? "pre" : ""}`}
@@ -312,18 +339,19 @@ function SendSlot({ x, st }: { x: SendView; st: StripSpec }) {
       onDoubleClick={(e) => {
         const pan = (e.target as Element).closest(".sp");
         if (pan) st.onSendPan?.(x.id, 0);
-        else st.onSendDb?.(x.id, 0);
+        else onceDb(0);
       }}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         const pan = !!(e.target as Element).closest(".sp");
         if (e.altKey) {
           if (pan) st.onSendPan?.(x.id, 0);
-          else st.onSendDb?.(x.id, 0);
+          else onceDb(0);
           return;
         }
         e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { x0: e.clientX, v: pan ? x.pan : pos, w: e.currentTarget.getBoundingClientRect().width, pan, moved: false };
+        if (!pan) ctl.start();
+        drag.current = { x0: e.clientX, v: pan ? x.pan : dbToFader(ctl.shown()), w: e.currentTarget.getBoundingClientRect().width, pan, moved: false };
       }}
       onPointerMove={(e) => {
         const d = drag.current;
@@ -339,17 +367,18 @@ function SendSlot({ x, st }: { x: SendView; st: StripSpec }) {
         } else {
           const db = store(faderToDb(Math.max(0, Math.min(1, d.v + (dx / d.w) * k))));
           setLive(formatDb(db));
-          st.onSendDb?.(x.id, db);
+          setDb(db);
         }
       }}
       onPointerUp={(e) => {
         const d = drag.current;
         drag.current = null;
         setLive(null);
+        if (d && !d.pan) ctl.end();
         if (d && !d.moved) st.onSendMenu?.(x.id, e);
       }}
     >
-      <span className="lvl" style={{ width: `${pos * 100}%` }} />
+      <span className="lvl" ref={lvl} style={{ width: `${pos * 100}%` }} />
       <span className="nm">{live ?? x.name}</span>
       <span className="sp"><i style={{ left: `${((x.pan + 1) / 2) * 100}%` }} /></span>
     </div>
@@ -399,9 +428,19 @@ function store(db: number): number {
 }
 
 /** De panknop. Omhoog slepen is naar rechts; Alt-klik of dubbelklik zet hem in het midden. */
-export function Knob({ value, onChange, title }: { value: number; onChange(v: number): void; title: string }) {
+export function Knob({ value, onChange, title, auto }: { value: number; onChange(v: number): void; title: string; auto?: string }) {
   const drag = useRef<{ y: number; v: number } | null>(null);
   const angle = value * 135;
+  const line = useRef<SVGLineElement>(null);
+  const ctl = useAutoValue(auto, value, (v) => line.current?.setAttribute("transform", `rotate(${v * 135} 15 15)`));
+  const change = (v: number) => {
+    if (!ctl.move(v)) onChange(v);
+  };
+  const once = (v: number) => {
+    ctl.start();
+    change(v);
+    ctl.end();
+  };
   return (
     <svg
       className="knob"
@@ -412,19 +451,24 @@ export function Knob({ value, onChange, title }: { value: number; onChange(v: nu
       aria-valuemin={-100}
       aria-valuemax={100}
       aria-valuenow={Math.round(value * 100)}
-      onDoubleClick={() => onChange(0)}
+      onDoubleClick={() => once(0)}
       onPointerDown={(e) => {
-        if (e.altKey) return onChange(0);
+        if (e.altKey) return once(0);
         e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { y: e.clientY, v: value };
+        ctl.start();
+        drag.current = { y: e.clientY, v: ctl.shown() };
       }}
       onPointerMove={(e) => {
         const d = drag.current;
         if (!d) return;
         const next = Math.max(-1, Math.min(1, d.v - (e.clientY - d.y) / (e.shiftKey ? 400 : 100)));
-        onChange(Math.round(next * 100) / 100);
+        change(Math.round(next * 100) / 100);
       }}
-      onPointerUp={() => void (drag.current = null)}
+      onPointerUp={() => {
+        if (!drag.current) return;
+        drag.current = null;
+        ctl.end();
+      }}
     >
       <title>{title}</title>
       <circle cx="15" cy="15" r="12" fill="#1c1c1d" stroke="#0e0e0f" />
@@ -435,7 +479,16 @@ export function Knob({ value, onChange, title }: { value: number; onChange(v: nu
           <stop offset="1" stopColor="#3c3c3f" />
         </linearGradient>
       </defs>
-      <line x1="15" y1="15" x2="15" y2="6.5" style={{ stroke: "var(--hl)" }} strokeWidth="2" strokeLinecap="round" transform={`rotate(${angle} 15 15)`} />
+      <line ref={line} x1="15" y1="15" x2="15" y2="6.5" style={{ stroke: "var(--hl)" }} strokeWidth="2" strokeLinecap="round" transform={`rotate(${angle} 15 15)`} />
     </svg>
   );
+}
+
+/** Een getal dat zijn automationlijn volgt (buiten React om), zoals het volume onder een strook. */
+export function AutoNum({ value, format, auto, className }: { value: number; format(v: number): string; auto?: string; className?: string }) {
+  const el = useRef<HTMLSpanElement>(null);
+  useAutoValue(auto, value, (v) => {
+    if (el.current) el.current.textContent = format(v);
+  });
+  return <span className={className} ref={el}>{format(value)}</span>;
 }
