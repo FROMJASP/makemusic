@@ -164,4 +164,15 @@ jobs:
             --argjson p "$platforms" '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > dist/latest.json
           cat dist/latest.json
           files+=(dist/latest.json)
-          gh release create "$TAG" "${files[@]}" --repo "${{ github.repository }}" --title "OhMyDAW ${version}" --notes "Desktop-build van ${TAG}." $pre
+          # Builds lopen soms tegelijk: een oudere versie die later klaar is mag de
+          # nieuwste niet verdringen, anders biedt de updater een oudere versie aan.
+          latest=""
+          if [ -z "$pre" ]; then
+            top=$(gh release list --repo "${{ github.repository }}" --limit 100 --exclude-pre-releases --json tagName -q '.[].tagName' \
+              | sed -n 's/^desktop-//p' | grep -v -- - | sort -V | tail -1)
+            if [ -n "$top" ] && [ "$(printf '%s\n%s\n' "$top" "$version" | sort -V | tail -1)" != "$version" ]; then
+              echo "Nieuwste is al $top, $version wordt niet Latest"
+              latest="--latest=false"
+            fi
+          fi
+          gh release create "$TAG" "${files[@]}" --repo "${{ github.repository }}" --title "OhMyDAW ${version}" --notes "Desktop-build van ${TAG}." $pre $latest
