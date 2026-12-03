@@ -13,6 +13,7 @@ import { ensureEngine, stemsFor, syncTakes } from "@/lib/nativePlayback";
 import { peakDb, type BounceOptions } from "@/lib/bounce";
 import { timeMap } from "@/lib/tempoMap";
 import { tracksOf, type SongData } from "@/lib/song";
+import { engineInstrument } from "@/lib/midi";
 import { encodeWav, type PcmSource } from "@/lib/wav";
 import { zipStore } from "@/lib/zip";
 
@@ -21,9 +22,14 @@ export function usesPlugins(song: SongData): boolean {
   return [...tracksOf(song).flatMap((t) => t.inserts ?? []), ...(song.mix?.masterInserts ?? [])].some((e) => e.type === "plugin" && !e.bypass);
 }
 
-/** Of een project MIDI-sporen met noten heeft: die klinken alleen in de motor, dus dan exporteert de motor. */
+/**
+ * Of een project een instrument in de motor iets laat spelen (eigen synth of plug-in, met MIDI-noten of
+ * patroonblokken): dat klinkt alleen in de motor, dus dan exporteert de motor. De drumkit kan de browser zelf.
+ */
 export function usesMidi(song: SongData): boolean {
-  return tracksOf(song).some((t) => t.kind !== "drums" && t.kind !== "group" && (song.midiClips?.[t.id] ?? []).some((c) => c.notes.length > 0));
+  return tracksOf(song).some(
+    (t) => !!engineInstrument(t, song) && ((song.midiClips?.[t.id] ?? []).some((c) => c.notes.length > 0) || (!!t.drums && (song.drumClips?.[t.id]?.length ?? 0) > 0)),
+  );
 }
 
 const safe = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() || "OhMyDAW";

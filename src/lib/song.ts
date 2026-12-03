@@ -67,14 +67,16 @@ export interface TrackSpec {
   /** Verborgen in het Edit-venster (en de mixer); in de Tracks-lijst grijs, H laat hem even zien. */
   hidden?: boolean;
   /**
-   * Een gewoon spoor (standaard), een drumspoor met een sequencer, of een groep (een bus voor andere
-   * sporen). Een gewoon spoor kan audio-regions én MIDI-blokken hebben (zoals in REAPER): wat het is volgt
-   * uit wat erop staat. "midi" is van app 0.39.0 en wordt bij openen een gewoon spoor (`adoptMidiKind`).
+   * Een gewoon spoor (standaard) of een groep (een bus voor andere sporen). Een gewoon spoor kan
+   * audio-regions, MIDI-blokken en patroonblokken hebben (zoals in REAPER): wat het is volgt uit wat erop
+   * staat. "midi" (app 0.39.0) en "drums" (tot 0.54.0) worden bij openen een gewoon spoor met een
+   * instrument (`adoptMidiKind`, `adoptDrumKind`).
    */
   kind?: "audio" | "drums" | "midi" | "group";
   /**
-   * Het instrument vooraan in de keten: het speelt de MIDI-blokken van dit spoor (het eigen instrument of
-   * een plug-in). Zonder, maar met MIDI-blokken: het eigen instrument (`instrumentOf`).
+   * Het instrument vooraan in de keten: het speelt de MIDI-blokken en patroonblokken van dit spoor (het
+   * eigen instrument, de eigen drumkit of een plug-in). Zonder: patroonblokken de drumkit, MIDI-blokken
+   * het eigen instrument (`instrumentOf`).
    */
   instrument?: Instrument;
   /** Met een instrument: de MIDI-ingang (naam) waar dit spoor naar luistert; zonder: alle ingangen. */
@@ -83,7 +85,7 @@ export interface TrackSpec {
   group?: string;
   /** Bij een groep: de leden ingeklapt in het Edit-venster. */
   collapsed?: boolean;
-  /** Bij een drumspoor: de pads en de patronen. */
+  /** De drumsequencer van dit spoor: de pads (met hun GM-noot) en de patronen van de patroonblokken. */
   drums?: DrumKit;
   /** Hoogte van het spoor in de studio, in pixels. Zonder: de standaard. */
   height?: number;

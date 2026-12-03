@@ -10,7 +10,7 @@
 // hertekenen.
 
 import { Select } from "./Select";
-import { askConfirm, askText } from "./Dialog";
+import { askConfirm } from "./Dialog";
 import { Brand } from "@/components/Brand";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song, Take } from "@/db/schema";
@@ -47,13 +47,12 @@ import { autoBar, autoId, autoPlaying, setAutoBar, setAutoLanes as setLiveLanes,
 import { AutoWriter, withLanes, type WriterEnv } from "@/lib/autoWrite";
 import { moveTo, orderOf } from "@/lib/trackOrder";
 import { useFlip } from "./useFlip";
-import { captureNow, setCapture, useCaptureSettings } from "@/lib/captureSettings";
+import { setCapture, useCaptureSettings } from "@/lib/captureSettings";
 import { CaptureStrip, type CaptureDrop } from "./CaptureStrip";
 import { HeaderCustomizer } from "./HeaderCustomizer";
 import { ToolbarCustomizer } from "./ToolbarCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
-import { activeWorkspace, allWorkspaces, applyWorkspace, pullWorkspaces, saveWorkspace, type WorkspaceStudio } from "@/lib/workspace";
-import { dropMenuOwner, setMenuOwner } from "@/lib/appMenu";
+import { activeWorkspace, pullWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
 import { DEFAULT_ZONES, layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type ToolBlock, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
 import { MeterFader } from "./MeterFader";
 
@@ -81,7 +80,7 @@ import { effectName, MAX_INSERTS, newEffect, newPluginEffect, type Effect, type 
 import { MidiClipView } from "./MidiClip";
 import { PianoRoll } from "./PianoRoll";
 import { readSmf, writeSmf } from "@/lib/smf";
-import { adoptMidiKind, barsFor, recordedClip, midiClipId, noteId, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
+import { adoptDrumKind, playsKit, DRUM_KIT, adoptMidiKind, barsFor, recordedClip, midiClipId, noteId, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
 import { DrumClipView } from "./DrumClip";
 import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from "@/lib/drums";
 import { clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplicateRegions, duplicateRegionsIn, overlaps, placeClip } from "@/lib/rangeEdit";
@@ -178,17 +177,21 @@ const INSTRUMENT_PLUGINS = true;
 
 /** Een drum- of MIDI-blok: dezelfde bediening op de tijdlijn. */
 type AnyClip = DrumClip | MidiClip;
-/** Een spoor met blokken: een drumspoor, of een gewoon spoor (dat MIDI-blokken kan hebben naast zijn regions). */
+/** Een spoor met blokken: elk gewoon spoor (regions, MIDI-blokken en patroonblokken naast elkaar). */
 const isClipTrack = (t: TrackSpec | undefined) => !!t && t.kind !== "group";
-/** Een gewoon spoor (geen drums, geen groep): zijn blokken zijn MIDI-blokken. */
-const hasRegions = (t: TrackSpec | undefined) => !!t && t.kind !== "drums" && t.kind !== "group";
-const isMidi = (d: SongData, tid: string) => hasRegions(tracksOf(d).find((t) => t.id === tid));
+/** Een gewoon spoor (geen groep). */
+const hasRegions = (t: TrackSpec | undefined) => !!t && t.kind !== "group";
+/** Een patroonblok (drums) of een MIDI-blok. */
+const isDrumClip = (c: AnyClip): c is DrumClip => "patternId" in c;
+/** Alle blokken van een spoor, patroonblokken en MIDI-blokken samen: één baan, dezelfde bediening. */
 function clipsIn(d: SongData, tid: string): AnyClip[] {
-  return (isMidi(d, tid) ? d.midiClips?.[tid] : d.drumClips?.[tid]) ?? [];
+  return [...(d.drumClips?.[tid] ?? []), ...(d.midiClips?.[tid] ?? [])].sort((a, b) => a.start - b.start);
 }
 function putClips(d: SongData, tid: string, list: AnyClip[]) {
-  if (isMidi(d, tid)) d.midiClips = { ...(d.midiClips ?? {}), [tid]: list as MidiClip[] };
-  else d.drumClips = { ...(d.drumClips ?? {}), [tid]: list as DrumClip[] };
+  const drums = list.filter(isDrumClip);
+  const midi = list.filter((c) => !isDrumClip(c)) as MidiClip[];
+  if (drums.length || d.drumClips?.[tid]) d.drumClips = { ...(d.drumClips ?? {}), [tid]: drums };
+  if (midi.length || d.midiClips?.[tid]) d.midiClips = { ...(d.midiClips ?? {}), [tid]: midi };
 }
 
 export function EditWindow({ song, takes: initialTakes, lang, challenge, account, local = false, backend }: { song: Song; takes: Take[]; lang: Lang; challenge: ChallengeInfo | null; account: Account | null; local?: boolean; backend?: ProjectBackend }) {
@@ -201,6 +204,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     growToFit(d, initialTakes);
     // MIDI-sporen van 0.39.0 worden een gewoon spoor met een instrument (één soort spoor, zoals in REAPER).
     adoptMidiKind(d);
+    // Drumsporen van voor 0.55.0 worden een gewoon spoor met de drumkit als instrument.
+    adoptDrumKind(d);
     // Groepen van voor de groene aux krijgen die kleur alsnog (een eigen kleur blijft).
     for (const t of d.tracks ?? []) if (t.kind === "group" && !t.color) t.color = GROUP_GREEN;
     // Net herladen of gesloten voordat de laatste wijziging was opgeslagen: die weer erop (saveRescue.ts).
@@ -734,7 +739,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * Een spoor erbij, mono of stereo, zoals bij New Track in Pro Tools. Het krijgt
    * de eerste ingang die nog vrij is; een stereospoor een vrij paar (1-2, 3-4).
    */
-  function addTrack(stereo: boolean, kind: "audio" | "drums" | "group" = "audio", members: string[] = []) {
+  function addTrack(stereo: boolean, kind: "audio" | "group" = "audio", members: string[] = []) {
     setAddMenu(false);
     if (kind === "group") {
       const id = crypto.randomUUID();
@@ -749,20 +754,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setSelTracks(new Set([id]));
       // Meteen een naam geven: het veld staat open en geselecteerd, met snelle keuzes eronder.
       setRenaming({ id, at: "head" });
-      return;
-    }
-    if (kind === "drums") {
-      const id = crypto.randomUUID();
-      const kit = defaultKit(`${s.patternWord} 1`);
-      update((d) => {
-        const list = tracksOf(d);
-        const like = list.find((t) => t.id === selected)?.height;
-        d.tracks = [...list, { id, name: s.drumTrackName, channel: 0, armed: false, kind: "drums", drums: kit, ...(like ? { height: like } : {}) }];
-        // Meteen een blok over het hele stuk, zodat je bij afspelen al een groove hoort.
-        d.drumClips = { ...(d.drumClips ?? {}), [id]: [{ id: crypto.randomUUID(), patternId: kit.patterns[0].id, start: 0, bars: Math.max(1, total) }] };
-      });
-      setSelected(id);
-      setDrumEditor(id);
       return;
     }
     const newId = crypto.randomUUID();
@@ -1045,11 +1036,38 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setMidiEdit({ trackId, clipId: id });
   }
   function setInstrument(trackId: string, inst: Instrument) {
+    if (inst.type === "drums") return takeKit(trackId);
     updateTrack(trackId, (x) => void (x.instrument = inst));
     // Een instrument-plug-in: zijn venster zodra de motor hem geladen heeft.
     if (inst.type === "plugin") pendingEditor.current = { strip: trackId, id: `inst:${trackId}`, at: Date.now() };
   }
-  /** Het instrument van een MIDI-spoor: het eigen instrument met een preset, of een instrument-plug-in. */
+  /**
+   * De eigen drumkit op een spoor. Zonder sequencer krijgt het spoor er een, met een eerste patroon als
+   * blok over het hele stuk (of vanaf de cursor tot het eind, als er al iets op staat), en gaat de
+   * sequencer open.
+   */
+  function takeKit(trackId: string) {
+    const tr = tracks.find((t) => t.id === trackId);
+    if (!tr) return;
+    const fresh = !tr.drums;
+    const kit = tr.drums ?? defaultKit(`${s.patternWord} 1`);
+    update((d) => {
+      d.tracks = tracksOf(d).map((t) => (t.id === trackId ? { ...t, instrument: { ...DRUM_KIT }, drums: kit } : t));
+      if (fresh && !(d.drumClips?.[trackId]?.length)) {
+        const busy = clipsIn(d, trackId).length > 0 || (d.regions?.[trackId]?.length ?? 0) > 0;
+        const start = busy ? Math.max(0, Math.floor(cursor)) : 0;
+        d.drumClips = { ...(d.drumClips ?? {}), [trackId]: [{ id: crypto.randomUUID(), patternId: kit.patterns[0].id, start, bars: Math.max(1, total - start) }] };
+      }
+    });
+    setSelected(trackId);
+    setDrumEditor(trackId);
+    // In Mix (of vanuit het losse Mix-venster) zweeft de sequencer, anders zou hij niet te zien zijn.
+    if (view !== "edit" && !drumFloat) {
+      const w = Math.min(window.innerWidth - 40, 1060);
+      setDrumFloat({ x: (window.innerWidth - w) / 2, y: Math.max(60, window.innerHeight * 0.18), w, h: 460 });
+    }
+  }
+  /** Het instrument van een spoor: het eigen instrument met een preset, de drumkit, of een instrument-plug-in. */
   function openInstrumentMenu(e: React.MouseEvent, tr: TrackSpec) {
     e.stopPropagation();
     const cur = instrumentOf(tr, data) ?? DEFAULT_INSTRUMENT;
@@ -1058,6 +1076,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ctx.open(e, [
       { kind: "title" as const, label: s.builtInSynth.toUpperCase() },
       ...SYNTH_PRESETS.map((p) => ({ label: PRESET_NAMES[p], checked: cur.type === "synth" && cur.preset === p, onClick: () => setInstrument(tr.id, { type: "synth", preset: p }) })),
+      { label: instrumentName(DRUM_KIT), checked: cur.type === "drums", onClick: () => takeKit(tr.id) },
       // Instrument-plug-ins klinken pas met stap 3 van docs/midi.md; tot dan niet in het menu.
       ...(!INSTRUMENT_PLUGINS || !native || !enginePlugins() ? [] : [
       { kind: "sep" as const },
@@ -1092,7 +1111,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { kind: "title", label: s.addTrack.toUpperCase() },
       { label: s.monoTrack, hint: hot.label("newMono") || undefined, onClick: () => addTrack(false) },
       { label: s.stereoTrack, hint: hot.label("newStereo") || undefined, onClick: () => addTrack(true) },
-      { label: s.drumTrack, onClick: () => addTrack(false, "drums") },
       { label: s.groupTrack, onClick: () => addTrack(false, "group") },
       { kind: "sep" },
       { label: s.importAudioMenu, hint: hot.label("importAudio") || undefined, onClick: () => askImport() },
@@ -1942,14 +1960,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       mixer.play({ startAt: at, originBar: a, map, from: a, to: b }, at === t.startsAt);
       for (const tr of tracks) {
         if (skip.has(tr.id)) continue;
-        if (tr.kind === "drums" && tr.drums) {
+        if (playsKit(tr, data) && tr.drums) {
           const kit = tr.drums;
           const clips = data.drumClips?.[tr.id] ?? [];
+          const notes = data.midiClips?.[tr.id];
           void audioContext().then((ctx) => {
-            const srcs = scheduleDrums(ctx, kit, clips, { startAt: at, originBar: a, from: a, to: b, map, now: ctx.currentTime }, mixer.input(tr.id));
+            const srcs = scheduleDrums(ctx, kit, clips, { startAt: at, originBar: a, from: a, to: b, map, now: ctx.currentTime, notes }, mixer.input(tr.id));
             comps.current.push({ stop: () => srcs.forEach((x) => { try { x.stop(); } catch { /* al klaar */ } }) });
           });
-          continue;
         }
         const list = regionsOf(data, takes, tr.id, firstTrackId);
         if (!list.length) continue;
@@ -2227,7 +2245,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (transport.current) stop();
     // Staat er niets scherp, dan gaat het geselecteerde spoor mee. Een
     // opnameknop die niets doet legt niets uit.
-    let going = tracks.filter((tr) => tr.armed && tr.kind !== "drums");
+    let going = tracks.filter((tr) => tr.armed && !playsKit(tr, data));
     if (!going.length && !autoArm) {
       setNotice(s.nothingArmed);
       return;
@@ -2789,7 +2807,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const byId = new Map(takes.map((t) => [t.id, t]));
     const out: RegionRow[] = [];
     tracks.forEach((tr, i) => {
-      if (tr.kind === "group" || tr.kind === "drums") return;
+      if (tr.kind === "group") return;
       for (const r of regionsOf(data, takes, tr.id, firstTrackId)) {
         out.push({ id: r.id, trackId: tr.id, name: byId.get(r.takeId)?.name ?? "", track: { name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }, start: r.start, seconds: r.length });
       }
@@ -3811,6 +3829,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               checked: cur?.type === "synth" && cur.preset === p,
               onClick: () => setInstrument(tr.id, { type: "synth", preset: p }),
             })),
+            { label: instrumentName(DRUM_KIT), checked: cur?.type === "drums", onClick: () => takeKit(tr.id) },
             ...(native && enginePlugins()
               ? (plugins.lib?.plugins ?? []).filter((p) => !isEffectPlugin(p)).map((p) => ({
                   label: p.name,
@@ -3876,7 +3895,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       if (native && engineInputs) return st ? [enginePeakSource(ch), enginePeakSource(ch + 1)] : [enginePeakSource(ch)];
       if (rec.open) return st ? [rec.analyserFor(ch), rec.analyserFor(ch + 1)] : [rec.analyserFor(ch)];
     }
-    if (native) return engineTrackSources(tr.id, st || tr.kind === "drums" || tr.kind === "group");
+    if (native) return engineTrackSources(tr.id, st || playsKit(tr, data) || tr.kind === "group");
     return [mixerNow()?.meter(tr.id) ?? null];
   };
 
@@ -3903,7 +3922,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           { label: s.recArm, checked: tr.armed, disabled: recording || tr.recSafe, onClick: () => updateTrack(tr.id, (x) => void (x.armed = !x.armed)) },
           { label: s.recSafe, checked: !!tr.recSafe, onClick: () => updateTrack(tr.id, (x) => { if (x.recSafe) delete x.recSafe; else { x.recSafe = true; x.armed = false; } }) },
           { kind: "sep" },
-          { label: s.armAll, disabled: recording, onClick: () => update((d) => { for (const t of tracksOf(d)) if (!t.recSafe && t.kind !== "drums") t.armed = true; }) },
+          { label: s.armAll, disabled: recording, onClick: () => update((d) => { for (const t of tracksOf(d)) if (!t.recSafe && !playsKit(t, d)) t.armed = true; }) },
           { label: s.disarmAll, disabled: recording, onClick: () => update((d) => { for (const t of tracksOf(d)) t.armed = false; }) },
           ...midiInItems(tr),
         ]); }}
@@ -4083,7 +4102,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       input: isAux(data, tr) ? <span className="slot">{SENDS.aux}</span> : (tr.kind ?? "audio") === "audio" ? (instrumentOf(tr, data) ? instrumentButton(tr) : inputSelect(tr)) : undefined,
       buttons: (
         <>
-          {(tr.kind ?? "audio") === "audio" && !isAux(data, tr) && <div className="row">{recButtons(tr)}</div>}
+          {(tr.kind ?? "audio") === "audio" && !isAux(data, tr) && !playsKit(tr, data) && <div className="row">{recButtons(tr)}</div>}
           <div className="row">{soloMute(tr.id)}{phaseButton(tr)}</div>
         </>
       ),
@@ -4401,7 +4420,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     { id: "__click", name: s.clickTrack, color: "#8c8c8c", db: data.mix?.click?.volumeDb ?? 0, pan: data.mix?.click?.pan ?? 0, kind: "click", output: s.master, muted: !click, soloed: !!solo.__click },
     ...mixOrder.map(({ tr, i }): RemoteStrip => ({
       id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], db: tr.volumeDb ?? 0, pan: tr.pan ?? 0,
-      kind: tr.kind === "drums" ? "drums" : tr.kind === "group" ? "group" : "track", output: outputName(tr),
+      kind: tr.kind === "group" ? "group" : "track", output: outputName(tr),
       input: (tr.kind ?? "audio") === "audio" ? s.input(tr.channel + 1, !!tr.stereo) : undefined,
       inserts: insertsOf(tr.id),
       armed: !!tr.armed, monitoring: monitoring.has(tr.id), muted: !!mute[tr.id], soloed: !!solo[tr.id], phase: !!tr.phase,
@@ -4468,37 +4487,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }
     };
   });
-  // De menubalk van macOS (AppMenu.tsx): wat deze studio kan, met de vinkjes van nu.
-  useEffect(() => {
-    const run = (cmd: CommandId) => () => cmdRun.current[cmd]?.(new KeyboardEvent("keydown"));
-    const handlers: Record<string, (id: string) => void> = {};
-    for (const k of Object.keys(cmdRun.current) as CommandId[]) handlers[`cmd:${k}`] = run(k);
-    handlers["ws:"] = (id) => {
-      const w = allWorkspaces().find((x) => x.id === id.slice(3));
-      if (w) applyWorkspace(w, applyWsStudio);
-    };
-    handlers["ws:save"] = () =>
-      void askText("", { title: s.wsSaveTitle, ok: s.wsSave, cancel: s.askCancel }).then((name) => name && saveWorkspace(name, wsStudioNow(), captureNow()));
-    handlers["file:template"] = () => void askSaveTemplate(dataRef.current, title, setNotice);
-    if (store.reveal) handlers["file:reveal"] = () => void store.reveal?.();
-    if (native) handlers["view:capture"] = () => setCapture({ visible: !captureCfg.visible });
-    handlers["view:mixWindow"] = () => void detachMix();
-    handlers["view:layout"] = () => {
-      setView("edit");
-      setCustomizing(true);
-    };
-    handlers["view:headers"] = () => setHeadCustom(true);
-    handlers["view:toolbar"] = () => setTbCustom(true);
-    setMenuOwner("studio", handlers, {
-      "cmd:loop": loop,
-      "cmd:click": click,
-      "cmd:countIn": countIn,
-      "cmd:lowLatency": lowLatency,
-      "view:capture": captureCfg.visible,
-      "view:mixWindow": detached,
-    });
-  });
-  useEffect(() => () => dropMenuOwner("studio"), []);
   const addInsertItemsRef = useRef(addInsertItems);
   /** Een handeling uit het losse Mix-venster: een nieuw effect opent dan daar. */
   const fromRemote = useRef(false);
@@ -4913,7 +4901,6 @@ tb("countIn") && (
                 <span className="drop">
                   <button {...hot.hk("newMono")} onClick={() => addTrack(false)}>{s.monoTrack}<kbd>{hot.label("newMono")}</kbd></button>
                   <button {...hot.hk("newStereo")} onClick={() => addTrack(true)}>{s.stereoTrack}<kbd>{hot.label("newStereo")}</kbd></button>
-                  <button onClick={() => addTrack(false, "drums")}>{s.drumTrack}</button>
                   <button onClick={() => addTrack(false, "group")}>{s.groupTrack}</button>
                   <button {...hot.hk("importAudio")} onClick={() => askImport()}>{s.importAudioMenu}<kbd>{hot.label("importAudio")}</kbd></button>
                 </span>
@@ -5019,8 +5006,8 @@ tb("countIn") && (
                 tr,
                 depth,
                 color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length],
-                regions: tr.kind === "group" || tr.kind === "drums" ? [] : regionsOf(data, takes, tr.id, firstTrackId),
-                drums: tr.kind === "drums" ? (data.drumClips?.[tr.id] ?? []) : [],
+                regions: tr.kind === "group" ? [] : regionsOf(data, takes, tr.id, firstTrackId),
+                drums: tr.drums ? (data.drumClips?.[tr.id] ?? []) : [],
               }))}
               takes={takes}
               barH={barW}
@@ -5225,6 +5212,8 @@ tb("countIn") && (
                           if (list.has(tr.id)) list.delete(tr.id); else list.add(tr.id);
                           d.soloSafe = [...list];
                         }) },
+                        // Het instrument kiezen (de drumkit, de synth of een plug-in) maakt er een instrumentspoor van. Na dit menu, want dat sluit na de klik.
+                        ...(isGroup ? [] : [{ label: `${s.instrumentWord}…`, hint: instrumentOf(tr, data) ? instrumentName(instrumentOf(tr, data)!) : undefined, onClick: () => void setTimeout(() => openInstrumentMenu(e, tr)) }]),
                         ...(isGroup
                           ? ([
                               { kind: "sep" },
@@ -5332,7 +5321,7 @@ tb("countIn") && (
                       )}
                       </>}
                       slots={{
-                        ...((tr.kind ?? "audio") === "audio" && !isAux(data, tr)
+                        ...((tr.kind ?? "audio") === "audio" && !isAux(data, tr) && !playsKit(tr, data)
                           ? { rec: parts.rec && recButtons(tr, { rec: true }), monitor: parts.monitor && recButtons(tr, { monitor: true }) }
                           : {}),
                         solo: parts.solo && soloMute(tr.id, { solo: true }),
@@ -5346,6 +5335,14 @@ tb("countIn") && (
                           >
                             <svg className="ico" viewBox="0 0 10 10"><path d={tr.collapsed ? "M3 1v8l5-4z" : "M1 3h8L5 8z"} fill="currentColor" /></svg>
                           </button>
+                        ) : tr.drums && instrumentOf(tr, data) ? (
+                          <button
+                            className={`b grid ${drumEditor === tr.id ? "on" : ""}`}
+                            title={s.editPattern}
+                            onClick={(e) => { e.stopPropagation(); setDrumEditor(drumEditor === tr.id ? null : tr.id); }}
+                          >
+                            <svg className="ico" viewBox="0 0 12 12">{[0, 4, 8].flatMap((y) => [0, 4, 8].map((x) => <rect key={`${x}${y}`} x={x} y={y} width="3" height="3" fill="currentColor" />))}</svg>
+                          </button>
                         ) : instrumentOf(tr, data) ? (
                           <button
                             className={`b grid ${midiEdit?.trackId === tr.id ? "on" : ""}`}
@@ -5353,14 +5350,6 @@ tb("countIn") && (
                             onClick={(e) => { e.stopPropagation(); toggleMidiEditor(tr.id); }}
                           >
                             <svg className="ico" viewBox="0 0 12 12"><rect x="0.5" y="1" width="11" height="10" rx="1" fill="none" stroke="currentColor" /><path d="M3.5 1v6M6 1v6M8.5 1v6" stroke="currentColor" strokeWidth="1.6" /></svg>
-                          </button>
-                        ) : tr.kind === "drums" ? (
-                          <button
-                            className={`b grid ${drumEditor === tr.id ? "on" : ""}`}
-                            title={s.editPattern}
-                            onClick={(e) => { e.stopPropagation(); setDrumEditor(drumEditor === tr.id ? null : tr.id); }}
-                          >
-                            <svg className="ico" viewBox="0 0 12 12">{[0, 4, 8].flatMap((y) => [0, 4, 8].map((x) => <rect key={`${x}${y}`} x={x} y={y} width="3" height="3" fill="currentColor" />))}</svg>
                           </button>
                         ) : parts.lanes && (
                           <button
@@ -5452,9 +5441,10 @@ tb("countIn") && (
                     }}
                   >
                     <div className="grid" style={{ background: gridBg }} />
-                    {tr.kind === "drums" && tr.drums && (
+                    {tr.drums && instrumentOf(tr, data) && (
                       <div
                         className="drumhit"
+                        title={s.drumLaneHint}
                         onDoubleClick={(e) => {
                           const box = e.currentTarget.getBoundingClientRect();
                           const kit = tr.drums!;
@@ -5551,7 +5541,7 @@ tb("countIn") && (
                           for (const bl of blocks) items.push({ kind: "block", id: `${m.id}-${bl.id}`, at: bl.at, len: bl.len, top: k * rowH + 2, height: Math.max(2, rowH - 3), color: mc });
                         });
                       }
-                      if (tr.kind === "drums" && tr.drums) {
+                      if (tr.drums) {
                         for (const c of data.drumClips?.[tr.id] ?? []) {
                           items.push({
                             kind: "drum", id: c.id, clip: c, ...(tmap.meters.length ? { map: tmap } : {}), pattern: tr.drums.patterns.find((p) => p.id === c.patternId), pads: tr.drums.pads,
@@ -6042,6 +6032,8 @@ tb("countIn") && (
           onKit={(fn) => editKit(drumEditor, fn)}
           onPattern={(id) => setPatternOf((m) => ({ ...m, [drumEditor]: id }))}
           onClose={() => setDrumEditor(null)}
+          instrument={instrumentButton(tracks.find((t) => t.id === drumEditor)!)}
+          external={!playsKit(tracks.find((t) => t.id === drumEditor)!, data)}
         />
       )}
       {(view === "edit" || midiFloat) && midiEdit && (() => {

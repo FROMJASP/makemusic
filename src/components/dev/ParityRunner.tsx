@@ -6,11 +6,11 @@
 // vergelijkt het geluid. Zo vallen verschillen op zonder dat iemand luistert.
 
 import { timeMap } from "@/lib/tempoMap";
-import { notesInSeconds } from "@/lib/midi";
+import { adoptDrumKind, notesInSeconds } from "@/lib/midi";
 import { useEffect, useState } from "react";
 import type { Take } from "@/db/schema";
 import { renderMix, renderStem } from "@/lib/bounce";
-import { defaultKit } from "@/lib/drums";
+import { defaultKit, drumNotes } from "@/lib/drums";
 import { newEffect } from "@/lib/effects";
 import { fxKey } from "@/lib/automation";
 import { buildSpec, stemIsStereo, stemsNeeded, trimStem, type Stem } from "@/lib/nativeSpec";
@@ -180,11 +180,20 @@ export function ParityRunner() {
           { id: "bas", name: "Bass", channel: 0, armed: false, instrument: { type: "synth", preset: "bass" }, volumeDb: 2, pan: 0.1 },
           { id: "pad", name: "Pad", channel: 0, armed: false, instrument: { type: "synth", preset: "pad" }, pan: 0.7 },
         );
-        song.midiClips = { syn: [keys], bas: [bass], pad: [pad] };
+        // Een MIDI-blok op het drumspoor: de kit speelt het via de GM-map (export en stem, dezelfde code).
+        const groove: MidiClip = { id: "mcd", start: 4, bars: 1, notes: [36, 38, 42, 44, 49, 81].map((p, i) => ({ id: `g${i}`, pitch: p, start: i * 0.5, length: 0.25, vel: 60 + i * 10 })) };
+        song.midiClips = { syn: [keys], bas: [bass], pad: [pad], drm: [groove] };
+        // Een patroonblok op een spoor met de eigen synth: de slagen als GM-noten naar het instrument in de motor.
+        const gk = defaultKit("Beat");
+        song.tracks!.push({ id: "gmk", name: "GM", channel: 0, armed: false, instrument: { type: "synth", preset: "pluck" }, drums: gk, volumeDb: -6, pan: -0.3 });
+        song.drumClips = { ...song.drumClips, gmk: [{ id: "c2", patternId: gk.patterns[0].id, start: 1, bars: 2 }] };
         midiRef = {
           bpm: song.bpm,
           masterDb: song.mix!.masterDb,
-          tracks: song.tracks!.filter((t) => song.midiClips?.[t.id]).map((t) => ({ volumeDb: t.volumeDb ?? 0, pan: t.pan ?? 0, preset: t.instrument?.type === "synth" ? t.instrument.preset : "keys", clips: song.midiClips![t.id] })),
+          tracks: [
+            ...song.tracks!.filter((t) => ["syn", "bas", "pad"].includes(t.id)).map((t) => ({ volumeDb: t.volumeDb ?? 0, pan: t.pan ?? 0, preset: t.instrument?.type === "synth" ? t.instrument.preset : "keys", clips: song.midiClips![t.id] })),
+            { volumeDb: -6, pan: -0.3, preset: "pluck", clips: [], timed: drumNotes(gk, song.drumClips.gmk, timeMap(song)) },
+          ],
         };
       }
       // ?tempo=1: tempo- en maatsoortwisselingen. Een sprong midden in maat 2, een ramp naar maat 3,
@@ -212,6 +221,8 @@ export function ParityRunner() {
         };
       }
       ["C", "Am", "F", "G"].forEach((c, i) => (song.sections[0].bars[i].chord = c));
+      // Het drumspoor is er een van voor 0.55.0 (`kind: "drums"`); openen zet het om, zoals in de studio.
+      if (params.get("raw") !== "1") adoptDrumKind(song);
       // ?only=<spoor> rekent één spoor (of __chords) uit, om een verschil te vinden.
       const only = new URLSearchParams(location.search).get("only");
       const audible = (id: string) => id !== "__click" && (!only || id === only);

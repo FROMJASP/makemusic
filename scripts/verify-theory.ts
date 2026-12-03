@@ -22,7 +22,7 @@ import { resample } from "../src/lib/varispeed";
 import { audibleNotes, notesInSeconds, splitMidiClip, quantize as quantizeNotes, barsFor, pitchName, isBlackKey, recordedClip } from "../src/lib/midi";
 import { readSmf, writeSmf } from "../src/lib/smf";
 import { cropRegion, clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplicateRegions, duplicateRegionsIn } from "../src/lib/rangeEdit";
-import { stepTime, hitsInRange, grooveHits, GROOVES, defaultKit, splitClip } from "../src/lib/drums";
+import { stepTime, hitsInRange, grooveHits, GROOVES, defaultKit, splitClip, drumNotes, noteHits, padForNote, GM_NOTE } from "../src/lib/drums";
 import { renderDrum, DRUM_SOUNDS } from "../src/lib/drumSynth";
 import { crc32, zipStore } from "../src/lib/zip";
 import { crossfade, setGain, place, split as splitRegion, trimStart, trimEnd, move as moveRegion, setFades, snap, fadeGainAt, regionsOf, regionEnd } from "../src/lib/regions";
@@ -821,6 +821,29 @@ check("pan midden", formatPan(0), "0");
     check(`${d}: piek 0,9`, Math.round(peak * 1000) / 1000, 0.9);
   }
   check("hi-hat helderder dan kick", zc(renderDrum("hatClosed", 48000)) > 20 * zc(renderDrum("kick", 48000)), true);
+
+  // GM-drummap (General MIDI, kanaal 10), uit de lijst overgetypt, niet uit de code.
+  check("GM: kick 36, snare 38, clap 39, gesloten hihat 42, open hihat 46", [GM_NOTE.kick, GM_NOTE.snare, GM_NOTE.clap, GM_NOTE.hatClosed, GM_NOTE.hatOpen], [36, 38, 39, 42, 46]);
+  check("GM: lage tom 45, hoge tom 50, crash 49", [GM_NOTE.tomLow, GM_NOTE.tomHigh, GM_NOTE.crash], [45, 50, 49]);
+  const pads = defaultKit("P").pads;
+  // 35 is bassdrum 1, 40 elektrische snare, 44 pedaal-hihat, 57 crash 2; 51 (ride) heeft geen klank in de kit.
+  check("noot naar pad", [35, 36, 40, 44, 47, 57, 51].map((p) => padForNote(pads, p)?.sound ?? null), ["kick", "kick", "snare", "hatClosed", "tomHigh", "crash", null]);
+  check("eigen noot gaat voor de GM-map", padForNote([{ id: "x", sound: "clap", note: 36 }, ...pads], 36)?.id, "x");
+  // Het patroon `pat` (kick op 1 en 3) op pad k: twee maten vanaf maat 2 op 120 bpm, de pad 6 dB zachter.
+  const kitK = { pads: [{ id: "k", sound: "kick" as const, volumeDb: -6 }], patterns: [{ ...pat, hits: { k: [0.8, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] } }] };
+  // Aanslag: 0,8 x 10^(-6/20) x 127 = 50,9 -> 51; 1 x 0,5012 x 127 = 63,7 -> 64.
+  check("patroon als GM-noten", drumNotes(kitK, [clip], M120), [
+    { start: 4, length: 0.02, pitch: 36, vel: 51 },
+    { start: 5, length: 0.02, pitch: 36, vel: 64 },
+    { start: 6, length: 0.02, pitch: 36, vel: 51 },
+    { start: 7, length: 0.02, pitch: 36, vel: 64 },
+  ]);
+  check("gedempte pad stuurt niets", drumNotes({ ...kitK, pads: [{ ...kitK.pads[0], mute: true }] }, [clip], M120), []);
+  // MIDI-blok op maat 1 met een snare op tel 2 (tel 1 vanaf 0) en een ride die de kit niet heeft.
+  const mc = [{ id: "m", start: 1, bars: 1, notes: [{ id: "a", pitch: 38, start: 1, length: 0.5, vel: 127 }, { id: "b", pitch: 51, start: 2, length: 0.5, vel: 64 }] }];
+  // Maat 1 begint op 2 s, tel 2 is 2,5 s; vanaf maat 1 gerekend 0,5 s.
+  check("MIDI-noten spelen de kit", noteHits(pads, mc, 0, 4, 1, M120), [{ padId: "snare", time: 0.5, velocity: 1 }]);
+  check("buiten het stuk niets", noteHits(pads, mc, 1.5, 4, 0, M120), []);
 }
 
 // ------------------------------------------------------------------------- sporen verslepen

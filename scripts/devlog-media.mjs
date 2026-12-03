@@ -35,7 +35,20 @@ async function project(p, { tracks = 4, drums = true } = {}) {
     await p.locator(".ctxmenu button", { hasText: kind }).first().click();
     await p.waitForTimeout(150);
   };
-  if (drums) await add(/Drum track/);
+  if (drums) {
+    // Drums is een instrument op een gewoon spoor: rechtsklik in de kop, Instrument..., Drums.
+    await add(/Mono track/);
+    const hd = p.locator(".lane.trk[data-track] > .hd").last();
+    const bb = await hd.boundingBox();
+    await hd.dispatchEvent("contextmenu", { bubbles: true, clientX: bb.x + 40, clientY: bb.y + 10, button: 2 });
+    await p.locator(".ctxmenu button", { hasText: "Instrument" }).click();
+    await p.locator(".ctxmenu button", { hasText: /^Drums/ }).click();
+    await p.waitForTimeout(300);
+    await hd.locator(".nm").dblclick().catch(() => {});
+    await p.keyboard.press("ControlOrMeta+a").catch(() => {});
+    await p.keyboard.type("Drums");
+    await p.keyboard.press("Enter");
+  }
   for (let i = 1; i < tracks; i++) await add(/Mono track/);
   // De drum-editor die bij een nieuw drumspoor opent weer dicht.
   await p.getByRole("button", { name: /^Close$/ }).last().click({ timeout: 1500 }).catch(() => {});
@@ -99,6 +112,34 @@ async function glide(p, from, to, ms = 700) {
 }
 
 const SHOTS = {
+  // 2026-12-03: drums als instrument: patroonblok en MIDI-blok op één spoor, de sequencer met de instrumentkeuze.
+  drums: () =>
+    still("drums", async (p) => {
+      await project(p, { tracks: 3, drums: true });
+      // Op het drumspoor: het patroon vier maten, dan een MIDI-blok met een fill (GM-noten: toms en crash).
+      await p.waitForTimeout(1500);
+      const url = p.url();
+      const id = new URL(url).searchParams.get("id") ?? url.split("/").pop();
+      await p.evaluate(async (id) => {
+        const db = await new Promise((res) => { const r = indexedDB.open("makemusic", 2); r.onsuccess = () => res(r.result); });
+        const proj = await new Promise((res) => { const t = db.transaction("projects").objectStore("projects").get(id); t.onsuccess = () => res(t.result); });
+        const d = proj.data;
+        const tr = d.tracks.find((t) => t.drums);
+        d.drumClips[tr.id] = [{ ...d.drumClips[tr.id][0], start: 0, bars: 4 }];
+        const fill = [[50, 0], [50, 0.5], [45, 1], [45, 1.5], [45, 2], [41, 2.5], [41, 3], [36, 3], [49, 4], [36, 4]];
+        d.midiClips = { ...(d.midiClips ?? {}), [tr.id]: [{ id: "fill", start: 4, bars: 2, notes: fill.map(([pitch, start], i) => ({ id: `f${i}`, pitch, start, length: 0.25, vel: 100 })) }] };
+        await new Promise((res) => { const t = db.transaction("projects", "readwrite"); t.objectStore("projects").put(proj, id); t.oncomplete = res; });
+      }, id);
+      await p.reload({ waitUntil: "networkidle" });
+      await p.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+      await p.waitForTimeout(1500);
+      const lane = p.locator(".lane.trk[data-track]").nth(1);
+      await lane.locator(".hd .b.grid").click();
+      await p.waitForSelector(".drumed");
+      await p.waitForTimeout(400);
+      await p.locator(".drumed .instbtn").click();
+      await p.waitForTimeout(500);
+    }),
   // 2026-12-03: tempo- en maatsoortwisselingen: de tempoliniaal (een sprong en een ramp) en de
   // maatsoortliniaal (3/4 en 7/8), het raster op kwartnoten volgt de maatsoort.
   tempo: () =>

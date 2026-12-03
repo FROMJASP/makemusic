@@ -12,12 +12,13 @@
 // met effecten, een aux in een groep, een aux die naar een aux stuurt. En sidechain: compressors
 // met een sleutel van een ander spoor (post en pre fader, via een stille aux, een geweigerde kring).
 // En tempo: tempo- en maatsoortwisselingen (sprong, ramp, 3/4 en 7/8) onder regions, drums,
-// automation en een MIDI-spoor.
+// automation en een MIDI-spoor. En drumoud: het drumspoor als oud `kind: "drums"`, zonder omzetten.
 //
 // node scripts/parity.mjs [adres]      (standaard http://localhost:4027)
 // Playwright: PLAYWRIGHT=<pad naar node_modules/playwright> als hij niet in dit project staat.
 
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
@@ -43,6 +44,7 @@ if (variant === "midi") q.set("midi", "1");
 if (variant === "sends") q.set("sends", "1");
 if (variant === "sidechain") q.set("sc", "1");
 if (variant === "tempo") q.set("tempo", "1");
+if (variant === "drumoud") q.set("raw", "1");
 await page.goto(`${base}/dev/parity${q.size ? `?${q}` : ""}`, { waitUntil: "networkidle" });
 await page.waitForFunction(() => /klaar|fout/.test(document.querySelector("#parity")?.textContent ?? ""), null, { timeout: 120000 });
 const state = await page.textContent("#parity");
@@ -82,6 +84,13 @@ for (const c of [0, 1]) {
   console.log(`${side}: verschil ${rel.toFixed(1)} dB t.o.v. het signaal, grootste afwijking ${max.toFixed(5)} op ${(at / data.sampleRate).toFixed(3)} s`);
   if (!(rel < LIMIT_DB)) fail = true;
 }
+// Vingerafdruk van wat de motor en de export maakten: zo is na een ombouw te zien of het bit voor bit gelijk bleef.
+const sha = (bufs) => { const h = createHash("sha256"); for (const x of bufs) h.update(x); return h.digest("hex").slice(0, 16); };
+// Wat de motor voor het drumspoor krijgt (spec en stem): gelijk voor en na een ombouw is bit voor bit hetzelfde geluid.
+const drm = data.spec.tracks.find((t) => t.id === "drm");
+const drmIn = data.samples.filter((x) => drm?.regions.some((r) => r.takeId === x.id));
+console.log(`drumspoor: spec ${sha([JSON.stringify(drm ?? null)])} stem ${sha(drmIn.flatMap((x) => x.channels.map((c) => Buffer.from(c, "base64"))))}`);
+console.log(`afdruk: motor ${sha([0, 1].map((c) => fs.readFileSync(path.join(dir, `engine-${c}.f32`))))} export ${sha(data.mix.map((m) => Buffer.from(m, "base64")))}`);
 // KEEP=1: de map laten staan (om de motor er los opnieuw op te draaien).
 if (!process.env.KEEP) fs.rmSync(dir, { recursive: true, force: true });
 else console.log(`map: ${dir}`);
@@ -145,7 +154,7 @@ function midiMix(m, sr, frames) {
 }
 
 let failed = false;
-for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain", "tempo"]) {
+for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain", "tempo", "drumoud"]) {
   console.log(`Proefproject ${variant}:`);
   if (await run(variant)) failed = true;
 }

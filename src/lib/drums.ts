@@ -7,6 +7,7 @@
 import type { TimeMap } from "./tempoMap";
 import type { DrumSound } from "./drumSynth";
 import { DRUM_SOUNDS } from "./drumSynth";
+import { notesInSeconds, type MidiClip } from "./midi";
 
 /** Zestien stappen per maat: zestienden in 4/4. */
 export const STEPS_PER_BAR = 16;
@@ -19,6 +20,8 @@ export interface Pad {
   /** Stemmen in halve tonen, door sneller of langzamer af te spelen. */
   tune?: number;
   mute?: boolean;
+  /** De MIDI-noot die deze pad stuurt naar een instrument-plug-in; zonder: de GM-noot van zijn klank. */
+  note?: number;
 }
 
 export interface Pattern {
@@ -233,4 +236,65 @@ export function emptyHits(pads: Pad[], steps: number): Record<string, number[]> 
 export function snapBars(pos: number, grid: number): number {
   if (!grid) return Math.max(0, pos);
   return Math.max(0, Math.round(pos / grid) * grid);
+}
+
+// ---------------------------------------------------------------- GM-drums
+
+/**
+ * De General MIDI-drummap (kanaal 10): welke noot elke klank is. Zo stuurt een patroon elke
+ * drum-plug-in (EZdrummer, Superior, een sampler) aan, en speelt de eigen kit MIDI-blokken.
+ */
+export const GM_NOTE: Record<DrumSound, number> = { kick: 36, snare: 38, clap: 39, hatClosed: 42, hatOpen: 46, tomLow: 45, tomHigh: 50, crash: 49 };
+
+/** Ook deze noten van de GM-map horen bij een klank van de kit (bassdrum 1, elektrische snare, pedaal-hihat, toms, bekkens). */
+const GM_ALIAS: Record<number, DrumSound> = { 35: "kick", 40: "snare", 44: "hatClosed", 41: "tomLow", 43: "tomLow", 47: "tomHigh", 48: "tomHigh", 52: "crash", 55: "crash", 57: "crash" };
+
+export const padNote = (pad: Pad) => pad.note ?? GM_NOTE[pad.sound];
+
+/** De pad die een noot speelt: eerst een pad met precies die noot, dan de klank volgens de GM-map. */
+export function padForNote(pads: Pad[], pitch: number): Pad | null {
+  const exact = pads.find((p) => padNote(p) === pitch);
+  if (exact) return exact;
+  const sound = (Object.keys(GM_NOTE) as DrumSound[]).find((k) => GM_NOTE[k] === pitch) ?? GM_ALIAS[pitch];
+  return (sound && pads.find((p) => p.sound === sound)) || null;
+}
+
+/** Hoe lang een drumnoot naar een instrument duurt: kort, zodat hij nooit over de volgende slag op dezelfde toets valt. */
+export const DRUM_NOTE_SEC = 0.02;
+
+/**
+ * De patroonblokken van een spoor als MIDI-noten in seconden op de tijdbalk, voor een instrument in de
+ * motor (een drum-plug-in). Elke slag is de noot van zijn pad; de aanslag is de sterkte maal het volume
+ * van de pad. Gedempte pads sturen niets.
+ */
+export function drumNotes(kit: DrumKit, clips: DrumClip[] | undefined, map: TimeMap): { start: number; length: number; pitch: number; vel: number }[] {
+  const list = clips ?? [];
+  if (!list.length) return [];
+  const end = Math.max(...list.map((c) => c.start + c.bars));
+  const out: { start: number; length: number; pitch: number; vel: number }[] = [];
+  for (const h of hitsInRange(list, kit.patterns, 0, end, 0, map)) {
+    const pad = kit.pads.find((p) => p.id === h.padId);
+    if (!pad || pad.mute) continue;
+    const vel = Math.max(1, Math.min(127, Math.round(h.velocity * Math.pow(10, (pad.volumeDb ?? 0) / 20) * 127)));
+    out.push({ start: h.time, length: DRUM_NOTE_SEC, pitch: padNote(pad), vel });
+  }
+  return out.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
+}
+
+/**
+ * MIDI-noten op een spoor met de eigen kit als slagen, zoals `hitsInRange` ze geeft: tussen maat `from`
+ * en `to`, in seconden vanaf maat `origin`. Een noot zonder pad (geen klank in de kit) klinkt niet.
+ */
+export function noteHits(pads: Pad[], clips: MidiClip[] | undefined, from: number, to: number, origin: number, map: TimeMap): Hit[] {
+  if (!clips?.length) return [];
+  const a = map.sec(from) - 1e-9;
+  const b = map.sec(to) - 1e-9;
+  const t0 = map.sec(origin);
+  const out: Hit[] = [];
+  for (const n of notesInSeconds(clips, map)) {
+    if (n.start < a || n.start >= b) continue;
+    const pad = padForNote(pads, n.pitch);
+    if (pad) out.push({ padId: pad.id, time: n.start - t0, velocity: n.vel / 127 });
+  }
+  return out;
 }

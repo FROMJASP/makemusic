@@ -5,7 +5,6 @@
 // onderdelen daarin (stemapparaat, triads, motor, geluidsinstellingen) zijn
 // dezelfde als vroeger in de app, in de donkere kleuren van de studio.
 
-import { dropMenuOwner, setMenuOwner } from "@/lib/appMenu";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { Lang } from "@/i18n/dict";
@@ -96,16 +95,6 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
       return true;
     };
   });
-  // De menubalk van macOS: Tools en Setup.
-  useEffect(() => {
-    const via = (cmd: CommandId) => () => void winKeys.current(cmd);
-    setMenuOwner(
-      "studiomenus",
-      { "cmd:tuner": via("tuner"), "cmd:triads": via("triads"), "cmd:preferences": via("preferences"), "cmd:hotkeys": via("hotkeys"), "cmd:mapping": via("mapping"), "setup:audio": () => { setMenu(null); setWin("engine"); } },
-      { "cmd:mapping": hot.mapping },
-    );
-  });
-  useEffect(() => () => dropMenuOwner("studiomenus"), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;

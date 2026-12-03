@@ -47,8 +47,7 @@ type Phase =
   | { at: "available"; update: Update }
   | { at: "downloading"; pct: number | null }
   | { at: "restarting" }
-  | { at: "failed" }
-  | { at: "upToDate" };
+  | { at: "failed" };
 
 async function findUpdate(): Promise<Update | null> {
   const { check } = await import("@tauri-apps/plugin-updater");
@@ -116,21 +115,6 @@ export function UpdateNotice() {
     const first = setTimeout(() => look(true), 3000);
     const every = setInterval(() => look(true), 30 * 60_000);
     const onFocus = () => document.visibilityState === "visible" && look();
-    // Uit het menu (Check for updates…): meteen kijken, en zeggen als je al de nieuwste hebt.
-    const onAsk = () => {
-      last = Date.now();
-      findUpdate()
-        .then((u) => {
-          if (!alive) return;
-          if (u) setPhase({ at: "available", update: u });
-          else {
-            setPhase({ at: "upToDate" });
-            setTimeout(() => alive && setPhase((p) => (p.at === "upToDate" ? { at: "idle" } : p)), 4000);
-          }
-        })
-        .catch(() => alive && setPhase({ at: "failed" }));
-    };
-    window.addEventListener("ohmydaw:check-updates", onAsk);
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     return () => {
@@ -139,7 +123,6 @@ export function UpdateNotice() {
       clearInterval(every);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
-      window.removeEventListener("ohmydaw:check-updates", onAsk);
     };
   }, []);
 
@@ -177,7 +160,6 @@ export function UpdateNotice() {
       )}
       {phase.at === "downloading" && <div>{t.downloading(phase.pct)}</div>}
       {phase.at === "restarting" && <div>{t.restarting}</div>}
-      {phase.at === "upToDate" && <div>{t.upToDate}</div>}
       {phase.at === "failed" && (
         <>
           <div>{t.failed}</div>

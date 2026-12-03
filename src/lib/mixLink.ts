@@ -14,7 +14,7 @@ export interface RemoteStrip {
   color: string;
   db: number;
   pan: number | null;
-  kind: "click" | "chords" | "track" | "drums" | "group" | "master";
+  kind: "click" | "chords" | "track" | "group" | "master";
   output: string;
   input?: string;
   /** De effecten met hun instellingen, zodat het losse venster zelf een effectvenster kan tonen. */

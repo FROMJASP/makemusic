@@ -4,8 +4,12 @@
 //
 // - Een audiospoor zonder effecten: zijn regions, die de motor zelf afspeelt
 //   (fades en volume live, zonder iets uit te rekenen).
-// - Een drumspoor: als "stem", vooraf uitgerekend met dezelfde code als de
-//   export, vóór inserts, fader en pan. De motor speelt die af als één region.
+// - Een spoor met de eigen drumkit als instrument: de drums (patroonblokken en
+//   MIDI-blokken via de GM-map) als "stem", vooraf uitgerekend met dezelfde code
+//   als de export, vóór inserts, fader en pan. De motor speelt die af als één
+//   region, naast de gewone regions van het spoor.
+// - Een spoor met een instrument in de motor (eigen synth of plug-in): de noten
+//   van zijn MIDI-blokken en, via de GM-map, van zijn patroonblokken.
 // - De klik rekent de motor zelf.
 // - Automation: volume en pan (ook van de master) speelt de motor zelf per
 //   monster (`volumeAuto`, `panAuto`, `masterAuto`, in seconden).
@@ -24,7 +28,8 @@ import { fxKey, fxLanes, inSeconds, PAN, VOLUME, type Automation } from "@/lib/a
 import { EFFECTS, takesKey, type Effect, type EffectType } from "@/lib/effects";
 import type { FxSpec } from "@/lib/engine";
 import { liveSends, routedInserts, sendKey } from "@/lib/sends";
-import { instrumentOf, notesInSeconds, type Instrument } from "@/lib/midi";
+import { engineInstrument, notesInSeconds, playsKit, type Instrument } from "@/lib/midi";
+import { drumNotes } from "@/lib/drums";
 
 /** Een vooraf uitgerekend spoor zoals de motor het kent. */
 export interface Stem {
@@ -48,7 +53,9 @@ function playedAs(kind: NonNullable<TrackSpec["kind"]>): "regions" | "stem" | "b
       // regions en, met een instrument, zijn MIDI-blokken (de motor rekent de noten zelf).
       return "regions";
     case "drums":
-      return "stem";
+      // Van voor 0.55.0; wordt bij openen een gewoon spoor met de drumkit (adoptDrumKind). Ook zonder
+      // omzetten speelt `instrumentOf` hem als de kit: zijn drums als stem, zie `kitStem`.
+      return "regions";
     case "group":
       // Een bus in de motor, met zijn inserts live (een app van voor 0.24.0: met
       // effecten een stem van al zijn leden, zie isStemGroup).
@@ -62,9 +69,12 @@ function playedAs(kind: NonNullable<TrackSpec["kind"]>): "regions" | "stem" | "b
 
 /** Of de browser dit spoor in stereo bij zijn pan aflevert, ook als links en rechts gelijk zijn. */
 export const stemIsStereo = (song: SongData, id: string) => {
-  const k = tracksOf(song).find((t) => t.id === id)?.kind;
-  return k === "drums" || k === "group";
+  const t = tracksOf(song).find((x) => x.id === id);
+  return !!t && (t.kind === "group" || playsKit(t, song));
 };
+
+/** Of de eigen drumkit dit spoor speelt (zijn patroonblokken en MIDI-blokken): dan is er een drumstem, zoals vroeger bij een drumspoor. */
+export const kitStem = (tr: TrackSpec, song: SongData) => playsKit(tr, song) && !!tr.drums;
 
 /** De groep van een spoor, als die bestaat (een groep zit nooit in een groep). */
 export function groupOf(song: SongData, tr: TrackSpec): TrackSpec | null {
@@ -85,14 +95,14 @@ export const inStemGroup = (song: SongData, tr: TrackSpec, fx = false) => {
 };
 
 /**
- * Of een spoor als stem moet: alles wat de motor niet zelf uit regions kan
- * spelen. Met `fx` rekent de motor de inserts zelf, dan is alleen drums een
- * (droge) stem.
+ * Of een spoor een stem nodig heeft: alles wat de motor niet zelf kan spelen. Met `fx` rekent de motor
+ * de inserts zelf, dan is alleen de drumkit een (droge) stem, naast de regions van het spoor. Zonder `fx`
+ * (een app van voor 0.24.0) wordt een spoor met effecten of met de kit als geheel een stem.
  */
-export const needsStem = (tr: TrackSpec, fx = false) => {
+export const needsStem = (tr: TrackSpec, fx = false, song?: SongData) => {
   const how = playedAs(tr.kind ?? "audio");
   if (how === "bus") return isStemGroup(tr, fx);
-  return how === "stem" || (!fx && (tr.inserts?.length ?? 0) > 0);
+  return (!!song && kitStem(tr, song)) || (!fx && (tr.inserts?.length ?? 0) > 0);
 };
 
 /**
@@ -140,8 +150,16 @@ export function insertSpecs(inserts: Effect[] | undefined, lanes: Automation | u
     });
 }
 
-/** Het instrument van een MIDI-spoor zoals de motor het krijgt. */
-export function instrumentSpec(i: Instrument): NonNullable<ArrangementSpec["tracks"][number]["instrument"]> {
+/** Alle noten die het instrument van een spoor speelt, in seconden: MIDI-blokken en patroonblokken (GM-drummap). */
+export function trackNotes(song: SongData, tr: TrackSpec, map: TimeMap) {
+  const notes = notesInSeconds(song.midiClips?.[tr.id], map);
+  const drums = tr.drums ? drumNotes(tr.drums, song.drumClips?.[tr.id], map) : [];
+  return drums.length ? [...notes, ...drums].sort((a, b) => a.start - b.start || a.pitch - b.pitch) : notes;
+}
+
+/** Het instrument van een spoor zoals de motor het krijgt (de drumkit niet: die gaat als stem). */
+export function instrumentSpec(i: Exclude<Instrument, { type: "drums" }>): NonNullable<ArrangementSpec["tracks"][number]["instrument"]> {
+
   if (i.type === "synth") return { type: "synth", preset: i.preset };
   return { type: "plugin", plugin: { format: i.plugin.format, path: i.plugin.path, id: i.plugin.id, ...(i.state ? { state: i.state } : {}) } };
 }
@@ -168,12 +186,16 @@ export function stemKey(song: SongData, takes: Take[], id: string, members: stri
     });
     return hash(JSON.stringify(["group", bpm, !!song.tape, tr.inserts ?? [], fxLanes(tr.automation), parts]));
   }
-  const sound =
-    tr.kind === "drums"
-      ? [tr.drums, song.drumClips?.[tr.id] ?? []]
-      : [regionsOf(song, takes, tr.id, tracks[0].id), takes.filter((t) => t.trackId === tr.id || !t.trackId).map((t) => t.id)];
+  // De kit: zijn pads en patronen, de blokken en de MIDI-noten die hij speelt. Een droge stem (`dry`, de
+  // motor rekent inserts en regions zelf) heeft alleen de drums; anders ook de regions.
+  const kit = playsKit(tr, song) ? [tr.drums ?? null, song.drumClips?.[tr.id] ?? [], song.midiClips?.[tr.id] ?? []] : null;
+  const audio = [regionsOf(song, takes, tr.id, tracks[0].id), takes.filter((t) => t.trackId === tr.id || !t.trackId).map((t) => t.id)];
+  // Zonder MIDI en regions precies als vroeger: [kit, blokken].
+  const notes = song.midiClips?.[tr.id]?.length ?? 0;
+  const sound = kit ? (dry || !(audio[0] as unknown[]).length ? (notes ? kit : kit.slice(0, 2)) : [kit, audio]) : audio;
   const fx = dry ? "dry" : [tr.inserts ?? [], fxLanes(tr.automation)];
-  return hash(JSON.stringify(["track", bpm, !!song.tape, tr.kind ?? "audio", fx, sound, song.sections.map((s) => s.bars.length)]));
+  // Een spoor met de kit heet hier "drums", zoals een drumspoor van voor 0.55.0: dezelfde afdruk, dus na omzetten geen nieuwe stem.
+  return hash(JSON.stringify(["track", bpm, !!song.tape, kit ? "drums" : (tr.kind ?? "audio"), fx, sound, song.sections.map((s) => s.bars.length)]));
 }
 
 function hash(s: string): string {
@@ -203,7 +225,7 @@ export interface SpecInput {
 /** Welke stems er voor dit project nodig zijn. */
 export function stemsNeeded(song: SongData, skip: ReadonlySet<string> = new Set(), fx = false): string[] {
   // De akkoorden zijn een liniaal, geen geluid (Jasper, 30-11-2026): geen begeleidingsstem meer.
-  return tracksOf(song).filter((t) => needsStem(t, fx) && !skip.has(t.id) && !inStemGroup(song, t, fx)).map((t) => t.id);
+  return tracksOf(song).filter((t) => needsStem(t, fx, song) && !skip.has(t.id) && !inStemGroup(song, t, fx)).map((t) => t.id);
 }
 
 export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = false }: SpecInput): ArrangementSpec {
@@ -224,7 +246,21 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
     const inserts = insertSpecs(routed.get(tr.id), tr.automation, map);
     return inserts.length ? { inserts } : {};
   };
-  const stemTrack = (id: string, volumeDb: number, pan: number, invert = false, lanes?: Automation) => {
+  // De regions van een spoor zoals de motor ze afspeelt.
+  const regionSpecs = (tr: TrackSpec) =>
+    regionsOf(song, takes, tr.id, tracks[0].id).map((r) => ({
+      takeId: r.takeId,
+      start: map.sec(r.start),
+      offset: r.offset,
+      length: r.length,
+      fadeIn: r.fadeIn,
+      fadeOut: r.fadeOut,
+      gainDb: r.gainDb ?? 0,
+      // Alleen als hij afwijkt: een motor van voor de tape-stand kent het veld niet.
+      ...(Math.abs(speed(r) - 1) > 1e-9 ? { rate: speed(r) } : {}),
+    }));
+  // `own`: de regions die naast de stem klinken (een spoor met de drumkit en eigen opnames).
+  const stemTrack = (id: string, volumeDb: number, pan: number, invert = false, lanes?: Automation, own: ReturnType<typeof regionSpecs> = []) => {
     const st = stems[id];
     return {
       id,
@@ -233,7 +269,7 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
       audible: audible(id),
       invert,
       ...auto(lanes),
-      regions: st ? [{ takeId: st.sampleId, start: st.start, offset: 0, length: st.length, fadeIn: 0, fadeOut: 0, gainDb: 0, raw: true }] : [],
+      regions: [...own, ...(st ? [{ takeId: st.sampleId, start: st.start, offset: 0, length: st.length, fadeIn: 0, fadeOut: 0, gainDb: 0, raw: true }] : [])],
     };
   };
   // De sends die klinken (zonder kringen, uitgezette en verdwenen doelen), niveau-lijn in seconden.
@@ -254,8 +290,9 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
       ...tracks
         .filter((tr) => !skip.has(tr.id) && !inStemGroup(song, tr, fx))
         .map((tr) =>
-          needsStem(tr, fx)
-            ? { ...stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase, tr.automation), ...fxOf(tr), bus: groupOf(song, tr)?.id }
+          needsStem(tr, fx, song)
+            ? // Met `fx` is dit alleen de drumkit: zijn stem naast de eigen regions. Zonder: het hele spoor als stem.
+              { ...stemTrack(tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase, tr.automation, fx ? regionSpecs(tr) : []), ...fxOf(tr), bus: groupOf(song, tr)?.id }
             : tr.kind === "group"
               ? { id: tr.id, volumeDb: tr.volumeDb ?? 0, pan: tr.pan ?? 0, audible: audible(tr.id), invert: !!tr.phase, ...auto(tr.automation), ...fxOf(tr), isBus: true, regions: [] }
               : {
@@ -267,21 +304,12 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
                 ...auto(tr.automation),
                 ...fxOf(tr),
                 bus: groupOf(song, tr)?.id,
-                regions: regionsOf(song, takes, tr.id, tracks[0].id).map((r) => ({
-                  takeId: r.takeId,
-                  start: map.sec(r.start),
-                  offset: r.offset,
-                  length: r.length,
-                  fadeIn: r.fadeIn,
-                  fadeOut: r.fadeOut,
-                  gainDb: r.gainDb ?? 0,
-                  // Alleen als hij afwijkt: een motor van voor de tape-stand kent het veld niet.
-                  ...(Math.abs(speed(r) - 1) > 1e-9 ? { rate: speed(r) } : {}),
-                })),
-                // Met een instrument speelt de motor ook de MIDI-blokken van dit spoor.
+                regions: regionSpecs(tr),
+                // Met een instrument speelt de motor ook de MIDI-blokken van dit spoor, en de patroonblokken
+                // als noten volgens de GM-drummap (een drum-plug-in, of de eigen synth).
                 ...(() => {
-                  const inst = instrumentOf(tr, song);
-                  return inst ? { notes: notesInSeconds(song.midiClips?.[tr.id], map), instrument: instrumentSpec(inst) } : {};
+                  const inst = engineInstrument(tr, song);
+                  return inst ? { notes: trackNotes(song, tr, map), instrument: instrumentSpec(inst) } : {};
                 })(),
               },
         ),

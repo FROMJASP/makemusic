@@ -173,8 +173,9 @@ export function receivesAnything(tracks: TrackSpec[], id: string): boolean {
 
 /** Of een spoor geluid van zichzelf heeft: regions, een keuze per maat, drums of MIDI. */
 function hasOwnSound(song: SongData, tr: TrackSpec): boolean {
-  if (tr.kind === "drums" || tr.kind === "midi" || tr.kind === "group") return true;
-  return (song.regions?.[tr.id]?.length ?? 0) > 0 || (song.midiClips?.[tr.id]?.length ?? 0) > 0 || Object.keys(song.compByTrack?.[tr.id] ?? {}).length > 0;
+  // Een instrument (ook de drumkit) is eigen geluid, net als een drumspoor van voor 0.55.0.
+  if (tr.kind === "drums" || tr.kind === "midi" || tr.kind === "group" || tr.instrument) return true;
+  return (song.regions?.[tr.id]?.length ?? 0) > 0 || (song.drumClips?.[tr.id]?.length ?? 0) > 0 || (song.midiClips?.[tr.id]?.length ?? 0) > 0 || Object.keys(song.compByTrack?.[tr.id] ?? {}).length > 0;
 }
 
 /**

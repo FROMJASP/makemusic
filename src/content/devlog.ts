@@ -14,6 +14,20 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.55.0",
+    title: "Drums are an instrument",
+    items: [
+      "There's no separate drum track anymore. Any track becomes a drum track when you pick Drums as its instrument: from the instrument button, right-click the track header (Instrument…), the insert menu in the mixer, or the sequencer itself.",
+      "Pattern blocks and MIDI blocks live on the same track. MIDI notes on a Drums track play the kit through the General MIDI drum map, so a recorded or imported drum part sounds right away.",
+      "Pick another instrument in the sequencer, like EZdrummer, a sampler or a synth, and your patterns play it as General MIDI notes. Each pad shows its note, and you can change it to match your plug-in.",
+      "Projects with the old drum tracks open as before and sound exactly the same.",
+    ],
+    media: [
+      { src: "/devlog/drums.jpg", alt: "A drum track with a pattern block and a MIDI fill on the same lane, and the sequencer below with its instrument menu open: Keys, Bass, Pluck, Pad, Lead and Drums", caption: "Patterns and MIDI on one track; choose the instrument in the sequencer." },
+    ],
+  },
+  {
+    date: "2026-12-03",
     title: "Arm follows selection, a tidier View menu",
     items: [
       "Arm follows selection: click a track and it's ready to record, the others stop being armed. Turn it on in the Record menu (right-click Record). The Voice-over workspace has it on.",

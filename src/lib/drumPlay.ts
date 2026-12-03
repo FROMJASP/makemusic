@@ -3,7 +3,8 @@
 
 import type { TimeMap } from "./tempoMap";
 import { renderDrum, type DrumSound } from "./drumSynth";
-import { hitsInRange, type DrumClip, type DrumKit } from "./drums";
+import { hitsInRange, noteHits, type DrumClip, type DrumKit } from "./drums";
+import type { MidiClip } from "./midi";
 
 const buffers = new WeakMap<BaseAudioContext, Map<DrumSound, AudioBuffer>>();
 
@@ -50,7 +51,7 @@ export function scheduleDrums(
   ctx: BaseAudioContext,
   kit: DrumKit,
   clips: DrumClip[],
-  o: { startAt: number; originBar: number; from: number; to: number; map: TimeMap; now: number },
+  o: { startAt: number; originBar: number; from: number; to: number; map: TimeMap; now: number; notes?: MidiClip[] },
   out: AudioNode,
 ): AudioBufferSourceNode[] {
   const chains = new Map<string, AudioNode>();
@@ -66,7 +67,10 @@ export function scheduleDrums(
   }
   const sources: AudioBufferSourceNode[] = [];
   let openHat: AudioBufferSourceNode | null = null;
-  for (const h of hitsInRange(clips, kit.patterns, o.from, o.to, o.originBar, o.map)) {
+  // MIDI-blokken op hetzelfde spoor spelen de kit via de GM-map; zonder blijft het precies als vroeger.
+  let hits = hitsInRange(clips, kit.patterns, o.from, o.to, o.originBar, o.map);
+  if (o.notes?.length) hits = [...hits, ...noteHits(kit.pads, o.notes, o.from, o.to, o.originBar, o.map)].sort((a, b) => a.time - b.time);
+  for (const h of hits) {
     const pad = kit.pads.find((p) => p.id === h.padId);
     const chain = chains.get(h.padId);
     if (!pad || !chain) continue;

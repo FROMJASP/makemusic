@@ -558,7 +558,16 @@ nooit een tweede.
   `hitsInRange` en de tekening (`clipPhase`) volgen die, ook bij links bijsnijden en `placeClip`.
 - **Oude projecten in de app** (stap 5, 1-12-2026): met mappen gaan ze niet meer open,
   alleen verplaatsen (`OldProjectGate`, Projects zonder link). Tabellen blijven voorlopig.
-- **Drumsporen** (+ in de sporenlijst, "Drum track"): een sequencer zoals de
+- **Drums zijn een instrument** (3-12-2026, app 0.55.0, Jasper: geen aparte spoorsoorten, alles in
+  `docs/midi.md`): `Instrument` `{ type: "drums" }` (de kit) naast synth en plug-in, op een gewoon spoor.
+  Geen "Drum track" meer in + New track; kiezen via de instrumentknop, rechtsklik in de kop (Instrument...),
+  het insertmenu (ook Mix) of de sequencer (`takeKit`). Patroonblokken (`drumClips`) en MIDI-blokken liggen
+  op dezelfde baan (`clipsIn`/`putClips`, discriminator `patternId`). De kit speelt ook MIDI-blokken via de
+  GM-map (`noteHits`); een synth of plug-in krijgt de patronen als GM-noten (`drumNotes`, `trackNotes`,
+  `Pad.note`, `GM_NOTE`). Oud `kind: "drums"`: `adoptDrumKind` bij openen, `instrumentOf` kent het ook
+  zonder omzetten; spec en stemafdruk blijven gelijk (`verify:native`, parity `drumoud`, vingerafdruk
+  `drumspoor:` in de uitvoer van `verify:parity`). Kit-sporen hebben geen ● en I. Test: `.qa-out/site/drums.mjs`.
+- **Drumsequencer**: een sequencer zoals de
   channel rack van FL Studio (`DrumEditor.tsx`), patroonblokken op de tijdlijn
   (`DrumClip.tsx`, `SongData.drumClips`), de kit en patronen in
   `TrackSpec.drums`. Klanken worden uitgerekend in `drumSynth.ts` (geen samples,
@@ -877,9 +886,9 @@ nooit een tweede.
   30-11-2026, "ja" op het voorstel): alles nieuw gaat in de motor. De site wordt
   de plek voor downloaden; de studio in de browser gaat weg zodra de motor alles
   kan. Tot dan blijft hij staan zoals hij is.
-- **Drums in de motor** gaan als "stem": per spoor vooraf uitgerekend met de code
+- **Drums in de motor** (de kit, `kitStem`) gaan als "stem": per spoor vooraf uitgerekend met de code
   van de export (`renderStem` in bounce.ts), vóór inserts, fader en pan, en als één
-  region (`raw`, niet afgerond) in de motor. Opnieuw alleen als dat spoor verandert
+  region (`raw`, niet afgerond) in de motor, na de eigen regions van het spoor. Opnieuw alleen als dat spoor verandert
   (`stemKey`). De inserts rekent de motor zelf (`fx` in `buildSpec`, `engineFx()`,
   `FX_MIN_VERSION` 0.24.0, stems dan `dry`). Een app van voor 0.24.0 krijgt het oude:
   sporen met effecten en groepen met effecten als stem met de effecten erin, geen

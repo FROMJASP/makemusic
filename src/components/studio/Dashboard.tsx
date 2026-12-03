@@ -9,8 +9,7 @@ import { Select } from "./Select";
 import { askConfirm } from "./Dialog";
 import { Brand } from "@/components/Brand";
 import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { dropMenuOwner, setMenuOwner } from "@/lib/appMenu";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 const noSubscribe = () => () => {};
 import { useRouter } from "next/navigation";
@@ -271,20 +270,6 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
   const count = recentShown.length + older.length;
   const [creating, setCreating] = useState(false);
   const formOpen = creating || (count === 0 && !q);
-  // De menubalk van macOS: File > New project en Open…, ook als je uit de studio komt (?new=1, ?open=1).
-  const openFileRef = useRef(openFile);
-  useEffect(() => {
-    openFileRef.current = openFile;
-  });
-  useEffect(() => {
-    setMenuOwner("projects", { "file:new": () => setCreating(true), "file:open": () => void openFileRef.current() });
-    const p = new URLSearchParams(window.location.search);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- eenmalig, uit het adres (File > New project)
-    if (p.get("new")) setCreating(true);
-    if (p.get("open")) void openFileRef.current();
-    if (p.get("new") || p.get("open")) window.history.replaceState(null, "", "/studio");
-    return () => dropMenuOwner("projects");
-  }, []);
   /** Een korte datum: vandaag alleen de tijd, anders dag en maand. */
   const when = (iso: string) => {
     const d = new Date(iso);

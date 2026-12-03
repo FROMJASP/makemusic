@@ -15,8 +15,10 @@ import { askConfirm } from "./Dialog";
 import { useEffect, useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import type { TrackSpec } from "@/lib/song";
+import { pitchName } from "@/lib/midi";
 import {
   emptyHits,
+  padNote,
   grooveHits,
   GROOVES,
   patternBars,
@@ -36,8 +38,12 @@ import { getMixer } from "@/lib/mixer";
 export interface FloatBox { x: number; y: number; w: number; h: number }
 
 export function DrumEditor({
-  track, patternId, bpm, s, clips, followRef, float, onFloat, onKit, onPattern, onClose,
+  track, patternId, bpm, s, clips, followRef, float, onFloat, onKit, onPattern, onClose, instrument, external = false,
 }: {
+  /** De instrumentknop van het spoor (kiezen: de eigen kit, de synth of een plug-in). */
+  instrument?: React.ReactNode;
+  /** Een ander instrument dan de eigen kit speelt de patronen (via de GM-drummap): dan per pad de noot, geen klank van de kit. */
+  external?: boolean;
   track: TrackSpec;
   patternId: string;
   bpm: number;
@@ -280,6 +286,7 @@ export function DrumEditor({
         }}
       >
         <span className="ttl">{track.name}</span>
+        {instrument}
         <Select value={pattern.id} onChange={(e) => onPattern(e.target.value)} title={s.patternWord}>
           {kit.patterns.map((p) => (
             <option key={p.id} value={p.id}>{p.name}</option>
@@ -342,9 +349,11 @@ export function DrumEditor({
         </Select>
         <button className="b dark" title={s.clearPattern} onClick={() => editPattern((p) => ({ ...p, hits: emptyHits(kit.pads, p.steps) }))}>{s.clear}</button>
         <span className="sp" />
-        <button className={`b ${previewing ? "on" : ""}`} onClick={() => setPreviewing((v) => !v)}>
-          {previewing ? s.stopPattern : s.playPattern}
-        </button>
+        {!external && (
+          <button className={`b ${previewing ? "on" : ""}`} onClick={() => setPreviewing((v) => !v)}>
+            {previewing ? s.stopPattern : s.playPattern}
+          </button>
+        )}
         <button className="b dark" title={float ? s.dockWindow : s.floatWindow} onClick={() => (float ? onFloat(null) : popOut())}>
           {float ? "▁" : "⧉"}
         </button>
@@ -359,9 +368,9 @@ export function DrumEditor({
                 className={`pn ${vpad?.id === pad.id ? "vsel" : ""}`}
                 onPointerDown={() => {
                   setVelPad(pad.id);
-                  void audition(pad.id);
+                  if (!external) void audition(pad.id);
                 }}
-                title={s.auditionHint}
+                title={external ? undefined : s.auditionHint}
               >{s.drumNames[pad.sound]}</button>
               <button
                 className={`b mute ${pad.mute ? "on" : ""}`}
@@ -372,6 +381,16 @@ export function DrumEditor({
                 value={pad.volumeDb ?? 0}
                 onChange={(e) => onKit((k) => ({ ...k, pads: k.pads.map((p) => (p.id === pad.id ? { ...p, volumeDb: Number(e.target.value) } : p)) }))}
               />
+              {external ? (
+                <input
+                  className="tune note num" type="number" min={0} max={127} step={1} title={`${s.padNote}: ${pitchName(padNote(pad))}`}
+                  value={padNote(pad)}
+                  onChange={(e) => {
+                    const n = Math.max(0, Math.min(127, Math.round(Number(e.target.value) || 0)));
+                    onKit((k) => ({ ...k, pads: k.pads.map((p) => (p.id === pad.id ? { ...p, note: n } : p)) }));
+                  }}
+                />
+              ) : (<>
               <input
                 className="pan" type="range" min={-1} max={1} step={0.05} title={s.padPan}
                 value={pad.pan ?? 0}
@@ -383,6 +402,7 @@ export function DrumEditor({
                 value={pad.tune ?? 0}
                 onChange={(e) => onKit((k) => ({ ...k, pads: k.pads.map((p) => (p.id === pad.id ? { ...p, tune: Math.max(-12, Math.min(12, Math.round(Number(e.target.value) || 0))) } : p)) }))}
               />
+              </>)}
               <div className="steps">
                 {beats.map((i) => {
                   const v = row[i] ?? 0;

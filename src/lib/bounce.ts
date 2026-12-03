@@ -11,6 +11,7 @@ import { timeMap } from "./tempoMap";
 import { decodedTake, scheduleRegion } from "./comp";
 import { guideBar } from "./audio";
 import { scheduleDrums } from "./drumPlay";
+import { playsKit } from "./midi";
 import { connectChain, keyInputs, type Effect } from "./effects";
 import { loadKeyComp } from "./keyComp";
 import { automateChannel, isActive, VOLUME, type Automation, type AutoWindow } from "./automation";
@@ -212,9 +213,9 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   for (const tr of tracks) {
     if (tr.kind === "group" || !wants(tr.id)) continue;
     const ch = strips.get(tr.id)!.input;
-    if (tr.kind === "drums" && tr.drums) {
-      scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, map, now: 0 }, ch);
-      continue;
+    // De eigen drumkit: patroonblokken en MIDI-blokken (GM-map); de regions van het spoor klinken erbij.
+    if (playsKit(tr, o.song) && tr.drums) {
+      scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, map, now: 0, notes: o.song.midiClips?.[tr.id] }, ch);
     }
     for (const r of regionsOf(o.song, o.takes, tr.id, first)) {
       const rate = speed(r);
@@ -298,9 +299,8 @@ export async function bounce(
     (senders.get(t.id) ?? []).some((id) => hasSound(tracks.find((x) => x.id === id)!)) ||
     (t.kind === "group"
       ? tracks.some((m) => m.group === t.id && m.kind !== "group" && hasSound(m))
-      : t.kind === "drums"
-        ? (o.song.drumClips?.[t.id] ?? []).some((c) => c.start < o.to && c.start + c.bars > o.from)
-        : regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && map.barAfter(r.start, r.length / speed(r)) > o.from));
+      : (playsKit(t, o.song) && [...(o.song.drumClips?.[t.id] ?? []), ...(o.song.midiClips?.[t.id] ?? [])].some((c) => c.start < o.to && c.start + c.bars > o.from)) ||
+        regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && map.barAfter(r.start, r.length / speed(r)) > o.from));
   const parts: { id: string; name: string }[] = tracks.filter(hasSound).map((t) => ({ id: t.id, name: t.name }));
   if (o.chords) parts.push({ id: "__chords", name: names.chords });
   if (o.click) parts.push({ id: "__click", name: names.click });
@@ -364,20 +364,23 @@ export async function renderStem(song: SongData, takes: Take[], id: string, samp
     // groepsfader (die doet de motor).
     for (const m of tracks.filter((t) => members.includes(t.id))) {
       const min = channelIn(ctx, { db: m.volumeDb, pan: m.pan, inserts: m.inserts, invert: !!m.phase, lanes: m.automation }, input, win);
-      if (m.kind === "drums" && m.drums) {
-        scheduleDrums(ctx, m.drums, song.drumClips?.[m.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0 }, min);
-      } else {
-        for (const r of regionsOf(song, takes, m.id, tracks[0].id)) {
-          const buffer = await decodedTake(r.takeId);
-          if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: 0, map, from: 0, to: total, now: 0, rate: speed(r) }, min);
-        }
+      if (playsKit(m, song) && m.drums) {
+        scheduleDrums(ctx, m.drums, song.drumClips?.[m.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0, notes: song.midiClips?.[m.id] }, min);
+      }
+      for (const r of regionsOf(song, takes, m.id, tracks[0].id)) {
+        const buffer = await decodedTake(r.takeId);
+        if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: 0, map, from: 0, to: total, now: 0, rate: speed(r) }, min);
       }
     }
     return ctx.startRendering();
   }
-  if (tr.kind === "drums" && tr.drums) {
-    scheduleDrums(ctx, tr.drums, song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0 }, input);
-  } else {
+  // De drumkit: de drums. Een droge stem (de motor rekent regions en inserts zelf) heeft alleen die;
+  // anders (een oudere app, het hele spoor als stem) ook de regions.
+  const kit = playsKit(tr, song) && !!tr.drums;
+  if (kit) {
+    scheduleDrums(ctx, tr.drums!, song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0, notes: song.midiClips?.[tr.id] }, input);
+  }
+  if (!kit || !dry) {
     for (const r of regionsOf(song, takes, tr.id, tracks[0].id)) {
       const buffer = await decodedTake(r.takeId);
       if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: 0, map, from: 0, to: total, now: 0, rate: speed(r) }, input);

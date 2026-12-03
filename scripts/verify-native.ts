@@ -11,7 +11,8 @@ import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } fr
 import { defaultKit } from "../src/lib/drums";
 import { constantMap, TimeMap } from "../src/lib/tempoMap";
 import { bars, type SongData } from "../src/lib/song";
-import { adoptMidiKind } from "../src/lib/midi";
+import { adoptDrumKind, adoptMidiKind, instrumentOf } from "../src/lib/midi";
+import { usesMidi } from "../src/lib/engineBounce";
 import { newEffect, newPluginEffect } from "../src/lib/effects";
 import { fxKey, paramsOf, sorted, valueAt } from "../src/lib/automation";
 
@@ -290,6 +291,60 @@ check("tempokaart: lus in 3/4", takeSegments({ ...base, map: meter, to: 4, loopi
   check("zonder instrument: Keys", [mt?.instrument, mt?.volumeDb, mt?.pan, mt?.regions.length], [{ type: "synth", preset: "keys" }, -2, 0.3, 0]);
   check("preset gaat mee", ms.tracks.find((t) => t.id === "p")?.instrument, { type: "synth", preset: "pluck" });
   check("instrument-plug-in gaat mee met zijn toestand", ms.tracks.find((t) => t.id === "v")?.instrument, { type: "plugin", plugin: { format: "clap", path: "/p/Surge.clap", id: "org.surge", state: "QQ==" } });
+}
+
+// Drums als instrument (0.55.0): een oud drumspoor wordt een gewoon spoor met de drumkit, met precies
+// dezelfde spec; een spoor kan regions, MIDI-blokken en patroonblokken samen hebben; een ander instrument
+// krijgt de patronen als GM-noten.
+{
+  const kit = defaultKit("Beat");
+  const base = (tracks: SongData["tracks"]): SongData => ({
+    key: { tonic: "C", mode: "major" },
+    bpm: 120,
+    sections: [{ id: "a", name: "A", bars: bars(4) }],
+    tracks,
+    drumClips: { d: [{ id: "c", patternId: kit.patterns[0].id, start: 1, bars: 1 }] },
+  });
+  const oldSong = base([{ id: "d", name: "Drums", channel: 0, armed: false, kind: "drums", drums: kit, volumeDb: -6, pan: 0.2, inserts: [newEffect("comp")] }]);
+  const st = { d: { sampleId: "S-d", start: 2, length: 1 } };
+  for (const fx of [false, true]) {
+    const before = buildSpec({ song: oldSong, takes: [], audible: () => true, stems: st, fx });
+    const opened = structuredClone(oldSong);
+    check(`oud drumspoor wordt omgezet (fx ${fx})`, [adoptDrumKind(opened), opened.tracks![0].kind, opened.tracks![0].instrument, opened.regions?.d], [true, undefined, { type: "drums" }, []]);
+    const after = buildSpec({ song: opened, takes: [], audible: () => true, stems: st, fx });
+    // Zelfde velden in dezelfde volgorde (de inserts hebben een eigen id, die blijft gelijk).
+    check(`omgezet drumspoor: zelfde spec (fx ${fx})`, JSON.stringify(after), JSON.stringify(before));
+    check(`omgezet drumspoor is een stem (fx ${fx})`, stemsNeeded(opened, new Set(), fx), ["d"]);
+  }
+  check("zelfde afdruk voor en na omzetten", stemKey((() => { const o = structuredClone(oldSong); adoptDrumKind(o); return o; })(), [], "d", [], true), stemKey(oldSong, [], "d", [], true));
+  // Patroonblokken zonder gekozen instrument: de kit.
+  const auto = base([{ id: "d", name: "Beat", channel: 0, armed: false, drums: kit }]);
+  check("patroonblokken zonder instrument spelen de kit", [instrumentOf(auto.tracks![0], auto), stemsNeeded(auto, new Set(), true)], [{ type: "drums" }, ["d"]]);
+  // De kit met eigen regions: die speelt de motor zelf, de stem komt erbij.
+  const mixed: SongData = { ...auto, regions: { d: [{ id: "r", takeId: "t1", start: 0, offset: 0, length: 1, fadeIn: 0, fadeOut: 0 }] } };
+  const mspec = buildSpec({ song: mixed, takes: [take("t1", "d")], audible: () => true, stems: st, fx: true });
+  check("kit met regions: regions en de stem", mspec.tracks[0].regions.map((r) => [r.takeId, !!r.raw]), [["t1", false], ["S-d", true]]);
+  check("kit met regions zonder fx: alles in de stem", buildSpec({ song: mixed, takes: [take("t1", "d")], audible: () => true, stems: st }).tracks[0].regions.map((r) => r.takeId), ["S-d"]);
+  check("kit-stem met regions zonder fx kent de regions", stemKey(mixed, [take("t1", "d")], "d") !== stemKey(auto, [], "d"), true);
+  check("droge kit-stem niet", stemKey(mixed, [take("t1", "d")], "d", [], true), stemKey(auto, [], "d", [], true));
+  // Een plug-in speelt de patronen: geen stem, de slagen als GM-noten (120 bpm: een maat 2 s, een zestiende 0,125 s).
+  const plug = base([{ id: "d", name: "EZ", channel: 0, armed: false, drums: kit, instrument: { type: "plugin", plugin: { format: "vst3", path: "/p/EZ.vst3", id: "ez", name: "EZdrummer" } } }]);
+  check("plug-in: geen stem", stemsNeeded(plug, new Set(), true), []);
+  const ps = buildSpec({ song: plug, takes: [], audible: () => true, stems: {}, fx: true }).tracks[0];
+  // Popgroove: kick op 1, 7 en 9, snare op 5 en 13 (accent), hihat elke achtste.
+  const n = ps.notes ?? [];
+  check("plug-in: eerste slagen", n.slice(0, 3), [
+    { start: 2, length: 0.02, pitch: 36, vel: 102 },
+    { start: 2, length: 0.02, pitch: 42, vel: 102 },
+    { start: 2.25, length: 0.02, pitch: 42, vel: 102 },
+  ]);
+  check("plug-in: snare met accent op tel 2", n.find((x) => x.pitch === 38), { start: 2.5, length: 0.02, pitch: 38, vel: 127 });
+  check("plug-in: aantal slagen (3 kick, 2 snare, 8 hihat)", n.length, 13);
+  // Een MIDI-blok op hetzelfde spoor gaat er tussendoor, op volgorde.
+  const both: SongData = { ...plug, midiClips: { d: [{ id: "m", start: 0, bars: 1, notes: [{ id: "x", pitch: 49, start: 0, length: 1, vel: 80 }] }] } };
+  const bn = buildSpec({ song: both, takes: [], audible: () => true, stems: {}, fx: true }).tracks[0].notes ?? [];
+  check("MIDI-blok en patroon samen", [bn.length, bn[0]], [14, { start: 0, length: 0.5, pitch: 49, vel: 80 }]);
+  check("export via de motor bij een plug-in met patronen", [usesMidi(plug), usesMidi(auto)], [true, false]);
 }
 
 if (failures) {

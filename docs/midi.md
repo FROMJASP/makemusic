@@ -26,10 +26,51 @@ audioplugins op is het audiotrack".
   MIDI-ingang en weer opnameknoppen.
 - Projecten uit 0.39.0 met `kind: "midi"` worden bij openen een gewoon spoor met een instrument
   (`adoptMidiKind`).
-- **Drumsporen** blijven voorlopig zoals ze zijn (eigen sequencer en patroonblokken). Later kunnen
-  ze opgaan in dit model: de drumsynth wordt een instrument (`drumSynth` naar de motor, een pad per
-  toonhoogte zoals GM-drums) en een patroonblok een MIDI-blok met een stappenweergave in de piano
-  roll. Pas doen als instrument-plug-ins werken, zodat een drum-plug-in hetzelfde pad volgt.
+- **Drumsporen bestaan niet meer als soort** (0.55.0): de drumkit is een instrument. Zie "Drums als
+  instrument" hieronder.
+
+## Drums als instrument (0.55.0)
+
+Jasper (3-12-2026): geen aparte spoorsoorten, wat een spoor is volgt uit wat je ermee doet.
+
+**Gekozen: patroonblokken blijven patroonblokken, naast MIDI-blokken op hetzelfde spoor.** Het
+alternatief (een patroonblok als MIDI-blok met een stappenweergave) gooit weg wat een patroon is:
+één patroon dat zich herhaalt en dat je op één plek aanpast, met swing per patroon. Bovendien zou het
+geluid van oude projecten dan door een nieuwe weg gaan, en die moeten bit voor bit gelijk blijven.
+Zo is het eenvoudiger en sterker:
+
+- `Instrument` heeft drie soorten: `synth` (eigen instrument), `drums` (de eigen kit uit
+  `drumSynth.ts`) en `plugin`. De pads en patronen staan zoals altijd in `TrackSpec.drums`, de blokken
+  in `SongData.drumClips`.
+- `instrumentOf`: een gekozen instrument; anders patroonblokken de kit, MIDI-blokken Keys; een spoor
+  met `kind: "drums"` (van voor 0.55.0) is de kit. `playsKit` en `engineInstrument` (synth of plug-in)
+  zeggen welk pad het geluid neemt.
+- **Wat speelt wat.** Het instrument speelt alle blokken van het spoor:
+  - de kit: patroonblokken, en MIDI-blokken via de GM-drummap (`noteHits`, `padForNote`). Het geluid
+    rekent de bestaande code van de export uit (`scheduleDrums`, als stem in de motor, `kitStem`); de
+    eigen regions van het spoor speelt de motor ernaast. Geen nieuwe geluidsweg.
+  - de synth of een plug-in: MIDI-blokken, en patroonblokken als GM-noten (`drumNotes`, `trackNotes`
+    in nativeSpec.ts): elke slag de noot van zijn pad (`Pad.note`, anders `GM_NOTE` van zijn klank:
+    kick 36, snare 38, clap 39, hihat dicht 42 en open 46, lage tom 45, hoge tom 50, crash 49), 20 ms
+    lang, aanslag = sterkte maal het volume van de pad. Gedempte pads sturen niets. Zo stuurt een patroon
+    EZdrummer, Superior of een sampler aan. Export dan via de motor (`usesMidi`).
+- **Oude projecten**: `adoptDrumKind` bij openen (EditWindow): `kind` weg, `instrument: { type: "drums" }`,
+  een lege regions-lijst (oude takes zonder spoor komen er zo nooit op). De spec voor de motor is
+  dezelfde als vroeger, veld voor veld (`verify:native`), de stemafdruk ook (dus geen nieuwe stem), en
+  `verify:parity` heeft variant `drumoud` (zonder omzetten). Vingerafdruk van wat de motor voor het
+  drumspoor krijgt: in de uitvoer van `verify:parity` (`drumspoor: spec ... stem ...`); de spec bleef
+  `d0a0381b...`, de stem een van de waarden die Chromium ook vroeger gaf (offline renderen wisselt tussen
+  een paar uitkomsten).
+- **Scherm**: "+ New track" heeft geen Drum track meer. De kit kies je als instrument: de instrumentknop
+  in de kop, rechtsklik in de kop (Instrument...), het insertmenu (ook in Mix en het losse Mix-venster) en
+  de sequencer zelf. Kiezen op een spoor zonder sequencer maakt er een, met een eerste patroon als blok (over
+  het hele stuk, of vanaf de cursor als er al iets staat), en opent de sequencer (in Mix zwevend). Een
+  spoor met een sequencer heeft de patroonknop in de kop; dubbelklik op de baan maakt een patroonblok.
+  Blokken op één baan overlappen niet, welke soort ook (`clipsIn`/`putClips` in EditWindow). Met een
+  ander instrument toont de sequencer per pad de MIDI-noot (aan te passen) in plaats van pan en stemming,
+  en geen "Patroon spelen" (dat zou de kit laten horen). De kit heeft geen ● en I: hij speelt niet live.
+- **Nog niet**: de kit live spelen vanaf een keyboard (de kit zit niet in de motor), patronen voorluisteren
+  met een plug-in, stemming en pan per pad naar een plug-in.
 
 ## Uitgangspunten
 
@@ -126,7 +167,13 @@ een nieuw instrumentspoor eronder met zijn naam. `writeSmf`: rechtsklik op een b
 - `verify:theory`: blokken knippen, noten binnen een blok, quantize, naar seconden.
 - `verify:native`: een spoor met MIDI krijgt noten en een instrument, zonder MIDI niet; `adoptMidiKind`.
 - `verify:parity` variant "midi": de motor tegen een onafhankelijke rekensom van dezelfde
-  synthformule in JavaScript (alleen in de controle, niet in de studio).
+  synthformule in JavaScript (alleen in de controle, niet in de studio); met een MIDI-blok op het
+  drumspoor (de kit) en een patroonblok op een synthspoor (GM-noten). Variant `drumoud`: het drumspoor
+  zonder omzetten.
+- `verify:theory`: GM-drummap, noot naar pad, patroon als noten (met de hand uitgerekend).
+- `verify:native`: oud drumspoor omgezet geeft dezelfde spec en afdruk; kit met regions; plug-in krijgt
+  de slagen als noten.
+- `.qa-out/site/drums.mjs`: kit kiezen in kop, sequencer en Mix; GM-noten; oud project openen.
 - `cargo test`: synth in stukjes gelijk aan in een keer, geen tik bij begin en eind.
 - `.qa-out/site/midi.mjs`: het scherm headless.
 - `cargo test -p ohmydaw-engine midiin`: berichten, sustain, noten uit berichten, lusrondes, live stemmen, opnameplek.

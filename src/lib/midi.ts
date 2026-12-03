@@ -35,27 +35,45 @@ export const SYNTH_PRESETS = ["keys", "bass", "pluck", "pad", "lead"] as const;
 export type SynthPreset = (typeof SYNTH_PRESETS)[number];
 export const PRESET_NAMES: Record<SynthPreset, string> = { keys: "Keys", bass: "Bass", pluck: "Pluck", pad: "Pad", lead: "Lead" };
 
-/** Wat een MIDI-spoor laat klinken. */
+/**
+ * Wat een spoor laat klinken: het eigen instrument (een preset), de eigen drumkit ("drums": de klanken
+ * uit drumSynth.ts, met de pads en patronen in `TrackSpec.drums`), of een instrument-plug-in.
+ */
 export type Instrument =
   | { type: "synth"; preset: SynthPreset }
+  | { type: "drums" }
   | { type: "plugin"; plugin: { format: "clap" | "vst3" | "au"; path: string; id: string; name: string; vendor?: string }; state?: string };
 
 export const DEFAULT_INSTRUMENT: Instrument = { type: "synth", preset: "keys" };
+export const DRUM_KIT: Instrument = { type: "drums" };
 
 /** Of een spoor MIDI-blokken met inhoud heeft (of een leeg blok: ook dan is het een instrumentspoor). */
 export const hasMidi = (d: { midiClips?: Record<string, MidiClip[]> }, trackId: string) => (d.midiClips?.[trackId]?.length ?? 0) > 0;
+/** Of een spoor patroonblokken heeft (met een kit om ze uit te lezen). */
+export const hasPatterns = (tr: { id: string; drums?: unknown }, d: { drumClips?: Record<string, unknown[]> }) => !!tr.drums && (d.drumClips?.[tr.id]?.length ?? 0) > 0;
+
+type InstTrack = { kind?: string; instrument?: Instrument; id: string; drums?: unknown };
+type InstSong = { midiClips?: Record<string, MidiClip[]>; drumClips?: Record<string, unknown[]> };
 
 /**
- * Wat de MIDI-blokken van een spoor speelt, of null voor een gewoon audiospoor. Een gekozen instrument
- * maakt een spoor een instrumentspoor; MIDI-blokken zonder gekozen instrument spelen het eigen instrument.
+ * Wat de blokken van een spoor speelt, of null voor een gewoon audiospoor. Een gekozen instrument maakt
+ * een spoor een instrumentspoor; zonder keuze spelen patroonblokken de eigen drumkit en MIDI-blokken
+ * het eigen instrument. Een drumspoor van voor 0.55.0 (`kind: "drums"`) is de drumkit.
  */
-export function instrumentOf(
-  tr: { kind?: string; instrument?: Instrument; id: string },
-  d: { midiClips?: Record<string, MidiClip[]> },
-): Instrument | null {
-  if (tr.kind === "drums" || tr.kind === "group") return null;
-  return tr.instrument ?? (hasMidi(d, tr.id) ? DEFAULT_INSTRUMENT : null);
+export function instrumentOf(tr: InstTrack, d: InstSong): Instrument | null {
+  if (tr.kind === "group") return null;
+  if (tr.kind === "drums") return DRUM_KIT;
+  return tr.instrument ?? (hasPatterns(tr, d) ? DRUM_KIT : hasMidi(d, tr.id) ? DEFAULT_INSTRUMENT : null);
 }
+
+/** Of de eigen drumkit dit spoor speelt (dan rekent de export van de browser de drums uit, als stem). */
+export const playsKit = (tr: InstTrack, d: InstSong) => instrumentOf(tr, d)?.type === "drums";
+
+/** Of het instrument van dit spoor in de motor klinkt (het eigen instrument of een plug-in), niet de kit. */
+export const engineInstrument = (tr: InstTrack, d: InstSong): Exclude<Instrument, { type: "drums" }> | null => {
+  const i = instrumentOf(tr, d);
+  return i && i.type !== "drums" ? i : null;
+};
 
 /** Sporen van app 0.39.0 met `kind: "midi"` worden een gewoon spoor met een instrument. */
 export function adoptMidiKind(d: { tracks?: { kind?: string; instrument?: Instrument }[] }): boolean {
@@ -69,9 +87,27 @@ export function adoptMidiKind(d: { tracks?: { kind?: string; instrument?: Instru
   return changed;
 }
 
+/**
+ * Drumsporen van voor 0.55.0 (`kind: "drums"`) worden een gewoon spoor met de drumkit als instrument.
+ * Pads, patronen en blokken blijven zoals ze waren, dus het klinkt precies hetzelfde. Zo'n spoor had
+ * nooit regions: een lege lijst voorkomt dat oude takes zonder spoor erop belanden.
+ */
+export function adoptDrumKind(d: { tracks?: { id: string; kind?: string; instrument?: Instrument }[]; regions?: Record<string, unknown[]> }): boolean {
+  let changed = false;
+  for (const t of d.tracks ?? []) {
+    if (t.kind !== "drums") continue;
+    delete t.kind;
+    t.instrument ??= { ...DRUM_KIT };
+    d.regions = { ...(d.regions ?? {}) };
+    d.regions[t.id] ??= [];
+    changed = true;
+  }
+  return changed;
+}
+
 export const instrumentName = (i: Instrument | undefined) => {
   const x = i ?? DEFAULT_INSTRUMENT;
-  return x.type === "synth" ? PRESET_NAMES[x.preset] ?? "Keys" : x.plugin.name;
+  return x.type === "synth" ? PRESET_NAMES[x.preset] ?? "Keys" : x.type === "drums" ? "Drums" : x.plugin.name;
 };
 
 let seq = 0;
