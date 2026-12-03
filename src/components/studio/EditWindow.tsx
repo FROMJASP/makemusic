@@ -10,7 +10,7 @@
 // hertekenen.
 
 import { Select } from "./Select";
-import { askConfirm } from "./Dialog";
+import { askConfirm, askText } from "./Dialog";
 import { Brand } from "@/components/Brand";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song, Take } from "@/db/schema";
@@ -47,12 +47,13 @@ import { autoBar, autoId, autoPlaying, setAutoBar, setAutoLanes as setLiveLanes,
 import { AutoWriter, withLanes, type WriterEnv } from "@/lib/autoWrite";
 import { moveTo, orderOf } from "@/lib/trackOrder";
 import { useFlip } from "./useFlip";
-import { setCapture, useCaptureSettings } from "@/lib/captureSettings";
+import { captureNow, setCapture, useCaptureSettings } from "@/lib/captureSettings";
 import { CaptureStrip, type CaptureDrop } from "./CaptureStrip";
 import { HeaderCustomizer } from "./HeaderCustomizer";
 import { ToolbarCustomizer } from "./ToolbarCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
-import { activeWorkspace, pullWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
+import { activeWorkspace, allWorkspaces, applyWorkspace, pullWorkspaces, saveWorkspace, type WorkspaceStudio } from "@/lib/workspace";
+import { dropMenuOwner, setMenuOwner } from "@/lib/appMenu";
 import { DEFAULT_ZONES, layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type ToolBlock, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
 import { MeterFader } from "./MeterFader";
 
@@ -4487,6 +4488,37 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }
     };
   });
+  // De menubalk van macOS (AppMenu.tsx): wat deze studio kan, met de vinkjes van nu.
+  useEffect(() => {
+    const run = (cmd: CommandId) => () => cmdRun.current[cmd]?.(new KeyboardEvent("keydown"));
+    const handlers: Record<string, (id: string) => void> = {};
+    for (const k of Object.keys(cmdRun.current) as CommandId[]) handlers[`cmd:${k}`] = run(k);
+    handlers["ws:"] = (id) => {
+      const w = allWorkspaces().find((x) => x.id === id.slice(3));
+      if (w) applyWorkspace(w, applyWsStudio);
+    };
+    handlers["ws:save"] = () =>
+      void askText("", { title: s.wsSaveTitle, ok: s.wsSave, cancel: s.askCancel }).then((name) => name && saveWorkspace(name, wsStudioNow(), captureNow()));
+    handlers["file:template"] = () => void askSaveTemplate(dataRef.current, title, setNotice);
+    if (store.reveal) handlers["file:reveal"] = () => void store.reveal?.();
+    if (native) handlers["view:capture"] = () => setCapture({ visible: !captureCfg.visible });
+    handlers["view:mixWindow"] = () => void detachMix();
+    handlers["view:layout"] = () => {
+      setView("edit");
+      setCustomizing(true);
+    };
+    handlers["view:headers"] = () => setHeadCustom(true);
+    handlers["view:toolbar"] = () => setTbCustom(true);
+    setMenuOwner("studio", handlers, {
+      "cmd:loop": loop,
+      "cmd:click": click,
+      "cmd:countIn": countIn,
+      "cmd:lowLatency": lowLatency,
+      "view:capture": captureCfg.visible,
+      "view:mixWindow": detached,
+    });
+  });
+  useEffect(() => () => dropMenuOwner("studio"), []);
   const addInsertItemsRef = useRef(addInsertItems);
   /** Een handeling uit het losse Mix-venster: een nieuw effect opent dan daar. */
   const fromRemote = useRef(false);
@@ -5444,7 +5476,6 @@ tb("countIn") && (
                     {tr.drums && instrumentOf(tr, data) && (
                       <div
                         className="drumhit"
-                        title={s.drumLaneHint}
                         onDoubleClick={(e) => {
                           const box = e.currentTarget.getBoundingClientRect();
                           const kit = tr.drums!;
