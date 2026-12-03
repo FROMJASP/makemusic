@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    title: "Workspaces",
+    items: [
+      "View > Workspace switches how OhMyDAW looks and what's on, without touching your project: Default for making music, Voice-over for recording voice.",
+      "Voice-over hides the click, the grid, tempo, count-in and loop, shows time instead of bars, turns Always recording off, and a new project starts with one track called VO.",
+      "Set things up the way you like and pick Save as workspace to keep it. Switch any time.",
+      "The default is calmer: panels closed (open them from their edge), track headers on the right, bars on top and time at the bottom. Click and Master are low with a horizontal fader.",
+      "Double-click an empty spot in a track header to open or close the inspector.",
+    ],
+    media: [{ src: "/devlog/workspaces.mp4", alt: "Switching from the Default workspace to Voice-over in the View menu", caption: "Default and Voice-over" }],
+  },
+  {
+    date: "2026-12-03",
     version: "0.43.0",
     title: "Instrument plug-ins",
     items: [

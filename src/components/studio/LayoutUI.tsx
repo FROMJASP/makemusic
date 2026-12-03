@@ -16,6 +16,9 @@ import {
 /** Knoppen die in de spoorkop een teken zijn, staan hier ook zo; de rest met hun naam. */
 const PART_ICON: Partial<Record<TrackPart, string>> = { rec: "●", monitor: "I", solo: "S", mute: "M", phase: "Ø", lanes: "▸" };
 import { announceMenu, onOtherMenu } from "@/lib/menus";
+import { applyWorkspace, BUILT_IN, deleteWorkspace, saveWorkspace, useWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
+import { captureNow } from "@/lib/captureSettings";
+import { askText } from "./Dialog";
 
 const SERVER = defaultLayout();
 export function useLayout(): Layout {
@@ -29,7 +32,7 @@ function panelName(p: PanelId, s: StudioDict) {
 }
 
 /** Het View-menu in de kopbalk. */
-export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capture, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; onToolbar(): void; mixWindow?: { on: boolean; toggle(): void }; capture?: { on: boolean; toggle(): void }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
+export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capture, workspace, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; onToolbar(): void; mixWindow?: { on: boolean; toggle(): void }; capture?: { on: boolean; toggle(): void }; workspace?: { apply(w: WorkspaceStudio): void; now(): WorkspaceStudio }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
   const l = useLayout();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -53,11 +56,45 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capt
     );
   };
   const cz = hk("customizeLayout");
+  const ws = useWorkspaces();
+  const saveAs = async () => {
+    if (!workspace) return;
+    const name = await askText("", { title: s.wsSaveTitle, ok: s.wsSave, cancel: s.askCancel });
+    if (name) saveWorkspace(name, workspace.now(), captureNow());
+  };
   return (
     <span className="mw" ref={ref}>
       <button className={`m ${open ? "on" : ""}`} onClick={() => setOpen((v) => !v)}>{s.viewMenu}</button>
       {open && (
         <span className="drop viewdrop" onClick={() => setOpen(false)}>
+          {workspace && (
+            <>
+              <span className="dtitle">{s.wsTitle}</span>
+              {[...BUILT_IN, ...ws.own].map((w) => (
+                <button key={w.id} className="wsrow" onClick={() => applyWorkspace(w, workspace.apply)}>
+                  <span className="chk">{ws.active === w.id ? "✓" : ""}</span>
+                  {w.builtIn ? (s.wsNames as Record<string, string>)[w.id] ?? w.name : w.name}
+                  {!w.builtIn && (
+                    <span
+                      className="wsdel"
+                      title={s.wsDelete}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteWorkspace(w.id);
+                      }}
+                    >
+                      ×
+                    </span>
+                  )}
+                </button>
+              ))}
+              <button onClick={() => void saveAs()}>
+                <span className="chk" />
+                {s.wsSaveAs}…
+              </button>
+              <hr />
+            </>
+          )}
           {item("tracks", "toggleTracks")}
           {item("inspector", "inspector")}
           {item("panel", "togglePanel")}

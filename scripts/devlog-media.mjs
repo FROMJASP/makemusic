@@ -21,7 +21,8 @@ mkdirSync(OUT, { recursive: true });
 /** Een vers project met een paar sporen, en de drum-editor dicht. */
 async function project(p, { tracks = 4, drums = true } = {}) {
   await p.goto(`${BASE}/studio`, { waitUntil: "networkidle" });
-  await p.evaluate(() => localStorage.removeItem("ohmydaw-layout"));
+  // Altijd de standaard (Jasper: rustig, panelen dicht), tenzij een opname zelf iets opent.
+  await p.evaluate(() => ["ohmydaw-layout", "ohmydaw-workspace", "ohmydaw-workspaces"].forEach((k) => localStorage.removeItem(k)));
   // Het formulier staat alleen open als er nog geen projecten zijn; anders eerst "New project".
   if (!(await p.getByRole("button", { name: /create/i }).count())) await p.locator(".pj-btn.primary").click();
   await p.getByRole("button", { name: /create/i }).first().click();
@@ -30,8 +31,8 @@ async function project(p, { tracks = 4, drums = true } = {}) {
   // Het knopje van de dev-server hoort niet in de devlog.
   await p.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
   const add = async (kind) => {
-    await p.locator(".side .addtr").click();
-    await p.getByRole("button", { name: kind }).first().click();
+    await p.locator(".hdtools button.ico:not(.hidtog)").first().click();
+    await p.locator(".ctxmenu button", { hasText: kind }).first().click();
     await p.waitForTimeout(150);
   };
   if (drums) await add(/Drum track/);
@@ -92,6 +93,34 @@ async function glide(p, from, to, ms = 700) {
 }
 
 const SHOTS = {
+  // 2026-12-03: workspaces: View > Workspace van Default naar Voice-over en terug
+  workspaces: () =>
+    clip(
+      "workspaces",
+      async (p) => {
+        await project(p, { tracks: 3, drums: true });
+      },
+      async (p) => {
+        const view = async () => {
+          const v = await p.locator("button.m", { hasText: "View" }).boundingBox();
+          await glide(p, { x: v.x + 200, y: v.y + 200 }, { x: v.x + v.width / 2, y: v.y + v.height / 2 }, 500);
+          await p.mouse.click(v.x + v.width / 2, v.y + v.height / 2);
+          await p.waitForTimeout(500);
+        };
+        const pick = async (name) => {
+          const it = await p.locator(".viewdrop .wsrow", { hasText: name }).boundingBox();
+          await glide(p, { x: it.x + 20, y: it.y - 30 }, { x: it.x + 60, y: it.y + it.height / 2 }, 500);
+          await p.mouse.click(it.x + 60, it.y + it.height / 2);
+          await p.waitForTimeout(1600);
+        };
+        await p.waitForTimeout(800);
+        await view();
+        await pick("Voice-over");
+        await view();
+        await pick("Default");
+      },
+      { x: 0, y: 0, width: VIEW.width, height: VIEW.height },
+    ),
   // 2026-12-03: sends en aux-sporen: New aux with Reverb vanuit een send-vak, niveau slepen, tweede spoor erbij
   sends: () =>
     clip(

@@ -35,12 +35,16 @@ export function projectFromForm(form: FormData, lang: Lang): NewProject | null {
           { id: "verse", name: s.verse, bars: bars(8) },
           { id: "chorus", name: s.chorus, bars: bars(8) },
         ];
+  // De sporen waarmee de gekozen workspace begint (Voice-over: één spoor VO).
+  const starter = String(form.get("starter") ?? "").split("\n").map((n) => n.trim().slice(0, 60)).filter(Boolean).slice(0, 64);
   const data: SongData = {
     key,
     bpm,
     sampleRate,
     sections,
-    tracks: [{ id: crypto.randomUUID(), name: s.firstTrack, channel: 0, armed: false }],
+    tracks: starter.length
+      ? starter.map((name) => ({ id: crypto.randomUUID(), name, channel: 0, armed: false }))
+      : [{ id: crypto.randomUUID(), name: s.firstTrack, channel: 0, armed: false }],
     ...(challenge ? { questKeys: challenge.keySlots === 2 && second ? [key, second] : [key] } : {}),
   };
   return { title: title.slice(0, 120), challengeId: challenge?.id ?? FREE_PROJECT, data };

@@ -84,7 +84,8 @@ export type LayoutTemplate = "default" | "protools" | "logic" | "ableton";
 
 const T = (left: PanelId[], right: PanelId[], headers: "left" | "right"): Omit<Layout, "accent" | "updatedAt" | "v" | "parts"> => ({ left, right, headers });
 export const LAYOUT_TEMPLATES: Record<LayoutTemplate, { name: string; parts: Omit<Layout, "accent" | "updatedAt" | "v" | "parts"> }> = {
-  default: { name: "OhMyDAW", parts: T(["inspector", "tracks"], ["panel"], "left") },
+  // Rustig (3-12-2026, Jasper): alle panelen dicht, spoorkoppen rechts; open ze met hun rand.
+  default: { name: "OhMyDAW", parts: T([], [], "right") },
   // Pro Tools: de Tracks-lijst links, geen inspector, rechts niets.
   protools: { name: "Pro Tools", parts: T(["tracks"], [], "left") },
   // Logic: de inspector links, rechts de bibliotheek en browsers.
@@ -92,6 +93,9 @@ export const LAYOUT_TEMPLATES: Record<LayoutTemplate, { name: string; parts: Omi
   // Ableton: de browser links, de spoorkoppen rechts van de clips.
   ableton: { name: "Ableton Live", parts: T(["panel"], [], "right") },
 };
+
+/** Waar een paneel komt als je het voor het eerst opent: de inspector links, de rest rechts. */
+export const PANEL_HOME: Record<PanelId, "left" | "right"> = { inspector: "left", tracks: "right", panel: "right" };
 
 export function defaultLayout(): Layout {
   return { v: 1, rev: 2, ...LAYOUT_TEMPLATES.default.parts, parts: { ...DEFAULT_PARTS }, accent: "neutral", updatedAt: 0 };
@@ -112,7 +116,7 @@ export function cleanLayout(x: unknown): Layout {
     rev: 2,
     left,
     right,
-    headers: o.headers === "right" ? "right" : "left",
+    headers: o.headers === "right" || o.headers === "left" ? o.headers : d.headers,
     vertical: o.vertical === true,
     waveform: o.waveform === "linear" ? "linear" : "db",
     timeBottom: o.timeBottom !== false,
@@ -176,7 +180,7 @@ export function movePanel(l: Layout, p: PanelId, side: "left" | "right" | null, 
 export function sideOf(l: Layout, p: PanelId): "left" | "right" {
   if (l.left.includes(p)) return "left";
   if (l.right.includes(p)) return "right";
-  return l.lastPlace?.[p]?.side ?? (LAYOUT_TEMPLATES.default.parts.right.includes(p) ? "right" : "left");
+  return l.lastPlace?.[p]?.side ?? PANEL_HOME[p];
 }
 
 /** Een paneel tonen of verbergen; tonen zet het terug waar het laatst stond. */

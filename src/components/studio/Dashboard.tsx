@@ -31,6 +31,7 @@ import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
 import { useHotkeys } from "./Hotkeys";
 import { lastProjectRaw, parseLastProject } from "@/lib/lastProject";
+import { BUILT_IN, useWorkspaces } from "@/lib/workspace";
 
 export interface ProjectRow {
   id: string;
@@ -57,6 +58,8 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
   const s = STUDIO[lang];
   const router = useRouter();
   const hot = useHotkeys();
+  const wss = useWorkspaces();
+  const starter = ([...BUILT_IN, ...wss.own].find((w) => w.id === wss.active)?.starter ?? []).map((t) => t.name).join("\n");
   const keyLabel = (k: Key) => `${k.tonic} ${k.mode === "major" ? s.major : s.minor}`;
   const [filter, setFilter] = useState("");
 
@@ -285,6 +288,8 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
             <form onSubmit={createHere} className="pj-new">
               <label className="pj-name">
                 <input name="title" placeholder={s.untitled} maxLength={120} autoFocus />
+                {/* De sporen waarmee de gekozen workspace begint (Voice-over: VO). */}
+                <input type="hidden" name="starter" value={starter} />
               </label>
               <label className="pj-rate" title={s.sampleRateHint}>
                 <Select name="sampleRate" defaultValue="48000">

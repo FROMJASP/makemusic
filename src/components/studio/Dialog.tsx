@@ -12,6 +12,8 @@ interface Ask {
   ok: string;
   cancel: string;
   danger: boolean;
+  /** Met een tekstveld (askText): de waarde staat hier tijdens het typen. */
+  text?: { initial: string; onText(v: string): void };
   resolve(v: boolean): void;
 }
 
@@ -31,6 +33,19 @@ export function askConfirm(message: string, opts: { title?: string; ok?: string;
   );
 }
 
+/** Vraag om een naam of andere korte tekst; geeft null bij Annuleren of leeg. */
+export function askText(message: string, opts: { title?: string; ok?: string; cancel?: string; value?: string } = {}): Promise<string | null> {
+  current?.resolve(false);
+  let value = opts.value ?? "";
+  return new Promise((resolve) =>
+    set({
+      message, title: opts.title, ok: opts.ok ?? "OK", cancel: opts.cancel ?? "Cancel", danger: false,
+      text: { initial: value, onText: (v) => void (value = v) },
+      resolve: (ok) => resolve(ok && value.trim() ? value.trim() : null),
+    }),
+  );
+}
+
 export function DialogHost() {
   const ask = useSyncExternalStore(
     (l) => {
@@ -47,7 +62,7 @@ export function DialogHost() {
   };
   useEffect(() => {
     if (!ask) return;
-    okRef.current?.focus();
+    if (!ask.text) okRef.current?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -69,7 +84,16 @@ export function DialogHost() {
     <div className="askover" onPointerDown={(e) => e.target === e.currentTarget && done(false)}>
       <div className="ask" role="alertdialog" aria-modal="true">
         {ask.title && <b className="askt">{ask.title}</b>}
-        <p>{ask.message}</p>
+        {ask.message && <p>{ask.message}</p>}
+        {ask.text && (
+          <input
+            className="asktext"
+            autoFocus
+            maxLength={60}
+            defaultValue={ask.text.initial}
+            onChange={(e) => ask.text!.onText(e.target.value)}
+          />
+        )}
         <div className="askb">
           <button className="b dark" onClick={() => done(false)}>{ask.cancel}</button>
           <button ref={okRef} className={`b ${ask.danger ? "danger" : "on"}`} onClick={() => done(true)}>{ask.ok}</button>

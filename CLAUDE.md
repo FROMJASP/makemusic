@@ -179,6 +179,21 @@ nooit een tweede.
   (`ColorPicker.tsx`, `TrackSpec.color`).
 - **Fader en pan**: dubbelklik of Alt-klik zet terug op 0 dB of het midden.
 - **Rasterlijnen** volgen Grid: maatstrepen plus zachtere lijnen per tel of 1/8.
+- **Workspaces** (3-12-2026, Jasper: "hoe OhMyDAW eruit ziet los van templates", voor de cursisten van
+  Stemacteren): `src/lib/workspace.ts`. Een workspace is indeling (Layout), linialen, raster, Click (aan,
+  verborgen), Always recording (`captureSettings`) en de sporen waarmee een nieuw project begint (`starter`,
+  via een verborgen veld `starter` in het formulier, `projectFromForm`). Ingebouwd: Default en Voice-over
+  (balk zonder grid/tempo/tap/countIn/loop, alleen tijd bovenaan, raster uit, Click uit en verborgen, Always
+  recording uit, spoor "VO"). Eigen workspaces per computer (`ohmydaw-workspace`, `ohmydaw-workspaces`; nog niet
+  op het account). View > Workspace kiest (`applyWorkspace`, het project via `applyWsStudio`) en bewaart
+  (`askText` in Dialog.tsx). Een nieuw project (geen `studio` in de data) krijgt de studio-instellingen van de
+  actieve workspace. Een template (sporen, routing, plug-ins) is iets anders en bestaat nog niet.
+  **De standaard** (wat een nieuwe gebruiker ziet, Jasper wil dit altijd precies weten): alle panelen dicht
+  (rand: inspector links, Tracks en Panel rechts, `PANEL_HOME`), spoorkoppen rechts, balk bovenaan compleet,
+  Bars|Beats bovenaan en de tijd onderaan (Key, Chords en Markers uit), raster 1 maat, Click aan, Click en
+  Master 34 px (`PSEUDO_LOW`, één rij met liggende fader), Always recording 10 min zichtbaar, eerste spoor
+  "Guitar". Dubbelklik op een lege plek in een spoorkop opent of sluit de inspector (groep: in- en uitklappen).
+  Test: `.qa-out/site/workspaces.mjs`.
 - **Indeling** (`src/lib/layout.ts`, `LayoutUI.tsx`, 30-11-2026): panelen `inspector`,
   `tracks`, `panel` links of rechts of verborgen (CSS `order`, geen JSX verplaatsen),
   spoorkoppen links of rechts (`.edit.hdr-right`, `--hdl` is waar de tijdlijn begint:

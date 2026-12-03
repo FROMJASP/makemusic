@@ -31,6 +31,11 @@ function read(): CaptureSettings {
   return current;
 }
 
+/** De instelling van nu (buiten React). */
+export function captureNow(): CaptureSettings {
+  return { ...read() };
+}
+
 export function setCapture(next: Partial<CaptureSettings>) {
   current = { ...read(), ...next };
   try {

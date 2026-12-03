@@ -49,6 +49,7 @@ import { CaptureStrip, type CaptureDrop } from "./CaptureStrip";
 import { HeaderCustomizer } from "./HeaderCustomizer";
 import { ToolbarCustomizer } from "./ToolbarCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
+import { activeWorkspace, type WorkspaceStudio } from "@/lib/workspace";
 import { DEFAULT_ZONES, layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type ToolBlock, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
 import { MeterFader } from "./MeterFader";
 
@@ -477,7 +478,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [loopRange, setLoopRange] = useState<{ from: number; to: number } | null>(saved0.loopRange ?? null);
   const [loopDrag, setLoopDrag] = useState<{ start: number; to: number; moved: boolean } | null>(null);
   /** Welke linialen te zien zijn. */
-  const [rulers, setRulers] = useState({ bars: true, minsec: true, key: true, chords: true, markers: true, ...(saved0.rulers ?? {}) });
+  // Zonder eigen keuze: Bars|Beats bovenaan en de tijd onderaan (de standaard-workspace).
+  const [rulers, setRulers] = useState({ bars: true, minsec: true, key: false, chords: false, markers: false, ...(saved0.rulers ?? {}) });
   /** Het raster in maten: 1, een kwart, een achtste, of uit (0). */
   const GRIDS = [1, 0.25, 0.125, 0];
   /** Het raster van voor rechtsklik-uit, om terug te zetten. */
@@ -495,6 +497,28 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [playing, setPlaying] = useState(false);
   /** Edit of Mix, zoals de twee hoofdvensters van Pro Tools. Cmd/Ctrl + = wisselt. */
   const [view, setView] = useState<"edit" | "mix">(saved0.view ?? "edit");
+  /** Wat een workspace aan het open project doet: linialen, raster, Click. */
+  const applyWsStudio = (w: WorkspaceStudio) => {
+    setRulers((r) => ({ ...r, ...w.rulers }));
+    if (w.grid === 0) {
+      if (grid) lastGrid.current = grid;
+      setGrid(0);
+    } else setGrid(w.grid);
+    setClick(w.click);
+    setHiddenLanes((l) => (w.hideClick ? (l.includes("__click") ? l : [...l, "__click"]) : l.filter((x) => x !== "__click")));
+  };
+  /** De huidige stand, om als eigen workspace te bewaren. */
+  const wsStudioNow = (): WorkspaceStudio => ({ rulers, grid, click, hideClick: hiddenLanes.includes("__click") });
+  // Een nieuw project (nog nooit iets bewaard in de studio) begint zoals de gekozen workspace:
+  // in een effect, zodat de eerste tekening gelijk is aan die van de server.
+  useEffect(() => {
+    if (song.data.studio) return;
+    /* eslint-disable react-hooks/set-state-in-effect -- eenmalig, na de eerste tekening */
+    const w = activeWorkspace();
+    applyWsStudio(w.studio);
+    /* eslint-enable react-hooks/set-state-in-effect */
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Zoomen met Ctrl of Cmd en het scrollwiel (of knijpen op een trackpad), rond
   // de plek onder de muis, zoals in elke DAW. Een gewone listener, want React
   // kan wheel niet tegenhouden en dan zoomt de browser de hele pagina.
@@ -696,6 +720,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Vanaf 24 px: lager dan ~50 wordt de kop één rij (naam, knoppen, volume).
   const HEIGHTS = [24, 40, 56, 80, 120, 170, 250];
   const DEFAULT_H = 56;
+  const PSEUDO_LOW = 34;
   /** Welke sporen geselecteerd zijn: de reeks, of anders alleen het gekozen spoor. */
   const chosen: ReadonlySet<string> = selTracks.has(selected) ? selTracks : new Set([selected]);
   /** Tijdens het slepen alleen hier, pas bij loslaten in het stuk. */
@@ -714,9 +739,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
   /** Hoogte van het klik- en akkoordspoor: studiostand, net als de zoom. */
   const [pseudoHeights, setPseudoHeights] = useState<Record<string, number>>(saved0.pseudoHeights ?? {});
-  const pseudoH = (id: "__click" | "__chords" | "__master" | "__capture") => (dragH?.id === id ? dragH.h : (pseudoHeights[id] ?? DEFAULT_H));
+  /** Click en Master zijn standaard laag (een rij, liggende fader), de rest zoals een spoor. */
+  const pseudoDef = (id: string) => (id === "__click" || id === "__master" ? PSEUDO_LOW : DEFAULT_H);
+  const pseudoH = (id: "__click" | "__chords" | "__master" | "__capture") => (dragH?.id === id ? dragH.h : (pseudoHeights[id] ?? pseudoDef(id)));
   /** De greep onderaan het klik- of akkoordspoor; alleen state, geen projectdata. */
-  const pseudoResizer = (id: "__click" | "__chords" | "__master" | "__capture", base = DEFAULT_H) => (
+  const pseudoResizer = (id: "__click" | "__chords" | "__master" | "__capture", base = pseudoDef(id)) => (
     <div
       className="resize"
       title={s.resizeHint}
@@ -3872,7 +3899,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   // De master staat onderaan het Edit-venster vast, zoals in Ableton; hoogte slepen aan
   // zijn bovenrand (dubbelklik terug), bewaard in de studiostand.
-  const masterH = dragH?.id === "__master" ? dragH.h : (pseudoHeights.__master ?? DEFAULT_H);
+  const masterH = dragH?.id === "__master" ? dragH.h : (pseudoHeights.__master ?? PSEUDO_LOW);
   const masterLane = (
     <div className={`lane trk masterlane ${laneHidden("__master") ? "ghost" : ""}`}>
       <div
@@ -4281,7 +4308,7 @@ tb("countIn") && (
         <Brand />
         <StudioMenus lang={lang} account={account} setupItems={<button data-close onClick={() => setCleanOpen(true)}>{s.cleanup}…</button>}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
-          <ViewMenu s={s} onCustomize={() => { setView("edit"); setCustomizing(true); }} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} mixWindow={{ on: detached, toggle: () => void detachMix() }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
+          <ViewMenu s={s} onCustomize={() => { setView("edit"); setCustomizing(true); }} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} mixWindow={{ on: detached, toggle: () => void detachMix() }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} workspace={{ apply: applyWsStudio, now: wsStudioNow }} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
         </StudioMenus>
         {meta === "title" ? (
           <input
@@ -4668,9 +4695,10 @@ tb("countIn") && (
                     style={{ height: heightOf(tr) }}
                     onPointerDown={(e) => startLaneDrag(tr.id, e)}
                     onDoubleClick={(e) => {
-                      // Dubbelklik op een lege plek van een groepskop klapt de groep in of uit.
-                      if (!isGroup || (e.target as Element).closest("button, input, select, .mslider, .name")) return;
-                      updateTrack(tr.id, (x) => void (x.collapsed ? delete x.collapsed : (x.collapsed = true)));
+                      // Dubbelklik op een lege plek: een groep klapt in of uit, een spoor opent of sluit de inspector.
+                      if ((e.target as Element).closest("button, input, select, .mslider, .name, .nm, .knob, .mfader")) return;
+                      if (isGroup) return updateTrack(tr.id, (x) => void (x.collapsed ? delete x.collapsed : (x.collapsed = true)));
+                      setLayout(togglePanel(layoutNow(), "inspector"));
                     }}
                     onContextMenu={(e) => {
                       // Knoppen en velden hebben hun eigen menu; dit is voor de rest van de kop.
