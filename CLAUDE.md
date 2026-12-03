@@ -795,7 +795,7 @@ nooit een tweede.
   AUv3 op de Mini niet echt te testen: de AudioComponentRegistrar draait daar als root zonder GUI-sessie en ziet
   extensies van iam niet. Een test-AUv3 bouwen: `plugins/ci/auv3/build.sh` (in een gewone Mac-sessie).
   Nog niet: AUv3 op een Mac met GUI-sessie nagelopen, Wayland zonder XWayland.
-- **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.76.0, alles in `docs/chords.md`; Bitwig 6 en
+- **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten
   `.oos`, klikken/slepen/pijltjes per laddertoon (slepen houdt een akkoord diatonisch: `scaleSteps`, `stepInKey`), Q ook

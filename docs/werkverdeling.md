@@ -10,7 +10,6 @@ en push die claim meteen (alleen dit bestand). Haal je regel weg als je klaar be
 |---|---|---|---|---|
 | Chat MacBook | telefoon en tablet (`docs/remote.md`) | `remote/`, `src/app/(remote)`, `RemoteHost.tsx`, `src-tauri/src/remote.rs` | vul in | 4-12 |
 | Chat MacBook | audio kwantiseren en transiënten (`docs/quantize.md`) | `transients.*`, LaneCanvas (markers), regions.ts | vul in | 3-12 |
-| Chat MacBook | snap op toonsoort in de piano roll | `PianoRoll.tsx` | | 3-12 |
 | Chat MacBook | ARA 2 | | | |
 | Chat Mini | **wacht** op bovenstaande: daarna regions (`docs/regions-ux.md`) en de piano roll (`docs/pianoroll.md`) | straks LaneCanvas, RegionClip, regions.ts, rangeEdit.ts, PianoRoll.tsx, midi.ts | | 4-12 |
 

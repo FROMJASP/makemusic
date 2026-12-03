@@ -14,7 +14,7 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
-    version: "0.76.0",
+    version: "0.77.0",
     title: "Piano roll in key, and Detect chords",
     items: [
       "The piano roll can follow the key of your song: click the key button in its toolbar. The rows of the key light up, notes outside it are dimmed, and new notes, dragged notes and the arrow keys stay on the scale. Drag a chord up and it stays in key (C E G becomes D F A, not D F# A). Q also pulls notes into the key. Hold Alt to step outside. Each part of your song can have its own key, and the piano roll follows it.",
