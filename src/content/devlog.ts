@@ -14,6 +14,22 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.79.0",
+    title: "OhMyDAW on your tablet, and touch",
+    items: [
+      "Open the Edit window and the Mix of your session on an iPad or Android tablet, in the browser. Pair it once like a phone (Setup > Remote), then tap Edit on the remote page, or go to /studio/tablet/ on the same address.",
+      "The tablet shows your whole session with its waveforms. Move and split regions with your finger, select time, mute and solo, add effects and change them in their own windows. Everything lands in the project on your computer, and Undo there takes it back.",
+      "Press play on the computer and the playhead and meters run on the tablet. A phone and a tablet can be connected at the same time.",
+      "Touch works in the Edit window everywhere, also on a touchscreen laptop: pinch with two fingers to zoom, slide two fingers to scroll, and hold a finger still for half a second to open the menu of what is under it. Hold on a region and choose Split to cut it right where your finger is.",
+      "On a touch screen the buttons, track headers, menus and insert slots are bigger, so you hit what you aim for.",
+    ],
+    media: [
+      { src: "/devlog/tablet.jpg", alt: "The Mix on a tablet with an EQ on the Guitar track and its window open", caption: "The Mix on a tablet: an EQ added with a finger, the computer has it too." },
+      { src: "/devlog/touch.jpg", alt: "The region menu opened by holding a finger on a region, with Split at the top", caption: "Hold a finger on a region for its menu." },
+    ],
+  },
+  {
+    date: "2026-12-04",
     version: "0.78.0",
     title: "Edit and Mix in more windows",
     items: [

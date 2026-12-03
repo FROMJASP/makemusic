@@ -201,6 +201,14 @@ nooit een tweede.
   Telefoon: `/remote/` (`src/app/(remote)`, `Phone.tsx`, `phone.css`): Transport, Mixer, Markers, Keys, Record; manifest voor
   het beginscherm. De tablet-sessie bouwt hierop. Test: `.qa-out/site/remote.mjs` (`SAME=1`: pagina uit de server zelf),
   `cargo test -p ohmydaw-remote`.
+- **Aanraken en tablet** (4-12-2026, app 0.79.0, alles in `docs/tablet.md`). Aanraken in Edit: `useTouch.ts` (alleen
+  `pointerType` touch; een vinger is de muis, twee vingers knijpen en scrollen, lang drukken 500 ms opent het menu en zet
+  op een stuk de cursor op de vinger), `touch.css` (`.edit { touch-action: none }`, grotere vlakken bij `pointer: coarse`;
+  een nieuw onderdeel dat met de vinger te klein is: een regel daar). De tablet-pagina `/studio/tablet/` (`Tablet.tsx`) is
+  een extra venster `tab-<apparaat>` (RemoteEdit, windowSync) over de WebSocket van Remote: `remoteLink.ts`
+  (`setLinkTransport` in mixLink, `hostBridge` in RemoteHost, `{ t: "link", e, m }`), `pos` ook in de app als er een
+  `tab-` volger is, geluid staat in de app (`audioElsewhere.ts`; golfvormen via `e: "peaks"`). Koppelen met het token van
+  de telefoon (`/remote/?next=tablet`, knop Edit op een breed scherm). Test: `.qa-out/site/touch.mjs`, `tablet.mjs`.
 - **Highlight en menuknoppen** (3-12-2026, Jasper: oranje/geel "lelijk", labels "zitten in elkaar", "zorg dat dit
   altijd goed gaat"). `--hl`/`--hl-ink` op html (globals.css): standaard het groen van het OMD-logo, anders de
   accentkleur; `--amber` in studio.css wijst ernaar, `--warn` is alleen voor waarschuwingen. Nooit meer een vaste
@@ -1388,6 +1396,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/export.md` | het exportvenster: doelen, bereik, formaten, naam en map, hoe het rekent, waarom geen AAC |
 | `docs/remote.md` | telefoon en tablet: server in de app, koppelen, het protocol (berichten en meterframe), testen zonder app |
 | `docs/browser.md` | de browser als eigen paneel: plekken, mappen (ook van schijf in de app), slepen, toetsen |
+| `docs/tablet.md` | aanraken in Edit (knijpen, twee vingers, lang drukken) en de tablet-pagina als extra venster over Remote |
 | `docs/link.md` | Ableton Link: licentie, hoe de motor meeloopt, tempowisselingen, metingen |
 | `docs/stretch.md` | time-stretch en transponeren: elastische regions, TCE, het algoritme, metingen |
 | `stretch/` | crate `ohmydaw-stretch`: Signalsmith Stretch (vendor/) achter een C-schil, ritmisch knippen |

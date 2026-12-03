@@ -28,6 +28,12 @@ function pairUrl(): string {
   return q ? `http://${q}/pair` : "/pair";
 }
 
+/** De tablet-pagina (docs/tablet.md): Edit en mixer, met dezelfde koppeling. */
+function tabletUrl(): string {
+  const q = new URLSearchParams(location.search).get("ws");
+  return `/studio/tablet/${q ? `?ws=${encodeURIComponent(q)}` : ""}`;
+}
+
 function guessName(): string {
   const ua = navigator.userAgent;
   if (/iPad/.test(ua)) return "iPad";
@@ -134,7 +140,19 @@ export function Phone() {
   }, [token]);
 
   if (!ready) return <div className="omdr" />;
-  if (!token) return <Pair gone={conn === "gone"} onPaired={(t) => { localStorage.setItem(TOKEN, t); setToken(t); setConn("off"); }} />;
+  if (!token)
+    return (
+      <Pair
+        gone={conn === "gone"}
+        onPaired={(t) => {
+          localStorage.setItem(TOKEN, t);
+          // Gekomen van de tablet-pagina: daar weer heen.
+          if (new URLSearchParams(location.search).get("next") === "tablet") return location.replace(tabletUrl());
+          setToken(t);
+          setConn("off");
+        }}
+      />
+    );
 
   const body =
     conn !== "on" ? (
@@ -160,6 +178,7 @@ export function Phone() {
           <span className={`dot ${conn === "on" ? "on" : ""}`} />
           <span className="title">{state?.title ?? "OhMyDAW"}</span>
           {state && tab !== "tx" && <Pos meters={meters} state={state} small />}
+          <a className="totab" href={tabletUrl()} aria-label="Edit">Edit</a>
         </header>
       )}
       <main className="body">{body}</main>

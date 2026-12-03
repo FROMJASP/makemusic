@@ -2,6 +2,7 @@
 // doorlopend stuk horen. De opnames blijven onaangeraakt op schijf; wat je
 // kiest is niet meer dan een lijstje maatnummers.
 
+import { audioElsewhere } from "./audioElsewhere";
 import type { TimeMap } from "./tempoMap";
 import { audioContext } from "./audio";
 import { getTake, hasTake } from "./takeStore";
@@ -80,6 +81,8 @@ function bufferFor(ctx: AudioContext, id: string): Promise<AudioBuffer> {
 
 /** Staat het geluid van deze opname op deze computer of op de server? */
 export async function takeIsHere(take: Take): Promise<boolean> {
+  // Op de tablet staat het geluid bij de app.
+  if (audioElsewhere()) return true;
   // Op de server (oude opnames); `file` is bij een projectmap het pad in de map.
   if (take.storage === "server" && take.file) return true;
   return hasTake(take.id);

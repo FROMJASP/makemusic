@@ -165,3 +165,8 @@ server. Gebruik daarvoor de dev-server met `?ws=`.
 
 Test: `.qa-out/site/remote.mjs` (twee telefoons van 390x844, koppelen, intrekken, verkeerd
 token, transport en fader in de studio, lopende meters).
+
+## Tablet
+
+De tablet-pagina `/studio/tablet/` (Edit en mixer) is een extra venster van de app over deze WebSocket:
+berichten `{ t: "link", e: "win" | "mix" | "peaks", ... }`. Alles in `docs/tablet.md`.

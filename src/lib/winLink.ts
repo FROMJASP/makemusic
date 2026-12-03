@@ -6,7 +6,7 @@
 // zijn per venster. In de app via Tauri-events, in de browser via een BroadcastChannel.
 
 import { hasEngine } from "./engine";
-import { openLink } from "./mixLink";
+import { linkTransport, openLink } from "./mixLink";
 import type { Op } from "./songPatch";
 import type { Song, Take } from "@/db/schema";
 import type { SongData, StudioState } from "./song";
@@ -218,6 +218,8 @@ export function trackPlace(label: string): () => void {
 
 /** Dit venster sluiten (extra venster). */
 export async function closeThisWindow() {
+  const tr = linkTransport();
+  if (tr) return tr.closeWindow?.();
   if (hasEngine()) {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     await getCurrentWindow().close();

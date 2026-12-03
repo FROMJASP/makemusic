@@ -13,6 +13,7 @@ import { COMMANDS } from "@/lib/hotkeys";
 import { STUDIO } from "@/i18n/studio";
 import { packMeters, type DeviceMsg, type HostMsg } from "@/lib/remoteProto";
 import type { RemoteStrip } from "@/lib/mixLink";
+import { hostBridge } from "@/lib/remoteLink";
 
 interface Pipe {
   text(msg: HostMsg, to?: string): void;
@@ -77,6 +78,8 @@ async function anyoneOnline(): Promise<boolean> {
 export function RemoteHost() {
   useEffect(() => {
     let pipe: Pipe | null = null;
+    // De tablet als extra venster (remoteLink.ts, docs/tablet.md).
+    let bridge: ReturnType<typeof hostBridge> | null = null;
     let stopped = false;
     let online = false;
     let lastState = "";
@@ -101,6 +104,7 @@ export function RemoteHost() {
       });
     };
     const onMsg = (_from: string, msg: DeviceMsg) => {
+      if (bridge?.fromDevice(_from, msg)) return;
       const h = controlHost();
       if (!h) return;
       if (msg.t === "hello") resend();
@@ -153,12 +157,14 @@ export function RemoteHost() {
     void openPipe(onMsg, onDevices).then((p) => {
       if (stopped) return p?.close();
       pipe = p;
+      if (p) bridge = hostBridge((m, to) => p.text(m as unknown as HostMsg, to));
       if (p) onDevices();
     });
     const id = setInterval(tick, 40);
     return () => {
       stopped = true;
       clearInterval(id);
+      bridge?.close();
       pipe?.close();
     };
   }, []);

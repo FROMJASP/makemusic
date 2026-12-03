@@ -8,6 +8,7 @@
 import { useEffect, useRef } from "react";
 import type { Song, Take } from "@/db/schema";
 import { hasEngine } from "@/lib/engine";
+import { isDeviceWin } from "@/lib/remoteLink";
 import { diff, type Op } from "@/lib/songPatch";
 import type { SongData } from "@/lib/song";
 import { openWinLink, shareable, type SharedStudio, type WinFull, type WinLink, type WinMsg, type WinTx } from "@/lib/winLink";
@@ -366,10 +367,12 @@ export function useWindowSync(o: SyncOpts): { followers: () => number } {
   }, [txKey, leader, o.song.id]);
 
   // In de browser rekent alleen het hoofdvenster het geluid: playhead en meters gaan mee, 30 keer per seconde.
+  // Een tablet (remoteLink.ts) heeft geen motor: die krijgt ze ook vanuit de app.
   useEffect(() => {
-    if (!leader || hasEngine() || !o.tx.playing) return;
+    if (!leader || !o.tx.playing) return;
     const id = setInterval(() => {
       if (!followers.current.size) return;
+      if (hasEngine() && ![...followers.current.keys()].some(isDeviceWin)) return;
       const at = ref.current.position();
       if (at === null) return;
       link.current?.send({ t: "pos", song: o.song.id, at, m: ref.current.meters() });

@@ -90,9 +90,34 @@ export function openMixLink(onMsg: (msg: MixMsg) => void): MixLink {
   return openLink<MixMsg>(EVENT, onMsg);
 }
 
+/** Een ander kanaal voor alle vensterberichten: de tablet zet hier de WebSocket van Remote (remoteLink.ts). */
+export interface LinkTransport {
+  send(event: string, msg: unknown): void;
+  listen(event: string, f: (msg: unknown) => void): () => void;
+  /** Het hoofdvenster sluit dit venster (op de tablet: opnieuw verbinden). */
+  closeWindow?(): void;
+}
+let transport: LinkTransport | null = null;
+export function setLinkTransport(t: LinkTransport | null) {
+  transport = t;
+}
+export const linkTransport = () => transport;
+
 /** Een kanaal tussen de vensters van de app (Tauri-events) of de browser (BroadcastChannel). */
 export function openLink<T>(event: string, onMsg: (msg: T) => void): { send(msg: T): void; sendNow(msg: T): Promise<void>; close(): void } {
   let closed = false;
+  const tr = transport;
+  if (tr) {
+    const off = tr.listen(event, (m) => !closed && onMsg(m as T));
+    return {
+      send: (msg) => tr.send(event, msg),
+      sendNow: async (msg) => tr.send(event, msg),
+      close: () => {
+        closed = true;
+        off();
+      },
+    };
+  }
   if (hasEngine()) {
     let unlisten: (() => void) | null = null;
     const ready = import("@tauri-apps/api/event").then(async ({ listen, emit }) => {
