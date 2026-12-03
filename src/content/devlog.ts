@@ -29,7 +29,7 @@ export const DEVLOG: DevlogEntry[] = [
   },
   {
     date: "2026-12-03",
-    version: "0.57.0",
+    version: "0.58.0",
     title: "Record to picture",
     items: [
       "Import a video (mp4 or mov) from + New track, or drop it on a track. It gets its own video track at the top with thumbnails, and its sound lands on a separate track you can mute.",

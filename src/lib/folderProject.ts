@@ -183,7 +183,7 @@ export class FolderProject {
       this.setFile(take.id, rel, blob.type || undefined);
       await this.persist();
     },
-    // Een video in `Video` (apps van voor 0.57.0 kennen die map niet: dan `Audio Files`).
+    // Een video in `Video` (apps van voor 0.58.0 kennen die map niet: dan `Audio Files`).
     putVideo: async (v, file) => {
       const name = file instanceof File ? file.name : v.name;
       const ext = audioExt(v.mime, name);

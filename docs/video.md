@@ -1,6 +1,6 @@
 # Videospoor
 
-3-12-2026, app 0.57.0. Opnemen bij beeld: voice-over, nasynchronisatie (ADR) en
+3-12-2026, app 0.58.0. Opnemen bij beeld: voice-over, nasynchronisatie (ADR) en
 filmmuziek, zoals in Pro Tools en Logic. Voor de cursisten van Stemacteren.
 
 ## Wat het is
@@ -12,7 +12,7 @@ filmmuziek, zoals in Pro Tools en Logic. Voor de cursisten van Stemacteren.
   op de Mac, een eigen toets in Keys), of een mp4/mov op een spoor slepen
   (`isVideoFile` in `importFiles`).
 - **Het bestand zit in het project**: projectmap `Video/` (`project_audio_write` met
-  map `Video`, de crate `ohmydaw-project` staat die map toe; apps van voor 0.57.0
+  map `Video`, de crate `ohmydaw-project` staat die map toe; apps van voor 0.58.0
   weigeren hem, dan gaat het naar `Audio Files`), anders de browseropslag onder
   `video:<id>`. Het project verwijst ernaar (`file` of het id).
 - **Uit het bestand** (`src/lib/mp4info.ts`, zonder decoderen): framerate uit `stts`

@@ -518,7 +518,7 @@ nooit een tweede.
   knip en uitkomst één undo). Commando's `freezeTrack`, `bounceInPlace`. Testen: `cargo test -p ohmydaw-engine edit::`,
   `verify:parity` draait bij elke variant `--example freeze` (bevroren tegen live, bit voor bit gelijk), `verify:native`,
   `verify:theory`, `.qa-out/site/offline.mjs`.
-- **Videospoor** (3-12-2026, app 0.57.0, alles in `docs/video.md`; voor VO, ADR en filmmuziek): één video per project
+- **Videospoor** (3-12-2026, app 0.58.0, alles in `docs/video.md`; voor VO, ADR en filmmuziek): één video per project
   (`SongData.video`, `VideoRef` in `src/lib/video.ts`), importeren via + New track, commando `importVideo` of slepen.
   Bestand in de projectmap `Video/` (crate `ohmydaw-project` staat die map toe) of de browseropslag (`video:<id>`).
   Framerate, maat en tmcd-timecode uit het bestand (`src/lib/mp4info.ts`); geluid als wav-take op een eigen spoor
