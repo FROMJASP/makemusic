@@ -161,7 +161,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         c("soloTrack"),
         c("hideTrack"),
         { sep: true },
-        ...later("freezeTrack", "bounceInPlace"),
+        ...later("freezeTrack", "bounceInPlace", "detectChords"),
       ],
     },
     {

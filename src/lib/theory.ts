@@ -210,6 +210,12 @@ const MAJOR_QUALITIES: Quality[] = ["maj", "min", "min", "maj", "maj", "min", "d
 const MINOR_QUALITIES: Quality[] = ["min", "dim", "maj", "min", "min", "maj", "maj"];
 const NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII"];
 
+/** De zeven pitch classes van een toonsoort (mineur is natuurlijk mineur), vanaf de grondtoon. */
+export function scalePitchClasses(key: Key): number[] {
+  const tonic = parseNote(key.tonic) ?? 0;
+  return (key.mode === "major" ? MAJOR_STEPS : MINOR_STEPS).map((s) => (tonic + s) % 12);
+}
+
 export interface Degree {
   numeral: string; // "I", "vi", "bVII", "V7"
   index: number | null; // 0-6 als het diatonisch is

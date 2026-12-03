@@ -795,6 +795,17 @@ nooit een tweede.
   AUv3 op de Mini niet echt te testen: de AudioComponentRegistrar draait daar als root zonder GUI-sessie en ziet
   extensies van iam niet. Een test-AUv3 bouwen: `plugins/ci/auv3/build.sh` (in een gewone Mac-sessie).
   Nog niet: AUv3 op een Mac met GUI-sessie nagelopen, Wayland zonder XWayland.
+- **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.76.0, alles in `docs/chords.md`; Bitwig 6 en
+  Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
+  per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten
+  `.oos`, klikken/slepen/pijltjes per laddertoon (slepen houdt een akkoord diatonisch: `scaleSteps`, `stepInKey`), Q ook
+  op toonhoogte (`fitToKey`), Alt vrij. Akkoorden: regel "Detect chords" (Per bar / Per beat, `kind: "choice"`) in
+  spoorkop, regionmenu en strook (Mix), commando `detectChords` (Track-menu, FORWARDED). `detectChordsFor` in EditWindow:
+  `renderStem` droog, `chromaParts` (zelfstandige functie, als tekst in een blob-worker: `chordWorker.ts`; nooit
+  `new Worker(new URL(...))`, die kwam in de statische build als los `.ts`-bestand mee), Viterbi `decode` in
+  `src/lib/chordDetect.ts`; naam moet door `parseChord` terug. Per tel: `Bar.beats` (`at` in kwartnoten; `setChords`
+  wist ze). Overschrijven met `askConfirm`, één undo. Gemeten: 98,6% / controlereeks 96,9% (`scripts/verify-chords.ts`
+  in `verify:theory`, ook `verify-keysnap.ts`). Tests: `.qa-out/site/keysnap.mjs`, `chordid.mjs`.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2
   of 4 maten, alleen bij opnemen) en regions.
@@ -1345,6 +1356,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
 | `docs/offline.md` | freeze, bounce in place en audio bewerken (AudioSuite): hoe en waar |
 | `docs/dawproject.md` | DAWproject importeren en exporteren: schema, wat wel en niet meegaat, testen, licentie |
+| `docs/chords.md` | piano roll op de toonsoort en akkoorden herkennen uit audio: hoe, metingen, grenzen |
 | `docs/export.md` | het exportvenster: doelen, bereik, formaten, naam en map, hoe het rekent, waarom geen AAC |
 | `docs/remote.md` | telefoon en tablet: server in de app, koppelen, het protocol (berichten en meterframe), testen zonder app |
 | `docs/browser.md` | de browser als eigen paneel: plekken, mappen (ook van schijf in de app), slepen, toetsen |

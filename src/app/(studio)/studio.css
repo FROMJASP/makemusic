@@ -2442,3 +2442,13 @@ html.native-menu .studio .appbar .menus { display: none; }
 
 /* De automation-stand (autoFocus.ts): de knop boven de spoorkoppen krijgt een rand */
 .studio .studio .autotog.focus { box-shadow: inset 0 0 0 1px var(--hl); color: var(--hl); }
+
+/* Piano roll op de toonsoort: rijen van de toonsoort licht, de grondtoon iets meer, noten erbuiten gedimd. */
+.studio .proll { --prkey: rgba(255,255,255,.045); --prkey-tonic: rgba(255,255,255,.1); }
+.studio .proll .prscale { position: absolute; top: 0; bottom: 0; pointer-events: none; background-size: 100% calc(12 * 12px); background-repeat: repeat-y; }
+.studio .proll .prn.oos { filter: saturate(.25) brightness(.62); }
+.studio .proll .pk.inkey:not(.blk) { background: #f4f4f6; font-weight: 600; }
+.studio .proll .pk.inkey.blk { background: #3a3a3e; }
+.studio .proll .prkeybtn { display: inline-flex; align-items: center; gap: 4px; }
+/* Een akkoordwissel binnen de maat (Detect chords per tel): een dun streepje ervoor. */
+.studio .ruler .ch.sub { font-weight: 600; box-shadow: inset 1px 0 0 color-mix(in srgb, var(--ink3) 55%, transparent); }

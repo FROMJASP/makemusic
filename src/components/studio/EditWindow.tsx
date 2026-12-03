@@ -117,6 +117,10 @@ import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, typ
 import { growToFit, crossfade, keepParts, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, type RegionTime } from "@/lib/regions";
 import { parseSemitones, pitchLabel, STRETCH } from "@/i18n/stretch";
 import { timeMap, type TimeMap } from "@/lib/tempoMap";
+import { keyAtBar, keySegments } from "@/lib/keySnap";
+import { detectChordsInWorker } from "@/lib/chordWorker";
+import type { DetectSegment } from "@/lib/chordDetect";
+import { KEYTOOLS } from "@/i18n/keytools";
 import { TEMPO } from "@/i18n/tempo";
 import { MeterRuler, meterGrid, TempoRuler } from "./TempoRulers";
 import { useHotkeys } from "./Hotkeys";
@@ -341,7 +345,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       for (const section of d.sections) {
         for (const bar of section.bars) {
           const k = i - from;
-          if (k >= 0 && k < chords.length) bar.chord = chords[k];
+          if (k >= 0 && k < chords.length) {
+            bar.chord = chords[k];
+            delete bar.beats;
+          }
           i++;
         }
       }
@@ -737,6 +744,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** De piano roll: welk MIDI-blok open staat, en of hij los zweeft. */
   const [midiEdit, setMidiEdit] = useState<{ trackId: string; clipId: string } | null>(null);
   const [midiFloat, setMidiFloat] = useState<FloatBox | null>(saved0.midiFloat ?? null);
+  const [midiKeySnap, setMidiKeySnap] = useState(!!saved0.midiKeySnap);
   const midiFollow = useRef<((bar: number | null) => void) | null>(null);
   const drumFollow = useRef<((bar: number | null) => void) | null>(null);
   const [patternOf, setPatternOf] = useState<Record<string, string>>({});
@@ -1065,6 +1073,114 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       });
       if (gone.length) d.removedTakes = [...new Set([...(d.removedTakes ?? []), ...gone])];
     });
+  }
+  // ---------------------------------------------------------------- akkoorden herkennen
+  const [chordBusy, setChordBusy] = useState(false);
+  /**
+   * Akkoorden herkennen (zoals Chord ID): het geluid van een spoor (of alleen `regionIds`) droog
+   * uitrekenen, in een worker analyseren (chordDetect.ts) en per maat of per tel in de Chords-liniaal
+   * zetten. Bereik: de stukken, anders de tijdselectie, anders alles wat op het spoor ligt. Bestaande
+   * akkoorden pas na een vraag overschrijven; één undo-stap.
+   */
+  async function detectChordsFor(trackId: string, regionIds: ReadonlySet<string> | null, per: "bar" | "beat") {
+    const d0 = dataRef.current;
+    const tr = tracksOf(d0).find((t) => t.id === trackId);
+    if (!tr || tr.kind === "group" || chordBusy) return;
+    const rt = rtimeOf(d0);
+    const list = regionsOf(d0, takesRef.current, trackId, firstTrackId).filter((r) => !regionIds || regionIds.has(r.id));
+    if (!list.length) return setNotice(KEYTOOLS.noAudio);
+    const total = totalBars(d0);
+    const useSel = !regionIds && sel && sel.to > sel.from;
+    let from = useSel ? sel.from : Math.min(...list.map((r) => r.start));
+    let to = useSel ? sel.to : Math.max(...list.map((r) => regionEnd(r, rt)));
+    from = Math.max(0, Math.floor(from + 1e-9));
+    to = Math.min(total, Math.ceil(to - 1e-9));
+    if (to <= from) return setNotice(KEYTOOLS.noAudio);
+    setChordBusy(true);
+    setNotice(KEYTOOLS.detecting(tr.name));
+    try {
+      const song2: SongData = structuredClone(d0);
+      song2.regions = { ...(song2.regions ?? {}), [trackId]: list };
+      const sr = 22050;
+      const buf = await renderStem(song2, takesRef.current, trackId, sr, 0, [], true);
+      const map = timeMap(d0);
+      const t0 = map.sec(from);
+      const a = Math.max(0, Math.floor(t0 * sr));
+      const b = Math.min(buf.length, Math.ceil(map.sec(to) * sr));
+      const mono = new Float32Array(Math.max(0, b - a));
+      for (let c = 0; c < buf.numberOfChannels; c++) {
+        const ch = buf.getChannelData(c);
+        for (let i = 0; i < mono.length; i++) mono[i] += ch[a + i] / buf.numberOfChannels;
+      }
+      // Stukken: per maat, of per kwartnoot (een maat in 6/8 heeft er drie).
+      const segs: (DetectSegment & { bar: number; at: number })[] = [];
+      for (let bar = from; bar < to; bar++) {
+        const key = keyAtBar(d0, bar);
+        if (per === "bar") segs.push({ from: map.sec(bar) - t0, to: map.sec(bar + 1) - t0, key, bar, at: 0 });
+        else {
+          const q0 = map.qAt(bar);
+          const n = map.quartersIn(bar);
+          for (let k = 0; k < n - 1e-9; k++) segs.push({ from: map.secOfQ(q0 + k) - t0, to: map.secOfQ(q0 + Math.min(k + 1, n)) - t0, key, bar, at: k });
+        }
+      }
+      const names = await detectChordsInWorker(mono, sr, segs.map(({ from, to, key }) => ({ from, to, key })), per === "beat" ? { stay: 0.8 } : undefined);
+      // Per maat: het akkoord op tel 0 en de wissels erna. Niets herkend (stil) laat staan wat er stond.
+      const found = new Map<number, { chord: string; beats: { at: number; chord: string }[] }>();
+      segs.forEach((g, i) => {
+        const name = names[i] ?? "";
+        const cur = found.get(g.bar);
+        if (!cur) {
+          found.set(g.bar, { chord: name, beats: [] });
+          return;
+        }
+        const last = cur.beats.at(-1)?.chord ?? cur.chord;
+        if (name && name !== last) cur.beats.push({ at: g.at, chord: name });
+      });
+      for (const [bar, f] of found) {
+        if (!f.chord && f.beats.length) f.chord = f.beats.shift()!.chord;
+        if (!f.chord) found.delete(bar);
+      }
+      if (!found.size) return setNotice(KEYTOOLS.none);
+      const old = flatBars(dataRef.current);
+      const sig = (x: { chord: string; beats?: { at: number; chord: string }[] }) => JSON.stringify([x.chord.trim(), x.beats?.length ? x.beats : []]);
+      const replaced = [...found].filter(([bar, f]) => old[bar]?.chord.trim() && sig(old[bar]) !== sig(f)).length;
+      if (replaced && !(await askConfirm(KEYTOOLS.overwrite(replaced), { title: KEYTOOLS.detect, ok: KEYTOOLS.replace, cancel: s.askCancel, danger: true }))) return setNotice(null);
+      update((d) => {
+        let i = 0;
+        for (const section of d.sections) {
+          for (const bar of section.bars) {
+            const f = found.get(i++);
+            if (!f) continue;
+            bar.chord = f.chord;
+            if (f.beats.length) bar.beats = f.beats;
+            else delete bar.beats;
+          }
+        }
+      });
+      setNotice(KEYTOOLS.found(found.size));
+    } catch (e) {
+      console.error("detect chords", e);
+      setNotice(KEYTOOLS.failed);
+    } finally {
+      setChordBusy(false);
+    }
+  }
+  /** "Detect chords" met Bar of Beat (spoorkop, mixer, region). */
+  function chordItems(trackId: string, regionIds: ReadonlySet<string> | null = null): MenuItem[] {
+    const tr = tracks.find((t) => t.id === trackId);
+    if (!tr || tr.kind === "group" || !regionsOf(data, takes, trackId, firstTrackId).length) return [];
+    return [
+      {
+        kind: "choice",
+        label: KEYTOOLS.detect,
+        options: [
+          { label: KEYTOOLS.perBar, value: "bar" },
+          { label: KEYTOOLS.perBeat, value: "beat" },
+        ],
+        value: null,
+        onPick: (v) => void detectChordsFor(trackId, regionIds, v === "beat" ? "beat" : "bar"),
+      },
+    ];
   }
   /** De freeze-regels voor een spoor (spoorkop, mixer). */
   function freezeItems(tr: TrackSpec): MenuItem[] {
@@ -3606,6 +3722,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { kind: "sep" },
       ...processItems(trackId, r),
       { kind: "sep" },
+      ...chordItems(trackId, new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id))),
       {
         label: s.deleteRegion,
         hint: hot.label("clear"),
@@ -3760,6 +3877,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         if (!first) return;
         if (first.freeze) unfreezeTracks(ids);
         else void freezeTracks(ids);
+      },
+      detectChords: () => {
+        // Gekozen stukken (op één spoor), anders het geselecteerde spoor; per maat.
+        const keys = [...multi].filter((k) => k.startsWith("r:"));
+        const pick = selRegion ?? (keys[0] ? { trackId: keys[0].split(":")[1], id: keys[0].split(":").slice(2).join(":") } : null);
+        if (pick) {
+          const ids = new Set([pick.id, ...keys.filter((k) => k.startsWith(`r:${pick.trackId}:`)).map((k) => k.slice(`r:${pick.trackId}:`.length))]);
+          return void detectChordsFor(pick.trackId, ids, "bar");
+        }
+        const id = (chosen.size ? [...chosen] : [selected]).find((x) => tracks.some((t) => t.id === x && t.kind !== "group"));
+        if (id) void detectChordsFor(id, null, "bar");
       },
       bounceInPlace: () => {
         if (selRegion) {
@@ -4408,6 +4536,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
     autoLanes: autoLanesOwn,
     ...(autoFocusSt ? { autoFocus: autoFocusSt } : {}),
+    ...(midiKeySnap ? { midiKeySnap: true } : {}),
   });
   const firstStudio = useRef(studioState);
   useEffect(() => {
@@ -4979,7 +5108,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Het menu van een strook (rechtsklik op het naambordje): freeze en bounce in place. */
   const stripMenuItems = (id: string): MenuItem[] => {
     const tr = tracks.find((t) => t.id === id);
-    return tr ? [{ kind: "title", label: tr.name.toUpperCase() }, pinItem(tr.id), ...renameItem(tr.id), ...(tr.kind === "group" ? [] : [{ kind: "sep" } as MenuItem, ...freezeItems(tr)])] : [];
+    return tr ? [{ kind: "title", label: tr.name.toUpperCase() }, pinItem(tr.id), ...renameItem(tr.id), ...(tr.kind === "group" ? [] : [{ kind: "sep" } as MenuItem, ...freezeItems(tr), ...chordItems(tr.id)])] : [];
   };
   const instrumentItemsRef = useRef(instrumentItems);
   const instrumentClickRef = useRef((tr: TrackSpec) => instrumentClick(tr));
@@ -6302,11 +6431,24 @@ tb("countIn") && (
                 {bars.map((b, i) => {
                   const ch = b.chord.trim() ? parseChord(b.chord) : null;
                   const deg = ch ? analyzeChord(ch, b.key) : null;
+                  // Wisselingen binnen de maat (herkend per tel): elk akkoord vanaf zijn kwartnoot.
+                  const qpb = b.beats?.length ? timeMap(data).quartersIn(i) : 4;
+                  const cut = b.beats?.length ? (b.beats[0].at / qpb) * barW : barW;
                   return (
-                    <span key={i} className={`t ch ${i === curBar ? "cur" : ""}`} style={{ left: i * barW, width: barW, overflow: "hidden" }}>
-                      {b.chord.trim()}
-                      {deg && barW >= 48 && <small>{deg.numeral}</small>}
-                    </span>
+                    <Fragment key={i}>
+                      <span className={`t ch ${i === curBar ? "cur" : ""}`} style={{ left: i * barW, width: cut, overflow: "hidden" }}>
+                        {b.chord.trim()}
+                        {deg && cut >= 48 && <small>{deg.numeral}</small>}
+                      </span>
+                      {b.beats?.map((x, k) => {
+                        const end = k + 1 < b.beats!.length ? b.beats![k + 1].at : qpb;
+                        return (
+                          <span key={k} className="t ch sub" style={{ left: i * barW + (x.at / qpb) * barW, width: ((end - x.at) / qpb) * barW, overflow: "hidden" }}>
+                            {x.chord}
+                          </span>
+                        );
+                      })}
+                    </Fragment>
                   );
                 })}
               </div>
@@ -6417,6 +6559,7 @@ tb("countIn") && (
                             ] as MenuItem[])),
                         { kind: "sep" },
                         ...freezeItems(tr),
+                        ...chordItems(tr.id),
                         { kind: "sep" },
                         (() => {
                           const ids = chosen.has(tr.id) ? [...chosen] : [tr.id];
@@ -7308,6 +7451,9 @@ tb("countIn") && (
             followRef={midiFollow}
             onFloat={setMidiFloat}
             instrument={instrumentButton(tr)}
+            keys={keySegments(data, clip, timeMap(data))}
+            keySnap={midiKeySnap}
+            onKeySnap={setMidiKeySnap}
             onNotes={(notes: Note[]) =>
               editMidiClip(tr.id, clip.id, (c) => ({ ...c, notes, bars: Math.max(c.bars, barsFor(notes, c.offset ?? 0)) }))
             }

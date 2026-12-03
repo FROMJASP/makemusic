@@ -13,6 +13,24 @@ import type { StudioDict } from "@/i18n/studio";
 import type { TrackSpec } from "@/lib/song";
 import { BEATS_PER_BAR, isBlackKey, noteId, pitchName, quantize, type MidiClip, type Note } from "@/lib/midi";
 import type { FloatBox } from "./DrumEditor";
+import { inKey, keyAtBeat, fitToKey, scaleSteps, snapPitch, stepInKey } from "@/lib/keySnap";
+import { parseNote, type Key } from "@/lib/theory";
+import { KEYTOOLS } from "@/i18n/keytools";
+
+type KeySeg = { from: number; to: number; key: Key };
+/** Een tegel van twaalf rijen (bovenste rij is toonhoogte 127, pitch class 7) met de toonsoort gemarkeerd. */
+function scaleBg(key: Key): string {
+  const stops: string[] = [];
+  for (let k = 0; k < 12; k++) {
+    const pc = (7 - k + 12) % 12;
+    const p = 120 + pc;
+    const tonic = pc === parseNote(key.tonic);
+    const c = !inKey(p, key) ? "transparent" : tonic ? "var(--prkey-tonic)" : "var(--prkey)";
+    stops.push(`${c} ${k * ROW}px ${(k + 1) * ROW}px`);
+  }
+  return `linear-gradient(to bottom, ${stops.join(", ")})`;
+}
+const keyShort = (k: Key) => `${k.tonic}${k.mode === "minor" ? "m" : ""}`;
 
 const ROW = 12;
 const KEYW = 46;
@@ -30,7 +48,7 @@ type Drag =
   | { mode: "vel"; orig: Note[] };
 
 export function PianoRoll({
-  track, clip, s, float, followRef, onFloat, onNotes, onClose, instrument,
+  track, clip, s, float, followRef, onFloat, onNotes, onClose, instrument, keys, keySnap, onKeySnap,
 }: {
   track: TrackSpec;
   clip: MidiClip;
@@ -44,6 +62,11 @@ export function PianoRoll({
   onClose(): void;
   /** De instrumentkeuze, naast de titel. */
   instrument?: React.ReactNode;
+  /** De toonsoort per stuk van de inhoud (in tellen), uit de delen van het stuk. */
+  keys: KeySeg[];
+  /** Op de toonsoort: snappen, rijen markeren, noten erbuiten gedimd. */
+  keySnap: boolean;
+  onKeySnap(on: boolean): void;
 }) {
   const [ppb, setPpb] = useState(40);
   const [step, setStep] = useState(0.25);
@@ -142,6 +165,12 @@ export function PianoRoll({
     }
     const p = at(e);
     const start = e.altKey ? p.beat : Math.floor(p.beat / step) * step;
+    if (keySnap && !e.altKey) {
+      // Buiten de toonsoort: naar de laddertoon aan de kant van de rij waar je klikte.
+      const r = gridRef.current!.getBoundingClientRect();
+      const upper = ((e.clientY - r.top) % ROW) < ROW / 2;
+      p.pitch = snapPitch(p.pitch, keyAtBeat(keys, Math.max(0, start)), upper ? 1 : -1);
+    }
     const n: Note = { id: noteId(), pitch: p.pitch, start: Math.max(0, start), length: Math.max(step, lastLen.current), vel: 100 };
     const next = [...clip.notes, n];
     setDraft(next);
@@ -171,7 +200,13 @@ export function PianoRoll({
       const dPitch = -Math.round((e.clientY - drag.y) / ROW);
       const lo = Math.min(...drag.orig.filter((n) => drag.ids.has(n.id)).map((n) => n.start));
       const db = Math.max(dBeat, -lo);
-      setDraft(drag.orig.map((n) => (drag.ids.has(n.id) ? { ...n, start: n.start + db, pitch: Math.max(0, Math.min(127, n.pitch + dPitch)) } : n)));
+      if (keySnap && !e.altKey) {
+        // Op de toonsoort: de gegrepen noot gaat naar een laddertoon, de rest evenveel laddertonen mee.
+        const kk = keyAtBeat(keys, key.start + db);
+        const target = snapPitch(key.pitch + dPitch, kk, dPitch >= 0 ? 1 : -1);
+        const steps = scaleSteps(key.pitch, target, kk);
+        setDraft(drag.orig.map((n) => (drag.ids.has(n.id) ? { ...n, start: n.start + db, pitch: stepInKey(n.pitch, steps, keyAtBeat(keys, n.start + db)) } : n)));
+      } else setDraft(drag.orig.map((n) => (drag.ids.has(n.id) ? { ...n, start: n.start + db, pitch: Math.max(0, Math.min(127, n.pitch + dPitch)) } : n)));
     } else {
       // Een nieuwe noot: zo lang als tot de muis (maar niet korter dan zijn eerste lengte zolang je niet sleept).
       const want = drag.fresh
@@ -235,8 +270,10 @@ export function PianoRoll({
       setSel(new Set(clip.notes.map((n) => n.id)));
     } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       if (!chosen.length) return;
-      const d = (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 12 : 1);
-      shift((n) => ({ ...n, pitch: Math.max(0, Math.min(127, n.pitch + d)) }));
+      const up = e.key === "ArrowUp" ? 1 : -1;
+      // Op de toonsoort: een laddertoon (Shift een octaaf, zeven laddertonen).
+      if (keySnap && !e.altKey) shift((n) => ({ ...n, pitch: stepInKey(n.pitch, up * (e.shiftKey ? 7 : 1), keyAtBeat(keys, n.start)) }));
+      else shift((n) => ({ ...n, pitch: Math.max(0, Math.min(127, n.pitch + up * (e.shiftKey ? 12 : 1))) }));
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       if (!chosen.length) return;
       const d = (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? BEATS_PER_BAR : step);
@@ -249,7 +286,12 @@ export function PianoRoll({
     e.preventDefault();
     e.stopPropagation();
   };
-  const doQuantize = () => onNotes(quantize(clip.notes, step, sel.size ? sel : undefined));
+  const doQuantize = () => {
+    const ids = sel.size ? sel : undefined;
+    const q = quantize(clip.notes, step, ids);
+    onNotes(keySnap ? fitToKey(q, keys, ids) : q);
+  };
+  const keyHere = keyAtBeat(keys, offset);
 
   // Ctrl/Cmd + wiel zoomt rond de muis; anders gewoon scrollen.
   useEffect(() => {
@@ -329,7 +371,11 @@ export function PianoRoll({
             <button key={g.label} className={`b dark ${step === g.beats ? "on" : ""}`} onClick={() => setStep(g.beats)}>{g.label}</button>
           ))}
         </span>
-        <button className="b dark" title={s.quantize} onClick={doQuantize}>Q</button>
+        <button className="b dark" title={keySnap ? `${s.quantize} + ${KEYTOOLS.keySnap}` : s.quantize} onClick={doQuantize}>Q</button>
+        <button className={`b dark prkeybtn ${keySnap ? "on" : ""}`} title={KEYTOOLS.keySnap} aria-pressed={keySnap} onClick={() => onKeySnap(!keySnap)}>
+          <svg width="12" height="10" viewBox="0 0 12 10" aria-hidden><path d="M0 9.5h4v-3h4v-3h4" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
+          {keyShort(keyHere)}
+        </button>
         <span className="sp" />
         <button className="b dark" title={float ? s.dockBottom : s.popOut} onClick={() => (float ? onFloat(null) : popOut())}>{float ? "▁" : "⧉"}</button>
         <button className="b dark" title={s.close} onClick={onClose}>×</button>
@@ -340,7 +386,7 @@ export function PianoRoll({
             {Array.from({ length: 128 }, (_, i) => {
               const p = 127 - i;
               return (
-                <div key={p} className={`pk ${isBlackKey(p) ? "blk" : ""}`} style={{ top: i * ROW, height: ROW }}>
+                <div key={p} className={`pk ${isBlackKey(p) ? "blk" : ""} ${keySnap && inKey(p, keyHere) ? "inkey" : ""}`} style={{ top: i * ROW, height: ROW }}>
                   {p % 12 === 0 ? pitchName(p) : ""}
                 </div>
               );
@@ -361,12 +407,15 @@ export function PianoRoll({
             {Array.from({ length: 128 }, (_, i) =>
               isBlackKey(127 - i) ? <div key={i} className="prrow blk" style={{ top: i * ROW, height: ROW }} /> : null,
             )}
+            {keySnap && keys.map((k) => (
+              <div key={k.from} className="prscale" style={{ left: k.from * ppb, width: (Math.min(k.to, beats) - k.from) * ppb, backgroundImage: scaleBg(k.key) }} />
+            ))}
             <div className="proutside" style={{ left: 0, width: offset * ppb }} />
             <div className="proutside" style={{ left: winEnd * ppb, right: 0 }} />
             {notes.map((n) => (
               <div
                 key={n.id}
-                className={`prn ${sel.has(n.id) ? "on" : ""} ${n.start < offset || n.start >= winEnd ? "out" : ""}`}
+                className={`prn ${sel.has(n.id) ? "on" : ""} ${n.start < offset || n.start >= winEnd ? "out" : ""} ${keySnap && !inKey(n.pitch, keyAtBeat(keys, n.start)) ? "oos" : ""}`}
                 style={{ left: n.start * ppb, top: (127 - n.pitch) * ROW, width: Math.max(3, n.length * ppb - 1), height: ROW - 1, ["--nc" as string]: color, opacity: 0.55 + (n.vel / 127) * 0.45 }}
                 title={`${pitchName(n.pitch)}  ${n.vel}`}
                 onPointerDown={(e) => downNote(e, n)}

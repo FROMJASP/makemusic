@@ -37,7 +37,7 @@ drie van die zeven; wat maar één DAW heeft staat apart onder "Eigen".
 | Inzoomen op beide assen, Mod+wiel en Alt+wiel, zoom naar selectie | allemaal | nieuw |
 | Kleur per aanslag, per toonhoogte of per kanaal; naam in de noot bij inzoomen | Logic, Cubase, Bitwig, FL | nieuw |
 | Andere blokken en sporen als spook op de achtergrond, en meerdere blokken tegelijk bewerken | Logic, Cubase, Bitwig, Studio One, FL | nieuw |
-| Toonsoort: noten buiten de toonsoort gemarkeerd, rijen van de toonladder licht | Ableton 12, Bitwig 6, FL, Logic | **andere sessie bouwt snap op toonsoort**; wij sluiten erop aan |
+| Toonsoort: noten buiten de toonsoort gemarkeerd, rijen van de toonladder licht | Ableton 12, Bitwig 6, FL, Logic | gebouwd 4-12-2026 (`keySnap.ts`, `docs/chords.md`) |
 | Vouwen: alleen rijen met noten (Fold) of alleen de toonladder | Ableton, Logic, Cubase | nieuw |
 | Drumnamen in de rijen (GM of de pads van de kit), vouwen op de kit | Cubase, Logic, Ableton, Studio One | nieuw (`GM_NOTE`, `Pad.note`) |
 | Raster: 1/1 tot 1/64, triolen, gepunteerd, adaptief met de zoom | allemaal | deels |

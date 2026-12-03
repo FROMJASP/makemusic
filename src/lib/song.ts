@@ -13,6 +13,8 @@ import type { FocusParam } from "./autoFocus";
 
 export interface Bar {
   chord: string;
+  /** Wisselingen binnen de maat (herkend per tel): vanaf kwartnoot `at` (meer dan 0) klinkt `chord`. */
+  beats?: { at: number; chord: string }[];
   /** Optionele tweede partij: hetzelfde akkoord als triad-greep. */
   triad?: { inversion: Inversion; stringSet: StringSet } | null;
 }
@@ -266,6 +268,8 @@ export interface StudioState {
   drumFloat?: { x: number; y: number; w: number; h: number } | null;
   /** De piano roll los (plek en grootte) of onderin (null). */
   midiFloat?: { x: number; y: number; w: number; h: number } | null;
+  /** Piano roll op de toonsoort (snappen, rijen gemarkeerd, noten erbuiten gedimd). */
+  midiKeySnap?: boolean;
   /** Het videovenster: zwevend, in het zijpaneel (tab Video) of dicht. */
   videoWin?: "float" | "dock" | "off";
   /** Drie piepjes vóór het opnamepunt (opnemen op beeld). */
@@ -300,11 +304,11 @@ export function sectionOffset(song: SongData, index: number): number {
 }
 
 /** De maat op een plek in het hele stuk, met de toonsoort van zijn deel erbij. */
-export function flatBars(song: SongData): { chord: string; key: Key }[] {
-  const out: { chord: string; key: Key }[] = [];
+export function flatBars(song: SongData): { chord: string; key: Key; beats?: Bar["beats"] }[] {
+  const out: { chord: string; key: Key; beats?: Bar["beats"] }[] = [];
   for (const section of song.sections) {
     const key = sectionKey(song, section);
-    for (const bar of section.bars) out.push({ chord: bar.chord, key });
+    for (const bar of section.bars) out.push(bar.beats?.length ? { chord: bar.chord, key, beats: bar.beats } : { chord: bar.chord, key });
   }
   return out;
 }

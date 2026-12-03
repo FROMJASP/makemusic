@@ -177,6 +177,45 @@ async function voiceProject(p) {
 }
 
 const SHOTS = {
+  // 2026-12-04: de piano roll op de toonsoort: rijen van C majeur licht, een C# gedimd.
+  keysnap: () =>
+    still("keysnap", async (p) => {
+      await project(p, { tracks: 1, drums: false });
+      const lane = await p.locator(".lane.trk[data-track] > .tl").first().boundingBox();
+      await p.mouse.dblclick(lane.x + 10, lane.y + lane.height - 8);
+      await p.waitForTimeout(700);
+      const g = await p.locator(".proll .prgrid").boundingBox();
+      const at = (beat, pitch) => p.mouse.click(g.x + beat * 40 + 3, g.y + (127 - pitch) * 12 + 6);
+      // Eerst een C# zonder toonsoort, dan aan: die blijft staan maar gedimd.
+      await at(3, 61);
+      await p.locator(".proll .prkeybtn").click();
+      for (const [b, n] of [[0, 60], [0, 64], [0, 67], [1, 65], [1, 69], [2, 67], [2, 71], [2, 62], [4, 60], [4, 64], [5, 72]]) await at(b, n);
+      await p.keyboard.press("Escape");
+      await p.waitForTimeout(400);
+      const box = await p.locator(".proll").boundingBox();
+      await p.locator(".proll .prbody").evaluate((e) => (e.scrollTop = (127 - 76) * 12));
+      await p.waitForTimeout(300);
+      return { x: box.x, y: box.y, width: Math.min(820, box.width), height: box.height };
+    }),
+  // 2026-12-04: Detect chords: de Chords-liniaal gevuld uit een opname, per tel.
+  chordid: () =>
+    still("chordid", async (p) => {
+      await project(p, { tracks: 1, drums: false });
+      await p.locator(".rulers.bottom .lane.ruler .tl").first().click({ button: "right", position: { x: 300, y: 8 } });
+      await p.locator(".ctxmenu button", { hasText: "Chords" }).first().click();
+      // Een opname van C Am F G C Am Dm G (laatste maat half C); maken met node .qa-out/site/chordid.mjs.
+      await p.locator('input[type=file][accept*=".wav"]').first().setInputFiles(".qa-out/site/chordid.wav");
+      await p.waitForTimeout(2500);
+      const hd = p.locator(".lane.trk[data-track] .hd").first();
+      await hd.click({ button: "right", position: { x: 60, y: 8 } });
+      await p.locator(".ctxmenu .choice", { hasText: "Detect chords" }).locator("button", { hasText: "Per beat" }).click();
+      await p.waitForFunction(() => [...document.querySelectorAll(".ruler .tl > .ch")].some((x) => x.textContent.trim()), null, { timeout: 30000 });
+      await p.waitForTimeout(800);
+      await hd.click({ button: "right", position: { x: 60, y: 8 } });
+      await p.waitForTimeout(300);
+      await p.locator(".ctxmenu .choice", { hasText: "Detect chords" }).hover();
+      return { x: 0, y: 30, width: 1440, height: 420 };
+    }, undefined, { args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] }),
   // 2026-12-03: sporen vastzetten: twee sporen bovenaan met een speldje, de rest eronder gescrold.
   trackpin: () =>
     still("trackpin", async (p) => {

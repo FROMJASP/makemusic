@@ -14,6 +14,32 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.76.0",
+    title: "Piano roll in key, and Detect chords",
+    items: [
+      "The piano roll can follow the key of your song: click the key button in its toolbar. The rows of the key light up, notes outside it are dimmed, and new notes, dragged notes and the arrow keys stay on the scale. Drag a chord up and it stays in key (C E G becomes D F A, not D F# A). Q also pulls notes into the key. Hold Alt to step outside. Each part of your song can have its own key, and the piano roll follows it.",
+      "Detect chords: right-click a track, a region or a mixer strip and pick Per bar or Per beat. OhMyDAW listens to the audio and fills the Chords ruler, spelled for the key of each part. It asks before replacing chords you already had, and one Undo takes it all back.",
+      "On test recordings of guitar and keys it gets about 97 out of 100 chords right. It knows major, minor, 7, maj7, m7, sus2, sus4 and dim. It works best on a guitar, piano or bass track rather than a full mix.",
+    ],
+    media: [
+      { src: "/devlog/keysnap.jpg", alt: "The piano roll with the rows of C major lit, a C sharp note dimmed and the key button showing C", caption: "In key: the scale rows light up, C# is dimmed." },
+      { src: "/devlog/chordid.jpg", alt: "The Chords ruler filled with C, Am, F, G, C, Am, Dm, G and C above a recording, with the track menu showing Detect chords", caption: "Chords detected from a recording, per beat." },
+    ],
+  },
+  {
+    date: "2026-12-03",
+    version: "0.77.0",
+    title: "Quantize audio",
+    items: [
+      "Right-click a region and choose Quantize audio… to pull your drums, guitar or bass onto the grid without cutting anything up. Pick the grid (1/4 to 1/32, or triplets), how far to pull (strength), swing, and a range so that notes you played far from the grid on purpose stay where they are. You hear every change right away, and Quantize commits it as one undo step.",
+      "Recorded a drum kit with several microphones? Put the tracks in a group and quantize one of them: every microphone gets exactly the same timing changes, so the kick, snare and overheads stay in phase.",
+      "Show transients (same menu) draws a small line at every hit inside your regions, taller for harder hits. The yellow-green markers show where audio has been moved.",
+      "Rhythmic keeps every hit exactly as you played it and only moves it; Polyphonic stretches the audio between the hits, for anything that rings on.",
+    ],
+    media: [{ src: "/devlog/quantize.jpg", alt: "Two drum tracks in a group with markers at every hit and the Quantize audio window with grid 1/8, strength, swing, range and sensitivity", caption: "Two microphones, one set of markers." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.75.0",
     title: "OhMyDAW on your phone",
     items: [
