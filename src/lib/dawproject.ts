@@ -4,6 +4,7 @@
 // `scripts/verify-dawproject.ts` de rondgang kan narekenen. Lezen en schrijven van bestanden doet
 // `dawprojectIO.ts`. Wat wel en niet meegaat: docs/dawproject.md.
 
+import { notesToText, textToNotes } from "./notes";
 import { unzipSync } from "fflate";
 import type { Take } from "@/db/schema";
 import { bars as emptyBars, tracksOf, type SongData, type TrackSpec } from "./song";
@@ -593,7 +594,10 @@ export function writeDawproject(inp: ExportInput): ExportResult {
       meters.length ? x("TimeSignatureAutomation", { id: "ts-auto" }, [x("Target", { parameter: "ts" }), ...meters.map((m) => x("TimeSignaturePoint", { time: q(m.bar), numerator: m.num, denominator: m.den }))]) : null,
     ]),
   ]);
-  const meta = x("MetaData", {}, [x("Title", {}, [esc(inp.title)]), x("Comment", {}, [esc(`Exported from ${VENDOR} ${inp.appVersion}`)])]);
+  // Notities (lyrics, script) als tekst in Comment, na de regel met het programma (docs/notes.md).
+  const noteText = notesToText(inp.data.notes ?? []);
+  const comment = `Exported from ${VENDOR} ${inp.appVersion}` + (noteText ? `\n\n${noteText}` : "");
+  const meta = x("MetaData", {}, [x("Title", {}, [esc(inp.title)]), x("Comment", {}, [esc(comment)])]);
   const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
   files.unshift({ name: "project.xml", data: enc.encode(head + project) }, { name: "metadata.xml", data: enc.encode(head + meta) });
   return { bytes: zipStore(files), notes: [...notes] };
@@ -645,6 +649,9 @@ export function readDawproject(zip: Uint8Array, opts: { newId?: () => string; fi
     const raw = dec.decode(metaBytes).match(/<Title>([^<]*)<\/Title>/);
     if (raw) title = unesc(raw[1]).trim().slice(0, 120);
   }
+  // Notities uit Comment (de eerste regel "Exported from ..." is van het programma, niet van de gebruiker).
+  const commentRaw = metaBytes ? dec.decode(metaBytes).match(/<Comment>([^<]*)<\/Comment>/) : null;
+  const importedNotes = commentRaw ? textToNotes(unesc(commentRaw[1]).replace(/^Exported from [^\n]*\n*/, "")) : [];
 
   const skipped = new Map<string, number>();
   const skip = (what: string) => skipped.set(what, (skipped.get(what) ?? 0) + 1);
@@ -1104,6 +1111,7 @@ export function readDawproject(zip: Uint8Array, opts: { newId?: () => string; fi
   const rate = rates.sort((a, b) => rates.filter((r) => r === b).length - rates.filter((r) => r === a).length)[0];
   if (rate === 44100 || rate === 48000 || rate === 88200 || rate === 96000) data.sampleRate = rate;
 
+  if (importedNotes.length) data.notes = importedNotes;
   const appName = app ? `${app.a.name ?? ""} ${app.a.version ?? ""}`.trim() : "";
   return {
     title: title || "Imported project",

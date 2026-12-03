@@ -136,8 +136,11 @@ import { useHotkeys } from "./Hotkeys";
 import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
 import { Browser } from "./Browser";
+import { NotesPanel } from "./NotesPanel";
+import { notesOf } from "@/lib/notes";
 import { DEVICE_DRAG, isInstrumentDevice, readDevice, type BrowserDevice } from "@/lib/browserItems";
 import { BROWSER } from "@/i18n/browser";
+import { NOTES } from "@/i18n/notes";
 import { fileAt, SAMPLE_DRAG } from "@/lib/sampleLibrary";
 import { PluginPicker } from "./PluginPicker";
 import { ClipsList, TAKE_DRAG, type ClipRow, type RegionRow } from "./ClipsList";
@@ -786,6 +789,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     },
     [view],
   );
+  /** Welke notitie open staat in het Notes-paneel. */
+  const [notesTab, setNotesTab] = useState(saved0.notesTab);
   /** Welk paneel rechts open staat. */
   const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge" | "files" | "clips" | "video">(
     // Files staat sinds 0.69.0 in de browser (een eigen paneel); een project dat daar stond opent op Clips.
@@ -4008,6 +4013,32 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       />
     </div>
   );
+  /** Notities (lyrics, script): een eigen paneel, in Edit en in Mix (docs/notes.md). */
+  const notesPanel = shownPanel("notes") && (
+    <div data-panel="notes" className={`npanel lpanel ${panelAt("notes")} ${panelDrag.dragging === "notes" ? "lifted" : ""}`} style={{ order: panelOrder("notes"), width: layout.widths?.notes }}>
+      <PanelResizer p="notes" side={panelAt("notes") === "at-left" ? "left" : "right"} s={s} />
+      {customizing && <PanelOverlay p="notes" s={s} />}
+      <div className="ph" onPointerDown={panelDrag.start("notes")} title={s.dragPanelHint}>
+        <span className="pt">{NOTES.title.toUpperCase()}</span>
+        <button className="b dark hidep" title={NOTES.hide} {...hot.hk("toggleNotes")} onClick={() => setLayout(togglePanel(layout, "notes"))}>×</button>
+      </div>
+      <NotesPanel
+        notes={notesOf(data)}
+        active={notesTab}
+        onActive={setNotesTab}
+        onChange={(fn, label) => update((d) => void (d.notes = fn(d.notes ?? [])), label)}
+        fmt={(b) => {
+          if (!rulers.bars) {
+            const t = Math.max(0, tmap.sec(b));
+            return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+          }
+          const x = tmap.bbt(b);
+          return x.beat > 1 ? `${x.bar}.${x.beat}` : String(x.bar);
+        }}
+        onJump={(b) => remoteLocate(b)}
+      />
+    </div>
+  );
   const cmdRun = useRef<Partial<Record<CommandId, (e: Event) => void>>>({});
   const chordLetter = useRef<(e: KeyboardEvent) => boolean>(() => false);
   const keys = useRef({ stop: () => {} });
@@ -4071,6 +4102,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       toggleTracks: () => setLayout(togglePanel(layoutNow(), "tracks")),
       togglePanel: () => setLayout(togglePanel(layoutNow(), "panel")),
       toggleBrowser: () => setLayout(togglePanel(layoutNow(), "browser")),
+      toggleNotes: () => setLayout(togglePanel(layoutNow(), "notes")),
       customizeLayout: () => { setView("edit"); setCustomizing((v) => !v); },
       showHidden: () => setRevealHidden((v) => !v),
       showAutomation: () => toggleAllAuto(),
@@ -4179,7 +4211,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable) return;
       // Een zwevend venster (Tools, Setup) heeft zijn eigen toetsen.
       if (document.querySelector(".studio .win-overlay")) return;
       const combo = comboOf(e, hotRef.current.mac);
@@ -4701,6 +4733,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     autoLanes: autoLanesOwn,
     ...(autoFocusSt ? { autoFocus: autoFocusSt } : {}),
     ...(midiKeySnap ? { midiKeySnap: true } : {}),
+    ...(notesTab ? { notesTab } : {}),
   });
   const firstStudio = useRef(studioState);
   useEffect(() => {
@@ -6452,10 +6485,11 @@ tb("grid") && (
       <div className="workmain">
       {view === "mix" ? (
         <div className="main mixmain">
-          {!customizing && <PanelRail side="left" s={s} start={panelDrag.start} only={["browser"]} />}
+          {!customizing && <PanelRail side="left" s={s} start={panelDrag.start} only={["browser", "notes"]} />}
           {browserPanel}
+          {notesPanel}
           <MixWindow strips={strips} s={s} onAdd={recording ? undefined : openAddMenu} onReorder={reorderTrack} canDrop={droppable} onDropOn={dropOnStrip} />
-          {!customizing && <PanelRail side="right" s={s} start={panelDrag.start} only={["browser"]} />}
+          {!customizing && <PanelRail side="right" s={s} start={panelDrag.start} only={["browser", "notes"]} />}
         </div>
       ) : (
       <>
@@ -6473,6 +6507,7 @@ tb("grid") && (
         {!customizing && <PanelRail side="left" s={s} start={panelDrag.start} />}
         {!customizing && <PanelRail side="right" s={s} start={panelDrag.start} />}
         {browserPanel}
+        {notesPanel}
         {inspector && (
           <div data-panel="inspector" className={`lpanel inspw ${panelAt("inspector")} ${panelDrag.dragging === "inspector" ? "lifted" : ""}`} style={{ order: panelOrder("inspector") }}>
             {customizing && <PanelOverlay p="inspector" s={s} />}

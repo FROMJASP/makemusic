@@ -220,7 +220,7 @@ nooit een tweede.
   **Sneltoetslabels** in de mapping-stand: `KeyBadges` in Hotkeys.tsx, een eigen laag bovenop alles (geen ::after
   meer), `placeBadges` zoekt per label een vrije plek (onder, opzij, boven, naast); knoppen onder een venster krijgen
   geen label. **Tweede klik sluit**: `ctx.open` opent niet opnieuw als het menu net dichtging door een klik op
-  dezelfde knop (`closedBy` in ContextMenu.tsx), ook met rechts (4-12-2026: Play, Record; een `onDouble` gaat voor); kleurvakjes via `openColorPick` (opent onder het vakje). Nieuwe
+  dezelfde knop (`closedBy` in ContextMenu.tsx); kleurvakjes via `openColorPick` (opent onder het vakje). Nieuwe
   menuknoppen: gebruik `ctx.open` of doe hetzelfde. Test: `.qa-out/site/menutoggle.mjs`, `keysview.mjs`.
 - **Kleur per spoor**: klik op het kleurvakje in de sporenlijst of de spoorkop
   (`ColorPicker.tsx`, `TrackSpec.color`).
@@ -867,6 +867,20 @@ nooit een tweede.
   (`src-tauri/src/samples.rs`, `samples_*`, `sample-roots.json`, alleen binnen gekozen mappen); Chrome/Edge onthouden de
   map (File System Access, vak `folders`), elders een gewoon mapvenster voor deze sessie. Files staat niet meer in het
   zijpaneel (een bewaard tabblad `files` opent Clips). Test: `.qa-out/site/browser.mjs` (`BASE=` voor een andere server).
+- **Notes, teleprompter en emoji overal** (4-12-2026, app 0.84.0, alles in `docs/notes.md`; Jasper: lyrics en scripts in een
+  scherm "zoals inspector of als aparte scherm(en)", "notion achtige tekst editor", "je moet emojis overal kunnen gebruiken").
+  Vijfde paneel `notes` (rechts, `toggleNotes` Mod+Alt+N, Logic Mod+Alt+P, TEMPLATE_REV 12, View en `view:notes`), in Edit en
+  Mix, los in een venster via de route van `panelWindows.ts`. `NotesPanel.tsx` (alles via props), editor `NotesEditor.tsx`
+  (Tiptap 3/ProseMirror, MIT, lui geladen): Markdown-sneltoetsen, /-menu, `:naam`, plakken opgeschoond (`cleanPastedHtml`,
+  `cleanPastedText`, `textToDoc`). `SongData.notes` (`Note`: id, name, ProseMirror-JSON), `StudioState.notesTab`; wijzigen via
+  `onChange(fn)` op de nieuwste stand (één undo-stap per pauze). Een bovenste blok met `attrs.at` (maten) hangt aan een plek:
+  label in de kantlijn, klik springt (`remoteLocate`), het stuk van nu licht op (`sectionAt`, playhead uit `autoBar()`).
+  `Prompter.tsx`: leesstand op het hele scherm (`ohmydaw-prompter`). **Emoji**: `src/lib/emoji.ts` plus `emojiData.ts` (gemaakt
+  door `scripts/emoji-data.mjs`, lui geladen), `EmojiPicker.tsx` (één kiezer, `emojiPicker.open`; de focus blijft in het veld,
+  typen zoekt) en `EmojiInputs` in `HotkeysProvider`: elk tekstveld krijgt ☺, `:naam` en commando `emoji` (Mod+Alt+E); niet in
+  getallenvelden of onder `data-noemoji`. Sneltoetsen van de studio slaan contenteditable over. Bestandsnamen korten per zichtbaar
+  teken in (`sliceGraphemes` in `safeName`). DAWproject: notities als tekst in `Comment` en terug. Testen: `verify:theory`
+  (`scripts/verify-notes.ts`), `.qa-out/site/notes.mjs`.
 - **Clips** (3-12-2026, Jasper: "een scherm met alle opnames gemaakt in de sessie zoals Pro Tools"): tab CLIPS
   in het zijpaneel (`ClipsList.tsx`, rijen `clipRows` in EditWindow): alle takes (niet `removedTakes`), nieuwste
   bovenaan, spoor en lengte, gedimd als hij nergens op de tijdlijn ligt (teller ernaast filtert die), rood als het
@@ -1410,6 +1424,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/dawproject.md` | DAWproject importeren en exporteren: schema, wat wel en niet meegaat, testen, licentie |
 | `docs/chords.md` | piano roll op de toonsoort en akkoorden herkennen uit audio: hoe, metingen, grenzen |
 | `docs/export.md` | het exportvenster: doelen, bereik, formaten, naam en map, hoe het rekent, waarom geen AAC |
+| `docs/notes.md` | het Notes-paneel: editor, blokken aan een plek, teleprompter, emoji overal, plakken, DAWproject |
 | `docs/remote.md` | telefoon en tablet: server in de app, koppelen, het protocol (berichten en meterframe), testen zonder app |
 | `docs/browser.md` | de browser als eigen paneel: plekken, mappen (ook van schijf in de app), slepen, toetsen |
 | `docs/tablet.md` | aanraken in Edit (knijpen, twee vingers, lang drukken) en de tablet-pagina als extra venster over Remote |

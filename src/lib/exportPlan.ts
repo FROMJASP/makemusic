@@ -3,6 +3,7 @@
 // de bestandsnaam uit een sjabloon en wat een formaat toelaat. Nagerekend in
 // scripts/verify-export.ts (verify:theory). Alles in docs/export.md.
 
+import { sliceGraphemes } from "./emoji";
 import type { LoudTarget } from "./loudness";
 import type { SongData } from "./song";
 
@@ -256,7 +257,8 @@ export function resolveRange(
 export function safeName(s: string): string {
   let out = s.replace(/[\u0000-\u001f\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
   out = out.replace(/^[. ]+|[. ]+$/g, "");
-  return out.slice(0, 120).trim() || "OhMyDAW";
+  // Inkorten per zichtbaar teken: nooit een emoji doormidden (een los half teken mag niet in een bestandsnaam).
+  return sliceGraphemes(out, 120).trim() || "OhMyDAW";
 }
 
 export interface NameVars {

@@ -50,9 +50,7 @@ export function useContextMenu() {
       e.preventDefault();
       e.stopPropagation();
       const anchor = e.currentTarget instanceof Element ? e.currentTarget : null;
-      // Ook met rechts (Play, Record, Loop): de tweede rechtsklik op dezelfde knop sluit het menu.
-      const again = !!anchor && closedBy?.el === anchor && performance.now() - closedBy.t < 800;
-      if (e.type === "click" && again) {
+      if (e.type === "click" && anchor && closedBy?.el === anchor && performance.now() - closedBy.t < 800) {
         closedBy = null;
         return;
       }
@@ -67,7 +65,6 @@ export function useContextMenu() {
         setMenu(null);
         return;
       }
-      if (e.type === "contextmenu" && again) return;
       setMenu({ x: e.clientX, y: e.clientY, items, onDouble, at: e.timeStamp, live, anchor });
     },
     close: () => setMenu(null),

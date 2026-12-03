@@ -6,6 +6,7 @@
 // gaan op de Mac weg (`html.native-menu`). Wat een item doet staat bij wie het kent (zie
 // src/lib/appMenu.ts); hier alleen de indeling, de namen en de sneltoetsen uit jouw set.
 
+import { NOTES } from "@/i18n/notes";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import type { StudioDict } from "@/i18n/studio";
@@ -48,7 +49,7 @@ function own(id: string, go: (href: string) => void): boolean {
     return true;
   }
   // De panelen en de weergave horen bij de indeling (deze computer); die kan het menu zelf zetten.
-  const panel = id === "view:tracks" ? "tracks" : id === "view:inspector" ? "inspector" : id === "view:panel" ? "panel" : id === "view:browser" ? "browser" : null;
+  const panel = id === "view:tracks" ? "tracks" : id === "view:inspector" ? "inspector" : id === "view:panel" ? "panel" : id === "view:browser" ? "browser" : id === "view:notes" ? "notes" : null;
   if (panel) return void setLayout(togglePanel(layoutNow(), panel)), true;
   if (id === "view:vertical") return void setLayout({ ...layoutNow(), vertical: !layoutNow().vertical }), true;
   if (id === "view:waveDb") {
@@ -75,7 +76,7 @@ async function focusedExtra(id: string): Promise<boolean> {
 }
 
 /** Ids die het menu zelf afhandelt en die in de studio aan moeten staan. */
-const STUDIO_ONLY = new Set(["view:tracks", "view:inspector", "view:panel", "view:browser", "view:vertical", "view:waveDb"]);
+const STUDIO_ONLY = new Set(["view:tracks", "view:inspector", "view:panel", "view:browser", "view:notes", "view:vertical", "view:waveDb"]);
 
 export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
   const [on, setOn] = useState(false);
@@ -191,6 +192,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         { id: "view:tracks", text: s.layTracks, accel: keyOf("toggleTracks"), check: true },
         { id: "view:inspector", text: s.viewInspector, accel: keyOf("inspector"), check: true },
         { id: "view:browser", text: s.viewBrowser, accel: keyOf("toggleBrowser"), check: true },
+        { id: "view:notes", text: NOTES.title, accel: keyOf("toggleNotes"), check: true },
         { id: "view:panel", text: s.viewPanel, accel: keyOf("togglePanel"), check: true },
         { id: "view:capture", text: s.captureShow, check: true },
         c("showHidden"),
@@ -303,6 +305,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         if (id === "view:inspector") v = layout.left.includes("inspector") || layout.right.includes("inspector");
         if (id === "view:panel") v = layout.left.includes("panel") || layout.right.includes("panel");
         if (id === "view:browser") v = layout.left.includes("browser") || layout.right.includes("browser");
+        if (id === "view:notes") v = layout.left.includes("notes") || layout.right.includes("notes");
         if (id === "view:vertical") v = !!layout.vertical;
         if (id === "view:waveDb") v = (layout.waveform ?? "db") === "db";
         void ref.setChecked(!!v).catch(() => {});

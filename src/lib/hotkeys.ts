@@ -31,6 +31,7 @@ export const COMMANDS = [
   { id: "toggleTracks", group: "windows" },
   { id: "togglePanel", group: "windows" },
   { id: "toggleBrowser", group: "windows" },
+  { id: "toggleNotes", group: "windows" },
   { id: "customizeLayout", group: "windows" },
   { id: "showHidden", group: "windows" },
   { id: "showAutomation", group: "windows" },
@@ -58,6 +59,7 @@ export const COMMANDS = [
   { id: "undo", group: "edit" },
   { id: "redo", group: "edit" },
   { id: "undoHistory", group: "edit" },
+  { id: "emoji", group: "edit" },
   { id: "copy", group: "edit" },
   { id: "paste", group: "edit" },
   { id: "clear", group: "edit" },
@@ -235,7 +237,7 @@ export type TemplateId = "makemusic" | "protools" | "logic" | "ableton" | "cubas
  */
 type Raw = Partial<Record<CommandId, string | string[]>>;
 /** Wat elke template gemeen heeft: Voorkeuren onder Mod+, en wissen met Delete en Backspace, zoals op elk systeem. */
-const COMMON: Raw = { preferences: "Mod+,", clear: ["Delete", "Backspace"], undo: "Mod+Z", redo: "Mod+Shift+Z", undoHistory: "Mod+Alt+Z", copy: "Mod+C", paste: "Mod+V", mapping: "Mod+K" };
+const COMMON: Raw = { preferences: "Mod+,", clear: ["Delete", "Backspace"], undo: "Mod+Z", redo: "Mod+Shift+Z", undoHistory: "Mod+Alt+Z", copy: "Mod+C", paste: "Mod+V", mapping: "Mod+K", emoji: "Mod+Alt+E" };
 
 const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
   makemusic: {
@@ -248,7 +250,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       zoomIn: ["Mod+]", "Mod+Shift+="], zoomOut: ["Mod+[", "Mod+-"], hotkeys: "Mod+/",
       split: "Mod+E", gridCycle: "Mod+Alt+G", groupTracks: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
       toggleTracks: "Mod+Alt+T", inspector: ["I", "Mod+Alt+I"], togglePanel: "Mod+Alt+P", showHidden: "H", hideTrack: "Shift+H", toggleBrowser: "Mod+B",
-      lowLatency: "Mod+Alt+L", duplicate: "Mod+D", loopSelection: "Mod+L", autoFocus: "Alt+A",
+      lowLatency: "Mod+Alt+L", duplicate: "Mod+D", loopSelection: "Mod+L", autoFocus: "Alt+A", toggleNotes: "Mod+Alt+N",
     },
   },
   protools: {
@@ -272,7 +274,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       toggleEditMix: "X", newMono: "Mod+Alt+N", inspector: "I", togglePanel: "Y", toggleTracks: "Mod+Alt+T", toggleBrowser: "F",
       muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
       zoomIn: "Mod+Right", zoomOut: "Mod+Left", split: "Mod+T", importAudio: "Mod+Shift+I", bounce: "Mod+B",
-      duplicate: "Mod+R", loopSelection: "Mod+U", undoHistory: "Alt+Z",
+      duplicate: "Mod+R", loopSelection: "Mod+U", undoHistory: "Alt+Z", toggleNotes: "Mod+Alt+P",
     },
   },
   ableton: {
@@ -318,7 +320,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 11;
+export const TEMPLATE_REV = 12;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

@@ -9,6 +9,7 @@
 import { AppMenu } from "./AppMenu";
 import { Select } from "./Select";
 import { askConfirm, DialogHost } from "./Dialog";
+import { EmojiInputs, EmojiPicker } from "./EmojiPicker";
 import { installKeepInView } from "@/lib/keepInView";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
@@ -357,6 +358,8 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
     <Ctx.Provider value={api}>
       {children}
       <DialogHost />
+      <EmojiPicker />
+      <EmojiInputs keys={() => bindings.emoji ?? []} mac={mac} />
       <AppMenu s={s} hot={api} />
       <MidiControl />
       <RemoteHost />

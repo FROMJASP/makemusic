@@ -5,6 +5,7 @@
 // accentkleur, exporteren en importeren) en hetzelfde in Preferences.
 
 import { WIN } from "@/i18n/windows";
+import { NOTES } from "@/i18n/notes";
 import { Select } from "./Select";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { StudioDict } from "@/i18n/studio";
@@ -29,11 +30,11 @@ export function useLayout(): Layout {
 const ACCENT_SWATCH: Record<Accent, string> = { neutral: "#d6d6da", blue: "#3d6fd1", green: "#4fcf7f", orange: "#f08a3c", purple: "#9273e6" };
 
 function panelName(p: PanelId, s: StudioDict) {
-  return p === "tracks" ? s.layTracks : p === "inspector" ? s.layInspector : p === "browser" ? s.viewBrowser : s.layPanel;
+  return p === "tracks" ? s.layTracks : p === "inspector" ? s.layInspector : p === "browser" ? s.viewBrowser : p === "notes" ? NOTES.title : s.layPanel;
 }
 
 /** Het View-menu in de kopbalk. */
-export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, windows, capture, workspace, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; onToolbar(): void; mixWindow?: { on: boolean; toggle(): void }; windows?: { edit(): void; mix(): void }; capture?: { on: boolean; toggle(): void }; workspace?: { apply(w: WorkspaceStudio): void; now(): WorkspaceStudio }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "toggleBrowser" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
+export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, windows, capture, workspace, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; onToolbar(): void; mixWindow?: { on: boolean; toggle(): void }; windows?: { edit(): void; mix(): void }; capture?: { on: boolean; toggle(): void }; workspace?: { apply(w: WorkspaceStudio): void; now(): WorkspaceStudio }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "toggleBrowser" | "toggleNotes" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
   const l = useLayout();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -46,7 +47,7 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, wind
     return () => window.removeEventListener("pointerdown", down, true);
   }, [open]);
   const shown = (p: PanelId) => l.left.includes(p) || l.right.includes(p);
-  const item = (p: PanelId, cmd: "inspector" | "toggleTracks" | "togglePanel" | "toggleBrowser", label: string) => {
+  const item = (p: PanelId, cmd: "inspector" | "toggleTracks" | "togglePanel" | "toggleBrowser" | "toggleNotes", label: string) => {
     const h = hk(cmd);
     return (
       <button {...h.props} onClick={() => setLayout(togglePanel(l, p))}>
@@ -100,6 +101,7 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, wind
           {item("tracks", "toggleTracks", s.layTracks)}
           {item("inspector", "inspector", s.viewInspector)}
           {item("browser", "toggleBrowser", s.viewBrowser)}
+          {item("notes", "toggleNotes", NOTES.title)}
           {item("panel", "togglePanel", s.viewPanel)}
           {capture && (
             <button onClick={capture.toggle}>
@@ -340,7 +342,7 @@ export function PanelRail({ side, s, start, only }: {
           onPointerDown={start?.(p, true)}
           onClick={() => performance.now() - railDragged > 300 && setLayout(togglePanel(l, p))}
         >
-          <span>{p === "tracks" ? s.tracks : p === "inspector" ? s.layInspectorShort : p === "browser" ? s.layBrowserShort : s.layPanelShort}</span>
+          <span>{p === "tracks" ? s.tracks : p === "inspector" ? s.layInspectorShort : p === "browser" ? s.layBrowserShort : p === "notes" ? NOTES.title : s.layPanelShort}</span>
         </button>
       ))}
     </div>

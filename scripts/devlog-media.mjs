@@ -209,6 +209,34 @@ async function voiceProject(p) {
 }
 
 const SHOTS = {
+  // 2026-12-04: het Notes-paneel (docs/notes.md): lyrics met koppen en emoji, blokken aan een plek,
+  // het stuk van nu licht op, en de emoji-kiezer.
+  notes: () =>
+    still("notes", async (p) => {
+      await project(p, { tracks: 4, drums: true });
+      await p.keyboard.press("ControlOrMeta+Alt+N");
+      await p.locator(".notedoc").waitFor({ timeout: 15000 });
+      await p.locator(".notedoc").click();
+      await p.evaluate(() => {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", "# Midnight Drive 🌙\n## Verse 1\nHeadlights on the empty road\nRadio low, the city glows\n## Chorus\nWe keep on driving 🚗 till the morning comes\nSinging louder than the engine hums 🎶\n## Verse 2\nCoffee cold and the windows down\n- [x] double the chorus vocal\n- [ ] try a softer bridge");
+        document.querySelector(".notedoc").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await p.waitForTimeout(400);
+      const tl = await p.locator(".lane.trk[data-track] > .tl").first().boundingBox();
+      for (const [text, bar] of [["Verse 1", 0], ["Chorus", 4], ["Verse 2", 8]]) {
+        await p.mouse.click(tl.x + 72 * bar + 2, tl.y + tl.height * 0.75);
+        await p.waitForTimeout(150);
+        await p.locator(".notedoc h2", { hasText: text }).click();
+        await p.locator('.ntools [data-act="pin"]').click();
+      }
+      await p.mouse.click(tl.x + 72 * 5.5, tl.y + tl.height * 0.75);
+      await p.waitForTimeout(300);
+      await p.locator(".notedoc p", { hasText: "engine hums" }).click({ position: { x: 2, y: 30 } });
+      await p.keyboard.press("End");
+      await p.keyboard.type(" :fir");
+      await p.waitForTimeout(500);
+    }),
   // 2026-12-04: een paneel in een eigen venster (panelWindows.ts): de inspector los naast het Edit-venster.
   panelwin: () =>
     still("panelwin", async (p) => {

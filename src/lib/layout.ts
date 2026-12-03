@@ -6,7 +6,7 @@
 
 import { api } from "@/lib/api";
 
-export const PANELS = ["inspector", "tracks", "panel", "browser"] as const;
+export const PANELS = ["inspector", "tracks", "panel", "browser", "notes"] as const;
 export type PanelId = (typeof PANELS)[number];
 export const ACCENTS = ["neutral", "blue", "green", "orange", "purple"] as const;
 export type Accent = (typeof ACCENTS)[number];
@@ -84,7 +84,7 @@ export interface Layout {
 }
 
 /** Panelen met een sleeprand voor hun breedte, met de grenzen. */
-export const PANEL_WIDTHS = { tracks: { min: 120, max: 420, def: 160 }, panel: { min: 220, max: 640, def: 300 }, browser: { min: 240, max: 640, def: 340 } } as const;
+export const PANEL_WIDTHS = { tracks: { min: 120, max: 420, def: 160 }, panel: { min: 220, max: 640, def: 300 }, browser: { min: 240, max: 640, def: 340 }, notes: { min: 220, max: 900, def: 320 } } as const;
 export type SizedPanel = keyof typeof PANEL_WIDTHS;
 
 export type MeterMode = "peak" | "rms" | "peakrms" | "vu";
@@ -105,7 +105,7 @@ export const LAYOUT_TEMPLATES: Record<LayoutTemplate, { name: string; parts: Omi
 };
 
 /** Waar een paneel komt als je het voor het eerst opent: de inspector en de browser (zoals Ableton) links, de rest rechts. */
-export const PANEL_HOME: Record<PanelId, "left" | "right"> = { inspector: "left", tracks: "right", panel: "right", browser: "left" };
+export const PANEL_HOME: Record<PanelId, "left" | "right"> = { inspector: "left", tracks: "right", panel: "right", browser: "left", notes: "right" };
 
 export function defaultLayout(): Layout {
   return { v: 1, rev: 3, ...LAYOUT_TEMPLATES.default.parts, parts: { ...DEFAULT_PARTS }, toolbar: { place: "top", hide: [...TOOL_HIDDEN] }, accent: "neutral", updatedAt: 0 };

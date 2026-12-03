@@ -19,6 +19,20 @@ the open DAWproject format by Bitwig (github.com/bitwig/dawproject, MIT License,
 repository are included. Reading the zip uses `fflate` (MIT License, Copyright (c) 2023 Arjun
 Barrett).
 
+## Tiptap, ProseMirror and emoji data (Notes panel)
+
+The text editor of the Notes panel (`src/components/studio/NotesEditor.tsx`, `docs/notes.md`) uses
+Tiptap 3 (`@tiptap/react`, `@tiptap/core`, `@tiptap/pm`, `@tiptap/starter-kit`,
+`@tiptap/extension-list`, `@tiptap/extensions`, `@tiptap/suggestion`; MIT License, Copyright (c)
+2025 Tiptap GmbH) on ProseMirror by Marijn Haverbeke and others (`prosemirror-*`, MIT License,
+Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others).
+
+The emoji list (`src/lib/emojiData.ts`, made by `scripts/emoji-data.mjs`) is derived from
+`unicode-emoji-json` 0.9.0 (MIT License, Copyright (c) 2019 Mu-An Chiou), which is based on the
+Unicode emoji data files (Unicode License v3, Copyright (c) 1991-2024 Unicode, Inc.), and from the
+keywords of `emojilib` 4.0.3 (MIT License, Copyright (c) 2014 Mu-An Chiou). The emoji picker itself
+is written for OhMyDAW; the emoji are drawn by the emoji font of your system.
+
 ## LAME (MP3 export)
 
 MP3 export uses `@breezystack/lamejs`, a JavaScript port of the LAME MP3 encoder,

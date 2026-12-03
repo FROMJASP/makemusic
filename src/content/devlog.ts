@@ -14,6 +14,20 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.84.0",
+    title: "Notes: lyrics and scripts next to your session, and emoji everywhere",
+    items: [
+      "Open View > Notes (or Cmd/Ctrl+Alt+N) for a writing panel next to your tracks, in Edit and in Mix. Keep several notes per project: Lyrics, Script, Notes, or whatever you call them. Right-click its header to put it in a window of its own.",
+      "Write like in Notion: # for a heading, - for a list, [] for a to-do, > for a quote, --- for a line, **bold**. Type / to pick a block. Paste from Word, Google Docs or a PDF and the formatting is cleaned up for you.",
+      "Pin a line to the song: put the cursor in a line and click the crosshair, and it hangs at the playhead. Click the bar number next to it to jump there. While you play, the part that is up now lights up and scrolls into view.",
+      "Prompter shows your lyrics or script big and full-screen for the vocal booth, with the current part bright and the rest dimmed. Make the text larger or mirror it for a teleprompter glass.",
+      "Emoji work everywhere: type :fire like in Slack, or press Cmd/Ctrl+Alt+E for the picker with search and your recent ones. In track names, region names, markers, project titles and every other text field too (a small button appears while you type).",
+      "Your notes are saved with the project, undo like everything else, and go along as text when you export to DAWproject.",
+    ],
+    media: [{ src: "/devlog/notes.jpg", alt: "The Notes panel next to the tracks with song lyrics, Verse 1 and Chorus pinned to bars 1 and 5, the chorus lit up, and the emoji suggestions for :fir", caption: "Lyrics pinned to the song, with emoji." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.83.0",
     title: "Editing notes in the piano roll",
     items: [

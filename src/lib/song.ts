@@ -1,3 +1,4 @@
+import type { Note } from "./notes";
 import type { MeterPoint, TempoPoint } from "./tempoMap";
 import type { SavedExport } from "./exportPlan";
 import { Key } from "./theory";
@@ -192,6 +193,8 @@ export interface SongData {
   midiClips?: Record<string, MidiClip[]>;
   /** De video van het project (videospoor, src/lib/video.ts); het geluid ervan is een gewoon spoor. */
   video?: VideoRef | null;
+  /** Notities bij het project (lyrics, script; src/lib/notes.ts, docs/notes.md). */
+  notes?: Note[];
   /**
    * Het mengpaneel buiten de sporen om: klik, akkoordbegeleiding en de master.
    * De sporen dragen hun eigen fader en pan (`volumeDb`, `pan`).
@@ -212,6 +215,8 @@ export interface SongData {
 export const FREE_PROJECT = "free";
 
 export interface StudioState {
+  /** Welke notitie open staat in het Notes-paneel. */
+  notesTab?: string;
   /** Streepjes bij de aanslagen in de regions (audio kwantiseren, docs/quantize.md). */
   transients?: boolean;
   zoom?: number;
