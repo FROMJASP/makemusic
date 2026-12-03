@@ -13,7 +13,7 @@ export const OFFLINE = {
   bouncing: (name: string) => `Bouncing ${name}…`,
   bounceName: (name: string) => `${name} bounce`,
   failed: (what: string) => `Failed: ${what}`,
-  needsApp: "Needs the OhMyDAW app (0.53 or newer)",
+  needsApp: "Needs the OhMyDAW app (0.56 or newer)",
   processTitle: "PROCESS",
   normalize: "Normalize…",
   normalizeAsk: "Normalize to (dBFS)",

@@ -255,15 +255,15 @@ export const engine = {
   midiInject: (bytes: number[], port: string | null = null) => call<boolean>("engine_midi_inject", { bytes, port }),
   midiActivity: () => call<number>("engine_midi_activity"),
   /**
-   * Freeze en bounce in place (vanaf 0.53.0): spoor `track` uit `spec` na zijn inserts, als nieuwe take
+   * Freeze en bounce in place (vanaf 0.56.0): spoor `track` uit `spec` na zijn inserts, als nieuwe take
    * `take`. Met `keep` zonder de stilte achteraan (minstens `keep` monsters). Met `dir` in `Audio Files` van die
    * projectmap. Zie `madeAudio` in offline.ts voor wat terugkomt.
    */
   renderTake: (a: { spec: ArrangementSpec; from: number; frames: number; track: string; keep?: number; take: string; dir?: string; name?: string }) =>
     call<ArrayBuffer>("engine_render_take", a),
-  /** Bewerken zoals AudioSuite (vanaf 0.53.0): monster `from` tot `to` van `source` met `ops`, als nieuwe take. */
+  /** Bewerken zoals AudioSuite (vanaf 0.56.0): monster `from` tot `to` van `source` met `ops`, als nieuwe take. */
   editTake: (a: { source: string; from: number; to: number; ops: EditOp[]; take: string; dir?: string; name?: string }) => call<ArrayBuffer>("engine_edit_take", a),
-  /** Stilte weghalen (vanaf 0.53.0): de stukken met geluid, in monsters van de take. */
+  /** Stilte weghalen (vanaf 0.56.0): de stukken met geluid, in monsters van de take. */
   takeSoundParts: (a: { take: string; from: number; to: number; thresholdDb: number; minSilence: number; minSound: number; pad: number }) =>
     call<[number, number][]>("engine_take_sound_parts", a),
 };

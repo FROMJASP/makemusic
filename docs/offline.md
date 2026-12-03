@@ -1,6 +1,6 @@
 # Freeze, bounce in place en audio bewerken
 
-Drie dingen die elke DAW heeft (3-12-2026, app 0.53.0). Alles rekent de motor; de browserstudio
+Drie dingen die elke DAW heeft (3-12-2026, app 0.56.0). Alles rekent de motor; de browserstudio
 krijgt er niets bij. Het origineel blijft altijd staan.
 
 ## Freeze

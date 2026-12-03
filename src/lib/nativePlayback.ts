@@ -210,7 +210,7 @@ export function engineBounce(): boolean {
 }
 
 /** Vanaf deze versie rekent de motor freeze, bounce in place en bewerken (docs/offline.md). */
-export const OFFLINE_MIN_VERSION = "0.53.0";
+export const OFFLINE_MIN_VERSION = "0.56.0";
 
 /** Of deze app freeze, bounce in place en bewerken kan. */
 export function engineOffline(): boolean {

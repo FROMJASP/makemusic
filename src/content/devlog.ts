@@ -37,7 +37,7 @@ export const DEVLOG: DevlogEntry[] = [
   },
   {
     date: "2026-12-03",
-    version: "0.53.0",
+    version: "0.56.0",
     title: "Freeze, bounce in place and audio processing",
     items: [
       "Freeze a track: right-click its header or its name in the mixer. OhMyDAW renders the track with its plug-ins and instrument once and plays that instead, so heavy plug-ins stop using your computer. Fader, pan and sends keep working; the inserts are locked until you unfreeze. A snowflake shows which tracks are frozen.",

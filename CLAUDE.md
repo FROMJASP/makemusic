@@ -503,7 +503,7 @@ nooit een tweede.
   dezelfde begeleiding (`guideBar`) als het afspelen, naar WAV 16 of 24 bit
   (`wav.ts`), of een zip met de mix en per spoor een stem (`zip.ts`). De
   instellingen blijven per project bewaard.
-- **Freeze, bounce in place, audio bewerken** (3-12-2026, app 0.53.0, alles in `docs/offline.md`). Alles via de motor:
+- **Freeze, bounce in place, audio bewerken** (3-12-2026, app 0.56.0, alles in `docs/offline.md`). Alles via de motor:
   `engine/src/edit.rs` (bewerkingen, stilte zoeken, tap, float-wav) en `BounceJob::run_tap` (de `Mixdown` vangt een spoor
   op in `route()`: na inserts en instrument, vóór fader, pan en sends). Commando's `engine_render_take`, `engine_edit_take`,
   `engine_take_sound_parts`; antwoord: 8 bytes (monsters, kanalen) plus wav, of met `dir` het pad in `Audio Files`
