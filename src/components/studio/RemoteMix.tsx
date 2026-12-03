@@ -35,7 +35,7 @@ export function RemoteMix({ lang }: { lang: Lang }) {
   const [state, setState] = useState<{ title: string; strips: RemoteStrip[]; recording: boolean } | null>(null);
   const meters = useRef<Record<string, number[]>>({});
   const link = useRef<MixLink | null>(null);
-  const menuReq = useRef<{ req: number; x: number; y: number; id: string; which: "add" | "fx" | "track"; fx?: string; anchor: Element | null } | null>(null);
+  const menuReq = useRef<{ req: number; x: number; y: number; id: string; which: "add" | "fx" | "track" | "inst"; fx?: string; anchor: Element | null } | null>(null);
   const menuReplyRef = useRef<(req: number, items: RemoteItem[]) => void>(() => {});
   const reqSeq = useRef(0);
 
@@ -97,7 +97,7 @@ export function RemoteMix({ lang }: { lang: Lang }) {
 
   // Insertmenu's komen van het hoofdvenster (daar staan de plug-ins en de handelingen);
   // hier tekenen we ze op de plek van de klik en sturen de gekozen regel terug.
-  const askMenu = (e: React.MouseEvent, id: string, which: "add" | "fx" | "track", fx?: string) => {
+  const askMenu = (e: React.MouseEvent, id: string, which: "add" | "fx" | "track" | "inst", fx?: string) => {
     e.preventDefault();
     e.stopPropagation();
     const req = ++reqSeq.current;
@@ -181,6 +181,12 @@ export function RemoteMix({ lang }: { lang: Lang }) {
     meter: () => (meters.current[st.id] ?? [0]).map((_, i) => peakSource(st.id, i)),
     input: st.input ? <span className="slot">{st.input}</span> : undefined,
     inserts: st.inserts as Effect[] | undefined,
+    // Het instrument: een venster (plug-in, drumsequencer) opent via het hoofdvenster, anders het menu.
+    ...(st.instrument ? {
+      instrument: st.instrument,
+      onInstrument: (e: React.MouseEvent) => (st.instrument?.opens ? act({ kind: "instrument", id: st.id }) : askMenu(e, st.id, "inst")),
+      onInstrumentMenu: (e: React.MouseEvent) => { e.preventDefault(); askMenu(e, st.id, "inst"); },
+    } : {}),
     // Eigen effecten openen hier; een plug-in van anderen heeft een eigen venster (via het hoofdvenster).
     onOpenInsert: (fx, e) =>
       st.frozen === "frozen"

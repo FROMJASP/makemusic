@@ -168,6 +168,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         { id: "view:panel", text: s.viewPanel, accel: keyOf("togglePanel"), check: true },
         { id: "view:capture", text: s.captureShow, check: true },
         c("showHidden"),
+        c("showAutomation", undefined, true),
         { sep: true },
         { id: "view:vertical", text: s.viewVertical, check: true },
         { id: "view:waveDb", text: s.viewWaveDb, check: true },
@@ -181,7 +182,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
     },
     {
       text: M.transport,
-      items: [c("play"), c("toStart"), c("record"), c("loop", undefined, true), { sep: true }, c("click", undefined, true), c("countIn", undefined, true), c("tapTempo"), { sep: true }, c("lowLatency", undefined, true)],
+      items: [c("play"), c("toStart"), c("record"), c("loop", undefined, true), { sep: true }, c("click", undefined, true), c("countIn", undefined, true), c("tapTempo"), { sep: true }, { id: "rec:armFollows", text: s.armFollows, check: true }, c("lowLatency", undefined, true)],
     },
     {
       text: s.tools,

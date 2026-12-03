@@ -36,6 +36,11 @@ export interface StripSpec {
   output: string;
   buttons?: React.ReactNode;
   master?: boolean;
+  /** Het instrument, het eerste in de signaalweg: een vak boven de inserts (`auto`: vanzelf het eigen instrument). */
+  instrument?: { name: string; auto?: boolean };
+  /** Klik op het instrument: zijn venster (of het menu); rechtsklik: een ander instrument kiezen. */
+  onInstrument?(e: React.MouseEvent): void;
+  onInstrumentMenu?(e: React.MouseEvent): void;
   /** De effecten in de inserts; zonder dit veld heeft de strook geen inserts. */
   inserts?: Effect[];
   /** Een leeg vakje aangeklikt: kies een effect. */
@@ -136,9 +141,12 @@ export function MixWindow({ strips, s, onAdd, onReorder }: {
   const tracks = strips.filter((x) => !x.master);
   const master = strips.find((x) => x.master);
   const rows = sendRows(strips);
+  // Het instrumentvak staat er alleen als een strook een instrument heeft; dan bij allemaal, zodat de vakken gelijk lopen.
+  const inst = strips.some((x) => x.instrument);
   return (
-    <div className="mixer" ref={box} style={{ "--snd-rows": rows } as React.CSSProperties}>
+    <div className={`mixer ${inst ? "with-inst" : ""}`} ref={box} style={{ "--snd-rows": rows } as React.CSSProperties}>
       <div className="labels">
+        {inst && <div className="sec inst">{s.instrumentWord.toUpperCase()}</div>}
         <div className="sec ins">{s.inserts}</div>
         <div className="sec snd">{SENDS.sends}</div>
         <div className="sec io">I/O</div>
@@ -156,6 +164,7 @@ export function MixWindow({ strips, s, onAdd, onReorder }: {
           st={st}
           s={s}
           rows={rows}
+          inst={inst}
           dx={drag?.id === st.id ? drag.dx : 0}
           onPlateDown={st.movable ? (e) => startDrag(st.id, e) : undefined}
           wasDragged={dragged}
@@ -167,7 +176,7 @@ export function MixWindow({ strips, s, onAdd, onReorder }: {
           <span>{s.addTrack}</span>
         </button>
       )}
-      {master && <Strip st={master} s={s} rows={rows} />}
+      {master && <Strip st={master} s={s} rows={rows} inst={inst} />}
       {drag && <span className="stripdrop" style={{ left: drag.line }} />}
     </div>
   );
@@ -178,18 +187,21 @@ export function Inspector({ strips, selected, s }: { strips: StripSpec[]; select
   const track = strips.find((x) => x.id === selected) ?? strips.find((x) => !x.master);
   const master = strips.find((x) => x.master);
   const rows = sendRows([track, master].filter((x): x is StripSpec => !!x));
+  const inst = !!track?.instrument;
   return (
-    <div className="mixer inspector" style={{ "--snd-rows": rows } as React.CSSProperties}>
-      {track && <Strip key={track.id} st={track} s={s} rows={rows} />}
-      {master && <Strip st={master} s={s} rows={rows} />}
+    <div className={`mixer inspector ${inst ? "with-inst" : ""}`} style={{ "--snd-rows": rows } as React.CSSProperties}>
+      {track && <Strip key={track.id} st={track} s={s} rows={rows} inst={inst} />}
+      {master && <Strip st={master} s={s} rows={rows} inst={inst} />}
     </div>
   );
 }
 
-function Strip({ st, s, rows, dx = 0, onPlateDown, wasDragged }: {
+function Strip({ st, s, rows, inst = false, dx = 0, onPlateDown, wasDragged }: {
   st: StripSpec;
   s: StudioDict;
   rows: number;
+  /** Een rij voor het instrument (leeg bij een strook zonder). */
+  inst?: boolean;
   dx?: number;
   onPlateDown?: (e: React.PointerEvent<HTMLElement>) => void;
   wasDragged?: React.RefObject<boolean>;
@@ -207,6 +219,23 @@ function Strip({ st, s, rows, dx = 0, onPlateDown, wasDragged }: {
         st.onSelect?.(e);
       }}
     >
+      {inst && (
+        <div className="sec inst">
+          {st.instrument ? (
+            <button
+              className={`slot fx on instslot ${st.instrument.auto ? "auto" : ""}`}
+              title={`${s.instrumentWord}: ${st.instrument.name}`}
+              onClick={(e) => st.onInstrument?.(e)}
+              onContextMenu={(e) => st.onInstrumentMenu?.(e)}
+            >
+              <svg className="ico" viewBox="0 0 12 12" width="11" height="11" aria-hidden><rect x="0.5" y="2" width="11" height="8" rx="1" fill="none" stroke="currentColor" /><path d="M3.5 2v5M6 2v5M8.5 2v5" stroke="currentColor" strokeWidth="1.4" /></svg>
+              <span>{st.instrument.name}</span>
+            </button>
+          ) : (
+            <span className="slot off" />
+          )}
+        </div>
+      )}
       <div className={`sec ins ${st.frozen === "frozen" ? "frozen" : ""}`}>
         {["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].slice(0, MAX_INSERTS).map((x, i) => {
           const fx = st.inserts?.[i];

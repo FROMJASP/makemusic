@@ -6,7 +6,7 @@
 // dezelfde als vroeger in de app, in de donkere kleuren van de studio.
 
 import { dropMenuOwner, setMenuOwner } from "@/lib/appMenu";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
@@ -27,6 +27,29 @@ import { HotkeysPanel, useHotkeys } from "./Hotkeys";
 import { comboOf, type CommandId } from "@/lib/hotkeys";
 
 type WindowId = "tuner" | "triads" | "engine" | "prefs" | "hotkeys";
+
+// Welk zwevend venster open is, voor knoppen elders (het stemapparaat in de gereedschapsbalk licht op).
+let openWin: WindowId | null = null;
+const winListeners = new Set<() => void>();
+function announceWin(w: WindowId | null) {
+  if (w === openWin) return;
+  openWin = w;
+  winListeners.forEach((l) => l());
+}
+export function useOpenWindow(): WindowId | null {
+  return useSyncExternalStore(
+    (l) => {
+      winListeners.add(l);
+      return () => void winListeners.delete(l);
+    },
+    () => openWin,
+    () => null,
+  );
+}
+/** Een venster openen of (tweede klik) sluiten, zoals zijn sneltoets: `studio:toggle` met het commando. */
+export function toggleStudioWindow(cmd: "tuner" | "triads" | "preferences" | "hotkeys") {
+  window.dispatchEvent(new CustomEvent("studio:toggle", { detail: cmd }));
+}
 
 export interface Account {
   name: string;
@@ -96,6 +119,13 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
       return true;
     };
   });
+  useEffect(() => announceWin(win), [win]);
+  useEffect(() => () => announceWin(null), []);
+  useEffect(() => {
+    const onToggle = (e: Event) => void winKeys.current((e as CustomEvent<CommandId>).detail);
+    window.addEventListener("studio:toggle", onToggle);
+    return () => window.removeEventListener("studio:toggle", onToggle);
+  }, []);
   // De menubalk van macOS: Tools en Setup.
   useEffect(() => {
     const via = (cmd: CommandId) => () => void winKeys.current(cmd);

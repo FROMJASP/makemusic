@@ -5,11 +5,12 @@
 // of zone (links, midden, rechts; staand boven, midden, onder). Eronder de plek van
 // de balk als vier kleine schermpjes. Zo min mogelijk tekst (Jasper, 2-12-2026).
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { StudioDict } from "@/i18n/studio";
 import { LoudnessMeter } from "./LoudnessMeter";
-import { cleanZones, DEFAULT_ZONES, layoutNow, setLayout, TOOL_HIDDEN, TOOLBAR_PLACES, type ToolBlock, type ToolbarPlace, type ToolItem, type ToolZone, type ToolZones } from "@/lib/layout";
+import { AutoIcon, EyeIcon, PlusIcon, TunerIcon } from "./ToolIcons";
+import { cleanZones, DEFAULT_ZONES, HEAD_ITEMS, layoutNow, setLayout, TOOL_HIDDEN, TOOLBAR_PLACES, type ToolBlock, type ToolbarPlace, type ToolItem, type ToolZone, type ToolZones } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
 import { useDragWindow } from "./useDragWindow";
 
@@ -157,10 +158,23 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
     countIn: (
       <div className="row">
         {item("countIn", (
-          <button className="b cibtn">
-            <svg className="ico" viewBox="0 0 14 14" width="14" height="14" aria-hidden><path d="M3 2.5v9M7 5v6.5M11 7.5v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
-          </button>
+          <button className="b cibtn"><span className="tblbl num">1234</span></button>
         ))}
+      </div>
+    ),
+    preRoll: (
+      <div className="row">
+        {item("preRoll", <button className="b cibtn prbtn"><span className="tblbl">PRE</span></button>)}
+      </div>
+    ),
+    lowLatency: (
+      <div className="row">
+        {item("lowLatency", <button className="b cibtn llbtn"><span className="tblbl">LL</span></button>)}
+      </div>
+    ),
+    tuner: (
+      <div className="row">
+        {item("tuner", <button className="b cibtn tunerbtn"><TunerIcon /></button>)}
       </div>
     ),
     loudness: item("loudness", <LoudnessMeter track={null} active={false} preview />),
@@ -197,6 +211,21 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
             <div key={z} className={`tgroup ${z}`} ref={(el) => void (zoneEls.current[z] = el)}>
               {zoneKids(z)}
             </div>
+          ))}
+        </div>
+      </div>
+      {/* De knoppen boven de spoorkoppen: een eigen balkje, ook aan en uit te zetten. */}
+      <div className="tbc-hd">
+        <span className="tbc-hdl">{s.hdToolsTitle}</span>
+        <div className="hdtools tbc-hdbar">
+          {HEAD_ITEMS.map((k) => (
+            <Fragment key={k}>
+              {item(k, (
+                <button className={`b dark ico ${k === "showHidden" ? "hidtog" : ""}`}>
+                  {k === "addTrack" ? <PlusIcon /> : k === "showHidden" ? <EyeIcon /> : <AutoIcon />}
+                </button>
+              ))}
+            </Fragment>
           ))}
         </div>
       </div>

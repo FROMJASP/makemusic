@@ -59,7 +59,7 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, capt
   const ws = useWorkspaces();
   const saveAs = async () => {
     if (!workspace) return;
-    const name = await askText("", { title: s.wsSaveTitle, ok: s.wsSave, cancel: s.askCancel });
+    const name = await askText(s.wsSaveAsk, { title: s.wsSaveTitle, ok: s.wsSave, cancel: s.askCancel });
     if (name) saveWorkspace(name, workspace.now(), captureNow());
   };
   return (

@@ -157,6 +157,11 @@ nooit een tweede.
 - **Click is de M van het clickspoor**: één schakelaar (`click`), geen `mute.__click` meer.
 - **Inspector** (`Inspector` in `MixWindow.tsx`): de strook van het gekozen spoor en
   de master, zoals in Logic; een paneel van de indeling. Commando `inspector` (Logic: I).
+- **Instrument bovenaan de strook** (3-12-2026, Jasper: "het eerste in je signal pad"): `StripSpec.instrument`
+  (`name`, `auto` gestreept) met `onInstrument`/`onInstrumentMenu`; rij `.sec.inst` boven de inserts, alleen als een
+  strook een instrument heeft (dan bij allemaal, zodat de vakken gelijk lopen). Klik: plug-in-venster of drumsequencer
+  (`instrumentClick`), anders het menu (`instrumentItems`); rechtsklik kiest een ander. De ingang toont dan MIDI.
+  Los Mix-venster: `RemoteStrip.instrument` (`opens`), actie `instrument`, menu `which: "inst"`. Test: `toolbar3.mjs`.
 - **Los Mix-venster** (tweede scherm, vanaf 0.10.0): knop naast Edit|Mix opent
   `/studio/mixer?song=` (`RemoteMix.tsx`) als Tauri-venster `mix` (in de browser een
   popup). `src/lib/mixLink.ts`: Tauri-events of BroadcastChannel. Het hoofdvenster
@@ -196,12 +201,14 @@ nooit een tweede.
   (`askText` in Dialog.tsx). Een nieuw project (geen `studio` in de data) krijgt de studio-instellingen van de
   actieve workspace. Een template (sporen, routing, plug-ins) is iets anders: zie **Projecttemplates**.
   **De standaard** (wat een nieuwe gebruiker ziet, Jasper wil dit altijd precies weten): alle panelen dicht
-  (rand: inspector links, Tracks en Panel rechts, `PANEL_HOME`), spoorkoppen rechts, balk bovenaan compleet,
-  Bars|Beats bovenaan en de tijd onderaan (Key, Chords en Markers uit), raster 1 maat, Click aan, Click en
+  (rand: inspector links, Tracks en Panel rechts, `PANEL_HOME`), spoorkoppen rechts, balk bovenaan compleet
+  (links Edit|Mix, raster, tempo; midden transport en LL; rechts 1234, PRE, stemapparaat; luidheid uit; PRE en LL
+  alleen in de app), boven de koppen +, oogje en Automation, Bars|Beats bovenaan en de tijd onderaan (Key, Chords en Markers uit), raster 1 maat, Click aan, Click en
   Master 34 px (`PSEUDO_LOW`, één rij met liggende fader), Always recording 10 min zichtbaar, eerste spoor
   "Guitar". Dubbelklik op een lege plek in een spoorkop opent of sluit de inspector (groep: in- en uitklappen).
   Test: `.qa-out/site/workspaces.mjs`.
-  **Scherp volgt de selectie** (`armFollows`, StudioState en workspace; Record-menu): de gekozen sporen staan
+  **Scherp volgt de selectie** (`armFollows`, StudioState en workspace; Record-menu en macOS-menu Transport als
+  "Record on the selected track", sinds 3-12-2026; menu-id `rec:armFollows`): de gekozen sporen staan
   scherp, de rest niet, zonder undo-stap; record safe en groepen niet. Voice-over zet hem aan. **View-menu** in
   groepen Workspace, Show, Display, Customize (3-12-2026, Jasper: "onduidelijk verdeeld"): spoorkoppen links of
   rechts staat alleen in Customize layout, inserts in de kop in Customize track headers. Test: `.qa-out/site/armfollow.mjs`.
@@ -423,8 +430,11 @@ nooit een tweede.
   audio, `runCleanup`): na een rode vraag echt weg via `ProjectBackend.purgeAudio` (projectmap:
   `project_audio_delete`, alleen in Audio Files), ruwe opnames via `recordings_clear`; ruimt ook
   data van weggegooide sporen op en wist de undo-geschiedenis.
-- **Knoppen boven de spoorkoppen** (2-12-2026, `hdTools` in de kop van de bovenste liniaal): "+ Track"
-  en "n hidden" (oogje, licht op in de toon-stand). In de toon-stand (H) heeft elke spoorkop een oogje
+- **Knoppen boven de spoorkoppen** (2-12-2026, `hdTools` in de kop van de bovenste liniaal): "+ Track",
+  "n hidden" (oogje, licht op in de toon-stand) en sinds 3-12-2026 Automation (`toggleAllAuto`, commando
+  `showAutomation`: alle banen dicht, of bij elk zichtbaar spoor open). Een eigen balkje: `HEAD_ITEMS` (addTrack,
+  showHidden, automation) staan in dezelfde `Layout.toolbar.hide`, dus per workspace (Voice-over zonder oogje en
+  Automation); rechtsklik erop of Customize toolbar (rij "Above the track headers", `.tbc-hd`). In de toon-stand (H) heeft elke spoorkop een oogje
   (`Eye` in de naam, ook Click, Master en Always recording); geen melding meer rechtsboven. Verborgen
   sporen: tijdlijn gedimd, kop gestreept, oogje helder.
 - **Menu's zonder rijen getallen** (Jasper, 2-12-2026): een waarde kiezen is één regel met de keuzes
@@ -472,10 +482,16 @@ nooit een tweede.
   `hide` uit `TOOL_ITEMS`). Rechtsklik op een lege plek (`emptyToolbarSpot`) of View: "Customize toolbar"
   (`ToolbarCustomizer.tsx`: los venster, te slepen aan de kop via `useDragWindow("toolbar")`, de balk op ware grootte als voorbeeld, klik zet aan/uit, vier schermpjes voor de plek; buiten de Edit/Mix-tak getekend); slepen aan een lege plek (`startToolbarDrag`, `.tbdrop` licht de
   rand op, Esc breekt af). Balk en werkgebied staan in `.work.tb-<plek>` (flex), links/rechts `.tools.vert`
-  (76 px, drie groepen boven/midden/onder zoals liggend links/midden/rechts: transport in het midden). Blokken (`TOOL_BLOCKS`: views, grid, tempo, transport, countIn) staan in drie zones
+  (76 px, drie groepen boven/midden/onder zoals liggend links/midden/rechts: transport in het midden). Blokken (`TOOL_BLOCKS`: views, grid, tempo, transport, lowLatency, countIn, preRoll, tuner, loudness) staan in drie zones
   (`Layout.toolbar.zones`, `cleanZones`); in EditWindow `toolBlocks` per blok, in het venster te slepen
   (streep waar hij landt, kopie volgt de muis). Een nieuw onderdeel: `TOOL_ITEMS`, `toolItems`, `tb("...")`,
   en een blok in `TOOL_BLOCKS`/`DEFAULT_ZONES` plus `toolBlocks` en `blocks` in ToolbarCustomizer.
+  **Ronde 3** (3-12-2026): Count In heet "1234" (aan: "×maten"), Pre-roll "PRE" (aan: "2s"; klik aan/uit,
+  rechtsklik de lengte, `preRollChoice`), LL (Low Latency, `lowLatencyItems`; het oranje `LowLatencyTag` alleen nog
+  als LL niet in de balk staat) en het stemapparaat (stemvork, `toggleStudioWindow("tuner")`, licht op via
+  `useOpenWindow` uit StudioMenus; event `studio:toggle`). PRE en LL alleen met de motor. Voice-over zonder 1234 en
+  stemapparaat. "Save current setup as workspace…" met één regel uitleg in het naamvenster (`wsSaveAsk`).
+  Test: `.qa-out/site/toolbar3.mjs` (nagebootste app; het losse Mix-venster in een gewone browsercontext).
 - **Gereedschapsbalk, één stijl** (2-12-2026): elk vak 28 px, zelfde donkere vulling, rand en
   ronding (`--tb-*` op `.tools`); delen in een vak gescheiden door een streepje (Edit|Mix,
   tempo|TAP, transport). Aan = lichter vlak (`--tb-on`), transport kleurt het icoon. Nieuwe

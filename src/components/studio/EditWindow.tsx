@@ -81,7 +81,8 @@ import { FrozenMark } from "./FrozenMark";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
 import { rememberProject } from "@/lib/lastProject";
 import { engine, hasEngine, type PluginInfo, type EditOp, type ArrangementSpec, type MidiPort, type MidiTake, type MonitorSpec, type PluginStatus, type Recording as EngineRecording } from "@/lib/engine";
-import { StudioMenus, type Account } from "./StudioMenus";
+import { StudioMenus, toggleStudioWindow, useOpenWindow, type Account } from "./StudioMenus";
+import { AutoIcon, EyeIcon, PlusIcon, TunerIcon } from "./ToolIcons";
 import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
 import { LaneCanvas, type LaneItem } from "./LaneCanvas";
@@ -1422,10 +1423,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Het instrument van een spoor: het eigen instrument met een preset, de drumkit, of een instrument-plug-in. */
   function openInstrumentMenu(e: React.MouseEvent, tr: TrackSpec) {
     e.stopPropagation();
+    ctx.open(e, instrumentItems(tr));
+  }
+  /** De regels van het instrumentmenu (ook voor het losse Mix-venster). */
+  function instrumentItems(tr: TrackSpec): MenuItem[] {
     const cur = instrumentOf(tr, data) ?? DEFAULT_INSTRUMENT;
     if (native && enginePlugins() && !plugins.lib && !plugins.scanning) void scanPlugins().catch(() => {});
     const plugs = (plugins.lib?.plugins ?? pluginLibrary()?.plugins ?? []).filter((p) => !isEffectPlugin(p));
-    ctx.open(e, [
+    return ([
       { kind: "title" as const, label: s.builtInSynth.toUpperCase() },
       ...SYNTH_PRESETS.map((p) => ({ label: PRESET_NAMES[p], checked: cur.type === "synth" && cur.preset === p, onClick: () => setInstrument(tr.id, { type: "synth", preset: p }) })),
       { label: instrumentName(DRUM_KIT), checked: cur.type === "drums", onClick: () => takeKit(tr.id) },
@@ -1437,7 +1442,27 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: `${s.instrumentPlugins}…`, hint: plugins.scanning ? s.fxScanning : plugs.length ? String(plugs.length) : undefined, onClick: () => setPluginPick({ mode: "instrument", strip: tr.id }) },
       ]),
       ...(tr.instrument ? [{ kind: "sep" as const }, { label: s.removeInstrument, onClick: () => updateTrack(tr.id, (x) => void delete x.instrument) }] : []),
-    ]);
+    ] as MenuItem[]);
+  }
+  /** Het instrument heeft een eigen venster: een plug-in (in de app) of de drumsequencer. */
+  const instrumentOpens = (tr: TrackSpec) => {
+    const inst = instrumentOf(tr, data);
+    return (inst?.type === "plugin" && native && enginePlugins()) || (inst?.type === "drums" && !!tr.drums);
+  };
+  /** Klik op het instrument: zijn venster openen, of (eigen synth) het menu. */
+  function instrumentClick(tr: TrackSpec, e?: React.MouseEvent) {
+    const inst = instrumentOf(tr, data);
+    if (inst?.type === "plugin" && native && enginePlugins()) return openInsert(tr.id, `inst:${tr.id}`);
+    if (inst?.type === "drums" && tr.drums) {
+      setSelected(tr.id);
+      setDrumEditor(tr.id);
+      if (view !== "edit" && !drumFloat) {
+        const w = Math.min(window.innerWidth - 40, 1060);
+        setDrumFloat({ x: (window.innerWidth - w) / 2, y: Math.max(60, window.innerHeight * 0.18), w, h: 460 });
+      }
+      return;
+    }
+    if (e) openInstrumentMenu(e, tr);
   }
   function instrumentButton(tr: TrackSpec) {
     return (
@@ -2967,6 +2992,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [openTakes, setOpenTakes] = useState<Record<string, boolean>>(saved0.openTakes ?? {});
   /** Per spoor (of `__master`) de automationlijn die open staat. */
   const [autoLanes, setAutoLanes] = useState<Record<string, string>>(saved0.autoLanes ?? {});
+  /** Staat er ergens een automationbaan open (de knop boven de spoorkoppen licht dan op)? */
+  const autoShown = Object.keys(autoLanes).length > 0;
   /** Tijdens een automation-pas: de voorlopige lijnen per spoor (null: er wordt niet geschreven). */
   const [autoPass, setAutoPass] = useState<Record<string, Automation | undefined> | null>(null);
   const passRef = useRef<Record<string, Automation | undefined> | null>(null);
@@ -3640,6 +3667,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       togglePanel: () => setLayout(togglePanel(layoutNow(), "panel")),
       customizeLayout: () => { setView("edit"); setCustomizing((v) => !v); },
       showHidden: () => setRevealHidden((v) => !v),
+      showAutomation: () => toggleAllAuto(),
       hideTrack: () => {
         const ids = [...chosen].filter(Boolean);
         if (!ids.length) return;
@@ -4039,6 +4067,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const tbPlace: ToolbarPlace = layout.toolbar?.place ?? "top";
   const tbVertical = tbPlace === "left" || tbPlace === "right";
   const tb = (k: ToolItem) => !(layout.toolbar?.hide ?? TOOL_HIDDEN).includes(k);
+  const openWin = useOpenWindow();
   const tbZones = layout.toolbar?.zones ?? DEFAULT_ZONES;
   const setToolbar = (fn: (t: { place: ToolbarPlace; hide: ToolItem[] }) => { place: ToolbarPlace; hide: ToolItem[] }) => {
     const l = layoutNow();
@@ -4114,35 +4143,42 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 { label: s.recModeTakes, checked: recMode === "takes", onClick: () => setRecMode("takes") },
                 { label: s.recModeReplace, checked: recMode === "replace", onClick: () => setRecMode("replace") },
                 { kind: "sep" },
-                ...(native
-                  ? [{ kind: "choice" as const, label: s.preRoll, title: s.preRollHint, checked: preRollSec > 0, value: preRollSec || null,
-                      // Net als Count In: de naam zet aan of uit (met de vorige lengte), een lengte kiezen zet hem aan.
-                      onToggle: () => { if (preRollSec > 0) setPreRollSec(0); else { setPreRollSec(lastPreRoll.current); setCountIn(false); } },
-                      onPick: (v: number | string) => { lastPreRoll.current = Number(v); setPreRollSec(Number(v)); setCountIn(false); },
-                      options: [1, 2, 3, 5].map((n) => ({ value: n, label: `${n} s` })) },
-                    { label: VIDEO.beeps, checked: beeps, onClick: () => setBeeps((v) => !v) }]
-                  : []),
+                ...(native ? [preRollChoice, { label: VIDEO.beeps, checked: beeps, onClick: () => setBeeps((v) => !v) }] : []),
                 countInChoice,
                 { kind: "sep" as const },
                 { label: s.click, checked: click, onClick: () => setClick((v) => !v) },
                 { label: `${s.click}: ${s.onlyRecording.toLowerCase()}`, checked: clickRecOnly, onClick: () => setClickRecOnly((v) => !v) },
-                ...(nativeAvailable
-                  ? [
-                      { kind: "sep" as const },
-                      { label: s.lowLatency, checked: lowLatency, hint: hot.label("lowLatency") || undefined, onClick: () => setLowLatency(!lowLatency) },
-                      ...((note) => (note ? [{ kind: "custom" as const, render: () => <p className="menunote num">{note}</p> }] : []))(
-                        lowLatency && llInfo?.lowLatencyRefused ? s.lowLatencyRefused : lowLatency ? lowLatencyNow(s, llInfo) : null,
-                      ),
-                    ]
-                  : []),
+                ...(nativeAvailable ? [{ kind: "sep" as const }, ...lowLatencyItems()] : []),
               ];
+  /** Low Latency Mode als menuregel, met de rondgang van nu eronder. */
+  const lowLatencyItems = (): MenuItem[] => [
+    { label: s.lowLatency, checked: lowLatency, hint: hot.label("lowLatency") || undefined, onClick: () => setLowLatency(!lowLatency) },
+    ...((note) => (note ? [{ kind: "custom" as const, render: () => <p className="menunote num">{note}</p> }] : []))(
+      lowLatency && llInfo?.lowLatencyRefused ? s.lowLatencyRefused : lowLatency ? lowLatencyNow(s, llInfo) : null,
+    ),
+  ];
+  // Net als Count In: de naam zet aan of uit (met de vorige lengte), een lengte kiezen zet hem aan.
+  const togglePreRoll = () => {
+    if (preRollSec > 0) setPreRollSec(0);
+    else {
+      setPreRollSec(lastPreRoll.current);
+      setCountIn(false);
+    }
+  };
+  const preRollChoice: MenuItem = {
+    kind: "choice", label: s.preRoll, title: s.preRollHint, checked: preRollSec > 0, value: preRollSec || null,
+    onToggle: togglePreRoll,
+    onPick: (v: number | string) => { lastPreRoll.current = Number(v); setPreRollSec(Number(v)); setCountIn(false); },
+    options: [1, 2, 3, 5].map((n) => ({ value: n, label: `${n} s` })),
+  };
+  const preRollMenu = (): MenuItem[] => [{ kind: "title", label: s.preRoll.toUpperCase() }, preRollChoice];
   const countInMenu = (): MenuItem[] => [
                   { kind: "title", label: s.countInSettings },
                   countInChoice,
                   { kind: "sep" as const },
                   { label: s.onlyRecording, checked: countInRecOnly, onClick: () => setCountInRecOnly((v) => !v) },
                 ];
-  const liveMenus: Record<string, () => MenuItem[]> = { record: recordMenu, countIn: countInMenu };
+  const liveMenus: Record<string, () => MenuItem[]> = { record: recordMenu, countIn: countInMenu, preRoll: preRollMenu, lowLatency: () => lowLatencyItems() };
   /** Count In als één menuregel: de naam zet hem aan of uit, de maten staan ernaast (kiezen zet hem ook aan). */
   const countInChoice: MenuItem = {
     kind: "choice", label: s.countIn, checked: countIn, onToggle: () => toggleCountIn(), value: countIn ? countInBars : null,
@@ -4155,19 +4191,34 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // De balk is minstens HDTOOLS_H hoog; zijn de linialen samen lager, dan komt er een lege strook boven.
   const rulersH = Math.max(1, nTop) * 19 - 1;
   const hdPad = Math.max(0, HDTOOLS_H - rulersH);
+  // Een eigen balkje (3-12-2026): welke knoppen erin staan kies je in Customize toolbar (rechtsklik hier).
   const hdTools = (
-    <div className="hdtools" style={{ top: -hdPad, height: rulersH + hdPad }} onContextMenu={(e) => e.stopPropagation()}>
-      <button className="b dark ico" title={s.addTrack} disabled={recording} onClick={openAddMenu}>
-        <svg viewBox="0 0 10 10" width="11" height="11" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.6" /></svg>
-      </button>
-      <button className={`b dark ico hidtog ${revealHidden ? "on" : ""}`} {...hot.hk("showHidden")}
-        title={revealHidden ? s.hideHiddenHint : s.showHiddenHint} onClick={() => setRevealHidden((v) => !v)}>
-        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden>
-          <path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" strokeWidth="1.3" />
-          <circle cx="8" cy="8" r="2" fill="currentColor" />
-        </svg>
-        {hiddenCount > 0 && <span className="cnt">{hiddenCount}</span>}
-      </button>
+    <div
+      className="hdtools"
+      style={{ top: -hdPad, height: rulersH + hdPad }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        ctx.open(e, [{ label: `${s.customizeToolbar}…`, onClick: () => setTbCustom(true) }]);
+      }}
+    >
+      {tb("addTrack") && (
+        <button className="b dark ico" title={s.addTrack} disabled={recording} onClick={openAddMenu}>
+          <PlusIcon />
+        </button>
+      )}
+      {tb("showHidden") && (
+        <button className={`b dark ico hidtog ${revealHidden ? "on" : ""}`} {...hot.hk("showHidden")}
+          title={revealHidden ? s.hideHiddenHint : s.showHiddenHint} onClick={() => setRevealHidden((v) => !v)}>
+          <EyeIcon />
+          {hiddenCount > 0 && <span className="cnt">{hiddenCount}</span>}
+        </button>
+      )}
+      {tb("automation") && (
+        <button className={`b dark ico autotog ${autoShown ? "on" : ""}`} {...hot.hk("showAutomation")} title={s.automationLanes} onClick={() => toggleAllAuto()}>
+          <AutoIcon />
+        </button>
+      )}
     </div>
   );
   /** De tijdliniaal (min:sec): bovenin tussen de andere, of onderaan (standaard). */
@@ -4670,6 +4721,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const tr = tracks.find((t) => t.id === id);
     return tr ? [{ kind: "title", label: tr.name.toUpperCase() }, ...freezeItems(tr)] : [];
   };
+  const instrumentItemsRef = useRef(instrumentItems);
+  const instrumentClickRef = useRef((tr: TrackSpec) => instrumentClick(tr));
+  useEffect(() => {
+    instrumentItemsRef.current = instrumentItems;
+    instrumentClickRef.current = (tr) => instrumentClick(tr);
+  });
   const stripMenuRef = useRef(stripMenuItems);
   useEffect(() => {
     stripMenuRef.current = stripMenuItems;
@@ -4726,8 +4783,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       selected: chosen.has(tr.id),
       onSelect: (e) => selectTrack(tr.id, e),
       movable: true,
-      // Een instrumentspoor toont zijn instrument in plaats van de audio-ingang; ● en I gaan dan over MIDI.
-      input: isAux(data, tr) ? <span className="slot">{SENDS.aux}</span> : (tr.kind ?? "audio") === "audio" ? (instrumentOf(tr, data) ? instrumentButton(tr) : inputSelect(tr)) : undefined,
+      // Een instrumentspoor: het instrument bovenaan de strook (het eerste in de signaalweg), de ingang is MIDI.
+      input: isAux(data, tr) ? <span className="slot">{SENDS.aux}</span> : (tr.kind ?? "audio") === "audio" ? (instrumentOf(tr, data) ? <span className="slot">MIDI</span> : inputSelect(tr)) : undefined,
+      ...(instrumentOf(tr, data) && (tr.kind ?? "audio") === "audio" ? {
+        instrument: { name: instrumentName(instrumentOf(tr, data) ?? undefined), auto: !tr.instrument },
+        onInstrument: (e: React.MouseEvent) => instrumentClick(tr, e),
+        onInstrumentMenu: (e: React.MouseEvent) => { e.preventDefault(); openInstrumentMenu(e, tr); },
+      } : {}),
       buttons: (
         <>
           {(tr.kind ?? "audio") === "audio" && !isAux(data, tr) && !playsKit(tr, data) && <div className="row">{recButtons(tr)}</div>}
@@ -4821,6 +4883,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }
       return n;
     });
+  }
+  /** Alle automationbanen dicht, of (niets open) bij elk zichtbaar spoor open. */
+  function toggleAllAuto() {
+    if (autoShown) return setAutoLanes({});
+    for (const tr of tracks) if (!isHiddenTrack(tr)) toggleAuto(tr.id, true);
   }
   const autoChoices = (owner: string): MenuItem[] => {
     const o = autoOwner(owner);
@@ -5049,7 +5116,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ...mixOrder.map(({ tr, i }): RemoteStrip => ({
       id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], db: tr.volumeDb ?? 0, pan: tr.pan ?? 0,
       kind: tr.kind === "group" ? "group" : "track", output: outputName(tr),
-      input: (tr.kind ?? "audio") === "audio" ? s.input(tr.channel + 1, !!tr.stereo) : undefined,
+      input: (tr.kind ?? "audio") === "audio" ? (instrumentOf(tr, data) ? "MIDI" : s.input(tr.channel + 1, !!tr.stereo)) : undefined,
+      ...(instrumentOf(tr, data) && (tr.kind ?? "audio") === "audio" ? { instrument: { name: instrumentName(instrumentOf(tr, data) ?? undefined), auto: !tr.instrument, opens: instrumentOpens(tr) } } : {}),
       inserts: insertsOf(tr.id),
       armed: !!tr.armed, monitoring: monitoring.has(tr.id), muted: !!mute[tr.id], soloed: !!solo[tr.id], phase: !!tr.phase,
       sends: sendViews(tr), targets: sendTargets(tr.id), aux: isAux(data, tr),
@@ -5085,6 +5153,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       } else if (a.kind === "monitor") toggleMonitor(a.id);
       else if (a.kind === "phase") updateTrack(a.id, (x) => void (x.phase ? delete x.phase : (x.phase = true)));
       else if (a.kind === "openInsert") setOpenFx({ strip: a.id, id: a.value });
+      else if (a.kind === "instrument") {
+        const t = tracksOf(dataRef.current).find((x) => x.id === a.id);
+        if (t) instrumentClickRef.current(t);
+      }
       else if (a.kind === "send") runSendOpRef.current(a.id, a.op);
       else if (a.kind === "touch") {
         // Een knop in het losse venster: hier schrijven, net als een knop in dit venster.
@@ -5102,7 +5174,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           const t = tracksOf(dataRef.current).find((x) => x.id === a.id);
           return !!t && !!frozenOf(dataRef.current, t);
         })();
-        const items = a.which === "track" || frozenHere ? stripMenuRef.current(a.id) : a.which === "add" ? addInsertItemsRef.current(a.id) : insertItemsRef.current(a.id, a.fx ?? "");
+        const instTrack = a.which === "inst" ? tracksOf(dataRef.current).find((x) => x.id === a.id) : undefined;
+        const items = a.which === "inst" ? (instTrack ? instrumentItemsRef.current(instTrack) : []) : a.which === "track" || frozenHere ? stripMenuRef.current(a.id) : a.which === "add" ? addInsertItemsRef.current(a.id) : insertItemsRef.current(a.id, a.fx ?? "");
         if (a.kind === "pick") {
           const it = items[a.index];
           fromRemote.current = true;
@@ -5131,7 +5204,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       if (w) applyWorkspace(w, applyWsStudio);
     };
     handlers["ws:save"] = () =>
-      void askText("", { title: s.wsSaveTitle, ok: s.wsSave, cancel: s.askCancel }).then((name) => name && saveWorkspace(name, wsStudioNow(), captureNow()));
+      void askText(s.wsSaveAsk, { title: s.wsSaveTitle, ok: s.wsSave, cancel: s.askCancel }).then((name) => name && saveWorkspace(name, wsStudioNow(), captureNow()));
     handlers["file:template"] = () => void askSaveTemplate(dataRef.current, title, setNotice);
     if (store.reveal) handlers["file:reveal"] = () => void store.reveal?.();
     if (native) handlers["view:capture"] = () => setCapture({ visible: !captureCfg.visible });
@@ -5142,11 +5215,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     };
     handlers["view:headers"] = () => setHeadCustom(true);
     handlers["view:toolbar"] = () => setTbCustom(true);
+    handlers["rec:armFollows"] = () => setArmFollows((v) => !v);
     setMenuOwner("studio", handlers, {
       "cmd:loop": loop,
       "cmd:click": click,
       "cmd:countIn": countIn,
       "cmd:lowLatency": lowLatency,
+      "cmd:showAutomation": autoShown,
+      "rec:armFollows": armFollows,
       "view:capture": captureCfg.visible,
       "view:mixWindow": detached,
     });
@@ -5430,7 +5506,7 @@ tb("grid") && (
           </button>
 )}
         </div>
-        <LowLatencyTag s={s} show={nativeAvailable} />
+        <LowLatencyTag s={s} show={nativeAvailable && !tb("lowLatency")} />
         </>
     ),
     countIn: (
@@ -5446,16 +5522,55 @@ tb("countIn") && (
                 ctx.open(e, countInMenu(), undefined, "countIn")
               }
             >
-              {/* Aftellen: drie streepjes die korter worden (3, 2, 1); het aantal maten ernaast, rood stipje = alleen bij opnemen. */}
-              <svg className="ico" viewBox="0 0 14 14" width="14" height="14" aria-hidden>
-                <path d="M3 2.5v9M7 5v6.5M11 7.5v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-              </svg>
-              {countIn && <span className="cnt">{countInBars}</span>}
+              {/* Aftellen als "1234" (zoals Logic), aan: het aantal maten erachter; rood stipje = alleen bij opnemen. */}
+              <span className="tblbl num">1234</span>
+              {countIn && <span className="cnt">×{countInBars}</span>}
               {countIn && countInRecOnly && <i className="recdot" />}
             </button>
           </div>
         </div>
 )
+    ),
+    // Pre-roll: hoeveel eerder het opnemen begint (alleen met de motor); klik aan/uit, rechtsklik de lengte.
+    preRoll: tb("preRoll") && native && (
+      <div className="col">
+        <div className="row">
+          <button
+            className={`b cibtn prbtn ${preRollSec > 0 ? "on" : ""}`}
+            title={`${s.preRoll}. ${s.rightClickHint}`}
+            onClick={togglePreRoll}
+            onContextMenu={(e) => ctx.open(e, preRollMenu(), undefined, "preRoll")}
+          >
+            <span className="tblbl">PRE</span>
+            {preRollSec > 0 && <span className="cnt num">{preRollSec}s</span>}
+          </button>
+        </div>
+      </div>
+    ),
+    // Low Latency Mode: LL, licht op zolang hij aan staat (omlijnd als de kaart hem weigerde).
+    lowLatency: tb("lowLatency") && nativeAvailable && (
+      <div className="col">
+        <div className="row">
+          <button
+            className={`b cibtn llbtn ${lowLatency ? "on" : ""} ${lowLatency && llInfo?.lowLatencyRefused ? "refused" : ""}`}
+            {...hot.hk("lowLatency")}
+            title={lowLatency && llInfo?.lowLatencyRefused ? `${s.lowLatencyOn} ${s.lowLatencyRefused}` : s.lowLatency}
+            onClick={() => setLowLatency(!lowLatency)}
+            onContextMenu={(e) => ctx.open(e, [{ kind: "title", label: s.lowLatency.toUpperCase() }, ...lowLatencyItems()], undefined, "lowLatency")}
+          >
+            <span className="tblbl">LL</span>
+          </button>
+        </div>
+      </div>
+    ),
+    tuner: tb("tuner") && (
+      <div className="col">
+        <div className="row">
+          <button className={`b cibtn tunerbtn ${openWin === "tuner" ? "on" : ""}`} {...hot.hk("tuner")} title={s.tuner} onClick={() => toggleStudioWindow("tuner")}>
+            <TunerIcon />
+          </button>
+        </div>
+      </div>
     ),
     loudness: tb("loudness") && (
       <LoudnessMeter track={selected ?? null} trackName={tracks.find((t) => t.id === selected)?.name} target={exportSet.target === "master" ? exportSet.per.master.loudness : exportSet.target === "mix" && exportSet.per.mix.normalize.kind === "lufs" ? exportSet.per.mix.normalize : null} active={native} />

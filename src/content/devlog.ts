@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.67.0",
+    title: "More in the toolbar, the instrument on top of the strip",
+    items: [
+      "The toolbar can now hold the tuner, Low Latency Mode (LL) and Pre-roll. Count In reads 1234 and shows its bars when it's on, Pre-roll shows PRE with its length. Right-click either one to pick a length. Turn each part on or off in Customize toolbar.",
+      "The buttons above the track headers are a small toolbar of their own, with a new Automation button that shows or hides the automation lanes of every track. Right-click them to customize which ones you see.",
+      "An instrument track shows its instrument at the top of its channel strip, in the mixer, the inspector and the separate Mix window: the first thing in the signal path. Click to open it, right-click to pick another.",
+      "Clearer names: \"Record on the selected track\" and \"Save current setup as workspace…\".",
+    ],
+    media: [{ src: "/devlog/toolbar3.jpg", alt: "The toolbar with LL next to the transport and 1234, PRE and a tuning fork on the right; the mixer below with an Instrument row on top showing Keys", caption: "LL, 1234, PRE and the tuner in the toolbar; the instrument on top of the strip." }],
+  },
+  {
+    date: "2026-12-03",
     version: "0.66.0",
     title: "A new export window",
     items: [

@@ -176,15 +176,38 @@ async function voiceProject(p) {
   await p.waitForTimeout(800);
 }
 
-/** Een project in de workspace Voice-over met een opname op het VO-spoor. */
-async function voiceProject(p) {
-  await project(p, { tracks: 1, drums: false });
-  await p.locator("button.m:has-text('View')").click();
-  await p.locator(".viewdrop button:has-text('Voice-over')").click();
-  await p.waitForTimeout(800);
-}
-
 const SHOTS = {
+  // 2026-12-03: de balk met 1234, PRE, LL en het stemapparaat, en het instrument bovenaan de kanaalstrook (Mix).
+  // Met een nagebootste app, want Pre-roll en LL bestaan alleen met de motor.
+  toolbar3: () =>
+    still("toolbar3", async (p) => {
+      await p.addInitScript(() => {
+        window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+        const info = { sampleRate: 48000, bufferFrames: 256, inputChannels: 2, outputChannels: 2, inputName: "Interface", outputName: "Interface" };
+        window.__TAURI_INTERNALS__ = {
+          plugins: { event: { unregisterListener: () => {} } }, metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+          transformCallback: () => 0, unregisterListener: () => {}, unregisterCallback: () => {}, convertFileSrc: (x) => x,
+          invoke: async (cmd) => {
+            if (cmd === "plugin:app|version") return "0.14.0";
+            if (cmd === "engine_start" || cmd === "engine_ensure") return info;
+            if (cmd === "engine_missing_samples") return [];
+            if (cmd === "engine_status_bin") throw new Error("command not found");
+            if (cmd === "engine_capture_peaks") return { sampleRate: 48000, hop: 480, total: 0, oldest: 0, first: 0, peaks: [], channels: [], keepSeconds: 0 };
+            if (cmd === "engine_status") return { playing: false, frame: 0, position: { bar: 0, beat: 0, fraction: 0 }, recording: false, peaks: [0, 0], trackPeaks: [], masterPeaks: [0, 0], outputLatencyMs: 0, inputLatencyMs: 0, dropouts: 0, bufferFrames: 256, laps: 0 };
+            return null;
+          },
+        };
+      });
+      await project(p, { tracks: 3, drums: false });
+      const lane = await p.locator(".lane.trk[data-track] > .tl").first().boundingBox();
+      await p.mouse.dblclick(lane.x + 10, lane.y + lane.height - 8);
+      await p.waitForTimeout(600);
+      await p.keyboard.press("Escape");
+      await p.locator(".tools .cibtn", { hasText: "1234" }).click();
+      await p.locator(".views .b", { hasText: /^Mix$/ }).click();
+      await p.waitForTimeout(800);
+      return { x: 0, y: 28, width: VIEW.width, height: 300 };
+    }),
   // 2026-12-03: het nieuwe exportvenster: vier doelen bovenaan, Stems gekozen.
   export: () =>
     still("export", async (p) => {

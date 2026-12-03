@@ -30,6 +30,8 @@ export interface RemoteStrip {
   aux?: boolean;
   /** Bevroren (freeze): dan opent een klik op de inserts het menu van de strook. */
   frozen?: "frozen" | "stale";
+  /** Het instrument (eerste vak van de strook); `opens`: een klik opent zijn venster, anders het menu. */
+  instrument?: { name: string; auto?: boolean; opens?: boolean };
 }
 
 /** Een menuregel zoals het hoofdvenster hem bouwt, zonder de handeling (die blijft daar). */
@@ -50,11 +52,13 @@ export type MixAction =
   | { kind: "rename"; id: string; value: string }
   | { kind: "mute" | "solo" | "arm" | "monitor" | "phase"; id: string }
   | { kind: "openInsert"; id: string; value: string }
+  /** Klik op het instrument: zijn venster openen (plug-in of drumsequencer). */
+  | { kind: "instrument"; id: string }
   | { kind: "send"; id: string; op: import("@/components/studio/sendMenu").SendOp }
   | { kind: "cmd"; cmd: string }
   /** Een insertmenu vragen (add: een effect erbij; fx: het menu van een effect) en een regel kiezen. */
-  | { kind: "menu"; id: string; which: "add" | "fx" | "track"; fx?: string; req: number }
-  | { kind: "pick"; id: string; which: "add" | "fx" | "track"; fx?: string; index: number }
+  | { kind: "menu"; id: string; which: "add" | "fx" | "track" | "inst"; fx?: string; req: number }
+  | { kind: "pick"; id: string; which: "add" | "fx" | "track" | "inst"; fx?: string; index: number }
   /** Een effect bijwerken (null: weghalen) vanuit het effectvenster in het losse venster. */
   | { kind: "fxSet"; id: string; fx: string; effect: import("./effects").Effect | null };
 

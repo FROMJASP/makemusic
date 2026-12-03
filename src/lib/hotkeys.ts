@@ -30,6 +30,7 @@ export const COMMANDS = [
   { id: "togglePanel", group: "windows" },
   { id: "customizeLayout", group: "windows" },
   { id: "showHidden", group: "windows" },
+  { id: "showAutomation", group: "windows" },
   { id: "tuner", group: "windows" },
   { id: "triads", group: "windows" },
   { id: "preferences", group: "windows" },
