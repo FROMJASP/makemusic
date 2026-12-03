@@ -210,6 +210,8 @@ pub struct TrackPlan {
     pub fx: Vec<FxPlan>,
     /// Een MIDI-spoor met het eigen instrument: de noten.
     synth: Option<crate::synth::SynthPlan>,
+    /// Een spoor met een instrument-plug-in (het eerste vak van `fx`): de noten als events.
+    pub inst: Option<crate::instrument::InstPlan>,
     /// Er staat een stereo-region op: de inserts rekenen dan altijd in stereo
     /// (een mono-region klinkt links en rechts), anders mono tot een effect breder maakt.
     stereo_src: bool,
@@ -549,9 +551,20 @@ impl Arrangement {
                     Some(InstrumentSpec::Synth { preset }) if !t.notes.is_empty() => Some(crate::synth::SynthPlan::new(crate::synth::preset(preset), &t.notes, sample_rate)),
                     _ => None,
                 },
+                inst: match &t.instrument {
+                    Some(InstrumentSpec::Plugin { .. }) => Some(crate::instrument::InstPlan::new(&t.notes, sample_rate)),
+                    _ => None,
+                },
                 parallel: false,
-                fx: fx.chain(&t.inserts),
-                stereo_src: t.regions.iter().any(|r| samples.get(&r.take_id).is_some_and(|s| s.channel_count() >= 2)),
+                // Een instrument-plug-in staat vooraan in de keten: dan gaan bundels, PDC en exporteren vanzelf mee.
+                fx: match &t.instrument {
+                    Some(InstrumentSpec::Plugin { plugin }) => {
+                        let head = FxSpec { id: format!("inst:{}", t.id), kind: "plugin".into(), bypass: false, params: Default::default(), auto: Default::default(), plugin: Some(plugin.clone()) };
+                        fx.chain(&std::iter::once(head).chain(t.inserts.iter().cloned()).collect::<Vec<_>>())
+                    }
+                    _ => fx.chain(&t.inserts),
+                },
+                stereo_src: matches!(t.instrument, Some(InstrumentSpec::Plugin { .. })) || t.regions.iter().any(|r| samples.get(&r.take_id).is_some_and(|s| s.channel_count() >= 2)),
                 bus_slot: slots.get(t.id.as_str()).copied(),
                 to_bus: if t.is_bus || !routing.member_ok.contains(&ti) { None } else { t.bus.as_deref().and_then(|b| slots.get(b).copied()) },
                 gain: if !t.audible { 0.0 } else if t.invert { -db_to_gain(t.volume_db) } else { db_to_gain(t.volume_db) },
@@ -936,6 +949,9 @@ impl Mixdown {
                 }
                 let ahead = self.in_adv(t, rack, master_lat);
                 let (mono, left, right) = (&mut self.mono[..n], &mut self.left[..n], &mut self.right[..n]);
+                if let Some(ip) = &t.inst {
+                    ip.send(&t.fx, rack, from + ahead, entry + ahead, n);
+                }
                 arr.render_track(ti, from + ahead, entry + ahead, mono, left, right);
                 fold_mono(t.stereo_src, mono, left, right);
                 // None (geen plek): straks gewoon; nog niets gerekend, alleen gelezen.
@@ -1012,6 +1028,9 @@ impl Mixdown {
                     right.fill(0.0);
                 }
             } else {
+                if let Some(ip) = &t.inst {
+                    ip.send(&t.fx, rack, from + ahead, entry + ahead, n);
+                }
                 let (has_mono, has_stereo) = arr.render_track(ti, from + ahead, entry + ahead, mono, left, right);
                 if t.fx.is_empty() {
                     if !has_mono && !has_stereo {

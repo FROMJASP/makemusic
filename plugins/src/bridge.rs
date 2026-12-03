@@ -292,6 +292,20 @@ impl Bridge {
     }
 
     /// Bij het starten van afspelen: de plug-in begint stil. Mag in de audiothread.
+    /// De note-events van een instrument voor de volgende buffer (gepakt met `NoteEvent::pack`,
+    /// monsters vanaf het begin van de buffer). Mag in de audiothread: alleen atomics.
+    pub fn set_events(&self, slot: usize, events: &[u32]) {
+        if slot >= MAX_SLOTS {
+            return;
+        }
+        let n = events.len().min(crate::shm::MAX_EVENTS);
+        for (i, e) in events[..n].iter().enumerate() {
+            self.shm.event(slot, i).store(*e, Ordering::Relaxed);
+        }
+        self.shm.event_base(slot).store(0, Ordering::Relaxed);
+        self.shm.event_count(slot).store(n as u32, Ordering::Release);
+    }
+
     pub fn reset(&self, slot: usize) {
         self.shm.reset(slot).store(1, Ordering::Release);
     }
@@ -328,6 +342,7 @@ impl Bridge {
             }
             self.shm.in_channels(slot).store(if stereo { 2 } else { 1 }, Ordering::Release);
             self.shm.next(slot).store(0, Ordering::Release);
+            self.shm.event_base(slot).store(at as u32, Ordering::Release);
             let gen = self.gen.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
             self.shm.request().store(pack(gen, slot as u16, n as u16), Ordering::Release);
             self.signal.post();
@@ -387,6 +402,7 @@ impl Bridge {
                 self.shm.audio(first, 1)[..n].copy_from_slice(if stereo { &r[at..at + n] } else { &l[at..at + n] });
             }
             self.shm.in_channels(first).store(if stereo { 2 } else { 1 }, Ordering::Release);
+            self.shm.event_base(first).store(at as u32, Ordering::Release);
             let gen = self.gen.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
             self.shm.request().store(pack(gen, first as u16, n as u16), Ordering::Release);
             self.signal.post();

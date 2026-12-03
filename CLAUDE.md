@@ -469,7 +469,16 @@ nooit een tweede.
   `engine/src/synth.rs` (FM, stateloos: een noot is een zuivere functie van de tijd), presets keys/bass/pluck/pad/lead;
   `notes` en `instrument` in de spec van een gewoon spoor, naast zijn regions. Export met MIDI via de motor (`usesMidi`).
   `verify:parity` variant "midi" vergelijkt met een losse rekensom in `scripts/parity.mjs` (verander je een preset, dan
-  ook daar). Instrument-plug-ins: nog niet (`INSTRUMENT_PLUGINS` uit). Test: `.qa-out/site/midi.mjs`.
+  ook daar). Test: `.qa-out/site/midi.mjs`.
+  **Instrument-plug-ins** (stap 3, 3-12-2026): `instrument: { type: "plugin" }` wordt in de motor het eerste vak van de keten
+  (id `inst:<spoor>`, `Arrangement::build_fx`), dus bundels, PDC, export en vensters gaan zoals bij effecten. Noten als
+  events: `engine/src/instrument.rs` (`InstPlan`, per buffer vlak voor de keten, alles uit plus wat klinkt bij `from == entry`)
+  via het gedeelde geheugen (`shm.rs` VERSION 4, `NoteEvent`, `event_count`/`event`/`event_base`, `Bridge::set_events`);
+  hosts: CLAP NoteOn/NoteOff in `ev_in`, VST3 eigen `IEventList` (event-bus aan), AU `MusicDeviceMIDIEvent` en `aumu` in de scan.
+  "Alles uit" wordt per host een note-off per klinkende toets (`Held`). Scherm: `pluginInserts` neemt het instrument mee
+  (toestand in `instrument.state`), klik op de instrumentknop opent het venster. Proef: `cargo run --release -p
+  ohmydaw-engine --example instrument [-- <naam>]` (Surge XT als CLAP/VST3; AU met `-- dls`, Surge-AU staat niet in de
+  registry van de Mini), headless `.qa-out/site/instplug.mjs`.
 - **Sends en aux-sporen** (3-12-2026, app 0.42.0, plan en keuzes in `docs/sends.md`): `TrackSpec.sends` (`id`, `to`,
   `db`, `pan`, `pre`, `off`), regels in `src/lib/sends.ts` (in `verify:theory`): `routedSends`/`liveSends` (kringen en
   verdwenen doelen tellen niet, uitgezet telt wel voor kringen), `canSend`, `routeOrder` (lagen), `audibleOf` (solo
@@ -550,7 +559,7 @@ nooit een tweede.
   ohmydaw-engine --example pdc` (tikken op dezelfde plek, export gelijk aan afspelen). **Export met
   plug-ins** (0.28.0): `BounceJob` (eigen speler, eigen host in offline-stand, buiten het motorslot),
   `engine_bounce`, `engineBounce.ts`; alleen als een project plug-ins heeft (`usesPlugins`), anders de
-  gewone export. Nog niet: instrument-plug-ins (zie `docs/midi.md`), sidechain, posix-fd voor Linux, AUv3-vensters,
+  gewone export. Nog niet: sidechain, posix-fd voor Linux, AUv3-vensters,
   VST3-vensters op Linux.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2

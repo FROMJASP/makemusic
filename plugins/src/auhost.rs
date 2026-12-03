@@ -123,6 +123,7 @@ mod imp {
         fn AudioUnitGetProperty(u: AudioUnit, id: u32, scope: u32, elem: u32, data: *mut c_void, size: *mut u32) -> OSStatus;
         fn AudioUnitRender(u: AudioUnit, flags: *mut u32, ts: *const TimeStamp, bus: u32, frames: u32, data: *mut BufferList) -> OSStatus;
         fn AudioUnitReset(u: AudioUnit, scope: u32, elem: u32) -> OSStatus;
+        fn MusicDeviceMIDIEvent(u: AudioUnit, status: u32, data1: u32, data2: u32, offset: u32) -> OSStatus;
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -182,7 +183,7 @@ mod imp {
     /// Alle AU-effecten op deze Mac.
     pub fn scan() -> Vec<PluginInfo> {
         let mut out = vec![];
-        for kind in ["aufx", "aumf"] {
+        for kind in ["aufx", "aumf", "aumu"] {
             let want = Desc { kind: fourcc(kind).unwrap(), ..Default::default() };
             let mut c: AudioComponent = ptr::null_mut();
             loop {
@@ -211,7 +212,8 @@ mod imp {
                     name: n,
                     vendor,
                     version: format!("{}.{}.{}", version >> 16, (version >> 8) & 0xff, version & 0xff),
-                    features: vec!["audio-effect".into()],
+                    // aumu is een instrument (noten erin, geluid eruit).
+                    features: vec![if kind == "aumu" { "instrument" } else { "audio-effect" }.into()],
                 });
             }
         }
@@ -241,6 +243,9 @@ mod imp {
         pub in_ch: usize,
         pub out_ch: usize,
         sample_time: f64,
+        /// Een instrument (aumu): de noten gaan erin als MIDI, en welke toetsen nu klinken.
+        instrument: bool,
+        held: crate::shm::Held,
     }
 
     unsafe impl Send for Proc {}
@@ -287,7 +292,7 @@ mod imp {
             }
             let sr = sample_rate as f64;
             let inst = Inst { unit, sr, view: None };
-            let mut proc_ = Proc { unit, input: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), in_ch: 2, out_ch: 2, sample_time: 0.0 };
+            let mut proc_ = Proc { unit, input: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), in_ch: 2, out_ch: 2, sample_time: 0.0, instrument: *k == "aumu", held: Default::default() };
             unsafe {
                 // Stereo, anders mono.
                 for (scope, slot) in [(INPUT, 0), (OUTPUT, 1)] {
@@ -383,6 +388,16 @@ mod imp {
                     Buffer { channels: 1, bytes: (frames * 4) as u32, data: or.as_mut_ptr() as *mut c_void },
                 ],
             };
+            if self.instrument {
+                let unit = self.unit;
+                shm.events_for(slot, frames, &mut self.held, |e| unsafe {
+                    match e {
+                        crate::shm::NoteEvent::On { frame, key, vel } => MusicDeviceMIDIEvent(unit, 0x90, key as u32, vel.max(1) as u32, frame),
+                        crate::shm::NoteEvent::Off { frame, key } => MusicDeviceMIDIEvent(unit, 0x80, key as u32, 0, frame),
+                        crate::shm::NoteEvent::AllOff { .. } => 0,
+                    };
+                });
+            }
             let ts = TimeStamp { sample_time: self.sample_time, flags: 1, ..Default::default() };
             let mut flags = 0u32;
             let st = unsafe { AudioUnitRender(self.unit, &mut flags, &ts, 0, frames as u32, &mut list) };

@@ -153,6 +153,8 @@ struct AudioUnit {
     ev_out: EventBuffer,
     /// Stilte als ingang voor een plug-in zonder geluid in (een instrument).
     silence: Vec<f32>,
+    /// Een instrument: welke toetsen nu klinken (voor "alles uit").
+    held: crate::shm::Held,
 }
 
 impl AudioUnit {
@@ -180,6 +182,17 @@ impl AudioUnit {
         let mut output = self.out_ports.with_output_buffers([AudioPortBuffer { latency: 0, channels: AudioPortBufferType::f32_output_only(outs.into_iter()) }]);
         self.ev_in.clear();
         self.ev_out.clear();
+        // Een instrument: de noten van deze buffer, op het monster (gesorteerd door de motor).
+        let ev = &mut self.ev_in;
+        shm.events_for(slot, frames, &mut self.held, |e| {
+            use clack_host::events::event_types::{NoteOffEvent, NoteOnEvent};
+            use clack_host::events::Match;
+            match e {
+                crate::shm::NoteEvent::On { frame, key, vel } => ev.push(&NoteOnEvent::new(frame, Pckn::new(0u16, 0u16, key as u16, Match::All), vel as f64 / 127.0)),
+                crate::shm::NoteEvent::Off { frame, key } => ev.push(&NoteOffEvent::new(frame, Pckn::new(0u16, 0u16, key as u16, Match::All), 0.0)),
+                crate::shm::NoteEvent::AllOff { .. } => {}
+            }
+        });
         let ok = self
             .proc
             .process(&input, &mut output, &InputEvents::from_buffer(&self.ev_in), &mut OutputEvents::from_buffer(&mut self.ev_out), None, None)
@@ -1106,6 +1119,7 @@ fn load(entries: &std::cell::RefCell<HashMap<String, PluginEntry>>, path: &str, 
         ev_in: EventBuffer::with_capacity(64),
         ev_out: EventBuffer::with_capacity(64),
         silence: vec![0.0; MAX_FRAMES],
+        held: Default::default(),
     };
     Ok((instance, Box::new(unit), name))
 }

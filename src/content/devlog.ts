@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.43.0",
+    title: "Instrument plug-ins",
+    items: [
+      "Your own instruments now play your MIDI: pick a CLAP, VST3 or Audio Unit instrument from the instrument button in the track header (or at the top of the inserts). Surge XT, for example.",
+      "Notes land on the exact sample, also when you start in the middle of a note, jump around or loop.",
+      "Click the instrument button to open the plug-in's own window. Its sound is saved with your project and undo brings it back.",
+      "Latency compensation and export work just like with effect plug-ins.",
+    ],
+    media: [{ src: "/devlog/instruments.jpg", alt: "The instrument menu with the built-in synth and an instrument plug-in", caption: "Built-in synth or your own instrument" }],
+  },
+  {
+    date: "2026-12-03",
     version: "0.42.0",
     title: "Sends and aux tracks",
     items: [

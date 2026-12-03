@@ -517,6 +517,14 @@ pub type Rack = [Option<Box<FxUnit>>];
 /// Hoeveel monsters een keten het geluid later geeft, voor de compensatie (PDC).
 /// Alleen plug-ins van anderen tellen: de eigen compressor kijkt 6 ms vooruit,
 /// maar de export (Web Audio) compenseert dat ook niet, en ze moeten gelijk klinken.
+/// Het vak van een instrument-plug-in: het eerste plan van de keten, als dat een geladen
+/// plug-in van anderen is (zie instrument.rs).
+pub fn instrument_slot<'a>(chain: &[FxPlan], rack: &'a Rack) -> Option<(&'a Arc<Bridge>, usize)> {
+    let p = chain.first().filter(|p| p.kind == Kind::Plugin)?;
+    let u = rack.get(p.slot)?.as_ref().filter(|u| u.kind == p.kind)?;
+    u.plug().map(|(b, s, _, _)| (b, s))
+}
+
 pub fn chain_latency(chain: &[FxPlan], rack: &Rack) -> u32 {
     let mut n = 0u32;
     for p in chain {

@@ -2,7 +2,7 @@
 
 Stand: 3-12-2026. Jasper koos MIDI als volgende grote functie: het grootste wat OhMyDAW nog
 mist om een volledige DAW te zijn. Stap 1 en 2 zijn af (app 0.39.0, daarna omgebouwd naar
-één soort spoor). Stap 3 tot 5 staan nog open.
+één soort spoor). Stap 3 (instrument-plug-ins) is af in 0.43.0. Stap 4 en 5 staan nog open.
 
 ## Eén soort spoor, zoals REAPER
 
@@ -54,19 +54,20 @@ audioplugins op is het audiotrack".
 |---|---|---|
 | 1 | Datamodel, eigen synth in de motor (`engine/src/synth.rs`), spec, `verify:native`, parity-variant "midi" | af (0.39.0) |
 | 2 | Scherm: MIDI-blokken met een mini-weergave, piano roll (tekenen, slepen, lengte, velocitybaan, raster, quantize, onderin of los), instrument kiezen, export via de motor | af (0.39.0), daarna één soort spoor |
-| 3 | Instrument-plug-ins (CLAP, VST3, AU `aumu`) in de bestaande hosts: noten als events per buffer (sample-nauwkeurig) via het gedeelde geheugen, venster, `state`, PDC en export | open |
+| 3 | Instrument-plug-ins (CLAP, VST3, AU `aumu`) in de bestaande hosts: noten als events per buffer (sample-nauwkeurig) via het gedeelde geheugen, venster, `state`, PDC en export | af (0.43.0) |
 | 4 | MIDI-invoer van een keyboard (midir in de motor), meespelen en opnemen | open |
 | 5 | MIDI-bestanden importeren (.mid naar blokken) | open |
 
-## Stap 3 in het kort
+## Stap 3: hoe het werkt
 
 Het instrument is de bron van het spoor: de host krijgt per buffer een lijst noten (aan/uit met een
 monsterpositie binnen de buffer) in een eigen vak van het gedeelde geheugen (`shm.rs`, VERSION 4)
 en geeft stereo terug. De motor rekent de events uit de noten van het `Arrangement` (begin of eind
 binnen deze buffer), en stuurt "alle noten uit" bij springen, een lusronde en stoppen. CLAP via
 note-ports en `InputEvents`, VST3 via een eigen `IEventList`, AU via `MusicDeviceMIDIEvent` met
-een offset. De scanner moet AU `aumu` meenemen (nu alleen `aufx`/`aumf`). In het menu staan
-instrument-plug-ins pas als dit klinkt (`INSTRUMENT_PLUGINS` in EditWindow).
+een offset; de scanner neemt AU `aumu` mee. De plug-in is het eerste vak van de keten (id
+`inst:<spoor>`), zo werken bundels, PDC, export, vensters en toestand zoals bij effecten. Getest met
+`--example instrument`: Surge XT als CLAP en VST3, Apple DLSMusicDevice als AU.
 
 ## Controles
 

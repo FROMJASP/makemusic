@@ -392,6 +392,46 @@ impl IParamValueQueueTrait for Queue {
 const MAX_CHANGES: usize = 128;
 
 /// De parameterwijzigingen van één blok (vooraf gemaakt, niets alloceren bij het rekenen).
+/// De noten van één buffer voor een VST3-instrument (vooraf gemaakt, geen allocatie bij rekenen).
+struct Events {
+    list: UnsafeCell<Vec<Event>>,
+    count: Cell<usize>,
+}
+impl Class for Events {
+    type Interfaces = (IEventList,);
+}
+impl Events {
+    fn new() -> Events {
+        // SAFETY: Event is een C-struct; nul is een geldige waarde.
+        Events { list: UnsafeCell::new((0..crate::shm::MAX_EVENTS).map(|_| unsafe { std::mem::zeroed() }).collect()), count: Cell::new(0) }
+    }
+    fn push(&self, e: Event) {
+        let n = self.count.get();
+        // SAFETY: alleen de audiothread van deze plug-in komt erbij, en de plug-in leest alleen tijdens process.
+        let list = unsafe { &mut *self.list.get() };
+        if n < list.len() {
+            list[n] = e;
+            self.count.set(n + 1);
+        }
+    }
+}
+impl IEventListTrait for Events {
+    unsafe fn getEventCount(&self) -> int32 {
+        self.count.get() as int32
+    }
+    unsafe fn getEvent(&self, index: int32, e: *mut Event) -> tresult {
+        let list = &*self.list.get();
+        if index < 0 || index as usize >= self.count.get() || e.is_null() {
+            return kInvalidArgument;
+        }
+        *e = list[index as usize];
+        kResultOk
+    }
+    unsafe fn addEvent(&self, _e: *mut Event) -> tresult {
+        kResultFalse
+    }
+}
+
 struct Changes {
     queues: Vec<ComWrapper<Queue>>,
     count: Cell<usize>,
@@ -489,6 +529,9 @@ pub struct Proc {
     output: ComWrapper<Changes>,
     context: UnsafeCell<ProcessContext>,
     sample_rate: f64,
+    /// Een instrument: de noten van deze buffer, en welke toetsen nu klinken.
+    events: ComWrapper<Events>,
+    held: crate::shm::Held,
 }
 
 // De processor mag volgens VST3 vanaf een andere thread rekenen dan waar hij gemaakt is.
@@ -571,6 +614,10 @@ impl Inst {
             for i in 0..outs {
                 component.activateBus(kAudio as MediaType, kOutput as BusDirection, i, (i == 0) as TBool);
             }
+            // Een instrument: de eerste event-ingang aan (daar komen de noten binnen).
+            if component.getBusCount(MediaTypes_::kEvent as MediaType, kInput as BusDirection) > 0 {
+                component.activateBus(MediaTypes_::kEvent as MediaType, kInput as BusDirection, 0, 1);
+            }
         }
         let chans = |a: SpeakerArrangement| if a == mono { 1 } else { a.count_ones().clamp(1, 2) as usize };
         let in_ch = if ins > 0 { chans(in_arr[0]) } else { 0 };
@@ -612,7 +659,7 @@ impl Inst {
         context.tempo = 120.0;
         context.timeSigNumerator = 4;
         context.timeSigDenominator = 4;
-        let proc = Proc { processor, in_ch, out_ch, edits, input: ComWrapper::new(Changes::new()), output: ComWrapper::new(Changes::new()), context: UnsafeCell::new(context), sample_rate: sample_rate as f64 };
+        let proc = Proc { processor, in_ch, out_ch, edits, input: ComWrapper::new(Changes::new()), output: ComWrapper::new(Changes::new()), events: ComWrapper::new(Events::new()), held: Default::default(), context: UnsafeCell::new(context), sample_rate: sample_rate as f64 };
         Ok((inst, proc, name))
     }
 
@@ -778,6 +825,28 @@ impl Proc {
         let mut outputs = AudioBusBuffers { numChannels: self.out_ch as int32, silenceFlags: 0, __field0: AudioBusBuffers__type0 { channelBuffers32: out_ptrs.as_mut_ptr() } };
         let ctx = self.context.get();
         unsafe { (*ctx).sampleRate = self.sample_rate };
+        // Een instrument: de noten van deze buffer.
+        self.events.count.set(0);
+        let evs = &self.events;
+        shm.events_for(slot, frames, &mut self.held, |e| {
+            // SAFETY: Event is een C-struct; nul is een geldige waarde.
+            let mut ev: Event = unsafe { std::mem::zeroed() };
+            match e {
+                crate::shm::NoteEvent::On { frame, key, vel } => {
+                    ev.sampleOffset = frame as int32;
+                    ev.r#type = Event_::EventTypes_::kNoteOnEvent as uint16;
+                    ev.__field0.noteOn = NoteOnEvent { channel: 0, pitch: key as int16, tuning: 0.0, velocity: vel as f32 / 127.0, length: 0, noteId: -1 };
+                }
+                crate::shm::NoteEvent::Off { frame, key } => {
+                    ev.sampleOffset = frame as int32;
+                    ev.r#type = Event_::EventTypes_::kNoteOffEvent as uint16;
+                    ev.__field0.noteOff = NoteOffEvent { channel: 0, pitch: key as int16, velocity: 0.0, noteId: -1, tuning: 0.0 };
+                }
+                crate::shm::NoteEvent::AllOff { .. } => return,
+            }
+            evs.push(ev);
+        });
+        let in_events = if self.events.count.get() > 0 { self.events.as_com_ref::<IEventList>().map(|r| r.as_ptr()).unwrap_or(ptr::null_mut()) } else { ptr::null_mut() };
         let mut data = ProcessData {
             processMode: kRealtime as int32,
             symbolicSampleSize: kSample32 as int32,
@@ -788,7 +857,7 @@ impl Proc {
             outputs: &mut outputs,
             inputParameterChanges: self.input.as_com_ref::<IParameterChanges>().map(|r| r.as_ptr()).unwrap_or(ptr::null_mut()),
             outputParameterChanges: self.output.as_com_ref::<IParameterChanges>().map(|r| r.as_ptr()).unwrap_or(ptr::null_mut()),
-            inputEvents: ptr::null_mut(),
+            inputEvents: in_events,
             outputEvents: ptr::null_mut(),
             processContext: ctx,
         };

@@ -159,7 +159,7 @@ function forgetNativeRun() {
 
 
 /** Instrument-plug-ins in de instrumentkeuze (stap 3 van docs/midi.md, nog niet in de motor). */
-const INSTRUMENT_PLUGINS = false;
+const INSTRUMENT_PLUGINS = true;
 
 /** Een drum- of MIDI-blok: dezelfde bediening op de tijdlijn. */
 type AnyClip = DrumClip | MidiClip;
@@ -940,17 +940,20 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
   function setInstrument(trackId: string, inst: Instrument) {
     updateTrack(trackId, (x) => void (x.instrument = inst));
+    // Een instrument-plug-in: zijn venster zodra de motor hem geladen heeft.
+    if (inst.type === "plugin") pendingEditor.current = { strip: trackId, id: `inst:${trackId}`, at: Date.now() };
   }
   /** Het instrument van een MIDI-spoor: het eigen instrument met een preset, of een instrument-plug-in. */
   function openInstrumentMenu(e: React.MouseEvent, tr: TrackSpec) {
     e.stopPropagation();
     const cur = instrumentOf(tr, data) ?? DEFAULT_INSTRUMENT;
-    const plugs = (pluginLibrary()?.plugins ?? []).filter((p) => !isEffectPlugin(p));
+    if (native && enginePlugins() && !plugins.lib && !plugins.scanning) void scanPlugins().catch(() => {});
+    const plugs = (plugins.lib?.plugins ?? pluginLibrary()?.plugins ?? []).filter((p) => !isEffectPlugin(p));
     ctx.open(e, [
       { kind: "title" as const, label: s.builtInSynth.toUpperCase() },
       ...SYNTH_PRESETS.map((p) => ({ label: PRESET_NAMES[p], checked: cur.type === "synth" && cur.preset === p, onClick: () => setInstrument(tr.id, { type: "synth", preset: p }) })),
       // Instrument-plug-ins klinken pas met stap 3 van docs/midi.md; tot dan niet in het menu.
-      ...(!INSTRUMENT_PLUGINS ? [] : [
+      ...(!INSTRUMENT_PLUGINS || !native || !enginePlugins() ? [] : [
       { kind: "sep" as const },
       { kind: "title" as const, label: s.instrumentPlugins.toUpperCase() },
       ...(plugs.length
@@ -966,7 +969,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
   function instrumentButton(tr: TrackSpec) {
     return (
-      <button className={`instbtn ${tr.instrument ? "" : "auto"}`} title={s.instrumentWord} onClick={(e) => openInstrumentMenu(e, tr)} onContextMenu={(e) => { e.preventDefault(); openInstrumentMenu(e, tr); }}>
+      <button
+        className={`instbtn ${tr.instrument ? "" : "auto"}`}
+        title={s.instrumentWord}
+        onClick={(e) => (tr.instrument?.type === "plugin" && native && enginePlugins() ? (e.stopPropagation(), openInsert(tr.id, `inst:${tr.id}`)) : openInstrumentMenu(e, tr))} onContextMenu={(e) => { e.preventDefault(); openInstrumentMenu(e, tr); }}>
         <svg className="ico" viewBox="0 0 12 12" width="11" height="11"><rect x="0.5" y="2" width="11" height="8" rx="1" fill="none" stroke="currentColor" /><path d="M3.5 2v5M6 2v5M8.5 2v5" stroke="currentColor" strokeWidth="1.4" /></svg>
         {instrumentName(instrumentOf(tr, data) ?? undefined)}
       </button>
@@ -1203,12 +1209,25 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const pluginSynced = useRef(new Map<string, string | undefined>());
   const pendingEditor = useRef<{ strip: string; id: string; at: number } | null>(null);
   const pluginInserts = (d: SongData) =>
-    [...tracksOf(d).flatMap((t) => (t.inserts ?? []).map((e) => [t.id, e] as const)), ...(d.mix?.masterInserts ?? []).map((e) => ["__master", e] as const)].filter(([, e]) => e.type === "plugin");
+    [
+      ...tracksOf(d).flatMap((t) => (t.inserts ?? []).map((e) => [t.id, e] as const)),
+      ...(d.mix?.masterInserts ?? []).map((e) => ["__master", e] as const),
+      // Een instrument-plug-in heet in de motor "inst:<spoor>" (het eerste vak van de keten).
+      ...tracksOf(d).flatMap((t) =>
+        t.instrument?.type === "plugin"
+          ? [[t.id, { id: `inst:${t.id}`, type: "plugin", params: {}, plugin: t.instrument.plugin, state: t.instrument.state } as unknown as Effect] as const]
+          : [],
+      ),
+    ].filter(([, e]) => e.type === "plugin");
   const hasPlugins = pluginInserts(data).length > 0;
   function storePluginState(id: string, state: string) {
     pluginSynced.current.set(id, state);
     const where = pluginInserts(dataRef.current).find(([, e]) => e.id === id);
     if (!where || where[1].state === state) return;
+    if (id.startsWith("inst:")) {
+      updateTrack(where[0], (x) => void (x.instrument?.type === "plugin" && (x.instrument = { ...x.instrument, state })));
+      return;
+    }
     editInserts(where[0], (l) => l.map((x) => (x.id === id ? { ...x, state } : x)));
   }
   async function fetchPluginState(id: string) {
@@ -3449,6 +3468,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Een plug-in van anderen opent zijn eigen venster (in het hostproces); lukt dat
   // niet (geen venster, nog niet geladen), dan ons eigen effectvenster.
   function openInsert(strip: string, id: string) {
+    if (id.startsWith("inst:")) {
+      const tr = tracks.find((t) => t.id === strip);
+      if (tr?.instrument?.type === "plugin" && native && enginePlugins()) void engine.pluginEditor(id, true, `${tr.name}: ${tr.instrument.plugin.name}`).catch(() => {});
+      return;
+    }
     const fx = insertsOf(strip).find((x) => x.id === id);
     if (fx?.type !== "plugin" || !native || !enginePlugins()) return setOpenFx({ strip, id });
     const where = strip === "__master" ? s.master : (tracks.find((t) => t.id === strip)?.name ?? "");
@@ -3470,6 +3494,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               checked: cur?.type === "synth" && cur.preset === p,
               onClick: () => setInstrument(tr.id, { type: "synth", preset: p }),
             })),
+            ...(native && enginePlugins()
+              ? (plugins.lib?.plugins ?? []).filter((p) => !isEffectPlugin(p)).map((p) => ({
+                  label: p.name,
+                  hint: p.format.toUpperCase(),
+                  checked: cur?.type === "plugin" && cur.plugin.id === p.id && cur.plugin.format === p.format,
+                  onClick: () => setInstrument(tr.id, { type: "plugin", plugin: { format: p.format as "clap" | "vst3" | "au", path: p.path, id: p.id, name: p.name, vendor: p.vendor } }),
+                }))
+              : []),
             { kind: "sep" as const },
           ];
         })(),

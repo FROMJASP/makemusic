@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use memmap2::MmapMut;
 
 pub const MAGIC: u32 = 0x4f4d_4450; // "OMDP"
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// Zoveel plug-ins tegelijk.
 pub const MAX_SLOTS: usize = 256;
 /// Zoveel monsters per verzoek; een grotere buffer gaat in stukken.
@@ -31,9 +31,65 @@ const SLOT_FLAGS: usize = 64;
 const AUDIO_OFFSET: usize = HEADER + MAX_SLOTS * SLOT_FLAGS;
 const SLOT_AUDIO: usize = 4 * MAX_FRAMES * 4;
 const BATCH_OFFSET: usize = AUDIO_OFFSET + MAX_SLOTS * SLOT_AUDIO;
-pub const SIZE: usize = BATCH_OFFSET + MAX_SLOTS * 4;
+/// Note-events per vak (een instrument): zoveel per verzoek.
+pub const MAX_EVENTS: usize = 1024;
+const EVENTS_OFFSET: usize = BATCH_OFFSET + MAX_SLOTS * 4;
+pub const SIZE: usize = EVENTS_OFFSET + MAX_SLOTS * MAX_EVENTS * 4;
 /// In het vakveld van een verzoek: dit is een bundel, de rest is het aantal ketens.
 pub const BATCH: u16 = 0x8000;
+
+/// Een note-event in één getal: monster binnen de buffer, aan of uit, toonhoogte, velocity.
+/// `ALL_OFF` (met monster) zet alle klinkende noten uit (springen, lusronde, stoppen).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoteEvent {
+    On { frame: u32, key: u8, vel: u8 },
+    Off { frame: u32, key: u8 },
+    AllOff { frame: u32 },
+}
+
+impl NoteEvent {
+    pub fn pack(self) -> u32 {
+        match self {
+            NoteEvent::On { frame, key, vel } => (frame & 0x1fff) | 1 << 13 | (key as u32 & 127) << 15 | (vel as u32 & 127) << 22,
+            NoteEvent::Off { frame, key } => (frame & 0x1fff) | (key as u32 & 127) << 15,
+            NoteEvent::AllOff { frame } => (frame & 0x1fff) | 1 << 14,
+        }
+    }
+    pub fn unpack(v: u32) -> NoteEvent {
+        let frame = v & 0x1fff;
+        if v & 1 << 14 != 0 {
+            NoteEvent::AllOff { frame }
+        } else if v & 1 << 13 != 0 {
+            NoteEvent::On { frame, key: (v >> 15 & 127) as u8, vel: (v >> 22 & 127) as u8 }
+        } else {
+            NoteEvent::Off { frame, key: (v >> 15 & 127) as u8 }
+        }
+    }
+    pub fn frame(self) -> u32 {
+        match self {
+            NoteEvent::On { frame, .. } | NoteEvent::Off { frame, .. } | NoteEvent::AllOff { frame } => frame,
+        }
+    }
+}
+
+/// Welke toetsen een instrument nu vasthoudt (per vak in de host).
+#[derive(Default, Clone, Copy)]
+pub struct Held([u64; 2]);
+
+impl Held {
+    pub fn get(&self, key: u8) -> bool {
+        let k = (key & 127) as usize;
+        self.0[k / 64] >> (k % 64) & 1 == 1
+    }
+    pub fn set(&mut self, key: u8, on: bool) {
+        let k = (key & 127) as usize;
+        if on {
+            self.0[k / 64] |= 1 << (k % 64);
+        } else {
+            self.0[k / 64] &= !(1 << (k % 64));
+        }
+    }
+}
 
 pub struct Shm {
     map: MmapMut,
@@ -141,6 +197,54 @@ impl Shm {
         self.flag(slot, 5)
     }
 
+    /// Hoeveel note-events er bij dit verzoek in het vak staan (de motor zet dit; 0 voor een effect).
+    pub fn event_count(&self, slot: usize) -> &AtomicU32 {
+        self.flag(slot, 6)
+    }
+    /// De note-events van dit stuk (vanaf `event_base`, `frames` lang), met monsters vanaf het
+    /// begin van het stuk. "Alles uit" wordt een note-off per toets die nog klinkt (`held`).
+    pub fn events_for(&self, slot: usize, frames: usize, held: &mut Held, mut f: impl FnMut(NoteEvent)) {
+        let n = (self.event_count(slot).load(Ordering::Acquire) as usize).min(MAX_EVENTS);
+        let base = self.event_base(slot).load(Ordering::Acquire);
+        for i in 0..n {
+            let e = NoteEvent::unpack(self.event(slot, i).load(Ordering::Relaxed));
+            let fr = e.frame();
+            if fr < base || fr >= base + frames as u32 {
+                continue;
+            }
+            let fr = fr - base;
+            match e {
+                NoteEvent::On { key, vel, .. } => {
+                    held.set(key, true);
+                    f(NoteEvent::On { frame: fr, key, vel });
+                }
+                NoteEvent::Off { key, .. } => {
+                    held.set(key, false);
+                    f(NoteEvent::Off { frame: fr, key });
+                }
+                NoteEvent::AllOff { .. } => {
+                    for key in 0..128u8 {
+                        if held.get(key) {
+                            held.set(key, false);
+                            f(NoteEvent::Off { frame: fr, key });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Bij een buffer in stukken (meer dan MAX_FRAMES): waar dit stuk begint. De host neemt
+    /// alleen de events van `base` tot `base + monsters`, en telt ze vanaf `base`.
+    pub fn event_base(&self, slot: usize) -> &AtomicU32 {
+        self.flag(slot, 7)
+    }
+    /// Note-event `i` van een vak, gepakt met `note_event` (de motor schrijft, de host leest).
+    pub fn event(&self, slot: usize, i: usize) -> &AtomicU32 {
+        assert!(slot < MAX_SLOTS && i < MAX_EVENTS);
+        self.u32_at(EVENTS_OFFSET + (slot * MAX_EVENTS + i) * 4)
+    }
+
     /// Het geluid van een vak: 0 = in links, 1 = in rechts, 2 = uit links, 3 = uit rechts.
     /// # Safety
     /// Alleen wie aan de beurt is (de motor voor het verzoek, de host tijdens het rekenen) mag erin.
@@ -162,6 +266,13 @@ mod tests {
         assert_eq!(unpack(pack(u32::MAX, u16::MAX, 1)), (u32::MAX, u16::MAX, 1));
         // Een bundel van alle vakken past ook.
         assert_eq!(unpack(pack(3, BATCH | MAX_SLOTS as u16, 128)), (3, BATCH | 256, 128));
+    }
+
+    #[test]
+    fn note_events_heen_en_terug() {
+        for e in [NoteEvent::On { frame: 4095, key: 127, vel: 1 }, NoteEvent::Off { frame: 0, key: 60 }, NoteEvent::AllOff { frame: 17 }, NoteEvent::On { frame: 8000, key: 0, vel: 127 }] {
+            assert_eq!(NoteEvent::unpack(e.pack()), e);
+        }
     }
 
     #[test]
