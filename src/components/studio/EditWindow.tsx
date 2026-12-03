@@ -91,6 +91,9 @@ import { SampleBrowser } from "./SampleBrowser";
 import { fileAt, SAMPLE_DRAG } from "@/lib/sampleLibrary";
 import { checkAll, type Constraint } from "@/lib/constraints";
 import { DICTS } from "@/i18n/dict";
+import { audibleOf, canSend, isAux, liveSends, MAX_SENDS, sendKey, withNewAux, type Send } from "@/lib/sends";
+import { SENDS } from "@/i18n/sends";
+import { addSendMenu, sendMenu, type SendOp, type SendView } from "./sendMenu";
 import { ALL_KEYS, keyFromId, keyId } from "@/lib/keys";
 import { parseNote, transposeChord } from "@/lib/theory";
 
@@ -1357,14 +1360,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const g = tracks.find((t) => t.id === id)?.group;
     return g && tracks.some((t) => t.id === g && t.kind === "group") ? g : null;
   };
-  const audible = (id: string) => {
-    if (!anySolo) return !mute[id];
-    if (solo[id]) return true;
-    const g = groupIdOf(id);
-    if (g && solo[g]) return !mute[id];
-    if (tracks.some((t) => t.group === id && solo[t.id])) return !mute[id];
-    return !!data.soloSafe?.includes(id) && !(id === "__click" ? !click : mute[id]);
-  };
+  // Demp, solo en solo safe; solo laat ook klinken waar een spoor in speelt (groep, sends). Zie sends.ts.
+  const audible = audibleOf(data, mute, solo, click);
+
   /** Waar een spoor heen gaat: zijn groep, of de master. */
   const outputName = (tr: TrackSpec) => {
     const g = groupIdOf(tr.id);
@@ -3332,7 +3330,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...tracks.map((tr) => [tr.id, tr.volumeDb ?? 0, tr.pan ?? 0, !!tr.phase]),
       ["__click", data.mix?.click?.volumeDb ?? 0, data.mix?.click?.pan ?? 0, false],
       ["__chords", data.mix?.chords?.volumeDb ?? 0, data.mix?.chords?.pan ?? 0, false],
-    ].map(([id, db, pan, inv]) => [id, audible(id as string) ? db : -100, pan, inv]),
+    ].map(([id, db, pan, inv]) => [id, db, pan, inv, audible(id as string)]),
+    // De sends die klinken (zonder kringen, uitgezette en verdwenen doelen).
+    sends: Object.fromEntries([...liveSends(tracks)]),
     master: data.mix?.masterDb ?? 0,
     inserts: Object.fromEntries(tracks.map((tr) => [tr.id, tr.inserts ?? []])),
     // Een lid van een groep gaat naar de ingang van die groep, de rest naar de master.
@@ -3394,11 +3394,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
   }, [mixPlan, regionPlan, drumPlan]);
   useEffect(() => {
-    const plan = JSON.parse(mixPlan) as { ch: [string, number, number, boolean][]; master: number; inserts: Record<string, Effect[]>; masterInserts: Effect[]; routes: Record<string, string | null>; auto: Record<string, Automation | null> };
+    const plan = JSON.parse(mixPlan) as { ch: [string, number, number, boolean, boolean][]; sends: Record<string, Send[]>; master: number; inserts: Record<string, Effect[]>; masterInserts: Effect[]; routes: Record<string, string | null>; auto: Record<string, Automation | null> };
     void getMixer().then((m) => {
       for (const [id, to] of Object.entries(plan.routes)) m.route(id, to);
-      for (const [id, db, pan, inv] of plan.ch) m.set(id, db, pan, inv);
+      for (const [id, db, pan, inv, on] of plan.ch) m.set(id, db, pan, inv, on);
       for (const [id, list] of Object.entries(plan.inserts)) m.setInserts(id, list);
+      for (const [id, list] of Object.entries(plan.sends)) m.setSends(id, list);
       m.setMasterInserts(plan.masterInserts);
       m.setMaster(plan.master);
       for (const [id, lanes] of Object.entries(plan.auto)) m.setAutomation(id, lanes ?? undefined);
@@ -3617,6 +3618,61 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     </Select>
   );
 
+  // ---------------------------------------------------------------- sends
+  const sendViews = (tr: TrackSpec): SendView[] =>
+    (tr.sends ?? [])
+      .filter((x) => tracks.some((t) => t.id === x.to))
+      .map((x) => ({ id: x.id, to: x.to, name: tracks.find((t) => t.id === x.to)!.name, color: colorOfTrack(x.to), db: x.db ?? 0, pan: x.pan ?? 0, pre: x.pre, off: x.off }));
+  /** Waar een spoor naartoe mag sturen: alles behalve zichzelf en wat een kring maakt. */
+  const sendTargets = (id: string) => tracks.filter((t) => canSend(data, id, t.id)).map((t) => ({ id: t.id, name: t.name }));
+  /** Een handeling op de sends van een spoor (ook vanuit het losse Mix-venster). */
+  function runSendOp(id: string, op: SendOp) {
+    if ("add" in op) {
+      if (!canSend(data, id, op.add)) return;
+      updateTrack(id, (x) => void (x.sends = [...(x.sends ?? []), { id: crypto.randomUUID(), to: op.add, ...(x.pan ? { pan: x.pan } : {}) }].slice(0, MAX_SENDS)));
+    } else if ("aux" in op) {
+      // Met meer sporen gekozen sturen ze allemaal naar dezelfde nieuwe aux.
+      const from = chosen.has(id) ? tracks.filter((t) => chosen.has(t.id)).map((t) => t.id) : [id];
+      const base = SENDS.auxName[op.aux];
+      let name = base;
+      for (let n = 2; tracks.some((t) => t.name === name); n++) name = `${base} ${n}`;
+      const aux = crypto.randomUUID();
+      update((d) => void (d.tracks = withNewAux(tracksOf(d), from, op.aux, { aux, effect: crypto.randomUUID(), send: () => crypto.randomUUID() }, name)));
+    } else if ("set" in op) {
+      if (op.patch.to && !canSend(data, id, op.patch.to)) return;
+      updateTrack(id, (x) => void (x.sends = (x.sends ?? []).map((v) => {
+        if (v.id !== op.set) return v;
+        const n: Send = { ...v, ...op.patch };
+        if (!n.pre) delete n.pre;
+        if (!n.off) delete n.off;
+        return n;
+      })));
+    } else if ("remove" in op) {
+      updateTrack(id, (x) => {
+        x.sends = (x.sends ?? []).filter((v) => v.id !== op.remove);
+        if (!x.sends.length) delete x.sends;
+        if (x.automation?.[sendKey(op.remove)]) {
+          const a = { ...x.automation };
+          delete a[sendKey(op.remove)];
+          x.automation = Object.keys(a).length ? a : undefined;
+        }
+      });
+    } else if ("auto" in op) {
+      setAutoLanes((m) => ({ ...m, [id]: sendKey(op.auto) }));
+    }
+  }
+  const sendProps = (tr: TrackSpec): Partial<StripSpec> => ({
+    sends: sendViews(tr),
+    aux: isAux(data, tr),
+    onAddSend: (e) => ctx.open(e, addSendMenu(sendTargets(tr.id), (op) => runSendOp(tr.id, op))),
+    onSendMenu: (sid, e) => {
+      const x = sendViews(tr).find((v) => v.id === sid);
+      if (x) ctx.open(e, sendMenu(x, sendTargets(tr.id), (op) => runSendOp(tr.id, op), true));
+    },
+    onSendDb: (sid, db) => runSendOp(tr.id, { set: sid, patch: { db } }),
+    onSendPan: (sid, pan) => runSendOp(tr.id, { set: sid, patch: { pan } }),
+  });
+
   /** Verborgen sporen staan ook niet in de mixer. */
   const hiddenIds = new Set(tracks.filter((t) => isHiddenTrack(t)).map((t) => t.id));
   const strips: StripSpec[] = [
@@ -3635,15 +3691,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       onPan: (pan) => updateTrack(tr.id, (x) => void (x.pan = pan)),
       meter: trackMeter(tr),
       ...insertProps(tr.id),
+      ...sendProps(tr),
       onRename: (name) => updateTrack(tr.id, (x) => void (x.name = name)),
       selected: chosen.has(tr.id),
       onSelect: (e) => selectTrack(tr.id, e),
       movable: true,
       // Een instrumentspoor toont zijn instrument in plaats van de audio-ingang (en nog geen opnameknoppen: MIDI-opname is stap 4).
-      input: (tr.kind ?? "audio") === "audio" ? (instrumentOf(tr, data) ? instrumentButton(tr) : inputSelect(tr)) : undefined,
+      input: isAux(data, tr) ? <span className="slot">{SENDS.aux}</span> : (tr.kind ?? "audio") === "audio" ? (instrumentOf(tr, data) ? instrumentButton(tr) : inputSelect(tr)) : undefined,
       buttons: (
         <>
-          {(tr.kind ?? "audio") === "audio" && !instrumentOf(tr, data) && <div className="row">{recButtons(tr)}</div>}
+          {(tr.kind ?? "audio") === "audio" && !instrumentOf(tr, data) && !isAux(data, tr) && <div className="row">{recButtons(tr)}</div>}
           <div className="row">{soloMute(tr.id)}{phaseButton(tr)}</div>
         </>
       ),
@@ -3668,13 +3725,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // punten bij het project (en dus bij Ctrl+Z).
   const AUTO_H = 64;
   const autoOwner = (owner: string) => {
-    if (owner === "__master") return { inserts: data.mix?.masterInserts ?? [], lanes: data.mix?.masterAutomation, pan: false, db: data.mix?.masterDb ?? 0, panV: 0 };
+    if (owner === "__master") return { inserts: data.mix?.masterInserts ?? [], lanes: data.mix?.masterAutomation, pan: false, db: data.mix?.masterDb ?? 0, panV: 0, sends: [] as Send[] };
     const tr = tracks.find((t) => t.id === owner);
-    return { inserts: tr?.inserts ?? [], lanes: tr?.automation, pan: true, db: tr?.volumeDb ?? 0, panV: tr?.pan ?? 0 };
+    return { inserts: tr?.inserts ?? [], lanes: tr?.automation, pan: true, db: tr?.volumeDb ?? 0, panV: tr?.pan ?? 0, sends: (tr?.sends ?? []).filter((x) => tracks.some((t) => t.id === x.to)) };
   };
   const autoLabel = (owner: string, key: string): string => {
     if (key === "volume") return s.autoVolume;
     if (key === "pan") return s.autoPan;
+    if (key.startsWith("send:")) {
+      const x = autoOwner(owner).sends.find((v) => sendKey(v.id) === key);
+      return SENDS.autoLabel(tracks.find((t) => t.id === x?.to)?.name ?? "");
+    }
     const fx = parseFx(key);
     const list = autoOwner(owner).inserts;
     const e = fx && list.find((x) => x.id === fx.id);
@@ -3683,7 +3744,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     return `${effectName(e, s.fxNames)}${same.length > 1 ? ` ${same.indexOf(e) + 1}` : ""}: ${s.fxParams[fx.param] ?? fx.param}`;
   };
   const autoFormat = (key: string, unit: string, step: number, v: number) => {
-    if (key === "volume") return `${formatDb(v)} dB`;
+    if (key === "volume" || key.startsWith("send:")) return `${formatDb(v)} dB`;
     if (key === "pan") return formatPan(v);
     const dec = step >= 1 ? 0 : step >= 0.1 ? 1 : 2;
     return `${v.toFixed(dec)}${["dB", "Hz", "ms", "s"].includes(unit) ? " " : ""}${unit}`;
@@ -3715,7 +3776,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const autoKeyOf = (owner: string) => {
     const want = autoLanes[owner];
     const o = autoOwner(owner);
-    return paramsOf(o.inserts, o.pan).some((p) => p.key === want) ? want : "volume";
+    return paramsOf(o.inserts, o.pan, o.sends).some((p) => p.key === want) ? want : "volume";
   };
   function toggleAuto(owner: string, show?: boolean) {
     setAutoLanes((m) => {
@@ -3733,7 +3794,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const autoChoices = (owner: string): MenuItem[] => {
     const o = autoOwner(owner);
     const cur = autoLanes[owner] ? autoKeyOf(owner) : null;
-    return paramsOf(o.inserts, o.pan).map((p) => ({
+    return paramsOf(o.inserts, o.pan, o.sends).map((p) => ({
       label: `${autoLabel(owner, p.key)}${isActive(o.lanes?.[p.key]) ? " •" : ""}`,
       checked: cur === p.key,
       onClick: () => setAutoLanes((m) => ({ ...m, [owner]: p.key })),
@@ -3742,8 +3803,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   function autoLaneEl(owner: string, color: string, height: number) {
     const o = autoOwner(owner);
     const key = autoKeyOf(owner);
-    const param = paramsOf(o.inserts, o.pan).find((p) => p.key === key)!;
-    const fallback = key === "volume" ? o.db : key === "pan" ? o.panV : param.def;
+    const param = paramsOf(o.inserts, o.pan, o.sends).find((p) => p.key === key)!;
+    const fallback = key === "volume" ? o.db : key === "pan" ? o.panV : key.startsWith("send:") ? (o.sends.find((v) => sendKey(v.id) === key)?.db ?? 0) : param.def;
     const fmt = (v: number) => autoFormat(key, param.unit, param.step, v);
     return (
       <>
@@ -3852,6 +3913,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       input: (tr.kind ?? "audio") === "audio" ? s.input(tr.channel + 1, !!tr.stereo) : undefined,
       inserts: insertsOf(tr.id).map((x) => ({ id: x.id, type: x.type, bypass: x.bypass })),
       armed: !!tr.armed, monitoring: monitoring.has(tr.id), muted: !!mute[tr.id], soloed: !!solo[tr.id], phase: !!tr.phase,
+      sends: sendViews(tr), targets: sendTargets(tr.id), aux: isAux(data, tr),
     })),
     {
       id: "__master", name: s.master, color: "#e4e4e4", db: data.mix?.masterDb ?? 0, pan: null, kind: "master", output: s.out, muted: false, soloed: false,
@@ -3860,6 +3922,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   ];
   const remoteKey = JSON.stringify([title, recording, remoteStrips]);
   const remoteAct = useRef<(a: MixAction) => void>(() => {});
+  const runSendOpRef = useRef(runSendOp);
+  useEffect(() => {
+    runSendOpRef.current = runSendOp;
+  });
   const stripsRef = useRef<StripSpec[]>([]);
   useEffect(() => {
     stripsRef.current = strips;
@@ -3877,6 +3943,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       } else if (a.kind === "monitor") toggleMonitor(a.id);
       else if (a.kind === "phase") updateTrack(a.id, (x) => void (x.phase ? delete x.phase : (x.phase = true)));
       else if (a.kind === "openInsert") setOpenFx({ strip: a.id, id: a.value });
+      else if (a.kind === "send") runSendOpRef.current(a.id, a.op);
       else if (a.kind === "cmd") cmdRun.current[a.cmd as CommandId]?.(new KeyboardEvent("keydown"));
     };
   });
@@ -4693,7 +4760,7 @@ tb("countIn") && (
                       )}
                       </>}
                       slots={{
-                        ...((tr.kind ?? "audio") === "audio" && !instrumentOf(tr, data)
+                        ...((tr.kind ?? "audio") === "audio" && !instrumentOf(tr, data) && !isAux(data, tr)
                           ? { rec: parts.rec && recButtons(tr, { rec: true }), monitor: parts.monitor && recButtons(tr, { monitor: true }) }
                           : {}),
                         solo: parts.solo && soloMute(tr.id, { solo: true }),
@@ -4733,8 +4800,8 @@ tb("countIn") && (
                             <svg className="ico" viewBox="0 0 10 10"><path d={openTakes[tr.id] ? "M1 3h8L5 8z" : "M3 1v8l5-4z"} fill="currentColor" /></svg>
                           </button>
                         ),
-                        input: (tr.kind ?? "audio") === "audio" && parts.input && (instrumentOf(tr, data) ? instrumentButton(tr) : inputSelect(tr, "th-in num")),
-                        takes: (tr.kind ?? "audio") === "audio" && parts.takeCount && (
+                        input: (tr.kind ?? "audio") === "audio" && parts.input && (isAux(data, tr) ? <span className="th-aux">{SENDS.aux}</span> : instrumentOf(tr, data) ? instrumentButton(tr) : inputSelect(tr, "th-in num")),
+                        takes: (tr.kind ?? "audio") === "audio" && parts.takeCount && !isAux(data, tr) && (
                           <TakesChip
                             count={own.length}
                             label={s.takes(own.length)}
@@ -5079,7 +5146,7 @@ tb("countIn") && (
                       <div className="hd">
                         <span className="cb" style={{ background: color, opacity: 0.45 }} />
                         <Select className="autosel" value={key} title={s.autoTitle} onChange={(e) => setAutoLanes((m) => ({ ...m, [tr.id]: e.target.value }))}>
-                          {paramsOf(o.inserts, o.pan).map((p) => (
+                          {paramsOf(o.inserts, o.pan, o.sends).map((p) => (
                             <option key={p.key} value={p.key}>{`${autoLabel(tr.id, p.key)}${isActive(o.lanes?.[p.key]) ? " •" : ""}`}</option>
                           ))}
                         </Select>

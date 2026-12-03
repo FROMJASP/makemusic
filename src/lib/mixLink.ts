@@ -20,6 +20,10 @@ export interface RemoteStrip {
   muted: boolean;
   soloed: boolean;
   phase?: boolean;
+  /** De sends van de strook, waar hij heen mag sturen, en of hij een aux is. */
+  sends?: import("@/components/studio/sendMenu").SendView[];
+  targets?: { id: string; name: string }[];
+  aux?: boolean;
 }
 
 export type MixAction =
@@ -27,6 +31,7 @@ export type MixAction =
   | { kind: "rename"; id: string; value: string }
   | { kind: "mute" | "solo" | "arm" | "monitor" | "phase"; id: string }
   | { kind: "openInsert"; id: string; value: string }
+  | { kind: "send"; id: string; op: import("@/components/studio/sendMenu").SendOp }
   | { kind: "cmd"; cmd: string };
 
 export type MixMsg =

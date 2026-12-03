@@ -11,6 +11,9 @@ import { dbToFader, faderToDb, formatDb, formatPan } from "@/lib/mixer";
 import { MeterFader, mfPos } from "./MeterFader";
 import { useFlip } from "./useFlip";
 import { effectName, MAX_INSERTS, type Effect } from "@/lib/effects";
+import { MAX_SENDS } from "@/lib/sends";
+import { SENDS } from "@/i18n/sends";
+import type { SendView } from "./sendMenu";
 
 export interface StripSpec {
   id: string;
@@ -42,6 +45,23 @@ export interface StripSpec {
   onSelect?(e: React.MouseEvent): void;
   /** Mag in een andere volgorde gesleept worden (echte sporen, niet Click of Master). */
   movable?: boolean;
+  /** De sends onder de inserts; zonder dit veld heeft de strook geen sends. */
+  sends?: SendView[];
+  /** Een leeg send-vak aangeklikt: kies een doel (of een nieuwe aux). */
+  onAddSend?(e: React.MouseEvent): void;
+  /** Klik of rechtermuisknop op een send. */
+  onSendMenu?(id: string, e: React.MouseEvent): void;
+  /** Niveau (slepen in het vak) en pan (slepen in het puntje rechts). */
+  onSendDb?(id: string, db: number): void;
+  onSendPan?(id: string, pan: number): void;
+  /** Een aux (ontvangt sends, geen eigen geluid): een klein teken op het naambordje. */
+  aux?: boolean;
+}
+
+/** Hoeveel send-vakken alle stroken tonen: genoeg voor de drukste plus een lege, minstens twee. */
+export function sendRows(strips: StripSpec[]): number {
+  const most = Math.max(0, ...strips.map((x) => (x.sends ? x.sends.length + (x.sends.length < MAX_SENDS ? 1 : 0) : 0)));
+  return Math.min(MAX_SENDS, Math.max(2, most));
 }
 
 /** Waar de streepjes naast de fader staan. */
@@ -103,10 +123,12 @@ export function MixWindow({ strips, s, onAdd, onReorder }: {
   useFlip(box, "data-strip", strips.map((x) => x.id).join(","), drag?.id ?? null, "x");
   const tracks = strips.filter((x) => !x.master);
   const master = strips.find((x) => x.master);
+  const rows = sendRows(strips);
   return (
-    <div className="mixer" ref={box}>
+    <div className="mixer" ref={box} style={{ "--snd-rows": rows } as React.CSSProperties}>
       <div className="labels">
         <div className="sec ins">{s.inserts}</div>
+        <div className="sec snd">{SENDS.sends}</div>
         <div className="sec io">I/O</div>
         <div className="sec pn" />
         <div className="sec bt" />
@@ -121,6 +143,7 @@ export function MixWindow({ strips, s, onAdd, onReorder }: {
           key={st.id}
           st={st}
           s={s}
+          rows={rows}
           dx={drag?.id === st.id ? drag.dx : 0}
           onPlateDown={st.movable ? (e) => startDrag(st.id, e) : undefined}
           wasDragged={dragged}
@@ -132,7 +155,7 @@ export function MixWindow({ strips, s, onAdd, onReorder }: {
           <span>{s.addTrack}</span>
         </button>
       )}
-      {master && <Strip st={master} s={s} />}
+      {master && <Strip st={master} s={s} rows={rows} />}
       {drag && <span className="stripdrop" style={{ left: drag.line }} />}
     </div>
   );
@@ -142,17 +165,19 @@ export function MixWindow({ strips, s, onAdd, onReorder }: {
 export function Inspector({ strips, selected, s }: { strips: StripSpec[]; selected: string; s: StudioDict }) {
   const track = strips.find((x) => x.id === selected) ?? strips.find((x) => !x.master);
   const master = strips.find((x) => x.master);
+  const rows = sendRows([track, master].filter((x): x is StripSpec => !!x));
   return (
-    <div className="mixer inspector">
-      {track && <Strip key={track.id} st={track} s={s} />}
-      {master && <Strip st={master} s={s} />}
+    <div className="mixer inspector" style={{ "--snd-rows": rows } as React.CSSProperties}>
+      {track && <Strip key={track.id} st={track} s={s} rows={rows} />}
+      {master && <Strip st={master} s={s} rows={rows} />}
     </div>
   );
 }
 
-function Strip({ st, s, dx = 0, onPlateDown, wasDragged }: {
+function Strip({ st, s, rows, dx = 0, onPlateDown, wasDragged }: {
   st: StripSpec;
   s: StudioDict;
+  rows: number;
   dx?: number;
   onPlateDown?: (e: React.PointerEvent<HTMLElement>) => void;
   wasDragged?: React.RefObject<boolean>;
@@ -194,6 +219,21 @@ function Strip({ st, s, dx = 0, onPlateDown, wasDragged }: {
               {effectName(fx, s.fxNames)}
             </button>
           );
+        })}
+      </div>
+      <div className="sec snd">
+        {Array.from({ length: rows }, (_, i) => {
+          const x = st.sends?.[i];
+          if (!st.sends) return <span key={i} className="slot off" />;
+          if (!x) {
+            const next = i === st.sends.length && !!st.onAddSend;
+            return (
+              <button key={i} className={`slot fx ${next ? "add" : "off"}`} disabled={!next} onClick={(e) => st.onAddSend?.(e)} onContextMenu={(e) => next && st.onAddSend?.(e)}>
+                {next ? "+" : ""}
+              </button>
+            );
+          }
+          return <SendSlot key={x.id} x={x} st={st} />;
         })}
       </div>
       <div className="sec io">
@@ -246,8 +286,72 @@ function Strip({ st, s, dx = 0, onPlateDown, wasDragged }: {
           onPointerDown={onPlateDown}
         >
           <span>{st.name}</span>
+          {st.aux && <em className="auxmark">{SENDS.aux}</em>}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Een send-vak: de naam van het doel, het niveau als balkje (op de schaal van de fader)
+ * en rechts een puntje voor de pan. Slepen zijwaarts verzet het niveau (Shift fijner),
+ * in het puntje de pan; dubbelklik of Alt-klik zet terug (0 dB, midden). Een klik zonder
+ * slepen of de rechtermuisknop opent het menu. Tijdens slepen staat de waarde in het vak.
+ */
+function SendSlot({ x, st }: { x: SendView; st: StripSpec }) {
+  const [live, setLive] = useState<string | null>(null);
+  const drag = useRef<{ x0: number; v: number; w: number; pan: boolean; moved: boolean } | null>(null);
+  const pos = dbToFader(x.db);
+  return (
+    <div
+      className={`slot snd ${x.off ? "isoff" : ""} ${x.pre ? "pre" : ""}`}
+      style={{ "--sc": x.color ?? "var(--hl)" } as React.CSSProperties}
+      title={SENDS.slotTitle(x.name, formatDb(x.db), formatPan(x.pan), !!x.pre, !!x.off)}
+      onContextMenu={(e) => st.onSendMenu?.(x.id, e)}
+      onDoubleClick={(e) => {
+        const pan = (e.target as Element).closest(".sp");
+        if (pan) st.onSendPan?.(x.id, 0);
+        else st.onSendDb?.(x.id, 0);
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        const pan = !!(e.target as Element).closest(".sp");
+        if (e.altKey) {
+          if (pan) st.onSendPan?.(x.id, 0);
+          else st.onSendDb?.(x.id, 0);
+          return;
+        }
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { x0: e.clientX, v: pan ? x.pan : pos, w: e.currentTarget.getBoundingClientRect().width, pan, moved: false };
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        const dx = e.clientX - d.x0;
+        if (!d.moved && Math.abs(dx) < 3) return;
+        d.moved = true;
+        const k = e.shiftKey ? 0.2 : 1;
+        if (d.pan) {
+          const v = Math.round(Math.max(-1, Math.min(1, d.v + (dx / 60) * k)) * 100) / 100;
+          setLive(formatPan(v));
+          st.onSendPan?.(x.id, v);
+        } else {
+          const db = store(faderToDb(Math.max(0, Math.min(1, d.v + (dx / d.w) * k))));
+          setLive(formatDb(db));
+          st.onSendDb?.(x.id, db);
+        }
+      }}
+      onPointerUp={(e) => {
+        const d = drag.current;
+        drag.current = null;
+        setLive(null);
+        if (d && !d.moved) st.onSendMenu?.(x.id, e);
+      }}
+    >
+      <span className="lvl" style={{ width: `${pos * 100}%` }} />
+      <span className="nm">{live ?? x.name}</span>
+      <span className="sp"><i style={{ left: `${((x.pan + 1) / 2) * 100}%` }} /></span>
     </div>
   );
 }

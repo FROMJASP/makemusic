@@ -13,6 +13,8 @@ import { openMixLink, type MixAction, type MixLink, type RemoteStrip } from "@/l
 import type { Effect } from "@/lib/effects";
 import { MixWindow, type StripSpec } from "./MixWindow";
 import { useHotkeys } from "./Hotkeys";
+import { ContextMenu, useContextMenu } from "./ContextMenu";
+import { addSendMenu, sendMenu, type SendOp } from "./sendMenu";
 
 /** Dit venster sluiten; in de app via Tauri, anders als popup. */
 async function closeSelf() {
@@ -92,6 +94,8 @@ export function RemoteMix({ lang }: { lang: Lang }) {
   const peakSource = (id: string, i: number) =>
     ({ fftSize: 32, getFloatTimeDomainData: (buf: Float32Array) => buf.fill(meters.current[id]?.[i] ?? 0) }) as unknown as AnalyserNode;
 
+  const ctx = useContextMenu();
+  const sendOp = (id: string) => (op: SendOp) => act({ kind: "send", id, op });
   const strips: StripSpec[] = (state?.strips ?? []).map((st) => ({
     id: st.id,
     name: st.name,
@@ -107,6 +111,15 @@ export function RemoteMix({ lang }: { lang: Lang }) {
     input: st.input ? <span className="slot">{st.input}</span> : undefined,
     inserts: st.inserts as Effect[] | undefined,
     onOpenInsert: (fx) => act({ kind: "openInsert", id: st.id, value: fx }),
+    sends: st.sends,
+    aux: st.aux,
+    onAddSend: st.sends ? (e) => ctx.open(e, addSendMenu(st.targets ?? [], sendOp(st.id))) : undefined,
+    onSendMenu: (sid, e) => {
+      const x = st.sends?.find((v) => v.id === sid);
+      if (x) ctx.open(e, sendMenu(x, st.targets ?? [], sendOp(st.id), true));
+    },
+    onSendDb: (sid, db) => act({ kind: "send", id: st.id, op: { set: sid, patch: { db } } }),
+    onSendPan: (sid, pan) => act({ kind: "send", id: st.id, op: { set: sid, patch: { pan } } }),
     buttons:
       st.kind === "master" ? undefined : (
         <>
@@ -133,6 +146,7 @@ export function RemoteMix({ lang }: { lang: Lang }) {
         <span className="ttl" data-tauri-drag-region>{state ? `${s.mix}: ${state.title}` : s.mix}</span>
       </div>
       {state ? <MixWindow strips={strips} s={s} /> : <div className="remotewait">{s.mixWaiting}</div>}
+      <ContextMenu menu={ctx.menu} onClose={ctx.close} />
     </div>
   );
 }

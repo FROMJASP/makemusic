@@ -2133,3 +2133,17 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .instbtn { all: unset; cursor: var(--cur-pointer); height: 20px; padding: 0 8px; border-radius: 10px; background: #1d1d1f; border: 1px solid #111; color: var(--ink); font-size: 11px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
 .studio .instbtn:hover { background: #2a2a2d; }
 .studio .instbtn.auto { color: var(--ink2); border-style: dashed; }
+
+/* Sends (docs/sends.md): vakken onder de inserts, zoveel rijen als de drukste strook nodig heeft. */
+.studio .mixer .sec.snd { height: calc(var(--snd-rows, 2) * 22px + 8px); }
+.studio .mixer .slot.snd { position: relative; height: 19px; line-height: 17px; font-size: 11px; padding: 0 16px 0 6px; border-radius: 3px; background: #1d1d1f; color: var(--ink); cursor: var(--cur-pointer); user-select: none; touch-action: none; }
+.studio .mixer .slot.snd .lvl { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--sc); opacity: .85; border-radius: 0 0 0 2px; pointer-events: none; }
+.studio .mixer .slot.snd .nm { position: relative; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.studio .mixer .slot.snd .sp { position: absolute; right: 2px; top: 3px; bottom: 5px; width: 11px; border-left: 1px solid #111; }
+.studio .mixer .slot.snd .sp i { position: absolute; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: var(--ink2); }
+.studio .mixer .slot.snd.pre .nm::before { content: "\2022"; color: var(--hl); margin-right: 3px; }
+.studio .mixer .slot.snd.isoff { opacity: .45; }
+.studio .mixer .slot.snd.isoff .nm { text-decoration: line-through; }
+.studio .mixer .slot.snd:hover { background: #26262a; }
+.studio .mixer .plate .auxmark { font-style: normal; font-size: 8.5px; font-weight: 700; letter-spacing: .06em; margin-left: 4px; padding: 0 3px; border-radius: 2px; color: var(--ink3); border: 1px solid #333; flex: none; }
+.studio .trk .th-aux { font-size: 9.5px; font-weight: 700; letter-spacing: .06em; color: var(--ink3); border: 1px solid #333; border-radius: 3px; padding: 0 5px; line-height: 16px; align-self: center; }
