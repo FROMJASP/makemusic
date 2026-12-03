@@ -34,6 +34,39 @@ export function mfDb(pos: number): number {
   if (pos <= 0.0005) return -100;
   return FLOOR + Math.pow(Math.max(0, Math.min(1, pos)), 1 / CURVE) * (CEIL - FLOOR);
 }
+/**
+ * Alle meters in één beeldlus (zware sessies stap 8): één requestAnimationFrame voor het
+ * hele venster in plaats van één per meter. Een meter buiten beeld rekent wel door (de
+ * clip-lamp en de pieklijn blijven kloppen) maar schrijft niets in de pagina, en een
+ * meter schrijft alleen wat veranderd is. Anders rekent de browser bij 150 sporen elk
+ * beeld de stijl van de hele studio opnieuw uit.
+ */
+const meterTicks = new Set<(now: number) => void>();
+let meterRaf = 0;
+function meterLoop(now: number) {
+  meterRaf = meterTicks.size ? requestAnimationFrame(meterLoop) : 0;
+  for (const t of meterTicks) t(now);
+}
+function onMeterFrame(t: (now: number) => void): () => void {
+  meterTicks.add(t);
+  if (!meterRaf) meterRaf = requestAnimationFrame(meterLoop);
+  return () => void meterTicks.delete(t);
+}
+const seen = new WeakMap<Element, (on: boolean) => void>();
+let seer: IntersectionObserver | null = null;
+/** Of een element in beeld is; één waarnemer voor alle meters. */
+function watchSeen(el: Element, fn: (on: boolean) => void): () => void {
+  seer ??= new IntersectionObserver((list) => {
+    for (const e of list) seen.get(e.target)?.(e.isIntersecting);
+  });
+  seen.set(el, fn);
+  seer.observe(el);
+  return () => {
+    seer?.unobserve(el);
+    seen.delete(el);
+  };
+}
+
 const store = (db: number) => (db <= -100 ? -100 : Math.round(db * 10) / 10);
 const toDb = (v: number) => (v > 0 ? 20 * Math.log10(v) : FLOOR);
 
@@ -103,27 +136,36 @@ export function MeterFader({
 
   useEffect(() => {
     if (!lanes || !showMeter) return;
-    let raf = 0;
     let buf: Float32Array<ArrayBuffer> | null = null;
     const peakLvl: number[] = [];
     const power: number[] = [];
     const line: number[] = [];
     const lineAt: number[] = [];
     let last = performance.now();
+    let shown = true;
+    // Wat er al in de pagina staat: alleen schrijven wat verandert.
+    const wrote = new WeakMap<HTMLElement, Record<string, string>>();
+    const put = (el: HTMLElement, key: "transform" | "clipPath" | "opacity" | "--p", v: string) => {
+      const m = wrote.get(el) ?? {};
+      if (m[key] === v) return;
+      m[key] = v;
+      wrote.set(el, m);
+      if (key === "--p") el.style.setProperty("--p", v);
+      else el.style[key] = v;
+    };
     const place = (el: HTMLSpanElement | null, d: number) => {
-      if (!el) return;
-      const f = 1 - mfPos(d);
-      el.style.transform = vert.current ? `scaleY(${f})` : `scaleX(${f})`;
+      if (!el || !shown) return;
+      const f = (1 - mfPos(d)).toFixed(4);
+      put(el, "transform", vert.current ? `scaleY(${f})` : `scaleX(${f})`);
     };
     // De kleurbalk zelf afknippen op het niveau, in plaats van hem af te dekken: een
     // afdekking liet na verslepen naar een ander scherm de hele balk in kleur zien.
     const clipTo = (el: HTMLSpanElement | null, d: number) => {
-      if (!el) return;
+      if (!el || !shown) return;
       const f = ((1 - mfPos(d)) * 100).toFixed(2);
-      el.style.clipPath = vert.current ? `inset(${f}% 0 0 0)` : `inset(0 ${f}% 0 0)`;
+      put(el, "clipPath", vert.current ? `inset(${f}% 0 0 0)` : `inset(0 ${f}% 0 0)`);
     };
     const tick = (now: number) => {
-      raf = requestAnimationFrame(tick);
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       const { mode: m, hold: h } = cfg.current;
@@ -159,15 +201,20 @@ export function MeterFader({
           line[i] = Math.max(ref, (line[i] ?? FLOOR) - PEAK_FALL_DB_S * dt);
         }
         const pk = peaks.current[i];
-        if (pk) {
-          pk.style.setProperty("--p", String(mfPos(line[i])));
-          pk.style.opacity = h !== "off" && line[i] > FLOOR + 1 ? "1" : "0";
+        if (pk && shown) {
+          put(pk, "--p", mfPos(line[i]).toFixed(4));
+          put(pk, "opacity", h !== "off" && line[i] > FLOOR + 1 ? "1" : "0");
         }
         if (d >= 0) clip.current?.classList.add("on");
       });
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    const stop = onMeterFrame(tick);
+    const el = box.current;
+    const unwatch = el ? watchSeen(el, (on) => void (shown = on)) : () => {};
+    return () => {
+      stop();
+      unwatch();
+    };
   }, [lanes, showMeter]);
 
   const p = mfPos(db);

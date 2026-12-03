@@ -294,11 +294,51 @@ gedaan.
 6. **Plug-ins per keten en meer hostprocessen.** (Af, 3-12-2026: 6a meer hosts 0.30.2, 6b een keten in één
    verzoek 0.31.0, 6c alle hosts tegelijk met één wachtgrens per buffer 0.32.0.)
 7. **Vooruit rekenen** voor sporen zonder live ingang. (Af, 3-12-2026, app 0.34.0.)
-8. **Tijdlijn en meters op canvas.**
+8. **Tijdlijn en meters op canvas.** (Af, 3-12-2026, app 0.38.0; zie hieronder.)
 9. **Status en meters via gedeeld geheugen.**
 
 Stappen 3 tot en met 7 vragen elk een nieuwe desktopversie. `verify:parity` en `verify:native` blijven
 bij elke stap draaien: geen enkele stap mag de klank veranderen.
+
+## Stap 8 uitgewerkt: tijdlijn en meters op canvas (3-12-2026, app 0.38.0)
+
+- **Een canvas per baan** (`LaneCanvas.tsx`): regions (kader, naambalk, golfvorm, fades, volumelijn
+  van een gekozen region, het dB-getal), drumblokken (patroon) en het overzicht van een groep worden
+  getekend. Het canvas is zo breed als wat je ziet (`.lanecv`, sticky op `--hdl`, zoals de baan van
+  Always recording) en tekent alleen banen die in beeld zijn (IntersectionObserver op `.edit`) en
+  alleen de stukken in beeld. Scrollen tekent opnieuw in één requestAnimationFrame.
+- **Klikken blijft HTML, maar kaal.** RegionClip en DrumClipView hebben een stand `canvas`: dan
+  alleen een doorzichtig klikvlak (`.clip.cv`) met dezelfde zones, cursor, title en menu's. Randjes
+  en de volumelijn alleen bij aanwijzen. Klikvlakken alleen voor stukken binnen ruim een half scherm
+  van het beeld (en voor gekozen stukken altijd). **Tijdens slepen tekent een stuk zichzelf** zoals
+  vroeger en meldt dat via `useLaneDrag`; het canvas slaat het dan over. Meeschuivende stukken
+  (`follow`) tekent het canvas verschoven. Alle bestaande tests blijven dus werken op `.clip.rg`.
+- **Golfvormen**: per stuk take een cache (`peaksOf`, hoogstens 6000 stukken). Bij een andere
+  resolutie (zoomen) tekent het canvas de oude uitgerekt en haalt de juiste 120 ms later op, zodat
+  glijdend zoomen niet per beeld honderden verzoeken aan de motor doet.
+- **Meters**: alle `MeterFader`s in één beeldlus (`onMeterFrame`), buiten beeld rekenen ze door maar
+  schrijven niets, en ze schrijven alleen wat veranderd is. De meters zelf zijn nog HTML; één canvas
+  per venster komt met stap 9 (dan hoeft ook de status niet meer als JSON).
+- **Nog HTML**: spoorkoppen (zoals gepland), takebanen (open je per spoor), automation, de lusbalk
+  en MIDI-blokken. Staand bewerken (`VerticalEdit`) is ongewijzigd.
+
+Gemeten met `.qa-out/site/heavyregions.mjs` (productiebuild van de statische studio, 150 sporen,
+Mini met load 6 tot 9 door een andere sessie, browser zonder motor; zwaarste beeld):
+
+| | 0.36 (HTML) | 0.38 (canvas) |
+|---|---|---|
+| 1500 regions: zoomen | 733 ms, 62 beelden boven 20 ms | 50 ms |
+| 1500 regions: spoor kiezen | 700 ms | 100 ms |
+| 1500 regions: afspelen | 4 beelden per seconde (mediaan 217 ms) | 60 per seconde |
+| 9000 regions: openen | na 10 minuten nog niet open | 4 s |
+| 9000 regions: scrollen | | 60 per seconde, zwaarste 17 ms |
+| 9000 regions: zoomen | | mediaan 17 ms, zwaarste 33 tot 50 ms |
+| 9000 regions: spoor kiezen | | mediaan 17 ms, zwaarste 100 tot 133 ms |
+| 9000 regions: afspelen | | mediaan 17 ms (zonder de gedeelde meterlus 33 ms) |
+| DOM-elementen bij openen | 28.600 (1500 regions) | 10.000 (9000 regions) |
+
+Spoor kiezen kost nu vooral het Edit-venster zelf (150 spoorkoppen); dat was met lege sporen ook al
+66 tot 100 ms. Daarvoor zou de sporenlijst zelf virtueel moeten worden.
 
 ## Stap 2 uitgewerkt: de studio in de app
 

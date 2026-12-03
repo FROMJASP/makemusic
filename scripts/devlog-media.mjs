@@ -55,7 +55,8 @@ async function still(name, run, clip) {
 /** Een korte video: `setup` loopt buiten beeld, `act` wordt opgenomen. */
 async function clip(name, setup, act, area) {
   const dir = mkdtempSync(join(tmpdir(), "devlog-"));
-  const b = await chromium.launch();
+  // Zonder klik start de geluidscontext niet, en zonder die tekent de browser geen golfvormen.
+  const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] });
   const ctx = await b.newContext({ viewport: VIEW, recordVideo: { dir, size: VIEW } });
   const p = await ctx.newPage();
   const t0 = Date.now();
@@ -91,6 +92,82 @@ async function glide(p, from, to, ms = 700) {
 }
 
 const SHOTS = {
+  // 2026-12-03: de tijdlijn op canvas (zware sessies stap 8): 80 sporen met 3200 regions
+  bigsession: () =>
+    clip(
+      "bigsession",
+      async (p) => {
+        await project(p, { tracks: 1, drums: false });
+        // Een opname met een golfvorm die je ziet: tonen die aanzwellen en wegsterven.
+        const SR = 44100, n = SR * 4;
+        const wav = Buffer.alloc(44 + n * 2);
+        wav.write("RIFF", 0); wav.writeUInt32LE(36 + n * 2, 4); wav.write("WAVE", 8); wav.write("fmt ", 12);
+        wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(SR, 24);
+        wav.writeUInt32LE(SR * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write("data", 36); wav.writeUInt32LE(n * 2, 40);
+        for (let i = 0; i < n; i++) {
+          const t = i / SR;
+          const env = Math.pow(Math.abs(Math.sin(Math.PI * t * 2.2)), 1.5) * (0.35 + 0.65 * Math.abs(Math.sin(t * 7.3)));
+          wav.writeInt16LE(Math.round(env * 0.9 * 32000 * Math.sin(2 * Math.PI * 147 * t)), 44 + i * 2);
+        }
+        const file = join(mkdtempSync(join(tmpdir(), "devlog-big-")), "Take.wav");
+        writeFileSync(file, wav);
+        await p.locator('input[type="file"][accept^="audio"]').first().setInputFiles(file);
+        await p.waitForSelector(".clip.rg");
+        await p.waitForTimeout(1500);
+        const url = p.url();
+        const id = new URL(url).searchParams.get("id") ?? url.split("/").pop();
+        await p.goto(`${BASE}/studio`, { waitUntil: "networkidle" });
+        // Het project vol zetten: 80 sporen met elk 40 regions.
+        await p.evaluate(async (id) => {
+          const db = await new Promise((res) => { const r = indexedDB.open("makemusic", 2); r.onsuccess = () => res(r.result); });
+          const get = (s, k) => new Promise((res) => { const t = db.transaction(s).objectStore(s).get(k); t.onsuccess = () => res(t.result); });
+          const all = (s) => new Promise((res) => { const t = db.transaction(s).objectStore(s).getAll(); t.onsuccess = () => res(t.result); });
+          const proj = await get("projects", id);
+          const take = (await all("takemeta")).find((t) => t.songId === id);
+          const d = proj.data;
+          const base = d.tracks[0];
+          const names = ["Violin", "Viola", "Cello", "Bass", "Flute", "Oboe", "Clarinet", "Horn", "Trumpet", "Trombone"];
+          d.tracks = [];
+          d.regions = {};
+          for (let i = 0; i < 80; i++) {
+            const tid = i === 0 ? base.id : crypto.randomUUID();
+            d.tracks.push({ ...base, id: tid, name: `${names[Math.floor(i / 8) % names.length]} ${(i % 8) + 1}`, channel: i, armed: false });
+            const list = [];
+            let at = (i % 3) * 0.25;
+            for (let k = 0; k < 40; k++) {
+              const len = 1.2 + ((k * 5 + i) % 4) * 0.6;
+              list.push({ id: crypto.randomUUID(), takeId: take.id, start: at, offset: ((k + i) % 3) * 0.3, length: Math.min(3.6, len), fadeIn: 0.08, fadeOut: 0.3 });
+              at += Math.min(3.6, len) / (240 / (d.bpm ?? 92)) + ((k + i) % 2) * 0.5;
+            }
+            d.regions[tid] = list;
+          }
+          delete d.compByTrack; delete d.comp;
+          await new Promise((res) => { const t = db.transaction("projects", "readwrite"); t.objectStore("projects").put(proj, id); t.oncomplete = res; });
+        }, id);
+        await p.goto(url, { waitUntil: "networkidle" });
+        await p.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+        await p.waitForSelector(".lane.trk[data-track]");
+        // De browser start de geluidscontext (en dus de golfvormen) pas na een klik.
+        await p.locator(".lane.trk[data-track] .hd .nm").first().click();
+        await p.waitForTimeout(4000);
+      },
+      async (p) => {
+        const tl = await p.locator(".lane.trk[data-track] > .tl").first().boundingBox();
+        // Door de sporen, door de tijd, en glijdend in- en uitzoomen.
+        await p.mouse.move(tl.x - 150, 500);
+        for (let i = 0; i < 30; i++) { await p.mouse.wheel(0, 70); await p.waitForTimeout(45); }
+        await p.mouse.move(tl.x + 300, 500);
+        for (let i = 0; i < 30; i++) { await p.mouse.wheel(0, 70); await p.waitForTimeout(45); }
+        await p.keyboard.down("Control");
+        for (let i = 0; i < 14; i++) { await p.mouse.wheel(0, -60); await p.waitForTimeout(40); }
+        await p.waitForTimeout(500);
+        for (let i = 0; i < 20; i++) { await p.mouse.wheel(0, 70); await p.waitForTimeout(40); }
+        await p.keyboard.up("Control");
+        await p.waitForTimeout(500);
+      },
+      { x: 240, y: 70, width: 1200, height: 790 },
+    ),
+
   // 2026-12-02: de ingebouwde effecten rekent de motor live (0.24.0)
   inserts: () =>
     still("inserts", async (p) => {

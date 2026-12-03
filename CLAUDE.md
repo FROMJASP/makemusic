@@ -695,6 +695,14 @@ nooit een tweede.
   `cargo run --release -p ohmydaw-engine --example plugin_load -- <sporen> <per spoor> [naam]` op een rustige Mini
   (meldt ook hoe vaak een host te laat was); `OFFLINE=1` geeft een controlegetal dat met en zonder bundels en
   ketens gelijk moet zijn. Cijfers in `docs/zware-sessies.md`.
+- **Tijdlijn op canvas** (3-12-2026, 0.38.0, stap 8 van `docs/zware-sessies.md`): `LaneCanvas.tsx` tekent per
+  baan regions, golfvormen, fades, drumblokken en het groepsoverzicht op één canvas zo breed als het beeld
+  (`.lanecv`, sticky), alleen voor banen in beeld. RegionClip en DrumClipView krijgen `canvas`: alleen een
+  doorzichtig klikvlak (`.clip.cv`), alleen voor stukken bij het beeld (gekozen altijd); tijdens slepen tekenen
+  ze zichzelf (`useLaneDrag`). Iets nieuws op een region of drumblok tekenen: in `drawRegion`/`drawDrum`, niet
+  als HTML. Meters: één gedeelde beeldlus (`onMeterFrame` in MeterFader), buiten beeld geen schrijfwerk.
+  Meten: `.qa-out/site/heavyregions.mjs <basis> 150 60` (statische build, `serve-studio.mjs`). Headless: zonder
+  `--autoplay-policy=no-user-gesture-required` tekent de browser na herladen geen golfvormen (geluidscontext).
 - **Golfvormen uit de motor** (3-12-2026, 0.30.1, stap 4): `rangePeaks` (`src/lib/wavePeaks.ts`) vraagt in de app
   `engine_take_peaks` (take, monster van/tot, aantal stapjes = pixels): de motor rekent per bestand één keer een
   peaktabel (`DiskSource::peaks`, hop 256, grootste uitslag; bij een verse opname meteen uit het geheugen,

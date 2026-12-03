@@ -1,0 +1,576 @@
+"use client";
+
+// Eén baan van de tijdlijn als canvas (zware sessies stap 8). Regions, golfvormen,
+// fades, drumblokken en het overzicht van een groep worden getekend in plaats van als
+// HTML neergezet: één canvas per baan, zo breed als wat je ziet (sticky), en alleen
+// voor banen die in beeld zijn. Klikken, slepen en menu's blijven bij RegionClip en
+// DrumClipView, maar die zetten alleen nog een doorzichtig klikvlak neer, en alleen
+// voor wat in de buurt van het beeld ligt. Wie sleept tekent zichzelf (zoals vroeger)
+// en meldt dat hier, zodat het canvas hem dan overslaat.
+
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Take } from "@/db/schema";
+import { inkOn } from "@/lib/ink";
+import { takeIsHere } from "@/lib/comp";
+import { rangePeaks } from "@/lib/wavePeaks";
+import { barSec, type Region } from "@/lib/regions";
+import { waveHeight } from "@/lib/waveform";
+import { dbToFader, formatDb } from "@/lib/mixer";
+import { clipPhase, patternBars, type DrumClip, type Pad, type Pattern } from "@/lib/drums";
+
+export type LaneItem =
+  | {
+      kind: "region";
+      id: string;
+      region: Region;
+      /** Het tempo waarmee deze region rekent (tape-stand: dat van de opname). */
+      bpm: number;
+      take: Take | undefined;
+      selected: boolean;
+      /** Meeschuiven met een ander stuk dat gesleept wordt, in maten. */
+      follow: number;
+    }
+  | {
+      kind: "drum";
+      id: string;
+      clip: DrumClip;
+      pattern: Pattern | undefined;
+      pads: Pad[];
+      selected: boolean;
+      follow: number;
+    }
+  | {
+      /** Een blok in het overzicht van een groep (alleen kijken). */
+      kind: "block";
+      id: string;
+      at: number;
+      len: number;
+      top: number;
+      height: number;
+      color: string;
+    };
+
+/** Begin en eind in maten (voor het klikvlak: wat in de buurt van het beeld ligt). */
+function spanOf(it: LaneItem): [number, number] {
+  if (it.kind === "region") return [it.region.start, it.region.start + it.region.length / barSec(it.bpm)];
+  if (it.kind === "drum") return [it.clip.start, it.clip.start + it.clip.bars];
+  return [it.at, it.at + it.len];
+}
+
+/** Een stuk dat zichzelf tekent omdat het gesleept wordt. */
+const LaneDrag = createContext<(id: string, on: boolean) => void>(() => {});
+/** Voor RegionClip en DrumClipView: tijdens slepen tekent het stuk zichzelf, niet het canvas. */
+export const useLaneDrag = () => useContext(LaneDrag);
+
+// ---- kleuren -------------------------------------------------------------------------
+
+let probe: CanvasRenderingContext2D | null = null;
+const rgbCache = new Map<string, [number, number, number]>();
+/** Een CSS-kleur als r, g, b (via een canvas, dat elke schrijfwijze kent). */
+function rgbOf(color: string): [number, number, number] {
+  const hit = rgbCache.get(color);
+  if (hit) return hit;
+  probe ??= document.createElement("canvas").getContext("2d");
+  let out: [number, number, number] = [128, 128, 128];
+  if (probe) {
+    probe.fillStyle = "#808080";
+    probe.fillStyle = color;
+    const v = String(probe.fillStyle);
+    const m = /^#([0-9a-f]{6})$/i.exec(v);
+    if (m) {
+      const n = parseInt(m[1], 16);
+      out = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    } else {
+      const r = /rgba?\(([^)]+)\)/.exec(v);
+      if (r) {
+        const p = r[1].split(",").map((x) => parseFloat(x));
+        out = [p[0], p[1], p[2]];
+      }
+    }
+  }
+  rgbCache.set(color, out);
+  return out;
+}
+const hex = (c: [number, number, number]) => `rgb(${c.map((v) => Math.round(Math.max(0, Math.min(255, v)))).join(",")})`;
+/** Zoals `color-mix(in srgb, kleur p%, #262628)` in de CSS van de clips. */
+function mix(color: string, p: number, base: [number, number, number] = [0x26, 0x26, 0x28]): [number, number, number] {
+  const c = rgbOf(color);
+  return [c[0] * p + base[0] * (1 - p), c[1] * p + base[1] * (1 - p), c[2] * p + base[2] * (1 - p)];
+}
+/** Zoals `filter: brightness(1.22) saturate(1.08)` op een geselecteerd stuk. */
+function lit(c: [number, number, number]): [number, number, number] {
+  const b = c.map((v) => v * 1.22) as [number, number, number];
+  const grey = 0.2126 * b[0] + 0.7152 * b[1] + 0.0722 * b[2];
+  return b.map((v) => grey + (v - grey) * 1.08) as [number, number, number];
+}
+
+// ---- golfvormen ----------------------------------------------------------------------
+
+type Peaks = { cols: number; lanes: Float32Array[] };
+/** Per stuk van een take de laatst opgehaalde golfvorm, op welke resolutie ook. */
+const peakCache = new Map<string, Peaks>();
+/** Zoveel stukken golfvorm onthouden (een paar kB per stuk op gewone zoom). */
+const PEAK_CACHE_MAX = 6000;
+const peakWant = new Map<string, { cols: number; timer: number }>();
+const hereCache = new Map<string, boolean | "pending">();
+/** Banen die opnieuw moeten tekenen als er een golfvorm binnenkomt. */
+const redrawAll = new Set<() => void>();
+let redrawQueued = false;
+function redrawSoon() {
+  if (redrawQueued) return;
+  redrawQueued = true;
+  requestAnimationFrame(() => {
+    redrawQueued = false;
+    for (const f of redrawAll) f();
+  });
+}
+
+/** Of het geluid van een take op deze computer staat; tot het antwoord er is: ja. */
+function hereOf(take: Take, rev: number): boolean {
+  const key = `${take.id}|${rev}`;
+  const v = hereCache.get(key);
+  if (v === undefined) {
+    hereCache.set(key, "pending");
+    void takeIsHere(take).then((ok) => {
+      hereCache.set(key, ok);
+      if (!ok) redrawSoon();
+    });
+    return true;
+  }
+  return v !== false;
+}
+
+/** Wat er al is voor dit stuk take, op welke resolutie ook (voor een region die gaat slepen). */
+export function cachedPeaks(take: Take, offset: number, length: number, rev: number): Float32Array[] | undefined {
+  return peakCache.get(`${take.id}|${offset.toFixed(6)}|${length.toFixed(6)}|${rev}`)?.lanes;
+}
+
+/**
+ * De golfvorm van een stuk take op `cols` kolommen. Geeft wat er al is (ook op een
+ * andere resolutie, dan rekt het canvas hem op) en haalt de juiste even later op, zodat
+ * glijdend zoomen niet per beeld honderden verzoeken doet.
+ */
+function peaksOf(take: Take, offset: number, length: number, cols: number, rev: number): Peaks | undefined {
+  const key = `${take.id}|${offset.toFixed(6)}|${length.toFixed(6)}|${rev}`;
+  const have = peakCache.get(key);
+  if (have && have.cols === cols) return have;
+  const want = peakWant.get(key);
+  if (!want || want.cols !== cols) {
+    if (want) window.clearTimeout(want.timer);
+    const timer = window.setTimeout(() => {
+      void rangePeaks(take, offset, offset + length, cols)
+        .then((lanes) => {
+          if (peakWant.get(key)?.cols !== cols) return;
+          peakWant.delete(key);
+          // Nieuwste achteraan; boven de grens gaat de oudste eruit.
+          peakCache.delete(key);
+          peakCache.set(key, { cols, lanes });
+          if (peakCache.size > PEAK_CACHE_MAX) peakCache.delete(peakCache.keys().next().value!);
+          redrawSoon();
+        })
+        .catch(() => peakWant.delete(key));
+    }, have ? 120 : 0);
+    peakWant.set(key, { cols, timer });
+  }
+  return have;
+}
+
+// ---- tekenen -------------------------------------------------------------------------
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+let stripes: CanvasPattern | null = null;
+function awayPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
+  if (stripes) return stripes;
+  const c = document.createElement("canvas");
+  c.width = 12;
+  c.height = 12;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  g.strokeStyle = "rgba(0,0,0,.25)";
+  g.lineWidth = 6 / Math.SQRT2 * 1.4;
+  for (const o of [-12, 0, 12]) {
+    g.beginPath();
+    g.moveTo(o, 0);
+    g.lineTo(o + 12, 12);
+    g.stroke();
+  }
+  stripes = ctx.createPattern(c, "repeat");
+  return stripes;
+}
+
+interface DrawCtx {
+  ctx: CanvasRenderingContext2D;
+  x0: number;
+  w: number;
+  h: number;
+  barW: number;
+  color: string;
+  scale: "linear" | "db";
+  rev: number;
+  font: string;
+  skip: Set<string>;
+}
+
+/** Het kader en de naambalk van een stuk, zoals `.clip` en `.cn` in studio.css. */
+function body(d: DrawCtx, left: number, width: number, fill: [number, number, number], selected: boolean, name: string, away: boolean) {
+  const { ctx, h, color } = d;
+  const x = left - d.x0;
+  const y = 2;
+  const hh = h - 4;
+  ctx.save();
+  roundRect(ctx, x, y, width, hh, 3);
+  ctx.fillStyle = hex(selected ? lit(fill) : fill);
+  ctx.fill();
+  ctx.clip();
+  if (away) {
+    const pat = awayPattern(ctx);
+    if (pat) {
+      ctx.fillStyle = pat;
+      ctx.fillRect(x, y, width, hh);
+    }
+  }
+  // Naambalk: geselecteerd donker met de spoorkleur als tekst.
+  ctx.fillStyle = selected ? "#141416" : hex(rgbOf(color));
+  ctx.fillRect(x, y + 1, width, 12);
+  if (name && width > 12) {
+    ctx.font = d.font;
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = selected ? hex(mix(color, 0.75, [255, 255, 255])) : inkOn(color);
+    ctx.fillText(name, Math.max(x, 0) + 5, y + 7.5, Math.max(0, x + width - Math.max(x, 0) - 8));
+  }
+  ctx.restore();
+}
+
+function border(d: DrawCtx, left: number, width: number) {
+  const { ctx, h } = d;
+  ctx.save();
+  roundRect(ctx, left - d.x0 + 0.5, 2.5, width - 1, h - 5, 3);
+  ctx.strokeStyle = "rgba(0,0,0,.55)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawRegion(d: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
+  const { ctx, barW, h } = d;
+  const r = it.region;
+  const s = barSec(it.bpm);
+  const left = (r.start + it.follow) * barW;
+  const width = Math.max(3, (r.length / s) * barW);
+  if (left - d.x0 > d.w || left + width - d.x0 < 0) return;
+  const away = !it.take || !hereOf(it.take, d.rev);
+  body(d, left, width, mix(d.color, 0.62), it.selected, it.take?.name ?? "", away);
+  // De golfvorm onder de naambalk, alleen het stuk in beeld.
+  const inX = left - d.x0 + 1;
+  const inW = width - 2;
+  const top = 15;
+  const wh = h - 3 - top;
+  if (!away && it.take && wh > 2 && inW > 1) {
+    const dpr = window.devicePixelRatio || 1;
+    const cols = Math.max(1, Math.min(20000, Math.round(inW * dpr)));
+    const pk = peaksOf(it.take, r.offset, r.length, cols, d.rev);
+    if (pk?.lanes.length) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(inX, top, inW, wh);
+      ctx.clip();
+      ctx.fillStyle = "rgba(0,0,0,.62)";
+      const level = Math.min(2, Math.pow(10, (r.gainDb ?? 0) / 20));
+      const rows = Math.min(2, pk.lanes.length);
+      const rowH = wh / rows;
+      // In apparaatpixels tekenen, zoals het oude canvas per region.
+      const from = Math.max(0, Math.floor(-inX * dpr));
+      const to = Math.min(Math.round(inW * dpr), Math.ceil((d.w - inX) * dpr));
+      for (let k = 0; k < rows; k++) {
+        const lane = pk.lanes[k];
+        const n = lane.length;
+        const mid = top + rowH * k + rowH / 2;
+        const full = inW * dpr;
+        for (let px = from; px < to; px++) {
+          const v = lane[Math.min(n - 1, Math.floor((px / full) * n))] ?? 0;
+          const hh = Math.max(1, waveHeight(v * level, d.scale) * (rowH * dpr - 2)) / dpr;
+          ctx.fillRect(inX + px / dpr, mid - hh / 2, 1 / dpr, hh);
+        }
+        if (k > 0) ctx.fillRect(inX, Math.round(top + rowH * k), inW, 1);
+      }
+      ctx.restore();
+    }
+  }
+  // De fades: de stilte donker, een witte lijn van stil naar vol.
+  const fi = (r.fadeIn / s) * barW;
+  const fo = (r.fadeOut / s) * barW;
+  if (fi > 0 || fo > 0) {
+    const x = left - d.x0;
+    const b = h - 3;
+    ctx.save();
+    ctx.fillStyle = "rgba(10,10,12,.55)";
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 1.2;
+    if (fi > 0) {
+      ctx.beginPath();
+      ctx.moveTo(x, top); ctx.lineTo(x + fi, top); ctx.lineTo(x, b); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x, b); ctx.lineTo(x + fi, top); ctx.stroke();
+    }
+    if (fo > 0) {
+      ctx.beginPath();
+      ctx.moveTo(x + width - fo, top); ctx.lineTo(x + width, top); ctx.lineTo(x + width, b); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x + width - fo, top); ctx.lineTo(x + width, b); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // Volume: de lijn bij een geselecteerde region, het getal als hij niet op 0 dB staat
+  // (zoals `.gain` in RegionClip; bij aanwijzen tekent het klikvlak de lijn zelf).
+  const g = r.gainDb ?? 0;
+  if (!away && (it.selected || g !== 0)) {
+    const gy = 3 + 12 + (1 - dbToFader(g)) * Math.max(0, h - 4 - 12);
+    const x = left - d.x0;
+    ctx.save();
+    roundRect(ctx, x, 2, width, h - 4, 3);
+    ctx.clip();
+    if (it.selected) {
+      ctx.fillStyle = "rgba(255,255,255,.75)";
+      ctx.fillRect(x + 8, Math.round(gy), Math.max(0, width - 16), 1);
+    }
+    if (g !== 0) {
+      const label = `${formatDb(g)} dB`;
+      ctx.font = d.font;
+      const tw = ctx.measureText(label).width + 8;
+      const rx = x + width - 1 - 7 - 2 - tw;
+      const ry = gy - 16;
+      roundRect(ctx, rx, ry, tw, 13, 2);
+      ctx.fillStyle = "#111";
+      ctx.fill();
+      ctx.fillStyle = "#57f07c";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, rx + 4, ry + 7);
+    }
+    ctx.restore();
+  }
+  border(d, left, width);
+}
+
+function drawDrum(d: DrawCtx, it: Extract<LaneItem, { kind: "drum" }>) {
+  const { ctx, barW, h } = d;
+  const c = it.clip;
+  const left = (c.start + it.follow) * barW;
+  const width = Math.max(4, c.bars * barW - 1);
+  if (left - d.x0 > d.w || left + width - d.x0 < 0) return;
+  body(d, left, width, mix(d.color, 0.55), it.selected, it.pattern?.name ?? "?", false);
+  const p = it.pattern;
+  if (p) {
+    const len = patternBars(p);
+    const phase = clipPhase(c, len);
+    const rows = it.pads.length || 1;
+    const top = 2 + 1 + 13;
+    const dh = h - 2 - 1 - 2 - 15;
+    const stepW = (len * barW) / p.steps;
+    const rowH = dh / rows;
+    const x = left - d.x0 + 1;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(Math.max(0, x), 3, Math.min(d.w, x + width - 2) - Math.max(0, x), h - 6);
+    ctx.clip();
+    const reps = Math.min(64, Math.ceil((c.bars + phase) / len));
+    const base = x - phase * barW;
+    // Alleen de herhalingen in beeld.
+    const r0 = Math.max(0, Math.floor((-base) / (len * barW)));
+    const r1 = Math.min(reps, Math.ceil((d.w - base) / (len * barW)));
+    for (let r = r0; r < r1; r++) {
+      const rx = base + r * len * barW;
+      it.pads.forEach((pad, y) => {
+        (p.hits[pad.id] ?? []).forEach((v, sx) => {
+          if (v <= 0) return;
+          ctx.fillStyle = `rgba(17,17,17,${0.35 + v * 0.6})`;
+          ctx.fillRect(rx + (sx + 0.12) * stepW, top + (y + 0.15) * rowH, 0.76 * stepW, 0.7 * rowH);
+        });
+      });
+      if (r > 0) {
+        // Zoals de lijn van .15 px in de oude SVG: nauwelijks te zien.
+        ctx.fillStyle = "rgba(0,0,0,.1)";
+        ctx.fillRect(Math.round(rx), top, 1, dh);
+      }
+    }
+    ctx.restore();
+  }
+  border(d, left, width);
+}
+
+function drawBlock(d: DrawCtx, it: Extract<LaneItem, { kind: "block" }>) {
+  const { ctx, barW } = d;
+  const x = it.at * barW - d.x0;
+  const w = Math.max(2, it.len * barW - 1);
+  if (x > d.w || x + w < 0) return;
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  roundRect(ctx, x, it.top, w, it.height, 2);
+  ctx.fillStyle = hex(mix(it.color, 0.7));
+  ctx.fill();
+  ctx.clip();
+  ctx.fillStyle = hex(rgbOf(it.color));
+  ctx.fillRect(x, it.top, w, 2);
+  ctx.restore();
+}
+
+// ---- het onderdeel -------------------------------------------------------------------
+
+export function LaneCanvas({
+  items, color, barW, height, viewW, scale, rev, renderHit, keep,
+}: {
+  items: LaneItem[];
+  color: string;
+  barW: number;
+  height: number;
+  /** Hoe breed het zichtbare deel van de tijdlijn is. */
+  viewW: number;
+  scale: "linear" | "db";
+  /** Verandert als er geluid teruggezet is: dan opnieuw kijken en tekenen. */
+  rev: number;
+  /** Het klikvlak van een stuk (RegionClip, DrumClipView); alleen voor wat bij het beeld ligt. */
+  renderHit(it: LaneItem): React.ReactNode;
+  /** Stukken die altijd een klikvlak houden (geselecteerd), ook buiten beeld. */
+  keep?(it: LaneItem): boolean;
+}) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const skip = useRef(new Set<string>());
+  const visible = useRef(false);
+  /** Welk stuk van de baan (in pixels) klikvlakken krijgt; null buiten beeld. */
+  const [win, setWin] = useState<[number, number] | null>(null);
+  const [dragging, setDragging] = useState<string[]>([]);
+  const props = useRef({ items, color, barW, height, scale, rev });
+
+  const draw = useCallback(() => {
+    const c = canvas.current;
+    const w0 = wrap.current;
+    if (!c || !w0) return;
+    if (!visible.current) {
+      if (c.width !== 0) {
+        c.width = 0;
+        c.height = 0;
+      }
+      return;
+    }
+    const tl = w0.parentElement;
+    if (!tl) return;
+    const { items, color, barW, height, scale, rev } = props.current;
+    const dpr = window.devicePixelRatio || 1;
+    const w = w0.clientWidth;
+    const h = height;
+    const W = Math.max(1, Math.round(w * dpr));
+    const H = Math.max(1, Math.round(h * dpr));
+    if (c.width !== W || c.height !== H) {
+      c.width = W;
+      c.height = H;
+    }
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const x0 = w0.getBoundingClientRect().left - tl.getBoundingClientRect().left;
+    const font = `600 9.5px ${getComputedStyle(w0).fontFamily || "system-ui"}`;
+    const d: DrawCtx = { ctx, x0, w, h, barW, color, scale, rev, font, skip: skip.current };
+    for (const it of items) if (it.kind === "block") drawBlock(d, it);
+    // Geselecteerde stukken bovenop, zoals hun z-index in de CSS.
+    for (const pass of [false, true]) {
+      for (const it of items) {
+        if (it.kind === "block" || it.selected !== pass || skip.current.has(it.id)) continue;
+        if (it.kind === "region") drawRegion(d, it);
+        else drawDrum(d, it);
+      }
+    }
+  }, []);
+
+  // Welk deel klikvlakken krijgt: wat je ziet plus ruim een half scherm aan elke kant.
+  const fit = useCallback(() => {
+    const w0 = wrap.current;
+    const tl = w0?.parentElement;
+    if (!w0 || !tl) return;
+    if (!visible.current) return setWin((v) => (v ? null : v));
+    const x0 = w0.getBoundingClientRect().left - tl.getBoundingClientRect().left;
+    const w = w0.clientWidth || 1;
+    setWin((v) => (v && x0 >= v[0] + w / 4 && x0 + w <= v[1] - w / 4 ? v : [x0 - w * 0.6, x0 + w * 1.6]));
+  }, []);
+
+  useLayoutEffect(() => {
+    props.current = { items, color, barW, height, scale, rev };
+    draw();
+  });
+  useEffect(() => {
+    const w0 = wrap.current;
+    const scroller = w0?.closest<HTMLElement>(".edit");
+    if (!w0 || !scroller) return;
+    let raf = 0;
+    const tick = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (!visible.current) return;
+        draw();
+        fit();
+      });
+    };
+    const io = new IntersectionObserver(
+      ([e]) => {
+        visible.current = e.isIntersecting;
+        draw();
+        fit();
+      },
+      { root: scroller, rootMargin: "150px 0px" },
+    );
+    io.observe(w0.parentElement ?? w0);
+    scroller.addEventListener("scroll", tick, { passive: true });
+    const ro = new ResizeObserver(tick);
+    ro.observe(w0);
+    redrawAll.add(draw);
+    return () => {
+      cancelAnimationFrame(raf);
+      io.disconnect();
+      ro.disconnect();
+      scroller.removeEventListener("scroll", tick);
+      redrawAll.delete(draw);
+    };
+  }, [draw, fit]);
+  // Na zoomen schuift het beeld; de klikvlakken volgen.
+  useEffect(fit, [barW, fit]);
+
+  const onDrag = useCallback(
+    (id: string, on: boolean) => {
+      if (on) skip.current.add(id);
+      else skip.current.delete(id);
+      setDragging([...skip.current]);
+      draw();
+    },
+    [draw],
+  );
+
+  const hits = useMemo(() => {
+    const out: React.ReactNode[] = [];
+    for (const it of items) {
+      if (it.kind === "block") continue;
+      const [a, b] = spanOf(it);
+      const near = win && b * barW >= win[0] && a * barW <= win[1];
+      if (near || dragging.includes(it.id) || keep?.(it)) out.push(renderHit(it));
+    }
+    return out;
+    // renderHit verandert bij elke tekening van het Edit-venster; dan ook opnieuw.
+  }, [items, win, barW, dragging, keep, renderHit]);
+
+  return (
+    <LaneDrag.Provider value={onDrag}>
+      <div ref={wrap} className="lanecv" style={{ width: viewW }}>
+        <canvas ref={canvas} />
+      </div>
+      {hits}
+    </LaneDrag.Provider>
+  );
+}

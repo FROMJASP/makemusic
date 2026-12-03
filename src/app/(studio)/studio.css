@@ -2090,3 +2090,11 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 /* Verhuizen van de opslag van het oude adres (CarryOver.tsx, app 0.32.0). */
 .studio.carrying { display: grid; place-items: center; }
 .studio.carrying .carry-note { color: var(--ink-3, #9a9aa0); font-size: 13px; }
+
+/* Tijdlijn op canvas (zware sessies stap 8, LaneCanvas.tsx): per baan één canvas zo breed
+   als wat je ziet, dat blijft staan als je scrolt. Regions en drumblokken zijn daarboven
+   alleen nog een doorzichtig klikvlak (`.clip.cv`); wie gesleept wordt tekent zichzelf. */
+.studio .tl > .lanecv { position: sticky; left: var(--hdl); top: 0; height: 100%; pointer-events: none; }
+.studio .tl > .lanecv > canvas { display: block; width: 100%; height: 100%; }
+.studio .clip.cv { background: transparent !important; border-color: transparent; filter: none !important; }
+.studio .clip.cv > .cn { visibility: hidden; }

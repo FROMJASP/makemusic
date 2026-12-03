@@ -66,6 +66,7 @@ import { engine, type ArrangementSpec, type MonitorSpec, type PluginStatus, type
 import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
+import { LaneCanvas, type LaneItem } from "./LaneCanvas";
 import { bounce, saveFile } from "@/lib/bounce";
 import { DrumEditor, type FloatBox } from "./DrumEditor";
 import { FxWindow } from "./FxWindow";
@@ -4685,25 +4686,6 @@ tb("countIn") && (
                     }}
                   >
                     <div className="grid" style={{ background: gridBg }} />
-                    {isGroup && (() => {
-                      // Wat er in de groep zit: per lid een smalle baan met zijn regions en blokken.
-                      const members = ordered.filter((o) => o.tr.group === tr.id);
-                      const n = Math.max(1, members.length);
-                      const rowH = heightOf(tr) / n;
-                      return members.map(({ tr: m, i: mi }, k) => {
-                        const mc = m.color ?? TRACK_COLORS[mi % TRACK_COLORS.length];
-                        const blocks = m.kind === "drums"
-                          ? (data.drumClips?.[m.id] ?? []).map((c) => ({ id: c.id, at: c.start, len: c.bars }))
-                          : m.kind === "group" ? [] : regionsOf(data, takes, m.id, firstTrackId).map((r) => ({ id: r.id, at: r.start, len: regionEnd(r, rbpm) - r.start }));
-                        return blocks.map((bl) => (
-                          <span
-                            key={`${m.id}-${bl.id}`}
-                            className="gsum"
-                            style={{ left: bl.at * barW, width: Math.max(2, bl.len * barW - 1), top: k * rowH + 2, height: Math.max(2, rowH - 3), background: `color-mix(in srgb, ${mc} 70%, #262628)`, borderTopColor: mc }}
-                          />
-                        ));
-                      });
-                    })()}
                     {tr.kind === "drums" && tr.drums && (
                       <div
                         className="drumhit"
@@ -4720,8 +4702,54 @@ tb("countIn") && (
                         }}
                       />
                     )}
-                    {tr.kind === "drums" && tr.drums && (data.drumClips?.[tr.id] ?? []).map((c) => (
+                    {(() => {
+                      // Wat de baan tekent (LaneCanvas): het overzicht van een groep, drumblokken en regions.
+                      const items: LaneItem[] = [];
+                      if (isGroup) {
+                        const members = ordered.filter((o) => o.tr.group === tr.id);
+                        const rowH = heightOf(tr) / Math.max(1, members.length);
+                        members.forEach(({ tr: m, i: mi }, k) => {
+                          const mc = m.color ?? TRACK_COLORS[mi % TRACK_COLORS.length];
+                          const blocks = m.kind === "drums"
+                            ? (data.drumClips?.[m.id] ?? []).map((c) => ({ id: c.id, at: c.start, len: c.bars }))
+                            : m.kind === "group" ? [] : regionsOf(data, takes, m.id, firstTrackId).map((r) => ({ id: r.id, at: r.start, len: regionEnd(r, rbpm) - r.start }));
+                          for (const bl of blocks) items.push({ kind: "block", id: `${m.id}-${bl.id}`, at: bl.at, len: bl.len, top: k * rowH + 2, height: Math.max(2, rowH - 3), color: mc });
+                        });
+                      }
+                      if (tr.kind === "drums" && tr.drums) {
+                        for (const c of data.drumClips?.[tr.id] ?? []) {
+                          items.push({
+                            kind: "drum", id: c.id, clip: c, pattern: tr.drums.patterns.find((p) => p.id === c.patternId), pads: tr.drums.pads,
+                            selected: selClip?.id === c.id || inMulti(keyC(tr.id, c.id)) || inRange(tr.id, c.start, c.start + c.bars),
+                            follow: followOf(keyC(tr.id, c.id)),
+                          });
+                        }
+                      }
+                      const takeById = new Map(takes.map((t) => [t.id, t]));
+                      for (const r of regs) {
+                        items.push({
+                          kind: "region", id: r.id, region: r, bpm: bpmFor(rbpm, r), take: takeById.get(r.takeId),
+                          selected: selRegion?.id === r.id || inMulti(keyR(tr.id, r.id)) || inRange(tr.id, r.start, regionEnd(r, rbpm)),
+                          follow: followOf(keyR(tr.id, r.id)),
+                        });
+                      }
+                      if (!items.length) return null;
+                      return (
+                        <LaneCanvas
+                          items={items}
+                          color={color}
+                          barW={barW}
+                          height={heightOf(tr)}
+                          viewW={viewW}
+                          scale={layout.waveform ?? "db"}
+                          rev={audioRev}
+                          keep={(it) => it.kind !== "block" && it.selected}
+                          renderHit={(it) => {
+                            if (it.kind === "drum") {
+                              const c = it.clip;
+                              return (
                       <DrumClipView
+                        canvas
                         key={c.id}
                         clip={c}
                         pattern={tr.drums!.patterns.find((p) => p.id === c.patternId)}
@@ -4729,8 +4757,8 @@ tb("countIn") && (
                         color={color}
                         barW={barW}
                         grid={grid}
-                        selected={selClip?.id === c.id || inMulti(keyC(tr.id, c.id)) || inRange(tr.id, c.start, c.start + c.bars)}
-                        follow={followOf(keyC(tr.id, c.id))}
+                        selected={it.selected}
+                        follow={it.follow}
                         onDrag={(d) => inMulti(keyC(tr.id, c.id)) && setGroupDrag(d === null ? null : { key: keyC(tr.id, c.id), d })}
                         hint={s.drumLaneHint}
                         onSelect={() => {
@@ -4789,20 +4817,24 @@ tb("countIn") && (
                           ]);
                         }}
                       />
-                    ))}
-                    {regs.map((r) => (
+                              );
+                            }
+                            if (it.kind !== "region") return null;
+                            const r = it.region;
+                            return (
                       <RegionClip
+                        canvas
                         key={r.id}
                         region={r}
-                        take={takes.find((t) => t.id === r.takeId)}
+                        take={it.take}
                         color={color}
                         barW={barW}
                         bpm={bpmFor(rbpm, r)}
                         h={heightOf(tr)}
                         grid={grid}
                         rev={audioRev}
-                        selected={selRegion?.id === r.id || inMulti(keyR(tr.id, r.id)) || inRange(tr.id, r.start, regionEnd(r, rbpm))}
-                        follow={followOf(keyR(tr.id, r.id))}
+                        selected={it.selected}
+                        follow={it.follow}
                         onDrag={(d) => inMulti(keyR(tr.id, r.id)) && setGroupDrag(d === null ? null : { key: keyR(tr.id, r.id), d })}
                         hint={s.regionHint}
                         missingLabel={s.notOnThisComputer}
@@ -4841,7 +4873,11 @@ tb("countIn") && (
                           setShowMissing(true);
                         }}
                       />
-                    ))}
+                            );
+                          }}
+                        />
+                      );
+                    })()}
                     {dropLane === tr.id && <div className="droph">{s.dropHere}</div>}
                     <div className="clip live" ref={(el) => void liveRegion.current.set(tr.id, el)} style={{ display: "none" }}>
                       <span className="cn">{s.recording}</span>

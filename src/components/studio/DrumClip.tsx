@@ -5,7 +5,8 @@
 // het blok langer of korter, dubbelklik opent het patroon in de sequencer.
 
 import { inkOn } from "@/lib/ink";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
+import { useLaneDrag } from "./LaneCanvas";
 
 export type ClipZone = "move" | "start" | "len" | "select";
 /**
@@ -22,7 +23,7 @@ export function clipZoneAt(x: number, y: number, w: number, h: number): ClipZone
 import { clipPhase, patternBars, snapBars, type DrumClip, type Pad, type Pattern } from "@/lib/drums";
 
 export function DrumClipView({
-  clip, pattern, pads, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0,
+  clip, pattern, pads, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0, canvas: cv = false,
 }: {
   clip: DrumClip;
   pattern: Pattern | undefined;
@@ -40,8 +41,19 @@ export function DrumClipView({
   follow?: number;
   onOpen(): void;
   onMenu(e: React.MouseEvent): void;
+  /** De baan tekent hem (LaneCanvas): alleen een klikvlak, behalve tijdens slepen. */
+  canvas?: boolean;
 }) {
   const [drag, setDrag] = useState<{ mode: "move" | "len" | "start"; x: number; orig: DrumClip; cur: DrumClip; moved: boolean } | null>(null);
+  const laneDrag = useLaneDrag();
+  const own = !cv || !!drag;
+  const [hot, setHot] = useState(false);
+  const dragging = !!drag;
+  useLayoutEffect(() => {
+    if (!cv || !dragging) return;
+    laneDrag(clip.id, true);
+    return () => laneDrag(clip.id, false);
+  }, [cv, dragging, laneDrag, clip.id]);
   const [zone, setZone] = useState<ClipZone>("move");
   const c = drag?.cur ?? clip;
   const len = pattern ? patternBars(pattern) : 1;
@@ -98,21 +110,23 @@ export function DrumClipView({
   const rows = pads.length || 1;
   return (
     <div
-      className={`clip dc ${selected ? "selected" : ""} ${drag ? "dragging" : ""}`}
+      className={`clip dc ${own ? "" : "cv"} ${selected ? "selected" : ""} ${drag ? "dragging" : ""}`}
       data-zone={drag ? drag.mode : zone}
-      style={{ left: c.start * barW, width: Math.max(4, c.bars * barW - 1), background: `color-mix(in srgb, ${color} 55%, #262628)`, ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
+      style={{ left: c.start * barW, width: Math.max(4, c.bars * barW - 1), ...(own ? { background: `color-mix(in srgb, ${color} 55%, #262628)` } : {}), ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
       title={`${pattern?.name ?? ""}. ${hint}`}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
+      onPointerEnter={cv ? () => setHot(true) : undefined}
+      onPointerLeave={cv ? () => setHot(false) : undefined}
       onDoubleClick={(e) => {
         e.stopPropagation();
         onOpen();
       }}
       onContextMenu={onMenu}
     >
-      <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{pattern?.name ?? "?"}</span>
-      {pattern && (
+      {own && <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{pattern?.name ?? "?"}</span>}
+      {own && pattern && (
         <svg className="dots" viewBox={`0 0 ${reps * pattern.steps} ${rows}`} preserveAspectRatio="none" style={{ width: reps * len * barW, marginLeft: -phase * barW }}>
           {Array.from({ length: reps }, (_, r) =>
             pads.map((pad, y) =>
@@ -126,8 +140,8 @@ export function DrumClipView({
           ))}
         </svg>
       )}
-      <span className={`edge l ${zone === "start" ? "on" : ""}`} />
-      <span className={`edge r ${zone === "len" ? "on" : ""}`} />
+      {(own || hot) && <span className={`edge l ${zone === "start" ? "on" : ""}`} />}
+      {(own || hot) && <span className={`edge r ${zone === "len" ? "on" : ""}`} />}
     </div>
   );
 }

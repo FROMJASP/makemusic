@@ -7,7 +7,7 @@
 // stap om terug te draaien). Alt houdt hem los van het raster.
 
 import { inkOn } from "@/lib/ink";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Take } from "@/db/schema";
 import { takeIsHere } from "@/lib/comp";
 import { rangePeaks } from "@/lib/wavePeaks";
@@ -15,6 +15,7 @@ import { barSec, Region, regionEnd, setFades, setGain, snap, takeSeconds, trimEn
 import { dbToFader, faderToDb, formatDb } from "@/lib/mixer";
 import { waveHeight } from "@/lib/waveform";
 import { useLayout } from "./LayoutUI";
+import { cachedPeaks, useLaneDrag } from "./LaneCanvas";
 
 export type Mode = "move" | "trimStart" | "trimEnd" | "fadeIn" | "fadeOut" | "gain";
 /** Waar de muis op een region staat, zoals de Smart Tool van Pro Tools. */
@@ -36,7 +37,7 @@ export function zoneAt(x: number, y: number, w: number, h: number): Zone {
 
 export function RegionClip({
   region, take, color, barW, bpm, h, grid, selected, rev, hint, missingLabel, locateLabel,
-  onSelect, onCommit, onLocate, onMenu, onDrag, follow = 0,
+  onSelect, onCommit, onLocate, onMenu, onDrag, follow = 0, canvas: cv = false,
 }: {
   region: Region;
   take: Take | undefined;
@@ -60,6 +61,11 @@ export function RegionClip({
   onDrag?(deltaBars: number | null): void;
   /** Meeschuiven met een ander geselecteerd stuk dat gesleept wordt (in maten). */
   follow?: number;
+  /**
+   * De baan tekent hem (LaneCanvas): dan alleen een doorzichtig klikvlak, behalve
+   * tijdens slepen, want dan tekent hij zichzelf en slaat het canvas hem over.
+   */
+  canvas?: boolean;
 }) {
   const [drag, setDrag] = useState<{ mode: Mode; x: number; y: number; h: number; orig: Region; cur: Region; moved: boolean } | null>(null);
   const r = drag?.cur ?? region;
@@ -69,21 +75,37 @@ export function RegionClip({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [here, setHere] = useState(true);
   const scale = useLayout().waveform ?? "db";
+  const laneDrag = useLaneDrag();
+  /** Tekent hij zichzelf? Zonder canvas altijd, met canvas alleen tijdens slepen. */
+  const own = !cv || !!drag;
+  const dragging = !!drag;
+  useLayoutEffect(() => {
+    if (!cv || !dragging) return;
+    laneDrag(region.id, true);
+    return () => laneDrag(region.id, false);
+  }, [cv, dragging, laneDrag, region.id]);
 
   // De golfvorm van precies dit stuk van het bestand.
   useEffect(() => {
     let alive = true;
     if (!take) return;
+    // Wat het canvas van de baan al had: meteen tekenen, dan geen lege region bij het oppakken.
+    const early = cachedPeaks(take, r.offset, r.length, rev);
+    if (own && early && canvas.current) paint(canvas.current, early);
     void takeIsHere(take).then((ok) => {
       if (!alive) return;
       setHere(ok);
-      if (!ok) return;
+      if (!ok || !own) return;
       // Precies het stuk van het bestand dat deze region speelt, op de breedte van het canvas.
       const c0 = canvas.current;
       const cols = Math.max(1, Math.round((c0?.clientWidth ?? width) * (window.devicePixelRatio || 1)));
       void rangePeaks(take, r.offset, r.offset + r.length, Math.min(20000, cols)).then((lanes) => {
         const c = canvas.current;
         if (!alive || !c || !lanes.length) return;
+        paint(c, lanes);
+      }).catch(() => {});
+    });
+    function paint(c: HTMLCanvasElement, lanes: Float32Array[]) {
         const dpr = window.devicePixelRatio || 1;
         c.width = Math.max(1, Math.round(c.clientWidth * dpr));
         c.height = Math.max(1, Math.round(c.clientHeight * dpr));
@@ -106,12 +128,11 @@ export function RegionClip({
           }
           if (k > 0) ctx.fillRect(0, Math.round(rowH * k), c.width, 1);
         }
-      }).catch(() => {});
-    });
+    }
     return () => {
       alive = false;
     };
-  }, [take, r.offset, r.length, r.gainDb, width, h, rev, scale]);
+  }, [take, r.offset, r.length, r.gainDb, width, h, rev, scale, own]);
 
   function down(mode: Mode) {
     return (e: React.PointerEvent<HTMLElement>) => {
@@ -174,23 +195,28 @@ export function RegionClip({
     const z = zoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height);
     if (z !== zone) setZone(z);
   };
+  // Op het canvas: randjes en volumelijn alleen als de muis erop staat (minder HTML).
+  const [hot, setHot] = useState(false);
+  const bare = !own && !hot;
   // De volumelijn: bovenaan is +12 dB, zoals de fader.
   const gainY = 12 + (1 - dbToFader(r.gainDb ?? 0)) * Math.max(0, h - 4 - 12);
 
   return (
     <div
-      className={`clip rg ${selected ? "selected" : ""} ${missing ? "away" : ""} ${drag ? "dragging" : ""}`}
-      style={{ left, width, background: `color-mix(in srgb, ${color} 62%, #262628)`, ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
+      className={`clip rg ${own ? "" : "cv"} ${selected ? "selected" : ""} ${missing ? "away" : ""} ${drag ? "dragging" : ""}`}
+      style={{ left, width, ...(own ? { background: `color-mix(in srgb, ${color} 62%, #262628)` } : {}), ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
       title={missing ? `${take?.name ?? ""}: ${missingLabel}` : `${take?.name ?? ""}. ${hint}`}
       data-zone={drag ? drag.mode : zone}
       {...handlers("move")}
       onPointerMove={(e) => (drag ? moveTo(e) : hover(e))}
+      onPointerEnter={cv ? () => setHot(true) : undefined}
+      onPointerLeave={cv ? () => setHot(false) : undefined}
       onContextMenu={onMenu}
     >
-      <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{take?.name ?? ""}</span>
-      <canvas ref={canvas} />
+      {own && <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{take?.name ?? ""}</span>}
+      {own && <canvas ref={canvas} />}
       {/* de fades: een lijn van stil naar vol, met de stilte erboven donker */}
-      {(fi > 0 || fo > 0) && (
+      {own && (fi > 0 || fo > 0) && (
         <svg className="fades" viewBox={`0 0 ${width} 100`} preserveAspectRatio="none">
           {fi > 0 && <polygon points={`0,0 ${fi},0 0,100`} />}
           {fo > 0 && <polygon points={`${width - fo},0 ${width},0 ${width},100`} />}
@@ -203,15 +229,15 @@ export function RegionClip({
           {locateLabel}
         </button>
       ) : null}
-      {!missing && (
+      {!missing && !bare && (
         <span className={`gain ${drag?.mode === "gain" || zone === "gain" ? "on" : ""}`} style={{ top: gainY - 3 }}>
           <i />
           {(drag?.mode === "gain" || (r.gainDb ?? 0) !== 0) && <b className="num">{formatDb(r.gainDb ?? 0)} dB</b>}
         </span>
       )}
       {/* de zones zijn alleen beeld: de klik bepaalt zelf wat hij doet (zoneAt) */}
-      <span className={`edge l ${zone === "trimStart" ? "on" : ""}`} />
-      <span className={`edge r ${zone === "trimEnd" ? "on" : ""}`} />
+      {!bare && <span className={`edge l ${zone === "trimStart" ? "on" : ""}`} />}
+      {!bare && <span className={`edge r ${zone === "trimEnd" ? "on" : ""}`} />}
     </div>
   );
 }

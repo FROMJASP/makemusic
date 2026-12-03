@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.38.0",
+    title: "Huge sessions scroll like small ones",
+    items: [
+      "The timeline is now drawn instead of built out of thousands of little boxes. Only what's on screen gets drawn, so a session with 150 tracks and 9,000 regions scrolls, zooms and plays at a smooth 60 frames per second. Before, a session that size didn't even open.",
+      "Everything works the way it did: the Smart Tool, fades, clip gain, trimming, dragging several regions at once, crossfades and right-click menus.",
+      "Meters in the track headers share one update per frame and skip tracks that are out of view, so playback stays smooth with lots of tracks.",
+    ],
+    media: [{ src: "/devlog/bigsession.mp4", alt: "Scrolling and zooming through 80 tracks full of regions", caption: "80 tracks, 3,200 regions" }],
+  },
+  {
+    date: "2026-12-03",
     version: "0.36.0",
     title: "Every core of your computer joins the mix",
     items: [
