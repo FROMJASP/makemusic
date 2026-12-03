@@ -1,0 +1,13 @@
+[package]
+name = "ohmydaw-stretch"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/FROMJASP/ohmydaw"
+description = "Time-stretch en pitch-shift voor OhMyDAW: Signalsmith Stretch (MIT) achter een kleine C-schil"
+build = "build.rs"
+
+[dependencies]
+
+[build-dependencies]
+cc = "1"

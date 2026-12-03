@@ -15,6 +15,12 @@
 // Tape-stand (`SongData.tape`): dan speelt een region zoals een bandrecorder met
 // varispeed, met snelheid `tempo op zijn begin / tempo van de opname`. Sneller is
 // ook hoger. `offset`, `length` en de fades blijven seconden in het bestand.
+//
+// Elastisch (`Region.elastic`, docs/stretch.md): zoals Elastic Audio, Flex en Warp. De region
+// heeft een eigen tempo (`bpm`, tellen per minuut in het bestand) en ligt in tellen op de
+// tijdlijn: verandert het tempo of de tempokaart, dan wordt hij langer of korter en blijft de
+// toon. Transponeren (`pitch`) kan los daarvan. Alleen de motor rekent dit (stretch.rs); de
+// browser speelt een elastische region als tape (op de goede plek, niet op de goede toon).
 
 import type { Take } from "@/db/schema";
 import { totalBars, tracksOf, type SongData } from "./song";
@@ -35,6 +41,22 @@ export interface Region {
   fadeOut: number;
   /** Eigen volume van deze region, in decibel. */
   gainDb?: number;
+  /** Elastisch: het tempo van het bestand; de region volgt de tellen, de toon blijft. `mode`:
+   *  zonder is polyfoon (alles), "rhythmic" knipt op de aanslagen (drums, geen voor-echo). */
+  elastic?: { bpm: number; mode?: "rhythmic" };
+  /** Transponeren in halve tonen (cents als breuk), -24 tot 24. */
+  pitch?: number;
+}
+
+/** Hoe ver een elastische region mag uitrekken of krimpen ten opzichte van zijn eigen snelheid. */
+export const MIN_STRETCH = 0.25;
+export const MAX_STRETCH = 4;
+/** Transponeren: twee octaven op en neer. */
+export const MAX_PITCH = 24;
+
+/** Of de motor deze region moet uitrekenen (elastisch of getransponeerd). */
+export function isElastic(r: Region): boolean {
+  return !!r.elastic || !!r.pitch;
 }
 
 /** Korter dan dit wordt een region niet; anders verdwijnt hij onder je muis. */
@@ -60,7 +82,7 @@ export const MAX_RATE = 4;
 /** Zonder tape-stand: een seconde is een seconde. */
 export function plainTime(map: TimeMap): RegionTime {
   const per = map.secBetween(0, 1);
-  return { map, rate: () => 1, perBar: () => per };
+  return { map, rate: (r) => (r.elastic ? map.bpmAt(r.start) / r.elastic.bpm : 1), perBar: (r) => (r.elastic ? 240 / r.elastic.bpm : per) };
 }
 
 /**
@@ -78,22 +100,26 @@ export function regionTime(song: SongData, takes: readonly Take[]): RegionTime {
     if (!tb || !(tb > 0)) return at;
     return Math.max(at / MAX_RATE, Math.min(at / MIN_RATE, tb));
   };
+  // Een elastische region volgt zijn eigen tempo, ook met tape-stand aan.
   return {
     map,
-    rate: (r) => map.bpmAt(r.start) / tempoOf(r),
-    perBar: (r) => 240 / tempoOf(r),
+    rate: (r) => map.bpmAt(r.start) / (r.elastic ? r.elastic.bpm : tempoOf(r)),
+    perBar: (r) => 240 / (r.elastic ? r.elastic.bpm : tempoOf(r)),
   };
 }
 
 /** Seconden in het bestand van region `r` tussen maat `a` en maat `b`. */
 export function fileSec(rt: RegionTime, r: Region, a: number, b: number): number {
   if (rt.map.constant) return (b - a) * rt.perBar(r);
+  // Elastisch: een tel is altijd evenveel seconden van het bestand, wat het tempo ook doet.
+  if (r.elastic) return (rt.map.quartersBetween(a, b) * 60) / r.elastic.bpm;
   return rt.map.secBetween(a, b) * rt.rate(r);
 }
 
 /** De plek in maten `seconds` (in het bestand van `r`) na maat `from`. */
 export function barAfterFile(rt: RegionTime, r: Region, from: number, seconds: number): number {
   if (rt.map.constant) return from + seconds / rt.perBar(r);
+  if (r.elastic) return rt.map.barOfQ(rt.map.qAt(from) + (seconds * r.elastic.bpm) / 60);
   return rt.map.barAfter(from, seconds / rt.rate(r));
 }
 
@@ -243,8 +269,8 @@ export function keepParts(r: Region, parts: readonly [number, number][], rt: Reg
 export function trimStart(r: Region, newStart: number, rt: RegionTime): Region {
   const end = regionEnd(r, rt);
   // Niet korter dan het minimum (gerekend vanaf het eind), niet voor het begin van het bestand.
-  const latest = rt.map.constant ? end - MIN_LENGTH / rt.perBar(r) : rt.map.barAfter(end, -MIN_LENGTH / rt.rate(r));
-  const earliest = rt.map.constant ? r.start - r.offset / rt.perBar(r) : rt.map.barAfter(r.start, -r.offset / rt.rate(r));
+  const latest = r.elastic ? barAfterFile(rt, r, end, -MIN_LENGTH) : rt.map.constant ? end - MIN_LENGTH / rt.perBar(r) : rt.map.barAfter(end, -MIN_LENGTH / rt.rate(r));
+  const earliest = r.elastic ? barAfterFile(rt, r, r.start, -r.offset) : rt.map.constant ? r.start - r.offset / rt.perBar(r) : rt.map.barAfter(r.start, -r.offset / rt.rate(r));
   const start = Math.max(Math.min(newStart, latest), earliest);
   const delta = start >= r.start ? fileSec(rt, r, r.start, start) : -fileSec(rt, r, start, r.start);
   return fit({ ...r, start, offset: r.offset + delta, length: r.length - delta });
@@ -265,6 +291,84 @@ export function move(list: Region[], id: string, newStart: number, rt: RegionTim
 
 export function setFades(r: Region, fadeIn: number, fadeOut: number): Region {
   return fit({ ...r, fadeIn, fadeOut });
+}
+
+/**
+ * Elastisch aan of uit, zonder dat er iets verschuift: aan krijgt het tempo waarop de region nu
+ * klinkt (vanaf dan volgt hij de tellen), uit speelt hem weer op zijn eigen snelheid vanaf
+ * hetzelfde begin.
+ */
+export function setElastic(r: Region, on: boolean, rt: RegionTime): Region {
+  if (!on) {
+    const rest = { ...r };
+    delete rest.elastic;
+    return rest;
+  }
+  if (r.elastic) return r;
+  const end = regionEnd(r, rt);
+  const bpm = (rt.map.quartersBetween(r.start, end) * 60) / Math.max(MIN_LENGTH, r.length);
+  return { ...r, elastic: { bpm: Number.isFinite(bpm) && bpm > 0 ? bpm : rt.map.bpmAt(r.start) } };
+}
+
+/**
+ * Uitrekken zoals de TCE-trim van Pro Tools: de region van `start` tot `end` (in maten), met
+ * hetzelfde stuk van het bestand. Wordt elastisch. Niet verder dan `MIN_STRETCH`/`MAX_STRETCH`
+ * van zijn eigen snelheid (dan stopt de rand daar). `fromLeft`: het eind blijft staan.
+ */
+export function stretchTo(r: Region, start: number, end: number, rt: RegionTime, fromLeft = false): Region {
+  const q = rt.map.quartersBetween(start, end);
+  const tempo = rt.map.bpmAt(start);
+  let bpm = (q * 60) / Math.max(MIN_LENGTH, r.length);
+  bpm = Math.max(tempo * MIN_STRETCH, Math.min(tempo * MAX_STRETCH, Number.isFinite(bpm) && bpm > 0 ? bpm : tempo));
+  const next = { ...r, start, elastic: { ...r.elastic, bpm } };
+  if (!fromLeft) return next;
+  // Van links: het eind blijft waar het was, het begin volgt het (begrensde) tempo.
+  const qs = rt.map.qAt(end) - (r.length * bpm) / 60;
+  return { ...next, start: Math.max(0, rt.map.barOfQ(qs)) };
+}
+
+/** Transponeren in halve tonen (cents als breuk, op een cent afgerond). Nul haalt het weg. */
+export function setPitch(r: Region, semitones: number): Region {
+  const v = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, Math.round(semitones * 100) / 100));
+  if (!v || !Number.isFinite(v)) {
+    const rest = { ...r };
+    delete rest.pitch;
+    return rest;
+  }
+  return { ...r, pitch: v };
+}
+
+/**
+ * Voor de motor: waar elk stuk van het bestand op de tijdlijn klinkt, als punten (seconden
+ * vanaf het begin van de region, seconde in het bestand). Rechte lijnen ertussen; met een
+ * tempo-ramp een punt per zestiende. Leeg als de region gewoon op zijn eigen snelheid speelt.
+ */
+export function elasticWarp(rt: RegionTime, r: Region): [number, number][] {
+  const map = rt.map;
+  if (!r.elastic) {
+    const rate = rt.rate(r);
+    return Math.abs(rate - 1) < 1e-9 ? [] : [[0, r.offset], [r.length / rate, r.offset + r.length]];
+  }
+  const per = 60 / r.elastic.bpm;
+  const q0 = map.qAt(r.start);
+  const q1 = q0 + r.length / per;
+  const qs = [q0, q1];
+  if (!map.constant) {
+    let prev = 0;
+    for (const p of map.tempos) {
+      const q = map.qAt(p.bar);
+      if (q > q0 && q < q1) qs.push(q);
+      if (p.ramp) for (let x = Math.ceil(Math.max(prev, q0) * 4) / 4; x < Math.min(q, q1); x += 0.25) if (x > q0) qs.push(x);
+      prev = q;
+    }
+  }
+  qs.sort((a, b) => a - b);
+  const t0 = map.secOfQ(q0);
+  const out: [number, number][] = [];
+  qs.forEach((q, i) => {
+    if (i === 0 || q - qs[i - 1] > 1e-9) out.push([map.secOfQ(q) - t0, r.offset + (q - q0) * per]);
+  });
+  return out;
 }
 
 /** Op het raster leggen. Raster in maten (0,25 is een kwartnoot, ook in 6/8); nul is vrij. */
@@ -339,7 +443,7 @@ export function crossfade(
     // per kant een ander stuk van het bestand (zonder zijn het extL + extR seconden).
     const b = barAfterFile(rt, l0, seam, extL);
     const a = barAfterFile(rt, r0, seam, -extR);
-    const same = rt.rate(left) === rt.rate(right) && rt.perBar(left) === rt.perBar(right);
+    const same = rt.rate(left) === rt.rate(right) && rt.perBar(left) === rt.perBar(right) && left.elastic?.bpm === right.elastic?.bpm;
     l1 = fit({ ...l0, length: l0.length + extL, fadeOut: same ? extL + extR : fileSec(rt, left, a, b) });
     r1 = fit({ ...r0, start: a, offset: r0.offset - extR, length: r0.length + extR, fadeIn: same ? extL + extR : fileSec(rt, right, a, b) });
   }

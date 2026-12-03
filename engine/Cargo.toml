@@ -16,6 +16,7 @@ realfft = "3"
 libc = "0.2"
 ohmydaw-plugins = { path = "../plugins" }
 midir = "0.11.2"
+ohmydaw-stretch = { path = "../stretch" }
 
 [target.'cfg(windows)'.dependencies]
 # ASIO vraagt de ASIO SDK bij het bouwen; staat achter een feature zodat een

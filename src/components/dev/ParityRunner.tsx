@@ -238,6 +238,20 @@ export function ParityRunner() {
           tracks: [{ volumeDb: -3, pan: -0.2, preset: "pluck", clips: [], timed: notesInSeconds([lead], map) }],
         };
       }
+      // ?stretch=1: elastische regions (docs/stretch.md) over een tempowissel en een ramp heen, een
+      // getransponeerde (+3,25 halve toon), een ritmische (knippen op aanslagen) en een die alleen
+      // getransponeerd is (-5). Rekent alleen de motor.
+      if (params.get("stretch") === "1") {
+        song.tempos = [{ bar: 1.5, bpm: 96 }, { bar: 3.5, bpm: 132, ramp: true }];
+        song.regions!.gtr = [
+          { id: "r1", takeId: "parity-t1", start: 0.5, offset: 0.25, length: 2, fadeIn: 0.1, fadeOut: 0.2, gainDb: -2, elastic: { bpm: 104 } },
+          { id: "r1b", takeId: "parity-t1", start: 3.5, offset: 2.5, length: 2, fadeIn: 0.05, fadeOut: 0.2, elastic: { bpm: 140, mode: "rhythmic" } },
+        ];
+        song.regions!.voc = [
+          { id: "r2", takeId: "parity-t2", start: 2, offset: 0, length: 2.5, fadeIn: 0, fadeOut: 0.5, elastic: { bpm: 150 }, pitch: 3.25 },
+          { id: "r2b", takeId: "parity-t2", start: 4.5, offset: 3, length: 1.5, fadeIn: 0.05, fadeOut: 0.3, pitch: -5 },
+        ];
+      }
       ["C", "Am", "F", "G"].forEach((c, i) => (song.sections[0].bars[i].chord = c));
       // Het drumspoor is er een van voor 0.55.0 (`kind: "drums"`); openen zet het om, zoals in de studio.
       if (params.get("raw") !== "1") adoptDrumKind(song);

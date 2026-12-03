@@ -44,7 +44,7 @@ fn main() {
     };
     let track = |id: &str, db: f64, inserts: Vec<FxSpec>, take: &str| TrackSpec { notes: vec![], instrument: None, sends: vec![],
         id: id.into(), volume_db: db, pan: 0.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![], inserts,
-        regions: vec![RegionSpec { take_id: take.into(), start: 0.0, offset: 0.0, length: secs as f64, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None }],
+        regions: vec![RegionSpec { take_id: take.into(), start: 0.0, offset: 0.0, length: secs as f64, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None, elastic: None }],
     };
     let run = |key: bool| -> f64 {
         let spec = ArrangementSpec {

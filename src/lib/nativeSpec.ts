@@ -22,7 +22,7 @@
 import { timeMap, type TimeMap } from "./tempoMap";
 import type { Take } from "@/db/schema";
 import type { ArrangementSpec } from "@/lib/engine";
-import { rateOf, regionsOf } from "@/lib/regions";
+import { elasticWarp, isElastic, rateOf, regionTime, regionsOf } from "@/lib/regions";
 import { tracksOf, type Freeze, type SongData, type TrackSpec } from "@/lib/song";
 import { fxKey, fxLanes, inSeconds, PAN, VOLUME, type Automation } from "@/lib/automation";
 import { EFFECTS, takesKey, type Effect, type EffectType } from "@/lib/effects";
@@ -301,6 +301,7 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
   const tracks = tracksOf(song);
   // Tape-stand: de motor resamplet zelf, met dezelfde sinc als de webkant.
   const speed = rateOf(song, takes);
+  const rt = regionTime(song, takes);
   // Volume en pan als lijnen in seconden; alleen als er punten zijn (een oudere motor kent de velden niet).
   const auto = (lanes: Automation | undefined) => {
     const volumeAuto = inSeconds(lanes?.[VOLUME], map);
@@ -324,8 +325,13 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
       fadeIn: r.fadeIn,
       fadeOut: r.fadeOut,
       gainDb: r.gainDb ?? 0,
-      // Alleen als hij afwijkt: een motor van voor de tape-stand kent het veld niet.
-      ...(Math.abs(speed(r) - 1) > 1e-9 ? { rate: speed(r) } : {}),
+      // Elastisch of getransponeerd (docs/stretch.md): de motor rekent hem vooraf uit. Anders
+      // alleen een snelheid als hij afwijkt (een motor van voor de tape-stand kent het veld niet).
+      ...(isElastic(r)
+        ? { elastic: { warp: elasticWarp(rt, r), ...(r.pitch ? { pitch: r.pitch } : {}), ...(r.elastic?.mode ? { mode: r.elastic.mode } : {}) } }
+        : Math.abs(speed(r) - 1) > 1e-9
+          ? { rate: speed(r) }
+          : {}),
     }));
   // `own`: de regions die naast de stem klinken (een spoor met de drumkit en eigen opnames).
   const stemTrack = (id: string, volumeDb: number, pan: number, invert = false, lanes?: Automation, own: ReturnType<typeof regionSpecs> = []) => {

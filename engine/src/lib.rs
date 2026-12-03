@@ -22,6 +22,7 @@ pub mod recfile;
 pub use ohmydaw_plugins::rt;
 pub mod synth;
 pub mod tempo;
+pub mod stretch;
 pub mod varispeed;
 
 pub use engine::{Engine, EngineConfig, Recording, RunningInfo, Status};

@@ -9,6 +9,7 @@
 // en meldt dat hier, zodat het canvas hem dan overslaat.
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { regionName } from "@/i18n/stretch";
 import type { Take } from "@/db/schema";
 import { inkOn } from "@/lib/ink";
 import { takeIsHere } from "@/lib/comp";
@@ -275,7 +276,7 @@ function drawRegion(d: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
   const warp = rt.map.changes && r.length > 0 ? (f: number) => Math.max(0, Math.min(1, fileSec(rt, r, r.start, r.start + f * (end - r.start)) / r.length)) : (f: number) => f;
   if (left - d.x0 > d.w || left + width - d.x0 < 0) return;
   const away = !it.take || !hereOf(it.take, d.rev);
-  body(d, left, width, mix(d.color, 0.62), it.selected, it.take?.name ?? "", away);
+  body(d, left, width, mix(d.color, 0.62), it.selected, regionName(it.take?.name ?? "", r), away);
   // De golfvorm onder de naambalk, alleen het stuk in beeld.
   const inX = left - d.x0 + 1;
   const inW = width - 2;

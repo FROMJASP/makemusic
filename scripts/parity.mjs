@@ -15,6 +15,9 @@
 // automation en een MIDI-spoor. En drumoud: het drumspoor als oud `kind: "drums"`, zonder omzetten.
 // Bij elke variant ook freeze: elk spoor met inserts of instrument bevroren moet als live klinken
 // (engine/examples/freeze.rs, onder -100 dB).
+// En stretch: elastische regions over tempowissels heen, getransponeerd (docs/stretch.md). Die rekent
+// alleen de motor, ook bij exporteren; hier dus afspelen (rekenthread, takes van schijf) tegen de
+// export van de motor (BounceJob).
 //
 // node scripts/parity.mjs [adres]      (standaard http://localhost:4027)
 // Playwright: PLAYWRIGHT=<pad naar node_modules/playwright> als hij niet in dit project staat.
@@ -47,6 +50,7 @@ if (variant === "sends") q.set("sends", "1");
 if (variant === "sidechain") q.set("sc", "1");
 if (variant === "tempo") q.set("tempo", "1");
 if (variant === "drumoud") q.set("raw", "1");
+if (variant === "stretch") q.set("stretch", "1");
 if (variant === "stem") q.set("voice", "1");
 await page.goto(`${base}/dev/parity${q.size ? `?${q}` : ""}`, { waitUntil: "networkidle" });
 await page.waitForFunction(() => /klaar|fout/.test(document.querySelector("#parity")?.textContent ?? ""), null, { timeout: 120000 });
@@ -65,7 +69,9 @@ fs.writeFileSync(path.join(dir, "meta.json"), JSON.stringify({ sampleRate: data.
 fs.writeFileSync(path.join(dir, "spec.json"), JSON.stringify(data.spec));
 // Rust staat vaak alleen in ~/.cargo/bin, niet in het pad van een script.
 const env = { ...process.env, PATH: `${path.join(os.homedir(), ".cargo", "bin")}${path.delimiter}${process.env.PATH}` };
-execFileSync("cargo", ["run", "-q", "-p", "ohmydaw-engine", "--example", "render", "--", dir], { stdio: "inherit", env });
+const stretch = variant === "stretch";
+execFileSync("cargo", ["run", "-q", "-p", "ohmydaw-engine", "--example", "render", "--", dir], { stdio: "inherit", env: stretch ? { ...env, DISK: "1", OHMYDAW_STRETCH_DIR: path.join(dir, "stretch"), OHMYDAW_STRETCH_DISK_SECONDS: "0.5" } : env });
+if (stretch) execFileSync("cargo", ["run", "-q", "-p", "ohmydaw-engine", "--example", "render", "--", dir], { stdio: "inherit", env: { ...env, BOUNCE: "1" } });
 // Freeze (docs/offline.md): elk spoor met inserts of instrument bevroren klinkt als live (in de motor zelf).
 let freezeFail = false;
 try {
@@ -79,8 +85,8 @@ try {
 const ref = data.midiRef && !process.env.NOREF ? midiMix(data.midiRef, data.sampleRate, data.frames) : null;
 let fail = freezeFail;
 for (const c of [0, 1]) {
-  const web = f32(data.mix[c]);
-  if (ref) for (let i = 0; i < web.length; i++) web[i] += ref[c][i];
+  const web = stretch ? new Float32Array(fs.readFileSync(path.join(dir, `bounce-${c}.f32`)).buffer.slice(0)) : f32(data.mix[c]);
+  if (ref && !stretch) for (let i = 0; i < web.length; i++) web[i] += ref[c][i];
   const eng = new Float32Array(fs.readFileSync(path.join(dir, `engine-${c}.f32`)).buffer.slice(0));
   let sig = 0, err = 0, max = 0, at = 0;
   for (let i = 0; i < web.length; i++) {
@@ -100,7 +106,12 @@ const sha = (bufs) => { const h = createHash("sha256"); for (const x of bufs) h.
 const drm = data.spec.tracks.find((t) => t.id === "drm");
 const drmIn = data.samples.filter((x) => drm?.regions.some((r) => r.takeId === x.id));
 console.log(`drumspoor: spec ${sha([JSON.stringify(drm ?? null)])} stem ${sha(drmIn.flatMap((x) => x.channels.map((c) => Buffer.from(c, "base64"))))}`);
-console.log(`afdruk: motor ${sha([0, 1].map((c) => fs.readFileSync(path.join(dir, `engine-${c}.f32`))))} export ${sha(data.mix.map((m) => Buffer.from(m, "base64")))}`);
+console.log(`afdruk: motor ${sha([0, 1].map((c) => fs.readFileSync(path.join(dir, `engine-${c}.f32`))))} export ${sha(stretch ? [0, 1].map((c) => fs.readFileSync(path.join(dir, `bounce-${c}.f32`))) : data.mix.map((m) => Buffer.from(m, "base64")))}`);
+// Stretch: de elastische regions moeten echt anders klinken dan de browser (die ze als tape speelt).
+if (stretch) {
+  const spec = JSON.stringify(data.spec);
+  if (!spec.includes('"elastic"')) { console.log("stretch: geen elastische regions in de spec"); fail = true; }
+}
 // KEEP=1: de map laten staan (om de motor er los opnieuw op te draaien).
 if (!process.env.KEEP) fs.rmSync(dir, { recursive: true, force: true });
 else console.log(`map: ${dir}`);
@@ -164,7 +175,7 @@ function midiMix(m, sr, frames) {
 }
 
 let failed = false;
-for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain", "tempo", "drumoud", "stem"]) {
+for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain", "tempo", "drumoud", "stem", "stretch"]) {
   console.log(`Proefproject ${variant}:`);
   if (await run(variant)) failed = true;
 }

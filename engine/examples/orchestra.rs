@@ -7,12 +7,15 @@
 //!    van 128. Zegt hoeveel procent van één kern dat kost en de zwaarste buffer.
 //!
 //! cargo run --release -p ohmydaw-engine --example orchestra [-- <seconden opnemen> <sporen>]
+//!
+//! `ELASTIC=1`: alle sporen elastisch (docs/stretch.md), elk op een eigen tempo en een derde
+//! getransponeerd; zegt hoe lang het uitrekenen vooraf duurt. Afspelen kost daarna hetzelfde.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use ohmydaw_engine::arrange::{Arrangement, ArrangementSpec, RegionSpec, Sample, TrackSpec};
+use ohmydaw_engine::arrange::{Arrangement, ArrangementSpec, Elastic, RegionSpec, Sample, TrackSpec};
 use ohmydaw_engine::engine::{extract, OfflineRecorder};
 use ohmydaw_engine::fx::{FxBuilder, FxSpec};
 use ohmydaw_engine::playback::{Controls, Player, NONE};
@@ -90,6 +93,14 @@ fn main() {
         profile: None,
     };
     let groups = 16usize;
+    // ELASTIC=1: elk spoor een eigen tempo (0,8 tot 1,2 keer) en een derde getransponeerd.
+    let elastic = |i: usize, secs: f64| {
+        std::env::var_os("ELASTIC").map(|_| {
+            let ratio = 0.8 + (i % 21) as f64 * 0.02;
+            let o = (i % 7) as f64 * 0.1;
+            Elastic { warp: vec![(0.0, o), ((secs - o) / ratio, secs)], pitch: if i % 3 == 0 { (i % 5) as f64 - 2.0 } else { 0.0 }, ..Default::default() }
+        })
+    };
     let mut tracks: Vec<TrackSpec> = (0..n_tracks)
         .map(|i| TrackSpec { notes: vec![], instrument: None, sends: vec![],
             id: format!("s{i}"),
@@ -102,7 +113,7 @@ fn main() {
             volume_auto: vec![],
             pan_auto: vec![],
             inserts: vec![fx(format!("eq{i}"), "eq", &[("low", 2.0), ("high", -1.5)]), fx(format!("c{i}"), "comp", &[])],
-            regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: (i % 7) as f64 * 0.1, length: len as f64 - 1.0, fade_in: 0.01, fade_out: 0.01, gain_db: 0.0, raw: false, rate: None }],
+            regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: (i % 7) as f64 * 0.1, length: len as f64 - 1.0, fade_in: 0.01, fade_out: 0.01, gain_db: 0.0, raw: false, rate: None, elastic: elastic(i, len as f64 - 1.0) }],
         })
         .collect();
     tracks.extend((0..groups).map(|k| TrackSpec { notes: vec![], instrument: None, sends: vec![],
@@ -129,6 +140,11 @@ fn main() {
     };
     let mut b = FxBuilder::new(SR);
     b.realtime = false;
+    let t = Instant::now();
+    let _keep = ohmydaw_engine::stretch::prepare(&spec, &samples, SR);
+    if !_keep.is_empty() {
+        println!("Elastisch: {} regions vooraf uitgerekend in {:.2} s", _keep.len(), t.elapsed().as_secs_f64());
+    }
     let mut pass = b.pass();
     let arr = Arrangement::build_fx(&spec, &samples, SR, &mut pass);
     let buffer = 128usize;
@@ -217,7 +233,7 @@ fn disk_playback(dir: &std::path::Path, inputs: usize, frames: usize) {
             volume_auto: vec![],
             pan_auto: vec![],
             inserts: vec![],
-            regions: vec![RegionSpec { take_id: format!("in{k}"), start: 0.0, offset: 0.0, length: secs, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None }],
+            regions: vec![RegionSpec { take_id: format!("in{k}"), start: 0.0, offset: 0.0, length: secs, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None, elastic: None }],
         })
         .collect();
     let spec = ArrangementSpec { tracks, master_db: 0.0, master_auto: vec![], master_inserts: vec![], click_db: 0.0, click_pan: 0.0, click_audible: false };

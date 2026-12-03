@@ -15,7 +15,7 @@
     "verify:parity": "node scripts/parity.mjs",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
-    "test:engine": "cargo test -p ohmydaw-engine -p ohmydaw-project"
+    "test:engine": "cargo test -p ohmydaw-engine -p ohmydaw-project -p ohmydaw-stretch"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.5",

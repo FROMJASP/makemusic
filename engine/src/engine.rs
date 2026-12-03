@@ -619,6 +619,7 @@ impl BounceJob {
         let mut fx = crate::fx::FxBuilder::new(self.sample_rate);
         fx.realtime = false;
         let mut pass = fx.pass();
+        let _keep = crate::stretch::prepare(&self.spec, &self.samples, self.sample_rate);
         let mut arr = Arrangement::build_fx(&self.spec, &self.samples, self.sample_rate, &mut pass);
         // Offline mag wachten: blokken van schijf meteen lezen.
         arr.sync_disk = true;
@@ -896,6 +897,14 @@ impl Engine {
     /// Een nieuw arrangement: wat er klinkt en hoe het gemengd wordt. Mag
     /// tijdens het afspelen; de fader glijdt naar zijn nieuwe stand.
     pub fn set_arrangement(&self, spec: &ArrangementSpec) {
+        // Elastische regions eerst uitrekenen (stretch.rs), over alle kernen en zonder de
+        // sloten vast te houden; daarna vindt `build_fx` ze in de cache.
+        let _keep = if spec.tracks.iter().any(|t| t.regions.iter().any(|r| r.elastic.is_some())) {
+            let samples = self.samples.lock().unwrap().clone();
+            crate::stretch::prepare(spec, &samples, self.info.sample_rate)
+        } else {
+            vec![]
+        };
         let mut fx = self.fx.lock().unwrap();
         let (builder, link) = &mut *fx;
         // Wat de audiothread teruggaf hier opruimen.

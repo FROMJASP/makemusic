@@ -16,7 +16,8 @@ import { TUNINGS, tuningById, noteToMidi, midiToFreq, centsBetween } from "../sr
 import { detectPitch } from "../src/lib/pitch";
 import { encodeWav } from "../src/lib/wav";
 import { moveTo, orderOf } from "../src/lib/trackOrder";
-import { growToFit, keepParts, regionTime, plainTime, rateOf, MAX_RATE } from "../src/lib/regions";
+import { growToFit, keepParts, regionTime, plainTime, rateOf, MAX_RATE, setElastic, stretchTo, setPitch, elasticWarp } from "../src/lib/regions";
+import { parseSemitones } from "../src/i18n/stretch";
 import { TimeMap, constantMap, cleanTempos, cleanMeters } from "../src/lib/tempoMap";
 import { resample } from "../src/lib/varispeed";
 import { audibleNotes, notesInSeconds, splitMidiClip, quantize as quantizeNotes, barsFor, pitchName, isBlackKey, recordedClip } from "../src/lib/midi";
@@ -1459,6 +1460,41 @@ check("pan midden", formatPan(0), "0");
   // Zijn fade uit is 0,2 maar niet langer dan de helft (0,05).
   check("stilte weghalen: fades", parts.map((x) => [Math.round(x.fadeIn * 1000) / 1000, Math.round(x.fadeOut * 1000) / 1000]), [[0.1, 0.005], [0.005, 0.005], [0.005, 0.05]]);
   check("stilte weghalen: niets gevonden", keepParts(r, [[6, 7]], T, () => "x"), []);
+}
+
+// -------------------------------------------------------------------------
+// Elastische regions (docs/stretch.md). Met de hand: 120 bpm is 0,5 s per tel, 2 s per maat.
+// Region x: maat 1, bestand 0 tot 4 s (8 tellen, 2 maten).
+{
+  const A = plainTime(constantMap(120));
+  const B = plainTime(constantMap(60));
+  // C: 120 bpm, vanaf maat 2 (tel 8) 60 bpm.
+  const C = plainTime(new TimeMap({ bpm: 120, tempos: [{ bar: 2, bpm: 60 }] }));
+  const x = { id: "a", takeId: "t", start: 1, offset: 0, length: 4, fadeIn: 0, fadeOut: 0 };
+  const e = setElastic(x, true, A);
+  check("elastisch: aan houdt het tempo waarop hij klinkt", e.elastic, { bpm: 120 });
+  check("elastisch: uit haalt het weg", setElastic(e, false, A), x);
+  check("elastisch: op 60 bpm nog steeds 2 maten", regionEnd(e, B), 3);
+  check("elastisch: niet elastisch op 60 bpm 1 maat", regionEnd(x, B), 2);
+  check("elastisch: over een tempowissel 8 tellen", regionEnd(e, C), 3);
+  // Warp op C: tel 4 is 0 s, tel 8 is 2 s (bestand 2 s), tel 12 is 2 + 4 x 1 = 6 s (bestand 4 s).
+  check("elastisch: warp over een tempowissel", elasticWarp(C, e), [[0, 0], [2, 2], [6, 4]]);
+  check("elastisch: warp op 60 bpm (twee keer zo traag)", elasticWarp(B, e), [[0, 0], [8, 4]]);
+  check("elastisch: gewone region heeft geen warp", elasticWarp(A, x), []);
+  // Knippen op maat 2 (C): links 4 tellen = 2 s van het bestand, rechts de rest.
+  check("elastisch: knippen", splitRegion([e], "a", 2, C, "n"), [{ ...e, length: 2 }, { ...e, id: "n", start: 2, offset: 2, length: 2 }]);
+  // Uitrekken tot maat 4: 12 tellen over 4 s bestand is 180 per minuut.
+  const s1 = stretchTo(x, 1, 4, A);
+  check("TCE: tempo van het bestand", s1.elastic, { bpm: 180 });
+  check("TCE: eind", regionEnd(s1, A), 4);
+  check("TCE van links: eind blijft, begin op 0", stretchTo(x, 0, 3, A, true).start, 0);
+  // Begrensd op een kwart tot vier keer het tempo (30 tot 480). Tot maat 1,1 zou 0,4 tel over 4 s zijn
+  // (6 per minuut): dat wordt 30, dus 4 s x 30 / 60 = 2 tellen, eind op maat 1,5.
+  check("TCE: begrensd", regionEnd(stretchTo(x, 1, 1.1, A), A), 1.5);
+  check("transponeren: op een cent", setPitch(x, 3.456).pitch, 3.46);
+  check("transponeren: hoogstens twee octaven", setPitch(x, 30).pitch, 24);
+  check("transponeren: nul haalt het weg", setPitch({ ...x, pitch: 2 }, 0), x);
+  check("transponeren: invoer", ["3", "-1.5", "25c", "-1 st 50 ct", "+2", "abc"].map(parseSemitones), [3, -1.5, 0.25, -1.5, 2, null]);
 }
 
 if (failures > 0) {

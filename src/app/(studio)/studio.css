@@ -1067,6 +1067,9 @@ html[data-chrome="mac"] .studio .appbar { padding-left: 80px; }
 .studio .clip.rg[data-zone="gain"] { cursor: var(--cur-gain); }
 .studio .clip.rg[data-zone="trimStart"] { cursor: var(--cur-trimstart); }
 .studio .clip.rg[data-zone="trimEnd"] { cursor: var(--cur-trimend); }
+/* Uitrekken (TCE, Cmd/Ctrl op een rand): de rand in de highlight-kleur, de muis als een rekpijl. */
+.studio .clip.rg[data-zone="stretchStart"], .studio .clip.rg[data-zone="stretchEnd"] { cursor: ew-resize; }
+.studio .clip.rg .edge.on.tce { background: var(--hl); box-shadow: 0 0 0 1px var(--hl); }
 .studio .clip.rg .edge, .studio .clip.rg .gain { pointer-events: none; }
 .studio .clip.rg .edge.on { background: rgba(255, 255, 255, .22); }
 

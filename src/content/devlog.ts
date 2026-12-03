@@ -14,6 +14,22 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.59.0",
+    title: "Audio follows the tempo",
+    items: [
+      "Right-click a region and choose Follow tempo: change the tempo, or add tempo changes and ramps, and the region stretches with the bars while its pitch stays where it was. Like Elastic Audio, Flex or Warp. Tape mode is still there if you want the pitch to move too.",
+      "Hold Cmd (Ctrl on Windows) on the edge of a region and drag to stretch it to any length.",
+      "Transpose a region in semitones and cents, from -24 to +24, without changing its length. Type 3, -1.5 or 25c.",
+      "Two algorithms: Polyphonic for anything, Rhythmic for drums, which cuts at every hit and moves the pieces so a snare stays a snare.",
+      "Playback and export are the same, sample for sample: the audio engine renders each region once, in the background, using all your cores.",
+    ],
+    media: [
+      { src: "/devlog/tce.mp4", alt: "A region is dragged at its right edge with Cmd held: it gets longer and its name shows a stretch arrow", caption: "Cmd-drag the edge to stretch." },
+      { src: "/devlog/stretch.jpg", alt: "The region menu with ELASTIC: Follow tempo checked, Algorithm Polyphonic or Rhythmic, Transpose from -12 to +12 with +5 picked", caption: "Follow tempo, algorithm and transpose." },
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.57.0",
     title: "Voice-over and podcast tools",
     items: [

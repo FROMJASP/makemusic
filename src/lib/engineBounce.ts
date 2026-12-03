@@ -14,6 +14,7 @@ import { applyLoudness, peakDb, type BounceOptions, type LoudDone } from "@/lib/
 import { timeMap } from "@/lib/tempoMap";
 import { tracksOf, type SongData } from "@/lib/song";
 import { engineInstrument } from "@/lib/midi";
+import { isElastic } from "@/lib/regions";
 import { encodeWav, type PcmSource } from "@/lib/wav";
 import { zipStore } from "@/lib/zip";
 
@@ -30,6 +31,12 @@ export function usesMidi(song: SongData): boolean {
   return tracksOf(song).some(
     (t) => !!engineInstrument(t, song) && ((song.midiClips?.[t.id] ?? []).some((c) => c.notes.length > 0) || (!!t.drums && (song.drumClips?.[t.id]?.length ?? 0) > 0)),
   );
+}
+
+/** Of een project elastische of getransponeerde regions heeft: die rekent alleen de motor (docs/stretch.md). */
+export function usesStretch(song: SongData): boolean {
+  const ids = new Set(tracksOf(song).map((t) => t.id));
+  return Object.entries(song.regions ?? {}).some(([id, list]) => ids.has(id) && list.some(isElastic));
 }
 
 const safe = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() || "OhMyDAW";

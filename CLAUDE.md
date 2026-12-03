@@ -1127,6 +1127,22 @@ nooit een tweede.
   tempo op de cursor en zet het punt dat daar geldt (`setTempoAtCursor`, ook TAP). Templates bewaren ze.
   De export van de browser legt region-begin en offset op hele monsters, zoals de motor. Testen:
   `verify:parity` variant `tempo` (-96 dB), `.qa-out/site/tempo.mjs`.
+- **Time-stretch en transponeren** (3-12-2026, app 0.59.0, alles in `docs/stretch.md`; zoals Elastic Audio, Flex en
+  Warp). `Region.elastic` (`bpm`: tellen per minuut in het bestand, `mode: "rhythmic"` voor drums) en `Region.pitch`
+  (halve tonen, cents als breuk, -24 tot 24). Elastisch ligt in tellen: `fileSec`/`barAfterFile` rekenen dan via
+  `quartersBetween`/`barOfQ`, dus tempo, tempokaart en ramps veranderen de lengte, niet de toon; tape-stand blijft apart
+  (elastisch wint). Regionmenu blok ELASTIC (`elasticItems` in EditWindow, teksten `src/i18n/stretch.ts`): Follow tempo
+  (`setElastic`, verschuift niets), Conform to take tempo, Algorithm, Transpose (rij en `parseSemitones`), op alle gekozen
+  regions in een undo-stap. **TCE**: Cmd/Ctrl op een rand (`withStretch`, zone `stretchStart`/`stretchEnd`, `stretchTo`).
+  Motor: `nativeSpec` stuurt `elastic: { warp, pitch, mode }` (`elasticWarp`: punten tijdlijn tegen bestand) in plaats van
+  `rate`; `engine/src/stretch.rs` rekent vooraf uit (`prepare` over alle kernen in `set_arrangement` en `BounceJob`, cache
+  met `Weak`, boven 5 s als float-wav in `<app cache>/stretch` en van schijf gespeeld), daarna gewone monsters: afspelen,
+  export, freeze gelijk. Algoritme: crate `stretch/` (Signalsmith Stretch, MIT, header-only C++ via `cc`, vaste seed);
+  transponeren is stretchen plus de sinc van de tape-stand (Signalsmith zelf zat tot 11 cent ernaast); Rhythmic knipt op
+  aanslagen (`render_slices`). Export van een project met elastische regions gaat via de motor (`usesStretch`). Een
+  nieuwe versie van het rekenwerk: `VERSION` in stretch.rs ophogen. Testen: `cargo test -p ohmydaw-stretch`, `stretch::`,
+  `verify:theory`, `verify:parity` variant `stretch`, `--example stretch`, `ELASTIC=1` bij `orchestra`/`plugin_load`,
+  `.qa-out/site/stretch.mjs`.
 - **Low Latency Mode** (2-12-2026, 0.21.0, Jasper: "moeten we niet ook een extra low latency mode
   inbouwen?"): zoals in Logic. Schakelaar in het Record-menu (rechtsklik), Setup > Audio
   (`LowLatencySwitch`) en commando `lowLatency` (Mod+Alt+L, TEMPLATE_REV 7). Per computer in
@@ -1200,6 +1216,8 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/zware-sessies.md` | plan (3-12-2026): 100+ mics en plug-ins soepel (per kanaal opnemen, streamen, alle kernen, plug-ins per keten) en de studio in de app; stappen 0 tot 9 |
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
 | `docs/offline.md` | freeze, bounce in place en audio bewerken (AudioSuite): hoe en waar |
+| `docs/stretch.md` | time-stretch en transponeren: elastische regions, TCE, het algoritme, metingen |
+| `stretch/` | crate `ohmydaw-stretch`: Signalsmith Stretch (vendor/) achter een C-schil, ritmisch knippen |
 | `docs/projectmappen.md` | plan: projecten als map op schijf in plaats van browseropslag en server (1-12-2026) |
 | `project/` | crate `ohmydaw-project`: projectmappen lezen, atomisch schrijven, versies, slot, gekozen mappen (`Roots`) |
 | `src-tauri/src/projects.rs` | commando's `project_*` voor het scherm; vensters opent de app zelf, de pagina kiest nooit een pad |

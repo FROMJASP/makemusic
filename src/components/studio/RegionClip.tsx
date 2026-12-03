@@ -4,20 +4,22 @@
 // Pro Tools: het midden slepen verplaatst, een rand slepen snijdt bij, een
 // bovenhoek slepen maakt een fade. Tijdens het slepen ziet alleen dit blokje de
 // nieuwe stand; bij loslaten gaat hij in één keer het stuk in (en is het één
-// stap om terug te draaien). Alt houdt hem los van het raster.
+// stap om terug te draaien). Alt houdt hem los van het raster. Cmd/Ctrl op een rand
+// rekt hem uit in plaats van bijsnijden (TCE, docs/stretch.md): dan wordt hij elastisch.
 
 import { inkOn } from "@/lib/ink";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Take } from "@/db/schema";
 import { takeIsHere } from "@/lib/comp";
 import { rangePeaks } from "@/lib/wavePeaks";
-import { barAfterFile, fileSec, Region, regionEnd, setFades, setGain, snap, takeSeconds, trimEnd, trimStart, type RegionTime } from "@/lib/regions";
+import { barAfterFile, fileSec, Region, regionEnd, setFades, setGain, snap, stretchTo, takeSeconds, trimEnd, trimStart, type RegionTime } from "@/lib/regions";
+import { regionName } from "@/i18n/stretch";
 import { dbToFader, faderToDb, formatDb } from "@/lib/mixer";
 import { waveHeight } from "@/lib/waveform";
 import { useLayout } from "./LayoutUI";
 import { cachedPeaks, useLaneDrag } from "./LaneCanvas";
 
-export type Mode = "move" | "trimStart" | "trimEnd" | "fadeIn" | "fadeOut" | "gain";
+export type Mode = "move" | "trimStart" | "trimEnd" | "stretchStart" | "stretchEnd" | "fadeIn" | "fadeOut" | "gain";
 /** Waar de muis op een region staat, zoals de Smart Tool van Pro Tools. */
 export type Zone = Mode | "select";
 
@@ -33,6 +35,12 @@ export function zoneAt(x: number, y: number, w: number, h: number): Zone {
   if (x < 7) return "trimStart";
   if (x > w - 7) return "trimEnd";
   return y < top + (h - top) / 2 ? "select" : "move";
+}
+
+/** Met Cmd/Ctrl wordt bijsnijden uitrekken (TCE). */
+export function withStretch(z: Zone, e: { metaKey: boolean; ctrlKey: boolean }): Zone {
+  if (!(e.metaKey || e.ctrlKey)) return z;
+  return z === "trimStart" ? "stretchStart" : z === "trimEnd" ? "stretchEnd" : z;
 }
 
 export function RegionClip({
@@ -140,7 +148,7 @@ export function RegionClip({
       if (e.button !== 0) return;
       const el = e.currentTarget.closest(".rg") as HTMLElement;
       const b = el.getBoundingClientRect();
-      const zone = mode === "move" ? zoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height) : mode;
+      const zone = withStretch(mode === "move" ? zoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height) : mode, e);
       // Bovenste helft: een tijdselectie, zoals de tijdlijn zelf (die krijgt de klik).
       if (zone === "select") return;
       mode = zone;
@@ -160,6 +168,8 @@ export function RegionClip({
     if (drag.mode === "move") cur = { ...o, start: snap(o.start + dx, g, rt.map) };
     if (drag.mode === "trimStart") cur = trimStart(o, snap(o.start + dx, g, rt.map), rt);
     if (drag.mode === "trimEnd") cur = trimEnd(o, snap(oEnd + dx, g, rt.map), rt, take ? takeSeconds(take) : o.offset + o.length);
+    if (drag.mode === "stretchEnd") cur = stretchTo(o, o.start, Math.max(o.start + 1e-3, snap(oEnd + dx, g, rt.map)), rt);
+    if (drag.mode === "stretchStart") cur = stretchTo(o, Math.min(oEnd - 1e-3, snap(o.start + dx, g, rt.map)), oEnd, rt, true);
     if (drag.mode === "fadeIn") cur = setFades(o, o.fadeIn + fileSec(rt, o, o.start, o.start + dx), o.fadeOut);
     if (drag.mode === "fadeOut") cur = setFades(o, o.fadeIn, o.fadeOut - fileSec(rt, o, oEnd, oEnd + dx));
     if (drag.mode === "gain") {
@@ -194,7 +204,7 @@ export function RegionClip({
   const hover = (e: React.PointerEvent<HTMLElement>) => {
     if (drag) return;
     const b = e.currentTarget.getBoundingClientRect();
-    const z = zoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height);
+    const z = withStretch(zoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height), e);
     if (z !== zone) setZone(z);
   };
   // Op het canvas: randjes en volumelijn alleen als de muis erop staat (minder HTML).
@@ -215,7 +225,7 @@ export function RegionClip({
       onPointerLeave={cv ? () => setHot(false) : undefined}
       onContextMenu={onMenu}
     >
-      {own && <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{take?.name ?? ""}</span>}
+      {own && <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{regionName(take?.name ?? "", r)}</span>}
       {own && <canvas ref={canvas} />}
       {/* de fades: een lijn van stil naar vol, met de stilte erboven donker */}
       {own && (fi > 0 || fo > 0) && (
@@ -238,8 +248,8 @@ export function RegionClip({
         </span>
       )}
       {/* de zones zijn alleen beeld: de klik bepaalt zelf wat hij doet (zoneAt) */}
-      {!bare && <span className={`edge l ${zone === "trimStart" ? "on" : ""}`} />}
-      {!bare && <span className={`edge r ${zone === "trimEnd" ? "on" : ""}`} />}
+      {!bare && <span className={`edge l ${zone === "trimStart" ? "on" : zone === "stretchStart" ? "on tce" : ""}`} />}
+      {!bare && <span className={`edge r ${zone === "trimEnd" ? "on" : zone === "stretchEnd" ? "on tce" : ""}`} />}
     </div>
   );
 }

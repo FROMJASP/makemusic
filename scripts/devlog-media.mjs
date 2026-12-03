@@ -325,6 +325,68 @@ const SHOTS = {
       const box = await p.locator(".mixer:not(.inspector)").boundingBox();
       return { x: box.x, y: box.y, width: Math.min(box.width, 760), height: box.height };
     }),
+  // 2026-12-03: elastisch (docs/stretch.md): het regionmenu met ELASTIC (Follow tempo, Algorithm,
+  // Transpose) op een elastische, getransponeerde region.
+  stretch: () =>
+    still("stretch", async (p) => {
+      await fakeApp(p);
+      await project(p, { tracks: 2, drums: false });
+      await p.locator(".lane.trk[data-track] .hd .nm").first().click();
+      await p.locator("input[type=file][accept^=audio]").first().setInputFiles(toneWav());
+      await p.waitForTimeout(1500);
+      const menu = async () => {
+        const r = await p.locator(".lane.trk[data-track] .clip.rg").first().boundingBox();
+        await p.mouse.click(r.x + r.width / 2, r.y + r.height - 8, { button: "right" });
+        await p.waitForTimeout(300);
+        if (!(await p.locator(".ctxmenu").count()))
+          await p.evaluate(([x, y]) => document.elementFromPoint(x, y).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })), [r.x + r.width / 2, r.y + r.height - 8]);
+        await p.waitForSelector(".ctxmenu");
+        return r;
+      };
+      await menu();
+      await p.locator(".ctxmenu button", { hasText: /^Follow tempo/ }).click();
+      await p.waitForTimeout(300);
+      await menu();
+      await p.locator(".ctxmenu button", { hasText: /^\+5$/ }).first().click();
+      await p.waitForTimeout(300);
+      const r = await menu();
+      // Alleen het stuk met de region en het ELASTIC-blok.
+      const items = p.locator(".ctxmenu .ttl", { hasText: "ELASTIC" });
+      const t = await items.boundingBox();
+      const m = await p.locator(".ctxmenu").boundingBox();
+      const x = Math.max(0, r.x - 20), y = Math.max(0, r.y - 20);
+      return { x, y, width: Math.max(m.x + m.width, r.x + r.width) - x + 30, height: t.y + 150 - y };
+    }),
+  // 2026-12-03: uitrekken met Cmd op de rand (TCE): de region wordt langer, de toon blijft.
+  tce: () =>
+    clip(
+      "tce",
+      async (p) => {
+        await fakeApp(p);
+        await project(p, { tracks: 2, drums: false });
+        await p.locator(".lane.trk[data-track] .hd .nm").first().click();
+        await p.locator("input[type=file][accept^=audio]").first().setInputFiles(toneWav());
+        await p.waitForTimeout(1500);
+      },
+      async (p) => {
+        const r = await p.locator(".lane.trk[data-track] .clip.rg").first().boundingBox();
+        const y = r.y + r.height * 0.7;
+        await glide(p, { x: r.x + r.width / 2, y }, { x: r.x + r.width - 3, y }, 600);
+        await p.keyboard.down(process.platform === "darwin" ? "Meta" : "Control");
+        await p.mouse.move(r.x + r.width - 2, y);
+        await p.waitForTimeout(400);
+        await p.mouse.down();
+        await glide(p, { x: r.x + r.width - 2, y }, { x: r.x + r.width * 1.6, y }, 1200);
+        await p.mouse.up();
+        await p.keyboard.up(process.platform === "darwin" ? "Meta" : "Control");
+        await p.waitForTimeout(500);
+        await glide(p, { x: r.x + r.width * 1.6, y }, { x: r.x + r.width * 1.6 - 2, y: y + 60 }, 300);
+      },
+      async (p) => {
+        const r = await p.locator(".lane.trk[data-track] .clip.rg").first().boundingBox();
+        return { x: Math.max(0, r.x - 20), y: Math.max(0, r.y - 60), width: r.width * 2 + 60, height: r.height + 100 };
+      },
+    ),
   // 2026-12-03: het regionmenu met PROCESS (normaliseren, omkeren, stilte weghalen, bounce in place).
   process: () =>
     still("process", async (p) => {

@@ -15,13 +15,14 @@
 //! Vergelijken: `OFFLINE=1` (geen wachtgrens, dus nooit te laat) geeft een controlegetal dat
 //! met en zonder bundels (`OHMYDAW_NO_BATCH=1`) en ketens (`OHMYDAW_NO_CHAIN=1`) gelijk moet
 //! zijn. `OHMYDAW_PER_HOST=<n>` zet hoeveel plug-ins een host krijgt voor de volgende komt.
+//! `ELASTIC=1`: de regions elastisch (0,9 keer het tempo, +2 halve tonen, docs/stretch.md).
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
 use ohmydaw_engine::engine::Simulated;
-use ohmydaw_engine::arrange::{Arrangement, ArrangementSpec, RegionSpec, Sample, TrackSpec};
+use ohmydaw_engine::arrange::{Arrangement, ArrangementSpec, Elastic, RegionSpec, Sample, TrackSpec};
 use ohmydaw_engine::fx::{host_from_args, scan_plugins, FxBuilder, FxSpec, PluginRef};
 use ohmydaw_engine::playback::{Controls, Player, NONE};
 use ohmydaw_engine::tempo::TempoMap;
@@ -63,7 +64,7 @@ fn main() {
                 volume_auto: vec![],
                 pan_auto: vec![],
                 inserts: (0..per).map(|k| plug(format!("p{i}-{k}"))).collect(),
-                regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None }],
+                regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None, elastic: std::env::var_os("ELASTIC").map(|_| Elastic { warp: vec![(0.0, 0.0), (4.0 / 0.9, 4.0)], pitch: 2.0, ..Default::default() }) }],
             })
             .collect(),
         master_db: 0.0,

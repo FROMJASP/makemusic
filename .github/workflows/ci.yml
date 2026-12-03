@@ -41,6 +41,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p ohmydaw-engine
+      # Time-stretch (Signalsmith Stretch, C++ via cc): toon, plek van een klap, steeds hetzelfde.
+      - run: cargo test -p ohmydaw-stretch
       # Projectmappen: veilig schrijven, versies, audio binnen het project, het slot.
       - run: cargo test -p ohmydaw-project
 
@@ -78,6 +80,8 @@ jobs:
       - run: cargo check -p ohmydaw-plugins --all-targets
       # MMCSS ("Pro Audio") voor de rekenthread, werkthreads en plug-in-hosts.
       - run: "cargo test -p ohmydaw-plugins --lib rt:: -- --nocapture"
+      # Signalsmith Stretch (C++) moet ook met MSVC bouwen en hetzelfde rekenen.
+      - run: cargo test -p ohmydaw-stretch
 
   parity:
     name: Native engine sounds the same as the browser

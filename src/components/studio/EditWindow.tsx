@@ -101,10 +101,11 @@ import { clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplica
 import { scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
-import { bounceViaEngine, usesMidi, usesPlugins } from "@/lib/engineBounce";
+import { bounceViaEngine, usesMidi, usesPlugins, usesStretch } from "@/lib/engineBounce";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
-import { growToFit, crossfade, keepParts, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setFades, setGain as regionGain, snap, split as splitRegion, takeSeconds } from "@/lib/regions";
+import { growToFit, crossfade, keepParts, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, type RegionTime } from "@/lib/regions";
+import { parseSemitones, pitchLabel, STRETCH } from "@/i18n/stretch";
 import { timeMap, type TimeMap } from "@/lib/tempoMap";
 import { TEMPO } from "@/i18n/tempo";
 import { MeterRuler, meterGrid, TempoRuler } from "./TempoRulers";
@@ -1199,6 +1200,67 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (found.every((f) => !f.parts.length)) return setNotice(OFFLINE.stripNone);
     applyEdits(targets, found.map((f) => ({ trackId: f.trackId, id: f.id, fn: (x: Region) => keepParts(x, f.parts, rtimeOf(dataRef.current), () => crypto.randomUUID()) })));
   }
+  /**
+   * Elastisch en transponeren (docs/stretch.md), op de gekozen regions of anders deze ene, in één
+   * undo-stap. Wat langer of korter wordt schuift wat eronder ligt opzij (`place`).
+   */
+  function elasticItems(trackId: string, r: Region): MenuItem[] {
+    const picked = multi.has(`r:${trackId}:${r.id}`)
+      ? [...multi].filter((k) => k.startsWith("r:")).map((k) => ({ trackId: k.split(":")[1], id: k.split(":").slice(2).join(":") }))
+      : [{ trackId, id: r.id }];
+    const apply = (f: (x: Region, rt: RegionTime, d: SongData) => Region) =>
+      update((d) => {
+        const first = tracksOf(d)[0].id;
+        const rt = rtimeOf(d);
+        for (const tid of new Set(picked.map((p) => p.trackId))) {
+          const ids = new Set(picked.filter((p) => p.trackId === tid).map((p) => p.id));
+          let list = regionsOf(d, takesRef.current, tid, first).map((x) => ({ ...x }));
+          for (const id of ids) {
+            const x = list.find((y) => y.id === id);
+            if (x) list = place(list.filter((y) => y.id !== id), f(x, rt, d), rt);
+          }
+          d.regions = { ...(d.regions ?? {}), [tid]: list };
+        }
+      });
+    const take = takes.find((t) => t.id === r.takeId);
+    const pitch = r.pitch ?? 0;
+    const steps = [-12, -7, -5, -1, 1, 5, 7, 12];
+    return [
+      { kind: "title", label: STRETCH.title },
+      { label: STRETCH.elastic, checked: !!r.elastic, onClick: () => apply((x, rt) => setElastic(x, !r.elastic, rt)) },
+      // Op het tempo van de opname zetten, als hij nu op een ander tempo klinkt.
+      ...(take && take.bpm > 0 && Math.abs(240 / rtime.perBar(r) - take.bpm) > 1e-6
+        ? [{ label: STRETCH.takeTempo(take.bpm), onClick: () => apply((x) => ({ ...x, elastic: { bpm: takes.find((t) => t.id === x.takeId)?.bpm || take.bpm } })) }]
+        : []),
+      ...(r.elastic
+        ? [{
+            kind: "choice" as const,
+            label: STRETCH.mode,
+            options: [{ label: STRETCH.poly, value: "poly" }, { label: STRETCH.rhythmic, value: "rhythmic" }],
+            value: r.elastic.mode ?? "poly",
+            onPick: (v: number | string) => apply((x) => (x.elastic ? { ...x, elastic: { bpm: x.elastic.bpm, ...(v === "rhythmic" ? { mode: "rhythmic" as const } : {}) } } : x)),
+          }]
+        : []),
+      {
+        kind: "choice",
+        label: STRETCH.transpose,
+        options: steps.map((v) => ({ label: pitchLabel(v), value: v })),
+        value: steps.includes(pitch) ? pitch : null,
+        onPick: (v) => apply((x) => setPitch(x, (x.pitch ?? 0) + Number(v))),
+      },
+      {
+        label: STRETCH.transposeMore,
+        hint: pitch ? pitchLabel(pitch) : undefined,
+        onClick: async () => {
+          const v = await askText(STRETCH.transposeAsk, { title: STRETCH.transpose, value: pitch ? pitchLabel(pitch) : "0" });
+          const n = v === null ? null : parseSemitones(v);
+          if (n !== null && Number.isFinite(n)) apply((x) => setPitch(x, n));
+        },
+      },
+      ...(pitch ? [{ label: STRETCH.resetPitch, onClick: () => apply((x) => setPitch(x, 0)) }] : []),
+    ];
+  }
+
   /** De PROCESS-regels in het menu van een region. */
   function processItems(trackId: string, r: Region): MenuItem[] {
     const off = !offlineOk() || offlineBusy;
@@ -3302,7 +3364,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     try {
       const range = exportRange === "sel" && sel ? sel : { from: 0, to: songEnd() };
       // Met plug-ins van anderen rekent de motor de export (alleen hij kan ze laten klinken).
-      const via = native && engineBounce() && (usesPlugins(data) || usesMidi(data)) ? bounceViaEngine : bounce;
+      const via = native && engineBounce() && (usesPlugins(data) || usesMidi(data) || usesStretch(data)) ? bounceViaEngine : bounce;
       const { file, name, peak, loud } = await via(
         {
           song: data, takes, from: range.from, to: range.to, sampleRate: exportOpts.rate, bits: exportOpts.bits,
@@ -3365,6 +3427,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           setMulti(new Set());
         },
       },
+      { kind: "sep" },
+      ...elasticItems(trackId, r),
       { kind: "sep" },
       ...processItems(trackId, r),
       { kind: "sep" },
@@ -6246,7 +6310,7 @@ tb("countIn") && (
                           setSelRegion({ trackId: tr.id, id: next.id });
                           // Verplaatsen en bijsnijden schuiven wat eronder ligt opzij; fades en
                           // volume veranderen alleen deze region, zodat een crossfade blijft staan.
-                          if (mode === "move" || mode === "trimStart" || mode === "trimEnd") {
+                          if (mode === "move" || mode === "trimStart" || mode === "trimEnd" || mode === "stretchStart" || mode === "stretchEnd") {
                             editRegions(tr.id, (l, d) => place(l.filter((x) => x.id !== next.id), next, rtimeOf(d)));
                           } else {
                             editRegions(tr.id, (l) => l.map((x) => (x.id === next.id ? next : x)));

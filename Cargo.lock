@@ -3423,6 +3423,7 @@ dependencies = [
  "libc",
  "midir",
  "ohmydaw-plugins",
+ "ohmydaw-stretch",
  "realfft",
  "rtrb",
  "serde",
@@ -3454,6 +3455,13 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ohmydaw-stretch"
+version = "0.1.0"
+dependencies = [
+ "cc",
 ]
 
 [[package]]

@@ -84,6 +84,27 @@ pub struct RegionSpec {
     /// de region `length / rate`. Zonder (of 1): zoals altijd.
     #[serde(default)]
     pub rate: Option<f64>,
+    /// Elastisch (time-stretch en transponeren, docs/stretch.md): de toon blijft, de lengte
+    /// volgt `warp`. Wordt vooraf uitgerekend (stretch.rs); `rate` geldt dan niet.
+    #[serde(default)]
+    pub elastic: Option<Elastic>,
+}
+
+/// Een elastische region.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Elastic {
+    /// Oplopende punten (seconden op de tijdbalk vanaf het begin van de region, seconde in
+    /// het bestand); de region duurt tot het laatste punt. Leeg: `offset` en `length` op
+    /// eigen snelheid (alleen transponeren).
+    #[serde(default)]
+    pub warp: Vec<(f64, f64)>,
+    /// Transponeren in halve tonen (cents als breuk), -24 tot 24.
+    #[serde(default)]
+    pub pitch: f64,
+    /// Hoe: leeg is polyfoon (phase vocoder), "rhythmic" knipt op de aanslagen (drums).
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -614,6 +635,26 @@ impl Arrangement {
                     .iter()
                     .filter_map(|r| {
                         let sample = samples.get(&r.take_id)?.clone();
+                        if let Some(job) = crate::stretch::Job::of(r, sr) {
+                            // Elastisch: vooraf uitgerekend (meestal al in de cache, zie
+                            // `stretch::prepare`), daarna gewone monsters vanaf 0. Fades staan
+                            // in seconden van het bestand; de warp zegt waar dat op de tijdbalk is.
+                            let o = r.offset.max(0.0) * sr;
+                            let t0 = job.timeline_of(o);
+                            let fade_in = if r.fade_in > 0.0 { (job.timeline_of(o + r.fade_in * sr) - t0).max(0.0) } else { 0.0 };
+                            let fade_out = if r.fade_out > 0.0 { (job.len as f64 - (job.timeline_of(o + (r.length - r.fade_out) * sr) - t0)).max(0.0) } else { 0.0 };
+                            return Some(RegionPlan {
+                                sample: crate::stretch::get(&r.take_id, &sample, &job, sample_rate),
+                                start: (r.start * sr).round() as i64,
+                                offset: 0,
+                                length: job.len as i64,
+                                tape: None,
+                                fade_in,
+                                fade_out,
+                                gain: db_to_gain(r.gain_db),
+                                raw: r.raw,
+                            });
+                        }
                         let rate = r.rate.filter(|v| v.is_finite() && *v > 0.0 && (v - 1.0).abs() > 1e-9);
                         if let Some(rate) = rate {
                             // Tape-stand: alles op de tijdbalk is `rate` keer korter.
@@ -1700,7 +1741,7 @@ mod tests {
             id: id.into(), volume_db: db, pan: 0.0, audible: true, invert: false, is_bus: false,
             bus: None, volume_auto: vec![], pan_auto: vec![], inserts, regions,
         };
-        let reg = |take: &str, start: f64, length: f64| RegionSpec { take_id: take.into(), start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None };
+        let reg = |take: &str, start: f64, length: f64| RegionSpec { take_id: take.into(), start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None, elastic: None };
         // De kick met de fader dicht: alleen de bas klinkt. Geeft de bas vóór en tijdens de kick.
         let run = |pre: bool, kick_first: bool| {
             let bas = tr("bas", 0.0, vec![comp("kick", pre)], vec![reg("bas", 0.0, 1.0)]);
@@ -1772,7 +1813,7 @@ mod tests {
     }
 
     fn region(start: f64, offset: f64, length: f64) -> RegionSpec {
-        RegionSpec { take_id: "t".into(), start, offset, length, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None }
+        RegionSpec { take_id: "t".into(), start, offset, length, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None, elastic: None }
     }
 
     #[test]
@@ -1901,7 +1942,7 @@ mod tests {
                     volume_auto: vec![],
                     pan_auto: vec![],
                     inserts: vec![],
-                    regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 2.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false, rate: None }],
+                    regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 2.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false, rate: None, elastic: None }],
                 },
             ],
             master_db: 0.0, master_auto: vec![], master_inserts: vec![],
@@ -2005,7 +2046,7 @@ mod tests {
                     volume_auto: vec![],
                     pan_auto: vec![],
                     inserts: vec![],
-                    regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 1.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false, rate: Some(0.6) }],
+                    regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 1.0, fade_in: 0.3, fade_out: 0.4, gain_db: 2.0, raw: false, rate: Some(0.6), elastic: None }],
                 },
             ],
             master_db: 0.0, master_auto: vec![], master_inserts: vec![],
@@ -2053,7 +2094,7 @@ mod tests {
             tracks: vec![TrackSpec { notes: vec![], instrument: None, sends: vec![],
                 id: "a".into(), volume_db: -40.0, pan: 0.9, audible: true, invert: false, is_bus: false, bus: None,
                 volume_auto, pan_auto, inserts: vec![],
-                regions: vec![RegionSpec { take_id: "een".into(), start: 0.0, offset: 0.0, length: 3.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None }],
+                regions: vec![RegionSpec { take_id: "een".into(), start: 0.0, offset: 0.0, length: 3.0, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None, elastic: None }],
             }],
             master_db: 0.0, master_auto: vec![], master_inserts: vec![],
             click_db: 0.0,

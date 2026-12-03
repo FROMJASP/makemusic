@@ -667,6 +667,10 @@ pub fn run() {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_decorations(false);
             }
+            // Elastische regions (docs/stretch.md): uitgerekend geluid in de cachemap, van schijf gespeeld.
+            if let Ok(d) = app.path().app_cache_dir() {
+                ohmydaw_engine::stretch::set_cache_dir(d.join("stretch"));
+            }
             // Lukt dat niet (rare schijf, geen rechten), dan start de app toch; alleen
             // de project-commando's geven dan een fout.
             match Projects::new(app.handle()) {

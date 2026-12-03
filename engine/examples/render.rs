@@ -9,7 +9,9 @@
 //!
 //! Het stuk gaat zoals in de app door de rekenthread die vooruit rekent (stap 7) en
 //! wordt per nagebootste kaartbuffer van 97 monsters opgehaald. `DIRECT=1`: rechtstreeks
-//! door een speler in buffers van 437, zoals voor stap 7.
+//! door een speler in buffers van 437, zoals voor stap 7. `BOUNCE=1`: zoals de export van de
+//! app (`BounceJob`), naar bounce-0.f32 en bounce-1.f32 (voor elastische regions, die alleen de
+//! motor rekent: afspelen en export moeten gelijk zijn).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -56,6 +58,16 @@ fn main() {
             Sample::mem(channels)
         };
         samples.insert(s["id"].as_str().unwrap().to_string(), Arc::new(sample));
+    }
+    if std::env::var_os("BOUNCE").is_some() {
+        let job = ohmydaw_engine::engine::BounceJob::new(spec, samples, sr, TempoMap::new(120.0, 4, 4), 0, frames as u64, false);
+        let out = job.run();
+        for (i, ch) in out.chunks_exact(frames).enumerate() {
+            let bytes: Vec<u8> = ch.iter().flat_map(|v| v.to_le_bytes()).collect();
+            std::fs::write(dir.join(format!("bounce-{i}.f32")), bytes).unwrap();
+        }
+        println!("export: {frames} monsters op {sr} Hz");
+        return;
     }
     // De inserts: effecten maken en in het rek van de speler zetten, zoals de motor doet.
     let mut fx = FxBuilder::new(sr);
