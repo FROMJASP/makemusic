@@ -707,6 +707,10 @@ nooit een tweede.
   `cargo run --release -p ohmydaw-engine --example plugin_load -- <sporen> <per spoor> [naam]` op een rustige Mini
   (meldt ook hoe vaak een host te laat was); `OFFLINE=1` geeft een controlegetal dat met en zonder bundels en
   ketens gelijk moet zijn. Cijfers in `docs/zware-sessies.md`.
+- **Status binair** (3-12-2026, 0.40.0, stap 9): `engine_status_bin` (`src-tauri/src/statusbin.rs`, tabel bovenin)
+  geeft de status als vaste bytes, `readStatus` in `src/lib/statusBin.ts` leest hem in de poll van `watchEngine`
+  en valt bij een oude app (commando onbekend) terug op `engine_status`. Een veld erbij: in beide bestanden, de
+  Rust-test en `scripts/verify-statusbin.ts` (draait in `verify:native`). Test: `.qa-out/site/statusbin.mjs`.
 - **Tijdlijn op canvas** (3-12-2026, 0.38.0, stap 8 van `docs/zware-sessies.md`): `LaneCanvas.tsx` tekent per
   baan regions, golfvormen, fades, drumblokken en het groepsoverzicht op één canvas zo breed als het beeld
   (`.lanecv`, sticky), alleen voor banen in beeld. RegionClip en DrumClipView krijgen `canvas`: alleen een

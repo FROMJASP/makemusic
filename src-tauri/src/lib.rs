@@ -15,6 +15,7 @@ use tauri::{Manager, State};
 
 mod auth;
 mod projects;
+mod statusbin;
 use projects::Projects;
 
 #[derive(Default)]
@@ -336,6 +337,14 @@ fn engine_status(audio: State<Audio>) -> Result<Status, String> {
     with(&audio, |e| Ok(e.status()))
 }
 
+/// Hetzelfde als `engine_status`, maar als vaste binaire indeling (`statusbin.rs`): het
+/// scherm leest elk beeld zo de meters van alle sporen zonder JSON. Oudere apps kennen
+/// dit commando niet; het scherm valt dan terug op `engine_status`.
+#[tauri::command]
+fn engine_status_bin(audio: State<Audio>) -> Result<tauri::ipc::Response, String> {
+    with(&audio, |e| Ok(tauri::ipc::Response::new(statusbin::pack(&e.status()))))
+}
+
 #[tauri::command]
 fn engine_play(audio: State<Audio>) -> Result<(), String> {
     with(&audio, |e| {
@@ -549,6 +558,7 @@ pub fn run() {
             engine_discard_recording,
             engine_shutdown,
             engine_status,
+            engine_status_bin,
             engine_play,
             engine_stop,
             engine_seek,

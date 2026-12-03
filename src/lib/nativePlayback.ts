@@ -8,6 +8,7 @@
 // Het geluid van een take wordt hier uitgepakt op de samplerate van de motor
 // en één keer doorgegeven; daarna heeft de motor het in zijn geheugen.
 
+import { readStatus } from "./statusBin";
 import { useCallback, useSyncExternalStore } from "react";
 import { engine, hasEngine, type ArrangementSpec, type EngineStatus, type RunningInfo } from "@/lib/engine";
 import { audioLocation, getTake } from "@/lib/takeStore";
@@ -408,8 +409,8 @@ function poll() {
   raf = requestAnimationFrame(poll);
   if (busy) return;
   busy = true;
-  void engine
-    .status()
+  // Binair als de app dat kent (stap 9), anders JSON.
+  void readStatus(engine.status)
     .then((st) => {
       latest = st;
       st.peaks.forEach((p, i) => (held[i] = p));

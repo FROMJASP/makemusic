@@ -11,7 +11,7 @@
     "db:push": "dotenv -e .env.local -- drizzle-kit push",
     "db:studio": "dotenv -e .env.local -- drizzle-kit studio",
     "verify:theory": "tsx scripts/verify-theory.ts",
-    "verify:native": "tsx scripts/verify-native.ts",
+    "verify:native": "tsx scripts/verify-native.ts && tsx scripts/verify-statusbin.ts",
     "verify:parity": "node scripts/parity.mjs",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",

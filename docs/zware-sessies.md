@@ -295,10 +295,35 @@ gedaan.
    verzoek 0.31.0, 6c alle hosts tegelijk met één wachtgrens per buffer 0.32.0.)
 7. **Vooruit rekenen** voor sporen zonder live ingang. (Af, 3-12-2026, app 0.34.0.)
 8. **Tijdlijn en meters op canvas.** (Af, 3-12-2026, app 0.38.0; zie hieronder.)
-9. **Status en meters via gedeeld geheugen.**
+9. **Status en meters via gedeeld geheugen.** (Af als binair kanaal, 3-12-2026, app 0.40.0; zie hieronder.)
 
 Stappen 3 tot en met 7 vragen elk een nieuwe desktopversie. `verify:parity` en `verify:native` blijven
 bij elke stap draaien: geen enkele stap mag de klank veranderen.
+
+## Stap 9 uitgewerkt: status en meters binair (3-12-2026, app 0.40.0)
+
+- **Onderzocht.** Echt gedeeld geheugen tussen de motor en de WebView bestaat niet op alle
+  systemen: WKWebView (macOS) en WebKitGTK (Linux) hebben er geen API voor; alleen WebView2 op
+  Windows kent `CoreWebView2SharedBuffer`. Een SharedArrayBuffer vraagt cross-origin isolation en
+  kan toch niet door Rust beschreven worden. Wat in Tauri 2 overal werkt: een commando dat ruwe
+  bytes teruggeeft (`tauri::ipc::Response`, zoals de golfvormen al doen); het scherm krijgt een
+  ArrayBuffer zonder JSON ertussen.
+- **Gebouwd.** De motor had de "vaste plek" al: atomics per ingang, per spoor en de master. Het
+  commando `engine_status_bin` (`src-tauri/src/statusbin.rs`, de motor zelf is niet veranderd)
+  zet die in een vaste indeling van 112 bytes kop plus 32-bit floats per ingang, per spoor (L, R)
+  en de master; de tabel staat bovenin dat bestand. Het scherm leest hem met een DataView
+  (`src/lib/statusBin.ts`, `readStatus` in de poll van `watchEngine`).
+- **Oude apps en de browser.** Kent de app het commando niet ("not found"), dan één keer proberen
+  en daarna voorgoed `engine_status` als JSON. De browser heeft geen motor en verandert niet.
+- **Controle.** Rust-test `indeling_zoals_beschreven` (src-tauri) en `scripts/verify-statusbin.ts`
+  (in `pnpm verify:native`, dus in CI) bouwen dezelfde waarden volgens de tabel en lezen ze terug.
+  Headless: `.qa-out/site/statusbin.mjs` (nagebootste Tauri: binair zonder JSON-verzoeken, en
+  terugval bij een oude app; de meter van een scherp spoor toont de piek).
+- **Gemeten** (128 ingangen, 150 sporen, node): 1,8 kB in plaats van 8,9 kB per beeld, lezen 2 µs
+  in plaats van 38 µs `JSON.parse`, en aan de Rust-kant geen serde_json meer. Het verzoek zelf
+  (de IPC-rondgang) blijft één per beeld.
+- **Nog niet.** De meters zelf in één canvas per venster (ze zijn nog HTML met één gedeelde
+  beeldlus, stap 8), en een duwkanaal (`tauri::ipc::Channel`) zodat het scherm niet hoeft te vragen.
 
 ## Stap 8 uitgewerkt: tijdlijn en meters op canvas (3-12-2026, app 0.38.0)
 

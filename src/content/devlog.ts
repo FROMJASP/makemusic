@@ -14,6 +14,14 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.40.0",
+    title: "Lighter meters",
+    items: [
+      "The app now passes meter levels from the engine to the screen as compact numbers instead of text, every frame. With 150 tracks and 128 inputs that's a fifth of the data and a fraction of the work, so meters stay smooth in big sessions.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.39.0",
     title: "MIDI tracks",
     items: [
