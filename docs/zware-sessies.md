@@ -187,8 +187,7 @@ delay, galm, automation, tape-stand en groepen). Effecten van een parallel spoor
 hosts en blijven op de rekenthread, net als de groepen en de master. Geen slot, geen allocatie per blok.
 
 De audio-workgroup van macOS (`rt::Group`, `AudioWorkIntervalCreate`, via `dlsym` zodat macOS 10.15
-blijft starten) staat er wel in maar standaard uit (`OHMYDAW_WORKGROUP=1`): met een interval per blok
-werd de rekenthread trager (31 tot 36% van een blok in plaats van 6%) en de start later. Nog uitzoeken.
+blijft starten) staat sinds app 0.54.0 standaard aan (`OHMYDAW_WORKGROUP=0` zet hem uit). Zie hieronder.
 
 Gemeten (150 sporen met EQ en compressor, 16 groepen, limiter op de master, blok 384):
 
@@ -197,6 +196,61 @@ Gemeten (150 sporen met EQ en compressor, 16 groepen, limiter op de master, blok
 | offline, mediaan per blok | 22% | 12% (1), 8% (3), 6% (5 werkthreads) |
 | in echte tijd (`SIM=ahead`), rekenthread per blok | 21 tot 23%, zwaarste 25% | 6%, zwaarste 8 tot 19% (5) |
 | plug-in-sessies (`plugin_load` 150 x 3, 32 x 3) | 9 tot 11%, 3% | gelijk (die sporen rekenen in de hosts) |
+
+### De audio-workgroup van macOS: waarom hij trager was (3-12-2026, app 0.54.0)
+
+Tot 0.54.0 stond de workgroup uit, omdat de rekenthread ermee trager werd. Uitgezocht op de Mini
+(`orchestra` 150 sporen met EQ en compressor, 16 groepen, `SIM=ahead`, blok 384 = 8 ms, 5 werkthreads,
+load 3 tot 5):
+
+| | rekenthread gemiddeld | zwaarste |
+|---|---|---|
+| zonder workgroup | 5 tot 6% van een blok | 7 tot 8% |
+| workgroup, deadline zoals het was (de ruimte in de ring) | 26 tot 33% | 41 tot 51% |
+| workgroup, lid maar geen interval per blok | 30% | 67% |
+| workgroup, deadline 8 ms (een blok) | 22% | 35% |
+| workgroup, deadline 6, 5, 4, 2 of 1 ms | 6% | 6 tot 9% |
+
+**Oorzaak**: de deadline. `os_workgroup_interval_start` krijgt per blok een begin en een deadline, en
+de prestatieregeling van macOS (CLPC) kiest kernen en klok zo dat het werk net voor die deadline af is:
+daar is een workgroup voor (zuinig, en de threads samen op dezelfde soort kern). Wij gaven als deadline
+`budget`: de tijd tot de ring leeg is, bij drie blokken vooruit al gauw 20 ms, bij een start vier blokken.
+Het systeem zag dus ruim de tijd en zette de threads op een lage klok of de zuinige kernen. Niets klonk
+fout (0 gaten), maar een zwaarder blok had veel minder ruimte. Zonder interval weet CLPC niets en doet
+hij hetzelfde. De drempel ligt tussen 6 en 8 ms: vanaf een heel blok rekent hij langzaam.
+
+De andere verdachten waren het niet: elke thread meldt zich één keer aan (bij het starten, niet per
+buffer); een eigen interval (`AudioWorkIntervalCreate`) is de juiste soort, want de rekenthread loopt
+in blokken van 8 ms los van de IO-thread van de kaart (de workgroup van het apparaat is voor threads die
+per buffer met de callback meelopen); de werkthreads parken tussen de rondes (alleen de rekenthread
+wacht kort met spinnen op de laatste sporen); de tijdsplanning van Mach (`period` een blok, `computation`
+een half blok) is gelijk zonder en met workgroup.
+
+**Oplossing** (`Pool::begin`): de deadline is hooguit een half blok (`budget.min(period / 2)`), dezelfde
+verhouding als de `computation` van de tijdsplanning. Daarmee, om en om gemeten:
+
+| | zonder workgroup | met workgroup (0.54.0) |
+|---|---|---|
+| `orchestra` 150 sporen, buffer 128 | 5 tot 6%, zwaarste 7 tot 22% | 6%, zwaarste 10 tot 24% |
+| `orchestra` 150 sporen, buffer 32 | 5 tot 6%, zwaarste 8 tot 50% | 6%, zwaarste 10 tot 28% |
+| idem, alle 12 kernen bezet (12 x `yes`, load 30) | zwaarste 5 tot 6%, 0 gaten | zwaarste 9 tot 10%, 0 gaten |
+| `plugin_load` 150 x 3 en 32 x 3, buffer 128 | 2%, 0 keer een host te laat | 2%, 0 keer een host te laat |
+
+Gelijk binnen de ruis, ook onder volle belasting (de realtime-voorrang van Mach houdt de threads daar
+al voor). De winst van de workgroup is dus niet snelheid op de Mini maar wat Apple ervoor geeft: het
+systeem weet welke threads bij elkaar horen en wanneer ze af moeten zijn (op een laptop zuiniger en
+geen threads die op een zuinige kern achterblijven). Het eerste geluid na Play kwam met de workgroup
+één buffer van 32 later (0,7 ms).
+
+De "latere start" van eerder was de meetlat: de workgroup maken kost eenmalig ~23 ms (AudioToolbox
+laden en het interval maken), bij het starten van de rekenthread, en `Simulated::run` begon meteen. In
+de app start de motor lang voor Play. `orchestra` en `plugin_load` wachten nu 100 ms voor ze meten.
+
+**Windows**: MMCSS "Pro Audio" werd al gezet (`AvSetMmThreadCharacteristicsW`), maar zonder
+`AvSetMmThreadPriority`: dan krijgt een thread de gewone stand binnen de taak. Nu `AVRT_PRIORITY_HIGH`
+voor rekenthread, werkthreads en de audiothread van elke plug-in-host. De test
+`rt::tests::rekenthread_krijgt_realtime_voorrang` draait in de CI-job `plugins-windows` en eist dat
+MMCSS de thread aanneemt en zijn prioriteit verhoogt (boven THREAD_PRIORITY_HIGHEST).
 
 ### Restpunt van stap 6: een host rekent zijn ketens tegelijk (3-12-2026, app 0.36.0)
 
@@ -241,8 +295,8 @@ weinig hosts zijn: 150 x 3 in 2 volle hosts (`OHMYDAW_PER_HOST=256`) van 20% naa
   via een leesthread die een paar seconden vooruit leest in een ringbuffer per spoor. De audiothread
   leest alleen uit het geheugen, nooit van schijf. Bij een sprong of lus wordt het nieuwe stuk vooraf
   ingeladen. Geheugen per spoor wordt een vaste paar MB, wat de lengte ook is.
-- **Rekenen op alle kernen.** Een pool van werkthreads op realtime-prioriteit, op macOS in de
-  audio-workgroup van het apparaat en op Windows via MMCSS. Per buffer een graaf: sporen staan los van
+- **Rekenen op alle kernen.** Een pool van werkthreads op realtime-prioriteit, op macOS in een eigen
+  audio-workgroup (niet die van het apparaat: de rekenthread loopt los van de IO-thread) en op Windows via MMCSS. Per buffer een graaf: sporen staan los van
   elkaar en gaan parallel, dan de groepen, dan de master.
 - **Vooruit rekenen** (zoals REAPER: anticipative FX). Sporen waar je niet op meeluistert of opneemt,
   rekent de motor een stuk vooruit in grotere blokken. Alleen wat live van een ingang komt, rekent op
@@ -290,7 +344,7 @@ gedaan.
 4. **Golfvormen uit peakbestanden**, ook voor oude takes: die worden één keer op de achtergrond
    uitgerekend.
 5. **Rekenen op alle kernen** (graaf en werkthreads). (Af, 3-12-2026, app 0.36.0; de audio-workgroup
-   van macOS staat nog uit.)
+   van macOS staat aan sinds 0.54.0, met een deadline van een half blok.)
 6. **Plug-ins per keten en meer hostprocessen.** (Af, 3-12-2026: 6a meer hosts 0.30.2, 6b een keten in één
    verzoek 0.31.0, 6c alle hosts tegelijk met één wachtgrens per buffer 0.32.0.)
 7. **Vooruit rekenen** voor sporen zonder live ingang. (Af, 3-12-2026, app 0.34.0.)

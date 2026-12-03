@@ -1,7 +1,7 @@
 //! Stap 5 van docs/zware-sessies.md: rekenen op alle kernen.
 //!
-//! Een vaste groep werkthreads met realtime-voorrang (op macOS kan dat in een eigen
-//! audio-workgroup, `rt::Group`, maar die staat nog uit: zie daar). Per blok zet de
+//! Een vaste groep werkthreads met realtime-voorrang (op macOS in een eigen
+//! audio-workgroup, `rt::Group`, met per blok een interval: zie `Pool::begin`). Per blok zet de
 //! rekenthread de sporen die los van elkaar kunnen (geen plug-ins van anderen, geen groep, geen gedeeld effectvak)
 //! klaar; de werkthreads en de rekenthread zelf pakken er om de beurt een, rekenen het
 //! spoor tot na fader en pan in een eigen buffer per spoor, en de rekenthread telt daarna
@@ -103,6 +103,8 @@ pub struct Pool {
     scratch: Scratch,
     /// Zo groot mag een blok zijn (anders rekent de rekenthread alleen).
     pub frames: usize,
+    /// Om de hoeveel tijd een blok komt (voor de deadline van de workgroup).
+    period: Duration,
     pub realtime: bool,
 }
 
@@ -156,7 +158,7 @@ impl Pool {
         let realtime = ok.load(Ordering::Relaxed) as usize == workers.len();
         // De thread die de pool maakt (de rekenthread) hoort ook bij de groep.
         let member = group.as_ref().and_then(|g| g.join());
-        Pool { member, group, shared, workers, round: 0, scratch: Scratch::new(frames), frames, realtime }
+        Pool { member, group, shared, workers, round: 0, scratch: Scratch::new(frames), frames, period, realtime }
     }
 
     /// Of de threads in een audio-workgroup van het systeem zitten (macOS).
@@ -164,10 +166,18 @@ impl Pool {
         self.member.is_some()
     }
 
-    /// Een blok begint: moet over `deadline` klaar zijn (voor de workgroup).
-    pub fn begin(&self, deadline: Duration) {
+    /// Een blok begint en mag hooguit `budget` duren (voor de workgroup).
+    ///
+    /// De deadline die het systeem krijgt is niet `budget` maar hooguit een half blok. De
+    /// prestatieregeling van macOS (CLPC) kiest kernen en klok zo dat het werk net voor de
+    /// deadline af is. Vooruit rekenen heeft drie blokken in de ring, dus `budget` is al
+    /// gauw 20 ms; met die deadline zette het systeem de threads op een lage klok en kostte
+    /// een blok 27% van zijn tijd in plaats van 6% (gemeten 3-12-2026, `orchestra` 150
+    /// sporen, blok 384: deadline 8 ms 22%, 6 ms en minder 6%). Met een half blok blijft
+    /// de ring vol en heeft een zwaar blok de ruimte die het zonder workgroup ook had.
+    pub fn begin(&self, budget: Duration) {
         if let (Some(g), Some(_)) = (&self.group, &self.member) {
-            g.start(deadline);
+            g.start(budget.min(self.period / 2));
         }
     }
 

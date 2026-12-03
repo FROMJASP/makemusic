@@ -140,6 +140,9 @@ fn main() {
         let mut pass2 = b2.pass();
         let arr2 = Arrangement::build_fx(&spec, &samples, SR, &mut pass2);
         let mut sim = ohmydaw_engine::engine::Simulated::start(SR, arr2, TempoMap::new(120.0, 4, 4), pass2.finish(), mode == "ahead");
+        // In de app draait de rekenthread al lang voor Play: eerst zijn werkthreads (en de
+        // workgroup, ~20 ms) laten opstarten, anders telt dat mee als een late start.
+        std::thread::sleep(std::time::Duration::from_millis(100));
         let rep = sim.run(buf, 10.0, |_, _| {});
         println!("Afspelen in echte tijd, {n_tracks} sporen, {groups} groepen, buffer {buf}: {rep}");
         drop(sim);

@@ -76,6 +76,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo check -p ohmydaw-plugins --all-targets
+      # MMCSS ("Pro Audio") voor de rekenthread, werkthreads en plug-in-hosts.
+      - run: cargo test -p ohmydaw-plugins --lib rt:: -- --nocapture
 
   parity:
     name: Native engine sounds the same as the browser

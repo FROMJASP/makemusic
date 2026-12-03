@@ -139,6 +139,9 @@ fn simulate(b: &mut FxBuilder, arr: Arrangement, units: Vec<ohmydaw_engine::fx::
         }
         println!("controlegetal {sum:.9}");
     } else {
+        // In de app draait de rekenthread al lang voor Play: eerst zijn werkthreads (en de
+        // workgroup, ~20 ms) laten opstarten, anders telt dat mee als een late start.
+        std::thread::sleep(std::time::Duration::from_millis(100));
         let rep = sim.run(buf, 3.0, |_, _| {});
         println!("buffer {buf}, kaart realtime: {}; {rep}", rep.realtime);
     }

@@ -51,12 +51,27 @@ mod imp {
     #[link(name = "avrt")]
     extern "system" {
         fn AvSetMmThreadCharacteristicsW(task: *const u16, index: *mut u32) -> isize;
+        fn AvSetMmThreadPriority(handle: isize, priority: i32) -> i32;
     }
 
+    /// AVRT_PRIORITY_HIGH: binnen de taak boven de gewone threads van "Pro Audio".
+    const AVRT_PRIORITY_HIGH: i32 = 1;
+
+    /// "Pro Audio" (zoals de WASAPI-thread van cpal en de ASIO-drivers), en binnen die taak
+    /// hoog: zonder `AvSetMmThreadPriority` krijgt een thread de gewone stand van de taak,
+    /// net onder wat audiodrivers zichzelf geven. De handle blijft open zolang de thread
+    /// leeft (het systeem ruimt hem op als de thread stopt).
     pub fn promote(_period: Duration, _computation: Duration) -> bool {
         let task: Vec<u16> = "Pro Audio".encode_utf16().chain(std::iter::once(0)).collect();
         let mut index = 0u32;
-        unsafe { AvSetMmThreadCharacteristicsW(task.as_ptr(), &mut index) != 0 }
+        unsafe {
+            let h = AvSetMmThreadCharacteristicsW(task.as_ptr(), &mut index);
+            if h == 0 {
+                return false;
+            }
+            AvSetMmThreadPriority(h, AVRT_PRIORITY_HIGH);
+            true
+        }
     }
 }
 
@@ -80,7 +95,7 @@ mod imp {
     }
 }
 
-/// Een audio-workgroup (macOS 11 en nieuwer, voorlopig alleen met `OHMYDAW_WORKGROUP=1`): de rekenthread en de werkthreads van stap 5
+/// Een audio-workgroup (macOS 11 en nieuwer; `OHMYDAW_WORKGROUP=0` zet hem uit): de rekenthread en de werkthreads van stap 5
 /// samen, zodat het systeem weet dat ze per blok samen klaar moeten zijn en ze op de snelle
 /// kernen zet. De rekenthread meldt per blok het begin en de deadline (`start`, `finish`).
 /// Elders, of als het systeem het niet kent: None, dan gewoon de voorrang van `promote`.
@@ -166,10 +181,9 @@ mod imp_group {
 
     impl Inner {
         pub fn new() -> Option<Inner> {
-            // Standaard uit: gemeten (3-12-2026, 150 sporen) maakte de workgroup met een interval
-            // per blok de rekenthread trager (31 tot 36% van een blok in plaats van 6% zonder) en
-            // de start later. `OHMYDAW_WORKGROUP=1` om hem aan te zetten.
-            if std::env::var_os("OHMYDAW_WORKGROUP").is_none() {
+            // Eerst was hij trager: de deadline per blok was de hele ruimte in de ring (zie
+            // `Pool::begin` in de motor). `OHMYDAW_WORKGROUP=0` om te vergelijken.
+            if std::env::var("OHMYDAW_WORKGROUP").map(|v| v == "0").unwrap_or(false) {
                 return None;
             }
             unsafe {
@@ -233,5 +247,53 @@ mod imp_group {
             false
         }
         pub fn finish(&self) {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    /// Draait ook op Windows in CI (job plugins-windows): MMCSS moet de thread aannemen.
+    #[test]
+    fn rekenthread_krijgt_realtime_voorrang() {
+        let ok = std::thread::spawn(|| {
+            let ok = super::promote(Duration::from_millis(8), Duration::from_millis(4));
+            #[cfg(windows)]
+            {
+                extern "system" {
+                    fn GetCurrentThread() -> isize;
+                    fn GetThreadPriority(t: isize) -> i32;
+                }
+                // MMCSS zet de thread in de realtime-band (boven THREAD_PRIORITY_HIGHEST, 2).
+                let p = unsafe { GetThreadPriority(GetCurrentThread()) };
+                println!("MMCSS: promote {ok}, threadprioriteit {p}");
+                assert!(p > 2, "MMCSS gaf de thread geen hogere prioriteit ({p})");
+            }
+            ok
+        })
+        .join()
+        .unwrap();
+        // Op Linux mag SCHED_FIFO zonder rechten mislukken; op macOS en Windows niet.
+        if cfg!(any(target_os = "macos", windows)) {
+            assert!(ok, "geen realtime-voorrang");
+        }
+    }
+
+    /// macOS: de workgroup bestaat, een thread kan erbij en een interval openen en sluiten.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn workgroup_met_interval() {
+        std::thread::spawn(|| {
+            assert!(super::promote(Duration::from_millis(8), Duration::from_millis(4)));
+            let g = super::Group::new().expect("workgroup");
+            let _m = g.join().expect("lid van de workgroup");
+            for _ in 0..3 {
+                assert!(g.start(Duration::from_millis(4)), "interval");
+                g.finish();
+            }
+        })
+        .join()
+        .unwrap();
     }
 }

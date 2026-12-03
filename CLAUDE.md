@@ -808,7 +808,9 @@ nooit een tweede.
   effectvak) rekenen daar tot na fader en pan in een eigen buffer (`fader_pan` met `assign`, effecten via
   `run_local`), daarna telt de rekenthread ze in spoorvolgorde op: bit voor bit gelijk aan één thread. Iets
   nieuws per spoor dat toestand heeft: zorg dat het per spoor eigen geheugen heeft (of zet `parallel` uit).
-  macOS-workgroup (`rt::Group`) staat uit tot `OHMYDAW_WORKGROUP=1` (maakte het trager). Een plug-in-host
+  macOS-workgroup (`rt::Group`) staat aan sinds 0.54.0 (`OHMYDAW_WORKGROUP=0` zet uit); geef een interval nooit een
+  ruimere deadline dan een half blok (`Pool::begin`), anders zet macOS de threads op een lage klok (6% werd 27% van een
+  blok, cijfers in `docs/zware-sessies.md`). Windows: MMCSS "Pro Audio" plus `AVRT_PRIORITY_HIGH`, getest in CI. Een plug-in-host
   rekent de ketens van een bundel met helperthreads (`Helpers` in host.rs, `OHMYDAW_HOST_THREADS`).
   één host via `chain_host`). `run_chain` stuurt plug-ins die achter elkaar staan in dezelfde host in één verzoek
   (`Bridge::process_chain`, `Shm::next`); de host rekent ze achter elkaar. `OHMYDAW_NO_CHAIN=1` zet dat uit.
