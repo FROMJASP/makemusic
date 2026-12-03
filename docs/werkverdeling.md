@@ -1,0 +1,58 @@
+# Werkverdeling: wie werkt waaraan
+
+Meerdere chats en agents werken tegelijk in **dezelfde map** (`~/Projects/ohmydaw`, branch `dev`).
+Dit bord voorkomt dubbel werk en botsingen. Lees het voor je begint, zet je claim erin, en commit
+en push die claim meteen (alleen dit bestand). Haal je regel weg als je klaar bent.
+
+## Bezet
+
+| Wie (chat) | Wat | Bestanden die vooral van jou zijn | Desktop-versie | Sinds |
+|---|---|---|---|---|
+| Chat MacBook | telefoon en tablet (`docs/remote.md`) | `remote/`, `src/app/(remote)`, `RemoteHost.tsx`, `src-tauri/src/remote.rs` | vul in | 4-12 |
+| Chat MacBook | audio kwantiseren en transiënten (`docs/quantize.md`) | `transients.*`, LaneCanvas (markers), regions.ts | vul in | 3-12 |
+| Chat MacBook | snap op toonsoort in de piano roll | `PianoRoll.tsx` | | 3-12 |
+| Chat MacBook | ARA 2 | | | |
+| Chat Mini | **wacht** op bovenstaande: daarna regions (`docs/regions-ux.md`) en de piano roll (`docs/pianoroll.md`) | straks LaneCanvas, RegionClip, regions.ts, rangeEdit.ts, PianoRoll.tsx, midi.ts | | 4-12 |
+
+Klopt een regel niet meer, pas hem dan aan. Weet je het niet zeker, vraag het Jasper.
+
+## Regels
+
+1. **Begin**: `git pull --ff-only`, lees dit bord, zet je claim erin. Raakt je werk bestanden die
+   iemand anders claimt, wacht of overleg via Jasper.
+2. **Commit alleen je eigen wijzigingen, met een eigen index**. Nooit `git add` op een bestand waar
+   een ander ook in werkt, nooit `git stash`, `git checkout -- <bestand>`, `git reset --hard` of
+   `git clean`: daarmee gooi je het werk van een ander weg.
+   ```
+   export GIT_INDEX_FILE=$(mktemp) && git read-tree HEAD
+   # per bestand: git show HEAD:<pad> plus alleen jouw wijziging -> git hash-object -w --stdin
+   #              -> git update-index --cacheinfo 100644,<hash>,<pad>
+   git commit -m "..." && unset GIT_INDEX_FILE
+   ```
+3. **Controleer de boom die je commit, niet de map**: `git checkout-index -a --prefix=<tmp>/`,
+   node_modules linken, `npx tsc --noEmit`, lint, en de `verify:*` die bij je werk horen. De map
+   bevat het halve werk van anderen; daarin slagen of falen zegt niets over jouw commit.
+4. **Klein en vaak**: commit en push na elk stuk dat werkt (hooguit een paar uur werk). Dan is er
+   nooit een grote samenvoeging en zie je bugs per stap. Push = `git pull --rebase` met je eigen
+   index en dan `git push`.
+5. **Gedeelde bestanden** (`EditWindow.tsx`, `studio.css`, `src/i18n/studio.ts`, `hotkeys.ts`,
+   `AppMenu.tsx`, `CLAUDE.md`, `src/content/devlog.ts`): kleine, precieze wijzigingen, nooit blokken
+   verplaatsen of herformatteren. Nieuwe code in een eigen nieuw bestand, en in het gedeelde bestand
+   alleen de aanroep.
+6. **Nummers die maar één keer mogen**: desktop-versie (`desktop-X.Y.Z`), `TEMPLATE_REV` in
+   hotkeys.ts, `VERSION` in `plugins/src/shm.rs`, migraties in `drizzle/`. Kijk vlak voor je ophoogt
+   naar `git tag` en HEAD, en zet je nummer hier in je regel.
+7. **Ideeën gaan nooit verloren**: elk plan in `docs/<onderwerp>.md`; iets wat je tegenkomt maar niet
+   doet, zet je onder "Ideeën" hieronder met een regel uitleg.
+8. **Klaar**: CLAUDE.md en de devlog bijwerken, deployen, en je regel hierboven weghalen.
+
+## Ideeën (nog niemand)
+
+- Clip-weergave zoals Session View in Ableton (clips en scènes starten op de maat).
+- Stems uit een mix halen (Demucs, lokaal).
+- Toonhoogtecorrectie.
+- Spraak naar tekst voor voice-over (whisper.cpp).
+- Script-API voor gebruikers (zoals ReaScript).
+- Samen in één project werken.
+- Modulatoren (LFO's en envelopes op elke knop, zoals Bitwig).
+- Arranger-spoor en Scratch Pads (Studio One).

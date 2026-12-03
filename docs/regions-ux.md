@@ -1,0 +1,92 @@
+# Onderzoek: regions tonen en audio bewerken in de tijdlijn
+
+Stand: 3-12-2026. Jasper: "onderzoek doen naar hoe de daws hun regions tonen qua ontwerp en hoe je in
+arrange audio kan knippen en bewerken. Ook voornamelijk voor de UI en UX oplossingen die ze hier bedenken."
+Bekeken: Pro Tools, Logic, Ableton, Cubase, Studio One (Fender Studio Pro), REAPER, Bitwig. Hoort voor de
+piano roll (`docs/pianoroll.md`), omdat MIDI-blokken dezelfde regels moeten volgen.
+
+## Wat wij nu hebben
+
+`LaneCanvas.tsx` tekent een region als: afgeronde rechthoek, naambalk van 12 px in de spoorkleur
+(geselecteerd donker met de kleur als tekst), golfvorm in dB eronder, fades als rechte witte lijn met de
+stilte donker, een volumelijn (één waarde voor de hele region) met het getal als hij niet op 0 dB staat,
+transiënten en stretchmarkers. Bewerken: Smart Tool met zones (`zoneAt`: fades in de hoeken, volume
+midden boven, selecteren boven, verplaatsen onder, bijsnijden aan de randen), Mod+E knippen, Mod+F
+crossfade, Mod+D dupliceren, tijdselectie over sporen, meer stukken tegelijk, clips hernoemen, freeze,
+bewerken als AudioSuite (normaliseren e.d. als nieuwe take), time-stretch.
+
+## Hoe zij een region tonen
+
+| | Kop | Golfvorm | Fades | Volume op de region | Bijzonder |
+|---|---|---|---|---|---|
+| **Pro Tools** | naam onderin of bovenin (instelbaar), kleur per spoor of per clip | gelijkgericht of normaal, eigen zoom alleen voor beeld | eigen vakje met de vorm getekend, crossfade als X | **clip gain-lijn met punten** (-144 tot +36 dB), getal links onder | kleine iconen in de clip: gain, effecten, elastic |
+| **Logic** | kop met naam, kleur per region | wordt groter met de region-gain | curve te buigen (slepen in het midden van de fade) | gain in de inspector, lijn sinds 11 | lusje rechtsboven: slepen herhaalt de region, inkepingen per herhaling |
+| **Ableton** | titelbalk in de clipkleur, geselecteerd omgekeerd | eenvoudig, zonder dB-stand | grepen verschijnen pas bij aanwijzen in de hoeken; 4 ms vanzelf | gain in de clipweergave | rust: bijna geen lijnen of getallen tot je aanwijst |
+| **Studio One** | naam in de event, kleur per event | normaal | grepen boven in de hoeken, curve met een middengreep | **event-envelope** met punten, vak in het midden om alles te verschuiven | Event FX: effecten op één event |
+| **REAPER** | naam in de item, alles instelbaar per thema | normaal of gelijkgericht, kleur per take | vorm kiezen met het wiel boven een fade | take-envelopes (volume, pan, toonhoogte) | overlappende items tonen zich in halve hoogte onder elkaar |
+| **Bitwig** | kop in de clipkleur | normaal | grepen in de hoeken | gain, pan en toonhoogte **per audio-event** in de inspector | een clip kan meerdere audio-events bevatten |
+| **Cubase** | naam, kleur per event | normaal | grepen, curve-editor bij dubbelklik | volume-greep midden boven, envelope met potlood | infolijn boven de tijdlijn met de waarden, direct te typen |
+
+Wat steeds terugkomt:
+
+1. **Rust tot je aanwijst.** Grepen voor fades, gain en lus verschijnen pas onder de muis (Ableton, Studio
+   One, Bitwig). Getallen staan er alleen als ze afwijken.
+2. **Een gain-lijn met punten** in de region, niet één waarde (Pro Tools, Studio One, REAPER, Cubase).
+3. **Fadevormen**: minstens lineair, exponentieel, logaritmisch, S-curve; te buigen met slepen of het wiel.
+4. **Kleur per region** naast kleur per spoor (allemaal).
+5. **Wat buiten de rand valt** zie je gedimd tijdens bijsnijden (Studio One, Bitwig, Logic): je ziet waar het
+   geluid nog doorloopt.
+6. **Een label tijdens slepen** met plek, lengte en verschuiving (Logic help tags, Cubase, Pro Tools), en een
+   lijn over alle sporen op het rasterpunt.
+
+## Hoe zij knippen en bewerken
+
+| Oplossing | Wie | Hoe |
+|---|---|---|
+| Smart Tool met zones | Pro Tools, Logic, Studio One, Cubase | boven selecteren, onder verplaatsen, hoeken fades, randen bijsnijden (hebben we) |
+| **Bewerkstanden** | Pro Tools (Shuffle, Slip, Spot, Grid), REAPER (ripple per spoor of alles), Cubase | Shuffle/ripple: weghalen of bijsnijden trekt wat erachter ligt mee. Spot: een getal intypen. Grid relatief of absoluut |
+| **Inhoud schuiven in de region** (slip) | Logic, Ableton, REAPER, Pro Tools | Alt+Mod slepen verschuift het geluid binnen dezelfde randen |
+| Knippen op de cursor of op de randen van een selectie | allemaal | Mod+E / B / S (hebben we) |
+| **Razor edits** | REAPER | gebieden over meerdere sporen, met gaten, los van de tijdselectie; knippen, kopiëren en verplaatsen werkt op alleen dat gebied |
+| **Bijsnijden tot de selectie of de cursor** | Pro Tools (Mod+T, A en S), Logic | één toets |
+| **Samenvoegen** | Pro Tools Heal, Logic Join, Ableton Consolidate (Mod+J) | stukken naast elkaar weer één region, of een nieuw bestand |
+| **Stilte strippen / knippen op transiënten** | Logic, Pro Tools, REAPER Dynamic Split | drempel, minimum lengte, marge ervoor en erna, met voorbeeld |
+| **Tab to transient**, snappen op nuldoorgang | Pro Tools, REAPER, Logic | de cursor springt naar de volgende aanzet; knippen klikt niet |
+| **Nudge** | Pro Tools, Logic | een vaste stap per toets (ms, frames, ticks), ook voor de inhoud of de rand |
+| **Bewerkgroepen** | Pro Tools, Logic, Cubase, Studio One | knip of verschuif op één spoor en alle sporen in de groep doen mee (drums met tien mics, orkest) |
+| Automatische crossfade bij overlap | REAPER, Ableton (4 ms), Logic | slepen over een andere region maakt meteen een fade |
+| Fades op veel regions tegelijk | Pro Tools (Mod+F dialoog), Logic | één keer instellen voor de hele selectie |
+| Tijd invoegen of weghalen in het hele stuk | Pro Tools, Logic, Studio One (arranger), Cubase | alles erachter schuift mee, ook tempo en markers |
+| Effecten op één region | Studio One Event FX, Pro Tools clip effects | EQ of compressor alleen op dit stuk, vóór het spoor |
+| Transpose en snelheid per region | Logic, Ableton, Bitwig | in de inspector |
+| Muis per handeling instelbaar | REAPER (mouse modifiers) | elke combinatie van zone, toets en klik kies je zelf |
+| Scrubben en een luistergereedschap | Pro Tools, Logic, Studio One | slepen speelt af onder de muis |
+
+## Voorstel voor OhMyDAW
+
+Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templates en (rekenwerk) in
+`verify:theory`.
+
+1. **Rustig tekenen**: grepen voor fades en volume pas bij aanwijzen; gedimd geluid buiten de rand tijdens
+   bijsnijden; label met plek en lengte tijdens slepen; snaplijn over alle sporen; kleur per region
+   (`Region.color`); gedempte en vergrendelde regions met een eigen uiterlijk.
+2. **Fadevormen en crossfades**: vorm per fade (lineair, exponentieel, logaritmisch, S), buigen door te slepen
+   in de fade of met het wiel, crossfade gelijk vermogen of gelijke versterking, automatische crossfade bij
+   overlap (aan/uit), fades op alle geselecteerde regions. Ook in de motor (`arrange.rs`) en de export,
+   `verify:parity` erbij.
+3. **Gain-lijn met punten** in de region (zoals clip gain), vóór de inserts, ook in motor en export.
+4. **Slip, nudge en Spot**: inhoud schuiven met Alt+Mod, nudge-stap per toets, een veld om plek en lengte te
+   typen (in de inspector, zoals de infolijn van Cubase).
+5. **Bewerkstanden**: Slip (zoals nu), Shuffle/ripple (per spoor of alle sporen), Grid relatief; een knop in de
+   gereedschapsbalk.
+6. **Bewerkgroepen**: een groep (we hebben ze al als bus) kan ook "samen bewerken": knippen, verschuiven,
+   bijsnijden, fades en quantize gaan op alle leden tegelijk, fasevast.
+7. **Samenvoegen** (heal als het naadloos is, anders consolideren tot een nieuw bestand), **bijsnijden tot
+   selectie of cursor**, **stilte strippen**, **tab to transient** en **snappen op nuldoorgang**. Transiënten
+   hebben we al (`src/lib/transients.ts`).
+8. **Tijd invoegen en weghalen** over het hele stuk, met tempo, markers en automation mee.
+9. Later: razor-gebieden zoals REAPER, effecten per region, transpose per region, muis per handeling instelbaar
+   (past bij de sneltoetsen-templates), scrubben.
+
+Hetzelfde geldt voor MIDI-blokken en drumblokken: fades vallen weg, de rest (kleur, slip, nudge, bewerkstanden,
+groepen, tijd invoegen) moet daar precies zo werken.
