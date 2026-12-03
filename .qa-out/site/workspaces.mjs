@@ -70,7 +70,7 @@ await p.screenshot({ path: `${out}/ws-vo-new.png` });
 
 // eigen workspace bewaren
 await p.locator("button.m:has-text('View')").click();
-await p.locator(".viewdrop button:has-text('Save as workspace')").click();
+await p.locator(".viewdrop button:has-text('Save current setup as workspace')").click();
 await p.locator(".asktext").fill("Mijn VO");
 await p.keyboard.press("Enter");
 await p.waitForTimeout(300);

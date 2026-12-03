@@ -192,8 +192,9 @@ nooit een tweede.
   Stemacteren): `src/lib/workspace.ts`. Een workspace is indeling (Layout), linialen, raster, Click (aan,
   verborgen), Always recording (`captureSettings`) en de sporen waarmee een nieuw project begint (`starter`,
   via een verborgen veld `starter` in het formulier, `projectFromForm`). Ingebouwd: Default en Voice-over
-  (balk zonder grid/tempo/tap/countIn/loop, alleen tijd bovenaan, raster uit, Click uit en verborgen, Always
-  recording uit, spoor "VO"). Eigen workspaces per computer (`ohmydaw-workspace`, `ohmydaw-workspaces`) en met een
+  (balk zonder grid/tempo/tap/countIn/loop, alleen tijd bovenaan, raster uit, Click uit en verborgen, masterbaan
+  verborgen (`WorkspaceStudio.hideMaster`, `__master` in `hiddenLanes`; de mixer houdt hem), geen oogje en Automation
+  boven de koppen, Always recording uit, spoor "VO"). Eigen workspaces per computer (`ohmydaw-workspace`, `ohmydaw-workspaces`) en met een
   account in `users.prefs.workspaces` (3-12-2026): `pullWorkspaces` bij openen van Projects en de studio, elke
   wijziging gaat erheen; samenvoegen zonder verlies (`mergeWorkspaces` in `workspaceClean.ts`, ook op de server),
   weggooien telt overal (`ohmydaw-workspaces-deleted`, `deleted`). Welke actief is blijft per computer. Test:
@@ -202,7 +203,7 @@ nooit een tweede.
   actieve workspace. Een template (sporen, routing, plug-ins) is iets anders: zie **Projecttemplates**.
   **De standaard** (wat een nieuwe gebruiker ziet, Jasper wil dit altijd precies weten): alle panelen dicht
   (rand: inspector links, Tracks en Panel rechts, `PANEL_HOME`), spoorkoppen rechts, balk bovenaan compleet
-  (links Edit|Mix, raster, tempo; midden transport en LL; rechts 1234, PRE, stemapparaat; luidheid uit; PRE en LL
+  (links Edit|Mix, raster, tempo; midden transport en LL; rechts 1234, PRE, stemapparaat; PRE en LL
   alleen in de app), boven de koppen +, oogje en Automation, Bars|Beats bovenaan en de tijd onderaan (Key, Chords en Markers uit), raster 1 maat, Click aan, Click en
   Master 34 px (`PSEUDO_LOW`, één rij met liggende fader), Always recording 10 min zichtbaar, eerste spoor
   "Guitar". Dubbelklik op een lege plek in een spoorkop opent of sluit de inspector (groep: in- en uitklappen).
@@ -607,7 +608,8 @@ nooit een tweede.
   histogram van 0,05 LU, true peak 4x met 16 tikken per fase, geen allocatie na `new`); master in `Player.loud`, tot 4
   sporen na fader en pan in `Mixdown.watch`/`loud` (`feed_watch`, stilte als het spoor niets gaf); reset bij elke start of
   sprong. Commando `engine_loudness(tracks, reset)` (`Shared.loud*`, rekenthread schrijft na elk blok). Scherm:
-  `LoudnessMeter.tsx` als balkblok `loudness` (`TOOL_HIDDEN`: standaard uit, Layout rev 3; Voice-over toont hem), klik
+  `LoudnessMeter.tsx` (sinds 3-12-2026 niet meer in de balk, Jasper: "Laat hem weg"; het blok `loudness` is uit
+  `TOOL_ITEMS`/`TOOL_BLOCKS`, oude indelingen laten het vallen; de meting en het exportdoel blijven), klik
   Master wisselt naar het gekozen spoor, klik I reset, I kleurt naar het exportdoel, TP rood boven het plafond.
   **Export met doel**: `src/lib/loudness.ts` (`measureLoudness` exact met alle blokken, `normalizeGain`), `applyLoudness`
   in `bounce`/`bounceViaEngine` (alleen de mix, stems niet; nooit boven het plafond, dan `limited`). `export.loudness` in
@@ -626,7 +628,8 @@ nooit een tweede.
   histogram van 0,05 LU, true peak 4x met 16 tikken per fase, geen allocatie na `new`); master in `Player.loud`, tot 4
   sporen na fader en pan in `Mixdown.watch`/`loud` (`feed_watch`, stilte als het spoor niets gaf); reset bij elke start of
   sprong. Commando `engine_loudness(tracks, reset)` (`Shared.loud*`, rekenthread schrijft na elk blok). Scherm:
-  `LoudnessMeter.tsx` als balkblok `loudness` (`TOOL_HIDDEN`: standaard uit, Layout rev 3; Voice-over toont hem), klik
+  `LoudnessMeter.tsx` (sinds 3-12-2026 niet meer in de balk, Jasper: "Laat hem weg"; het blok `loudness` is uit
+  `TOOL_ITEMS`/`TOOL_BLOCKS`, oude indelingen laten het vallen; de meting en het exportdoel blijven), klik
   Master wisselt naar het gekozen spoor, klik I reset, I kleurt naar het exportdoel, TP rood boven het plafond.
   **Export met doel**: `src/lib/loudness.ts` (`measureLoudness` exact met alle blokken, `normalizeGain`), `applyLoudness`
   in `bounce`/`bounceViaEngine` (alleen de mix, stems niet; nooit boven het plafond, dan `limited`). `export.loudness` in

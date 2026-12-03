@@ -18,6 +18,8 @@ export interface WorkspaceStudio {
   click: boolean;
   /** Het Click-spoor verborgen. */
   hideClick: boolean;
+  /** De baan van de master in Edit verborgen (in de mixer blijft hij staan). */
+  hideMaster?: boolean;
   /** Scherp volgt de selectie: het aangeklikte spoor staat klaar om op te nemen. */
   armFollows?: boolean;
   /** Waar het videovenster staat: zwevend of in het zijpaneel (videospoor). */
@@ -64,6 +66,7 @@ export function cleanWorkspaces(x: unknown): Workspace[] {
           grid: typeof w.studio?.grid === "number" ? w.studio.grid : 1,
           click: w.studio?.click !== false,
           hideClick: w.studio?.hideClick === true,
+          hideMaster: w.studio?.hideMaster === true,
           armFollows: w.studio?.armFollows === true,
           ...(w.studio?.video === "float" || w.studio?.video === "dock" ? { video: w.studio.video } : {}),
         },

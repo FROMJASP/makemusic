@@ -8,7 +8,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { StudioDict } from "@/i18n/studio";
-import { LoudnessMeter } from "./LoudnessMeter";
 import { AutoIcon, EyeIcon, PlusIcon, TunerIcon } from "./ToolIcons";
 import { cleanZones, DEFAULT_ZONES, HEAD_ITEMS, layoutNow, setLayout, TOOL_HIDDEN, TOOLBAR_PLACES, type ToolBlock, type ToolbarPlace, type ToolItem, type ToolZone, type ToolZones } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
@@ -177,7 +176,6 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
         {item("tuner", <button className="b cibtn tunerbtn"><TunerIcon /></button>)}
       </div>
     ),
-    loudness: item("loudness", <LoudnessMeter track={null} active={false} preview />),
   };
 
   /** De blokken van een zone, met tijdens het slepen een streep waar het blok landt. */

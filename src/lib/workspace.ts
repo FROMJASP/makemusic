@@ -26,7 +26,7 @@ export const BUILT_IN: Workspace[] = [
     name: "Default",
     builtIn: true,
     layout: base(),
-    studio: { rulers: { ...ALL_OFF, bars: true, minsec: true }, grid: 1, click: true, hideClick: false, armFollows: false },
+    studio: { rulers: { ...ALL_OFF, bars: true, minsec: true }, grid: 1, click: true, hideClick: false, hideMaster: false, armFollows: false },
     capture: { seconds: 10 * 60, visible: true },
   },
   {
@@ -35,7 +35,7 @@ export const BUILT_IN: Workspace[] = [
     builtIn: true,
     // Het beeld in het zijpaneel rechts, breed genoeg om te kijken (videospoor, docs/video.md).
     layout: { ...base(), timeBottom: false, toolbar: { place: "top", hide: ["grid", "tempo", "tap", "countIn", "loop", "tuner", "showHidden", "automation"] }, widths: { ...base().widths, panel: 440 } },
-    studio: { rulers: { ...ALL_OFF, minsec: true }, grid: 0, click: false, hideClick: true, armFollows: true, video: "dock" },
+    studio: { rulers: { ...ALL_OFF, minsec: true }, grid: 0, click: false, hideClick: true, hideMaster: true, armFollows: true, video: "dock" },
     capture: { seconds: 0, visible: false },
     starter: [{ name: "VO" }],
     // Een stem op -16 LUFS met een piek van hooguit -1 dBTP: podcast, en veilig voor de meeste platforms.

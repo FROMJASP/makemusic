@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.68.0",
+    title: "A calmer Voice-over workspace",
+    items: [
+      "Voice-over hides the master lane and the hide and automation buttons above the tracks. The master is still in the mixer.",
+      "The loudness meter is gone from the toolbar. Export still reaches your loudness target and tells you the LUFS afterwards.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.67.0",
     title: "More in the toolbar, the instrument on top of the strip",
     items: [

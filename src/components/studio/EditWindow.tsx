@@ -58,7 +58,6 @@ import { encodeWav } from "@/lib/wav";
 import { HeaderCustomizer } from "./HeaderCustomizer";
 import { ToolbarCustomizer } from "./ToolbarCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
-import { LoudnessMeter } from "./LoudnessMeter";
 import { VOICE } from "@/i18n/voice";
 import { activeWorkspace, allWorkspaces, applyWorkspace, pullWorkspaces, saveWorkspace, useWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
 import { dropMenuOwner, setMenuOwner } from "@/lib/appMenu";
@@ -607,12 +606,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setGrid(0);
     } else setGrid(w.grid);
     setClick(w.click);
-    setHiddenLanes((l) => (w.hideClick ? (l.includes("__click") ? l : [...l, "__click"]) : l.filter((x) => x !== "__click")));
+    // Click en de masterbaan verborgen of zichtbaar zoals de workspace zegt (de mixer houdt de master).
+    const lane = (l: string[], id: string, hide: boolean) => (hide ? (l.includes(id) ? l : [...l, id]) : l.filter((x) => x !== id));
+    setHiddenLanes((l) => lane(lane(l, "__click", w.hideClick), "__master", !!w.hideMaster));
     setArmFollows(!!w.armFollows);
     if (w.video) setVideoWin(w.video);
   };
   /** De huidige stand, om als eigen workspace te bewaren. */
-  const wsStudioNow = (): WorkspaceStudio => ({ rulers, grid, click, hideClick: hiddenLanes.includes("__click"), armFollows, ...(videoWin !== "off" ? { video: videoWin } : {}) });
+  const wsStudioNow = (): WorkspaceStudio => ({ rulers, grid, click, hideClick: hiddenLanes.includes("__click"), hideMaster: hiddenLanes.includes("__master"), armFollows, ...(videoWin !== "off" ? { video: videoWin } : {}) });
   // Een nieuw project (nog nooit iets bewaard in de studio) begint zoals de gekozen workspace:
   // in een effect, zodat de eerste tekening gelijk is aan die van de server.
   useEffect(() => {
@@ -5572,9 +5573,7 @@ tb("countIn") && (
         </div>
       </div>
     ),
-    loudness: tb("loudness") && (
-      <LoudnessMeter track={selected ?? null} trackName={tracks.find((t) => t.id === selected)?.name} target={exportSet.target === "master" ? exportSet.per.master.loudness : exportSet.target === "mix" && exportSet.per.mix.normalize.kind === "lufs" ? exportSet.per.mix.normalize : null} active={native} />
-    ),
+
   };
 
   return (

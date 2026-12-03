@@ -122,9 +122,12 @@ await p.locator(".viewdrop .wsrow", { hasText: "Voice-over" }).click();
 await p.waitForTimeout(600);
 ok((await p.locator(".tools .cibtn:not(.prbtn):not(.llbtn):not(.tunerbtn)").count()) === 0, "Voice-over: geen Count In");
 ok((await p.locator(".hdtools").first().locator(".hidtog, .autotog").count()) === 0, "Voice-over: geen Hide en Automation");
+ok((await p.locator(".lane.masterlane").count()) === 0, "Voice-over: geen masterbaan");
+ok((await p.locator(".tools .tloud").count()) === 0, "geen luidheidsmeter in de balk");
 await p.locator("button.m:has-text('View')").click();
 await p.locator(".viewdrop .wsrow", { hasText: "Default" }).click();
 await p.waitForTimeout(600);
+ok((await p.locator(".lane.masterlane").count()) === 1, "Default: masterbaan terug");
 
 // ---- 4. Instrument bovenaan de strook
 const lane0 = await p.locator(".lane.trk[data-track] > .tl").first().boundingBox();
