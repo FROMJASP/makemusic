@@ -26,11 +26,14 @@ use clack_extensions::log::{HostLog, HostLogImpl, LogSeverity};
 use clack_extensions::gui::{GuiApiType, GuiConfiguration, GuiSize, HostGui, HostGuiImpl, PluginGui, Window as ClapWindow};
 use clack_extensions::state::{HostState, HostStateImpl, PluginState};
 use clack_extensions::timer::{HostTimer, HostTimerImpl, PluginTimer, TimerId};
+#[cfg(unix)]
+use clack_extensions::posix_fd::{FdFlags, HostPosixFd, HostPosixFdImpl, PluginPosixFd};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use clack_host::prelude::*;
 
+use crate::places::{self, Place};
 use crate::proto::{b64, Command, PluginInfo, Reply};
 use crate::shm::{unpack, Shm, BATCH, MAX_FRAMES, MAX_SLOTS};
 use crate::signal::Signal;
@@ -54,6 +57,12 @@ struct Shared {
     gui_closed: AtomicBool,
     /// Timers van de plug-in: (id, periode in ms, laatste keer).
     timers: std::sync::Mutex<Vec<(u32, u32, std::time::Instant)>>,
+    /// Bestanden die de plug-in in onze lus wil (posix-fd, op Linux meestal zijn
+    /// X11-verbinding): (fd, CLAP-vlaggen). Zonder dit tekent een CLAP-venster op Linux niet.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    fds: std::sync::Mutex<Vec<(i32, u32)>>,
+    #[cfg(unix)]
+    posix_fd: OnceLock<Option<PluginPosixFd>>,
 }
 
 impl<'a> SharedHandler<'a> for Shared {
@@ -63,6 +72,8 @@ impl<'a> SharedHandler<'a> for Shared {
         let _ = self.ports.set(instance.get_extension());
         let _ = self.gui.set(instance.get_extension());
         let _ = self.timer.set(instance.get_extension());
+        #[cfg(unix)]
+        let _ = self.posix_fd.set(instance.get_extension());
     }
     fn request_restart(&self) {}
     fn request_process(&self) {}
@@ -118,6 +129,62 @@ impl HostTimerImpl for Main<'_> {
     }
 }
 
+#[cfg(unix)]
+impl HostPosixFdImpl for Main<'_> {
+    fn register_fd(&self, fd: std::os::unix::io::RawFd, flags: FdFlags) -> Result<(), HostError> {
+        let mut f = self.shared.fds.lock().unwrap();
+        if f.iter().any(|x| x.0 == fd) {
+            return Err(HostError::Message("fd staat er al"));
+        }
+        f.push((fd, flags.bits()));
+        log(&format!("posix-fd: fd {fd} aangemeld ({:?})", flags));
+        Ok(())
+    }
+    fn modify_fd(&self, fd: std::os::unix::io::RawFd, flags: FdFlags) -> Result<(), HostError> {
+        let mut f = self.shared.fds.lock().unwrap();
+        let x = f.iter_mut().find(|x| x.0 == fd).ok_or(HostError::Message("onbekende fd"))?;
+        x.1 = flags.bits();
+        Ok(())
+    }
+    fn unregister_fd(&self, fd: std::os::unix::io::RawFd) -> Result<(), HostError> {
+        self.shared.fds.lock().unwrap().retain(|x| x.0 != fd);
+        Ok(())
+    }
+}
+
+/// Welke bestanden iets hebben (zonder te wachten): (fd, CLAP-vlaggen die gebeurden).
+#[cfg(unix)]
+fn poll_fds(fds: &[(i32, u32)]) -> Vec<(i32, u32)> {
+    if fds.is_empty() {
+        return vec![];
+    }
+    let read = FdFlags::READ.bits();
+    let write = FdFlags::WRITE.bits();
+    let mut p: Vec<libc::pollfd> = fds
+        .iter()
+        .map(|&(fd, fl)| libc::pollfd { fd, events: (if fl & read != 0 { libc::POLLIN } else { 0 }) | (if fl & write != 0 { libc::POLLOUT } else { 0 }), revents: 0 })
+        .collect();
+    if unsafe { libc::poll(p.as_mut_ptr(), p.len() as libc::nfds_t, 0) } <= 0 {
+        return vec![];
+    }
+    p.iter()
+        .filter(|x| x.revents != 0)
+        .map(|x| {
+            let mut f = 0;
+            if x.revents & libc::POLLIN != 0 {
+                f |= read;
+            }
+            if x.revents & libc::POLLOUT != 0 {
+                f |= write;
+            }
+            if x.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                f |= FdFlags::ERROR.bits();
+            }
+            (x.fd, f)
+        })
+        .collect()
+}
+
 impl HostLatencyImpl for Main<'_> {
     fn changed(&self) {
         self.shared.latency_changed.store(true, Ordering::Release);
@@ -133,6 +200,8 @@ impl HostHandlers for Omd {
 
     fn declare_extensions(builder: &mut HostExtensions<Self>, _shared: &Self::Shared<'_>) {
         builder.register::<HostLog>().register::<HostState>().register::<HostLatency>().register::<HostGui>().register::<HostTimer>();
+        #[cfg(unix)]
+        builder.register::<HostPosixFd>();
     }
 }
 
@@ -346,20 +415,77 @@ struct App {
     #[cfg(target_os = "macos")]
     aus: HashMap<usize, crate::auhost::Inst>,
     editors: HashMap<usize, Editor>,
-    /// Waar een venster van een plug-in (per id) het laatst stond.
-    places: HashMap<String, winit::dpi::PhysicalPosition<i32>>,
+    /// Waar een venster van een plug-in (per id) het laatst stond en hoe groot het was,
+    /// ook over herstarts heen (`places.rs`). `order`: laatst gebruikt achteraan.
+    places: HashMap<String, Place>,
+    order: Vec<String>,
+    /// Er is iets veranderd dat nog op schijf moet (hooguit eens per seconde).
+    places_dirty: Option<std::time::Instant>,
     quit: bool,
 }
 
 impl App {
-    fn close_editor(&mut self, slot: usize, tell: bool) {
-        let Some(ed) = self.editors.remove(&slot) else { return };
-        let pid = self.insts.get(&slot).map(|i| i.plugin_id.clone()).or_else(|| self.vst_ids.get(&slot).cloned());
-        if let (Some(w), Some(pid)) = (&ed.window, pid) {
-            if let Ok(pos) = w.outer_position() {
-                self.places.insert(pid, pos);
-            }
+    fn plugin_id(&self, slot: usize) -> Option<String> {
+        self.insts.get(&slot).map(|i| i.plugin_id.clone()).or_else(|| self.vst_ids.get(&slot).cloned())
+    }
+
+    /// Plek en maat van het venster van `slot` onthouden (bewegen, slepen, sluiten).
+    fn remember(&mut self, slot: usize) {
+        let Some(pid) = self.plugin_id(slot) else { return };
+        let Some(Some(w)) = self.editors.get(&slot).map(|e| &e.window) else { return };
+        // Op de Mac zet `with_position` de plek van de inhoud, niet van de rand: met
+        // `outer_position` schoof het venster na elke herstart een titelbalk omhoog.
+        let pos = if cfg!(target_os = "macos") { w.inner_position() } else { w.outer_position() };
+        let Ok(pos) = pos else { return };
+        let size = w.inner_size().to_logical::<f64>(w.scale_factor());
+        let p = Place { x: pos.x, y: pos.y, w: Some(size.width), h: Some(size.height) };
+        if self.places.get(&pid) != Some(&p) {
+            self.places.insert(pid.clone(), p);
+            self.order.retain(|x| x != &pid);
+            self.order.push(pid);
+            self.places_dirty.get_or_insert_with(std::time::Instant::now);
         }
+    }
+
+    fn save_places(&mut self) {
+        if self.places_dirty.take().is_some() {
+            places::save(&self.places, &self.order);
+        }
+    }
+
+    /// Eigenschappen van een nieuw venster: de bewaarde plek, als die nog op een scherm ligt.
+    fn placed(&self, el: &ActiveEventLoop, pid: &str, attrs: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+        let Some(p) = self.places.get(pid) else { return attrs };
+        let screens: Vec<(i32, i32, u32, u32)> = el
+            .available_monitors()
+            .map(|m| {
+                let (o, s) = (m.position(), m.size());
+                (o.x, o.y, s.width, s.height)
+            })
+            .collect();
+        // Geen schermen bekend (komt voor onder sommige X11-opstellingen): de plek gewoon proberen.
+        if screens.is_empty() || places::on_screen(p, &screens) {
+            attrs.with_position(winit::dpi::PhysicalPosition::new(p.x, p.y))
+        } else {
+            attrs
+        }
+    }
+
+    /// De bewaarde maat terugzetten, als de plug-in van maat mag veranderen. Het venster
+    /// meldt de nieuwe maat met `Resized`, en daar krijgt de plug-in hem.
+    fn restore_size(&self, pid: &str, w: &winit::window::Window, resizable: bool) {
+        if !resizable {
+            return;
+        }
+        if let Some(Place { w: Some(width), h: Some(height), .. }) = self.places.get(pid) {
+            let _ = w.request_inner_size(winit::dpi::LogicalSize::new(*width, *height));
+        }
+    }
+
+    fn close_editor(&mut self, slot: usize, tell: bool) {
+        self.remember(slot);
+        self.save_places();
+        let Some(ed) = self.editors.remove(&slot) else { return };
         match (&ed.gui, self.insts.get_mut(&slot)) {
             (Some(gui), Some(inst)) => gui.destroy(&mut inst.instance.plugin_handle()),
             _ => {
@@ -419,15 +545,16 @@ impl App {
         } else {
             winit::dpi::PhysicalSize::new(size.width, size.height).into()
         };
-        let mut attrs = winit::window::Window::default_attributes()
+        let attrs = winit::window::Window::default_attributes()
             .with_title(title)
             .with_inner_size(inner)
             .with_resizable(resizable)
             .with_window_level(winit::window::WindowLevel::AlwaysOnTop);
-        if let Some(pos) = self.places.get(&inst.plugin_id) {
-            attrs = attrs.with_position(*pos);
-        }
+        let pid = inst.plugin_id.clone();
+        let attrs = self.placed(el, &pid, attrs);
         let window = el.create_window(attrs).map_err(|e| e.to_string())?;
+        let inst = self.insts.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
+        let mut h = inst.instance.plugin_handle();
         log(&format!("venster {slot}: {}x{} {:?}", size.width, size.height, window.inner_size()));
         if !api.uses_logical_size() {
             let _ = gui.set_scale(&mut h, window.scale_factor());
@@ -437,6 +564,7 @@ impl App {
         unsafe { gui.set_parent(&mut h, parent) }.map_err(|e| format!("{e:?}"))?;
         let _ = gui.show(&mut h);
         window.focus_window();
+        self.restore_size(&pid, &window, resizable);
         self.editors.insert(slot, Editor { window: Some(window), gui: Some(gui) });
         Ok(())
     }
@@ -445,14 +573,12 @@ impl App {
     #[cfg(target_os = "macos")]
     fn open_au_editor(&mut self, el: &ActiveEventLoop, slot: usize, title: &str) -> Result<(), String> {
         let pid = self.vst_ids.get(&slot).cloned().unwrap_or_default();
-        let mut attrs = winit::window::Window::default_attributes()
+        let attrs = winit::window::Window::default_attributes()
             .with_title(title)
             .with_inner_size(winit::dpi::LogicalSize::new(480u32, 320u32))
             .with_resizable(false)
             .with_window_level(winit::window::WindowLevel::AlwaysOnTop);
-        if let Some(p) = self.places.get(&pid) {
-            attrs = attrs.with_position(*p);
-        }
+        let attrs = self.placed(el, &pid, attrs);
         let window = el.create_window(attrs).map_err(|e| e.to_string())?;
         let content = native_parent(&window).ok_or("geen venster")?;
         let a = self.aus.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
@@ -467,7 +593,6 @@ impl App {
     /// Het venster van een VST3: een venster van ons met zijn `IPlugView` erin.
     fn open_vst_editor(&mut self, el: &ActiveEventLoop, slot: usize, title: &str) -> Result<(), String> {
         let pid = self.vst_ids.get(&slot).cloned().unwrap_or_default();
-        let place = self.places.get(&pid).copied();
         let v = self.vsts.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
         let (view, w, h, resizable) = v.create_view()?;
         // Op de Mac rekent een VST3 in punten, elders in pixels.
@@ -476,19 +601,22 @@ impl App {
         } else {
             winit::dpi::PhysicalSize::new(w as u32, h as u32).into()
         };
-        let mut attrs = winit::window::Window::default_attributes()
+        let attrs = winit::window::Window::default_attributes()
             .with_title(title)
             .with_inner_size(inner)
             .with_resizable(resizable)
             .with_window_level(winit::window::WindowLevel::AlwaysOnTop);
-        if let Some(p) = place {
-            attrs = attrs.with_position(p);
-        }
+        let attrs = self.placed(el, &pid, attrs);
         let window = el.create_window(attrs).map_err(|e| e.to_string())?;
+        // Op Linux moet het X11-venster bestaan voor de plug-in er zijn eigen venster in hangt.
+        #[cfg(all(unix, not(target_os = "macos")))]
+        window.set_visible(true);
         let parent = native_parent(&window).ok_or("geen venster")?;
+        let v = self.vsts.get_mut(&slot).ok_or("geen plug-in in dit vak")?;
         // SAFETY: het venster leeft tot close_editor (die eerst de view loskoppelt).
         unsafe { v.attach_view(view, parent) }?;
         window.focus_window();
+        self.restore_size(&pid, &window, resizable);
         self.editors.insert(slot, Editor { window: Some(window), gui: None });
         Ok(())
     }
@@ -522,6 +650,10 @@ impl App {
                 }
             }
         }
+        // VST3: bestanden en timers van zijn venster (Linux, `IRunLoop`).
+        for v in self.vsts.values() {
+            v.run.tick();
+        }
         // VST3: gewijzigde toestand, vertraging, een andere maat voor het venster.
         let mut vresize = vec![];
         for (slot, v) in self.vsts.iter() {
@@ -543,6 +675,15 @@ impl App {
                 let _ = win.request_inner_size(s);
             }
         }
+        // AUv3: zijn view kwam later (buiten ons proces): het venster op zijn maat.
+        #[cfg(target_os = "macos")]
+        for (slot, a) in self.aus.iter() {
+            if let Some((w, h)) = a.resize.borrow_mut().take() {
+                if let Some(Some(win)) = self.editors.get(slot).map(|e| &e.window) {
+                    let _ = win.request_inner_size(winit::dpi::LogicalSize::new(w, h));
+                }
+            }
+        }
         let now = std::time::Instant::now();
         let mut closed = vec![];
         for (slot, inst) in self.insts.iter_mut() {
@@ -557,6 +698,20 @@ impl App {
             });
             if cb {
                 inst.instance.call_on_main_thread_callback();
+            }
+            // Bestanden van de plug-in (posix-fd): wat iets te lezen of te schrijven heeft.
+            #[cfg(unix)]
+            {
+                let fds = inst.instance.access_shared_handler(|s| s.fds.lock().unwrap().clone());
+                let hits = poll_fds(&fds);
+                if !hits.is_empty() {
+                    if let Some(pfd) = inst.instance.access_shared_handler(|s| s.posix_fd.get().copied().flatten()) {
+                        let h = inst.instance.plugin_handle();
+                        for (fd, fl) in hits {
+                            pfd.on_fd(&h, fd, FdFlags::from_bits_truncate(fl));
+                        }
+                    }
+                }
             }
             // Timers van de plug-in (veel vensters tekenen daarmee).
             let due: Vec<u32> = inst.instance.access_shared_handler(|s| {
@@ -602,6 +757,9 @@ impl App {
         }
         for slot in closed {
             self.close_editor(slot, true);
+        }
+        if self.places_dirty.is_some_and(|t| t.elapsed() >= Duration::from_secs(1)) {
+            self.save_places();
         }
     }
 
@@ -763,6 +921,10 @@ impl ApplicationHandler<HostEvent> for App {
 
     fn window_event(&mut self, _el: &ActiveEventLoop, id: winit::window::WindowId, ev: WindowEvent) {
         let Some(slot) = self.editors.iter().find(|(_, e)| e.window.as_ref().is_some_and(|w| w.id() == id)).map(|(s, _)| *s) else { return };
+        if matches!(ev, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
+            // Ook onthouden als de host later crasht en het venster nooit netjes dichtgaat.
+            self.remember(slot);
+        }
         match ev {
             WindowEvent::CloseRequested => self.close_editor(slot, true),
             WindowEvent::Resized(size) => {
@@ -803,7 +965,10 @@ impl ApplicationHandler<HostEvent> for App {
             el.exit();
             return;
         }
-        el.set_control_flow(ControlFlow::WaitUntil(std::time::Instant::now() + Duration::from_millis(15)));
+        // Met een venster open vaker: plug-ins die op Linux via onze lus tekenen (posix-fd,
+        // IRunLoop) lopen anders schokkerig.
+        let every = if self.editors.is_empty() { 15 } else { 8 };
+        el.set_control_flow(ControlFlow::WaitUntil(std::time::Instant::now() + Duration::from_millis(every)));
     }
 }
 
@@ -1089,6 +1254,11 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
             }
         }
         let _ = proxy.send_event(HostEvent::Gone);
+        // De motor is weg (app dicht of gecrasht). Normaal stopt de lus nu; hangt de
+        // hoofdthread in een plug-in, dan blijven anders proces en vensters achter.
+        std::thread::sleep(Duration::from_secs(3));
+        eprintln!("plughost: hoofdthread hangt, stoppen");
+        std::process::exit(0);
     });
     let mut app = App {
         shm: shm.clone(),
@@ -1103,10 +1273,13 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
         #[cfg(target_os = "macos")]
         aus: HashMap::new(),
         editors: HashMap::new(),
-        places: HashMap::new(),
+        places: places::load(),
+        order: vec![],
+        places_dirty: None,
         quit: false,
     };
     let _ = event_loop.run_app(&mut app);
+    app.save_places();
     shm.quit().store(1, Ordering::Release);
     signal.post();
     0

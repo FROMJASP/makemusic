@@ -24,6 +24,7 @@ use vst3::Steinberg::Vst::ProcessModes_::kRealtime;
 use vst3::Steinberg::Vst::RestartFlags_::kLatencyChanged;
 use vst3::Steinberg::Vst::SymbolicSampleSizes_::kSample32;
 use vst3::Steinberg::*;
+use vst3::Steinberg::Linux::{IEventHandlerTrait, ITimerHandlerTrait};
 use vst3::{Class, ComPtr, ComWrapper, Interface};
 
 use crate::proto::PluginInfo;
@@ -484,12 +485,123 @@ impl IParameterChangesTrait for Changes {
     }
 }
 
-/// Het kader rond het venster van de plug-in: hij vraagt hier een andere maat.
+/// De runloop die een VST3 op Linux bij het kader vraagt (`Linux::IRunLoop`): zijn
+/// bestanden (meestal de X11-verbinding) en timers. Zonder dit tekent een
+/// VST3-venster op Linux niets en reageert het niet. De host roept `tick` aan in
+/// zijn eigen lus (elke paar ms); handlers worden daar op de hoofdthread geroepen,
+/// zoals de SDK dat wil. Op andere systemen vraagt niemand erom en blijft hij leeg.
+#[derive(Default)]
+pub struct RunLoop {
+    fds: Mutex<Vec<(ComPtr<Linux::IEventHandler>, i32)>>,
+    timers: Mutex<Vec<(ComPtr<Linux::ITimerHandler>, u64, std::time::Instant)>>,
+}
+
+impl RunLoop {
+    /// Bestanden die iets te lezen hebben en verlopen timers afhandelen. Geeft
+    /// terug of er iets geregistreerd is (dan wil de host vaker kijken).
+    pub fn tick(&self) -> bool {
+        // Eerst een kopie: een handler mag zichzelf in zijn eigen aanroep afmelden.
+        let fds: Vec<(ComPtr<Linux::IEventHandler>, i32)> = self.fds.lock().unwrap().clone();
+        let ready = ready_fds(&fds.iter().map(|(_, fd)| *fd).collect::<Vec<_>>());
+        for (h, fd) in &fds {
+            if ready.contains(fd) && self.fds.lock().unwrap().iter().any(|(x, f)| x.as_ptr() == h.as_ptr() && f == fd) {
+                unsafe { h.onFDIsSet(*fd) };
+            }
+        }
+        let now = std::time::Instant::now();
+        let due: Vec<ComPtr<Linux::ITimerHandler>> = {
+            let mut t = self.timers.lock().unwrap();
+            t.iter_mut()
+                .filter(|(_, ms, last)| now.duration_since(*last).as_millis() as u64 >= *ms)
+                .map(|(h, _, last)| {
+                    *last = now;
+                    h.clone()
+                })
+                .collect()
+        };
+        for h in due {
+            if self.timers.lock().unwrap().iter().any(|(x, _, _)| x.as_ptr() == h.as_ptr()) {
+                unsafe { h.onTimer() };
+            }
+        }
+        !fds.is_empty() || !self.timers.lock().unwrap().is_empty()
+    }
+
+    /// Alles los (venster dicht): een plug-in die vergeet af te melden, krijgt geen
+    /// aanroepen meer op een view die al weg is.
+    pub fn clear(&self) {
+        let fds = std::mem::take(&mut *self.fds.lock().unwrap());
+        let timers = std::mem::take(&mut *self.timers.lock().unwrap());
+        drop(fds);
+        drop(timers);
+    }
+
+    pub fn counts(&self) -> (usize, usize) {
+        (self.fds.lock().unwrap().len(), self.timers.lock().unwrap().len())
+    }
+}
+
+/// Welke van deze bestanden iets te lezen hebben (of een fout), zonder te wachten.
+#[cfg(unix)]
+pub fn ready_fds(fds: &[i32]) -> Vec<i32> {
+    if fds.is_empty() {
+        return vec![];
+    }
+    let mut p: Vec<libc::pollfd> = fds.iter().map(|fd| libc::pollfd { fd: *fd, events: libc::POLLIN, revents: 0 }).collect();
+    let n = unsafe { libc::poll(p.as_mut_ptr(), p.len() as libc::nfds_t, 0) };
+    if n <= 0 {
+        return vec![];
+    }
+    p.iter().filter(|x| x.revents != 0).map(|x| x.fd).collect()
+}
+#[cfg(not(unix))]
+pub fn ready_fds(_fds: &[i32]) -> Vec<i32> {
+    vec![]
+}
+
+/// Het kader rond het venster van de plug-in: hij vraagt hier een andere maat, en op
+/// Linux zijn runloop.
 pub struct Frame {
     pub resize: Arc<Mutex<Option<(i32, i32)>>>,
+    pub run: Arc<RunLoop>,
 }
 impl Class for Frame {
-    type Interfaces = (IPlugFrame,);
+    type Interfaces = (IPlugFrame, Linux::IRunLoop);
+}
+impl Linux::IRunLoopTrait for Frame {
+    unsafe fn registerEventHandler(&self, handler: *mut Linux::IEventHandler, fd: Linux::FileDescriptor) -> tresult {
+        let Some(h) = vst3::ComRef::from_raw(handler) else { return kInvalidArgument };
+        self.run.fds.lock().unwrap().push((h.to_com_ptr(), fd));
+        eprintln!("plughost: IRunLoop: fd {fd} aangemeld");
+        kResultOk
+    }
+    unsafe fn unregisterEventHandler(&self, handler: *mut Linux::IEventHandler) -> tresult {
+        // Buiten het slot loslaten: de laatste Release kan terugroepen.
+        let gone: Vec<_> = {
+            let mut f = self.run.fds.lock().unwrap();
+            let (out, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut *f).into_iter().partition(|(h, _)| h.as_ptr() == handler);
+            *f = keep;
+            out
+        };
+        drop(gone);
+        kResultOk
+    }
+    unsafe fn registerTimer(&self, handler: *mut Linux::ITimerHandler, ms: Linux::TimerInterval) -> tresult {
+        let Some(h) = vst3::ComRef::from_raw(handler) else { return kInvalidArgument };
+        self.run.timers.lock().unwrap().push((h.to_com_ptr(), ms.max(1), std::time::Instant::now()));
+        eprintln!("plughost: IRunLoop: timer van {ms} ms aangemeld");
+        kResultOk
+    }
+    unsafe fn unregisterTimer(&self, handler: *mut Linux::ITimerHandler) -> tresult {
+        let gone: Vec<_> = {
+            let mut t = self.run.timers.lock().unwrap();
+            let (out, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut *t).into_iter().partition(|(h, _, _)| h.as_ptr() == handler);
+            *t = keep;
+            out
+        };
+        drop(gone);
+        kResultOk
+    }
 }
 impl IPlugFrameTrait for Frame {
     unsafe fn resizeView(&self, view: *mut IPlugView, size: *mut ViewRect) -> tresult {
@@ -517,6 +629,8 @@ pub struct Inst {
     processor: ComPtr<IAudioProcessor>,
     pub view: Option<(ComPtr<IPlugView>, ComWrapper<Frame>)>,
     pub resize: Arc<Mutex<Option<(i32, i32)>>>,
+    /// Bestanden en timers van zijn venster (Linux).
+    pub run: Arc<RunLoop>,
 }
 
 /// Wat de audiothread van een VST3 heeft.
@@ -640,6 +754,7 @@ impl Inst {
             processor: processor.clone(),
             view: None,
             resize: Arc::new(Mutex::new(None)),
+            run: Arc::new(RunLoop::default()),
         };
         if let Some(s) = state {
             inst.set_state(s);
@@ -743,12 +858,13 @@ impl Inst {
         let kind = kPlatformTypeHWND;
         #[cfg(all(unix, not(target_os = "macos")))]
         let kind = kPlatformTypeX11EmbedWindowID;
-        let frame = ComWrapper::new(Frame { resize: self.resize.clone() });
+        let frame = ComWrapper::new(Frame { resize: self.resize.clone(), run: self.run.clone() });
         if let Some(fp) = frame.as_com_ref::<IPlugFrame>() {
             view.setFrame(fp.as_ptr());
         }
         if view.attached(parent, kind) != kResultOk {
             view.setFrame(ptr::null_mut());
+            self.run.clear();
             return Err("het venster wilde niet".into());
         }
         self.view = Some((view, frame));
@@ -762,6 +878,7 @@ impl Inst {
                 v.setFrame(ptr::null_mut());
             }
         }
+        self.run.clear();
     }
 
     /// Nieuwe maat van het venster (de gebruiker trok eraan).
@@ -887,3 +1004,87 @@ impl Proc {
     }
 }
 
+
+#[cfg(all(test, unix))]
+mod runloop_tests {
+    use super::*;
+    use std::sync::atomic::AtomicU32;
+    use vst3::Steinberg::Linux::IRunLoopTrait;
+
+    struct Fd(Arc<AtomicU32>, i32);
+    impl Class for Fd {
+        type Interfaces = (Linux::IEventHandler,);
+    }
+    impl Linux::IEventHandlerTrait for Fd {
+        unsafe fn onFDIsSet(&self, fd: Linux::FileDescriptor) {
+            assert_eq!(fd, self.1);
+            // Leeslezen zodat hij niet meer klaarstaat.
+            let mut b = [0u8; 16];
+            libc::read(fd, b.as_mut_ptr() as *mut c_void, b.len());
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    struct Tick(Arc<AtomicU32>);
+    impl Class for Tick {
+        type Interfaces = (Linux::ITimerHandler,);
+    }
+    impl Linux::ITimerHandlerTrait for Tick {
+        unsafe fn onTimer(&self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Zoals een plug-in het doet: het kader om `IRunLoop` vragen, een bestand en een timer
+    /// aanmelden, en de host roept ze in zijn lus.
+    #[test]
+    fn runloop_roept_bestanden_en_timers() {
+        let run = Arc::new(RunLoop::default());
+        let frame = ComWrapper::new(Frame { resize: Arc::new(Mutex::new(None)), run: run.clone() });
+        let pf = frame.as_com_ref::<IPlugFrame>().unwrap();
+        let rl = pf.cast::<Linux::IRunLoop>().expect("kader geeft IRunLoop");
+        let mut p = [0i32; 2];
+        assert_eq!(unsafe { libc::pipe(p.as_mut_ptr()) }, 0);
+        let hits = Arc::new(AtomicU32::new(0));
+        let ticks = Arc::new(AtomicU32::new(0));
+        let fd = ComWrapper::new(Fd(hits.clone(), p[0]));
+        let tm = ComWrapper::new(Tick(ticks.clone()));
+        let fdp = fd.as_com_ref::<Linux::IEventHandler>().unwrap().as_ptr();
+        let tmp = tm.as_com_ref::<Linux::ITimerHandler>().unwrap().as_ptr();
+        unsafe {
+            assert_eq!(rl.registerEventHandler(fdp, p[0]), kResultOk);
+            assert_eq!(rl.registerTimer(tmp, 5), kResultOk);
+        }
+        assert_eq!(run.counts(), (1, 1));
+        // Niets te lezen: geen aanroep.
+        run.tick();
+        assert_eq!(hits.load(Ordering::Relaxed), 0);
+        unsafe { libc::write(p[1], b"x".as_ptr() as *const c_void, 1) };
+        run.tick();
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+        run.tick();
+        assert_eq!(hits.load(Ordering::Relaxed), 1, "na lezen niet nog eens");
+        std::thread::sleep(std::time::Duration::from_millis(12));
+        run.tick();
+        assert!(ticks.load(Ordering::Relaxed) >= 1);
+        unsafe {
+            assert_eq!(rl.unregisterEventHandler(fdp), kResultOk);
+            assert_eq!(rl.unregisterTimer(tmp), kResultOk);
+        }
+        assert_eq!(run.counts(), (0, 0));
+        // De host hield een verwijzing vast en liet die weer los: alleen de onze is er nog.
+        drop(rl);
+        unsafe {
+            libc::close(p[0]);
+            libc::close(p[1]);
+        }
+        // Vergeten af te melden: `clear` (venster dicht) laat alles los.
+        unsafe { rl_register_again(&frame, fdp) };
+        run.clear();
+        assert_eq!(run.counts(), (0, 0));
+    }
+
+    unsafe fn rl_register_again(frame: &ComWrapper<Frame>, h: *mut Linux::IEventHandler) {
+        let rl = frame.as_com_ref::<IPlugFrame>().unwrap().cast::<Linux::IRunLoop>().unwrap();
+        rl.registerEventHandler(h, 99);
+    }
+}

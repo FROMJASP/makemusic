@@ -48,3 +48,4 @@ next-env.d.ts
 
 # statische studio voor de desktop-app (scripts/build-studio.mjs)
 /.studio-out/
+plugins/ci/out/

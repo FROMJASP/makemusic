@@ -44,6 +44,39 @@ jobs:
       # Projectmappen: veilig schrijven, versies, audio binnen het project, het slot.
       - run: cargo test -p ohmydaw-project
 
+  plugins:
+    name: Plug-in host on Linux (Xvfb, Surge XT)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y xvfb x11-utils imagemagick libxcursor1 libxrandr2 libxi6 libxkbcommon-x11-0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p ohmydaw-plugins
+      - name: Surge XT (CLAP and VST3) as test plug-in
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo surge-synthesizer/releases-xt --pattern 'surge-xt-linux-x64-*.deb' --dir /tmp/surge
+          sudo apt-get install -y /tmp/surge/*.deb
+      - run: cargo build -p ohmydaw-plugins --bins --examples
+      # Venster openen (VST3 via IRunLoop, CLAP via posix-fd), crash en vastlopen.
+      - run: xvfb-run -a -s "-screen 0 1600x1000x24" plugins/ci/linux-proef.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-host-linux
+          path: plugins/ci/out/
+
+  plugins-windows:
+    name: Plug-in host builds on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check -p ohmydaw-plugins --all-targets
+
   parity:
     name: Native engine sounds the same as the browser
     # Vast op 24.04: Playwright ondersteunt Chromium nog niet op nieuwere Ubuntu.

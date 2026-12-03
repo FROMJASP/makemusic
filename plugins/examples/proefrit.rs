@@ -9,6 +9,9 @@ use std::time::{Duration, Instant};
 use ohmydaw_plugins::bridge::{scan, Bridge, LoadSpec};
 
 fn main() {
+    if std::env::var_os("OHMYDAW_PLUGHOST_HANG_MS").is_none() {
+        std::env::set_var("OHMYDAW_PLUGHOST_HANG_MS", "3000");
+    }
     let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("ohmydaw-plughost");
     let (list, failed) = scan(&exe, &[]);
     println!("{} plug-ins gevonden, {} mislukt", list.len(), failed.len());
@@ -46,37 +49,69 @@ fn main() {
         println!("  400 buffers: zwaarste {:?} (budget bij 512 is 10,7 ms), {} gemist, energie {:.1}", worst, missed, energy);
     };
     run(&b);
-    // Het eigen venster: open, even laten staan (met geluid erdoor), schermafdruk, dicht.
-    match b.open_editor(loaded.slot, &format!("Proefrit: {}", loaded.name)) {
+    // Het eigen venster: open, even laten staan (met geluid erdoor), schermafdruk.
+    let wins = || {
+        if let Some(w) = std::env::var_os("WINLIST") {
+            let _ = std::process::Command::new(w).status();
+        }
+    };
+    let hold = || std::thread::sleep(Duration::from_millis(std::env::var("HOLD_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(1500)));
+    let editor = match b.open_editor(loaded.slot, &format!("Proefrit: {}", loaded.name)) {
         Ok(()) => {
             println!("venster open");
-            std::thread::sleep(Duration::from_millis(std::env::var("HOLD_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(1500)));
+            hold();
             if let Some(shot) = std::env::var_os("SHOT") {
                 let _ = std::process::Command::new("screencapture").args(["-x"]).arg(shot).status();
             }
+            wins();
             run(&b);
-            b.close_editor(loaded.slot);
-            println!("venster dicht");
+            true
         }
-        Err(e) => println!("venster: {e}"),
-    }
+        Err(e) => {
+            println!("venster: {e}");
+            false
+        }
+    };
     let st = b.get_state(loaded.slot);
     println!("toestand: {} bytes base64", st.as_ref().map(|s| s.len()).unwrap_or(0));
-    // Crash: de host hard doodmaken.
+    let back_again = |what: &str| {
+        let t = Instant::now();
+        let mut back = false;
+        while t.elapsed() < Duration::from_secs(40) {
+            let mut l = vec![0.1f32; 512];
+            let mut r = l.clone();
+            // Ondertussen gaat het geluid ongemoeid door.
+            if b.process(loaded.slot, &mut l, &mut r, true, Duration::from_millis(20)).is_some() {
+                back = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // Het venster gaat na het laden weer open; even wachten op de melding.
+        std::thread::sleep(Duration::from_millis(500));
+        println!("terug na {what}: {} in {:?} ({:?}), open vensters {:?}", back, t.elapsed(), b.take_events(), b.open_editors());
+        hold();
+        wins();
+    };
+    // Crash: de host hard doodmaken (met het venster open).
     let pid_kill = std::process::Command::new("pkill").args(["-9", "-f", "ohmydaw-plughost --plughost"]).status();
     println!("host doodgemaakt: {:?}", pid_kill.map(|s| s.success()));
-    let t = Instant::now();
-    let mut back = false;
-    while t.elapsed() < Duration::from_secs(20) {
-        let mut l = vec![0.1f32; 512];
-        let mut r = l.clone();
-        // Ondertussen gaat het geluid ongemoeid door.
-        if b.process(loaded.slot, &mut l, &mut r, true, Duration::from_millis(20)).is_some() {
-            back = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    println!("terug na crash: {} in {:?} ({:?})", back, t.elapsed(), b.take_events());
+    back_again("crash");
     run(&b);
+    // Vastlopen: de host bevriezen (SIGSTOP). De bewaker ziet dat hij niet meer tikt en
+    // stopt hem na OHMYDAW_PLUGHOST_HANG_MS (hier 3 s), en start een nieuwe.
+    let t = Instant::now();
+    let _ = std::process::Command::new("pkill").args(["-STOP", "-f", "ohmydaw-plughost --plughost"]).status();
+    println!("host bevroren");
+    back_again("vastlopen");
+    println!("  (bevroren tot terug: {:?})", t.elapsed());
+    run(&b);
+    if editor {
+        b.close_editor(loaded.slot);
+        println!("venster dicht, open vensters {:?}", b.open_editors());
+        if let Some(f) = ohmydaw_plugins::places::file() {
+            let saved = ohmydaw_plugins::places::load();
+            println!("plek bewaard in {}: {:?}", f.display(), saved.get(&p.id));
+        }
+    }
 }

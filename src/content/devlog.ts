@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.50.0",
+    title: "Plug-in windows on Linux, AUv3, and back after a crash",
+    items: [
+      "On Linux, VST3 and CLAP plug-in windows now open, draw and follow you when you resize them.",
+      "Audio Units that only come as AUv3 (many App Store plug-ins on the Mac) show their own window.",
+      "A plug-in crashed or froze? It comes back with your settings, and so does its window, in the same spot. A frozen plug-in no longer leaves a dead window on your screen.",
+      "Plug-in windows remember where they were and how big, also after you quit and reopen OhMyDAW. Unplugged the second screen? Then the window opens where you can see it.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.49.0",
     title: "Sidechain",
     items: [

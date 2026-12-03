@@ -6,8 +6,11 @@
 //! - Rekenen: de ingang komt via een render-callback uit het gedeelde geheugen,
 //!   `AudioUnitRender` schrijft de uitgang erheen. Float32, niet-geïnterleaved.
 //! - Toestand: de ClassInfo (een property list), binair bewaard.
-//! - Venster: de eigen Cocoa-view van de AU, anders Apple's algemene view
-//!   (AUGenericView uit CoreAudioKit: schuiven voor alle parameters).
+//! - Venster: de eigen Cocoa-view van de AU (AUv2), anders de view controller van
+//!   een AUv3 (`kAudioUnitProperty_RequestViewController`, ook als de AU buiten
+//!   ons proces draait: dan tekent het systeem zijn view op afstand in ons venster),
+//!   anders Apple's algemene view (AUGenericView uit CoreAudioKit: schuiven voor
+//!   alle parameters).
 
 #[cfg(target_os = "macos")]
 pub use imp::*;
@@ -24,7 +27,9 @@ pub use stub::*;
 
 #[cfg(target_os = "macos")]
 mod imp {
+    use std::cell::RefCell;
     use std::ffi::c_void;
+    use std::rc::Rc;
     use std::ptr;
     use std::sync::atomic::Ordering;
 
@@ -124,6 +129,7 @@ mod imp {
         fn AudioUnitRender(u: AudioUnit, flags: *mut u32, ts: *const TimeStamp, bus: u32, frames: u32, data: *mut BufferList) -> OSStatus;
         fn AudioUnitReset(u: AudioUnit, scope: u32, elem: u32) -> OSStatus;
         fn MusicDeviceMIDIEvent(u: AudioUnit, status: u32, data1: u32, data2: u32, offset: u32) -> OSStatus;
+        fn AudioComponentInstantiate(c: AudioComponent, options: u32, handler: &block2::Block<dyn Fn(AudioUnit, OSStatus)>);
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -135,6 +141,30 @@ mod imp {
         fn CFDataCreate(a: CFTypeRef, bytes: *const u8, len: isize) -> CFTypeRef;
         fn CFDataGetLength(d: CFTypeRef) -> isize;
         fn CFDataGetBytePtr(d: CFTypeRef) -> *const u8;
+        fn CFRunLoopRunInMode(mode: CFTypeRef, seconds: f64, return_after_source: u8) -> i32;
+        static kCFRunLoopDefaultMode: CFTypeRef;
+    }
+
+    /// Een AU die alleen asynchroon gemaakt mag worden (een AUv3 buiten ons proces,
+    /// `kAudioComponentFlag_RequiresAsyncInstantiation`): `AudioComponentInstantiate` en
+    /// wachten, met de runloop van de hoofdthread draaiend (het antwoord kan daar komen).
+    fn instantiate_async(c: AudioComponent) -> Result<AudioUnit, String> {
+        use std::sync::{Arc, Mutex};
+        let got: Arc<Mutex<Option<(usize, OSStatus)>>> = Arc::new(Mutex::new(None));
+        let g = got.clone();
+        let block = block2::RcBlock::new(move |u: AudioUnit, st: OSStatus| {
+            *g.lock().unwrap() = Some((u as usize, st));
+        });
+        // Buiten ons proces: een AUv3 die crasht neemt dan alleen zijn eigen proces mee.
+        unsafe { AudioComponentInstantiate(c, 1, &block) };
+        let t = std::time::Instant::now();
+        while t.elapsed() < std::time::Duration::from_secs(15) {
+            if let Some((u, st)) = *got.lock().unwrap() {
+                return if st == 0 && u != 0 { Ok(u as AudioUnit) } else { Err(format!("AU start niet ({st})")) };
+            }
+            unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 1) };
+        }
+        Err("AU antwoordt niet".into())
     }
 
     #[link(name = "CoreAudioKit", kind = "framework")]
@@ -159,6 +189,7 @@ mod imp {
     const PROP_MAX_FRAMES: u32 = 14;
     const PROP_RENDER_CALLBACK: u32 = 23;
     const PROP_COCOA_UI: u32 = 31;
+    const PROP_REQUEST_VIEW_CONTROLLER: u32 = 56;
 
     fn fourcc(s: &str) -> Option<u32> {
         let b = s.as_bytes();
@@ -234,6 +265,21 @@ mod imp {
         sr: f64,
         /// De Cocoa-view in ons venster (een NSView), als het venster open is.
         pub view: Option<*mut c_void>,
+        /// Het venster van een AUv3 (zijn view controller komt later, via een block).
+        v3: Option<Rc<RefCell<V3View>>>,
+        /// Een AUv3 meldt pas later hoe groot zijn view is: de host past het venster aan.
+        pub resize: Rc<RefCell<Option<(f64, f64)>>>,
+    }
+
+    /// Een AUv3-view die we aangevraagd hebben. `open` gaat uit bij sluiten: komt de view
+    /// controller daarna nog, dan hangen we hem nergens in.
+    struct V3View {
+        open: bool,
+        content: *mut c_void,
+        /// De view controller (de Copy-regel: wij laten hem los) en zijn view.
+        vc: *mut c_void,
+        view: *mut c_void,
+        resize: Rc<RefCell<Option<(f64, f64)>>>,
     }
 
     /// Dezelfde AU op de audiothread van de host (renderen mag vanaf een andere thread).
@@ -289,13 +335,16 @@ mod imp {
             if !name.is_null() {
                 unsafe { CFRelease(name) };
             }
+            let mut desc = Desc::default();
+            unsafe { AudioComponentGetDescription(c, &mut desc) };
             let mut unit: AudioUnit = ptr::null_mut();
-            let st = unsafe { AudioComponentInstanceNew(c, &mut unit) };
+            // Vlag 8: RequiresAsyncInstantiation (een AUv3 die niet in ons proces mag).
+            let st = if desc.flags & 8 != 0 { -1 } else { unsafe { AudioComponentInstanceNew(c, &mut unit) } };
             if st != 0 || unit.is_null() {
-                return Err(format!("AU start niet ({st})"));
+                unit = instantiate_async(c)?;
             }
             let sr = sample_rate as f64;
-            let inst = Inst { unit, sr, view: None };
+            let inst = Inst { unit, sr, view: None, v3: None, resize: Rc::new(RefCell::new(None)) };
             let mut proc_ = Proc { unit, input: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), side: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), sc_ch: 0, in_ch: 2, out_ch: 2, sample_time: 0.0, instrument: *k == "aumu", held: Default::default() };
             unsafe {
                 // Stereo, anders mono.
@@ -484,6 +533,13 @@ mod imp {
                 }
             }
             if view.is_null() {
+                // Een AUv3: om zijn view controller vragen. Het antwoord komt in een block, soms
+                // meteen, soms later op de hoofdthread (een AU buiten ons proces).
+                if let Some(size) = self.request_v3_view(content) {
+                    return Ok(size);
+                }
+            }
+            if view.is_null() {
                 // Apple's algemene view: een schuif per parameter.
                 let generic = AnyClass::get(c"AUGenericView").ok_or("geen venster")?;
                 let obj: *mut AnyObject = msg_send![generic, alloc];
@@ -500,6 +556,28 @@ mod imp {
             Ok((frame.size.width.max(200.0), frame.size.height.max(100.0)))
         }
 
+        /// AUv3: de view controller aanvragen en (als hij er is) in `content` hangen.
+        /// None: deze AU kent de vraag niet (AUv2), dan de algemene view.
+        unsafe fn request_v3_view(&mut self, content: *mut c_void) -> Option<(f64, f64)> {
+            use block2::RcBlock;
+            use objc2::runtime::AnyObject;
+            let state = Rc::new(RefCell::new(V3View { open: true, content, vc: ptr::null_mut(), view: ptr::null_mut(), resize: self.resize.clone() }));
+            let st = state.clone();
+            let unit = self.unit;
+            let block = RcBlock::new(move |vc: *mut AnyObject| {
+                attach_v3(&st, unit, vc);
+            });
+            let bp: *const block2::Block<dyn Fn(*mut AnyObject)> = &*block;
+            let ok = AudioUnitSetProperty(self.unit, PROP_REQUEST_VIEW_CONTROLLER, GLOBAL, 0, &bp as *const _ as *const c_void, std::mem::size_of::<*const c_void>() as u32);
+            if ok != 0 {
+                return None;
+            }
+            self.v3 = Some(state);
+            // Kwam het antwoord al (in ons proces): die maat. Anders een begin; de host past
+            // het venster aan zodra de view er is (`resize`).
+            Some(self.resize.borrow_mut().take().unwrap_or((480.0, 320.0)))
+        }
+
         pub fn close_view(&mut self) {
             use objc2::msg_send;
             use objc2::runtime::AnyObject;
@@ -508,7 +586,67 @@ mod imp {
                     let _: () = msg_send![v as *mut AnyObject, removeFromSuperview];
                 }
             }
+            if let Some(st) = self.v3.take() {
+                let mut s = st.borrow_mut();
+                s.open = false;
+                unsafe {
+                    if !s.view.is_null() {
+                        let _: () = msg_send![s.view as *mut AnyObject, removeFromSuperview];
+                    }
+                    if !s.vc.is_null() {
+                        let _: () = msg_send![s.vc as *mut AnyObject, release];
+                    }
+                }
+                s.vc = ptr::null_mut();
+                s.view = ptr::null_mut();
+            }
+            self.resize.borrow_mut().take();
         }
+    }
+
+    /// De view controller van een AUv3 is er (of niet): zijn view in ons venster hangen, of
+    /// bij geen view Apple's algemene view. Op de hoofdthread.
+    unsafe fn attach_v3(st: &Rc<RefCell<V3View>>, unit: AudioUnit, vc: *mut objc2::runtime::AnyObject) {
+        use objc2::msg_send;
+        use objc2::runtime::{AnyClass, AnyObject};
+        use objc2_foundation::{NSPoint, NSRect, NSSize};
+        let mut s = st.borrow_mut();
+        if !s.open {
+            // Het venster is al dicht: de view controller is van ons (Copy-regel), loslaten.
+            if !vc.is_null() {
+                let _: () = msg_send![vc, release];
+            }
+            return;
+        }
+        let view: *mut AnyObject = if vc.is_null() {
+            match AnyClass::get(c"AUGenericView") {
+                Some(g) => {
+                    let obj: *mut AnyObject = msg_send![g, alloc];
+                    msg_send![obj, initWithAudioUnit: AuRef(unit)]
+                }
+                None => ptr::null_mut(),
+            }
+        } else {
+            msg_send![vc, view]
+        };
+        if view.is_null() {
+            return;
+        }
+        let mut size: NSSize = if vc.is_null() { NSSize::new(0.0, 0.0) } else { msg_send![vc, preferredContentSize] };
+        if size.width < 1.0 || size.height < 1.0 {
+            let f: NSRect = msg_send![view, frame];
+            size = f.size;
+        }
+        if size.width < 50.0 || size.height < 50.0 {
+            size = NSSize::new(480.0, 320.0);
+        }
+        let _: () = msg_send![view, setFrame: NSRect::new(NSPoint::new(0.0, 0.0), size)];
+        // Meegroeien met het venster (breedte en hoogte).
+        let _: () = msg_send![view, setAutoresizingMask: 18usize];
+        let _: () = msg_send![s.content as *mut AnyObject, addSubview: view];
+        s.vc = vc as *mut c_void;
+        s.view = view as *mut c_void;
+        *s.resize.borrow_mut() = Some((size.width, size.height));
     }
 
     impl Drop for Inst {

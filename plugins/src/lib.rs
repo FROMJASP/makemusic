@@ -6,6 +6,7 @@
 
 pub mod bridge;
 pub mod host;
+pub mod places;
 pub mod proto;
 pub mod shm;
 pub mod rt;

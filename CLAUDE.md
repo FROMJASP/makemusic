@@ -616,8 +616,22 @@ nooit een tweede.
   ohmydaw-engine --example pdc` (tikken op dezelfde plek, export gelijk aan afspelen). **Export met
   plug-ins** (0.28.0): `BounceJob` (eigen speler, eigen host in offline-stand, buiten het motorslot),
   `engine_bounce`, `engineBounce.ts`; alleen als een project plug-ins heeft (`usesPlugins`), anders de
-  gewone export. Sidechain via de tweede ingangsbus: zie **Sidechain**. Nog niet: posix-fd voor Linux, AUv3-vensters,
-  VST3-vensters op Linux.
+  gewone export. Sidechain via de tweede ingangsbus: zie **Sidechain**.
+  **Linux, AUv3 en opruimen** (3-12-2026, 0.50.0): VST3 op Linux vraagt het kader om `Linux::IRunLoop` (`RunLoop` in
+  vst3host.rs: fd's en timers, `tick` in de lus van de host, `clear` bij sluiten); CLAP op Linux krijgt posix-fd
+  (`HostPosixFd`, `poll_fds` in `tick`). Met een venster open tikt de host elke 8 ms. AUv3: geen CocoaUI, dan
+  `kAudioUnitProperty_RequestViewController` met een block (`attach_v3`, ook als het antwoord later komt; de host past
+  het venster aan via `resize`); een AU met `RequiresAsyncInstantiation` laadt via `AudioComponentInstantiate`.
+  Plek en maat per plug-in-id in `plugin-windows.json` (`places.rs`, in de instellingenmap van het systeem;
+  `OHMYDAW_PLUGWIN_FILE`), bewaard bij bewegen en sluiten, alleen gebruikt als hij nog op een scherm ligt (op de Mac
+  `inner_position`, anders schoof het venster per herstart een titelbalk omhoog). Na een crash zet de bridge de open
+  vensters terug (`editors`, `open_editors`); een host waarvan de hoofdthread 30 s niet tikt zonder lopend verzoek
+  wordt gestopt en herstart (`OHMYDAW_PLUGHOST_HANG_MS`); een host zonder motor stopt na 3 s ook als zijn hoofdthread
+  hangt. Testen: `proefrit` (crash en bevriezen met het venster open, `WINLIST=<script>`), CI-job `plugins`
+  (`plugins/ci/linux-proef.sh`: Surge XT CLAP en VST3 onder Xvfb, schermafdrukken als artifact) en `plugins-windows`.
+  AUv3 op de Mini niet echt te testen: de AudioComponentRegistrar draait daar als root zonder GUI-sessie en ziet
+  extensies van iam niet. Een test-AUv3 bouwen: `plugins/ci/auv3/build.sh` (in een gewone Mac-sessie).
+  Nog niet: AUv3 op een Mac met GUI-sessie nagelopen, Wayland zonder XWayland.
 - **Geen browsermenu in de studio** (`Hotkeys.tsx`); eigen menu's via
   `ContextMenu.tsx`: Click (accent, alleen bij opnemen, volume), Count In (1, 2
   of 4 maten, alleen bij opnemen) en regions.

@@ -69,6 +69,9 @@ pub struct Bridge {
     next_req: AtomicU64,
     /// Welke vakken bezet zijn en wat erin hoort (voor na een crash).
     slots: Mutex<HashMap<usize, LoadSpec>>,
+    /// Welke vensters open staan (vak, titel): na een crash gaan die weer open, op hun
+    /// bewaarde plek. De host meldt zelf als de gebruiker er een sluit.
+    editors: Arc<Mutex<HashMap<usize, String>>>,
     /// De host is weg of start opnieuw: niet wachten, geluid ongemoeid door.
     down: AtomicBool,
     closing: AtomicBool,
@@ -107,6 +110,7 @@ impl Bridge {
             events: Arc::new(Mutex::new(vec![])),
             next_req: AtomicU64::new(1),
             slots: Mutex::new(HashMap::new()),
+            editors: Arc::new(Mutex::new(HashMap::new())),
             down: AtomicBool::new(true),
             closing: AtomicBool::new(false),
             gen: AtomicU32::new(0),
@@ -117,16 +121,29 @@ impl Bridge {
             crashes: AtomicU64::new(0),
         });
         b.spawn()?;
-        // De bewaker: is de host weg, dan opnieuw.
+        // De bewaker: is de host weg, dan opnieuw. Hangt hij (zijn hoofdthread tikt niet meer,
+        // terwijl er niets gevraagd wordt), dan stoppen we hem: anders blijven zijn vensters
+        // bevroren staan en komt er nooit een nieuwe.
         let weak = Arc::downgrade(&b);
+        let mut stalled = (0u32, Instant::now());
         std::thread::Builder::new().name("ohmydaw-plughost-watch".into()).spawn(move || loop {
             std::thread::sleep(Duration::from_millis(200));
             let Some(b) = weak.upgrade() else { break };
             if b.closing.load(Ordering::Acquire) {
                 break;
             }
+            let alive = b.shm.alive().load(Ordering::Relaxed);
+            if alive != stalled.0 || !b.pending.lock().unwrap().is_empty() {
+                stalled = (alive, Instant::now());
+            }
             let gone = match b.proc.lock().unwrap().as_mut() {
-                Some(p) => !matches!(p.child.try_wait(), Ok(None)),
+                Some(p) => {
+                    if stalled.1.elapsed() > hang_limit() {
+                        let _ = p.child.kill();
+                        stalled = (alive, Instant::now());
+                    }
+                    !matches!(p.child.try_wait(), Ok(None))
+                }
                 None => true,
             };
             if gone {
@@ -140,6 +157,14 @@ impl Bridge {
                     for (slot, spec) in list {
                         b.shm.ready(slot).store(0, Ordering::Release);
                         let _ = b.load_into(slot, &spec);
+                    }
+                    // De vensters die open stonden weer open (de host weet hun plek nog).
+                    let open: Vec<(usize, String)> = b.editors.lock().unwrap().iter().map(|(k, v)| (*k, v.clone())).collect();
+                    for (slot, title) in open {
+                        if b.open_editor(slot, &title).is_err() {
+                            b.editors.lock().unwrap().remove(&slot);
+                            b.events.lock().unwrap().push(Event::EditorClosed(slot));
+                        }
                     }
                     b.events.lock().unwrap().push(Event::Restarted);
                 }
@@ -163,6 +188,7 @@ impl Bridge {
         let stdout = child.stdout.take().expect("stdout");
         let pending = self.pending.clone();
         let events = self.events.clone();
+        let editors = self.editors.clone();
         std::thread::Builder::new().name("ohmydaw-plughost-read".into()).spawn(move || {
             for line in BufReader::new(stdout).lines() {
                 let Ok(line) = line else { break };
@@ -176,7 +202,10 @@ impl Bridge {
                     None => match r {
                         Reply::Dirty { slot } => events.lock().unwrap().push(Event::Dirty(slot as usize)),
                         Reply::Latency { slot, frames } => events.lock().unwrap().push(Event::Latency(slot as usize, frames)),
-                        Reply::EditorClosed { slot } => events.lock().unwrap().push(Event::EditorClosed(slot as usize)),
+                        Reply::EditorClosed { slot } => {
+                            editors.lock().unwrap().remove(&(slot as usize));
+                            events.lock().unwrap().push(Event::EditorClosed(slot as usize))
+                        }
                         _ => {}
                     },
                 }
@@ -249,6 +278,7 @@ impl Bridge {
 
     pub fn unload(&self, slot: usize) {
         self.slots.lock().unwrap().remove(&slot);
+        self.editors.lock().unwrap().remove(&slot);
         self.shm.ready(slot).store(0, Ordering::Release);
         let _ = self.ask(|req| Command::Unload { req, slot: slot as u32 }, Duration::from_secs(5));
     }
@@ -278,10 +308,20 @@ impl Bridge {
 
     /// Het eigen venster van de plug-in openen (of naar voren halen).
     pub fn open_editor(&self, slot: usize, title: &str) -> Result<(), String> {
-        self.ask(|req| Command::OpenEditor { req, slot: slot as u32, title: title.to_string() }, Duration::from_secs(15)).map(|_| ())
+        self.ask(|req| Command::OpenEditor { req, slot: slot as u32, title: title.to_string() }, Duration::from_secs(15))?;
+        self.editors.lock().unwrap().insert(slot, title.to_string());
+        Ok(())
+    }
+
+    /// Welke vensters nu open staan (vakken).
+    pub fn open_editors(&self) -> Vec<usize> {
+        let mut v: Vec<usize> = self.editors.lock().unwrap().keys().copied().collect();
+        v.sort();
+        v
     }
 
     pub fn close_editor(&self, slot: usize) {
+        self.editors.lock().unwrap().remove(&slot);
         let _ = self.ask(|req| Command::CloseEditor { req, slot: slot as u32 }, Duration::from_secs(5));
     }
 
@@ -591,6 +631,13 @@ impl Drop for Bridge {
         }
         let _ = std::fs::remove_file(&self.shm_path);
     }
+}
+
+/// Zo lang mag de hoofdthread van de host stilstaan (zonder lopend verzoek) voor we hem
+/// stoppen. Ruim: een plug-in met een eigen dialoog (bestand kiezen) houdt hem soms even
+/// vast. `OHMYDAW_PLUGHOST_HANG_MS` voor testen.
+fn hang_limit() -> Duration {
+    std::env::var("OHMYDAW_PLUGHOST_HANG_MS").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis).unwrap_or(Duration::from_secs(30))
 }
 
 /// Plug-ins zoeken, in een eigen proces (`exe --plugscan`). Crasht er een bij

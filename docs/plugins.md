@@ -7,7 +7,46 @@ Stap 2 en 3 zijn er als beta (app 0.25.0): crate `plugins/` (`ohmydaw-plugins`),
 `clack-host`, hostproces = de app zelf met `--plughost`, scannen met `--plugscan`. Stap 4 (vensters) in
 app 0.27.0, samen met stap 6 (VST3) en 7 (AU). Stap 8 (PDC) en 9
 (export via de motor) in 0.28.0. Daarmee is het plan af. Nog niet (buiten dit plan): instrumenten en
-MIDI, automation van plug-in-parameters, AUv3-vensters, VST3-vensters op Linux. Sidechain (tweede ingangsbus) kwam in 0.49.0: `docs/sidechain.md`.
+MIDI, automation van plug-in-parameters. Sidechain (tweede ingangsbus) kwam in 0.49.0: `docs/sidechain.md`.
+Linux-vensters (VST3 via `IRunLoop`, CLAP via posix-fd), AUv3-vensters en het opruimen na een crash kwamen in
+0.50.0: zie "Linux, AUv3 en opruimen" hieronder.
+
+## Linux, AUv3 en opruimen (3-12-2026, 0.50.0)
+
+- **VST3 op Linux**: een plug-in vraagt zijn `IPlugFrame` om `Linux::IRunLoop` en meldt daar zijn
+  bestanden (meestal de X11-verbinding) en timers. `RunLoop` in `vst3host.rs` bewaart ze (met een eigen
+  verwijzing), de host roept `tick` in zijn eigen lus aan: `poll` zonder wachten, `onFDIsSet` voor wat
+  iets te lezen heeft, `onTimer` voor verlopen timers. Een handler mag zichzelf in zijn eigen aanroep
+  afmelden (we werken op een kopie). Sluiten ruimt alles op (`clear`), ook wat de plug-in vergat.
+  Het X11-venster wordt zichtbaar gemaakt voor `attached`.
+- **CLAP op Linux**: `HostPosixFd` (posix-fd-support): `register_fd`/`modify_fd`/`unregister_fd`, en in
+  `tick` `poll_fds` met de gevraagde vlaggen en `on_fd`. Timers hadden we al.
+- De host tikt elke 8 ms als er een venster open is (anders 15 ms). Geen eigen epoll in de lus van winit:
+  zo blijft het één thread en één plek.
+- **AUv3**: heeft een AU geen CocoaUI, dan vraagt de host zijn view controller
+  (`kAudioUnitProperty_RequestViewController`, een block). Het antwoord kan meteen komen (in ons proces)
+  of later op de hoofdthread (een AUv3 buiten ons proces, dan tekent het systeem zijn view op afstand in
+  ons venster). `attach_v3` hangt de view in het venster (`preferredContentSize`, anders zijn frame,
+  anders 480x320) en de host zet het venster op die maat. Geen view controller: Apple's AUGenericView.
+  Komt het antwoord nadat het venster dicht ging, dan laten we de controller los. AU's met de vlag
+  `RequiresAsyncInstantiation` laden via `AudioComponentInstantiate` (buiten ons proces), wachtend met de
+  runloop draaiend.
+- **Plek en maat over herstarts heen**: `places.rs`, per plug-in-id in `plugin-windows.json` in de
+  instellingenmap van het systeem (hoogstens 500, atomisch geschreven). Bewaard bij bewegen, groter maken
+  en sluiten (hooguit eens per seconde naar schijf), dus ook als de host daarna crasht. Een plek die op
+  geen scherm meer ligt (tweede scherm weg) wordt niet gebruikt. De maat alleen als de plug-in van maat mag
+  veranderen.
+- **Opruimen**: na een crash zet de bridge de vensters die open stonden weer open (op hun plek). Een host
+  die niet crasht maar vastloopt (hoofdthread tikt 30 s niet, zonder lopend verzoek) wordt gestopt, zodat
+  zijn bevroren vensters verdwijnen, en herstart zoals na een crash. Is de motor weg (app dicht of
+  gecrasht) en hangt de hoofdthread van de host, dan stopt hij zichzelf na 3 s.
+- **Getest**: op de Mini `proefrit` met Surge XT (CLAP en VST3) en AUDelay (AUv2): venster open, crash,
+  bevriezen, venster terug op dezelfde plek; de runloop met een pipe en een timer in een eenheidstest. Op
+  Linux de CI-job `plugins` (Surge XT CLAP en VST3 onder Xvfb). **Niet getest**: een echte AUv3. Op de
+  Mini draait de AudioComponentRegistrar als root zonder GUI-sessie en ziet hij extensies van de gebruiker
+  niet (een zelfgebouwde test-AUv3 werd wel ontdekt maar niet aan apps gegeven). `plugins/ci/auv3/`
+  heeft de bron en een bouwscript voor die test-AUv3 (clang, geen Xcode), voor een Mac met een gewone
+  sessie.
 
 ## Samenvatting
 
