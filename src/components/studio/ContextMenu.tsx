@@ -39,6 +39,8 @@ export interface MenuState {
  * Record) het menu, zoals overal (Jasper, 3-12-2026).
  */
 let closedBy: { el: Element; t: number } | null = null;
+/** Het laatst met rechts geopende menu met een dubbelklik-actie (zie `open`). */
+let lastOpen: { anchor: Element; at: number; onDouble: () => void } | null = null;
 
 export function useContextMenu() {
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -53,6 +55,16 @@ export function useContextMenu() {
         return;
       }
       closedBy = null;
+      // Dubbel rechts klikken terwijl het menu opzij schoof (rand van het scherm): de tweede klik
+      // komt dan op hetzelfde ding in plaats van op het menu.
+      const last = lastOpen;
+      lastOpen = e.type === "contextmenu" && onDouble && anchor ? { anchor, at: e.timeStamp, onDouble } : null;
+      if (e.type === "contextmenu" && last && last.anchor === anchor && e.timeStamp - last.at < 450) {
+        lastOpen = null;
+        last.onDouble();
+        setMenu(null);
+        return;
+      }
       setMenu({ x: e.clientX, y: e.clientY, items, onDouble, at: e.timeStamp, live, anchor });
     },
     close: () => setMenu(null),
@@ -103,6 +115,7 @@ export function ContextMenu({ menu, onClose, live }: { menu: MenuState | null; o
         e.preventDefault();
         // Dubbel rechts klikken: het menu valt onder de muis, dus de tweede klik komt hier.
         if (menu.onDouble && e.timeStamp - menu.at < 450) {
+          lastOpen = null;
           menu.onDouble();
           onClose();
         }

@@ -16,6 +16,8 @@ export interface Note {
   length: number;
   /** Aanslag, 1 tot 127. */
   vel: number;
+  /** Gedempt: blijft staan, klinkt niet (piano roll, toets M). */
+  mute?: boolean;
 }
 
 /** Een blok op de tijdlijn van een MIDI-spoor. */
@@ -131,7 +133,7 @@ export function audibleNotes(c: MidiClip, map?: TimeMap): { pitch: number; start
     const s = Math.max(n.start, a);
     const e = Math.min(n.start + n.length, b);
     // Een noot die voor het venster begon klinkt niet (zoals in elke DAW): alleen noten die erin beginnen.
-    if (n.start < a - 1e-9 || e - s <= 1e-9) continue;
+    if (n.mute || n.start < a - 1e-9 || e - s <= 1e-9) continue;
     out.push({ id: n.id, pitch: n.pitch, vel: n.vel, start: s - a, length: e - s });
   }
   return out.sort((x, y) => x.start - y.start || x.pitch - y.pitch);

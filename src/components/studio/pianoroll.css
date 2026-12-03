@@ -1,0 +1,14 @@
+/* Piano roll, stap 1 (docs/pianoroll.md): linkerrand, gedempte noten, kopie tijdens slepen, selectievak in de kop. */
+.studio .proll .prn::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; cursor: var(--cur-trimstart); z-index: 1; }
+.studio .proll .prn.mute { background: repeating-linear-gradient(135deg, #5a5a5e 0 3px, #48484c 3px 6px); color: #bbb; }
+.studio .proll .prn.mute.on { background: repeating-linear-gradient(135deg, #8a8a8e 0 3px, #6a6a6e 3px 6px); }
+.studio .proll .prgrid.copying { cursor: copy; }
+.studio .proll .pk { cursor: var(--cur-pointer); }
+.studio .proll .pk.picked { box-shadow: inset 3px 0 0 var(--hl); }
+.studio .proll .prsel { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink2); white-space: nowrap; }
+.studio .proll .prsel input {
+  all: unset; width: 30px; height: 20px; padding: 0 4px; border-radius: 4px; background: #1d1d1f; border: 1px solid #111;
+  color: var(--ink); font-size: 11px; text-align: right; cursor: var(--cur-text);
+}
+.studio .proll .prsel input:focus { border-color: var(--hl); }
+.studio .proll .pv.mute { background: #6a6a6e; }

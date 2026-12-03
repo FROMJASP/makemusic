@@ -16,6 +16,20 @@ import type { FloatBox } from "./DrumEditor";
 import { inKey, keyAtBeat, fitToKey, scaleSteps, snapPitch, stepInKey } from "@/lib/keySnap";
 import { parseNote, type Key } from "@/lib/theory";
 import { KEYTOOLS } from "@/i18n/keytools";
+import { PR } from "@/i18n/pianoroll";
+import {
+  chopNotes, copyNotes, duplicateNotes, fixedLength, invertNotes, joinNotes, legatoNotes, lengthBy, moveStartBy,
+  notesOfPitch, pasteNotes, removeOverlaps, reverseNotes, setVelocity, spanOf, splitNotesAt, stretchNotes, toggleMute,
+  type NoteClip,
+} from "@/lib/noteEdit";
+import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
+import "./pianoroll.css";
+
+/** Het klembord van de piano roll, gedeeld tussen blokken (kopiëren in het ene, plakken in het andere). */
+const board: { clip: NoteClip | null } = { clip: null };
+const keep = (c: NoteClip | null) => {
+  if (c) board.clip = c;
+};
 
 type KeySeg = { from: number; to: number; key: Key };
 /** Een tegel van twaalf rijen (bovenste rij is toonhoogte 127, pitch class 7) met de toonsoort gemarkeerd. */
@@ -43,7 +57,7 @@ const GRIDS: { label: string; beats: number }[] = [
 ];
 
 type Drag =
-  | { mode: "move" | "len"; x: number; y: number; orig: Note[]; ids: Set<string>; key: string; moved: boolean; fresh?: boolean }
+  | { mode: "move" | "len" | "start"; x: number; y: number; orig: Note[]; ids: Set<string>; key: string; moved: boolean; fresh?: boolean; copyOf?: Set<string> }
   | { mode: "marquee"; x: number; y: number; cx: number; cy: number; base: Set<string> }
   | { mode: "vel"; orig: Note[] };
 
@@ -74,6 +88,10 @@ export function PianoRoll({
   const [draft, setDraft] = useState<Note[] | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const lastLen = useRef(1);
+  const lastVel = useRef(100);
+  /** Waar de muis het laatst in het raster was (in tellen): daar plakt Mod+V en knipt Mod+E. */
+  const lastBeat = useRef<number | null>(null);
+  const menu = useContextMenu();
   const notes = draft ?? clip.notes;
 
   const offset = (clip.offset ?? 0) * BEATS_PER_BAR;
@@ -136,7 +154,9 @@ export function PianoRoll({
     if (e.button !== 0) return;
     gridRef.current?.focus();
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const mode = e.clientX > r.right - Math.min(8, r.width / 3) ? "len" : "move";
+    const edge = Math.min(8, r.width / 3);
+    const mode = e.clientX > r.right - edge ? "len" : e.clientX < r.left + Math.min(5, r.width / 4) ? "start" : "move";
+    lastVel.current = n.vel;
     let ids = sel;
     if (e.shiftKey) {
       ids = new Set(sel);
@@ -149,6 +169,15 @@ export function PianoRoll({
       setSel(ids);
     }
     gridRef.current!.setPointerCapture(e.pointerId);
+    if (mode === "move" && (e.ctrlKey || e.metaKey)) {
+      // Ctrl/Cmd-slepen kopieert: de kopieën gaan mee, de originelen blijven staan.
+      const map = new Map([...ids].map((id) => [id, noteId()]));
+      const copies = clip.notes.filter((x) => ids.has(x.id)).map((x) => ({ ...x, id: map.get(x.id)! }));
+      const cids = new Set(copies.map((x) => x.id));
+      setSel(cids);
+      setDrag({ mode, x: e.clientX, y: e.clientY, orig: [...clip.notes, ...copies], ids: cids, key: map.get(n.id)!, moved: false, copyOf: ids });
+      return;
+    }
     setDrag({ mode, x: e.clientX, y: e.clientY, orig: clip.notes, ids, key: n.id, moved: false });
   };
   const downGrid = (e: React.PointerEvent) => {
@@ -171,13 +200,14 @@ export function PianoRoll({
       const upper = ((e.clientY - r.top) % ROW) < ROW / 2;
       p.pitch = snapPitch(p.pitch, keyAtBeat(keys, Math.max(0, start)), upper ? 1 : -1);
     }
-    const n: Note = { id: noteId(), pitch: p.pitch, start: Math.max(0, start), length: Math.max(step, lastLen.current), vel: 100 };
+    const n: Note = { id: noteId(), pitch: p.pitch, start: Math.max(0, start), length: Math.max(step, lastLen.current), vel: lastVel.current };
     const next = [...clip.notes, n];
     setDraft(next);
     setSel(new Set([n.id]));
     setDrag({ mode: "len", x: e.clientX, y: e.clientY, orig: next, ids: new Set([n.id]), key: n.id, moved: true, fresh: true });
   };
   const moveGrid = (e: React.PointerEvent) => {
+    lastBeat.current = at(e).beat;
     if (!drag) return;
     if (drag.mode === "marquee") {
       const r = gridRef.current!.getBoundingClientRect();
@@ -207,6 +237,10 @@ export function PianoRoll({
         const steps = scaleSteps(key.pitch, target, kk);
         setDraft(drag.orig.map((n) => (drag.ids.has(n.id) ? { ...n, start: n.start + db, pitch: stepInKey(n.pitch, steps, keyAtBeat(keys, n.start + db)) } : n)));
       } else setDraft(drag.orig.map((n) => (drag.ids.has(n.id) ? { ...n, start: n.start + db, pitch: Math.max(0, Math.min(127, n.pitch + dPitch)) } : n)));
+    } else if (drag.mode === "start") {
+      // De linkerrand: het begin op het raster, het eind blijft staan.
+      const d = snap(key.start + dx, e.altKey) - key.start;
+      setDraft(moveStartBy(drag.orig, drag.ids, d, e.altKey ? 0.01 : step));
     } else {
       // Een nieuwe noot: zo lang als tot de muis (maar niet korter dan zijn eerste lengte zolang je niet sleept).
       const want = drag.fresh
@@ -223,6 +257,7 @@ export function PianoRoll({
     if (drag.mode === "marquee" || drag.mode === "vel") return;
     if (!drag.moved || !draft) {
       setDraft(null);
+      if (drag.copyOf) setSel(drag.copyOf);
       return;
     }
     const k = draft.find((n) => n.id === drag.key);
@@ -258,16 +293,79 @@ export function PianoRoll({
   };
 
   // ------------------------------------------------------------ toetsen
+  /** Een bewerking op de gekozen noten (of alle, als `all` en er niets gekozen is), met de nieuwe selectie. */
+  const edit = (fn: (notes: Note[], ids: Set<string>) => Note[] | { notes: Note[]; ids: string[] }, all = false) => {
+    const ids = sel.size || !all ? sel : new Set(clip.notes.map((n) => n.id));
+    if (!ids.size) return;
+    const out = fn(clip.notes, ids);
+    if (Array.isArray(out)) {
+      onNotes(out);
+      // Wat nog bestaat blijft gekozen (knippen geeft nieuwe stukken, die erbij).
+      const old = new Set(clip.notes.map((n) => n.id));
+      setSel(new Set(out.filter((n) => ids.has(n.id) || !old.has(n.id)).map((n) => n.id)));
+    } else {
+      onNotes(out.notes);
+      setSel(new Set(out.ids));
+    }
+  };
+  const doCopy = () => {
+    const c = copyNotes(clip.notes, sel);
+    keep(c);
+    return !!c;
+  };
+  const doDelete = () => {
+    if (!sel.size) return;
+    onNotes(clip.notes.filter((n) => !sel.has(n.id)));
+    setSel(new Set());
+  };
+  /** Plakken op de muis (op het raster), anders direct achter de selectie of aan het begin van het blok. */
+  const pasteAt = (beat?: number) => {
+    const c = board.clip;
+    if (!c) return;
+    const chosen = clip.notes.filter((n) => sel.has(n.id));
+    const at = beat ?? (lastBeat.current !== null ? Math.max(0, Math.floor(lastBeat.current / step) * step) : chosen.length ? spanOf(chosen)[1] : offset);
+    const out = pasteNotes(clip.notes, c, at);
+    onNotes(out.notes);
+    setSel(new Set(out.ids));
+  };
+  const splitAtMouse = () => {
+    const b = lastBeat.current;
+    if (b === null) return;
+    edit((l, ids) => splitNotesAt(l, ids, Math.round(b / step) * step));
+  };
+
   const onKey = (e: React.KeyboardEvent) => {
     const mod = e.metaKey || e.ctrlKey;
+    const k = e.key.toLowerCase();
     const chosen = clip.notes.filter((n) => sel.has(n.id));
     const shift = (fn: (n: Note) => Note) => onNotes(clip.notes.map((n) => (sel.has(n.id) ? fn(n) : n)));
     if (e.key === "Delete" || e.key === "Backspace") {
       if (!chosen.length) return;
-      onNotes(clip.notes.filter((n) => !sel.has(n.id)));
-      setSel(new Set());
-    } else if (mod && e.key.toLowerCase() === "a") {
+      doDelete();
+    } else if (mod && k === "a") {
       setSel(new Set(clip.notes.map((n) => n.id)));
+    } else if (mod && k === "c") {
+      if (!doCopy()) return;
+    } else if (mod && k === "x") {
+      if (!doCopy()) return;
+      doDelete();
+    } else if (mod && k === "v") {
+      if (!board.clip) return;
+      pasteAt();
+    } else if (mod && k === "d") {
+      if (!chosen.length) return;
+      edit((l, ids) => duplicateNotes(l, ids, step));
+    } else if (mod && k === "j") {
+      if (chosen.length < 2) return;
+      edit(joinNotes);
+    } else if (mod && k === "e") {
+      if (!chosen.length) return;
+      splitAtMouse();
+    } else if (!mod && k === "m") {
+      if (!chosen.length) return;
+      edit(toggleMute);
+    } else if (!mod && k === "q") {
+      doQuantize();
     } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       if (!chosen.length) return;
       const up = e.key === "ArrowUp" ? 1 : -1;
@@ -276,9 +374,15 @@ export function PianoRoll({
       else shift((n) => ({ ...n, pitch: Math.max(0, Math.min(127, n.pitch + up * (e.shiftKey ? 12 : 1))) }));
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       if (!chosen.length) return;
-      const d = (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? BEATS_PER_BAR : step);
-      if (Math.min(...chosen.map((n) => n.start)) + d < 0) return;
-      shift((n) => ({ ...n, start: n.start + d }));
+      const dir = e.key === "ArrowRight" ? 1 : -1;
+      // Shift: langer of korter (zoals Ableton). Ctrl/Cmd: een maat. Alt: fijn (een kwart rasterstap).
+      if (e.shiftKey) {
+        onNotes(lengthBy(clip.notes, sel, dir * (e.altKey ? step / 4 : step), e.altKey ? 0.01 : step));
+      } else {
+        const d = dir * (mod ? BEATS_PER_BAR : e.altKey ? step / 4 : step);
+        if (Math.min(...chosen.map((n) => n.start)) + d < -1e-9) return;
+        shift((n) => ({ ...n, start: Math.max(0, n.start + d) }));
+      }
     } else if (e.key === "Escape") {
       if (!sel.size) return;
       setSel(new Set());
@@ -286,6 +390,72 @@ export function PianoRoll({
     e.preventDefault();
     e.stopPropagation();
   };
+
+  // ------------------------------------------------------------ menu's
+  const LENGTHS = [
+    { label: "1/16", value: 0.25 },
+    { label: "1/8", value: 0.5 },
+    { label: "1/4", value: 1 },
+    { label: "1/2", value: 2 },
+    { label: "1", value: 4 },
+  ];
+  const noteMenu = (e: React.MouseEvent, n: Note) => {
+    lastBeat.current = at(e).beat;
+    const ids = sel.has(n.id) ? sel : new Set([n.id]);
+    if (!sel.has(n.id)) setSel(ids);
+    const many = ids.size > 1;
+    const on = (fn: (l: Note[], x: Set<string>) => Note[] | { notes: Note[]; ids: string[] }) => () => {
+      const out = fn(clip.notes, ids);
+      if (Array.isArray(out)) onNotes(out);
+      else {
+        onNotes(out.notes);
+        setSel(new Set(out.ids));
+      }
+    };
+    const muted = clip.notes.filter((x) => ids.has(x.id)).every((x) => x.mute);
+    const items: MenuItem[] = [
+      { label: PR.cut, hint: "Mod+X", onClick: () => { keep(copyNotes(clip.notes, ids)); onNotes(clip.notes.filter((x) => !ids.has(x.id))); setSel(new Set()); } },
+      { label: PR.copy, hint: "Mod+C", onClick: () => keep(copyNotes(clip.notes, ids)) },
+      { label: PR.paste, hint: "Mod+V", disabled: !board.clip, onClick: () => pasteAt(Math.max(0, Math.floor(at(e).beat / step) * step)) },
+      { label: PR.duplicate, hint: "Mod+D", onClick: on((l, x) => duplicateNotes(l, x, step)) },
+      { label: PR.del, hint: "Del", onClick: () => { onNotes(clip.notes.filter((x) => !ids.has(x.id))); setSel(new Set()); } },
+      { kind: "sep" },
+      { label: muted ? PR.unmute : PR.mute, hint: "M", onClick: on(toggleMute) },
+      { label: PR.split, hint: "Mod+E", onClick: on((l, x) => splitNotesAt(l, x, Math.round(at(e).beat / step) * step)) },
+      { label: PR.chop, onClick: on((l, x) => chopNotes(l, x, step)) },
+      { label: PR.join, hint: "Mod+J", disabled: !many, onClick: on(joinNotes) },
+      { label: PR.legato, disabled: !many, onClick: on(legatoNotes) },
+      { kind: "choice", label: PR.fixed, options: LENGTHS, value: null, onPick: (v) => on((l, x) => fixedLength(l, x, Number(v)))() },
+      { label: PR.overlaps, onClick: on(removeOverlaps) },
+      { kind: "sep" },
+      { kind: "choice", label: PR.stretch, options: [{ label: "×½", value: 0.5 }, { label: "×2", value: 2 }], value: null, onPick: (v) => on((l, x) => stretchNotes(l, x, Number(v)))() },
+      { label: PR.reverse, disabled: !many, onClick: on(reverseNotes) },
+      { label: PR.invert, disabled: !many, onClick: on(invertNotes) },
+      { kind: "sep" },
+      { label: PR.selectPitch, onClick: () => setSel(new Set(notesOfPitch(clip.notes, n.pitch))) },
+    ];
+    // Twee keer rechts klikken wist meteen (zoals bij akkoorden).
+    menu.open(e, items, () => { onNotes(clip.notes.filter((x) => !ids.has(x.id))); setSel(new Set()); });
+  };
+  const gridMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (drag) return;
+    const beat = Math.max(0, Math.floor(at(e).beat / step) * step);
+    menu.open(e, [
+      { label: PR.paste, hint: "Mod+V", disabled: !board.clip, onClick: () => pasteAt(beat) },
+      { label: PR.selectAll, hint: "Mod+A", disabled: !clip.notes.length, onClick: () => setSel(new Set(clip.notes.map((n) => n.id))) },
+    ]);
+  };
+  /** Klik op een toets van het klavier: alle noten van die toonhoogte (Shift erbij). */
+  const pickPitch = (e: React.PointerEvent, p: number) => {
+    if (e.button !== 0) return;
+    const hit = notesOfPitch(clip.notes, p);
+    setSel(e.shiftKey ? new Set([...sel, ...hit]) : new Set(hit));
+    gridRef.current?.focus();
+  };
+  const chosenNotes = notes.filter((n) => sel.has(n.id));
+  const selVel = chosenNotes.length && chosenNotes.every((n) => n.vel === chosenNotes[0].vel) ? String(chosenNotes[0].vel) : "";
+
   const doQuantize = () => {
     const ids = sel.size ? sel : undefined;
     const q = quantize(clip.notes, step, ids);
@@ -376,6 +546,32 @@ export function PianoRoll({
           <svg width="12" height="10" viewBox="0 0 12 10" aria-hidden><path d="M0 9.5h4v-3h4v-3h4" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
           {keyShort(keyHere)}
         </button>
+        {chosenNotes.length ? (
+          <span className="prsel">
+            {PR.notes(chosenNotes.length)}
+            <label>
+              {PR.vel}{" "}
+              <input
+                key={`${[...sel].join()}:${selVel}`}
+                defaultValue={selVel}
+                placeholder="-"
+                inputMode="numeric"
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                  if (e.key === "Escape") {
+                    (e.target as HTMLInputElement).value = selVel;
+                    (e.target as HTMLInputElement).blur();
+                  }
+                }}
+                onBlur={(e) => {
+                  const v = parseInt(e.target.value, 10);
+                  if (Number.isFinite(v) && String(v) !== selVel) onNotes(setVelocity(clip.notes, sel, v));
+                }}
+              />
+            </label>
+          </span>
+        ) : null}
         <span className="sp" />
         <button className="b dark" title={float ? s.dockBottom : s.popOut} onClick={() => (float ? onFloat(null) : popOut())}>{float ? "▁" : "⧉"}</button>
         <button className="b dark" title={s.close} onClick={onClose}>×</button>
@@ -386,7 +582,7 @@ export function PianoRoll({
             {Array.from({ length: 128 }, (_, i) => {
               const p = 127 - i;
               return (
-                <div key={p} className={`pk ${isBlackKey(p) ? "blk" : ""} ${keySnap && inKey(p, keyHere) ? "inkey" : ""}`} style={{ top: i * ROW, height: ROW }}>
+                <div key={p} className={`pk ${isBlackKey(p) ? "blk" : ""} ${keySnap && inKey(p, keyHere) ? "inkey" : ""} ${chosenNotes.some((n) => n.pitch === p) ? "picked" : ""}`} style={{ top: i * ROW, height: ROW }} onPointerDown={(e) => pickPitch(e, p)}>
                   {p % 12 === 0 ? pitchName(p) : ""}
                 </div>
               );
@@ -394,15 +590,16 @@ export function PianoRoll({
           </div>
           <div
             ref={gridRef}
-            className="prgrid"
+            className={`prgrid ${drag && "copyOf" in drag && drag.copyOf ? "copying" : ""}`}
             tabIndex={0}
-            title={s.pianoRollHint}
+            title={PR.hint}
             style={{ left: KEYW, width: W, height: H, ["--ppb" as string]: `${ppb}px`, ["--stp" as string]: `${ppb * step}px` }}
             onPointerDown={downGrid}
             onPointerMove={moveGrid}
             onPointerUp={upGrid}
             onKeyDown={onKey}
-            onContextMenu={(e) => e.preventDefault()}
+            onPointerLeave={() => { if (!drag) lastBeat.current = null; }}
+            onContextMenu={gridMenu}
           >
             {Array.from({ length: 128 }, (_, i) =>
               isBlackKey(127 - i) ? <div key={i} className="prrow blk" style={{ top: i * ROW, height: ROW }} /> : null,
@@ -415,15 +612,11 @@ export function PianoRoll({
             {notes.map((n) => (
               <div
                 key={n.id}
-                className={`prn ${sel.has(n.id) ? "on" : ""} ${n.start < offset || n.start >= winEnd ? "out" : ""} ${keySnap && !inKey(n.pitch, keyAtBeat(keys, n.start)) ? "oos" : ""}`}
+                className={`prn ${sel.has(n.id) ? "on" : ""} ${n.start < offset || n.start >= winEnd ? "out" : ""} ${keySnap && !inKey(n.pitch, keyAtBeat(keys, n.start)) ? "oos" : ""} ${n.mute ? "mute" : ""}`}
                 style={{ left: n.start * ppb, top: (127 - n.pitch) * ROW, width: Math.max(3, n.length * ppb - 1), height: ROW - 1, ["--nc" as string]: color, opacity: 0.55 + (n.vel / 127) * 0.45 }}
                 title={`${pitchName(n.pitch)}  ${n.vel}`}
                 onPointerDown={(e) => downNote(e, n)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onNotes(clip.notes.filter((x) => x.id !== n.id));
-                }}
+                onContextMenu={(e) => noteMenu(e, n)}
               >
                 {n.length * ppb > 26 ? <span>{pitchName(n.pitch)}</span> : null}
               </div>
@@ -437,10 +630,11 @@ export function PianoRoll({
         <div className="prvelin" style={{ width: KEYW + W, height: VELH }}>
           <span className="pvl">{s.velocityWord}</span>
           {notes.map((n) => (
-            <div key={n.id} className={`pv ${sel.has(n.id) ? "on" : ""}`} style={{ left: KEYW + n.start * ppb, height: Math.max(2, (n.vel / 127) * (VELH - 6)), ["--nc" as string]: color }} />
+            <div key={n.id} className={`pv ${sel.has(n.id) ? "on" : ""} ${n.mute ? "mute" : ""}`} style={{ left: KEYW + n.start * ppb, height: Math.max(2, (n.vel / 127) * (VELH - 6)), ["--nc" as string]: color }} />
           ))}
         </div>
       </div>
+      <ContextMenu menu={menu.menu} onClose={menu.close} />
     </div>
   );
 }

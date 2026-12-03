@@ -825,6 +825,15 @@ nooit een tweede.
   AUv3 op de Mini niet echt te testen: de AudioComponentRegistrar draait daar als root zonder GUI-sessie en ziet
   extensies van iam niet. Een test-AUv3 bouwen: `plugins/ci/auv3/build.sh` (in een gewone Mac-sessie).
   Nog niet: AUv3 op een Mac met GUI-sessie nagelopen, Wayland zonder XWayland.
+- **Noten bewerken in de piano roll** (4-12-2026, app 0.83.0, stap 1 van `docs/pianoroll.md`): zuivere functies in
+  `src/lib/noteEdit.ts` (in `verify:theory`, `scripts/verify-noteedit.ts`), teksten `src/i18n/pianoroll.ts`, stijl
+  `pianoroll.css`. Kopiëren/knippen/plakken op de muis (klembord gedeeld tussen blokken), Mod+D dupliceren op het raster,
+  Ctrl/Cmd-slepen kopieert, linkerrand (5 px) verzet het begin, toets op het klavier kiest die toonhoogte, M dempt
+  (`Note.mute`, `audibleNotes` slaat ze over: motor en .mid), Mod+E knipt op de muis, Mod+J voegt samen, menu op een noot
+  (Chop, Legato, Length, Remove overlaps, Stretch, Reverse, Invert), aanslag typen in de kop, nieuwe noot neemt de
+  laatste aanslag. Toetsen in de piano roll houden de studio-sneltoetsen tegen (`stopPropagation`). Dubbel rechts klikken
+  werkt ook als het menu opzij schoof (`lastOpen` in ContextMenu.tsx). Nog niet: noot horen bij klikken. Test:
+  `.qa-out/site/pianoroll1.mjs` (`DEVLOG=1` maakt het devlog-beeld).
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

@@ -14,6 +14,20 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.83.0",
+    title: "Editing notes in the piano roll",
+    items: [
+      "Copy, cut and paste notes (Cmd/Ctrl+C, X, V): they land where your mouse is, also in another MIDI clip. Cmd/Ctrl+D repeats the selection right after itself, on the grid.",
+      "Hold Cmd/Ctrl while dragging a note to drag a copy. Drag the left edge of a note to change where it starts while its end stays put.",
+      "Click a key on the keyboard to select every note of that pitch, Shift-click to add another.",
+      "M mutes the selected notes: they stay visible, striped, and you no longer hear them. Cmd/Ctrl+E splits at the mouse, Cmd/Ctrl+J joins notes that touch.",
+      "Right-click a note for Chop to grid, Legato, a fixed Length, Remove overlaps, Stretch, Reverse and Invert. Right-click twice to delete.",
+      "Shift+arrow makes notes longer or shorter, Cmd/Ctrl+arrow moves them a bar. With notes selected you can type their velocity at the top of the piano roll, and a new note takes the velocity of the last one you touched.",
+    ],
+    media: [{ src: "/devlog/pianoroll-edit.jpg", alt: "The piano roll with notes selected and the note menu open: Cut, Copy, Paste, Duplicate, Mute, Split, Chop, Join, Legato, Length, Stretch, Reverse, Invert", caption: "Everything you can do with the selected notes." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.82.0",
     title: "Panels in their own window",
     items: [
