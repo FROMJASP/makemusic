@@ -220,7 +220,7 @@ nooit een tweede.
   **Sneltoetslabels** in de mapping-stand: `KeyBadges` in Hotkeys.tsx, een eigen laag bovenop alles (geen ::after
   meer), `placeBadges` zoekt per label een vrije plek (onder, opzij, boven, naast); knoppen onder een venster krijgen
   geen label. **Tweede klik sluit**: `ctx.open` opent niet opnieuw als het menu net dichtging door een klik op
-  dezelfde knop (`closedBy` in ContextMenu.tsx); kleurvakjes via `openColorPick` (opent onder het vakje). Nieuwe
+  dezelfde knop (`closedBy` in ContextMenu.tsx), ook met rechts (4-12-2026: Play, Record; een `onDouble` gaat voor); kleurvakjes via `openColorPick` (opent onder het vakje). Nieuwe
   menuknoppen: gebruik `ctx.open` of doe hetzelfde. Test: `.qa-out/site/menutoggle.mjs`, `keysview.mjs`.
 - **Kleur per spoor**: klik op het kleurvakje in de sporenlijst of de spoorkop
   (`ColorPicker.tsx`, `TrackSpec.color`).
