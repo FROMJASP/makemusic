@@ -1,0 +1,114 @@
+# Plan: een piano roll op het niveau van de grote DAW's
+
+Stand: 3-12-2026. Jasper: "We moeten echt super goede piano rol en alle gangbare midi
+functionaliteit hebben". Wat er al is staat in `docs/midi.md` (blokken, noten, eigen synth,
+instrument-plug-ins, keyboard, opnemen, .mid, MIDI learn, bedieningspanelen, MIDI naar buiten).
+De piano roll zelf (`PianoRoll.tsx`, ongeveer 400 regels) kan nu: tekenen, slepen, lengte,
+velocitybaan, raster, quantize (Q), pijltjes, Delete, Mod+A, onderin of los.
+
+Dit plan zet naast elkaar wat Logic, Cubase, Ableton, FL Studio, Bitwig, Studio One en REAPER
+in hun piano roll hebben, en wat wij daarvan bouwen. Alles hieronder is gangbaar in minstens
+drie van die zeven; wat maar één DAW heeft staat apart onder "Eigen".
+
+## 1. Bewerken (de basis, moet perfect)
+
+| Functie | Wie | Bij ons |
+|---|---|---|
+| Rechthoek selecteren, Shift/Mod erbij, lasso | allemaal | rechthoek, uitbreiden |
+| Klik op een toets selecteert alle noten van die toonhoogte | Logic, Cubase, Ableton, FL | nieuw |
+| Knippen, kopiëren, plakken op de cursor, Mod+D dupliceren (achter de selectie) | allemaal | nieuw (zelfde gedrag als `rangeEdit.ts`) |
+| Alt-slepen kopieert | allemaal | nieuw |
+| Verschuiven met pijltjes per rasterstap, Shift per maat, Alt per tick | allemaal | deels |
+| Transponeren: pijltjes, Shift = octaaf, ook via een getal | allemaal | deels |
+| Lengte met Shift+pijltjes, beide randen slepen (ook het begin) | allemaal | alleen eind |
+| Noten knippen (schaar, op raster), samenvoegen (lijm) | Logic, Cubase, Bitwig, FL | nieuw |
+| Legato (tot de volgende noot), vaste lengte, overlap weghalen | allemaal | nieuw |
+| Noten dempen (blijven zichtbaar, klinken niet) | Logic, Cubase, Ableton, Bitwig, REAPER | nieuw (`Note.mute`) |
+| Tijd uitrekken (x2, x0,5, vrij slepen aan een greep), omkeren, spiegelen | Ableton, Bitwig, FL, Cubase | nieuw |
+| Inspector met de waarden van de selectie (toon, begin, lengte, aanslag, kanaal), relatief aanpassen | Logic, Cubase, Studio One, Bitwig | nieuw |
+| Gereedschappen: pijl, potlood, gum, schaar, lijm, demp, aanslag; sneltoetsen en een tweede gereedschap onder Mod | Logic, Cubase, Studio One, FL | alleen pijl/potlood gemengd |
+| Nieuwe noot neemt de lengte en aanslag van de laatst aangeraakte | FL, Ableton, Bitwig | nieuw |
+| Voorluisteren bij klikken, slepen en op de toetsen (aan/uit) | allemaal | nieuw (`engine_midi_inject`) |
+
+## 2. Zien
+
+| Functie | Wie | Bij ons |
+|---|---|---|
+| Inzoomen op beide assen, Mod+wiel en Alt+wiel, zoom naar selectie | allemaal | nieuw |
+| Kleur per aanslag, per toonhoogte of per kanaal; naam in de noot bij inzoomen | Logic, Cubase, Bitwig, FL | nieuw |
+| Andere blokken en sporen als spook op de achtergrond, en meerdere blokken tegelijk bewerken | Logic, Cubase, Bitwig, Studio One, FL | nieuw |
+| Toonsoort: noten buiten de toonsoort gemarkeerd, rijen van de toonladder licht | Ableton 12, Bitwig 6, FL, Logic | **andere sessie bouwt snap op toonsoort**; wij sluiten erop aan |
+| Vouwen: alleen rijen met noten (Fold) of alleen de toonladder | Ableton, Logic, Cubase | nieuw |
+| Drumnamen in de rijen (GM of de pads van de kit), vouwen op de kit | Cubase, Logic, Ableton, Studio One | nieuw (`GM_NOTE`, `Pad.note`) |
+| Raster: 1/1 tot 1/64, triolen, gepunteerd, adaptief met de zoom | allemaal | deels |
+| Volgen van de playhead, de lus van het blok, begin- en eindmarker van het blok | allemaal | nieuw |
+| Akkoordnaam van de selectie, de Chords-liniaal erboven | Logic, Cubase, Studio One | nieuw (`theory.ts`) |
+
+## 3. Aanslag en controllers
+
+| Functie | Wie | Bij ons |
+|---|---|---|
+| Aanslag tekenen als lijn, ramp, verhogen of verlagen in procenten, comprimeren of uitrekken, willekeur | allemaal | alleen per noot slepen |
+| Release velocity | Logic, Cubase, Bitwig, FL | nieuw (data, naar plug-ins) |
+| CC-banen: modwiel (1), expressie (11), sustain (64), pitch bend, aftertouch, program change; meerdere banen open | allemaal | **nieuw, ook in de motor** (`docs/midi.md`: CC's gaan nu niet naar plug-ins) |
+| Punten tekenen, lijnen en curves, uitdunnen, raster aan/uit | allemaal | nieuw (dezelfde bediening als `AutomationLane.tsx`) |
+| Opgenomen CC's blijven als data (nu wordt sustain omgezet in lange noten) | allemaal | nieuw |
+| MPE en note expression: per noot toonhoogte, druk, timbre | Bitwig, Cubase, Logic, Pro Tools 2026.11 | later (stap 6) |
+
+## 4. Timing
+
+| Functie | Wie | Bij ons |
+|---|---|---|
+| Quantize met sterkte, swing, alleen begin of ook eind, drempel (wat dichtbij is laten staan) | allemaal | alleen hard op raster |
+| Quantize bij opnemen (input quantize) | Logic, Cubase, Ableton, FL | nieuw |
+| Humanize: willekeur op tijd, aanslag en lengte | allemaal | nieuw |
+| Groove: de timing van een ander blok of een audiospoor overnemen | Logic, Cubase, Ableton, Studio One | nieuw (transiënten komen van "audio kwantiseren") |
+
+## 5. Opnemen en invoeren
+
+| Functie | Wie | Bij ons |
+|---|---|---|
+| Altijd meeopnemen van MIDI, ook zonder op opnemen te drukken (Capture MIDI, Capture Recording) | Ableton, Logic, Cubase, Bitwig | nieuw, past bij Always recording |
+| Opnamestanden: samenvoegen, vervangen, takes (een baan per lusronde om uit te kiezen) | allemaal | nieuw (`docs/midi.md` noemt takebanen als "nog niet") |
+| Stapinvoer: een toets op het keyboard zet een noot en schuift een stap op | Logic, Cubase, Ableton, Studio One, REAPER | nieuw |
+| Het toetsenbord van de computer als keyboard (musical typing), schermtoetsenbord | Logic, Ableton, Bitwig, FL | nieuw |
+| Note repeat en een akkoordknop op één toets | Logic, Ableton, FL | later |
+
+## 6. MIDI-effecten en gereedschap
+
+| Functie | Wie | Bij ons |
+|---|---|---|
+| MIDI-effecten vóór het instrument: arpeggiator, akkoord, toonladder (scale quantize), velocity, note echo, randomizer | Logic, Ableton, Bitwig, Cubase | nieuw (een eigen keten in de motor, vóór `InstPlan`) |
+| Vastzetten als noten (bounce MIDI-effecten naar het blok) | Logic, Ableton, Bitwig | nieuw |
+| Strum en arpeggio op de selectie, flam, akkoorden uit de toonsoort stempelen | FL, Ableton 12, Cubase | nieuw (`diatonicSymbols` bestaat) |
+| Logische editor: selecteer of verander op voorwaarde (alle noten onder C3 met aanslag < 40) | Cubase, Logic, REAPER | later |
+| Splitsen op toonhoogte naar sporen (drums uit één blok) | Logic, Cubase, Bitwig | nieuw |
+
+## Eigen (één DAW, maar sterk)
+
+- **Ableton 12 generators en transforms** (Rhythm, Seed, Stacks, Strum, Ornament, Connect): MIDI maken en
+  omvormen met een paar knoppen. Een eigen set ligt voor de hand.
+- **Bitwig Clip Aliases**: gekoppelde kopieën (staat al op de lijst van de andere sessie).
+- **FL Studio Ghost notes en Chord stamp**: noten van andere kanalen en een akkoord in één klik.
+- **Cubase Expression Maps**: articulaties per noot voor orkestbibliotheken. Past bij de 100+ mics-orkestsessie,
+  later.
+
+## Volgorde
+
+| # | Stap | Inhoud |
+|---|---|---|
+| 1 | Bewerken | hoofdstuk 1: alles, met undo en `verify:theory` voor het rekenwerk in `midi.ts` |
+| 2 | Zien | hoofdstuk 2: zoom, kleuren, spoken en meerdere blokken, vouwen, drumnamen |
+| 3 | Aanslag en CC's | hoofdstuk 3: banen in het scherm, CC's als data in het blok, naar plug-ins en externe MIDI in de motor |
+| 4 | Timing | hoofdstuk 4 |
+| 5 | Opnemen | hoofdstuk 5: capture, takebanen, stapinvoer, toetsenbord |
+| 6 | MIDI-effecten | hoofdstuk 6, daarna MPE |
+
+Elke stap: de bediening uit de sneltoetsen-templates (Logic, Cubase, Ableton, FL, Pro Tools, REAPER) zodat
+iemand die overstapt de toetsen kent; alles bewaard in het project; headless test in `.qa-out/site/`.
+
+## Let op
+
+- Andere sessies werken tegelijk in `PianoRoll.tsx` en `midi.ts` (snap op toonsoort, MIDI learn). Begin pas als
+  hun werk gecommit is, en houd het rekenwerk in `midi.ts` (zuivere functies) zodat het in `verify:theory` past.
+- CC's naar plug-ins raken `shm.rs` (versie omhoog) en alle drie de hosts (CLAP, VST3, AU).
