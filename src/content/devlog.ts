@@ -14,6 +14,19 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.47.0",
+    title: "Play and record from your MIDI keyboard",
+    items: [
+      "Plug in a MIDI keyboard and play: arm a track with an instrument (or turn on I) and you hear it right away, also when the song is stopped. Works with the built-in instrument and with your instrument plug-ins.",
+      "Press record and what you play lands as a MIDI block, exactly where you heard it, with velocity. The sustain pedal works.",
+      "Recording in a loop builds up one block: every pass adds its notes, so you can lay down a pattern part by part.",
+      "Several keyboards? Right-click the record button to pick which input a track listens to. Setup > Audio lists your MIDI inputs and blinks when a note comes in.",
+      "Drag a .mid file onto a track to import it (every part of the file gets its own track), and right-click a MIDI block to export it as .mid.",
+    ],
+    media: [{ src: "/devlog/midirec.jpg", alt: "A recorded keyboard part in the piano roll, with the MIDI input menu of the track open", caption: "A recorded part, and picking the MIDI input of a track." }],
+  },
+  {
+    date: "2026-12-03",
     title: "Effects from the second-screen mixer",
     items: [
       "The mixer in its own window can now add effects, bypass them and remove them. The menu is the same as in the main window, plug-ins included.",

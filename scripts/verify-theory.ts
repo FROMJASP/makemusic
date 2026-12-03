@@ -18,7 +18,8 @@ import { encodeWav } from "../src/lib/wav";
 import { moveTo, orderOf } from "../src/lib/trackOrder";
 import { growToFit, regionBpm, regionRate, rateOf, MAX_RATE } from "../src/lib/regions";
 import { resample } from "../src/lib/varispeed";
-import { audibleNotes, notesInSeconds, splitMidiClip, quantize as quantizeNotes, barsFor, pitchName, isBlackKey } from "../src/lib/midi";
+import { audibleNotes, notesInSeconds, splitMidiClip, quantize as quantizeNotes, barsFor, pitchName, isBlackKey, recordedClip } from "../src/lib/midi";
+import { readSmf, writeSmf } from "../src/lib/smf";
 import { cropRegion, clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplicateRegions, duplicateRegionsIn } from "../src/lib/rangeEdit";
 import { stepTime, hitsInRange, grooveHits, GROOVES, defaultKit, splitClip } from "../src/lib/drums";
 import { renderDrum, DRUM_SOUNDS } from "../src/lib/drumSynth";
@@ -983,6 +984,53 @@ check("pan midden", formatPan(0), "0");
   check("midi: maten voor noten", [barsFor([n("x", 60, 0, 4)]), barsFor([n("x", 60, 3, 1.5)]), barsFor([])], [1, 2, 1]);
   check("midi: namen", [pitchName(60), pitchName(61), pitchName(21), pitchName(127)], ["C4", "C#4", "A0", "G9"]);
   check("midi: zwarte toetsen", [60, 61, 63, 64, 66, 70, 71].map(isBlackKey), [false, true, true, false, true, true, false]);
+  // Opnemen (stap 4): met de hand uitgerekend. Opname vanaf maat 2, geen lus. Een noot een 1/64 maat te
+  // vroeg telt mee (vanaf 0), de laatste eindigt op 3,5 dus het blok loopt tot maat 4.
+  const rec = recordedClip(
+    [
+      { start: 2, length: 0.25, pitch: 60, vel: 100 },
+      { start: 2.5, length: 1, pitch: 64, vel: 80 },
+      { start: 2 - 1 / 64, length: 1 / 64 + 1 / 8, pitch: 67, vel: 130 },
+    ],
+    2,
+    null,
+    "rec",
+  );
+  check("midi-opname: blok", rec && [rec.start, rec.bars], [2, 2]);
+  check("midi-opname: noten in tellen", rec?.notes.map((x) => [x.pitch, x.start, x.length, x.vel]), [[60, 0, 1, 100], [67, 0, 0.5, 127], [64, 2, 4, 80]]);
+  // In een lus van 4 tot 6: te vroeg valt weg, over het eind wordt ingekort, op het eind valt weg.
+  const lus = recordedClip(
+    [
+      { start: 3.5, length: 0.25, pitch: 60, vel: 90 },
+      { start: 4.25, length: 0.5, pitch: 62, vel: 90 },
+      { start: 5.75, length: 0.5, pitch: 65, vel: 90 },
+      { start: 6, length: 0.5, pitch: 67, vel: 90 },
+    ],
+    4,
+    6,
+    "lus",
+  );
+  check("midi-opname: lus is het blok", lus && [lus.start, lus.bars], [4, 2]);
+  check("midi-opname: lus noten", lus?.notes.map((x) => [x.pitch, x.start, x.length]), [[62, 1, 2], [65, 7, 1]]);
+  check("midi-opname: niets", recordedClip([], 1), null);
+  // MIDI-bestanden (stap 5), met de hand in bytes: formaat 1, 96 tellen per kwart, een tempospoor
+  // (500000 us = 120 bpm) en een spoor "Bass": C4 op 0 een tel (uit via aan met 0, running status),
+  // E4 op tel 1 twee tellen (192 als VLQ 81 40).
+  const bytes = new Uint8Array([
+    0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 2, 0, 96,
+    0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, 11, 0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20, 0, 0xff, 0x2f, 0,
+    0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, 27,
+    0, 0xff, 0x03, 4, 0x42, 0x61, 0x73, 0x73,
+    0, 0x90, 0x3c, 100, 0x60, 0x3c, 0, 0, 0x40, 80, 0x81, 0x40, 0x80, 0x40, 0,
+    0, 0xff, 0x2f, 0,
+  ]);
+  const smf = readSmf(bytes);
+  check("mid lezen: kop en tempo", [smf.division, smf.bpm, smf.tracks.length], [96, 120, 2]);
+  check("mid lezen: spoor met naam en noten", smf.tracks[1], { name: "Bass", notes: [{ pitch: 60, start: 0, length: 1, vel: 100 }, { pitch: 64, start: 1, length: 2, vel: 80 }] });
+  const out = writeSmf({ id: "x", start: 3, bars: 1, notes: [{ id: "a", pitch: 60, start: 0, length: 1, vel: 90 }, { id: "b", pitch: 67, start: 2, length: 1.5, vel: 70 }] }, 100, "Keys");
+  check("mid schrijven: kop (formaat 0, 1 spoor, 480)", [...out.slice(0, 14)], [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0]);
+  const back = readSmf(out);
+  check("mid schrijven en terug lezen", [back.bpm, back.tracks[0].name, back.tracks[0].notes], [100, "Keys", [{ pitch: 60, start: 0, length: 1, vel: 90 }, { pitch: 67, start: 2, length: 1.5, vel: 70 }]]);
 }
 
 // ---- Sends en aux-sporen (sends.ts, docs/sends.md) -------------------------

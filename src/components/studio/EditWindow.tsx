@@ -68,7 +68,7 @@ import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
 import { buildSpec, takeSegments } from "@/lib/nativeSpec";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
 import { rememberProject } from "@/lib/lastProject";
-import { engine, type ArrangementSpec, type MonitorSpec, type PluginStatus, type Recording as EngineRecording } from "@/lib/engine";
+import { engine, type ArrangementSpec, type MidiPort, type MidiTake, type MonitorSpec, type PluginStatus, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
@@ -79,7 +79,8 @@ import { FxWindow } from "./FxWindow";
 import { effectName, MAX_INSERTS, newEffect, newPluginEffect, type Effect, type EffectType } from "@/lib/effects";
 import { MidiClipView } from "./MidiClip";
 import { PianoRoll } from "./PianoRoll";
-import { adoptMidiKind, barsFor, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
+import { readSmf, writeSmf } from "@/lib/smf";
+import { adoptMidiKind, barsFor, recordedClip, midiClipId, noteId, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
 import { DrumClipView } from "./DrumClip";
 import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from "@/lib/drums";
 import { clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplicateRegions, duplicateRegionsIn, overlaps, placeClip } from "@/lib/rangeEdit";
@@ -100,6 +101,7 @@ import { checkAll, type Constraint } from "@/lib/constraints";
 import { DICTS } from "@/i18n/dict";
 import { audibleOf, canSend, isAux, liveSends, MAX_SENDS, sendKey, withNewAux, type Send } from "@/lib/sends";
 import { SENDS } from "@/i18n/sends";
+import { MIDI_IN } from "@/i18n/midiIn";
 import { addSendMenu, sendMenu, type SendOp, type SendView } from "./sendMenu";
 import { ALL_KEYS, keyFromId, keyId } from "@/lib/keys";
 import { parseNote, transposeChord } from "@/lib/theory";
@@ -1243,7 +1245,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Wat de motor teruggaf bij het stoppen: de opname, als die liep. */
   const nativeStopped = useRef<Promise<EngineRecording | null> | null>(null);
   /** Een opname via de motor: het bestand, welke ingangen erin staan, en het bereik. */
-  const nativeRec = useRef<{ path: string; union: number[]; from: number; to: number; looping: boolean; sr: number; barDur: number } | null>(null);
+  const nativeRec = useRef<{ path: string; union: number[]; midi: string[]; from: number; to: number; looping: boolean; sr: number; barDur: number } | null>(null);
   /** Hoeveel ingangen de motor heeft, voor de keuze per spoor. */
   const [engineInputs, setEngineInputs] = useState(0);
 
@@ -1273,7 +1275,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         autoWriter.begin(pos);
       } else autoWriter.tick(pos);
       setAutoBar(pos);
-
       if (mainRef.current) mainRef.current.textContent = formatBbt(pos);
       if (subRef.current) subRef.current.textContent = formatMinSec(pos, bpm);
       if (headRef.current) headRef.current.style.transform = `translateX(${pos * barW}px)`;
@@ -1421,7 +1422,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
   }, [gainKey, setGain, native, engineInputs, engineEpoch]);
 
-  const monitorKey = tracks.filter((tr) => (tr.kind ?? "audio") === "audio").map((tr) => `${tr.channel}:${monitoring.has(tr.id) ? 1 : 0}`).join(",");
+  const monitorKey = tracks.filter((tr) => (tr.kind ?? "audio") === "audio" && !instrumentOf(tr, data)).map((tr) => `${tr.channel}:${monitoring.has(tr.id) ? 1 : 0}`).join(",");
   const setMonitor = rec.setMonitor;
   const inputOpen = rec.open;
   useEffect(() => {
@@ -1438,7 +1439,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ? JSON.stringify([
         data.mix?.masterDb ?? 0,
         tracks
-          .filter((tr) => monitoring.has(tr.id))
+          .filter((tr) => monitoring.has(tr.id) && !instrumentOf(tr, data))
           .map((tr) => ({
             channel: tr.channel,
             right: tr.stereo ? tr.channel + 1 : null,
@@ -1460,6 +1461,43 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       void engine.setMonitorPair(first ? first.channel : null, first?.right ?? null, 1).catch(() => {});
     });
   }, [engineMonitorKey, native, engineInputs, engineEpoch]);
+
+  // MIDI-invoer (stap 4 van docs/midi.md): een spoor met een instrument dat scherp staat of meeluistert
+  // krijgt de noten van het keyboard live, ook bij stilstand. De motor moet dan het arrangement kennen.
+  const midiTargetKey = native
+    ? JSON.stringify(tracks.filter((tr) => instrumentOf(tr, data) && (tr.armed || monitoring.has(tr.id))).map((tr) => ({ track: tr.id, port: tr.midiIn ?? null })))
+    : "[]";
+  const midiInstKey = midiTargetKey === "[]" ? "" : JSON.stringify(tracks.map((tr) => [tr.id, instrumentOf(tr, data), tr.volumeDb ?? 0, tr.pan ?? 0, !!mute[tr.id], !!solo[tr.id]]));
+  const [midiPorts, setMidiPorts] = useState<MidiPort[]>([]);
+  useEffect(() => {
+    if (!native) return;
+    const list = JSON.parse(midiTargetKey) as { track: string; port: string | null }[];
+    if (!list.length) {
+      void engine.midiTargets([]).catch(() => {});
+      return;
+    }
+    let live = true;
+    void ensureEngine(true)
+      .then(async (info) => {
+        if (!nativeRun.current && !recordingRef.current) await setEngineArrangement(await nativeSpecRef.current(info.sampleRate));
+        if (!live) return;
+        await engine.midiTargets(list);
+        setMidiPorts(await engine.midiPorts());
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [midiTargetKey, midiInstKey, native, engineEpoch]);
+  // De lijst ingangen bijhouden zolang er een instrumentspoor is (een keyboard kan er later bij komen).
+  const hasInstrument = native && tracks.some((tr) => instrumentOf(tr, data));
+  useEffect(() => {
+    if (!hasInstrument) return;
+    const get = () => void engine.midiPorts().then(setMidiPorts).catch(() => {});
+    get();
+    const t = setInterval(get, 3000);
+    return () => clearInterval(t);
+  }, [hasInstrument, engineEpoch]);
 
   function toggleMonitor(id: string) {
     setMonitoring((prev) => {
@@ -2167,6 +2205,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     // De browser vragen deze opnames niet weg te gooien bij een volle schijf.
     void keepStorage();
     if (native) return startNativeRecording(going);
+    going = going.filter((tr) => !instrumentOf(tr, data));
+    if (!going.length) {
+      setNotice(s.nothingArmed);
+      return;
+    }
     if (!(await rec.connect())) {
       setNotice(s.noInput);
       return;
@@ -2184,8 +2227,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (!(await run(true))) await stopRecording();
   }
 
-  /** Opnemen via de motor: alle ingangen van de scherpe sporen in één bestand. */
-  async function startNativeRecording(going: TrackSpec[]) {
+  /**
+   * Opnemen via de motor: alle ingangen van de scherpe audiosporen in één bestand, en de noten van
+   * het keyboard voor de scherpe sporen met een instrument (stap 4 van docs/midi.md).
+   */
+  async function startNativeRecording(all: TrackSpec[]) {
     let inputs = 0;
     try {
       inputs = (await ensureEngine(true)).inputChannels;
@@ -2193,28 +2239,56 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setNotice(`${s.nativeFailed}: ${e instanceof Error ? e.message : String(e)}`);
       return;
     }
+    const going = all.filter((tr) => !instrumentOf(tr, data));
+    const midi = all.filter((tr) => instrumentOf(tr, data)).map((tr) => tr.id);
     const union = [...new Set(going.flatMap((tr) => (tr.stereo ? [tr.channel, tr.channel + 1] : [tr.channel])))]
       .filter((c) => c < inputs)
       .sort((a, b) => a - b);
-    if (!union.length) {
+    if (!union.length && !midi.length) {
       setNotice(s.noInput);
       return;
     }
     armedRef.current = going.map((tr) => ({ id: tr.id, channel: tr.channel, stereo: !!tr.stereo }));
     let path = "";
     try {
-      path = await engine.recordStart(union);
+      if (union.length) path = await engine.recordStart(union);
+      if (midi.length) await engine.midiRecord(true);
     } catch (e) {
       setNotice(`${s.nativeFailed}: ${e instanceof Error ? e.message : String(e)}`);
       return;
     }
-    nativeRec.current = { path, union, from: 0, to: 0, looping: false, sr: 0, barDur: 240 / bpm };
+    nativeRec.current = { path, union, midi, from: 0, to: 0, looping: false, sr: 0, barDur: 240 / bpm };
     lapRef.current = -1;
     takeNoRef.current = takes.length;
     recordingRef.current = true;
     setRecording(true);
     requestAnimationFrame(clearLive);
     if (!(await run(true))) await stopRecording();
+  }
+
+  /**
+   * Na het opnemen: de noten van het keyboard als MIDI-blok op elk scherp instrumentspoor (dat naar die
+   * ingang luistert). Zonder lus van het opnamebegin tot na de laatste noot; in een lus de lus, met alle
+   * rondes samen in één blok (zie `recordedClip`). Wat eronder lag wordt bijgesneden, zoals bij audio.
+   */
+  function saveMidiTakes(info: NonNullable<typeof nativeRec.current>, take: MidiTake) {
+    const { sr, barDur } = info;
+    if (!sr || !info.midi.length) return;
+    const bar = (f: number) => f / sr / barDur;
+    const made: [string, MidiClip][] = [];
+    for (const id of info.midi) {
+      const tr = tracks.find((t) => t.id === id);
+      if (!tr) continue;
+      const notes = take.notes
+        .filter((n) => !tr.midiIn || take.ports[n.port] === tr.midiIn)
+        .map((n) => ({ start: bar(n.start), length: bar(n.length), pitch: n.pitch, vel: n.vel }));
+      const clip = recordedClip(notes, info.from, info.looping ? info.to : null);
+      if (clip) made.push([id, clip]);
+    }
+    if (!made.length) return setNotice(MIDI_IN.noNotes);
+    update((d) => {
+      for (const [id, clip] of made) putClips(d, id, placeClip(clipsIn(d, id), clip));
+    });
   }
 
   /**
@@ -2340,6 +2414,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       nativeStopped.current = null;
       const r = (pending ? await pending : null) ?? (await engine.recordStop().catch(() => null));
       clearLive();
+      if (info.midi.length) {
+        const take = await engine.midiTake().catch(() => null);
+        void engine.midiRecord(false).catch(() => {});
+        if (take) saveMidiTakes(info, take);
+      }
       if (r) await saveNativeTakes(info, r);
       return;
     }
@@ -2546,11 +2625,49 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     importAt.current = { trackId, at };
     fileInput.current?.click();
   }
+  /**
+   * Een MIDI-bestand (.mid) als MIDI-blokken vanaf maat `at` (stap 5 van docs/midi.md): het eerste spoor
+   * met noten op dit spoor (als dat MIDI-blokken kan hebben), elk volgend op een nieuw spoor eronder.
+   * De tellen blijven, het tempo van het project geldt.
+   */
+  async function importMidiFile(file: File, trackId: string, at: number) {
+    let smf;
+    try {
+      smf = readSmf(new Uint8Array(await file.arrayBuffer()));
+    } catch {
+      setNotice(MIDI_IN.importFailed);
+      return;
+    }
+    const parts = smf.tracks.filter((t) => t.notes.length);
+    if (!parts.length) return setNotice(MIDI_IN.importFailed);
+    const base = file.name.replace(/\.[^.]+$/, "");
+    update((d) => {
+      let target = tracksOf(d).find((t) => t.id === trackId);
+      parts.forEach((part, k) => {
+        if (k > 0 || !hasRegions(target)) {
+          const list = tracksOf(d);
+          const at2 = target ? list.indexOf(target) + 1 : list.length;
+          const fresh: TrackSpec = { id: crypto.randomUUID(), name: part.name ?? `${base} ${k + 1}`, channel: 0, armed: false, instrument: { ...DEFAULT_INSTRUMENT } };
+          d.tracks = [...list.slice(0, at2), fresh, ...list.slice(at2)];
+          target = fresh;
+        }
+        const notes = part.notes.map((n) => ({ id: noteId(), pitch: n.pitch, start: n.start, length: n.length, vel: n.vel }));
+        const clip: MidiClip = { id: midiClipId(), start: at, bars: barsFor(notes), notes };
+        putClips(d, target!.id, placeClip(clipsIn(d, target!.id), clip));
+      });
+    });
+    setNotice(MIDI_IN.imported(parts.length));
+  }
+
   async function importFiles(files: File[], trackId: string, at: number) {
     void keepStorage();
     let pos = snap(at, grid);
     const songBpm = bpm;
     for (const file of files) {
+      if (/\.midi?$/i.test(file.name)) {
+        await importMidiFile(file, trackId, Math.floor(pos));
+        continue;
+      }
       setNotice(s.importing(file.name));
       let seconds = 0;
       try {
@@ -3682,7 +3799,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     // Ingang zien: bij meeluisteren, of scherp en niet aan het afspelen (of juist aan het
     // opnemen). Speelt een scherp spoor gewoon af, dan zie je wat er klinkt, zoals in Pro Tools.
     const showInput = monitoring.has(tr.id) || (tr.armed && (!playing || recording));
-    if ((tr.kind ?? "audio") === "audio" && showInput) {
+    if ((tr.kind ?? "audio") === "audio" && showInput && !instrumentOf(tr, data)) {
       if (native && engineInputs) return st ? [enginePeakSource(ch), enginePeakSource(ch + 1)] : [enginePeakSource(ch)];
       if (rec.open) return st ? [rec.analyserFor(ch), rec.analyserFor(ch + 1)] : [rec.analyserFor(ch)];
     }
@@ -3690,6 +3807,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     return [mixerNow()?.meter(tr.id) ?? null];
   };
 
+  /** Met een instrument: van welke MIDI-ingang het spoor speelt (rechtsklik op ● of I). */
+  const midiInItems = (tr: TrackSpec): MenuItem[] =>
+    native && instrumentOf(tr, data)
+      ? [
+          { kind: "sep" },
+          { kind: "title", label: MIDI_IN.input },
+          { label: MIDI_IN.all, checked: !tr.midiIn, onClick: () => updateTrack(tr.id, (x) => void delete x.midiIn) },
+          ...midiPorts.map((p) => ({ label: p.name, checked: tr.midiIn === p.name, onClick: () => updateTrack(tr.id, (x) => void (x.midiIn = p.name)) })),
+          ...(tr.midiIn && !midiPorts.some((p) => p.name === tr.midiIn) ? [{ label: tr.midiIn, checked: true, disabled: true, onClick: () => {} }] : []),
+        ]
+      : [];
   const recButtons = (tr: TrackSpec, p: Partial<Record<TrackPart, boolean>> = ALL_PARTS) => (
     <>
       {p.rec && <button
@@ -3704,6 +3832,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           { kind: "sep" },
           { label: s.armAll, disabled: recording, onClick: () => update((d) => { for (const t of tracksOf(d)) if (!t.recSafe && t.kind !== "drums") t.armed = true; }) },
           { label: s.disarmAll, disabled: recording, onClick: () => update((d) => { for (const t of tracksOf(d)) t.armed = false; }) },
+          ...midiInItems(tr),
         ]); }}
       >●</button>}
       {p.monitor && <button
@@ -3714,6 +3843,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           { label: s.inputMonitor, checked: monitoring.has(tr.id), onClick: () => toggleMonitor(tr.id) },
           { label: s.monitorOnly, onClick: () => setMonitoring(new Set([tr.id])) },
           { label: s.monitorNone, disabled: !monitoring.size, onClick: () => setMonitoring(new Set()) },
+          ...midiInItems(tr),
         ]); }}
       >I</button>}
     </>
@@ -3876,11 +4006,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       selected: chosen.has(tr.id),
       onSelect: (e) => selectTrack(tr.id, e),
       movable: true,
-      // Een instrumentspoor toont zijn instrument in plaats van de audio-ingang (en nog geen opnameknoppen: MIDI-opname is stap 4).
+      // Een instrumentspoor toont zijn instrument in plaats van de audio-ingang; ● en I gaan dan over MIDI.
       input: isAux(data, tr) ? <span className="slot">{SENDS.aux}</span> : (tr.kind ?? "audio") === "audio" ? (instrumentOf(tr, data) ? instrumentButton(tr) : inputSelect(tr)) : undefined,
       buttons: (
         <>
-          {(tr.kind ?? "audio") === "audio" && !instrumentOf(tr, data) && !isAux(data, tr) && <div className="row">{recButtons(tr)}</div>}
+          {(tr.kind ?? "audio") === "audio" && !isAux(data, tr) && <div className="row">{recButtons(tr)}</div>}
           <div className="row">{soloMute(tr.id)}{phaseButton(tr)}</div>
         </>
       ),
@@ -5082,7 +5212,7 @@ tb("countIn") && (
                       )}
                       </>}
                       slots={{
-                        ...((tr.kind ?? "audio") === "audio" && !instrumentOf(tr, data) && !isAux(data, tr)
+                        ...((tr.kind ?? "audio") === "audio" && !isAux(data, tr)
                           ? { rec: parts.rec && recButtons(tr, { rec: true }), monitor: parts.monitor && recButtons(tr, { monitor: true }) }
                           : {}),
                         solo: parts.solo && soloMute(tr.id, { solo: true }),
@@ -5194,7 +5324,7 @@ tb("countIn") && (
                         void fileAt(sample).then((f) => f && importFiles([f], tr.id, at));
                         return;
                       }
-                      const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac)$/i.test(f.name));
+                      const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?)$/i.test(f.name));
                       if (!files.length) return;
                       const box = e.currentTarget.getBoundingClientRect();
                       setSelected(tr.id);
@@ -5279,6 +5409,8 @@ tb("countIn") && (
                                   },
                                 },
                                 { label: s.deleteBlock, hint: hot.label("clear"), onClick: () => editAnyClips(tr.id, (l) => l.filter((x) => x.id !== c.id)) },
+                                { kind: "sep" as const },
+                                { label: MIDI_IN.exportMid, onClick: () => saveFile(new Blob([writeSmf(c, bpm, tr.name) as Uint8Array<ArrayBuffer>], { type: "audio/midi" }), `${tr.name || "MIDI"}.mid`) },
                               ]);
                             }}
                           />
@@ -5702,7 +5834,7 @@ tb("countIn") && (
       <input
         ref={fileInput}
         type="file"
-        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a"
+        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a,.mid,.midi"
         multiple
         hidden
         onChange={(e) => {
@@ -5715,7 +5847,7 @@ tb("countIn") && (
       <input
         ref={relinkInput}
         type="file"
-        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a"
+        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a,.mid,.midi"
         hidden
         onChange={async (e) => {
           const file = e.target.files?.[0];

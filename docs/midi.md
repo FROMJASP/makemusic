@@ -2,7 +2,8 @@
 
 Stand: 3-12-2026. Jasper koos MIDI als volgende grote functie: het grootste wat OhMyDAW nog
 mist om een volledige DAW te zijn. Stap 1 en 2 zijn af (app 0.39.0, daarna omgebouwd naar
-één soort spoor). Stap 3 (instrument-plug-ins) is af in 0.43.0. Stap 4 en 5 staan nog open.
+één soort spoor). Stap 3 (instrument-plug-ins) is af in 0.43.0. Stap 4 (keyboard, live spelen, opnemen) en stap 5
+(.mid importeren en exporteren) zijn af in 0.47.0.
 
 ## Eén soort spoor, zoals REAPER
 
@@ -55,8 +56,8 @@ audioplugins op is het audiotrack".
 | 1 | Datamodel, eigen synth in de motor (`engine/src/synth.rs`), spec, `verify:native`, parity-variant "midi" | af (0.39.0) |
 | 2 | Scherm: MIDI-blokken met een mini-weergave, piano roll (tekenen, slepen, lengte, velocitybaan, raster, quantize, onderin of los), instrument kiezen, export via de motor | af (0.39.0), daarna één soort spoor |
 | 3 | Instrument-plug-ins (CLAP, VST3, AU `aumu`) in de bestaande hosts: noten als events per buffer (sample-nauwkeurig) via het gedeelde geheugen, venster, `state`, PDC en export | af (0.43.0) |
-| 4 | MIDI-invoer van een keyboard (midir in de motor), meespelen en opnemen | open |
-| 5 | MIDI-bestanden importeren (.mid naar blokken) | open |
+| 4 | MIDI-invoer van een keyboard (midir in de motor), meespelen en opnemen | af (0.47.0) |
+| 5 | MIDI-bestanden importeren (.mid naar blokken) en een blok exporteren als .mid | af (0.47.0) |
 
 ## Stap 3: hoe het werkt
 
@@ -69,30 +70,56 @@ een offset; de scanner neemt AU `aumu` mee. De plug-in is het eerste vak van de 
 `inst:<spoor>`), zo werken bundels, PDC, export, vensters en toestand zoals bij effecten. Getest met
 `--example instrument`: Surge XT als CLAP en VST3, Apple DLSMusicDevice als AU.
 
-## Stap 4: ontwerp (nog te bouwen)
+## Stap 4: hoe het werkt (0.47.0)
 
-- **Invoer**: `midir` (MIT) in de motor, alle MIDI-ingangen open (later een keuze onder Setup >
-  MIDI). De callback van midir zet berichten met een tijdstempel in een `rtrb`-ring; geen slot.
-- **Doel**: het spoor dat scherp staat (of anders het geselecteerde instrumentspoor) krijgt de live
-  noten. Een instrumentspoor krijgt daarvoor weer een opnameknop en I (meeluisteren); de ingang is
-  "MIDI: alle" of een gekozen poort.
-- **Ook bij stilstand spelen**: het afspelen rekent vooruit (stap 7 van zware-sessies) en draait niet
-  als het transport stilstaat. Live spelen hoort daarom op het live pad naast meeluisteren, zoals
-  `Audition` bij Always recording: een eigen klok van de uitgang. Voor het eigen instrument is dat
-  eenvoudig (stateloos: een live noot is begin plus, na loslaten, een eind; `Preset::sample` met een
-  open lengte). Voor een instrument-plug-in: een tweede vak met dezelfde plug-in alleen voor live
-  spelen kost dubbel; beter is dat het vak van de keten ook bij stilstand een verzoek per buffer
-  krijgt (alleen live events, stilte in) en de uitgang dat erbovenop mengt.
-- **Tijdens afspelen** gaan live noten mee in de events van `InstPlan` (op monster 0 van het
-  eerstvolgende blok; vertraging is de vooruitreken-marge plus de buffer, meten en zo nodig het
-  blok voor dat spoor kleiner).
-- **Opnemen**: de rekenthread zet elke live noot met zijn plek op de tijdlijn (het monster van wat
-  je hoort, zoals `Meta` bij audio-opname) in een tweede ring; een gewone thread verzamelt. Na stop
-  haalt het scherm de noten op (`engine_midi_take`) en maakt er een MIDI-blok van op het spoor
-  (lus: per ronde een blok, of samenvoegen). Count-in en pre-roll zoals bij audio.
-- **Controles**: `cargo test` voor de omzetting van berichten naar noten (aan zonder uit, dubbel aan,
-  sustain-pedaal later), een voorbeeld met een nagebootste invoer, en een headless test met een
-  nagebootste `engine_midi_take`.
+Code in `engine/src/midiin.rs`; scherm in `EditWindow.tsx` (zoek `midiTargetKey`, `saveMidiTakes`).
+
+- **Invoer**: `midir` (MIT). `MidiInputs` opent elke ingang (elke 2 s kijkt de thread `ohmydaw-midi` of er
+  een bij kwam). De callback van midir leest noten, sustain (CC 64) en alles uit (CC 120/123) en zet ze met
+  een `Instant` in één ring; het slot daarvoor delen alleen de MIDI-threads. Een poort heeft een nummer zolang
+  de motor draait. `engine_midi_inject` doet alsof een bericht van een ingang kwam (proeven).
+- **Doel**: elk spoor met een instrument dat scherp staat (●) of meeluistert (I). Het scherm stuurt de lijst
+  met `engine_midi_targets` (spoor-id en ingang, `TrackSpec.midiIn`, null is alle) en zet bij stilstand eerst
+  het arrangement in de motor. De ingang kies je met rechtsklik op ● of I; Setup > Audio toont de ingangen
+  met een lampje.
+- **De uitgang leest de ring** (`Live::process`, elke buffer): een noot klinkt op het monster `B - leeftijd`
+  in de buffer, dus altijd precies één buffer na het spelen (geen schommeling). Daarna het sustainpedaal
+  (`Sustain`: loslaten met het pedaal in klinkt door tot het pedaal omhoog gaat), zodat alles verderop gewone
+  noten ziet.
+- **Eigen instrument**: stemmen in de uitgang zelf (64, de oudste valt weg), stateloos zoals synth.rs met een
+  open lengte tot loslaten. Door fader, pan en master van het spoor, **niet door de inserts** (zoals
+  meeluisteren); de meter van het spoor loopt mee. Vertraging: één buffer.
+- **Instrument-plug-in**: de uitgang geeft (spoor, event) aan de rekenthread. Tijdens afspelen gaan ze in de
+  events van het volgende blok (`Mixdown::live`, op monster 0, na de events van `InstPlan`); vertraging is de
+  vooruitreken-marge plus een buffer (rond 25 ms). Bij stilstand rekent de rekenthread alleen de ketens van
+  die sporen (`Player::render_live`, met de inserts erachter) in blokjes naar een eigen ring die de uitgang
+  erbij mengt; eerst alles uit. Master-inserts doen bij stilstand niet mee.
+- **Opnemen**: met `engine_midi_record(true)` schrijft de uitgang elke noot met de plek die je hoorde toen je
+  hem speelde (de plek van de buffer plus het monster, min buffer en uitgangsvertraging) en de lusronde in een
+  tweede ring; `assemble` maakt er noten van (los of opnieuw aangeslagen sluit, vastgehouden tot de plek van
+  nu, een plek over de lusgrens hoort bij de vorige of volgende ronde). `engine_midi_take` geeft ze in
+  monsters met de ingang. Proef met een virtuele poort: binnen 2 ms van waar je speelde.
+- **Blok maken** (`recordedClip` in midi.ts): per scherp instrumentspoor de noten van zijn ingang, als één
+  blok van het opnamebegin tot de hele maat na de laatste noot. **In een lus: alle rondes samen in één blok**
+  (gekozen boven een blok per ronde: zo bouw je een patroon ronde voor ronde op, zoals Logic standaard doet;
+  MIDI-takebanen hebben we nog niet). Wat eronder lag wordt bijgesneden (`placeClip`), zoals bij audio;
+  undo zet het terug. Audio- en MIDI-sporen nemen tegelijk op.
+
+## Stap 5: .mid (0.47.0)
+
+`src/lib/smf.ts`: `readSmf` (formaat 0 en 1, running status, aan met 0 is uit, per kanaal en toets) geeft
+noten in tellen; het tempo van het bestand doet niet mee, de tellen blijven (het projecttempo geldt). Een .mid
+slepen op een spoor of via importeren (Mod+Shift+I): het eerste spoor met noten op dit spoor, elk volgend op
+een nieuw instrumentspoor eronder met zijn naam. `writeSmf`: rechtsklik op een blok, "Export as .mid"
+(formaat 0, 480 per kwart, tempo en naam erin).
+
+## Nog niet
+
+- Sustain en andere CC's (pitch bend, modwiel) als eigen data in een blok; nu wordt sustain bij opnemen
+  omgezet in langere noten en gaan andere CC's niet naar plug-ins.
+- Een toetsenbord op het scherm (`engine_midi_inject` bestaat al).
+- MIDI-takebanen (een blok per lusronde om uit te kiezen), quantize bij opnemen.
+- Live spelen door de inserts van het eigen instrument.
 
 ## Controles
 
@@ -102,3 +129,9 @@ een offset; de scanner neemt AU `aumu` mee. De plug-in is het eerste vak van de 
   synthformule in JavaScript (alleen in de controle, niet in de studio).
 - `cargo test`: synth in stukjes gelijk aan in een keer, geen tik bij begin en eind.
 - `.qa-out/site/midi.mjs`: het scherm headless.
+- `cargo test -p ohmydaw-engine midiin`: berichten, sustain, noten uit berichten, lusrondes, live stemmen, opnameplek.
+- `cargo run --release -p ohmydaw-engine --example midi_live [-- plugin]`: de echte motor met een virtuele
+  MIDI-poort (live bij stilstand, live tijdens afspelen, opnemen op de goede plek), met het eigen instrument of
+  Surge XT.
+- `.qa-out/site/midiin.mjs` (nagebootste motor: doelen, ingang kiezen, opnemen, Setup) en `.qa-out/site/smf.mjs`
+  (.mid slepen en exporteren).

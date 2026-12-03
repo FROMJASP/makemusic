@@ -241,4 +241,33 @@ export const engine = {
   /** Een stuk terugluisteren (vanaf app 0.20.0), los van het project. */
   captureAudition: (from: number, to: number, channels: number[]) => call<CaptureExport>("engine_capture_audition", { from, to, channels }),
   captureAuditionStop: () => call<void>("engine_capture_audition_stop"),
+  /** MIDI-invoer (vanaf 0.44.0): de ingangen van nu. */
+  midiPorts: () => call<MidiPort[]>("engine_midi_ports"),
+  /** Welke sporen live noten krijgen (scherp of meeluisteren, met een instrument); port null is alle ingangen. */
+  midiTargets: (list: { track: string; port: string | null }[]) => call<void>("engine_midi_targets", { list }),
+  midiRecord: (on: boolean) => call<void>("engine_midi_record", { on }),
+  /** Wat er sinds midiRecord(true) gespeeld is, als noten in monsters op de tijdbalk. */
+  midiTake: () => call<MidiTake>("engine_midi_take"),
+  midiInject: (bytes: number[], port: string | null = null) => call<boolean>("engine_midi_inject", { bytes, port }),
+  midiActivity: () => call<number>("engine_midi_activity"),
 };
+
+export interface MidiPort {
+  name: string;
+  open: boolean;
+}
+
+/** Een opgenomen noot: begin en lengte in monsters op de tijdbalk, lusronde, ingang (index in `ports`). */
+export interface MidiRecNote {
+  start: number;
+  length: number;
+  pitch: number;
+  vel: number;
+  lap: number;
+  port: number;
+}
+
+export interface MidiTake {
+  notes: MidiRecNote[];
+  ports: string[];
+}

@@ -99,6 +99,66 @@ async function glide(p, from, to, ms = 700) {
 }
 
 const SHOTS = {
+  // 2026-12-03: MIDI-invoer: een opgenomen keyboardpartij in de piano roll, en de keuze van de MIDI-ingang
+  // (rechtsklik op ●). De app wordt nagebootst: de motor geeft een opgenomen take terug.
+  midirec: () =>
+    still("midirec", async (p) => {
+      await project(p, { tracks: 1, drums: false });
+      await p.addInitScript(() => {
+        const SR = 48000, BAR = (240 / 92) * SR, B = BAR / 4;
+        let playing = false, t0 = 0;
+        // Akkoorden C, Am, F, G met een baslijn, zoals iemand ze inspeelt (niet precies op de tel).
+        const chords = [[48, 60, 64, 67], [45, 57, 60, 64], [41, 57, 60, 65], [43, 55, 59, 62]];
+        const notes = [];
+        chords.forEach((c, k) => {
+          c.forEach((pitch, j) => notes.push({ start: k * BAR + (j * 0.006 + (k % 2) * 0.01) * SR, length: BAR * 0.92, pitch, vel: 70 + ((j * 13 + k * 7) % 40), lap: 0, port: 0 }));
+          [0, 2, 3].forEach((beat, j) => notes.push({ start: k * BAR + beat * B + 0.004 * SR, length: B * (j === 0 ? 1.7 : 0.8), pitch: c[1] + 12 + [0, 4, 7][j], vel: 90 - j * 12, lap: 0, port: 0 }));
+        });
+        window.__TAURI_INTERNALS__ = {
+          metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+          transformCallback: () => 0,
+          unregisterCallback: () => {},
+          convertFileSrc: (x) => x,
+          invoke: async (cmd, args) => {
+            switch (cmd) {
+              case "plugin:app|version": return "0.14.0";
+              case "engine_ensure": case "engine_start": return { sampleRate: SR, bufferFrames: 128, inputChannels: 2, outputChannels: 2, inputName: "Interface", outputName: "Interface" };
+              case "engine_midi_ports": return [{ name: "Keystation 49", open: true }, { name: "Digital Piano", open: true }];
+              case "engine_midi_take": return { ports: ["Keystation 49"], notes };
+              case "engine_play_range": playing = true; t0 = performance.now(); return null;
+              case "engine_stop": playing = false; return null;
+              case "engine_missing_samples": case "engine_devices": return [];
+              case "engine_status": return { playing, frame: playing ? Math.round(((performance.now() - t0) / 1000) * SR) : 0, position: { bar: 0, beat: 0, fraction: 0 }, recording: false, peaks: [0, 0], trackPeaks: [[0.2, 0.2]], masterPeaks: [0.2, 0.2], outputLatencyMs: null, inputLatencyMs: null, dropouts: 0, laps: 0 };
+              default: return null;
+            }
+          },
+        };
+      });
+      await p.reload({ waitUntil: "networkidle" });
+      await p.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+      await p.waitForTimeout(1500);
+      const tl = await p.locator(".lane.trk[data-track] > .tl").first().boundingBox();
+      await p.mouse.dblclick(tl.x + 10, tl.y + tl.height - 8);
+      await p.waitForTimeout(600);
+      const head = p.locator(".lane.trk[data-track]").first();
+      await head.locator(".b.rec").click();
+      await p.waitForTimeout(800);
+      await p.mouse.click(700, 600);
+      await p.keyboard.press("Enter");
+      await p.waitForTimeout(300);
+      await p.locator(".tools .b.rec").first().click();
+      await p.waitForTimeout(1200);
+      await p.locator(".tools .b.rec").first().click();
+      await p.waitForTimeout(1200);
+      const cb = await p.locator(".clip.mc").last().boundingBox();
+      await p.mouse.dblclick(cb.x + cb.width / 2, cb.y + cb.height - 6);
+      await p.waitForTimeout(800);
+      await p.locator(".proll .prbody").evaluate((el) => (el.scrollTop = Math.max(0, (127 - 76) * 12 - 20)));
+      await p.waitForTimeout(200);
+      await head.locator(".b.rec").click({ button: "right" });
+      await p.waitForTimeout(400);
+      return { x: 0, y: 70, width: 1440, height: 790 };
+    }),
   // 2026-12-03: de Clips-lijst in het zijpaneel
   clips: () =>
     still("clips", async (p) => {

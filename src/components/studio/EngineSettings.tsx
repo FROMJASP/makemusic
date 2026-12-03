@@ -7,7 +7,8 @@
 import { Select } from "./Select";
 import { useEffect, useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
-import { engine, type DeviceInfo, type RunningInfo } from "@/lib/engine";
+import { engine, type DeviceInfo, type MidiPort, type RunningInfo } from "@/lib/engine";
+import { MIDI_IN } from "@/i18n/midiIn";
 import { engineChoice, engineConfigOf, ensureEngine, restartEngine, saveEngineChoice, useLowLatency, watchEngine, type EngineChoice } from "@/lib/nativePlayback";
 import { LowLatencySwitch } from "./LowLatency";
 
@@ -182,6 +183,7 @@ export function EngineSettings({ s }: { s: StudioDict }) {
         </div>
       )}
       {devices !== null && <LowLatencySwitch s={s} roundTrip={false} />}
+      {devices !== null && info && <MidiInputs />}
       {hosts.length > 0 && !hosts.includes("Asio") && hosts.includes("Wasapi") && <p className="hint">{s.engineNoAsio}</p>}
       {host === "Asio" && !choice.inputDevice && <p className="hint">{s.engineAsioPick}</p>}
       {host !== "Asio" && hosts.includes("Asio") && <p className="hint">{s.engineUseAsio}</p>}
@@ -198,6 +200,54 @@ export function EngineSettings({ s }: { s: StudioDict }) {
           </span>
           <span className="muted">{s.engineSmaller}</span>
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * De MIDI-ingangen die de motor open heeft (stap 4 van docs/midi.md). Een keyboard dat erbij komt staat
+ * er binnen een paar seconden; het lampje knippert bij elke noot. Per spoor kies je de ingang met
+ * rechtsklik op ● of I.
+ */
+function MidiInputs() {
+  const [ports, setPorts] = useState<MidiPort[] | null>(null);
+  const lamp = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let last = -1;
+    const get = () => void engine.midiPorts().then(setPorts).catch(() => setPorts(null));
+    get();
+    const slow = setInterval(get, 3000);
+    const fast = setInterval(() => {
+      void engine
+        .midiActivity()
+        .then((n) => {
+          if (last >= 0 && n !== last) lamp.current?.classList.add("on");
+          else lamp.current?.classList.remove("on");
+          last = n;
+        })
+        .catch(() => {});
+    }, 150);
+    return () => {
+      clearInterval(slow);
+      clearInterval(fast);
+    };
+  }, []);
+  if (ports === null) return null;
+  return (
+    <div className="midiins">
+      <div className="mh">
+        <span>{MIDI_IN.ports}</span>
+        <span ref={lamp} className="lamp" />
+      </div>
+      {ports.length ? (
+        <ul>
+          {ports.map((p) => (
+            <li key={p.name} className={p.open ? "" : "muted"}>{p.name}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">{MIDI_IN.portsNone}</p>
       )}
     </div>
   );

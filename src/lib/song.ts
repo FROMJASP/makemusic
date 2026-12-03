@@ -76,6 +76,8 @@ export interface TrackSpec {
    * een plug-in). Zonder, maar met MIDI-blokken: het eigen instrument (`instrumentOf`).
    */
   instrument?: Instrument;
+  /** Met een instrument: de MIDI-ingang (naam) waar dit spoor naar luistert; zonder: alle ingangen. */
+  midiIn?: string;
   /** Het id van de groep waar dit spoor in speelt (in plaats van de master). */
   group?: string;
   /** Bij een groep: de leden ingeklapt in het Edit-venster. */

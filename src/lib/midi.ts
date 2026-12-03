@@ -138,3 +138,40 @@ export function barsFor(notes: Note[], offset = 0): number {
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export const pitchName = (p: number) => `${NAMES[((p % 12) + 12) % 12]}${Math.floor(p / 12) - 1}`;
 export const isBlackKey = (p: number) => [1, 3, 6, 8, 10].includes(((p % 12) + 12) % 12);
+
+/** Een opgenomen noot in maten op de tijdbalk (uit de motor, zie engine/src/midiin.rs). */
+export interface RecordedNote {
+  start: number;
+  length: number;
+  pitch: number;
+  vel: number;
+}
+
+/** Zo ver voor het opnamebegin mag een noot vallen en toch meetellen (een achtste tel, een vroege aanslag). */
+const EARLY = 1 / 32;
+
+/**
+ * Opgenomen noten als één blok. Zonder lus: van het opnamebegin `from` tot de hele maat na de laatste
+ * noot. In een lus (`to`): precies de lus, en alle rondes samen in dat ene blok (zoals een drummer een
+ * patroon ronde voor ronde opbouwt). Wat ver voor het begin of na het eind ligt valt weg; een noot die
+ * over het eind loopt wordt ingekort. Null als er niets overblijft.
+ */
+export function recordedClip(notes: RecordedNote[], from: number, to: number | null = null, id = midiClipId()): MidiClip | null {
+  const inside = notes.filter((n) => n.start >= from - EARLY && (to === null || n.start < to - 1e-9) && n.length > 0);
+  if (!inside.length) return null;
+  const last = Math.max(...inside.map((n) => n.start + n.length));
+  const end = to ?? Math.max(Math.floor(from) + 1, Math.ceil(last - 1e-9));
+  const out: Note[] = inside.map((n) => {
+    const s = Math.max(n.start, from);
+    const e = Math.min(n.start + n.length, end);
+    return {
+      id: noteId(),
+      pitch: Math.max(0, Math.min(127, Math.round(n.pitch))),
+      start: (s - from) * BEATS_PER_BAR,
+      length: Math.max(1 / 64, (e - s) * BEATS_PER_BAR),
+      vel: Math.max(1, Math.min(127, Math.round(n.vel))),
+    };
+  });
+  out.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
+  return { id, start: from, bars: end - from, notes: out };
+}

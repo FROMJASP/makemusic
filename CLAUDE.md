@@ -499,6 +499,15 @@ nooit een tweede.
   (toestand in `instrument.state`), klik op de instrumentknop opent het venster. Proef: `cargo run --release -p
   ohmydaw-engine --example instrument [-- <naam>]` (Surge XT als CLAP/VST3; AU met `-- dls`, Surge-AU staat niet in de
   registry van de Mini), headless `.qa-out/site/instplug.mjs`.
+- **MIDI-invoer en opnemen** (3-12-2026, app 0.47.0, stap 4 en 5 van `docs/midi.md`): `engine/src/midiin.rs`. midir opent
+  elke MIDI-ingang; een instrumentspoor dat scherp staat of meeluistert (● en I staan nu ook op instrumentsporen) speelt
+  live, ook bij stilstand (`engine_midi_targets`, ingang per spoor `TrackSpec.midiIn` via rechtsklik op ● of I; Setup >
+  Audio toont de ingangen). Eigen instrument: in de uitgang zelf, één buffer vertraging, zonder inserts. Plug-in: via de
+  rekenthread (`Mixdown::live` tijdens afspelen, `Player::render_live` bij stilstand). Sustain wordt langere noten.
+  Opnemen (`engine_midi_record`/`engine_midi_take`) zet noten op de plek die je hoorde; `recordedClip` maakt één blok
+  (lus: alle rondes samen). `.mid` slepen of importeren (`readSmf`) en "Export as .mid" op een blok (`writeSmf`,
+  `src/lib/smf.ts`). Teksten in `src/i18n/midiIn.ts`. Testen: `--example midi_live [-- plugin]` (virtuele poort),
+  `.qa-out/site/midiin.mjs`, `.qa-out/site/smf.mjs`.
 - **Sends en aux-sporen** (3-12-2026, app 0.42.0, plan en keuzes in `docs/sends.md`): `TrackSpec.sends` (`id`, `to`,
   `db`, `pan`, `pre`, `off`), regels in `src/lib/sends.ts` (in `verify:theory`): `routedSends`/`liveSends` (kringen en
   verdwenen doelen tellen niet, uitgezet telt wel voor kringen), `canSend`, `routeOrder` (lagen), `audibleOf` (solo
@@ -1046,6 +1055,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `src-tauri/src/projects.rs` | commando's `project_*` voor het scherm; vensters opent de app zelf, de pagina kiest nooit een pad |
 | `engine/src/tempo.rs` | tempo- en maatsoortkaart, waar de klik valt |
 | `engine/src/engine.rs` | de draaiende motor: klik, meeluisteren, opnemen |
+| `engine/src/midiin.rs` | MIDI-invoer: ingangen, live spelen, sustain, opnemen naar noten |
 | `engine/src/align.rs` | een opname op de goede plek op de tijdbalk |
 | `engine/src/recfile.rs` | opnemen per kanaal: mono wav, RF64 boven 4 GB, peakbestanden, lezen van een opnamemap |
 | `src-tauri/src/lib.rs` | de commando's van de desktop-app |
