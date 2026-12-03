@@ -6,6 +6,7 @@
 import { audioContext } from "./audio";
 import { chainShape, connectChain, type Built, type Effect } from "./effects";
 import { automatedParams, holdLane, isActive, PAN, scheduleLane, targetsOf, VOLUME, type Automation, type AutoWindow } from "./automation";
+import { sendKey, type Send } from "./sends";
 
 /** Zoals Pro Tools: bovenaan +12 dB, onderaan niets. */
 export const FADER_MAX_DB = 12;
@@ -72,6 +73,8 @@ interface Channel {
   /** Waar de pan heen gaat: de master, of de ingang van een groep. */
   to?: string | null;
   input: GainNode;
+  /** Na de inserts: fase (maal min een) en hoorbaar (0 als gedempt). Hier tappen de pre-fader sends. */
+  pre: GainNode;
   fader: GainNode;
   /** Na de fader: de volumelijn (1 zonder automation). */
   auto: GainNode;
@@ -85,7 +88,11 @@ interface Channel {
   db: number;
   pan: number;
   invert: boolean;
+  on: boolean;
   effects: Effect[];
+  /** De sends: per send een versterker (niveau en lijn) en een panner naar de ingang van het doel. */
+  sends: Map<string, { level: GainNode; pan: StereoPannerNode; send: Send }>;
+  sendShape: string;
 }
 
 export class Mixer {
@@ -131,9 +138,10 @@ export class Mixer {
     let ch = this.channels.get(id);
     if (!ch) {
       const c = this.ctx;
-      ch = { input: c.createGain(), fader: c.createGain(), auto: c.createGain(), panner: c.createStereoPanner(), meter: c.createAnalyser(), shape: "", built: new Map(), db: 0, pan: 0, invert: false, effects: [] };
+      ch = { input: c.createGain(), pre: c.createGain(), fader: c.createGain(), auto: c.createGain(), panner: c.createStereoPanner(), meter: c.createAnalyser(), shape: "", built: new Map(), db: 0, pan: 0, invert: false, on: true, effects: [], sends: new Map(), sendShape: "" };
       ch.meter.fftSize = 1024;
-      ch.input.connect(ch.fader);
+      ch.input.connect(ch.pre);
+      ch.pre.connect(ch.fader);
       ch.fader.connect(ch.auto);
       ch.auto.connect(ch.panner);
       ch.panner.connect(ch.meter);
@@ -171,16 +179,20 @@ export class Mixer {
     return this.channels.get(id)?.meter ?? null;
   }
 
-  /** Fader en pan zetten. Een kort glijden, anders tikt het bij elke stap. */
-  set(id: string, db: number, pan: number, invert = false) {
+  /**
+   * Fader en pan zetten. Een kort glijden, anders tikt het bij elke stap. `on`
+   * uit (gedempt of solo elders) zet het hele kanaal stil, ook de pre-fader sends.
+   */
+  set(id: string, db: number, pan: number, invert = false, on = true) {
     const ch = this.channel(id);
-    Object.assign(ch, { db, pan, invert });
+    Object.assign(ch, { db, pan, invert, on });
     const now = this.ctx.currentTime;
-    // Met een volumelijn is de fader alleen nog aan/uit en fase; de lijn doet het volume.
+    // Met een volumelijn is de fader alleen nog aan/uit; de lijn doet het volume.
     const vol = isActive(ch.lanes?.[VOLUME]);
     const level = vol ? (db <= -100 ? 0 : 1) : toGain(db);
-    // Fase omgedraaid: de fader maal min een (een GainNode mag negatief).
-    ch.fader.gain.setTargetAtTime(level * (invert ? -1 : 1), now, 0.015);
+    // Fase omgedraaid: maal min een vóór de fader (een GainNode mag negatief).
+    ch.pre.gain.setTargetAtTime(on ? (invert ? -1 : 1) : 0, now, 0.015);
+    ch.fader.gain.setTargetAtTime(level, now, 0.015);
     if (!isActive(ch.lanes?.[PAN])) ch.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.015);
   }
 
@@ -198,10 +210,53 @@ export class Mixer {
     }
     ch.input.disconnect();
     ch.built.forEach((b) => b.output.disconnect());
-    ch.built = connectChain(this.ctx, effects, ch.input, ch.fader);
+    ch.built = connectChain(this.ctx, effects, ch.input, ch.pre);
     ch.shape = shape;
     // Nieuwe knopen: de automation opnieuw inplannen.
     if (ch.lanes) this.applyLanes(this.nodesOf(id), ch.lanes);
+  }
+
+  /**
+   * De sends van een kanaal (alleen die klinken, zie `liveSends`). Zelfde sends naar
+   * dezelfde doelen: alleen niveau en pan bijwerken. Anders opnieuw verbinden.
+   * Pre fader tapt na de inserts en de fase, post fader na de volumelijn.
+   */
+  setSends(id: string, sends: Send[]) {
+    const ch = this.channel(id);
+    const shape = sends.map((x) => `${x.id}:${x.to}:${x.pre ? 1 : 0}`).join("|");
+    const now = this.ctx.currentTime;
+    if (shape !== ch.sendShape) {
+      for (const x of ch.sends.values()) {
+        x.level.disconnect();
+        x.pan.disconnect();
+        try {
+          (x.send.pre ? ch.pre : ch.auto).disconnect(x.level);
+        } catch {
+          // Was al los.
+        }
+      }
+      ch.sends = new Map();
+      for (const x of sends) {
+        const level = this.ctx.createGain();
+        const pan = this.ctx.createStereoPanner();
+        (x.pre ? ch.pre : ch.auto).connect(level);
+        level.connect(pan);
+        pan.connect(this.channel(x.to).input);
+        ch.sends.set(x.id, { level, pan, send: x });
+      }
+      ch.sendShape = shape;
+      for (const x of ch.sends.values()) {
+        const lane = ch.lanes?.[sendKey(x.send.id)];
+        if (isActive(lane)) this.applyLanes(this.nodesOf(id), { [sendKey(x.send.id)]: lane });
+      }
+    }
+    for (const x of sends) {
+      const n = ch.sends.get(x.id);
+      if (!n) continue;
+      n.send = x;
+      if (!isActive(ch.lanes?.[sendKey(x.id)])) n.level.gain.setTargetAtTime(toGain(x.db ?? 0), now, 0.015);
+      n.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, x.pan ?? 0)), now, 0.015);
+    }
   }
 
   setMasterInserts(effects: Effect[]) {
@@ -229,7 +284,7 @@ export class Mixer {
   private nodesOf(id: string) {
     if (id === "__master") return { gain: this.masterAuto.gain, pan: null, built: this.masterBuilt };
     const ch = this.channel(id);
-    return { gain: ch.auto.gain, pan: ch.panner.pan, built: ch.built };
+    return { gain: ch.auto.gain, pan: ch.panner.pan, built: ch.built, sends: new Map([...ch.sends].map(([k, v]) => [k, v.level.gain])) };
   }
 
   /** De lijnen inplannen in wat er speelt, of vastzetten op de stilstand. */
@@ -252,6 +307,8 @@ export class Mixer {
       if (!isActive(points) || isActive(now?.[key])) continue;
       for (const t of targetsOf(nodes, key)) t.param.cancelScheduledValues(0);
       if (key === VOLUME) nodes.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015);
+      const snd = key.startsWith("send:") ? this.channels.get(id)?.sends.get(key.slice(5)) : null;
+      if (snd) snd.level.gain.setTargetAtTime(toGain(snd.send.db ?? 0), this.ctx.currentTime, 0.015);
     }
   }
 
@@ -272,7 +329,7 @@ export class Mixer {
       this.setMasterInserts(this.masterEffects);
     } else {
       const ch = this.channel(id);
-      this.set(id, ch.db, ch.pan, ch.invert);
+      this.set(id, ch.db, ch.pan, ch.invert, ch.on);
       for (const e of ch.effects) ch.built.get(e.id)?.update(e, automatedParams(lanes, e.id));
     }
     if (lanes) this.applyLanes(this.nodesOf(id), lanes);

@@ -16,6 +16,7 @@ import { bars, type SongData } from "@/lib/song";
 import { putTake } from "@/lib/takeStore";
 import { encodeWav } from "@/lib/wav";
 import type { MidiClip } from "@/lib/midi";
+import { auxEffect, sendKey } from "@/lib/sends";
 
 const SR = 48000;
 
@@ -118,6 +119,23 @@ export function ParityRunner() {
         gtr.automation = { ...gtr.automation, [fxKey(comp.id, "threshold")]: [{ at: 0.5, v: -10 }, { at: 3, v: -40 }] };
         voc.automation = { ...voc.automation, [fxKey(dly.id, "time")]: [{ at: 2, v: 250 }, { at: 5, v: 400 }], [fxKey(dly.id, "mix")]: [{ at: 3, v: 10 }, { at: 4, v: 80 }] };
         song.mix!.masterAutomation = { ...song.mix!.masterAutomation, [fxKey(lim.id, "gain")]: [{ at: 1, v: 0 }, { at: 4, v: 9 }] };
+      }
+      // ?sends=1: sends pre en post naar twee aux-sporen (galm en delay helemaal nat), een send
+      // met een lijn, een aux die naar een andere aux stuurt, een aux in een groep, en een
+      // spoor met eigen geluid dat ook een send ontvangt.
+      if (params.get("sends") === "1") {
+        const [gtr, voc, drm] = song.tracks!;
+        const verb = { id: "verb", name: "Reverb", channel: 0, armed: false, volumeDb: -2, pan: -0.1, group: "bus", inserts: [auxEffect("reverb", "fx-verb")] };
+        verb.inserts[0].params.size = 1.4;
+        const dly = { id: "dly", name: "Delay", channel: 0, armed: false, volumeDb: -5, pan: 0.4, inserts: [auxEffect("delay", "fx-dly")], sends: [{ id: "s-dv", to: "verb", db: -8 }] };
+        const ld = { id: "ld", name: "Lead", channel: 0, armed: false, volumeDb: -6, pan: -0.3 };
+        gtr.sends = [{ id: "s-gv", to: "verb", db: -4, pan: -0.5 }];
+        gtr.automation = { [sendKey("s-gv")]: [{ at: 1, v: -20 }, { at: 3, v: 0 }] };
+        voc.volumeDb = -10;
+        voc.sends = [{ id: "s-vv", to: "verb", db: -6, pre: true }, { id: "s-vl", to: "ld", db: -3, pan: 0.7 }, { id: "s-uit", to: "dly", off: true }];
+        drm.sends = [{ id: "s-dd", to: "dly", db: -10, pan: 0.2 }];
+        song.tracks!.push(verb, dly, ld);
+        song.regions!.ld = [{ id: "r4", takeId: "parity-t1", start: 1, offset: 0.5, length: 2, fadeIn: 0.05, fadeOut: 0.1 }];
       }
       // ?midi=1: twee MIDI-sporen met het eigen instrument (alleen in de motor). De
       // export van de browser laat ze niet horen; scripts/parity.mjs rekent ze er met een

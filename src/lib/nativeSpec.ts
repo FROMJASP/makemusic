@@ -22,6 +22,7 @@ import { tracksOf, type SongData, type TrackSpec } from "@/lib/song";
 import { fxKey, fxLanes, inSeconds, PAN, VOLUME, type Automation } from "@/lib/automation";
 import { EFFECTS, type Effect, type EffectType } from "@/lib/effects";
 import type { FxSpec } from "@/lib/engine";
+import { liveSends, sendKey } from "@/lib/sends";
 import { DEFAULT_INSTRUMENT, notesInSeconds } from "@/lib/midi";
 
 /** Een vooraf uitgerekend spoor zoals de motor het kent. */
@@ -232,7 +233,20 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
       regions: st ? [{ takeId: st.sampleId, start: st.start, offset: 0, length: st.length, fadeIn: 0, fadeOut: 0, gainDb: 0, raw: true }] : [],
     };
   };
-  return {
+  // De sends die klinken (zonder kringen, uitgezette en verdwenen doelen), niveau-lijn in seconden.
+  const sends = liveSends(tracks);
+  const withSends = (spec: ArrangementSpec): ArrangementSpec => ({
+    ...spec,
+    tracks: spec.tracks.map((t) => {
+      const tr = tracks.find((x) => x.id === t.id);
+      const list = (sends.get(t.id) ?? []).map((x) => {
+        const auto = inSeconds(tr?.automation?.[sendKey(x.id)], barDur);
+        return { to: x.to, db: x.db ?? 0, pan: x.pan ?? 0, pre: !!x.pre, ...(auto ? { auto } : {}) };
+      });
+      return list.length ? { ...t, sends: list } : t;
+    }),
+  });
+  return withSends({
     tracks: [
       ...tracks
         .filter((tr) => !skip.has(tr.id) && !inStemGroup(song, tr, fx))
@@ -278,7 +292,7 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
     clickDb: song.mix?.click?.volumeDb ?? 0,
     clickPan: song.mix?.click?.pan ?? 0,
     clickAudible: audible("__click"),
-  };
+  });
 }
 
 /**

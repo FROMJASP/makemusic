@@ -110,7 +110,7 @@ export function receivesAnything(tracks: TrackSpec[], id: string): boolean {
 /** Of een spoor geluid van zichzelf heeft: regions, een keuze per maat, drums of MIDI. */
 function hasOwnSound(song: SongData, tr: TrackSpec): boolean {
   if (tr.kind === "drums" || tr.kind === "midi" || tr.kind === "group") return true;
-  return (song.regions?.[tr.id]?.length ?? 0) > 0 || Object.keys(song.compByTrack?.[tr.id] ?? {}).length > 0;
+  return (song.regions?.[tr.id]?.length ?? 0) > 0 || (song.midiClips?.[tr.id]?.length ?? 0) > 0 || Object.keys(song.compByTrack?.[tr.id] ?? {}).length > 0;
 }
 
 /**

@@ -8,7 +8,8 @@
 // En een derde keer met automation: volume, pan, een EQ-parameter, een groep en de master.
 // Een vierde met alle vijf ingebouwde effecten op sporen, een groep en de master, live
 // in de motor (app 0.24.0 en later), en een vijfde zoals een oudere app het krijgt
-// (sporen met effecten als vooraf uitgerekende stem).
+// (sporen met effecten als vooraf uitgerekende stem). En sends: pre en post naar aux-sporen
+// met effecten, een aux in een groep, een aux die naar een aux stuurt.
 //
 // node scripts/parity.mjs [adres]      (standaard http://localhost:4027)
 // Playwright: PLAYWRIGHT=<pad naar node_modules/playwright> als hij niet in dit project staat.
@@ -36,6 +37,7 @@ if (variant === "automation") q.set("auto", "1");
 if (variant === "effecten") q.set("fx", "1");
 if (variant === "oud") q.set("legacy", "1");
 if (variant === "midi") q.set("midi", "1");
+if (variant === "sends") q.set("sends", "1");
 await page.goto(`${base}/dev/parity${q.size ? `?${q}` : ""}`, { waitUntil: "networkidle" });
 await page.waitForFunction(() => /klaar|fout/.test(document.querySelector("#parity")?.textContent ?? ""), null, { timeout: 120000 });
 const state = await page.textContent("#parity");
@@ -134,7 +136,7 @@ function midiMix(m, sr, frames) {
 }
 
 let failed = false;
-for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi"]) {
+for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends"]) {
   console.log(`Proefproject ${variant}:`);
   if (await run(variant)) failed = true;
 }

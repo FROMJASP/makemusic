@@ -85,7 +85,7 @@ const linear = (key: string, min: number, max: number, def: number, unit: string
 });
 
 /** Welke parameters een spoor (of de master, zonder pan) kan automatiseren. */
-export function paramsOf(inserts: Effect[], withPan: boolean): AutoParam[] {
+export function paramsOf(inserts: Effect[], withPan: boolean, sends: { id: string }[] = []): AutoParam[] {
   const out: AutoParam[] = [
     {
       key: VOLUME, min: AUTO_MIN_DB, max: FADER_MAX_DB, def: 0, unit: "dB", step: 0.1,
@@ -95,6 +95,8 @@ export function paramsOf(inserts: Effect[], withPan: boolean): AutoParam[] {
     },
   ];
   if (withPan) out.push(linear(PAN, -1, 1, 0, "", 0.01));
+  // Het niveau van elke send: op de schaal van de fader, net als het volume.
+  for (const snd of sends) out.push({ ...out[0], key: `send:${snd.id}` });
   for (const e of inserts) {
     for (const p of EFFECTS[e.type]) {
       if (p.auto === false) continue;
@@ -152,6 +154,8 @@ export interface ChannelNodes {
   gain: AudioParam | null;
   pan: AudioParam | null;
   built: Map<string, Built>;
+  /** Per send zijn niveau (de GainNode van de send). */
+  sends?: Map<string, AudioParam>;
 }
 
 const clampPan = (v: number) => Math.max(-1, Math.min(1, v));
@@ -160,6 +164,10 @@ const clampPan = (v: number) => Math.max(-1, Math.min(1, v));
 export function targetsOf(nodes: ChannelNodes, key: string): Target[] {
   if (key === VOLUME) return nodes.gain ? [{ param: nodes.gain, map: autoGain, exp: true }] : [];
   if (key === PAN) return nodes.pan ? [{ param: nodes.pan, map: clampPan }] : [];
+  if (key.startsWith("send:")) {
+    const param = nodes.sends?.get(key.slice(5));
+    return param ? [{ param, map: autoGain, exp: true }] : [];
+  }
   const fx = parseFx(key);
   if (!fx) return [];
   return nodes.built.get(fx.id)?.targets(fx.param) ?? [];

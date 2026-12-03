@@ -130,8 +130,8 @@ impl Kind {
         match self {
             Kind::Eq => &[("low", 0.0), ("mid", 0.0), ("midFreq", 1000.0), ("high", 0.0), ("lowCut", 20.0)],
             Kind::Comp => &[("threshold", -18.0), ("ratio", 4.0), ("attack", 10.0), ("release", 200.0), ("makeup", 0.0)],
-            Kind::Reverb => &[("size", 2.2), ("predelay", 20.0), ("tone", 6000.0), ("mix", 25.0)],
-            Kind::Delay => &[("time", 375.0), ("feedback", 35.0), ("tone", 4000.0), ("mix", 25.0)],
+            Kind::Reverb => &[("size", 2.2), ("predelay", 20.0), ("tone", 6000.0), ("mix", 25.0), ("dry", 100.0)],
+            Kind::Delay => &[("time", 375.0), ("feedback", 35.0), ("tone", 4000.0), ("mix", 25.0), ("dry", 100.0)],
             Kind::Limiter => &[("ceiling", -1.0), ("gain", 0.0)],
             Kind::Plugin => &[],
         }
@@ -282,14 +282,16 @@ impl Rev {
             let at = from + i as u64;
             let mix = p.at(3, at);
             let (dry, wet) = (lin(mix, -0.5 / 100.0, 1.0), lin(mix, 1.0 / 100.0, 0.0));
+            // Het droge signaal nog eens door de dry-schuif (een eigen GainNode in de browser).
+            let dl = lin(p.at(4, at), 1.0 / 100.0, 0.0);
             let pd = lin(p.at(1, at), 1.0 / 1000.0, 0.0);
             let xl = l[i];
             let xr = if stereo { r[i] } else { xl };
             let pl = self.pre[0].tick(xl, pd);
             let pr = if stereo { self.pre[1].tick(xr, pd) } else { 0.0 };
             let (wl, wr) = self.conv.tick(pl, pr, stereo);
-            l[i] = xl * dry + wl * wet;
-            r[i] = xr * dry + wr * wet;
+            l[i] = xl * dry * dl + wl * wet;
+            r[i] = xr * dry * dl + wr * wet;
         }
     }
 }
@@ -317,6 +319,7 @@ impl Echo {
             let tone = lin(p.at(2, at), 1.0, 0.0);
             let mix = p.at(3, at);
             let (dry, wet) = (lin(mix, -0.5 / 100.0, 1.0), lin(mix, 1.0 / 100.0, 0.0));
+            let dl = lin(p.at(4, at), 1.0 / 100.0, 0.0);
             if tone != self.tone {
                 self.tone = tone;
                 let c = Coefs::new(Shape::Lowpass, tone, 1.0, 0.0, self.sr);
@@ -329,7 +332,7 @@ impl Echo {
                 let d = self.line[c].tick(x + back, time);
                 let t = self.lp[c].tick(d);
                 self.hist[c][self.h] = t;
-                let y = x * dry + t * wet;
+                let y = x * dry * dl + t * wet;
                 if c == 0 {
                     l[i] = y;
                 } else {

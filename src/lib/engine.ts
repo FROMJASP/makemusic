@@ -114,6 +114,8 @@ export interface ArrangementSpec {
     notes?: { start: number; length: number; pitch: number; vel: number }[];
     /** Wat de noten speelt: het eigen instrument of een plug-in (vanaf 0.39.0). */
     instrument?: { type: "synth"; preset: string } | { type: "plugin"; plugin: { format: string; path: string; id: string; state?: string } };
+    /** De sends naar de ingang van een ander spoor (docs/sends.md); `auto` is [seconden, dB]. */
+    sends?: { to: string; db: number; pan: number; pre: boolean; auto?: [number, number][] }[];
   }[];
   masterDb: number;
   /** Automation van het mastervolume: [seconden, dB]. */

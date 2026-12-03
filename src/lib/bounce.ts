@@ -14,6 +14,7 @@ import { connectChain, type Effect } from "./effects";
 import { automateChannel, isActive, VOLUME, type Automation, type AutoWindow } from "./automation";
 import { encodeWav } from "./wav";
 import { zipStore } from "./zip";
+import { liveSends, sendersOf, type Send } from "./sends";
 
 export interface BounceOptions {
   song: SongData;
@@ -42,28 +43,64 @@ function autoGainNode(ctx: BaseAudioContext, from: AudioNode, on: boolean): Audi
   return a;
 }
 
+/** Een kanaal: ingang, de pre-tap (na inserts en fase), de post-tap (na de volumelijn) en de uitgang (na de pan). */
+interface Strip {
+  input: AudioNode;
+  pre: AudioNode;
+  post: AudioNode;
+  out: AudioNode;
+  /** Per send zijn versterker, voor de automation. */
+  sends: Map<string, AudioParam>;
+}
+
 /**
- * Een kanaal zoals in de mixer: ingang, inserts, fader (met fase), de volumelijn,
- * pan, naar `dest`. Met automation over `win`. Geeft de ingang terug.
+ * Een kanaal zoals in de mixer: ingang, inserts, fase, fader, de volumelijn,
+ * pan; plus de sends (versterker en pan), nog niet verbonden met hun doel.
+ * Met automation over `win`.
  */
+function strip(
+  ctx: BaseAudioContext,
+  c: { db: number | undefined; pan: number | undefined; inserts?: Effect[]; invert?: boolean; lanes?: Automation; sends?: Send[] },
+  win: AutoWindow,
+): Strip & { sendOut: { send: Send; node: AudioNode }[] } {
+  const input = ctx.createGain();
+  const pre = ctx.createGain();
+  pre.gain.value = c.invert ? -1 : 1;
+  const g = ctx.createGain();
+  const vol = isActive(c.lanes?.[VOLUME]);
+  g.gain.value = vol ? 1 : gainOf(c.db);
+  const built = connectChain(ctx, c.inserts ?? [], input, pre);
+  pre.connect(g);
+  const post = autoGainNode(ctx, g, vol);
+  const p = ctx.createStereoPanner();
+  p.pan.value = Math.max(-1, Math.min(1, c.pan ?? 0));
+  post.connect(p);
+  const sends = new Map<string, AudioParam>();
+  const sendOut: { send: Send; node: AudioNode }[] = [];
+  for (const x of c.sends ?? []) {
+    const level = ctx.createGain();
+    level.gain.value = gainOf(x.db ?? 0);
+    const sp = ctx.createStereoPanner();
+    sp.pan.value = Math.max(-1, Math.min(1, x.pan ?? 0));
+    (x.pre ? pre : post).connect(level);
+    level.connect(sp);
+    sends.set(x.id, level.gain);
+    sendOut.push({ send: x, node: sp });
+  }
+  automateChannel({ gain: vol ? (post as GainNode).gain : null, pan: p.pan, built, sends }, c.lanes, win);
+  return { input, pre, post, out: p, sends, sendOut };
+}
+
+/** Een kanaal zonder sends, meteen naar `dest`. Geeft de ingang terug. */
 function channelIn(
   ctx: BaseAudioContext,
   c: { db: number | undefined; pan: number | undefined; inserts?: Effect[]; invert?: boolean; lanes?: Automation },
   dest: AudioNode,
   win: AutoWindow,
 ): AudioNode {
-  const input = ctx.createGain();
-  const g = ctx.createGain();
-  const vol = isActive(c.lanes?.[VOLUME]);
-  g.gain.value = (vol ? 1 : gainOf(c.db)) * (c.invert ? -1 : 1);
-  const built = connectChain(ctx, c.inserts ?? [], input, g);
-  const out = autoGainNode(ctx, g, vol);
-  const p = ctx.createStereoPanner();
-  p.pan.value = Math.max(-1, Math.min(1, c.pan ?? 0));
-  out.connect(p);
-  p.connect(dest);
-  automateChannel({ gain: vol ? (out as GainNode).gain : null, pan: p.pan, built }, c.lanes, win);
-  return input;
+  const st = strip(ctx, c, win);
+  st.out.connect(dest);
+  return st.input;
 }
 
 /** Eén weergave: de hele mix, of alleen het kanaal `only` (voor een stem). */
@@ -89,25 +126,53 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
   const tracks = tracksOf(o.song);
   const first = tracks[0].id;
   const speed = rateOf(o.song, o.takes);
+  const sends = liveSends(tracks);
   // Groepen: een kanaal waar hun leden in spelen, en dat naar de master gaat.
   const groupOfTrack = (id: string) => {
     const g = tracks.find((t) => t.id === id)?.group;
     return g && tracks.some((t) => t.id === g && t.kind === "group") ? g : null;
   };
-  // Een stem van een groep is al zijn leden; een stem van een lid gaat ook door zijn groep.
-  const wants = (id: string) => {
-    if (!only) return o.audible(id) && (!groupOfTrack(id) || o.audible(groupOfTrack(id)!));
-    return only === id || groupOfTrack(id) === only || groupOfTrack(only) === id;
-  };
-  const groupIn = new Map<string, AudioNode>();
-  for (const g of tracks) {
-    if (g.kind !== "group" || !wants(g.id)) continue;
-    groupIn.set(g.id, channel(g.volumeDb, g.pan, g.inserts, !!g.phase, masterIn, g.automation));
+  // Een stem: het spoor met wat erin speelt (leden, sends, ook verder terug), en zijn weg
+  // naar de master (zijn groep). Wat er alleen in speelt gaat niet zelf naar de master.
+  const down = new Set<string>();
+  const up = new Set<string>();
+  if (only) {
+    down.add(only);
+    const g = groupOfTrack(only);
+    if (g) down.add(g);
+    const feeds = (id: string) => [...(groupOfTrack(id) ? [groupOfTrack(id)!] : []), ...(sends.get(id) ?? []).map((x) => x.to)];
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const t of tracks) {
+        if (up.has(t.id) || down.has(t.id)) continue;
+        if (feeds(t.id).some((x) => x === only || up.has(x))) {
+          up.add(t.id);
+          grew = true;
+        }
+      }
+    }
+  }
+  const wants = (id: string) => (only ? down.has(id) || up.has(id) : o.audible(id) && (!groupOfTrack(id) || o.audible(groupOfTrack(id)!)));
+  // Eerst alle kanalen, dan verbinden: zo bestaat elk doel al.
+  const strips = new Map<string, ReturnType<typeof strip>>();
+  for (const tr of tracks) {
+    if (!wants(tr.id)) continue;
+    strips.set(tr.id, strip(ctx, { db: tr.volumeDb, pan: tr.pan, inserts: tr.inserts, invert: !!tr.phase, lanes: tr.automation, sends: sends.get(tr.id) }, win));
+  }
+  for (const [id, st] of strips) {
+    const g = groupOfTrack(id);
+    const dest = g ? strips.get(g)?.input : masterIn;
+    // In een stem: alleen verbinden als het doel ook bij de stem hoort (niet de master voor wat er alleen in speelt).
+    if (dest && (!only || !up.has(id) || (g && (up.has(g) || down.has(g))))) st.out.connect(dest);
+    for (const x of st.sendOut) {
+      const to = strips.get(x.send.to);
+      if (to) x.node.connect(to.input);
+    }
   }
   for (const tr of tracks) {
     if (tr.kind === "group" || !wants(tr.id)) continue;
-    const g = groupOfTrack(tr.id);
-    const ch = channel(tr.volumeDb, tr.pan, tr.inserts, !!tr.phase, (g && groupIn.get(g)) || masterIn, tr.automation);
+    const ch = strips.get(tr.id)!.input;
     if (tr.kind === "drums" && tr.drums) {
       scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, bpm, now: 0 }, ch);
       continue;
@@ -188,12 +253,14 @@ export async function bounce(
   const bpm = o.song.bpm ?? 92;
   const tracks = tracksOf(o.song);
   const speed = rateOf(o.song, o.takes);
+  const senders = sendersOf(tracks);
   const hasSound = (t: (typeof tracks)[number]): boolean =>
-    t.kind === "group"
+    (senders.get(t.id) ?? []).some((id) => hasSound(tracks.find((x) => x.id === id)!)) ||
+    (t.kind === "group"
       ? tracks.some((m) => m.group === t.id && m.kind !== "group" && hasSound(m))
       : t.kind === "drums"
         ? (o.song.drumClips?.[t.id] ?? []).some((c) => c.start < o.to && c.start + c.bars > o.from)
-        : regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && r.start + r.length / speed(r) / barSec(bpm) > o.from);
+        : regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && r.start + r.length / speed(r) / barSec(bpm) > o.from));
   const parts: { id: string; name: string }[] = tracks.filter(hasSound).map((t) => ({ id: t.id, name: t.name }));
   if (o.chords) parts.push({ id: "__chords", name: names.chords });
   if (o.click) parts.push({ id: "__click", name: names.click });
