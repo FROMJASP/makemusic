@@ -1,0 +1,20 @@
+// Teksten voor DAWproject importeren en exporteren (alleen Engels, zie CLAUDE.md).
+export const DAWP = {
+  button: "Import...",
+  hint: "Open a .dawproject (Bitwig, Cubase, Studio One) as a new project",
+  reading: "Reading...",
+  copying: (done: number, total: number) => `Copying audio ${done}/${total}`,
+  imported: "Imported",
+  importedFrom: (from: string) => `Imported from ${from}`,
+  open: "Open",
+  close: "Close",
+  failed: "Could not import this file",
+  exportFailed: "DAWproject export failed:",
+  exportAs: "Export as DAWproject...",
+  importMenu: "Import DAWproject…",
+  exportMenu: "Export as DAWproject…",
+  pickFolder: "Where should the .dawproject go?",
+  exporting: "Exporting DAWproject...",
+  exported: (where: string) => `Exported ${where.split(/[\\/]/).pop()}`,
+  notIncluded: (list: string[]) => ` Not included: ${list.join("; ")}.`,
+};

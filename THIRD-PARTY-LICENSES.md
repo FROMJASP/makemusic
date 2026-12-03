@@ -11,6 +11,14 @@ effects (de-esser, gate, noise reduction: `engine/src/fx/voice.rs`,
 meter uses the published filter parameters of ITU-R BS.1770-4; the tests follow
 the test signals described in EBU Tech 3341. No code from other projects.
 
+## DAWproject and fflate
+
+Import and export of `.dawproject` files (`src/lib/dawproject.ts`, `docs/dawproject.md`) follow
+the open DAWproject format by Bitwig (github.com/bitwig/dawproject, MIT License, Copyright (c)
+2020 Bitwig). The reader and writer are written for OhMyDAW; no code or schema files from that
+repository are included. Reading the zip uses `fflate` (MIT License, Copyright (c) 2023 Arjun
+Barrett).
+
 ## LAME (MP3 export)
 
 MP3 export uses `@breezystack/lamejs`, a JavaScript port of the LAME MP3 encoder,

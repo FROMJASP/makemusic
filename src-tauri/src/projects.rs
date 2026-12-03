@@ -179,6 +179,21 @@ pub async fn export_pick_folder(app: AppHandle, p: State<'_, Projects>, title: S
     Ok(Some(dir.to_string_lossy().into_owned()))
 }
 
+/// Venster: een `.dawproject` kiezen en lezen, voor importeren (docs/dawproject.md, vanaf 0.73.0).
+/// Antwoord: lengte van de naam (u32, little endian), de naam in utf-8, dan het bestand. Leeg bij annuleren.
+#[tauri::command]
+pub async fn dawproject_open(app: AppHandle, p: State<'_, Projects>, title: String) -> Result<Response, String> {
+    let file = app.dialog().file().set_title(title).set_directory(&p.default_dir).add_filter("DAWproject", &["dawproject"]).blocking_pick_file().and_then(path_of);
+    let Some(file) = file else { return Ok(Response::new(Vec::new())) };
+    let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
+    let name = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut out = Vec::with_capacity(4 + name.len() + bytes.len());
+    out.extend((name.len() as u32).to_le_bytes());
+    out.extend(name.as_bytes());
+    out.extend(bytes);
+    Ok(Response::new(out))
+}
+
 /// Een exportbestand (ruwe bytes) in een gekozen map; headers x-dir, x-sub, x-name, x-ext.
 #[tauri::command]
 pub fn export_write(p: State<Projects>, request: Request) -> Result<String, String> {

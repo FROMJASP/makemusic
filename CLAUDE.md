@@ -515,6 +515,15 @@ nooit een tweede.
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte
   lijn in een region is zijn volume; slepen, Shift voor fijn. Fades en volume
   vastleggen vervangt de region, verplaatsen en bijsnijden gebruikt `place`.
+- **DAWproject** (3-12-2026, alles in `docs/dawproject.md`): `.dawproject` (Bitwig, MIT, schema 1.0; Cubase en Studio
+  One) heen en terug. Rekenwerk zonder React in `src/lib/dawproject.ts` (eigen XML-lezer, `writeDawproject`,
+  `readDawproject`, vstpreset van en naar OMV3), bestanden in `dawprojectIO.ts`, knop/slepen/menu/samenvatting in
+  `DawprojectImport.tsx`. Export: titelmenu > Export as DAWproject… of macOS File (`file:dawproject`), map kiezen.
+  Import: Projects > Import…, slepen, of File > Import DAWproject… (`file:importDaw`, Rust `dawproject_open`): nieuw
+  project in een projectmap, geluid naar `Audio Files` (flac/mp3/aiff wordt wav). Eigen effecten gaan als generiek
+  apparaat of `Device` met notitie, plus de hele insert als json in `State` (bij ons exact terug). Een nieuw veld in
+  SongData dat meekan: in beide richtingen en in de rondgang. Testen: `verify:theory` (`scripts/verify-dawproject.ts`,
+  rondgang en een handgemaakt bestand zoals Bitwigs voorbeelden), `.qa-out/site/dawproject.mjs`.
 - **Exporteren** (3-12-2026, app 0.66.0, alles in `docs/export.md`; Jasper: "export scherm moet echt flink beter",
   selectie, multitracks voor de mixer, voor mastering, final master). Menu Export of Mod+Alt+B, in Edit en Mix.
   `ExportWindow.tsx` (stijl `.x*`, teksten `src/i18n/export.ts`): vier doelen bovenaan (Mix, Stems, Premaster, Master),
@@ -1314,6 +1323,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/zware-sessies.md` | plan (3-12-2026): 100+ mics en plug-ins soepel (per kanaal opnemen, streamen, alle kernen, plug-ins per keten) en de studio in de app; stappen 0 tot 9 |
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
 | `docs/offline.md` | freeze, bounce in place en audio bewerken (AudioSuite): hoe en waar |
+| `docs/dawproject.md` | DAWproject importeren en exporteren: schema, wat wel en niet meegaat, testen, licentie |
 | `docs/export.md` | het exportvenster: doelen, bereik, formaten, naam en map, hoe het rekent, waarom geen AAC |
 | `docs/browser.md` | de browser als eigen paneel: plekken, mappen (ook van schijf in de app), slepen, toetsen |
 | `docs/link.md` | Ableton Link: licentie, hoe de motor meeloopt, tempowisselingen, metingen |

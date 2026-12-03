@@ -16,6 +16,7 @@ import { layoutNow, setLayout, subscribeLayout, togglePanel } from "@/lib/layout
 import { BUILT_IN, useWorkspaces } from "@/lib/workspace";
 import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
 import type { HotkeysApi } from "./Hotkeys";
+import { DAWP } from "@/i18n/dawproject";
 
 type Item =
   | { sep: true }
@@ -38,6 +39,7 @@ function own(id: string, go: (href: string) => void): boolean {
   if (id === "file:projects") return void go("/studio"), true;
   if (id === "file:new" && !menuHas(id)) return void go("/studio?new=1"), true;
   if (id === "file:open" && !menuHas(id)) return void go("/studio?open=1"), true;
+  if (id === "file:importDaw" && !menuHas(id)) return void go("/studio?importDaw=1"), true;
   if (id === "app:updates") return void window.dispatchEvent(new Event("ohmydaw:check-updates")), true;
   const url = id === "help:devlog" ? "https://ohmydaw.com/devlog" : id === "help:discord" ? DISCORD_URL : id === "help:source" ? SOURCE_URL : null;
   if (url) {
@@ -109,10 +111,12 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         { id: "file:new", text: M.newProject, always: true },
         { id: "file:open", text: M.open, always: true },
         { id: "file:projects", text: M.projects, always: true },
+        { id: "file:importDaw", text: DAWP.importMenu, always: true },
         { sep: true },
         c("importAudio"),
         c("importVideo"),
         c("bounce", M.export),
+        { id: "file:dawproject", text: DAWP.exportMenu },
         { sep: true },
         { id: "file:template", text: M.saveTemplate },
         { id: "file:reveal", text: M.reveal },

@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.73.0",
+    title: "Open and save DAWproject files",
+    items: [
+      "Export as DAWproject (click the project title, or File in the menu bar) writes a .dawproject that Bitwig, Cubase and Studio One can open: your tracks, groups, sends, audio regions with their fades and gain, MIDI notes, tempo and time signature changes, faders, pan, mute, solo, automation and plug-ins with their settings.",
+      "Import... on Projects (or drag a .dawproject onto it) turns a project from another DAW into a new OhMyDAW project, with its audio copied into the project folder. Afterwards you see which tracks came in, which audio was missing and which plug-ins are not on this computer.",
+      "Our own EQ, compressor, gate and limiter travel as the shared EQ, compressor, gate and limiter of the format; reverb, delay, de-esser and noise reduction go along as a note with their settings. Back in OhMyDAW every effect comes back exactly as it was.",
+    ],
+    media: [{ src: "/devlog/dawproject.jpg", alt: "Projects with the Import button and a summary after importing a .dawproject", caption: "After an import: the tracks that came in and the plug-ins this computer does not have." }],
+  },
+  {
+    date: "2026-12-03",
     version: "0.72.0",
     title: "A/B on every effect, and automation that follows your hand",
     items: [

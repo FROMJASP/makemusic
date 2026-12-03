@@ -25,6 +25,7 @@ import { projectFromForm } from "@/lib/newProject";
 import { PROJECT_RATES } from "@/lib/song";
 import { canUseFolders, projectFiles } from "@/lib/projectFiles";
 import { newProjectFile } from "@/lib/folderProject";
+import { DawprojectImport } from "./DawprojectImport";
 import { fileHref, forgetRecent, recentProjects, type Recent } from "@/lib/recentProjects";
 import { movedProjects, moveToFolder } from "@/lib/moveToFolder";
 import { allLocalTakes, createLocalProject, deleteLocalProject, localProjects, localTakes, type LocalProject } from "@/lib/projectStore";
@@ -314,6 +315,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
             <span className="pj-actions">
               {count > 6 && <input className="pj-search" placeholder={s.search} value={filter} onChange={(e) => setFilter(e.target.value)} />}
               {folders && <button className="b dark pj-btn" onClick={() => void openFile()}>{s.fileOpen}</button>}
+              <DawprojectImport where={where} folders={!!folders} />
               <button className={`b pj-btn primary ${formOpen ? "on" : ""}`} onClick={() => setCreating((v) => !v)}>
                 <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.6" /></svg>
                 {s.newProjectBtn}

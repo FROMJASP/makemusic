@@ -135,6 +135,8 @@ import { SENDS } from "@/i18n/sends";
 import { MIDI_IN } from "@/i18n/midiIn";
 import { TPL } from "@/i18n/templates";
 import { askSaveTemplate } from "./saveTemplate";
+import { exportDawprojectNow } from "./DawprojectImport";
+import { DAWP } from "@/i18n/dawproject";
 import { addSendMenu, sendMenu, type SendOp, type SendView } from "./sendMenu";
 import { ALL_KEYS, keyFromId, keyId } from "@/lib/keys";
 import { parseNote, transposeChord } from "@/lib/theory";
@@ -5457,6 +5459,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     handlers["ws:save"] = () =>
       void askText(s.wsSaveAsk, { title: s.wsSaveTitle, ok: s.wsSave, cancel: s.askCancel }).then((name) => name && saveWorkspace(name, wsStudioNow(), captureNow()));
     handlers["file:template"] = () => void askSaveTemplate(dataRef.current, title, setNotice);
+    handlers["file:dawproject"] = () => void exportDawprojectNow(title, dataRef.current, takesRef.current, setNotice);
     if (store.reveal) handlers["file:reveal"] = () => void store.reveal?.();
     if (native) handlers["view:capture"] = () => setCapture({ visible: !captureCfg.visible });
     handlers["view:mixWindow"] = () => void detachMix();
@@ -5875,6 +5878,7 @@ tb("countIn") && (
                 ...(store.reveal ? [{ label: s.revealProject, onClick: () => void store.reveal?.() }] : []),
                 { kind: "sep" },
                 { label: TPL.saveAs, onClick: () => void askSaveTemplate(dataRef.current, title, setNotice) },
+                { label: DAWP.exportAs, onClick: () => void exportDawprojectNow(title, dataRef.current, takesRef.current, setNotice) },
               ])
             }
           >
