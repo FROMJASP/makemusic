@@ -856,6 +856,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `src/components/TriadTrainer.tsx` | drieklanken op de hals: bekijken en quiz |
 | `docs/inventaris.md` | wat er nodig is en in welke volgorde |
 | `docs/architectuur.md` | de ombouw naar desktop-DAW met notatie en tab |
+| `docs/zware-sessies.md` | plan (3-12-2026): 100+ mics en plug-ins soepel (per kanaal opnemen, streamen, alle kernen, plug-ins per keten) en de studio in de app; stappen 0 tot 9 |
 | `docs/projectmappen.md` | plan: projecten als map op schijf in plaats van browseropslag en server (1-12-2026) |
 | `project/` | crate `ohmydaw-project`: projectmappen lezen, atomisch schrijven, versies, slot, gekozen mappen (`Roots`) |
 | `src-tauri/src/projects.rs` | commando's `project_*` voor het scherm; vensters opent de app zelf, de pagina kiest nooit een pad |

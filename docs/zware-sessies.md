@@ -1,0 +1,153 @@
+# Zware sessies en de studio in de app
+
+Plan van 3-12-2026. Jasper: "Onze daw moet in de meest zware scenario's, denk aan 100+ mics voor een
+orkestopname met mogelijk plugins op tracks, zo efficiënt mogelijk de computer van de gebruiker
+gebruiken voor een zo smooth mogelijke ervaring."
+
+## Het antwoord in het kort
+
+De stack klopt: een motor in Rust, Tauri als schil, de interface in webtechniek met React.
+Geen van de knelpunten hieronder komt door die keuze. Ze zitten in hoe de motor nu rekent, laadt en
+opneemt, en in hoe de tijdlijn getekend wordt. Dat lossen we op binnen deze stack.
+
+Twee dingen veranderen wel:
+- **De studio komt in de app** in plaats van van ohmydaw.com. De server blijft voor de site, accounts
+  en sync.
+- **Next.js alleen nog voor de site.** De studio wordt een statische build die in de app zit (een
+  static export van Next of een losse Vite-build; zie stap 3).
+
+Andere stacks heb ik bekeken en niet gekozen:
+- **Native UI (JUCE, Qt):** maanden herschrijven, en we verliezen de snelheid waarmee we de interface
+  aanpassen. Die aanpasbaarheid is onze usp.
+- **Electron:** overal dezelfde Chromium, maar een veel zwaardere app. Zwaar rekenwerk gebeurt toch in
+  de motor, dus Chromium wint daar niets.
+- **egui of iced in Rust:** voor een DAW-interface met zoveel panelen nog niet rijp genoeg.
+
+## Het doel: de meetlat
+
+Een orkestsessie die soepel moet lopen op een gewone moderne computer (Apple M1/M2 of een 8-core pc,
+16 GB):
+
+| | |
+|---|---|
+| Opnemen | 128 ingangen tegelijk, 48 kHz, 2 uur zonder te stoppen, nul uitval |
+| Afspelen | 150 sporen, gemiddeld 3 plug-ins per spoor, 16 groepen, buffer 128 tot 256 |
+| Geheugen | onafhankelijk van de lengte van de opnames (geen gigabytes per uur) |
+| Scherm | 60 beelden per seconde bij scrollen, zoomen en afspelen met 150 sporen in beeld |
+| Openen | een sessie van 150 sporen en 2 uur binnen 5 seconden speelklaar |
+
+## Wat er nu misgaat (gemeten in de code)
+
+1. **Alles in het geheugen.** Een take is een `Sample` met `Vec<f32>` per kanaal (`engine/src/arrange.rs`),
+   helemaal geladen. Dat is 690 MB per mic per uur. 128 mics van 2 uur is 177 GB. Dat past nergens.
+2. **Eén wav voor alle ingangen.** Opnemen schrijft alle scherpe ingangen in één 32-bit-floatbestand
+   (`engine.rs`). Een gewone wav houdt op bij 4 GB, en 128 kanalen vullen die in 2,9 minuten. Daarna
+   gaat de opname mis. **Dit is het meest dringende**: je verliest opnames.
+3. **Grenzen van 64.** `MAX_CHANNELS` (ingangen) en `MAX_MONITORS` (meeluisteren) staan op 64.
+4. **Eén thread rekent alles.** De uitgangscallback mengt alle sporen, effecten en groepen achter elkaar
+   op één kern (`mix_fx` in `arrange.rs`). De andere kernen van je computer doen niets.
+5. **Plug-ins: één rondgang per plug-in per buffer.** Elke insert van anderen is een eigen verzoek naar
+   het hostproces (`bridge.rs`, `process`), en dat hostproces rekent ze één voor één. Bij 450 plug-ins
+   en een buffer van 2,7 ms passen die wachttijden er nooit in.
+6. **Golfvormen in de browser.** `peaksFor` pakt het hele bestand uit in de browser om de golfvorm te
+   tekenen. Bij twee uur per spoor kost dat minuten en gigabytes.
+7. **De tijdlijn is een `div` per region.** 150 sporen met honderden regions per stuk vragen veel van
+   de DOM bij zoomen en scrollen.
+8. **Status en meters als JSON.** Elk beeld vraagt de motor via IPC om de status met alle meters. Bij
+   150 sporen is dat veel kleine tekst heen en weer.
+9. **De interface komt van de server.** Daardoor: herladen tijdens afspelen na een deploy, "Gateway
+   Timeout" tijdens een update, scherm en motor van verschillende versies, en niets zonder internet.
+
+## Hoe het wordt
+
+### Motor
+
+- **Opnemen per kanaal.** Elke ingang een eigen bestand (BWF-wav, mono of stereo zoals het spoor),
+  geschreven door een eigen schrijfthread met ruime buffers, zoals Pro Tools. Boven 4 GB als RF64,
+  zodat een opname nooit ophoudt. Tijdens het opnemen schrijft de motor meteen een **peakbestand**
+  (golfvorm op een paar zoomniveaus) naast elk bestand.
+- **Afspelen van schijf (streaming).** Alleen korte samples in het geheugen. Regions lezen van schijf
+  via een leesthread die een paar seconden vooruit leest in een ringbuffer per spoor. De audiothread
+  leest alleen uit het geheugen, nooit van schijf. Bij een sprong of lus wordt het nieuwe stuk vooraf
+  ingeladen. Geheugen per spoor wordt een vaste paar MB, wat de lengte ook is.
+- **Rekenen op alle kernen.** Een pool van werkthreads op realtime-prioriteit, op macOS in de
+  audio-workgroup van het apparaat en op Windows via MMCSS. Per buffer een graaf: sporen staan los van
+  elkaar en gaan parallel, dan de groepen, dan de master.
+- **Vooruit rekenen** (zoals REAPER: anticipative FX). Sporen waar je niet op meeluistert of opneemt,
+  rekent de motor een stuk vooruit in grotere blokken. Alleen wat live van een ingang komt, rekent op
+  de kleine buffer. Daardoor blijft Low Latency Mode laag, ook met een zware mix eromheen. Voor 100+
+  sporen met plug-ins is dit de grootste winst.
+- **Plug-ins per keten, niet per plug-in.** Een hele insertketen van een spoor (en liefst van meerdere
+  sporen) gaat in één rondgang naar het hostproces. Het hostproces rekent ketens parallel op zijn eigen
+  threads. Meer hostprocessen als het druk wordt (bijvoorbeeld per groep plug-ins), zodat één crash
+  niet alles stillegt.
+- **Geen vaste grenzen van 64.** Ingangen, meeluisteren en sporen schalen met wat de kaart en het
+  project hebben.
+- **Status en meters via gedeeld geheugen.** Een vaste plek in het geheugen die het scherm leest, in
+  plaats van JSON per beeld.
+
+### Scherm
+
+- **De studio zit in de app.** De app laadt de studio uit zijn eigen bestanden en praat met de server
+  alleen voor inloggen, projecten in je account, voorkeuren en updates. Werkt zonder internet. Een
+  nieuwe versie van het scherm komt mee met een update van de app, zodat scherm en motor altijd bij
+  elkaar horen. De versiechecks die we nu overal hebben (`FX_MIN_VERSION` en dergelijke) kunnen dan
+  weg.
+- **Tijdlijn op een canvas.** Banen, regions, golfvormen, rasterlijnen en de playhead worden getekend,
+  niet als HTML. Alleen wat in beeld is (virtualisatie). Golfvormen komen uit de peakbestanden van de
+  motor, op het zoomniveau dat past. Spoorkoppen, menu's en vensters blijven React.
+- **Meters in één canvas** per venster, uit het gedeelde geheugen.
+
+## Volgorde
+
+Elke stap is los te leveren en wordt gemeten tegen de meetlat. Niets wordt in één grote verbouwing
+gedaan.
+
+0. **Meetlat bouwen.** Een voorbeeld `orchestra` in `engine/examples`:
+   - maakt 128 lange wav's aan;
+   - speelt 150 sporen met effecten zonder geluidskaart;
+   - meet per buffer de rekentijd, het geheugen en het lezen van schijf.
+
+   Plus een headless test met 150 sporen in het scherm die de beeldtijd meet bij scrollen en zoomen.
+   Alle volgende stappen worden met deze cijfers vergeleken.
+1. **Opnemen per kanaal, met RF64 en peakbestanden.** Eerst, omdat je nu bij veel ingangen opnames
+   kunt verliezen. Ook de grenzen van 64 omhoog.
+2. **De studio in de app** (zie hieronder). Lost de herlaadproblemen op en maakt offline werken
+   mogelijk.
+3. **Afspelen van schijf.** Geheugen los van de lengte; openen gaat snel omdat niets vooraf geladen
+   hoeft te worden.
+4. **Golfvormen uit peakbestanden**, ook voor oude takes: die worden één keer op de achtergrond
+   uitgerekend.
+5. **Rekenen op alle kernen** (graaf en werkthreads).
+6. **Plug-ins per keten en meer hostprocessen.**
+7. **Vooruit rekenen** voor sporen zonder live ingang.
+8. **Tijdlijn en meters op canvas.**
+9. **Status en meters via gedeeld geheugen.**
+
+Stappen 3 tot en met 7 vragen elk een nieuwe desktopversie. `verify:parity` en `verify:native` blijven
+bij elke stap draaien: geen enkele stap mag de klank veranderen.
+
+## Stap 2 uitgewerkt: de studio in de app
+
+- **Bouw.** De studioroutes (`/studio`, `/studio/[id]`, `/studio/local/[id]`, `/studio/mixer`) worden
+  een statische build in `src-tauri` (`frontendDist` naar een map in plaats van `https://ohmydaw.com`).
+  De site blijft Next op de server.
+- **Wat nu op de server draait en anders moet:**
+  - server actions in `studio/actions.ts` en `login/actions.ts` worden API-routes;
+  - pagina's die op de server data ophalen (Projects, een project met account) halen het op de client
+    op;
+  - projectmappen en de motor werken al zonder server.
+- **Inloggen.** Inloggen loopt in de app al via de systeembrowser (`/login/app`, `appLogin.ts`). In
+  plaats van een cookie op ohmydaw.com krijgt de app dan een token. Dat token komt in de sleutelhanger
+  van het systeem en gaat als `Authorization`-header mee naar `/api/...` op ohmydaw.com. Daarbij horen
+  CORS-regels alleen voor de app (`tauri://localhost` en `http://tauri.localhost` op Windows).
+- **Zonder internet.** Projectmappen openen, opnemen, mixen en exporteren werken gewoon. Projecten in
+  je account en voorkeuren worden bijgewerkt zodra er weer verbinding is.
+- **Updates.** Het scherm wordt bijgewerkt met de app via de bestaande updater. `NewVersion.tsx`
+  verdwijnt in de app; de site houdt het.
+- **Overgang zonder breuk.** Apps tot en met de laatste versie van vóór deze stap laden nog van
+  ohmydaw.com, en die blijft de studio serveren. De nieuwe app gebruikt zijn eigen bestanden. Na een
+  paar maanden kan de studio van de server af, met een scherm "download de nieuwe versie" voor wie nog
+  een oude app heeft.
+- **Ontwikkelen.** `pnpm desktop` blijft de dev-server op :4027 laden (`devUrl`), dus snel werken met
+  HMR blijft. Headless testen op mini.ohmydaw.com blijft ook werken.
