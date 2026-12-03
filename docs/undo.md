@@ -1,6 +1,6 @@
 # Undo History, sporen vastzetten en samen hernoemen
 
-Drie functies uit de vergelijking met de nieuwste DAW's (3-12-2026, app 0.73.0).
+Drie functies uit de vergelijking met de nieuwste DAW's (3-12-2026, app 0.76.0).
 
 ## Undo History
 
