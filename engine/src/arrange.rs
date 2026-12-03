@@ -596,7 +596,7 @@ impl Arrangement {
                 // Een instrument-plug-in staat vooraan in de keten: dan gaan bundels, PDC en exporteren vanzelf mee.
                 fx: match &t.instrument {
                     Some(InstrumentSpec::Plugin { plugin }) => {
-                        let head = FxSpec { id: format!("inst:{}", t.id), kind: "plugin".into(), bypass: false, params: Default::default(), auto: Default::default(), plugin: Some(plugin.clone()), key: None };
+                        let head = FxSpec { id: format!("inst:{}", t.id), kind: "plugin".into(), bypass: false, params: Default::default(), auto: Default::default(), plugin: Some(plugin.clone()), key: None , profile: None };
                         fx.chain(&std::iter::once(head).chain(t.inserts.iter().cloned()).collect::<Vec<_>>())
                     }
                     _ => fx.chain(&t.inserts),
@@ -866,6 +866,26 @@ pub struct Mixdown {
     /// Alleen offline (freeze, bounce in place): het geluid van één spoor na zijn inserts,
     /// vóór fader en pan, monster voor monster opgevangen (alloceert, dus nooit live).
     pub tap: Option<TapRec>,
+    /// Luidheid per spoor (loudness.rs): welke sporen gemeten worden (`usize::MAX` = geen),
+    /// hun meters na fader en pan, en of ze deze buffer geluid kregen (anders stilte).
+    pub watch: [usize; MAX_WATCH],
+    pub loud: Vec<crate::loudness::Loudness>,
+    fed: [bool; MAX_WATCH],
+}
+
+/// Zoveel sporen tegelijk kunnen een luidheidsmeter hebben (naast de master).
+pub const MAX_WATCH: usize = 4;
+
+/// Het geluid van spoor `ti` na fader en pan naar zijn meter, als het gemeten wordt.
+fn feed_watch(watch: &[usize; MAX_WATCH], loud: &mut [crate::loudness::Loudness], fed: &mut [bool; MAX_WATCH], ti: usize, l: &[f32], r: &[f32]) {
+    for k in 0..MAX_WATCH {
+        if watch[k] == ti {
+            if let Some(m) = loud.get_mut(k) {
+                m.push(l, r);
+                fed[k] = true;
+            }
+        }
+    }
 }
 
 /// Wat een tap opvangt: het spoor `track` zoals het zijn fader in gaat (mono en stereo apart).
@@ -917,6 +937,9 @@ impl Mixdown {
             list: vec![],
             live: Vec::with_capacity(1024),
             tap: None,
+            watch: [usize::MAX; MAX_WATCH],
+            loud: vec![],
+            fed: [false; MAX_WATCH],
         }
     }
 
@@ -969,7 +992,17 @@ impl Mixdown {
             }
             _ => false,
         };
+        self.fed = [false; MAX_WATCH];
         self.mix_tracks(arr, from, entry, out_l, out_r, rack);
+        // Gemeten sporen die deze buffer niets gaven: stilte (anders blijft momentary hangen).
+        let n = out_l.len() as u64;
+        for k in 0..MAX_WATCH {
+            if self.watch[k] != usize::MAX && !self.fed[k] {
+                if let Some(m) = self.loud.get_mut(k) {
+                    m.silence(n);
+                }
+            }
+        }
         // Live noten gaan in één blok mee (bij een lusgrens het eerste stuk).
         self.live.clear();
         if interval {
@@ -1106,6 +1139,7 @@ impl Mixdown {
                         dl[i] += tl[i];
                         dr[i] += tr[i];
                     }
+                    feed_watch(&self.watch, &mut self.loud, &mut self.fed, ti, tl, tr);
                 }
                 continue;
             }
@@ -1316,10 +1350,13 @@ impl Mixdown {
         let ring = self.take_ring(delay);
         let (mono, left, right) = (&self.mono[..n], &self.left[..n], &self.right[..n]);
         let (ag, ap) = (&mut self.auto_g[..n], &mut self.auto_p[..n]);
-        if let Some(rg) = ring {
+        let watched = self.watch.contains(&ti);
+        if ring.is_some() || watched {
             let (cl, cr) = (&mut self.cl[..n], &mut self.cr[..n]);
             fader_pan(t, from, mono, left, right, cl, cr, true, &mut self.last[ti], &mut self.peaks[ti], ag, ap);
-            self.rings[rg].pass(delay as usize, cl, cr);
+            if let Some(rg) = ring {
+                self.rings[rg].pass(delay as usize, cl, cr);
+            }
             let (dl, dr): (&mut [f32], &mut [f32]) = match t.to_bus {
                 Some(b) => (&mut self.bus_l[b][..n], &mut self.bus_r[b][..n]),
                 None => (&mut out_l[..], &mut out_r[..]),
@@ -1327,6 +1364,9 @@ impl Mixdown {
             for k in 0..n {
                 dl[k] += cl[k];
                 dr[k] += cr[k];
+            }
+            if watched {
+                feed_watch(&self.watch, &mut self.loud, &mut self.fed, ti, &self.cl[..n], &self.cr[..n]);
             }
             return;
         }
@@ -1654,6 +1694,7 @@ mod tests {
             auto: HashMap::new(),
             plugin: None,
             key: Some(KeySpec { from: from.into(), pre }),
+            profile: None,
         };
         let tr = |id: &str, db: f64, inserts: Vec<FxSpec>, regions: Vec<RegionSpec>| TrackSpec { notes: vec![], instrument: None, sends: vec![],
             id: id.into(), volume_db: db, pan: 0.0, audible: true, invert: false, is_bus: false,
@@ -1695,7 +1736,7 @@ mod tests {
         use crate::fx::KeySpec;
         let keyed = |id: &str, from: &str| TrackSpec { notes: vec![], instrument: None, sends: vec![],
             id: id.into(), volume_db: 0.0, pan: 0.0, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![], pan_auto: vec![],
-            inserts: vec![FxSpec { id: format!("c{id}"), kind: "comp".into(), bypass: false, params: HashMap::new(), auto: HashMap::new(), plugin: None, key: Some(KeySpec { from: from.into(), pre: false }) }],
+            inserts: vec![FxSpec { id: format!("c{id}"), kind: "comp".into(), bypass: false, params: HashMap::new(), auto: HashMap::new(), plugin: None, key: Some(KeySpec { from: from.into(), pre: false }) , profile: None }],
             regions: vec![],
         };
         // a door b, b door a: de eerste (a) wint. En een send van a naar b zou nu een kring zijn.

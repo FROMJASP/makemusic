@@ -18,6 +18,7 @@ import { automateChannel, isActive, VOLUME, type Automation, type AutoWindow } f
 import { encodeWav } from "./wav";
 import { zipStore } from "./zip";
 import { liveSends, routedInserts, routedKeys, sendersOf, type Send } from "./sends";
+import { measureLoudness, normalizeGain, type LoudTarget } from "./loudness";
 
 export interface BounceOptions {
   song: SongData;
@@ -34,6 +35,30 @@ export interface BounceOptions {
   audible(id: string): boolean;
   /** Seconden na het eind, zodat een uitklinkende noot niet afgekapt wordt. */
   tail: number;
+  /** Een luidheidsdoel voor de mix: eerst meten, dan normaliseren (stems blijven zoals ze zijn). */
+  loudness?: LoudTarget | null;
+}
+
+/** Wat het normaliseren deed: de luidheid en true peak van het bestand, en of het plafond het doel tegenhield. */
+export interface LoudDone {
+  lufs: number;
+  truePeak: number;
+  limited: boolean;
+}
+
+/**
+ * De mix op het luidheidsdoel zetten (in plaats): meten, één versterking erop, zo dat
+ * de true peak onder het plafond blijft. Stilte of geen doel: null.
+ */
+export function applyLoudness(mix: AudioBuffer, t: LoudTarget | null | undefined): LoudDone | null {
+  if (!t) return null;
+  const ch = Array.from({ length: mix.numberOfChannels }, (_, c) => mix.getChannelData(c));
+  const m = measureLoudness(ch, mix.sampleRate);
+  const g = normalizeGain(m, t);
+  if (!g || m.integrated == null) return null;
+  const k = Math.pow(10, g.db / 20);
+  for (const c of ch) for (let i = 0; i < c.length; i++) c[i] *= k;
+  return { lufs: m.integrated + g.db, truePeak: (m.truePeak ?? -100) + g.db, limited: g.limited };
 }
 
 const gainOf = (db: number | undefined) => (db === undefined ? 1 : db <= -100 ? 0 : Math.pow(10, db / 20));
@@ -281,13 +306,14 @@ export async function bounce(
   stems: boolean,
   names: { chords: string; click: string; mix: string },
   onStep?: (label: string) => void,
-): Promise<{ file: Blob; name: string; peak: number }> {
+): Promise<{ file: Blob; name: string; peak: number; loud?: LoudDone | null }> {
   onStep?.(names.mix);
   const mix = await render(o);
+  const loud = applyLoudness(mix, o.loudness);
   const peak = peakDb(mix);
   const base = safe(title);
   if (!stems) {
-    return { file: new Blob([encodeWav(mix, o.bits) as Uint8Array<ArrayBuffer>], { type: "audio/wav" }), name: `${base}.wav`, peak };
+    return { file: new Blob([encodeWav(mix, o.bits) as Uint8Array<ArrayBuffer>], { type: "audio/wav" }), name: `${base}.wav`, peak, loud };
   }
   const files = [{ name: `${base} - ${names.mix}.wav`, data: encodeWav(mix, o.bits) }];
   // Alleen sporen waar in dit bereik iets op staat; een lege stem is ruis in je map.
@@ -311,7 +337,7 @@ export async function bounce(
     const buf = await render(o, part.id);
     files.push({ name: `${base} - ${String(n++).padStart(2, "0")} ${safe(part.name)}.wav`, data: encodeWav(buf, o.bits) });
   }
-  return { file: new Blob([zipStore(files) as Uint8Array<ArrayBuffer>], { type: "application/zip" }), name: `${base} stems.zip`, peak };
+  return { file: new Blob([zipStore(files) as Uint8Array<ArrayBuffer>], { type: "application/zip" }), name: `${base} stems.zip`, peak, loud };
 }
 
 /** Een bestand aan de gebruiker geven om op te slaan. */

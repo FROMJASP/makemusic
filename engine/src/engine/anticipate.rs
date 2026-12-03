@@ -83,6 +83,8 @@ pub struct Renderer {
     idle_on: bool,
     idle_tracks: Vec<usize>,
     idle_events: Vec<(u16, u32)>,
+    /// Welke `loud_reset` de meters het laatst zagen.
+    loud_reset: u64,
 }
 
 impl Renderer {
@@ -104,6 +106,7 @@ impl Renderer {
             idle_on: false,
             idle_tracks: Vec::with_capacity(MAX_TARGETS),
             idle_events: Vec::with_capacity(1024),
+            loud_reset: 0,
         }
     }
 
@@ -257,6 +260,17 @@ impl Renderer {
             }
         }
         self.idle_on = false;
+        // Luidheid: welke sporen, en opnieuw beginnen als het scherm dat vroeg.
+        let watch = std::array::from_fn(|k| match s.loud_watch[k].load(Ordering::Relaxed) {
+            0 => usize::MAX,
+            v => v as usize - 1,
+        });
+        self.player.watch_loudness(watch);
+        let reset = s.loud_reset.load(Ordering::Relaxed);
+        if reset != self.loud_reset {
+            self.loud_reset = reset;
+            self.player.reset_loudness();
+        }
         let arr = s.arrangement.load();
         let o = self.player.render(&arr, &s.tempo.load(), ctl, self.pos, l, r);
         let tracks = arr.tracks.len();
@@ -269,6 +283,12 @@ impl Renderer {
             unsafe { chunk.commit_all() };
         }
         self.peaks(s, tracks);
+        let (master, tr) = self.player.loudness();
+        for (m, v) in std::iter::once(master).chain(tr).enumerate() {
+            for (i, x) in [v.momentary, v.short, v.integrated, v.true_peak].into_iter().enumerate() {
+                s.loud[m * 4 + i].store(x.to_bits(), Ordering::Relaxed);
+            }
+        }
         self.pos = o.pos;
         if o.stopped {
             self.finished = true;

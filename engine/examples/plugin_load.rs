@@ -48,6 +48,7 @@ fn main() {
         auto: HashMap::new(),
         plugin: Some(PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None }),
         key: None,
+        profile: None,
     };
     let spec = ArrangementSpec {
         tracks: (0..tracks)

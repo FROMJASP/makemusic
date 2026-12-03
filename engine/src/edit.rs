@@ -280,7 +280,7 @@ mod tests {
         // Een zaagtand van 1 s, mono.
         let saw: Vec<f32> = (0..SR as usize).map(|i| ((i % 109) as f32 / 109.0 - 0.5) * 0.6).collect();
         let mut samples: HashMap<String, Arc<Sample>> = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![saw])))]);
-        let fx = |id: &str, kind: &str, p: &[(&str, f64)]| FxSpec { id: id.into(), kind: kind.into(), bypass: false, params: p.iter().map(|(k, v)| (k.to_string(), *v)).collect(), auto: Default::default(), plugin: None, key: None };
+        let fx = |id: &str, kind: &str, p: &[(&str, f64)]| FxSpec { id: id.into(), kind: kind.into(), bypass: false, params: p.iter().map(|(k, v)| (k.to_string(), *v)).collect(), auto: Default::default(), plugin: None, key: None , profile: None };
         let track = |id: &str, inserts: Vec<FxSpec>, regions: Vec<RegionSpec>, synth: bool, sends: Vec<SendSpec>| TrackSpec {
             id: id.into(),
             volume_db: -3.0,

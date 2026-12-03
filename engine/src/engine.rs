@@ -236,6 +236,12 @@ struct Shared {
     /// MIDI-invoer (midiin.rs): welke sporen live noten krijgen (alleen vervangen), of
     /// MIDI-opnemen aanstaat, en de kant van de ringen voor de motor (tot `Engine::start`).
     live_targets: ArcSwap<LiveTargets>,
+    /// Luidheid (loudness.rs): welke sporen gemeten worden (index + 1, 0 = geen), een teller
+    /// om opnieuw te beginnen, en wat de meters zeggen (master, dan de sporen; per meter
+    /// momentary, short-term, integrated en true peak als f32-bits).
+    loud_watch: [AtomicU32; crate::arrange::MAX_WATCH],
+    loud_reset: AtomicU64,
+    loud: [AtomicU32; 4 * (1 + crate::arrange::MAX_WATCH)],
     midi_rec: AtomicBool,
     midi_in: AtomicU64,
     midi_side: Mutex<Option<MidiSide>>,
@@ -290,6 +296,9 @@ impl Shared {
             render_workers: AtomicU32::new(0),
             render_group: AtomicBool::new(false),
             live_targets: ArcSwap::from_pointee(LiveTargets::default()),
+            loud_watch: std::array::from_fn(|_| AtomicU32::new(0)),
+            loud_reset: AtomicU64::new(0),
+            loud: std::array::from_fn(|_| AtomicU32::new(crate::loudness::NONE.to_bits())),
             midi_rec: AtomicBool::new(false),
             midi_in: AtomicU64::new(0),
             midi_side: Mutex::new(None),
@@ -1225,6 +1234,25 @@ impl Engine {
         let on = self.capture.set(dir, channels, seconds)?;
         self.shared.capture_on.store(on, Ordering::Release);
         Ok(on)
+    }
+
+    /// Luidheid (loudness.rs): zet welke sporen (index in het arrangement) gemeten worden,
+    /// begin met `reset` opnieuw, en geef wat de meters zeggen: eerst de master, dan per
+    /// gevraagd spoor. Wat de rekenthread het laatst uitrekende (een blok vooruit).
+    pub fn loudness(&self, tracks: &[usize], reset: bool) -> Vec<crate::loudness::Reading> {
+        let s = &self.shared;
+        for k in 0..crate::arrange::MAX_WATCH {
+            let v = tracks.get(k).map_or(0, |t| (*t as u32).saturating_add(1));
+            s.loud_watch[k].store(v, Ordering::Relaxed);
+        }
+        if reset {
+            s.loud_reset.fetch_add(1, Ordering::Relaxed);
+        }
+        let get = |m: usize| {
+            let f = |i: usize| f32::from_bits(s.loud[m * 4 + i].load(Ordering::Relaxed));
+            crate::loudness::Reading { momentary: f(0), short: f(1), integrated: f(2), true_peak: f(3) }
+        };
+        (0..=tracks.len().min(crate::arrange::MAX_WATCH)).map(get).collect()
     }
 
     pub fn capture_peaks(&self, since: u64) -> CapturePeaks {

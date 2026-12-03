@@ -8,7 +8,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { StudioDict } from "@/i18n/studio";
-import { cleanZones, DEFAULT_ZONES, layoutNow, setLayout, TOOLBAR_PLACES, type ToolBlock, type ToolbarPlace, type ToolItem, type ToolZone, type ToolZones } from "@/lib/layout";
+import { LoudnessMeter } from "./LoudnessMeter";
+import { cleanZones, DEFAULT_ZONES, layoutNow, setLayout, TOOL_HIDDEN, TOOLBAR_PLACES, type ToolBlock, type ToolbarPlace, type ToolItem, type ToolZone, type ToolZones } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
 import { useDragWindow } from "./useDragWindow";
 
@@ -18,12 +19,12 @@ type Drag = { block: ToolBlock; x: number; y: number; zone: ToolZone; index: num
 
 export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): void }) {
   const layout = useLayout();
-  const hide = layout.toolbar?.hide ?? [];
+  const hide = layout.toolbar?.hide ?? TOOL_HIDDEN;
   const place = layout.toolbar?.place ?? "top";
   const zones = layout.toolbar?.zones ?? DEFAULT_ZONES;
   const set = (next: { place?: ToolbarPlace; hide?: ToolItem[]; zones?: ToolZones }) => {
     const l = layoutNow();
-    const cur = l.toolbar ?? { place: "top" as ToolbarPlace, hide: [] as ToolItem[] };
+    const cur = l.toolbar ?? { place: "top" as ToolbarPlace, hide: [...TOOL_HIDDEN] };
     setLayout({ ...l, toolbar: { ...cur, ...next } });
   };
   const toggle = (k: ToolItem) => set({ hide: hide.includes(k) ? hide.filter((x) => x !== k) : [...hide, k] });
@@ -162,6 +163,7 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
         ))}
       </div>
     ),
+    loudness: item("loudness", <LoudnessMeter track={null} active={false} preview />),
   };
 
   /** De blokken van een zone, met tijdens het slepen een streep waar het blok landt. */
@@ -207,7 +209,7 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
         ))}
       </div>
       <div className="askb">
-        <button className="b dark" onClick={() => set({ place: "top", hide: [], zones: DEFAULT_ZONES })}>{s.thReset}</button>
+        <button className="b dark" onClick={() => set({ place: "top", hide: [...TOOL_HIDDEN], zones: DEFAULT_ZONES })}>{s.thReset}</button>
         <button className="b on" onClick={onClose}>{s.thDone}</button>
       </div>
       {/* De kopie die de muis volgt: in de studio zelf, zodat hij niet met het venster meeschuift. */}

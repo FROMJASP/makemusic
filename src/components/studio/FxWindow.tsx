@@ -7,11 +7,12 @@ import { useDragWindow } from "./useDragWindow";
 import type { StudioDict } from "@/i18n/studio";
 import { EFFECTS, effectName, takesKey, type Effect } from "@/lib/effects";
 import { Select } from "./Select";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { VOICE } from "@/i18n/voice";
 import { autoId, useAutoValue } from "@/lib/autoLive";
 import { fxKey } from "@/lib/automation";
 
-export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin, auto, keys }: {
+export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin, auto, keys, onLearn, learnFromSel }: {
   effect: Effect;
   strip: string;
   s: StudioDict;
@@ -24,7 +25,11 @@ export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin
   auto?: string;
   /** Sidechain: de sporen die de sleutel kunnen geven (`ok` uit: een kring). Zonder: geen keuze. */
   keys?: { id: string; name: string; ok: boolean }[];
+  /** Ruisonderdrukking: het ruisprofiel leren (uit de selectie, anders het stilste stuk). */
+  onLearn?: () => Promise<boolean>;
+  learnFromSel?: boolean;
 }) {
+  const [learning, setLearning] = useState(false);
   const fmt = (v: number, unit: string) =>
     unit === "Hz" && v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : unit === ":1" ? `${v.toFixed(1)}:1` : `${Number.isInteger(v) ? v : v.toFixed(1)} ${unit}`;
   const win = useDragWindow("fx", 330);
@@ -71,6 +76,22 @@ export function FxWindow({ effect, strip, s, onChange, onRemove, onClose, plugin
             >
               {s.fxKeyPre}
             </button>
+          </div>
+        )}
+        {effect.type === "denoise" && onLearn && (
+          <div className="fxlearn">
+            <button
+              className={`b dark${effect.profile ? "" : " on"}`}
+              disabled={learning || !!effect.bypass}
+              title={learnFromSel ? VOICE.learnSel : VOICE.learnAuto}
+              onClick={() => {
+                setLearning(true);
+                void onLearn().finally(() => setLearning(false));
+              }}
+            >
+              {learning ? VOICE.learning : effect.profile ? VOICE.learnAgain : VOICE.learn}
+            </button>
+            {effect.profile && <span className="ok" aria-hidden>✓</span>}
           </div>
         )}
         {EFFECTS[effect.type].map((p) => (

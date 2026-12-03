@@ -527,6 +527,13 @@ fn engine_capture_set(app: tauri::AppHandle, audio: State<Audio>, channels: Vec<
     with(&audio, |e| e.capture_set(&dir, channels, seconds))
 }
 
+/// Luidheid (EBU R128): de master en de gegeven sporen (index in het arrangement, hooguit 4).
+/// `reset` begint een nieuwe meting. Vanaf app 0.57.0.
+#[tauri::command]
+fn engine_loudness(audio: State<Audio>, tracks: Vec<usize>, reset: bool) -> Result<Vec<ohmydaw_engine::loudness::Reading>, String> {
+    with(&audio, |e| Ok(e.loudness(&tracks, reset)))
+}
+
 #[tauri::command]
 fn engine_capture_peaks(audio: State<Audio>, since: u64) -> Result<ohmydaw_engine::capture::CapturePeaks, String> {
     with(&audio, |e| Ok(e.capture_peaks(since)))
@@ -701,6 +708,7 @@ pub fn run() {
             engine_set_monitors,
             engine_capture_set,
             engine_capture_peaks,
+            engine_loudness,
             engine_capture_take,
             engine_capture_audition,
             engine_capture_audition_stop,

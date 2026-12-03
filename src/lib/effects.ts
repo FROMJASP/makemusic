@@ -5,8 +5,9 @@
 // een andere volgorde bouwt de keten opnieuw.
 
 import { hasKeyComp, KEY_COMP } from "./keyComp";
+import { isVoice, VOICE_NODES } from "./voiceFx";
 
-export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "plugin";
+export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "deesser" | "gate" | "denoise" | "plugin";
 
 /** Een plug-in van anderen (CLAP; later VST3 en AU): draait in de app, in een eigen proces. */
 export interface PluginRef {
@@ -30,6 +31,8 @@ export interface Effect {
   state?: string;
   /** Sidechain (compressor of plug-in): de sleutel komt van een ander spoor (docs/sidechain.md). */
   sidechain?: Sidechain;
+  /** Ruisonderdrukking: het ruisprofiel (`BINS` waarden, voiceFx.ts), geleerd uit een stuk stilte. */
+  profile?: number[];
 }
 
 /**
@@ -91,6 +94,20 @@ export const EFFECTS: Record<EffectType, ParamSpec[]> = {
     { key: "ceiling", min: -12, max: 0, step: 0.1, def: -1, unit: "dB" },
     { key: "gain", min: 0, max: 18, step: 0.5, def: 0, unit: "dB" },
   ],
+  // Voor stem (voiceFx.ts en engine/src/fx/voice.rs).
+  deesser: [
+    { key: "freq", min: 2000, max: 12000, step: 50, def: 5500, unit: "Hz" },
+    { key: "threshold", min: -60, max: 0, step: 0.5, def: -28, unit: "dB" },
+    { key: "range", min: 0, max: 24, step: 0.5, def: 8, unit: "dB" },
+  ],
+  gate: [
+    { key: "threshold", min: -80, max: 0, step: 0.5, def: -45, unit: "dB" },
+    { key: "range", min: 0, max: 80, step: 1, def: 20, unit: "dB" },
+    { key: "ratio", min: 1, max: 20, step: 0.1, def: 3, unit: ":1" },
+    { key: "attack", min: 0.1, max: 50, step: 0.1, def: 2, unit: "ms" },
+    { key: "release", min: 10, max: 1000, step: 5, def: 120, unit: "ms" },
+  ],
+  denoise: [{ key: "reduce", min: 0, max: 40, step: 0.5, def: 12, unit: "dB" }],
   // Een plug-in heeft zijn eigen knoppen, in zijn eigen venster.
   plugin: [],
 };
@@ -105,6 +122,25 @@ export const effectName = (e: Effect, names: Record<string, string>) => (e.type 
 
 export function newEffect(type: EffectType): Effect {
   return { id: crypto.randomUUID(), type, params: Object.fromEntries(EFFECTS[type].map((p) => [p.key, p.def])) };
+}
+
+/**
+ * De stemketen (één klik in het insertmenu): gate (zacht, een expander), EQ met het laag
+ * eraf, de-esser, compressor en limiter op -1 dB. Voor voice-over en podcast.
+ */
+export function voiceChain(): Effect[] {
+  const fx = (type: EffectType, p: Record<string, number>): Effect => {
+    const e = newEffect(type);
+    e.params = { ...e.params, ...p };
+    return e;
+  };
+  return [
+    fx("gate", { threshold: -50, range: 15, ratio: 2.5, attack: 2, release: 150 }),
+    fx("eq", { lowCut: 80, low: -1, mid: 0, midFreq: 300, high: 1.5 }),
+    fx("deesser", { freq: 6000, threshold: -30, range: 6 }),
+    fx("comp", { threshold: -20, ratio: 3, attack: 10, release: 120, makeup: 4 }),
+    fx("limiter", { ceiling: -1, gain: 0 }),
+  ];
 }
 
 const dbGain = (db: number) => Math.pow(10, db / 20);
@@ -192,6 +228,24 @@ export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
     // Een plug-in van anderen klinkt alleen in de app (de motor); hier gaat het geluid erlangs.
     input.connect(output);
     return { input, output, update: () => {}, targets: () => [] };
+  }
+  if (isVoice(e.type)) {
+    // Stemeffecten: een worklet (voiceFx.ts), altijd stereo zoals de motor. Zonder worklet erlangs.
+    if (!hasKeyComp(ctx)) {
+      input.connect(output);
+      return { input, output, update: () => {}, targets: () => [] };
+    }
+    const node = new AudioWorkletNode(ctx, VOICE_NODES[e.type], {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [2],
+      channelCount: 2,
+      channelCountMode: "explicit",
+      channelInterpretation: "speakers",
+      processorOptions: e.type === "denoise" ? { profile: e.profile ?? null } : {},
+    });
+    input.connect(node).connect(output);
+    return bound(input, output, e, Object.fromEntries(EFFECTS[e.type].map((x) => [x.key, [lin(node.parameters.get(x.key)!)]])));
   }
   if (e.type === "eq") {
     const cut = ctx.createBiquadFilter();
@@ -297,9 +351,17 @@ export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
   });
 }
 
+/** Een kort kenmerk van een ruisprofiel: een ander profiel bouwt het effect opnieuw. */
+function profileTag(e: Effect): string {
+  if (!e.profile) return "";
+  let h = 0;
+  for (const v of e.profile) h = (Math.imul(h, 31) + Math.round(v * 1e6)) | 0;
+  return `${e.profile.length}.${h}`;
+}
+
 /** Wat bepaalt of een keten opnieuw gebouwd moet worden: welke effecten, in welke volgorde, en wat overgeslagen wordt. */
 export function chainShape(effects: Effect[]): string {
-  return effects.map((e) => `${e.id}:${e.type}:${e.bypass ? 1 : 0}:${e.sidechain ? `${e.sidechain.from}${e.sidechain.pre ? "<" : ">"}` : ""}`).join("|");
+  return effects.map((e) => `${e.id}:${e.type}:${e.bypass ? 1 : 0}:${e.sidechain ? `${e.sidechain.from}${e.sidechain.pre ? "<" : ">"}` : ""}:${profileTag(e)}`).join("|");
 }
 
 /** De sleutel-ingangen van een gebouwde keten: per sleutelspoor de knopen (ingang 1) en of het pre fader is. */

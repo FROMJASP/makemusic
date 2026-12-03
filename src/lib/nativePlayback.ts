@@ -10,7 +10,7 @@
 
 import { readStatus } from "./statusBin";
 import { useCallback, useSyncExternalStore } from "react";
-import { engine, hasEngine, type ArrangementSpec, type EngineStatus, type RunningInfo } from "@/lib/engine";
+import { engine, hasEngine, type ArrangementSpec, type EngineStatus, type LoudnessReading, type RunningInfo } from "@/lib/engine";
 import { audioLocation, getTake } from "@/lib/takeStore";
 import type { Take } from "@/db/schema";
 import { tracksOf, type SongData } from "@/lib/song";
@@ -216,6 +216,30 @@ export const OFFLINE_MIN_VERSION = "0.56.0";
 export function engineOffline(): boolean {
   askVersion();
   return devNewEngine() || (!!appVersion && newer(appVersion, OFFLINE_MIN_VERSION));
+}
+
+/** Vanaf deze versie meet de motor luidheid en kent hij de stemeffecten (engine/src/loudness.rs, fx/voice.rs). */
+export const VOICE_MIN_VERSION = "0.57.0";
+
+/** Of de motor van deze app luidheid meet. */
+export function engineVoice(): boolean {
+  askVersion();
+  return devNewEngine() || (!!appVersion && newer(appVersion, VOICE_MIN_VERSION));
+}
+
+/**
+ * Luidheid uit de motor: eerst de master, dan per gevraagd spoor (id). `reset` begint
+ * een nieuwe meting. Null zonder (nieuwe genoeg) app.
+ */
+export async function engineLoudness(ids: string[], reset = false): Promise<LoudnessReading[] | null> {
+  if (!hasEngine() || !engineVoice()) return null;
+  const idx = ids.map((id) => trackOrder.indexOf(id));
+  if (idx.some((i) => i < 0)) return null;
+  try {
+    return await engine.loudness(idx, reset);
+  } catch {
+    return null;
+  }
 }
 
 /** Of deze app plug-ins van anderen kan laden. */

@@ -37,6 +37,8 @@ export const BUILT_IN: Workspace[] = [
     studio: { rulers: { ...ALL_OFF, minsec: true }, grid: 0, click: false, hideClick: true, armFollows: true },
     capture: { seconds: 0, visible: false },
     starter: [{ name: "VO" }],
+    // Een stem op -16 LUFS met een piek van hooguit -1 dBTP: podcast, en veilig voor de meeste platforms.
+    loudness: { lufs: -16, ceiling: -1 },
   },
 ];
 

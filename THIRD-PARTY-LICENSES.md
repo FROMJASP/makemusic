@@ -3,6 +3,14 @@
 OhMyDAW is licensed under AGPL-3.0-or-later (see `LICENSE`). Some parts follow
 or use code from others under these licenses.
 
+## Own work, no third-party code
+
+The loudness meter (`engine/src/loudness.rs`, `src/lib/loudness.ts`) and the voice
+effects (de-esser, gate, noise reduction: `engine/src/fx/voice.rs`,
+`src/lib/voiceFx.ts`) are written for OhMyDAW. The K-weighting filter of the
+meter uses the published filter parameters of ITU-R BS.1770-4; the tests follow
+the test signals described in EBU Tech 3341. No code from other projects.
+
 ## Chromium (Blink Web Audio)
 
 The built-in effects in the audio engine (`engine/src/fx/`) follow the

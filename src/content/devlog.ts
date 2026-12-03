@@ -14,6 +14,21 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.57.0",
+    title: "Voice-over and podcast tools",
+    items: [
+      "A loudness meter in the toolbar: momentary, short-term, integrated (LUFS) and true peak, measured by the audio engine the EBU R128 way. Click Master to meter the selected track instead, click I to start a new measurement. It's on in the Voice-over workspace; turn it on anywhere under View > Customize toolbar.",
+      "Export to a loudness target: Podcast (-16 LUFS), Broadcast (-23), Streaming (-14) or your own number, with a ceiling for true peak. OhMyDAW measures the mix first, then sets the level. Voice-over starts on Podcast.",
+      "Three new effects for voice: a De-esser, a Gate that can also be a gentle expander, and Noise reduction. Noise reduction learns the sound of your room from a few seconds of silence: select them and click Learn noise, or let it find the quietest part itself.",
+      "Voice chain: one click in the insert menu adds Gate, EQ, De-esser, Compressor and Limiter, set up for a speaking voice.",
+    ],
+    media: [
+      { src: "/devlog/voice.jpg", alt: "The mixer with the voice chain on a track (Gate, EQ, De-esser, Compressor, Limiter) and the loudness meter top right: M, S, I and TP", caption: "The voice chain and the loudness meter." },
+      { src: "/devlog/loudness-export.jpg", alt: "The Export window with Loudness: Off, Podcast -16, Broadcast -23, Streaming -14, Custom, and fields for LUFS and peak", caption: "Export straight to -16 LUFS." },
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.55.0",
     title: "The Mac menu bar",
     items: [

@@ -31,6 +31,8 @@ export interface Workspace {
   capture: CaptureSettings;
   /** Sporen waarmee een nieuw project begint; leeg is het gewone eerste spoor. */
   starter?: { name: string }[];
+  /** Het luidheidsdoel van de export in een nieuw project (LUFS en plafond in dBTP). */
+  loudness?: { lufs: number; ceiling: number };
 }
 
 export const ALL_OFF: Rulers = { bars: false, minsec: false, key: false, chords: false, markers: false, tempo: false, meter: false };

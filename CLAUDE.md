@@ -565,6 +565,44 @@ nooit een tweede.
   in MixWindow, menu's in `sendMenu.ts` (gedeeld met RemoteMix, actie `send`), teksten `src/i18n/sends.ts`. Testen:
   `verify:parity` variant `sends` (-101 dB), motortests `sends_naar_een_aux`, `de_graaf_...`, `.qa-out/site/sends.mjs`.
   Nog niet: send op de ingang bij meeluisteren.
+- **Stem: luidheid, stemeffecten, stemketen** (3-12-2026, app 0.57.0, alles in `docs/voice.md`; voor de cursisten van
+  Stemacteren). **Meter** (EBU R128): `engine/src/loudness.rs` (K-weging, momentary/short-term, integrated met
+  histogram van 0,05 LU, true peak 4x met 16 tikken per fase, geen allocatie na `new`); master in `Player.loud`, tot 4
+  sporen na fader en pan in `Mixdown.watch`/`loud` (`feed_watch`, stilte als het spoor niets gaf); reset bij elke start of
+  sprong. Commando `engine_loudness(tracks, reset)` (`Shared.loud*`, rekenthread schrijft na elk blok). Scherm:
+  `LoudnessMeter.tsx` als balkblok `loudness` (`TOOL_HIDDEN`: standaard uit, Layout rev 3; Voice-over toont hem), klik
+  Master wisselt naar het gekozen spoor, klik I reset, I kleurt naar het exportdoel, TP rood boven het plafond.
+  **Export met doel**: `src/lib/loudness.ts` (`measureLoudness` exact met alle blokken, `normalizeGain`), `applyLoudness`
+  in `bounce`/`bounceViaEngine` (alleen de mix, stems niet; nooit boven het plafond, dan `limited`). `export.loudness` in
+  de studiostand; een workspace kiezen zet het doel (`Workspace.loudness`, Voice-over -16/-1). **Effecten** `deesser`,
+  `gate`, `denoise`: `engine/src/fx/voice.rs` en dezelfde rekensom als AudioWorklet in `src/lib/voiceFx.ts` (geladen met de
+  sidechain-worklet in `loadKeyComp`), f64 monster voor monster, altijd stereo (`widens`), nooit idle (gelijke toestand
+  als de browser). Ruisonderdrukking: FFT 1024, stap 256, wortel-Hann, aftrek x2 met vloer `reduce`, latentie 1024
+  (niet gecompenseerd, net als de export); profiel `Effect.profile` (513 getallen, `learnProfile`), `FxSpec.profile`,
+  ander profiel = nieuw effect (`Sig`). "Learn noise" in FxWindow (`learnNoise` in EditWindow: `renderStem` met de
+  inserts ervoor, uit de selectie of `quietestPart`). **Stemketen**: `voiceChain()` (gate, EQ laag weg, de-esser,
+  compressor, limiter -1), insertmenu kop VOICE. Apps van voor 0.57.0 slaan de stemeffecten over. Testen: motortests
+  `loudness::` (Tech 3341) en `voice::`, `verify:theory` draait `scripts/verify-loudness.ts` (K-weging uit de norm,
+  Tech 3341), `verify:parity` variant `stem` (-134 dB), `.qa-out/site/voice.mjs` (exportbestand meet -16,0 LUFS).
+- **Stem: luidheid, stemeffecten, stemketen** (3-12-2026, app 0.57.0, alles in `docs/voice.md`; voor de cursisten van
+  Stemacteren). **Meter** (EBU R128): `engine/src/loudness.rs` (K-weging, momentary/short-term, integrated met
+  histogram van 0,05 LU, true peak 4x met 16 tikken per fase, geen allocatie na `new`); master in `Player.loud`, tot 4
+  sporen na fader en pan in `Mixdown.watch`/`loud` (`feed_watch`, stilte als het spoor niets gaf); reset bij elke start of
+  sprong. Commando `engine_loudness(tracks, reset)` (`Shared.loud*`, rekenthread schrijft na elk blok). Scherm:
+  `LoudnessMeter.tsx` als balkblok `loudness` (`TOOL_HIDDEN`: standaard uit, Layout rev 3; Voice-over toont hem), klik
+  Master wisselt naar het gekozen spoor, klik I reset, I kleurt naar het exportdoel, TP rood boven het plafond.
+  **Export met doel**: `src/lib/loudness.ts` (`measureLoudness` exact met alle blokken, `normalizeGain`), `applyLoudness`
+  in `bounce`/`bounceViaEngine` (alleen de mix, stems niet; nooit boven het plafond, dan `limited`). `export.loudness` in
+  de studiostand; een workspace kiezen zet het doel (`Workspace.loudness`, Voice-over -16/-1). **Effecten** `deesser`,
+  `gate`, `denoise`: `engine/src/fx/voice.rs` en dezelfde rekensom als AudioWorklet in `src/lib/voiceFx.ts` (geladen met de
+  sidechain-worklet in `loadKeyComp`), f64 monster voor monster, altijd stereo (`widens`), nooit idle (gelijke toestand
+  als de browser). Ruisonderdrukking: FFT 1024, stap 256, wortel-Hann, aftrek x2 met vloer `reduce`, latentie 1024
+  (niet gecompenseerd, net als de export); profiel `Effect.profile` (513 getallen, `learnProfile`), `FxSpec.profile`,
+  ander profiel = nieuw effect (`Sig`). "Learn noise" in FxWindow (`learnNoise` in EditWindow: `renderStem` met de
+  inserts ervoor, uit de selectie of `quietestPart`). **Stemketen**: `voiceChain()` (gate, EQ laag weg, de-esser,
+  compressor, limiter -1), insertmenu kop VOICE. Apps van voor 0.57.0 slaan de stemeffecten over. Testen: motortests
+  `loudness::` (Tech 3341) en `voice::`, `verify:theory` draait `scripts/verify-loudness.ts` (K-weging uit de norm,
+  Tech 3341), `verify:parity` variant `stem` (-134 dB), `.qa-out/site/voice.mjs` (exportbestand meet -16,0 LUFS).
 - **Sidechain** (3-12-2026, app 0.49.0, alles in `docs/sidechain.md`): `Effect.sidechain` (`from`, `pre`) op een
   compressor of plug-in van anderen (`takesKey`). De sleutel is spoor `from` post fader (of pre), zonder pan, zoals
   een send van 0 dB (gedempt geeft niets; stil sleutelen via een aux met de fader dicht en pre). Een rand in de graaf
@@ -1148,6 +1186,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/inventaris.md` | wat er nodig is en in welke volgorde |
 | `docs/architectuur.md` | de ombouw naar desktop-DAW met notatie en tab |
 | `docs/zware-sessies.md` | plan (3-12-2026): 100+ mics en plug-ins soepel (per kanaal opnemen, streamen, alle kernen, plug-ins per keten) en de studio in de app; stappen 0 tot 9 |
+| `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
 | `docs/offline.md` | freeze, bounce in place en audio bewerken (AudioSuite): hoe en waar |
 | `docs/projectmappen.md` | plan: projecten als map op schijf in plaats van browseropslag en server (1-12-2026) |
 | `project/` | crate `ohmydaw-project`: projectmappen lezen, atomisch schrijven, versies, slot, gekozen mappen (`Roots`) |

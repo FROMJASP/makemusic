@@ -18,6 +18,7 @@ pub mod biquad;
 pub mod compressor;
 pub mod delay;
 pub mod reverb;
+pub mod voice;
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -90,6 +91,9 @@ pub struct FxSpec {
     /// Sidechain (compressor of plug-in): het spoor dat de sleutel geeft (docs/sidechain.md).
     #[serde(default)]
     pub key: Option<KeySpec>,
+    /// Bij `type: "denoise"`: het ruisprofiel (`voice::BINS` waarden), uit een stuk stilte.
+    #[serde(default)]
+    pub profile: Option<Vec<f64>>,
 }
 
 /// Waar de sleutel van een sidechain vandaan komt: een spoor, na zijn inserts en fase
@@ -137,6 +141,10 @@ pub enum Kind {
     Reverb,
     Delay,
     Limiter,
+    /// Voor stem (voice.rs): de-esser, gate/expander en ruisonderdrukking.
+    DeEss,
+    Gate,
+    Denoise,
     /// Een plug-in van anderen (CLAP), in het hostproces.
     Plugin,
 }
@@ -149,6 +157,9 @@ impl Kind {
             "reverb" => Kind::Reverb,
             "delay" => Kind::Delay,
             "limiter" => Kind::Limiter,
+            "deesser" => Kind::DeEss,
+            "gate" => Kind::Gate,
+            "denoise" => Kind::Denoise,
             "plugin" => Kind::Plugin,
             _ => return None,
         })
@@ -162,6 +173,9 @@ impl Kind {
             Kind::Reverb => &[("size", 2.2), ("predelay", 20.0), ("tone", 6000.0), ("mix", 25.0), ("dry", 100.0)],
             Kind::Delay => &[("time", 375.0), ("feedback", 35.0), ("tone", 4000.0), ("mix", 25.0), ("dry", 100.0)],
             Kind::Limiter => &[("ceiling", -1.0), ("gain", 0.0)],
+            Kind::DeEss => &[("freq", 5500.0), ("threshold", -28.0), ("range", 8.0)],
+            Kind::Gate => &[("threshold", -45.0), ("range", 20.0), ("ratio", 3.0), ("attack", 2.0), ("release", 120.0)],
+            Kind::Denoise => &[("reduce", 12.0)],
             Kind::Plugin => &[],
         }
     }
@@ -414,7 +428,59 @@ impl Plug {
     }
 }
 
+/// De stemeffecten (voice.rs): de browser rekent ze stereo, dus een mono ingang wordt eerst links en rechts.
+enum Voice {
+    DeEss(voice::DeEsser),
+    Gate(voice::Gate),
+    /// Zonder profiel: None, het geluid gaat erlangs.
+    Denoise(Option<voice::Denoise>),
+}
+
+impl Voice {
+    fn reset(&mut self) {
+        match self {
+            Voice::DeEss(d) => d.reset(),
+            Voice::Gate(g) => g.reset(),
+            Voice::Denoise(Some(d)) => d.reset(),
+            Voice::Denoise(None) => {}
+        }
+    }
+
+    fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool) {
+        if !stereo {
+            r.copy_from_slice(l);
+        }
+        match self {
+            Voice::DeEss(d) => {
+                for i in 0..l.len() {
+                    let at = from + i as u64;
+                    let (a, b) = d.tick(l[i] as f64, r[i] as f64, p.at(0, at), p.at(1, at), p.at(2, at));
+                    l[i] = a as f32;
+                    r[i] = b as f32;
+                }
+            }
+            Voice::Gate(g) => {
+                for i in 0..l.len() {
+                    let at = from + i as u64;
+                    let k = g.gain(l[i] as f64, r[i] as f64, p.at(0, at), p.at(1, at), p.at(2, at), p.at(3, at), p.at(4, at));
+                    l[i] = (l[i] as f64 * k) as f32;
+                    r[i] = (r[i] as f64 * k) as f32;
+                }
+            }
+            Voice::Denoise(Some(d)) => {
+                for i in 0..l.len() {
+                    let (a, b) = d.tick(l[i] as f64, r[i] as f64, p.at(0, from + i as u64));
+                    l[i] = a as f32;
+                    r[i] = b as f32;
+                }
+            }
+            Voice::Denoise(None) => {}
+        }
+    }
+}
+
 enum Body {
+    Voice(Box<Voice>),
     Eq(Box<Eq>),
     Dyn(Box<Dyn>),
     Rev(Box<Rev>),
@@ -433,8 +499,18 @@ pub struct FxUnit {
 
 impl FxUnit {
     pub fn new(kind: Kind, params: &[f64; MAX_PARAMS], sample_rate: u32) -> FxUnit {
+        Self::with_profile(kind, params, None, sample_rate)
+    }
+
+    /// Zoals `new`, met het ruisprofiel van een ruisonderdrukking.
+    pub fn with_profile(kind: Kind, params: &[f64; MAX_PARAMS], profile: Option<&[f64]>, sample_rate: u32) -> FxUnit {
         let sr = sample_rate as f64;
         let (body, tail) = match kind {
+            // Stemeffecten rekenen ook in stilte door (geen naklank om af te wachten): zo blijft
+            // hun toestand gelijk aan die van de browser, die altijd doorrekent.
+            Kind::DeEss => (Body::Voice(Box::new(Voice::DeEss(voice::DeEsser::new(sample_rate)))), u64::MAX),
+            Kind::Gate => (Body::Voice(Box::new(Voice::Gate(voice::Gate::new(sample_rate)))), u64::MAX),
+            Kind::Denoise => (Body::Voice(Box::new(Voice::Denoise(voice::Denoise::new(profile)))), u64::MAX),
             Kind::Eq => (Body::Eq(Box::new(Eq { f: Default::default(), last: [f32::NAN; MAX_PARAMS], sr })), sample_rate as u64),
             Kind::Comp | Kind::Limiter => {
                 let c = Compressor::new(sample_rate);
@@ -476,6 +552,7 @@ impl FxUnit {
                 }
             }
             Body::Dyn(d) => d.c.reset(),
+            Body::Voice(v) => v.reset(),
             Body::Rev(r) => {
                 r.conv.reset();
                 r.pre.iter_mut().for_each(|d| d.reset());
@@ -500,7 +577,7 @@ impl FxUnit {
 
     /// Of de uitgang twee kanalen is als de ingang `stereo` is.
     fn widens(&self) -> bool {
-        matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb)
+        matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb | Kind::DeEss | Kind::Gate | Kind::Denoise)
     }
 
     /// `l` (en `r` bij stereo) in plaats doorrekenen; monster i ligt op `from + i`.
@@ -546,6 +623,7 @@ impl FxUnit {
         match &mut self.body {
             Body::Eq(e) => e.process(p, from, l, r, stereo),
             Body::Dyn(d) => d.process(p, from, l, r, stereo, key),
+            Body::Voice(v) => v.process(p, from, l, r, stereo),
             Body::Rev(v) => v.process(p, from, l, r, stereo),
             Body::Echo(e) => e.process(p, from, l, r, stereo),
             Body::Plug(_) => {}
@@ -936,6 +1014,14 @@ impl FxPass<'_> {
                     Sig { kind, a: h.finish(), b: 0 }
                 }
                 (Kind::Plugin, None) => continue,
+                // Een ander ruisprofiel is een nieuw effect.
+                (Kind::Denoise, _) => {
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    for v in s.profile.iter().flatten() {
+                        v.to_bits().hash(&mut h);
+                    }
+                    Sig { kind, a: h.finish(), b: s.profile.as_ref().map_or(0, |p| p.len() as u64) }
+                }
                 _ => Sig { kind, a: 0, b: 0 },
             };
             let slot = match self.b.live.get(&key) {
@@ -956,7 +1042,7 @@ impl FxPass<'_> {
                     });
                     let unit = match (kind, &s.plugin) {
                         (Kind::Plugin, Some(r)) => self.b.make_plugin(&key, r),
-                        _ => Some(FxUnit::new(kind, &vals, sr)),
+                        _ => Some(FxUnit::with_profile(kind, &vals, s.profile.as_deref(), sr)),
                     };
                     match (slot, unit) {
                         (Some(slot), Some(unit)) => {
@@ -1002,7 +1088,7 @@ mod tests {
     use super::*;
 
     fn spec(id: &str, kind: &str, params: &[(&str, f64)]) -> FxSpec {
-        FxSpec { id: id.into(), kind: kind.into(), bypass: false, params: params.iter().map(|(k, v)| (k.to_string(), *v)).collect(), auto: HashMap::new(), plugin: None, key: None }
+        FxSpec { id: id.into(), kind: kind.into(), bypass: false, params: params.iter().map(|(k, v)| (k.to_string(), *v)).collect(), auto: HashMap::new(), plugin: None, key: None , profile: None }
     }
 
     #[test]

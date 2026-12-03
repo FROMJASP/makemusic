@@ -87,6 +87,7 @@ fn main() {
         auto: HashMap::new(),
         plugin: None,
         key: None,
+        profile: None,
     };
     let groups = 16usize;
     let mut tracks: Vec<TrackSpec> = (0..n_tracks)

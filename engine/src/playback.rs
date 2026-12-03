@@ -80,6 +80,8 @@ pub struct Player {
     /// Kladblokken voor live spelen bij stilstand (`render_live`).
     live_l: Vec<f32>,
     live_r: Vec<f32>,
+    /// Luidheid van de master (loudness.rs); die van sporen zit in de mixdown.
+    pub loud: crate::loudness::Loudness,
 }
 
 impl Player {
@@ -96,7 +98,11 @@ impl Player {
             count_total: 0,
             count_map: TempoMap::new(120.0, 4, 4),
             sample_rate,
-            mixdown: Mixdown::new(max_frames),
+            mixdown: {
+                let mut m = Mixdown::new(max_frames);
+                m.loud = (0..crate::arrange::MAX_WATCH).map(|_| crate::loudness::Loudness::new(sample_rate)).collect();
+                m
+            },
             tick: vec![0.0; max_frames],
             mgain: vec![0.0; max_frames],
             fade: 1.0,
@@ -106,6 +112,7 @@ impl Player {
             meta: vec![Meta::default(); max_frames],
             live_l: vec![0.0; max_frames],
             live_r: vec![0.0; max_frames],
+            loud: crate::loudness::Loudness::new(sample_rate),
             // 4 ms
             fade_step: 1.0 / (0.004 * sample_rate as f32),
         }
@@ -122,6 +129,33 @@ impl Player {
         self.click.reset();
         self.fade = 1.0;
         self.entry = at;
+        // Luidheid: een nieuwe meting vanaf hier.
+        self.reset_loudness();
+    }
+
+    /// Alle luidheidsmeters opnieuw (master en sporen).
+    pub fn reset_loudness(&mut self) {
+        self.loud.reset();
+        for m in self.mixdown.loud.iter_mut() {
+            m.reset();
+        }
+    }
+
+    /// Welke sporen een luidheidsmeter hebben (`usize::MAX` = geen); een ander spoor begint opnieuw.
+    pub fn watch_loudness(&mut self, watch: [usize; crate::arrange::MAX_WATCH]) {
+        for k in 0..crate::arrange::MAX_WATCH {
+            if self.mixdown.watch[k] != watch[k] {
+                self.mixdown.watch[k] = watch[k];
+                if let Some(m) = self.mixdown.loud.get_mut(k) {
+                    m.reset();
+                }
+            }
+        }
+    }
+
+    /// Wat de meters zeggen: de master en de gemeten sporen.
+    pub fn loudness(&self) -> (crate::loudness::Reading, [crate::loudness::Reading; crate::arrange::MAX_WATCH]) {
+        (self.loud.reading(), std::array::from_fn(|k| self.mixdown.loud.get(k).map_or(crate::loudness::Reading::EMPTY, |m| m.reading())))
     }
 
     /// De meters per spoor en van de master doorgeven via `put(index, links, rechts)`
@@ -337,6 +371,7 @@ impl Player {
             self.master_peaks[0] = self.master_peaks[0].max(l[i].abs());
             self.master_peaks[1] = self.master_peaks[1].max(r[i].abs());
         }
+        self.loud.push(&l[..frames], &r[..frames]);
         let stopped = finished || (ctl.stopping && self.fade <= 0.0);
         for m in &mut self.meta[done..frames] {
             *m = Meta { pos, next: pos, count: 0, flags: 0 };
@@ -380,6 +415,32 @@ mod tests {
 
     fn ctl() -> Controls {
         Controls { click_on: false, loop_start: 0, loop_end: NONE, end: NONE, stopping: false }
+    }
+
+    #[test]
+    fn luidheid_van_het_enige_spoor_is_die_van_de_master() {
+        let arr = arrangement_at(48000);
+        let map = TempoMap::new(120.0, 4, 4);
+        let mut p = Player::new(48000, 512);
+        p.restart(0);
+        let mut w = [usize::MAX; crate::arrange::MAX_WATCH];
+        w[1] = 0;
+        p.watch_loudness(w);
+        let (mut l, mut r) = (vec![0.0; 480], vec![0.0; 480]);
+        let mut at = 0;
+        for _ in 0..100 {
+            l.fill(0.0);
+            r.fill(0.0);
+            at = p.render(&arr, &map, ctl(), at, &mut l, &mut r).pos;
+        }
+        let (master, tracks) = p.loudness();
+        assert!(master.integrated > -100.0 && master.true_peak > 0.0, "{master:?}");
+        assert_eq!(tracks[1], master);
+        // Een vak zonder spoor meet niets.
+        assert_eq!(tracks[0].integrated, crate::loudness::NONE);
+        // Opnieuw beginnen (starten, springen) wist de meting.
+        p.restart(0);
+        assert_eq!(p.loudness().0.integrated, crate::loudness::NONE);
     }
 
     #[test]

@@ -5,6 +5,8 @@
 // omhullende volgt de sleutel, het geluid komt 6 ms later (net als zonder sleutel).
 // Zonder sleutel bij een effect gebruikt effects.ts gewoon de DynamicsCompressorNode.
 
+import { VOICE_SOURCE } from "./voiceFx";
+
 export const KEY_COMP = "omd-key-comp";
 
 // Draait in de AudioWorkletGlobalScope: geen imports, alles hierin.
@@ -163,7 +165,8 @@ export function loadKeyComp(ctx: BaseAudioContext): Promise<boolean> {
     p = (async () => {
       try {
         if (!ctx.audioWorklet?.addModule) return false;
-        const url = URL.createObjectURL(new Blob([SOURCE], { type: "text/javascript" }));
+        // De stemeffecten (voiceFx.ts) gaan in dezelfde module mee.
+        const url = URL.createObjectURL(new Blob([SOURCE, VOICE_SOURCE], { type: "text/javascript" }));
         try {
           await ctx.audioWorklet.addModule(url);
         } finally {

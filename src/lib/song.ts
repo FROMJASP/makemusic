@@ -258,7 +258,7 @@ export interface StudioState {
   /** De piano roll los (plek en grootte) of onderin (null). */
   midiFloat?: { x: number; y: number; w: number; h: number } | null;
   /** Hoe je het laatst exporteerde: zo staat het de volgende keer weer klaar. */
-  export?: { bits?: 16 | 24; rate?: 44100 | 48000; chords?: boolean; click?: boolean; stems?: boolean };
+  export?: { bits?: 16 | 24; rate?: 44100 | 48000; chords?: boolean; click?: boolean; stems?: boolean; loudness?: { lufs: number; ceiling: number } | null };
 }
 
 export function emptySong(key: Key, names: { verse: string; chorus: string }): SongData {

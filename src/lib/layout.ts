@@ -12,15 +12,17 @@ export const ACCENTS = ["neutral", "blue", "green", "orange", "purple"] as const
 export type Accent = (typeof ACCENTS)[number];
 
 /** Wat in de gereedschapsbalk staat; elk deel aan of uit (afspelen staat er altijd). */
-export const TOOL_ITEMS = ["views", "grid", "tempo", "tap", "record", "loop", "countIn"] as const;
+export const TOOL_ITEMS = ["views", "grid", "tempo", "tap", "record", "loop", "countIn", "loudness"] as const;
 export type ToolItem = (typeof TOOL_ITEMS)[number];
 export const TOOLBAR_PLACES = ["top", "bottom", "left", "right"] as const;
 /** De blokken van de balk, te verslepen tussen drie zones (liggend links/midden/rechts, staand boven/midden/onder). */
-export const TOOL_BLOCKS = ["views", "grid", "tempo", "transport", "countIn"] as const;
+export const TOOL_BLOCKS = ["views", "grid", "tempo", "transport", "countIn", "loudness"] as const;
 export type ToolBlock = (typeof TOOL_BLOCKS)[number];
 export type ToolZone = "left" | "mid" | "right";
 export type ToolZones = Record<ToolZone, ToolBlock[]>;
-export const DEFAULT_ZONES: ToolZones = { left: ["views", "grid", "tempo"], mid: ["transport"], right: ["countIn"] };
+export const DEFAULT_ZONES: ToolZones = { left: ["views", "grid", "tempo"], mid: ["transport"], right: ["countIn", "loudness"] };
+/** Wat standaard uit de balk is (de luidheidsmeter staat aan in de workspace Voice-over). */
+export const TOOL_HIDDEN: ToolItem[] = ["loudness"];
 /** Elk blok precies één keer; wat ontbreekt komt op zijn standaardplek. */
 export function cleanZones(x: unknown): ToolZones {
   const o = (x && typeof x === "object" ? x : {}) as Partial<Record<ToolZone, unknown>>;
@@ -42,7 +44,7 @@ export const DEFAULT_PARTS: Record<TrackPart, boolean> = {
 
 export interface Layout {
   v: 1;
-  /** 2: Ø en de takebanen-knop staan standaard uit (het takes-vak heeft zelf een pijltje). */
+  /** 2: Ø en de takebanen-knop staan standaard uit (het takes-vak heeft zelf een pijltje). 3: de luidheidsmeter bestaat (standaard uit). */
   rev?: number;
   /** Van buiten naar binnen: links het eerste paneel helemaal links. */
   left: PanelId[];
@@ -98,7 +100,7 @@ export const LAYOUT_TEMPLATES: Record<LayoutTemplate, { name: string; parts: Omi
 export const PANEL_HOME: Record<PanelId, "left" | "right"> = { inspector: "left", tracks: "right", panel: "right" };
 
 export function defaultLayout(): Layout {
-  return { v: 1, rev: 2, ...LAYOUT_TEMPLATES.default.parts, parts: { ...DEFAULT_PARTS }, accent: "neutral", updatedAt: 0 };
+  return { v: 1, rev: 3, ...LAYOUT_TEMPLATES.default.parts, parts: { ...DEFAULT_PARTS }, toolbar: { place: "top", hide: [...TOOL_HIDDEN] }, accent: "neutral", updatedAt: 0 };
 }
 
 /** Alleen wat klopt; de rest uit de standaard. Zo kan een bestand of oude versie niets stukmaken. */
@@ -113,7 +115,7 @@ export function cleanLayout(x: unknown): Layout {
   const right = list(o.right);
   return {
     v: 1,
-    rev: 2,
+    rev: 3,
     left,
     right,
     headers: o.headers === "right" || o.headers === "left" ? o.headers : d.headers,
@@ -144,7 +146,11 @@ export function cleanLayout(x: unknown): Layout {
     accent: (ACCENTS as readonly string[]).includes(o.accent as string) ? (o.accent as Accent) : d.accent,
     toolbar: {
       place: (TOOLBAR_PLACES as readonly string[]).includes(o.toolbar?.place as string) ? (o.toolbar!.place as ToolbarPlace) : "top",
-      hide: (Array.isArray(o.toolbar?.hide) ? o.toolbar!.hide : []).filter((k): k is ToolItem => (TOOL_ITEMS as readonly string[]).includes(k)),
+      hide: [
+        ...(Array.isArray(o.toolbar?.hide) ? o.toolbar!.hide : []).filter((k): k is ToolItem => (TOOL_ITEMS as readonly string[]).includes(k)),
+        // Een indeling van voor rev 3 (of zonder balk) kende de luidheidsmeter niet: die staat dan uit.
+        ...((o.rev ?? 1) < 3 || !o.toolbar ? TOOL_HIDDEN.filter((k) => !o.toolbar?.hide?.includes(k)) : []),
+      ],
       zones: cleanZones(o.toolbar?.zones),
     },
     widths: Object.fromEntries(

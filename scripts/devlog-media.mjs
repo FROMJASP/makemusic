@@ -144,6 +144,7 @@ async function fakeApp(p) {
           case "engine_edit_take": return made(args.to - args.from, 1);
           case "engine_status": return { playing: false, frame: 0, position: { bar: 0, beat: 0, tick: 0 }, recording: false, peaks: [0, 0], trackPeaks: [], masterPeaks: [0, 0], outputLatencyMs: null, inputLatencyMs: null, dropouts: 0, laps: 0 };
           case "engine_capture_peaks": return { sampleRate: SR, hop: 480, total: 0, oldest: 0, first: 0, peaks: [], channels: [], keepSeconds: 0 };
+          case "engine_loudness": return [{ momentary: -15.4, short: -16.2, integrated: -16.1, truePeak: -1.8 }, ...args.tracks.map(() => ({ momentary: -15.4, short: -16.2, integrated: -16.1, truePeak: -1.8 }))];
           default: return null;
         }
       },
@@ -166,7 +167,51 @@ function toneWav() {
   return f;
 }
 
+/** Een project in de workspace Voice-over met een opname op het VO-spoor. */
+async function voiceProject(p) {
+  await project(p, { tracks: 1, drums: false });
+  await p.locator("button.m:has-text('View')").click();
+  await p.locator(".viewdrop button:has-text('Voice-over')").click();
+  await p.waitForTimeout(800);
+}
+
+/** Een project in de workspace Voice-over met een opname op het VO-spoor. */
+async function voiceProject(p) {
+  await project(p, { tracks: 1, drums: false });
+  await p.locator("button.m:has-text('View')").click();
+  await p.locator(".viewdrop button:has-text('Voice-over')").click();
+  await p.waitForTimeout(800);
+}
+
 const SHOTS = {
+  // 2026-12-03: stem: de luidheidsmeter in de balk en de stemketen op het spoor (Mix).
+  voice: () =>
+    still("voice", async (p) => {
+      await fakeApp(p);
+      await voiceProject(p);
+      await p.keyboard.press("Tab");
+      await p.waitForTimeout(600);
+      const strip = p.locator(".mixer:not(.inspector) .strip:not(.master)", { has: p.locator(".sec.ins .slot.add") }).first();
+      await strip.locator(".sec.ins .slot.add").click();
+      await p.locator(".ctxmenu button", { hasText: "Voice chain" }).click();
+      await p.waitForTimeout(400);
+      await p.mouse.move(5, 400);
+      return { x: 0, y: 0, width: VIEW.width, height: 420 };
+    }),
+  // 2026-12-03: exporteren op een luidheidsdoel (Podcast -16 LUFS, plafond -1 dBTP).
+  "loudness-export": () =>
+    still("loudness-export", async (p) => {
+      await fakeApp(p);
+      await voiceProject(p);
+      await p.mouse.click(700, 600);
+      await p.keyboard.press("Meta+Alt+b");
+      await p.waitForTimeout(400);
+      if (!(await p.locator(".exportwin").count())) await p.keyboard.press("Control+Alt+b");
+      await p.waitForSelector(".exportwin");
+      await p.waitForTimeout(300);
+      const box = await p.locator(".win:has(.exportwin)").boundingBox();
+      return { x: box.x - 16, y: box.y - 16, width: box.width + 32, height: box.height + 32 };
+    }),
   // 2026-12-03: drums als instrument: patroonblok en MIDI-blok op één spoor, de sequencer met de instrumentkeuze.
   drums: () =>
     still("drums", async (p) => {

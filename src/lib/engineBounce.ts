@@ -10,7 +10,7 @@ import type { Take } from "@/db/schema";
 import { engine } from "@/lib/engine";
 import { buildSpec } from "@/lib/nativeSpec";
 import { ensureEngine, stemsFor, syncTakes } from "@/lib/nativePlayback";
-import { peakDb, type BounceOptions } from "@/lib/bounce";
+import { applyLoudness, peakDb, type BounceOptions, type LoudDone } from "@/lib/bounce";
 import { timeMap } from "@/lib/tempoMap";
 import { tracksOf, type SongData } from "@/lib/song";
 import { engineInstrument } from "@/lib/midi";
@@ -78,14 +78,15 @@ export async function bounceViaEngine(
   stems: boolean,
   names: { chords: string; click: string; mix: string },
   onStep?: (label: string) => void,
-): Promise<{ file: Blob; name: string; peak: number }> {
+): Promise<{ file: Blob; name: string; peak: number; loud?: LoudDone | null }> {
   const takes = o.takes;
   onStep?.(names.mix);
   const [ml, mr, sr] = await renderPart(o, takes, o.audible, o.click);
   const mix = pcm(ml, mr, sr);
+  const loud = applyLoudness(mix, o.loudness);
   const peak = peakDb(mix);
   const base = safe(title);
-  if (!stems) return { file: new Blob([encodeWav(mix, o.bits) as Uint8Array<ArrayBuffer>], { type: "audio/wav" }), name: `${base}.wav`, peak };
+  if (!stems) return { file: new Blob([encodeWav(mix, o.bits) as Uint8Array<ArrayBuffer>], { type: "audio/wav" }), name: `${base}.wav`, peak, loud };
   const files = [{ name: `${base} - ${names.mix}.wav`, data: encodeWav(mix, o.bits) }];
   const tracks = tracksOf(o.song);
   const groupOf = (id: string) => {
@@ -107,5 +108,5 @@ export async function bounceViaEngine(
     const [l, r] = await renderPart(o, takes, (id) => id === "__click", true);
     files.push({ name: `${base} - ${String(n++).padStart(2, "0")} ${safe(names.click)}.wav`, data: encodeWav(pcm(l, r, sr), o.bits) });
   }
-  return { file: new Blob([zipStore(files) as Uint8Array<ArrayBuffer>], { type: "application/zip" }), name: `${base} stems.zip`, peak };
+  return { file: new Blob([zipStore(files) as Uint8Array<ArrayBuffer>], { type: "application/zip" }), name: `${base} stems.zip`, peak, loud };
 }

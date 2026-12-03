@@ -117,6 +117,11 @@ function fxInEngine(type: EffectType): boolean {
     case "delay":
     case "limiter":
       return true;
+    // Stemeffecten (engine/src/fx/voice.rs, app 0.57.0; een oudere motor slaat ze over).
+    case "deesser":
+    case "gate":
+    case "denoise":
+      return true;
     // Plug-ins van anderen: in het hostproces van de app (vanaf 0.25.0).
     case "plugin":
       return true;
@@ -145,6 +150,8 @@ export function insertSpecs(inserts: Effect[] | undefined, lanes: Automation | u
         ...(Object.keys(auto).length ? { auto } : {}),
         ...(e.type === "plugin" && e.plugin ? { plugin: { format: e.plugin.format, path: e.plugin.path, id: e.plugin.id, ...(e.state ? { state: e.state } : {}) } } : {}),
         // Sidechain (app 0.48.0 en later; een oudere motor kent het veld niet en negeert het).
+        // Het ruisprofiel van een ruisonderdrukking (zonder profiel gaat het geluid erlangs).
+        ...(e.type === "denoise" && e.profile ? { profile: e.profile } : {}),
         ...(e.sidechain && takesKey(e) ? { key: { from: e.sidechain.from, ...(e.sidechain.pre ? { pre: true } : {}) } } : {}),
       };
     });

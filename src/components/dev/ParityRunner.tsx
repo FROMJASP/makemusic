@@ -19,6 +19,7 @@ import { putTake } from "@/lib/takeStore";
 import { encodeWav } from "@/lib/wav";
 import type { MidiClip } from "@/lib/midi";
 import { auxEffect, sendKey } from "@/lib/sends";
+import { learnProfile } from "@/lib/voiceFx";
 
 const SR = 48000;
 
@@ -156,6 +157,23 @@ export function ParityRunner() {
         voc.inserts = [newEffect("eq"), comp("key", true, { threshold: -40, ratio: 12, release: 80 })];
         drm.sends = [{ id: "s-dk", to: "key", db: 0 }];
         song.tracks!.push({ id: "key", name: "Key", channel: 0, armed: false, volumeDb: -100, pan: 0 });
+      }
+      // ?voice=1: de stemeffecten (gate, de-esser, ruisonderdrukking) op een mono spoor in een groep
+      // en een stereo spoor, met een lijn op een parameter en een geleerd ruisprofiel.
+      if (params.get("voice") === "1") {
+        const [gtr, voc] = song.tracks!;
+        const fx = (type: Parameters<typeof newEffect>[0], p: Record<string, number>) => {
+          const e = newEffect(type);
+          e.params = { ...e.params, ...p };
+          return e;
+        };
+        const des = fx("deesser", { freq: 600, threshold: -30, range: 10 });
+        gtr.inserts = [fx("gate", { threshold: -14, range: 30, ratio: 8, attack: 1, release: 80 }), des];
+        gtr.automation = { [fxKey(des.id, "threshold")]: [{ at: 1, v: -40 }, { at: 3, v: -10 }] };
+        const dn = fx("denoise", { reduce: 18 });
+        dn.profile = learnProfile([t2.getChannelData(0).subarray(0, SR / 2), t2.getChannelData(1).subarray(0, SR / 2)])!;
+        voc.inserts = [dn, fx("gate", { threshold: -20, range: 40, ratio: 20, attack: 0.5, release: 200 })];
+        song.mix!.masterInserts = [fx("deesser", { freq: 2500, threshold: -40, range: 6 })];
       }
       // ?midi=1: twee MIDI-sporen met het eigen instrument (alleen in de motor). De
       // export van de browser laat ze niet horen; scripts/parity.mjs rekent ze er met een

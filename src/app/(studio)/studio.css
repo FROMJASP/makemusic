@@ -571,6 +571,34 @@ body:has(.studio)::after { display: none; }
 .studio .exportwin .msg { margin: 0; color: var(--ink2); }
 .studio .exportwin .go { display: flex; justify-content: flex-end; }
 .studio .exportwin .go .b { height: 26px; padding: 0 18px; font-size: 12px; }
+/* Luidheidsdoel van de export: getallen om te typen naast de keuzes. */
+.studio .exportwin .loudrow .num { color: var(--ink3); font-variant-numeric: tabular-nums; }
+.studio .exportwin .loudnums { display: inline-flex; gap: 12px; }
+.studio .numbox { display: inline-flex; align-items: center; gap: 5px; color: var(--ink3); cursor: text; }
+.studio .numbox input { width: 46px; height: 22px; box-sizing: border-box; padding: 0 6px; border: 1px solid #1a1a1a; border-radius: 4px; background: #1c1c1e; color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; text-align: right; }
+.studio .numbox .u { font-size: 10.5px; }
+
+/* Luidheidsmeter in de gereedschapsbalk (LoudnessMeter.tsx): vier rustige getallen. */
+.studio .tloud {
+  display: inline-flex; align-items: stretch; height: var(--tb-h, 28px); box-sizing: border-box; border: 1px solid var(--tb-line, #1a1a1a);
+  border-radius: 5px; background: var(--tb-bg, #262628); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); overflow: hidden; font-size: 11.5px;
+}
+.studio .tloud .src {
+  all: unset; cursor: var(--cur-pointer); display: inline-flex; align-items: center; max-width: 84px; padding: 0 9px; color: var(--ink3);
+  font-size: 10.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-right: 1px solid var(--tb-line, #1a1a1a);
+}
+.studio .tloud .src:hover:not(:disabled) { color: #fff; background: rgba(255,255,255,.06); }
+.studio .tloud .lv { display: inline-flex; align-items: baseline; gap: 4px; padding: 0 8px; align-self: center; font-variant-numeric: tabular-nums; color: var(--ink2); }
+.studio .tloud .lv i { font-style: normal; font-size: 9.5px; font-weight: 700; color: var(--ink3); letter-spacing: .02em; }
+.studio .tloud .lv > span { min-width: 3.1em; text-align: right; font-weight: 600; }
+.studio .tloud .lv-integrated { cursor: var(--cur-pointer); }
+.studio .tloud .lv-integrated > span { color: #fff; }
+.studio .tloud [data-state="ok"] { color: var(--hl, #7bd88f) !important; }
+.studio .tloud [data-state="hi"], .studio .tloud [data-state="lo"] { color: var(--warn) !important; }
+.studio .tloud [data-state="over"] { color: var(--red, #ff5a4e) !important; }
+.studio .tools.vert .tloud { flex-direction: column; height: auto; }
+.studio .tools.vert .tloud .src { max-width: none; justify-content: center; padding: 5px 4px; border-right: 0; border-bottom: 1px solid var(--tb-line, #1a1a1a); }
+.studio .tools.vert .tloud .lv { justify-content: space-between; padding: 3px 6px; }
 
 /* drumsporen: blokken op de tijdlijn */
 .studio .drumhit { position: absolute; inset: 0; z-index: 0; }
@@ -2103,6 +2131,9 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .fxwin .fxkey { display: flex; align-items: center; gap: 8px; }
 .studio .fxwin .fxkey > span { width: 72px; color: var(--ink2); }
 .studio .fxwin .fxkey .osel { flex: 1; min-width: 0; }
+.studio .fxwin .fxlearn { display: flex; align-items: center; gap: 8px; }
+.studio .fxwin .fxlearn .b { flex: 1; height: 26px; }
+.studio .fxwin .fxlearn .ok { color: var(--hl); font-weight: 700; }
 .studio .fxwin .fxkey .b { height: 22px; padding: 0 9px; }
 .studio .fxwin .fxkey .b.on { background: var(--hl); color: var(--hl-ink); }
 

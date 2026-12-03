@@ -31,6 +31,7 @@ fn main() {
             auto: HashMap::new(),
             plugin: None,
             key: None,
+        profile: None,
         };
         let mut b = FxBuilder::new(sr);
         let mut pass = b.pass();

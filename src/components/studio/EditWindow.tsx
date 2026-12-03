@@ -52,9 +52,12 @@ import { CaptureStrip, type CaptureDrop } from "./CaptureStrip";
 import { HeaderCustomizer } from "./HeaderCustomizer";
 import { ToolbarCustomizer } from "./ToolbarCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
-import { activeWorkspace, allWorkspaces, applyWorkspace, pullWorkspaces, saveWorkspace, type WorkspaceStudio } from "@/lib/workspace";
+import { LoudnessMeter, NumBox } from "./LoudnessMeter";
+import { VOICE } from "@/i18n/voice";
+import { LOUD_PRESETS } from "@/lib/loudness";
+import { activeWorkspace, allWorkspaces, applyWorkspace, pullWorkspaces, saveWorkspace, useWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
 import { dropMenuOwner, setMenuOwner } from "@/lib/appMenu";
-import { DEFAULT_ZONES, layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type ToolBlock, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
+import { DEFAULT_ZONES, layoutNow, pullLayout, setLayout, togglePanel, TOOL_HIDDEN, type PanelId, type ToolBlock, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
 import { MeterFader } from "./MeterFader";
 
 /** Elders (mixer, inspector) staan alle knoppen er altijd. */
@@ -77,10 +80,11 @@ import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
 import { LaneCanvas, type LaneItem } from "./LaneCanvas";
-import { bounce, saveFile } from "@/lib/bounce";
+import { bounce, renderStem, saveFile } from "@/lib/bounce";
+import { learnProfile, quietestPart } from "@/lib/voiceFx";
 import { DrumEditor, type FloatBox } from "./DrumEditor";
 import { FxWindow } from "./FxWindow";
-import { effectName, MAX_INSERTS, newEffect, newPluginEffect, type Effect, type EffectType } from "@/lib/effects";
+import { effectName, MAX_INSERTS, newEffect, newPluginEffect, voiceChain, type Effect, type EffectType } from "@/lib/effects";
 import { MidiClipView } from "./MidiClip";
 import { PianoRoll } from "./PianoRoll";
 import { readSmf, writeSmf } from "@/lib/smf";
@@ -541,7 +545,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     chords: exp0.chords ?? false,
     click: exp0.click ?? false,
     stems: exp0.stems ?? false,
+    // Luidheidsdoel: zonder eigen keuze dat van de workspace (Voice-over: -16 LUFS), anders uit.
+    loudness: exp0.loudness !== undefined ? exp0.loudness : (activeWorkspace().loudness ?? null),
   });
+  // Een andere workspace kiezen zet ook het luidheidsdoel van de export (Voice-over: -16 LUFS).
+  const wsActive = useWorkspaces().active;
+  const [wsSeen, setWsSeen] = useState(wsActive);
+  if (wsSeen !== wsActive) {
+    setWsSeen(wsActive);
+    setExportOpts((o) => ({ ...o, loudness: activeWorkspace().loudness ?? null }));
+  }
   const [showExport, setShowExport] = useState(false);
   const [exportRange, setExportRange] = useState<"all" | "sel">("all");
   const [exportMsg, setExportMsg] = useState<string | null>(null);
@@ -3133,10 +3146,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const range = exportRange === "sel" && sel ? sel : { from: 0, to: songEnd() };
       // Met plug-ins van anderen rekent de motor de export (alleen hij kan ze laten klinken).
       const via = native && engineBounce() && (usesPlugins(data) || usesMidi(data)) ? bounceViaEngine : bounce;
-      const { file, name, peak } = await via(
+      const { file, name, peak, loud } = await via(
         {
           song: data, takes, from: range.from, to: range.to, sampleRate: exportOpts.rate, bits: exportOpts.bits,
-          chords: false, click: exportOpts.click, accent: clickAccent, audible, tail: 2,
+          chords: false, click: exportOpts.click, accent: clickAccent, audible, tail: 2, loudness: exportOpts.loudness,
         },
         title,
         exportOpts.stems,
@@ -3146,7 +3159,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       // In een projectmap naar Bounces, anders zoals een download.
       const where = store.saveBounce ? await store.saveBounce(file, name) : (saveFile(file, name), name);
       const p = Number.isFinite(peak) ? peak : -100;
-      setExportMsg(`${s.exportDone(where)} ${p > 0 ? s.exportClipped(p.toFixed(1)) : s.exportPeak(p.toFixed(1))}`);
+      setExportMsg(`${s.exportDone(where)} ${loud ? VOICE.loudDone(loud.lufs, loud.truePeak, loud.limited) : p > 0 ? s.exportClipped(p.toFixed(1)) : s.exportPeak(p.toFixed(1))}`);
     } catch (e) {
       console.error("export", e);
       setExportMsg(s.exportFailed);
@@ -3753,11 +3766,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Slepen aan een lege plek: naar boven, onder, links of rechts (de plek licht op waar hij landt).
   const tbPlace: ToolbarPlace = layout.toolbar?.place ?? "top";
   const tbVertical = tbPlace === "left" || tbPlace === "right";
-  const tb = (k: ToolItem) => !layout.toolbar?.hide.includes(k);
+  const tb = (k: ToolItem) => !(layout.toolbar?.hide ?? TOOL_HIDDEN).includes(k);
   const tbZones = layout.toolbar?.zones ?? DEFAULT_ZONES;
   const setToolbar = (fn: (t: { place: ToolbarPlace; hide: ToolItem[] }) => { place: ToolbarPlace; hide: ToolItem[] }) => {
     const l = layoutNow();
-    setLayout({ ...l, toolbar: fn(l.toolbar ?? { place: "top", hide: [] }) });
+    setLayout({ ...l, toolbar: fn(l.toolbar ?? { place: "top", hide: [...TOOL_HIDDEN] }) });
   };
   const emptyToolbarSpot = (el: EventTarget) => el instanceof Element && (el.classList.contains("tools") || el.classList.contains("tgroup") || el.classList.contains("col"));
   const toolsMenu = (e: React.MouseEvent) => {
@@ -4063,6 +4076,31 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       updateTrack(strip, (x) => void (x.inserts = fn([...(x.inserts ?? [])])));
     }
   }
+  /**
+   * Een ruisprofiel leren voor een ruisonderdrukking: het spoor zoals het bij die insert
+   * aankomt (met de inserts ervoor, zonder fader), uit de selectie of anders het stilste stuk.
+   */
+  async function learnNoise(strip: string, id: string): Promise<boolean> {
+    const list = insertsOf(strip);
+    const at = list.findIndex((x) => x.id === id);
+    if (at < 0 || strip === "__master") return false;
+    const song2: SongData = structuredClone(data);
+    const t2 = tracksOf(song2).find((t) => t.id === strip);
+    if (!t2) return false;
+    t2.inserts = list.slice(0, at);
+    const sr = 48000;
+    const buf = await renderStem(song2, takes, strip, sr, 0, [], false);
+    const ch = [buf.getChannelData(0), buf.getChannelData(1)];
+    const map = timeMap(data);
+    const part = sel && sel.to > sel.from ? ([Math.floor(map.sec(sel.from) * sr), Math.min(buf.length, Math.ceil(map.sec(sel.to) * sr))] as [number, number]) : quietestPart(ch, sr);
+    const profile = part ? learnProfile(ch.map((c) => c.subarray(part[0], part[1]))) : null;
+    if (!profile) {
+      setNotice(VOICE.learnNone);
+      return false;
+    }
+    editInserts(strip, (l) => l.map((x) => (x.id === id ? { ...x, profile } : x)));
+    return true;
+  }
   // Plug-ins van anderen: alleen in een app die ze kan laden en als de motor speelt.
   const pluginMenu = (strip: string): MenuItem[] => {
     if (!native || !enginePlugins()) return [];
@@ -4136,6 +4174,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             if (!fromRemote.current) setOpenFx({ strip, id: fx.id });
           },
         })),
+        { kind: "sep" },
+        { kind: "title", label: VOICE.voiceTitle },
+        ...(["deesser", "gate", "denoise"] as EffectType[]).map((t) => ({
+          label: s.fxNames[t],
+          onClick: () => {
+            const fx = newEffect(t);
+            editInserts(strip, (l) => [...l, fx].slice(0, MAX_INSERTS));
+            if (!fromRemote.current) setOpenFx({ strip, id: fx.id });
+          },
+        })),
+        // Eén klik: gate, EQ, de-esser, compressor en limiter achter wat er al zit.
+        { label: VOICE.chain, onClick: () => editInserts(strip, (l) => [...l, ...voiceChain()].slice(0, MAX_INSERTS)) },
         ...pluginMenu(strip),
   ];
   /** Het menu van een effect in een insertvak. */
@@ -5130,6 +5180,9 @@ tb("countIn") && (
           </div>
         </div>
 )
+    ),
+    loudness: tb("loudness") && (
+      <LoudnessMeter track={selected ?? null} trackName={tracks.find((t) => t.id === selected)?.name} target={exportOpts.loudness} active={native} />
     ),
   };
 
@@ -6402,6 +6455,8 @@ tb("countIn") && (
           strip={openFx.strip === "__master" ? s.master : (tracks.find((t) => t.id === openFx.strip)?.name ?? "")}
           s={s}
           auto={openFx.strip}
+          onLearn={openFx.strip === "__master" ? undefined : () => learnNoise(openFx.strip, openFx.id)}
+          learnFromSel={!!sel && sel.to > sel.from}
           keys={openFx.strip === "__master" ? undefined : tracks.filter((t) => t.id !== openFx.strip).map((t) => ({ id: t.id, name: t.name, ok: canKey(data, openFx.strip, t.id) }))}
           onChange={(fx) => editInserts(openFx.strip, (l) => l.map((x) => (x.id === fx.id ? fx : x)))}
           onRemove={() => {
@@ -6471,6 +6526,26 @@ tb("countIn") && (
                 <span className="k">{s.exportInclude}</span>
                 <span className="opts">
                   <label><input type="checkbox" checked={exportOpts.click} onChange={(e) => setExportOpts((o) => ({ ...o, click: e.target.checked }))} /> {s.exportClick}</label>
+                </span>
+              </div>
+              <div className="row loudrow">
+                <span className="k">{VOICE.exportLoud}</span>
+                <span className="opts">
+                  <label><input type="radio" checked={!exportOpts.loudness} onChange={() => setExportOpts((o) => ({ ...o, loudness: null }))} /> {VOICE.loudOff}</label>
+                  {LOUD_PRESETS.map((p) => (
+                    <label key={p.id} title={`${p.lufs} LUFS`}>
+                      <input type="radio" checked={exportOpts.loudness?.lufs === p.lufs} onChange={() => setExportOpts((o) => ({ ...o, loudness: { lufs: p.lufs, ceiling: o.loudness?.ceiling ?? p.ceiling } }))} /> {VOICE.loudPresets[p.id]} <span className="num">{p.lufs}</span>
+                    </label>
+                  ))}
+                  <label>
+                    <input type="radio" checked={!!exportOpts.loudness && !LOUD_PRESETS.some((p) => p.lufs === exportOpts.loudness!.lufs)} onChange={() => setExportOpts((o) => ({ ...o, loudness: { lufs: -18, ceiling: o.loudness?.ceiling ?? -1 } }))} /> {VOICE.loudCustom}
+                  </label>
+                  {exportOpts.loudness && (
+                    <span className="loudnums">
+                      <NumBox value={exportOpts.loudness.lufs} min={-40} max={-5} unit="LUFS" onChange={(v) => setExportOpts((o) => ({ ...o, loudness: { lufs: v, ceiling: o.loudness?.ceiling ?? -1 } }))} />
+                      <NumBox value={exportOpts.loudness.ceiling} min={-12} max={0} unit="dBTP" label={VOICE.peakCeiling} onChange={(v) => setExportOpts((o) => ({ ...o, loudness: { lufs: o.loudness?.lufs ?? -16, ceiling: v } }))} />
+                    </span>
+                  )}
                 </span>
               </div>
               <label className="stems"><input type="checkbox" checked={exportOpts.stems} onChange={(e) => setExportOpts((o) => ({ ...o, stems: e.target.checked }))} /> {s.exportStems}</label>

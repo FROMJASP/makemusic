@@ -73,6 +73,16 @@ export interface FxSpec {
   plugin?: { format: string; path: string; id: string; state?: string };
   /** Sidechain: de sleutel komt van dit spoor (vanaf 0.48.0). */
   key?: { from: string; pre?: boolean };
+  /** Ruisonderdrukking: het ruisprofiel (513 waarden, vanaf 0.57.0). */
+  profile?: number[];
+}
+
+/** Wat een luidheidsmeter zegt (LUFS en dBTP; -200 of lager is nog niets). */
+export interface LoudnessReading {
+  momentary: number;
+  short: number;
+  integrated: number;
+  truePeak: number;
 }
 
 /** Een plug-in zoals de scanner hem vond. */
@@ -240,6 +250,8 @@ export const engine = {
   /** Altijd meeopnemen (vanaf 0.17.0): deze ingangen, zoveel seconden terug; 0 is uit. */
   captureSet: (channels: number[], seconds: number) => call<boolean>("engine_capture_set", { channels, seconds }),
   capturePeaks: (since: number) => call<CapturePeaks>("engine_capture_peaks", { since }),
+  /** Luidheid: de master en de gegeven sporen (index in het arrangement), vanaf 0.57.0. */
+  loudness: (tracks: number[], reset: boolean) => call<LoudnessReading[]>("engine_loudness", { tracks, reset }),
   /** Een stuk van wat er meeliep als opname in de map van de app; daarna als elke opname naar een take. */
   captureTake: (from: number, to: number, channels: number[]) => call<CaptureExport>("engine_capture_take", { from, to, channels }),
   /** Een stuk terugluisteren (vanaf app 0.20.0), los van het project. */

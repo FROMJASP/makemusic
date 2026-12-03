@@ -47,6 +47,7 @@ if (variant === "sends") q.set("sends", "1");
 if (variant === "sidechain") q.set("sc", "1");
 if (variant === "tempo") q.set("tempo", "1");
 if (variant === "drumoud") q.set("raw", "1");
+if (variant === "stem") q.set("voice", "1");
 await page.goto(`${base}/dev/parity${q.size ? `?${q}` : ""}`, { waitUntil: "networkidle" });
 await page.waitForFunction(() => /klaar|fout/.test(document.querySelector("#parity")?.textContent ?? ""), null, { timeout: 120000 });
 const state = await page.textContent("#parity");
@@ -163,7 +164,7 @@ function midiMix(m, sr, frames) {
 }
 
 let failed = false;
-for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain", "tempo", "drumoud"]) {
+for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain", "tempo", "drumoud", "stem"]) {
   console.log(`Proefproject ${variant}:`);
   if (await run(variant)) failed = true;
 }
