@@ -245,6 +245,24 @@ pub fn audio_write(dir: &Path, sub: &str, name: &str, ext: &str, bytes: &[u8]) -
     Ok(format!("{sub}/{}", to.file_name().unwrap_or_default().to_string_lossy()))
 }
 
+/// Een export in een map die de gebruiker koos (de app controleert dat): in `dir`, of in de
+/// submap `sub` (één naam, bijvoorbeeld "Song stems"). Nooit iets overschrijven: bestaat de
+/// naam al, dan " 2" erachter. Geeft het volledige pad.
+pub fn export_write(dir: &Path, sub: Option<&str>, name: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf> {
+    let ext: String = ext.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect::<String>().to_ascii_lowercase();
+    if ext.is_empty() {
+        return Err("no extension".into());
+    }
+    let to_dir = match sub.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) => dir.join(safe_name(s)),
+        None => dir.to_path_buf(),
+    };
+    fs::create_dir_all(&to_dir).map_err(err)?;
+    let to = unique_in(&to_dir, &safe_name(name), Some(&ext));
+    atomic_write(&to, bytes)?;
+    Ok(to)
+}
+
 pub fn audio_read(dir: &Path, rel: &str) -> Result<Vec<u8>> {
     fs::read(inside(dir, rel)?).map_err(err)
 }
@@ -380,6 +398,21 @@ impl Roots {
 #[cfg(test)]
 mod tests {
 
+    #[test]
+    fn export_schrijft_in_de_gekozen_map_zonder_te_overschrijven() {
+        let d = std::env::temp_dir().join(format!("omd-export-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let a = export_write(&d, None, "Song - Mix", "wav", b"a").unwrap();
+        let b = export_write(&d, None, "Song - Mix", "wav", b"b").unwrap();
+        assert_ne!(a, b);
+        assert_eq!(fs::read(&a).unwrap(), b"a");
+        let c = export_write(&d, Some("../Song stems"), "01: Kick", "flac", b"c").unwrap();
+        assert!(c.starts_with(&d), "{c:?}");
+        assert!(c.parent().unwrap().file_name().unwrap().to_string_lossy().contains("Song stems"));
+        assert!(export_write(&d, None, "x", "", b"").is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
     #[test]
     fn geluid_weggooien_alleen_in_audio_files() {
         let tmp = std::env::temp_dir().join(format!("ohmydaw-del-{}", std::process::id()));

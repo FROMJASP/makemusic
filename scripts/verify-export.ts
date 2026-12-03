@@ -1,0 +1,222 @@
+// De export (src/lib/exportPlan.ts en src/lib/audioOut.ts) nagerekend: bereik, namen,
+// oude instellingen, wat een formaat toelaat, omzetten van samplerate, en elk
+// bestandsformaat heen en terug door ffmpeg (FLAC en AIFF moeten monster voor
+// monster gelijk zijn). Zonder ffmpeg worden alleen de bestanden zelf overgeslagen.
+//
+// tsx scripts/verify-export.ts
+
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cleanExport, effective, fileName, resolveRange, defaultExport, safeName } from "../src/lib/exportPlan";
+import { aiffFile, flacFile, fitLength, lastSound, mp3File, normalizePeak, padSilence, peakOf, quantize, resampleTo, toDb, toMono, wavFile } from "../src/lib/audioOut";
+
+let failures = 0;
+function check(name: string, got: unknown, want: unknown) {
+  const a = JSON.stringify(got);
+  const b = JSON.stringify(want);
+  if (a !== b) {
+    failures++;
+    console.log(`FOUT  ${name}\n      verwacht: ${b}\n      gekregen: ${a}`);
+  }
+}
+function near(name: string, got: number, want: number, tol: number) {
+  if (!(Math.abs(got - want) <= tol)) {
+    failures++;
+    console.log(`FOUT  ${name}\n      verwacht: ${want} ± ${tol}\n      gekregen: ${got}`);
+  }
+}
+
+// --- bereik -----------------------------------------------------------------
+{
+  const song = { sections: [{ bars: new Array(4) }, { bars: new Array(8) }, { bars: new Array(2) }] } as never;
+  const r = (range: string, from = 0, to = 0, sel: { from: number; to: number } | null = null, loop: { from: number; to: number } | null = null) =>
+    resolveRange({ range: range as never, markers: { from, to } }, song, 14, sel, loop);
+  check("bereik: het hele stuk", r("song"), { from: 0, to: 14 });
+  check("bereik: selectie", r("sel", 0, 0, { from: 2.5, to: 6 }), { from: 2.5, to: 6 });
+  check("bereik: geen selectie is het hele stuk", r("sel"), { from: 0, to: 14 });
+  check("bereik: lus", r("loop", 0, 0, null, { from: 4, to: 8 }), { from: 4, to: 8 });
+  check("bereik: deel 2 tot en met 3", r("markers", 1, 2), { from: 4, to: 14 });
+  check("bereik: één deel", r("markers", 1, 1), { from: 4, to: 12 });
+  check("bereik: tot voor van wordt van", r("markers", 2, 0), { from: 12, to: 14 });
+}
+
+// --- namen ------------------------------------------------------------------
+{
+  const date = new Date(2026, 11, 3, 9, 5);
+  const v = { project: "My Song", target: "Master", version: 3, date };
+  check("naam: project en doel", fileName("{project} - {target}", v), "My Song - Master");
+  check("naam: spoor en nummer", fileName("{project} - {n} {track}", { ...v, track: "Lead: Vox", n: 4 }), "My Song - 04 Lead Vox");
+  check("naam: versie en datum", fileName("{project} {version} {date}", v), "My Song v3 2026-12-03");
+  check("naam: tijdstempel erachter", fileName("{project}", v, true), "My Song 2026-12-03 0905");
+  check("naam: tijdstempel niet dubbel", fileName("{project} {time}", v, true), "My Song 0905");
+  check("naam: onbekend blijft staan", fileName("{project} {x}", v), "My Song {x}");
+  check("naam: veilig", safeName(' ..a/b:c*? '), "a b c");
+}
+
+// --- instellingen -----------------------------------------------------------
+{
+  const old = cleanExport({ bits: 16, rate: 44100, click: true, stems: true, loudness: null });
+  check("oud: stems wordt Stems met de mix", [old.target, old.per.stems.withMix, old.per.stems.bits, old.per.mix.rate, old.per.mix.click], ["stems", true, 16, 44100, true]);
+  const loud = cleanExport({ bits: 24, loudness: { lufs: -16, ceiling: -1 } });
+  check("oud: luidheidsdoel wordt Master", [loud.target, loud.per.master.loudness], ["master", { lufs: -16, ceiling: -1 }]);
+  check("workspace Voice-over: Master op -16", [defaultExport({ lufs: -16, ceiling: -1 }).target, defaultExport({ lufs: -16, ceiling: -1 }).per.master.loudness.lufs], ["master", -16]);
+  check("nieuw: zonder workspace Mix", defaultExport().target, "mix");
+  const round = cleanExport(JSON.parse(JSON.stringify({ ...defaultExport(), target: "premaster", tail: -1, per: { ...defaultExport().per, mix: { ...defaultExport().per.mix, format: "flac", normalize: { kind: "peak", db: -1 } } } })));
+  check("bewaren en terug", [round.target, round.tail, round.per.mix.format, round.per.mix.normalize], ["premaster", -1, "flac", { kind: "peak", db: -1 }]);
+  check("onzin wordt standaard", cleanExport({ per: { mix: { format: "ogg", bits: 12, rate: 12345 } } } as never).per.mix.format, "wav");
+  const t = defaultExport().per;
+  check("AIFF kan geen 32", effective({ ...t.premaster, format: "aiff" }, 48000).bits, 24);
+  check("MP3 op 96 kHz wordt 48", effective({ ...t.mix, format: "mp3", rate: 96000 }, 48000).sampleRate, 48000);
+  check("MP3 op 88,2 kHz wordt 44,1", effective({ ...t.mix, format: "mp3", rate: 88200 }, 48000).sampleRate, 44100);
+  check("rate 0 is die van het project", effective(t.mix, 44100).sampleRate, 44100);
+}
+
+// --- nabewerking --------------------------------------------------------------
+const sine = (f: number, sr: number, sec: number, amp = 0.5) => {
+  const x = new Float32Array(Math.round(sr * sec));
+  for (let i = 0; i < x.length; i++) x[i] = amp * Math.sin((2 * Math.PI * f * i) / sr);
+  return x;
+};
+const rms = (x: Float32Array, from = 0, to = x.length) => {
+  let s = 0;
+  for (let i = from; i < to; i++) s += x[i] * x[i];
+  return Math.sqrt(s / Math.max(1, to - from));
+};
+{
+  // 1 kHz van 48 naar 44,1 kHz: zelfde lengte in tijd, zelfde niveau, zelfde toon.
+  const [y] = resampleTo([sine(1000, 48000, 1)], 48000, 44100);
+  check("omzetten: lengte", y.length, 44100);
+  near("omzetten: niveau (dB)", toDb(rms(y, 2000, 42000) / (0.5 / Math.SQRT2)), 0, 0.05);
+  let cross = 0;
+  for (let i = 2001; i < 42000; i++) if (y[i - 1] < 0 && y[i] >= 0) cross++;
+  near("omzetten: toonhoogte (doorgangen)", cross, (1000 * 40000) / 44100, 1);
+  // 23 kHz past niet in 44,1 kHz: het filter moet hem wegnemen in plaats van terugvouwen.
+  const [z] = resampleTo([sine(23000, 48000, 1)], 48000, 44100);
+  const leak = toDb(rms(z, 2000, 42000) / (0.5 / Math.SQRT2));
+  const [pass] = resampleTo([sine(18000, 48000, 1)], 48000, 44100);
+  near("omzetten: 18 kHz blijft (dB)", toDb(rms(pass, 2000, 42000) / (0.5 / Math.SQRT2)), 0, 0.1);
+  if (!(leak < -85)) { failures++; console.log(`FOUT  omzetten: 23 kHz vouwt terug (${leak.toFixed(1)} dB)`); }
+  // Omhoog en terug blijft gelijk.
+  const x = sine(440, 44100, 0.5);
+  const [back] = resampleTo(resampleTo([x], 44100, 96000), 96000, 44100);
+  let err = 0;
+  for (let i = 1000; i < x.length - 1000; i++) err = Math.max(err, Math.abs(back[i] - x[i]));
+  if (!(toDb(err) < -70)) { failures++; console.log(`FOUT  omzetten heen en terug: ${toDb(err).toFixed(1)} dB`); }
+}
+{
+  const a = new Float32Array([0.5, 0.5, 0, 0]);
+  const b = new Float32Array([-0.5, 0.5, 0, 0.001]);
+  check("mono: het gemiddelde", [...toMono([a, b])[0]], [0, 0.5, 0, 0.0005].map((v) => Math.fround(v)));
+  check("laatste geluid boven -90 dB", lastSound([a, b]), 3);
+  check("laatste geluid zonder het zachte", lastSound([a, b], -40), 1);
+  check("stilte ervoor en erna", [...padSilence([new Float32Array([1, 2])], 2, 1)[0]], [0, 0, 1, 2, 0]);
+  check("precies zo lang", [...fitLength([new Float32Array([1, 2, 3])], 2)[0], ...fitLength([new Float32Array([1])], 3)[0]], [1, 2, 1, 0, 0]);
+  const c = [sine(100, 48000, 0.1, 0.9)];
+  normalizePeak(c, -6);
+  near("piek op -6 dBFS", toDb(peakOf(c)), -6, 1e-4);
+}
+
+// --- bestanden door ffmpeg --------------------------------------------------
+let ffmpeg = true;
+try {
+  execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
+} catch {
+  ffmpeg = false;
+  console.log("(geen ffmpeg: de bestanden zelf overgeslagen)");
+}
+async function files() {
+  const dir = mkdtempSync(join(tmpdir(), "omd-export-"));
+  const sr = 48000;
+  // Stereo, links een toon, rechts ruis en stilte: zo krijgt FLAC elke soort subframe.
+  const n = sr * 2 + 123;
+  const L = new Float32Array(n);
+  const R = new Float32Array(n);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (let i = 0; i < n; i++) {
+    L[i] = 0.6 * Math.sin((2 * Math.PI * 440 * i) / sr) * (i < n / 2 ? 1 : 0.3);
+    R[i] = i > sr ? 0 : 0.2 * (rnd() * 2 - 1);
+  }
+  const ch = [L, R];
+  /** Een bestand door ffmpeg naar ruwe s32 of f32, met het aantal kanalen en de samplerate. */
+  const decode = (file: string, fmt: "s32le" | "f32le") => {
+    const raw = execFileSync("ffmpeg", ["-v", "error", "-i", file, "-f", fmt, "-"], { maxBuffer: 1 << 28 });
+    const info = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=sample_rate,channels", "-of", "csv=p=0", file]).toString().trim();
+    return { raw, info };
+  };
+  const same = (name: string, file: string, bytes: Uint8Array, bits: 16 | 24, src = ch) => {
+    writeFileSync(file, bytes);
+    const { raw, info } = decode(file, "s32le");
+    check(`${name}: kanalen en samplerate`, info, `${sr},2`);
+    const got = new Int32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
+    const want = quantize(src, bits, false);
+    check(`${name}: lengte`, got.length, want.length);
+    let diff = 0;
+    for (let i = 0; i < want.length; i++) if (got[i] >> (32 - bits) !== want[i]) diff++;
+    check(`${name}: monster voor monster gelijk`, diff, 0);
+  };
+  same("WAV 16", join(dir, "a.wav"), wavFile(ch, sr, 16, false), 16);
+  same("WAV 24", join(dir, "b.wav"), wavFile(ch, sr, 24, false), 24);
+  same("AIFF 16", join(dir, "c.aif"), aiffFile(ch, sr, 16, false), 16);
+  same("AIFF 24", join(dir, "d.aif"), aiffFile(ch, sr, 24, false), 24);
+  same("FLAC 16", join(dir, "e.flac"), flacFile(ch, sr, 16, false), 16);
+  same("FLAC 24", join(dir, "f.flac"), flacFile(ch, sr, 24, false), 24);
+  // FLAC moet ook echt kleiner zijn dan WAV.
+  const flacSize = readFileSync(join(dir, "f.flac")).length;
+  const wavSize = readFileSync(join(dir, "b.wav")).length;
+  if (!(flacSize < wavSize * 0.8)) { failures++; console.log(`FOUT  FLAC is niet kleiner: ${flacSize} tegen ${wavSize}`); }
+  // Lang genoeg voor framenummers van twee en drie bytes (vanaf 128 en 2048 blokken).
+  {
+    const long = new Float32Array(4096 * 2100 + 77);
+    for (let i = 0; i < long.length; i++) long[i] = 0.3 * Math.sin(i * 0.013) + ((i * 7919) % 101) / 4000;
+    same("FLAC lang (2100 blokken)", join(dir, "k.flac"), flacFile([long, long], sr, 16, false), 16, [long, long]);
+  }
+  // Mono FLAC en een hele stille.
+  same("FLAC mono", join(dir, "g.flac"), flacFile([L, L], sr, 16, false), 16, [L, L]);
+  {
+    writeFileSync(join(dir, "h.flac"), flacFile([new Float32Array(5000), new Float32Array(5000)], 44100, 16, false));
+    const { raw } = decode(join(dir, "h.flac"), "s32le");
+    check("FLAC stilte", [raw.length, raw.every((b) => b === 0)], [5000 * 2 * 4, true]);
+  }
+  // 32 bit float: exact.
+  {
+    writeFileSync(join(dir, "i.wav"), wavFile(ch, sr, 32));
+    const { raw } = decode(join(dir, "i.wav"), "f32le");
+    const got = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
+    let diff = 0;
+    for (let i = 0; i < n; i++) if (got[2 * i] !== L[i] || got[2 * i + 1] !== R[i]) diff++;
+    check("WAV 32 float: gelijk", diff, 0);
+  }
+  // Dither bij 16 bit: hooguit één stapje ernaast, en gemiddeld niet scheef.
+  {
+    const d = quantize([new Float32Array(48000).fill(0.25)], 16, true);
+    let mx = 0;
+    let sum = 0;
+    for (const v of d) { mx = Math.max(mx, Math.abs(v - 0.25 * 32767)); sum += v - 0.25 * 32767; }
+    check("dither: hooguit één stapje", mx <= 1.25, true);
+    near("dither: gemiddeld op de waarde", sum / d.length, 0, 0.02);
+  }
+  // MP3: leesbaar, zelfde lengte (op een frame na), zelfde niveau.
+  {
+    const bytes = await mp3File([sine(1000, 44100, 3), sine(1000, 44100, 3)], 44100, 320);
+    writeFileSync(join(dir, "j.mp3"), bytes);
+    const { raw, info } = decode(join(dir, "j.mp3"), "f32le");
+    check("MP3: kanalen en samplerate", info, "44100,2");
+    const got = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
+    near("MP3: lengte (s)", got.length / 2 / 44100, 3, 0.06);
+    const left = got.filter((_, i) => i % 2 === 0);
+    near("MP3: niveau (dB)", toDb(rms(left, 10000, 120000) / (0.5 / Math.SQRT2)), 0, 0.3);
+  }
+  rmSync(dir, { recursive: true, force: true });
+}
+
+void (async () => {
+if (ffmpeg) await files();
+if (failures > 0) {
+  console.log(`\n${failures} controle(s) mislukt.`);
+  process.exit(1);
+}
+console.log("De export klopt.");
+})();

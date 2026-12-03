@@ -14,6 +14,20 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.66.0",
+    title: "A new export window",
+    items: [
+      "Pick what you are exporting at the top: Mix, Stems, Premaster or Master. Each one remembers its own settings.",
+      "Stems for a mix engineer: every track or every group, all starting at zero and the same length, dry or wet, with or without the mix.",
+      "Premaster leaves headroom (peaks at -6 dBFS, master limiter bypassed, 32 bit float). Master hits a loudness target (Podcast, Streaming, Broadcast or your own) with a true-peak ceiling and dither to 16 bit.",
+      "Export the whole song, the selection, the loop or from one section to another, with a tail that waits until the sound has died out, and silence before or after.",
+      "WAV (16, 24, 32 float), AIFF, FLAC and MP3, at the project rate or converted to 44.1, 48, 88.2 or 96 kHz, in stereo or mono.",
+      "Name files with a template (project, track, number, date, version), choose a folder, and show it in Finder or Explorer afterwards. A progress bar and Cancel while it runs.",
+    ],
+    media: [{ src: "/devlog/export.jpg", alt: "The export window with Mix, Stems, Premaster and Master at the top" }],
+  },
+  {
+    date: "2026-12-03",
     version: "0.63.0",
     title: "Plug-in windows and updates",
     items: [

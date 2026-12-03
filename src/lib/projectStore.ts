@@ -60,7 +60,7 @@ export interface ProjectBackend {
   /** Alleen een projectmap: de map in Finder of Verkenner tonen. */
   reveal?(): Promise<void>;
   /** Alleen een projectmap: een export in `Bounces` zetten en die map tonen. Geeft de naam binnen het project. */
-  saveBounce?(file: Blob, name: string): Promise<string>;
+  saveBounce?(file: Blob, name: string, reveal?: boolean): Promise<string>;
 }
 
 const browserAudio = {

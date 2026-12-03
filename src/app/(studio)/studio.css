@@ -560,20 +560,52 @@ body:has(.studio)::after { display: none; }
 .studio .appbar .drop form { display: contents; }
 
 /* exporteren */
-.studio .exportwin { display: grid; gap: 10px; font-size: 12px; }
-.studio .exportwin .row { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: start; }
-.studio .exportwin .k { color: var(--ink3); padding-top: 2px; }
-.studio .exportwin .opts { display: flex; flex-wrap: wrap; gap: 6px 16px; }
-.studio .exportwin label { display: inline-flex; align-items: center; gap: 6px; cursor: var(--cur-pointer); }
-.studio .exportwin input { accent-color: var(--sel); }
-.studio .exportwin .stems { margin-top: 2px; }
-.studio .exportwin .warn { margin: 0; color: var(--warn); }
-.studio .exportwin .msg { margin: 0; color: var(--ink2); }
-.studio .exportwin .go { display: flex; justify-content: flex-end; }
-.studio .exportwin .go .b { height: 26px; padding: 0 18px; font-size: 12px; }
+/* exportvenster (ExportWindow.tsx): vier doelen bovenaan, rijen eronder, voet met naam en knop */
+.studio .xwin { width: min(780px, 100%); }
+.studio .xgoals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 14px 14px 0; }
+.studio .xgoal { all: unset; cursor: var(--cur-pointer); display: grid; justify-items: center; gap: 6px; padding: 12px 8px 10px; border: 1px solid #1a1a1a; border-radius: 6px; background: #242426; color: var(--ink2); }
+.studio .xgoal:hover { background: #29292b; }
+.studio .xgoal svg { width: 34px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.studio .xgoal b { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.studio .xgoal i { font-style: normal; font-size: 10.5px; color: var(--ink3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.studio .xgoal.on { border-color: var(--hl); background: color-mix(in srgb, var(--hl) 12%, #242426); color: var(--hl); }
+.studio .xgoal:disabled { cursor: default; opacity: .6; }
+.studio .xbody { border: 0; margin: 0; min-width: 0; padding: 14px; display: grid; gap: 9px; font-size: 12px; }
+.studio .xr { display: grid; grid-template-columns: 82px 1fr; align-items: center; gap: 10px; min-height: 24px; }
+.studio .xr > .k { color: var(--ink3); font-size: 11px; }
+.studio .xr > .v { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.studio .xseg { display: inline-flex; height: 24px; border: 1px solid var(--tb-line, #1a1a1a); border-radius: 5px; background: var(--tb-bg, #262628); overflow: hidden; }
+.studio .xseg button { all: unset; cursor: var(--cur-pointer); padding: 0 10px; display: flex; align-items: center; color: var(--ink2); font-size: 11.5px; border-right: 1px solid var(--tb-line, #1a1a1a); }
+.studio .xseg button:last-child { border-right: 0; }
+.studio .xseg button:hover:not(:disabled) { color: var(--ink); }
+.studio .xseg button.on { background: #3a3a3c; color: #fff; box-shadow: inset 0 -2px 0 var(--hl); }
+.studio .xseg button:disabled { opacity: .35; cursor: default; }
+.studio .xck { all: unset; cursor: var(--cur-pointer); display: inline-flex; align-items: center; gap: 6px; color: var(--ink2); font-size: 11.5px; }
+.studio .xck::before { content: ""; width: 12px; height: 12px; box-sizing: border-box; border-radius: 3px; border: 1px solid #555; background: #1e1e20; }
+.studio .xck.on::before { background: var(--hl); border-color: var(--hl); }
+.studio .xck:disabled { opacity: .4; cursor: default; }
+.studio .xbody .dim, .studio .xfoot .dim { color: var(--ink3); font-size: 11px; }
+.studio .xbody .num { font-variant-numeric: tabular-nums; }
+.studio .xmark { display: inline-flex; align-items: center; gap: 6px; }
+.studio .xsep { height: 1px; background: #1f1f21; margin: 2px 0; }
+.studio .xname { height: 24px; box-sizing: border-box; min-width: 260px; flex: 1; padding: 0 8px; border: 1px solid #1a1a1a; border-radius: 5px; background: #1c1c1e; color: var(--ink); font: 11px/1 ui-monospace, "JetBrains Mono", monospace; }
+.studio .xtoks { display: inline-flex; gap: 4px; }
+.studio .xtok { all: unset; cursor: var(--cur-pointer); font: 10px ui-monospace, "JetBrains Mono", monospace; color: var(--hl); border: 1px solid color-mix(in srgb, var(--hl) 35%, transparent); border-radius: 3px; padding: 1px 5px; }
+.studio .xtrks { display: flex; flex-wrap: wrap; gap: 4px 14px; max-height: 66px; overflow: auto; }
+.studio .xtrks span { display: inline-flex; align-items: center; gap: 6px; color: var(--ink2); font-size: 11.5px; }
+.studio .xtrks span::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
+.studio .xfoot { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid #1f1f21; background: #262628; min-height: 26px; }
+.studio .xfoot .b { height: 26px; padding: 0 16px; font-size: 12px; }
+.studio .xout { flex: 1; min-width: 0; color: var(--ink3); font: 11px ui-monospace, "JetBrains Mono", monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.studio .xout .warn { color: var(--warn); font-family: inherit; }
+.studio .xstep { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.studio .xbar { flex: 1; height: 6px; border-radius: 3px; background: #1c1c1e; overflow: hidden; }
+.studio .xbar i { display: block; height: 100%; background: var(--hl); transition: width .2s; }
+.studio .xmeas { flex: 1; min-width: 0; display: flex; gap: 14px; color: var(--ink2); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.studio .xmeas > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.studio .xmeas b { color: var(--hl); font-weight: 600; }
+.studio .xmeas b.hot { color: var(--warn); }
 /* Luidheidsdoel van de export: getallen om te typen naast de keuzes. */
-.studio .exportwin .loudrow .num { color: var(--ink3); font-variant-numeric: tabular-nums; }
-.studio .exportwin .loudnums { display: inline-flex; gap: 12px; }
 .studio .numbox { display: inline-flex; align-items: center; gap: 5px; color: var(--ink3); cursor: text; }
 .studio .numbox input { width: 46px; height: 22px; box-sizing: border-box; padding: 0 6px; border: 1px solid #1a1a1a; border-radius: 4px; background: #1c1c1e; color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; text-align: right; }
 .studio .numbox .u { font-size: 10.5px; }

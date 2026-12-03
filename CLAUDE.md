@@ -498,11 +498,20 @@ nooit een tweede.
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte
   lijn in een region is zijn volume; slepen, Shift voor fijn. Fades en volume
   vastleggen vervangt de region, verplaatsen en bijsnijden gebruikt `place`.
-- **Exporteren** (menu Export, Mod+Alt+B): `src/lib/bounce.ts` rekent het stuk
-  offline uit met hetzelfde mengpaneel, dezelfde regions (`scheduleRegion`) en
-  dezelfde begeleiding (`guideBar`) als het afspelen, naar WAV 16 of 24 bit
-  (`wav.ts`), of een zip met de mix en per spoor een stem (`zip.ts`). De
-  instellingen blijven per project bewaard.
+- **Exporteren** (3-12-2026, app 0.66.0, alles in `docs/export.md`; Jasper: "export scherm moet echt flink beter",
+  selectie, multitracks voor de mixer, voor mastering, final master). Menu Export of Mod+Alt+B, in Edit en Mix.
+  `ExportWindow.tsx` (stijl `.x*`, teksten `src/i18n/export.ts`): vier doelen bovenaan (Mix, Stems, Premaster, Master),
+  daaronder Range (Song, Selection, Loop, Markers = delen), Tail (uit, 2, 5, Auto tot stil), stilte ervoor/erna, Format
+  (WAV 16/24/32f, AIFF, FLAC, MP3; samplerate; mono; dither), per doel zijn eigen rij, naam-sjabloon met `{project}`
+  `{track}` `{n}` `{date}` `{time}` `{version}`, map (Bounces, gekozen map via `export_pick_folder`/`export_write`,
+  Downloads). Regels zonder React in `src/lib/exportPlan.ts` (`cleanExport` zet de vorm van voor 0.66 om, `resolveRange`,
+  `fileName`, `effective`); elk doel onthoudt zijn instellingen in `SongData.studio.export`; een workspace met luidheid
+  (Voice-over) kiest Master op dat doel. Uitvoeren: `src/lib/exportJob.ts` (in de app altijd via de motor:
+  `renderViaEngine`, anders `renderChannels` in bounce.ts; stems droog = `drySong`, nat = `noMaster`, premaster =
+  `bypassLimiters`), dan `audioOut.ts`: eigen sinc-resampler `resampleTo`, `fitLength`, mono, normaliseren of
+  `applyLoudness`, stilte, coderen (WAV, AIFF, eigen FLAC, MP3 via lamejs LGPL; geen AAC, uitleg in de docs). Voortgang
+  en Annuleren tussen de stappen. Testen: `verify:theory` draait `scripts/verify-export.ts` (elk formaat door ffmpeg,
+  FLAC/AIFF/WAV monster voor monster gelijk), `cargo test -p ohmydaw-project export_`, `.qa-out/site/export.mjs`.
 - **Freeze, bounce in place, audio bewerken** (3-12-2026, app 0.56.0, alles in `docs/offline.md`). Alles via de motor:
   `engine/src/edit.rs` (bewerkingen, stilte zoeken, tap, float-wav) en `BounceJob::run_tap` (de `Mixdown` vangt een spoor
   op in `route()`: na inserts en instrument, vóór fader, pan en sends). Commando's `engine_render_take`, `engine_edit_take`,
@@ -1238,6 +1247,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/zware-sessies.md` | plan (3-12-2026): 100+ mics en plug-ins soepel (per kanaal opnemen, streamen, alle kernen, plug-ins per keten) en de studio in de app; stappen 0 tot 9 |
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
 | `docs/offline.md` | freeze, bounce in place en audio bewerken (AudioSuite): hoe en waar |
+| `docs/export.md` | het exportvenster: doelen, bereik, formaten, naam en map, hoe het rekent, waarom geen AAC |
 | `docs/stretch.md` | time-stretch en transponeren: elastische regions, TCE, het algoritme, metingen |
 | `stretch/` | crate `ohmydaw-stretch`: Signalsmith Stretch (vendor/) achter een C-schil, ritmisch knippen |
 | `docs/projectmappen.md` | plan: projecten als map op schijf in plaats van browseropslag en server (1-12-2026) |

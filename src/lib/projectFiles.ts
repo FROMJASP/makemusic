@@ -117,6 +117,16 @@ export const projectFiles = {
   lock: (dir: string) => call<void>("project_lock", { dir }),
   unlock: (dir: string) => call<void>("project_unlock", { dir }),
   reveal: (path: string) => call<void>("project_reveal", { path }),
+  /** Venster: een map voor een export (vanaf 0.66.0). Die map mag daarna. */
+  exportPickFolder: (title: string, from: string | null) => call<string | null>("export_pick_folder", { title, from }),
+  /** Een exportbestand in een gekozen map (eventueel in submap `sub`); geeft het volledige pad. */
+  exportWrite: (dir: string, sub: string | null, name: string, ext: string, bytes: Uint8Array) =>
+    call<string>("export_write", bytes, {
+      "x-dir": encodeURIComponent(dir),
+      ...(sub ? { "x-sub": encodeURIComponent(sub) } : {}),
+      "x-name": encodeURIComponent(name),
+      "x-ext": encodeURIComponent(ext),
+    }),
   /** Een take uit de ruwe opname rechtstreeks als wav in het project. */
   takeToProject: (a: { path: string; channels: number[]; from: number; to: number; take: string; dir: string; name: string }) =>
     call<string>("engine_take_to_project", a),

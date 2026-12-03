@@ -198,10 +198,10 @@ export class FolderProject {
         return null;
       }
     },
-    saveBounce: async (file, name) => {
+    saveBounce: async (file, name, reveal = true) => {
       const ext = audioExt(file.type, name);
       const rel = await projectFiles.writeAudio(this.dir, name.replace(/\.[^.]+$/, ""), ext, new Uint8Array(await file.arrayBuffer()), "Bounces");
-      void projectFiles.reveal(`${this.dir}/${rel}`).catch(() => {});
+      if (reveal) void projectFiles.reveal(`${this.dir}/${rel}`).catch(() => {});
       return rel;
     },
     // Het bestand blijft staan: weggooien uit het project is niet weggooien van schijf.

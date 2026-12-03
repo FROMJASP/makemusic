@@ -1,4 +1,5 @@
 import type { MeterPoint, TempoPoint } from "./tempoMap";
+import type { SavedExport } from "./exportPlan";
 import { Key } from "./theory";
 import { Inversion, StringSet } from "./fretboard";
 import type { Region } from "./regions";
@@ -265,7 +266,8 @@ export interface StudioState {
   /** Drie piepjes vóór het opnamepunt (opnemen op beeld). */
   beeps?: boolean;
   /** Hoe je het laatst exporteerde: zo staat het de volgende keer weer klaar. */
-  export?: { bits?: 16 | 24; rate?: 44100 | 48000; chords?: boolean; click?: boolean; stems?: boolean; loudness?: { lufs: number; ceiling: number } | null };
+  /** Het exportvenster (exportPlan.ts); oudere projecten hebben de vorm van voor 0.66. */
+  export?: SavedExport;
 }
 
 export function emptySong(key: Key, names: { verse: string; chorus: string }): SongData {

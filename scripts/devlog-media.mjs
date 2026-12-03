@@ -185,6 +185,17 @@ async function voiceProject(p) {
 }
 
 const SHOTS = {
+  // 2026-12-03: het nieuwe exportvenster: vier doelen bovenaan, Stems gekozen.
+  export: () =>
+    still("export", async (p) => {
+      await project(p, { tracks: 3, drums: true });
+      await p.locator("button.m", { hasText: /^Export$/ }).first().click();
+      await p.waitForSelector(".xwin");
+      await p.locator(".xgoal", { hasText: "Stems" }).click();
+      await p.waitForTimeout(300);
+      const box = await p.locator(".xwin").boundingBox();
+      return { x: box.x - 16, y: box.y - 16, width: box.width + 32, height: box.height + 32 };
+    }),
   // 2026-12-03: videospoor: miniaturen op de tijdlijn, het beeld in het zijpaneel met timecode (Chrome: H.264).
   video: () =>
     still("video", async (p) => {

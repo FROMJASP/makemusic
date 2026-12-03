@@ -58,9 +58,8 @@ import { encodeWav } from "@/lib/wav";
 import { HeaderCustomizer } from "./HeaderCustomizer";
 import { ToolbarCustomizer } from "./ToolbarCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
-import { LoudnessMeter, NumBox } from "./LoudnessMeter";
+import { LoudnessMeter } from "./LoudnessMeter";
 import { VOICE } from "@/i18n/voice";
-import { LOUD_PRESETS } from "@/lib/loudness";
 import { activeWorkspace, allWorkspaces, applyWorkspace, pullWorkspaces, saveWorkspace, useWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
 import { dropMenuOwner, setMenuOwner } from "@/lib/appMenu";
 import { DEFAULT_ZONES, layoutNow, pullLayout, setLayout, togglePanel, TOOL_HIDDEN, type PanelId, type ToolBlock, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
@@ -86,7 +85,11 @@ import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
 import { LaneCanvas, type LaneItem } from "./LaneCanvas";
-import { bounce, renderStem, saveFile } from "@/lib/bounce";
+import { renderStem, saveFile, stemParts } from "@/lib/bounce";
+import { cleanExport, resolveRange, type ExportSettings } from "@/lib/exportPlan";
+import { drySong, runExport as runExportJob, type ExportDest, type ExportProgress, type ExportResult } from "@/lib/exportJob";
+import { ExportWindow, type ExportInfo } from "./ExportWindow";
+import { EXPORT } from "@/i18n/export";
 import { learnProfile, quietestPart } from "@/lib/voiceFx";
 import { DrumEditor, type FloatBox } from "./DrumEditor";
 import { FxWindow } from "./FxWindow";
@@ -101,7 +104,6 @@ import { clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplica
 import { scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
-import { bounceViaEngine, usesMidi, usesPlugins, usesStretch } from "@/lib/engineBounce";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
 import { growToFit, crossfade, keepParts, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, type RegionTime } from "@/lib/regions";
@@ -128,6 +130,8 @@ import { ALL_KEYS, keyFromId, keyId } from "@/lib/keys";
 import { parseNote, transposeChord } from "@/lib/theory";
 
 // Standaardkleuren per plek; geel en oranje niet meer vooraan (Jasper, 3-12-2026: "lelijk").
+/** Seconden als m:ss.s. */
+const fmtSecs = (sec: number) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, "0")}`;
 const TRACK_COLORS = ["#3aa0c9", "#3fbf9f", "#7b7bf0", "#e0629a", "#a8c94f", "#b58ae8", "#5b9e8f", "#6f8796", "#c9b45a"];
 const MARKER_COLORS = ["#8fb4ff", "#4fd3b5", "#b58ae8", "#e0629a", "#a8c94f", "#6f8796"];
 const ROLE_COLOR: Record<number, string> = { 1: "var(--root)", 3: "var(--third)", 5: "var(--fifth)", 7: "#b79cff" };
@@ -552,27 +556,23 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Waar de playhead nu is, in maten; om na stoppen door te kunnen gaan. */
   const lastPos = useRef<number | null>(null);
   const ctx = useContextMenu();
-  const exp0 = saved0.export ?? {};
-  const [exportOpts, setExportOpts] = useState({
-    bits: exp0.bits ?? (24 as 16 | 24),
-    rate: exp0.rate ?? (song.data.sampleRate === 44100 || song.data.sampleRate === 88200 ? 44100 : 48000) as 44100 | 48000,
-    chords: exp0.chords ?? false,
-    click: exp0.click ?? false,
-    stems: exp0.stems ?? false,
-    // Luidheidsdoel: zonder eigen keuze dat van de workspace (Voice-over: -16 LUFS), anders uit.
-    loudness: exp0.loudness !== undefined ? exp0.loudness : (activeWorkspace().loudness ?? null),
-  });
-  // Een andere workspace kiezen zet ook het luidheidsdoel van de export (Voice-over: -16 LUFS).
+  // De export: vier doelen, elk met zijn laatste instellingen (exportPlan.ts); zonder eigen keuze
+  // die van de workspace (Voice-over: Master op Podcast -16).
+  const [exportSet, setExportSet] = useState<ExportSettings>(() => cleanExport(saved0.export, activeWorkspace().loudness ?? null));
+  // Een andere workspace kiezen zet ook het doel van de export (Voice-over: Master op -16 LUFS).
   const wsActive = useWorkspaces().active;
   const [wsSeen, setWsSeen] = useState(wsActive);
   if (wsSeen !== wsActive) {
     setWsSeen(wsActive);
-    setExportOpts((o) => ({ ...o, loudness: activeWorkspace().loudness ?? null }));
+    const loud = activeWorkspace().loudness ?? null;
+    setExportSet((x) => (loud ? { ...x, target: "master", per: { ...x.per, master: { ...x.per.master, loudness: { ...loud } } } } : x.target === "master" ? { ...x, target: "mix" } : x));
   }
   const [showExport, setShowExport] = useState(false);
-  const [exportRange, setExportRange] = useState<"all" | "sel">("all");
-  const [exportMsg, setExportMsg] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
+  const [exportBusy, setExportBusy] = useState<ExportProgress | null>(null);
+  const [exportResult, setExportResult] = useState<ExportResult | null>(null);
+  const [exportErr, setExportErr] = useState<string | null>(null);
+  const exportAbort = useRef<AbortController | null>(null);
+  const exporting = !!exportBusy;
 
   const [loop, setLoop] = useState(saved0.loop ?? !!data.loop);
   /** De lus in de liniaal (cycle), los van de selectie. */
@@ -3354,37 +3354,83 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
   function openExport() {
     if (transport.current) stop();
-    setExportMsg(null);
-    setExportRange(sel ? "sel" : "all");
+    setExportResult(null);
+    setExportErr(null);
+    // Met een selectie exporteer je de selectie (zoals Pro Tools); zonder valt "Selection" terug.
+    setExportSet((x) => (sel ? { ...x, range: "sel" } : x.range === "sel" ? { ...x, range: "song" } : x));
     setShowExport(true);
   }
+  const exportRange = () => resolveRange(exportSet, data, songEnd(), sel, loopRange);
   async function runExport() {
-    setExporting(true);
-    setExportMsg(null);
+    const ac = new AbortController();
+    exportAbort.current = ac;
+    setExportResult(null);
+    setExportErr(null);
+    setExportBusy({ done: 0, total: 1, label: "" });
+    const settings = { ...exportSet, version: exportSet.version + 1 };
+    setExportSet(settings);
     try {
-      const range = exportRange === "sel" && sel ? sel : { from: 0, to: songEnd() };
-      // Met plug-ins van anderen rekent de motor de export (alleen hij kan ze laten klinken).
-      const via = native && engineBounce() && (usesPlugins(data) || usesMidi(data) || usesStretch(data)) ? bounceViaEngine : bounce;
-      const { file, name, peak, loud } = await via(
-        {
-          song: data, takes, from: range.from, to: range.to, sampleRate: exportOpts.rate, bits: exportOpts.bits,
-          chords: false, click: exportOpts.click, accent: clickAccent, audible, tail: 2, loudness: exportOpts.loudness,
-        },
-        title,
-        exportOpts.stems,
-        { chords: s.chordTrack, click: s.clickTrack, mix: s.exportMix },
-        (what) => setExportMsg(s.exportBusy(what)),
-      );
-      // In een projectmap naar Bounces, anders zoals een download.
-      const where = store.saveBounce ? await store.saveBounce(file, name) : (saveFile(file, name), name);
-      const p = Number.isFinite(peak) ? peak : -100;
-      setExportMsg(`${s.exportDone(where)} ${loud ? VOICE.loudDone(loud.lufs, loud.truePeak, loud.limited) : p > 0 ? s.exportClipped(p.toFixed(1)) : s.exportPeak(p.toFixed(1))}`);
+      const dest: ExportDest =
+        settings.folder === "folder" && settings.folderPath && hasEngine()
+          ? { kind: "folder", dir: settings.folderPath }
+          : settings.folder === "bounces" && store.saveBounce
+            ? { kind: "bounces", save: (f, n, r) => store.saveBounce!(f, n, r) }
+            : { kind: "download" };
+      const res = await runExportJob({
+        song: data, takes, title, settings, range: exportRange(), audible, accent: clickAccent,
+        // In de app rekent de motor (sneller, en alleen hij kan plug-ins, instrumenten en stretch).
+        viaEngine: native && engineBounce(),
+        projectRate: data.sampleRate ?? 48000,
+        dest,
+        names: { mix: s.exportMix, click: s.clickTrack, targets: EXPORT.targets },
+        onProgress: (p) => setExportBusy(p),
+        signal: ac.signal,
+      });
+      setExportResult(res);
     } catch (e) {
-      console.error("export", e);
-      setExportMsg(s.exportFailed);
+      if ((e as Error)?.name === "AbortError") setExportErr(EXPORT.cancelled);
+      else {
+        console.error("export", e);
+        setExportErr(/not found|unknown command/i.test(String(e)) ? EXPORT.needsApp : EXPORT.failed);
+      }
     } finally {
-      setExporting(false);
+      exportAbort.current = null;
+      setExportBusy(null);
     }
+  }
+  async function pickExportFolder() {
+    try {
+      const dir = await projectFiles.exportPickFolder(EXPORT.pickTitle, exportSet.folderPath);
+      if (dir) setExportSet((x) => ({ ...x, folder: "folder", folderPath: dir }));
+    } catch {
+      setExportErr(EXPORT.needsApp);
+    }
+  }
+  function revealExport() {
+    const r = exportResult;
+    if (!r) return;
+    const path = r.where.startsWith("Bounces/") && store.reveal ? null : r.where;
+    if (path) void projectFiles.reveal(path).catch(() => {});
+    else void store.reveal?.();
+  }
+  /** Wat het venster laat zien: het bereik, de stems die er komen, wat kan. */
+  function exportInfo(): ExportInfo {
+    const r = exportRange();
+    const p = exportSet.per.stems;
+    const song = p.dry ? drySong(data) : data;
+    const stems = stemParts({ song, takes, from: r.from, to: r.to, audible }, p.stemsBy).map((x) => ({ ...x, color: colorOfTrack(x.id) }));
+    return {
+      rangeText: `${+(r.from + 1).toFixed(2)} – ${+(r.to + 1).toFixed(2)} · ${fmtSecs(tmap.secBetween(r.from, r.to))}`,
+      hasSel: !!sel,
+      hasLoop: !!loopRange,
+      sections: data.sections.map((x, i) => x.name || `${i + 1}`),
+      stems,
+      projectRate: data.sampleRate ?? 48000,
+      bounces: !!store.saveBounce,
+      canPick: hasEngine(),
+      missing: missing.length > 0,
+      project: title,
+    };
   }
 
   /** Hoe lang een bestand is, voor bijsnijden en crossfades. */
@@ -4177,7 +4223,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, preRollSec, recMode, drumFloat, midiFloat, export: exportOpts, beeps, videoWin,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, preRollSec, recMode, drumFloat, midiFloat, export: exportSet, beeps, videoWin,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -5412,7 +5458,7 @@ tb("countIn") && (
 )
     ),
     loudness: tb("loudness") && (
-      <LoudnessMeter track={selected ?? null} trackName={tracks.find((t) => t.id === selected)?.name} target={exportOpts.loudness} active={native} />
+      <LoudnessMeter track={selected ?? null} trackName={tracks.find((t) => t.id === selected)?.name} target={exportSet.target === "master" ? exportSet.per.master.loudness : exportSet.target === "mix" && exportSet.per.mix.normalize.kind === "lufs" ? exportSet.per.mix.normalize : null} active={native} />
     ),
   };
 
@@ -6770,71 +6816,23 @@ tb("countIn") && (
         />
       )}
       {showExport && (
-        <div className="win-overlay" onPointerDown={(e) => e.target === e.currentTarget && !exporting && setShowExport(false)}>
-          <div className="win" role="dialog" aria-label={s.exportTitle} style={{ width: "min(520px, 100%)" }}>
-            <div className="wt">
-              <span>{s.exportTitle}</span>
-              <button className="b dark" disabled={exporting} onClick={() => setShowExport(false)} aria-label={s.close}>×</button>
-            </div>
-            <div className="wb exportwin">
-              <div className="row">
-                <span className="k">{s.exportRange}</span>
-                <span className="opts">
-                  <label><input type="radio" checked={exportRange === "all"} onChange={() => setExportRange("all")} /> {s.exportWhole(songEnd())}</label>
-                  {sel && (
-                    <label><input type="radio" checked={exportRange === "sel"} onChange={() => setExportRange("sel")} /> {s.exportSel(formatBbt(sel.from), formatBbt(sel.to))}</label>
-                  )}
-                </span>
-              </div>
-              <div className="row">
-                <span className="k">{s.exportFormat}</span>
-                <span className="opts">
-                  <label><input type="radio" checked={exportOpts.bits === 24} onChange={() => setExportOpts((o) => ({ ...o, bits: 24 }))} /> WAV 24 bit</label>
-                  <label><input type="radio" checked={exportOpts.bits === 16} onChange={() => setExportOpts((o) => ({ ...o, bits: 16 }))} /> WAV 16 bit</label>
-                </span>
-              </div>
-              <div className="row">
-                <span className="k">{s.exportRate}</span>
-                <span className="opts">
-                  <label><input type="radio" checked={exportOpts.rate === 48000} onChange={() => setExportOpts((o) => ({ ...o, rate: 48000 }))} /> 48 kHz</label>
-                  <label><input type="radio" checked={exportOpts.rate === 44100} onChange={() => setExportOpts((o) => ({ ...o, rate: 44100 }))} /> 44.1 kHz</label>
-                </span>
-              </div>
-              <div className="row">
-                <span className="k">{s.exportInclude}</span>
-                <span className="opts">
-                  <label><input type="checkbox" checked={exportOpts.click} onChange={(e) => setExportOpts((o) => ({ ...o, click: e.target.checked }))} /> {s.exportClick}</label>
-                </span>
-              </div>
-              <div className="row loudrow">
-                <span className="k">{VOICE.exportLoud}</span>
-                <span className="opts">
-                  <label><input type="radio" checked={!exportOpts.loudness} onChange={() => setExportOpts((o) => ({ ...o, loudness: null }))} /> {VOICE.loudOff}</label>
-                  {LOUD_PRESETS.map((p) => (
-                    <label key={p.id} title={`${p.lufs} LUFS`}>
-                      <input type="radio" checked={exportOpts.loudness?.lufs === p.lufs} onChange={() => setExportOpts((o) => ({ ...o, loudness: { lufs: p.lufs, ceiling: o.loudness?.ceiling ?? p.ceiling } }))} /> {VOICE.loudPresets[p.id]} <span className="num">{p.lufs}</span>
-                    </label>
-                  ))}
-                  <label>
-                    <input type="radio" checked={!!exportOpts.loudness && !LOUD_PRESETS.some((p) => p.lufs === exportOpts.loudness!.lufs)} onChange={() => setExportOpts((o) => ({ ...o, loudness: { lufs: -18, ceiling: o.loudness?.ceiling ?? -1 } }))} /> {VOICE.loudCustom}
-                  </label>
-                  {exportOpts.loudness && (
-                    <span className="loudnums">
-                      <NumBox value={exportOpts.loudness.lufs} min={-40} max={-5} unit="LUFS" onChange={(v) => setExportOpts((o) => ({ ...o, loudness: { lufs: v, ceiling: o.loudness?.ceiling ?? -1 } }))} />
-                      <NumBox value={exportOpts.loudness.ceiling} min={-12} max={0} unit="dBTP" label={VOICE.peakCeiling} onChange={(v) => setExportOpts((o) => ({ ...o, loudness: { lufs: o.loudness?.lufs ?? -16, ceiling: v } }))} />
-                    </span>
-                  )}
-                </span>
-              </div>
-              <label className="stems"><input type="checkbox" checked={exportOpts.stems} onChange={(e) => setExportOpts((o) => ({ ...o, stems: e.target.checked }))} /> {s.exportStems}</label>
-              {missing.length > 0 && <p className="warn">{s.exportMissing}</p>}
-              {exportMsg && <p className="msg">{exportMsg}</p>}
-              <div className="go">
-                <button className="b on" disabled={exporting} onClick={() => void runExport()}>{s.exportGo}</button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <ExportWindow
+          settings={exportSet}
+          set={(fn) => {
+            setExportResult(null);
+            setExportErr(null);
+            setExportSet(fn);
+          }}
+          info={exportInfo()}
+          busy={exportBusy}
+          result={exportResult}
+          error={exportErr}
+          onRun={() => void runExport()}
+          onCancel={() => exportAbort.current?.abort()}
+          onClose={() => setShowExport(false)}
+          onPickFolder={() => void pickExportFolder()}
+          onReveal={revealExport}
+        />
       )}
       {cleanOpen && (
         <div className="askover" onPointerDown={(e) => e.target === e.currentTarget && !cleaning && setCleanOpen(false)}>

@@ -11,6 +11,14 @@ effects (de-esser, gate, noise reduction: `engine/src/fx/voice.rs`,
 meter uses the published filter parameters of ITU-R BS.1770-4; the tests follow
 the test signals described in EBU Tech 3341. No code from other projects.
 
+## LAME (MP3 export)
+
+MP3 export uses `@breezystack/lamejs`, a JavaScript port of the LAME MP3 encoder,
+licensed under the GNU Lesser General Public License v3.0 (LGPL-3.0). It is loaded
+as a separate module only when you export MP3. The WAV, AIFF and FLAC writers and
+the sample rate converter of the export (`src/lib/audioOut.ts`) are written for
+OhMyDAW.
+
 ## Chromium (Blink Web Audio)
 
 The built-in effects in the audio engine (`engine/src/fx/`) follow the

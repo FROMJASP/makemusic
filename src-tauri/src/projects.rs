@@ -169,6 +169,28 @@ pub fn project_audio_write(p: State<Projects>, request: Request) -> Result<Strin
     project::audio_write(&dir, &h("x-sub").unwrap_or_else(|| project::AUDIO.into()), &h("x-name").unwrap_or_default(), &h("x-ext").unwrap_or_else(|| "wav".into()), bytes)
 }
 
+/// Een map kiezen voor een export (systeemvenster). Die map mag daarna.
+#[tauri::command]
+pub async fn export_pick_folder(app: AppHandle, p: State<'_, Projects>, title: String, from: Option<String>) -> Result<Option<String>, String> {
+    let start = from.map(PathBuf::from).filter(|d| d.is_dir()).unwrap_or_else(|| p.default_dir.clone());
+    let dir = app.dialog().file().set_title(title).set_directory(start).set_can_create_directories(true).blocking_pick_folder().and_then(path_of);
+    let Some(dir) = dir else { return Ok(None) };
+    p.add(&dir)?;
+    Ok(Some(dir.to_string_lossy().into_owned()))
+}
+
+/// Een exportbestand (ruwe bytes) in een gekozen map; headers x-dir, x-sub, x-name, x-ext.
+#[tauri::command]
+pub fn export_write(p: State<Projects>, request: Request) -> Result<String, String> {
+    let InvokeBody::Raw(bytes) = request.body() else { return Err("verwacht ruwe bytes".into()) };
+    let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(|s| percent_decode(s));
+    let dir = PathBuf::from(h("x-dir").ok_or("x-dir ontbreekt")?);
+    p.check(&dir)?;
+    let sub = h("x-sub");
+    let to = project::export_write(&dir, sub.as_deref(), &h("x-name").unwrap_or_default(), &h("x-ext").unwrap_or_else(|| "wav".into()), bytes)?;
+    Ok(to.to_string_lossy().into_owned())
+}
+
 /// Headers zijn ASCII: het scherm codeert namen met encodeURIComponent.
 fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();

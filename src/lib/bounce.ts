@@ -15,8 +15,6 @@ import { playsKit } from "./midi";
 import { connectChain, keyInputs, type Effect } from "./effects";
 import { loadKeyComp } from "./keyComp";
 import { automateChannel, isActive, VOLUME, type Automation, type AutoWindow } from "./automation";
-import { encodeWav } from "./wav";
-import { zipStore } from "./zip";
 import { liveSends, routedInserts, routedKeys, sendersOf, type Send } from "./sends";
 import { measureLoudness, type LoudTarget } from "./loudness";
 
@@ -26,8 +24,9 @@ export interface BounceOptions {
   /** Van maat tot maat (de tweede telt niet mee). */
   from: number;
   to: number;
-  sampleRate: 44100 | 48000;
-  bits: 16 | 24;
+  sampleRate: number;
+  /** Alleen voor de oude aanroepen; de export kiest het formaat zelf (exportJob.ts). */
+  bits?: 16 | 24;
   chords: boolean;
   click: boolean;
   accent: boolean;
@@ -356,50 +355,44 @@ export function peakDb(buffer: AudioBuffer): number {
   return peak > 0 ? 20 * Math.log10(peak) : -Infinity;
 }
 
-const safe = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() || "OhMyDAW";
+/** Eén weergave als losse kanalen: de hele mix, of alleen `only` (een stem, door zijn groep). */
+export async function renderChannels(o: BounceOptions, only?: string): Promise<Float32Array[]> {
+  const buf = await render(o, only);
+  return [buf.getChannelData(0), buf.getChannelData(buf.numberOfChannels > 1 ? 1 : 0)];
+}
 
 /**
- * De export. Zonder stems een WAV van de mix; met stems een zip met de mix en
- * per spoor een WAV (plus begeleiding en klik als die meegaan).
+ * Welke stems: sporen of groepen waar in dit bereik iets klinkt (een lege stem is ruis in
+ * je map), die niet gedempt zijn. Per spoor: elk spoor dat geen groep is. Per groep: de
+ * groepen en de sporen zonder groep. Een aux (ontvangt sends) telt als er iets in gaat.
  */
-export async function bounce(
-  o: BounceOptions,
-  title: string,
-  stems: boolean,
-  names: { chords: string; click: string; mix: string },
-  onStep?: (label: string) => void,
-): Promise<{ file: Blob; name: string; peak: number; loud?: LoudDone | null }> {
-  onStep?.(names.mix);
-  const mix = await render(o);
-  const loud = applyLoudness(mix, o.loudness);
-  const peak = peakDb(mix);
-  const base = safe(title);
-  if (!stems) {
-    return { file: new Blob([encodeWav(mix, o.bits) as Uint8Array<ArrayBuffer>], { type: "audio/wav" }), name: `${base}.wav`, peak, loud };
-  }
-  const files = [{ name: `${base} - ${names.mix}.wav`, data: encodeWav(mix, o.bits) }];
-  // Alleen sporen waar in dit bereik iets op staat; een lege stem is ruis in je map.
+export function stemParts(o: Pick<BounceOptions, "song" | "takes" | "from" | "to" | "audible">, by: "tracks" | "groups"): { id: string; name: string }[] {
   const map = timeMap(o.song);
   const tracks = tracksOf(o.song);
   const speed = rateOf(o.song, o.takes);
   const senders = sendersOf(tracks);
-  const hasSound = (t: (typeof tracks)[number]): boolean =>
-    (senders.get(t.id) ?? []).some((id) => hasSound(tracks.find((x) => x.id === id)!)) ||
-    (t.kind === "group"
-      ? tracks.some((m) => m.group === t.id && m.kind !== "group" && hasSound(m))
-      : (playsKit(t, o.song) && [...(o.song.drumClips?.[t.id] ?? []), ...(o.song.midiClips?.[t.id] ?? [])].some((c) => c.start < o.to && c.start + c.bars > o.from)) ||
-        regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && map.barAfter(r.start, r.length / speed(r)) > o.from));
-  const parts: { id: string; name: string }[] = tracks.filter(hasSound).map((t) => ({ id: t.id, name: t.name }));
-  if (o.chords) parts.push({ id: "__chords", name: names.chords });
-  if (o.click) parts.push({ id: "__click", name: names.click });
-  let n = 1;
-  for (const part of parts) {
-    if (!o.audible(part.id)) continue;
-    onStep?.(part.name);
-    const buf = await render(o, part.id);
-    files.push({ name: `${base} - ${String(n++).padStart(2, "0")} ${safe(part.name)}.wav`, data: encodeWav(buf, o.bits) });
-  }
-  return { file: new Blob([zipStore(files) as Uint8Array<ArrayBuffer>], { type: "application/zip" }), name: `${base} stems.zip`, peak, loud };
+  const isGroup = (id: string | undefined) => !!id && tracks.some((t) => t.id === id && t.kind === "group");
+  const seen = new Set<string>();
+  const hasSound = (t: (typeof tracks)[number]): boolean => {
+    if (seen.has(t.id)) return false;
+    seen.add(t.id);
+    try {
+      return (
+        (senders.get(t.id) ?? []).some((id) => hasSound(tracks.find((x) => x.id === id)!)) ||
+        (t.kind === "group"
+          ? tracks.some((m) => m.group === t.id && m.kind !== "group" && hasSound(m))
+          : (playsKit(t, o.song) && [...(o.song.drumClips?.[t.id] ?? []), ...(o.song.midiClips?.[t.id] ?? [])].some((c) => c.start < o.to && c.start + c.bars > o.from)) ||
+            ([...(o.song.midiClips?.[t.id] ?? [])].some((c) => c.notes.length > 0 && c.start < o.to && c.start + c.bars > o.from) && !!t.instrument) ||
+            regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && map.barAfter(r.start, r.length / speed(r)) > o.from))
+      );
+    } finally {
+      seen.delete(t.id);
+    }
+  };
+  return tracks
+    .filter((t) => (by === "tracks" ? t.kind !== "group" : t.kind === "group" || !isGroup(t.group)))
+    .filter((t) => o.audible(t.id) && hasSound(t))
+    .map((t) => ({ id: t.id, name: t.name }));
 }
 
 /** Een bestand aan de gebruiker geven om op te slaan. */

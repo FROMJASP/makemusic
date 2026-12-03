@@ -769,6 +769,8 @@ pub fn run() {
             projects::project_lock,
             projects::project_unlock,
             projects::project_reveal,
+            projects::export_pick_folder,
+            projects::export_write,
         ])
         .build(tauri::generate_context!())
         .expect("OhMyDAW kon niet starten")
