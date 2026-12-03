@@ -1,0 +1,280 @@
+"use client";
+
+// De menubalk van macOS (3-12-2026, Jasper: "omdat we een native hebben: moeten we niet de
+// toolbar van het OS gebruiken?"). Alleen in de app op een Mac en alleen vanuit het
+// hoofdvenster; Windows en Linux houden de menu's in het venster. De menu's in het venster
+// gaan op de Mac weg (`html.native-menu`). Wat een item doet staat bij wie het kent (zie
+// src/lib/appMenu.ts); hier alleen de indeling, de namen en de sneltoetsen uit jouw set.
+
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
+import type { StudioDict } from "@/i18n/studio";
+import { COMMANDS, type CommandId } from "@/lib/hotkeys";
+import { hasEngine } from "@/lib/engine";
+import { accelOf, menuChecked, menuHas, onMenuChange, runMenu } from "@/lib/appMenu";
+import { layoutNow, setLayout, subscribeLayout, togglePanel } from "@/lib/layout";
+import { BUILT_IN, useWorkspaces } from "@/lib/workspace";
+import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
+import type { HotkeysApi } from "./Hotkeys";
+
+type Item =
+  | { sep: true }
+  | { pre: "Undo" | "Redo" | "Cut" | "Copy" | "Paste" | "SelectAll" | "Minimize" | "Maximize" | "Fullscreen" | "Hide" | "HideOthers" | "ShowAll" | "CloseWindow" | "Quit" | "Services" | "BringAllToFront"; text?: string }
+  | { id: string; text: string; accel?: string | null; check?: boolean; always?: boolean };
+
+const isMac = () => typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
+
+async function isMainWindow(): Promise<boolean> {
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    return getCurrentWindow().label === "main";
+  } catch {
+    return false;
+  }
+}
+
+/** Wat het menu zelf kan, zonder dat de studio open is. */
+function own(id: string, go: (href: string) => void): boolean {
+  if (id === "file:projects") return void go("/studio"), true;
+  if (id === "file:new" && !menuHas(id)) return void go("/studio?new=1"), true;
+  if (id === "file:open" && !menuHas(id)) return void go("/studio?open=1"), true;
+  if (id === "app:updates") return void window.dispatchEvent(new Event("ohmydaw:check-updates")), true;
+  const url = id === "help:devlog" ? "https://ohmydaw.com/devlog" : id === "help:discord" ? DISCORD_URL : id === "help:source" ? SOURCE_URL : null;
+  if (url) {
+    void import("@tauri-apps/plugin-opener").then(({ openUrl }) => openUrl(url)).catch(() => {});
+    return true;
+  }
+  // De panelen en de weergave horen bij de indeling (deze computer); die kan het menu zelf zetten.
+  const panel = id === "view:tracks" ? "tracks" : id === "view:inspector" ? "inspector" : id === "view:panel" ? "panel" : null;
+  if (panel) return void setLayout(togglePanel(layoutNow(), panel)), true;
+  if (id === "view:vertical") return void setLayout({ ...layoutNow(), vertical: !layoutNow().vertical }), true;
+  if (id === "view:waveDb") {
+    const l = layoutNow();
+    return void setLayout({ ...l, waveform: (l.waveform ?? "db") === "db" ? "linear" : "db" }), true;
+  }
+  return false;
+}
+
+/** Ids die het menu zelf afhandelt en die in de studio aan moeten staan. */
+const STUDIO_ONLY = new Set(["view:tracks", "view:inspector", "view:panel", "view:vertical", "view:waveDb"]);
+
+export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
+  const [on, setOn] = useState(false);
+  const router = useRouter();
+  const routerRef = useRef(router);
+  useEffect(() => {
+    routerRef.current = router;
+  });
+  const ws = useWorkspaces();
+  const layout = useSyncExternalStore(subscribeLayout, layoutNow, layoutNow);
+
+  useEffect(() => {
+    if (!hasEngine() || !isMac()) return;
+    let alive = true;
+    void isMainWindow().then((m) => alive && setOn(m));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // De indeling; opnieuw bouwen als de sneltoetsen of de workspaces veranderen.
+  const keyOf = (cmd: CommandId) => accelOf(hot.keys(cmd).find((k) => accelOf(k)));
+  const c = (cmd: CommandId, text?: string, check?: boolean): Item => ({ id: `cmd:${cmd}`, text: text ?? s.cmds[cmd], accel: keyOf(cmd), check });
+  const M = s.appMenu;
+  /** Commando's die er misschien nog niet zijn (een andere sessie bouwt ze): alleen als ze bestaan. */
+  const later = (...ids: string[]): Item[] =>
+    ids.filter((id) => COMMANDS.some((x) => x.id === id) && (s.cmds as Record<string, string>)[id]).map((id) => c(id as CommandId));
+  const workspaces = [...BUILT_IN, ...ws.own];
+  const menus: { text: string; items: Item[] }[] = [
+    {
+      text: "OhMyDAW",
+      items: [
+        { id: "app:about", text: M.about, always: true },
+        { id: "app:updates", text: M.updates, always: true },
+        { sep: true },
+        { ...(c("preferences", M.settings) as { id: string; text: string }), accel: keyOf("preferences") },
+        { sep: true },
+        { pre: "Services" },
+        { sep: true },
+        { pre: "Hide" },
+        { pre: "HideOthers" },
+        { pre: "ShowAll" },
+        { sep: true },
+        { pre: "Quit" },
+      ],
+    },
+    {
+      text: M.file,
+      items: [
+        { id: "file:new", text: M.newProject, always: true },
+        { id: "file:open", text: M.open, always: true },
+        { id: "file:projects", text: M.projects, always: true },
+        { sep: true },
+        c("importAudio"),
+        c("bounce", M.export),
+        { sep: true },
+        { id: "file:template", text: M.saveTemplate },
+        { id: "file:reveal", text: M.reveal },
+        c("missingAudio"),
+        { sep: true },
+        { pre: "CloseWindow" },
+      ],
+    },
+    {
+      text: M.edit,
+      items: [
+        c("undo", M.undo),
+        c("redo", M.redo),
+        { sep: true },
+        { pre: "Cut" },
+        { pre: "Copy" },
+        { pre: "Paste" },
+        { pre: "SelectAll" },
+        { sep: true },
+        c("duplicate"),
+        c("split"),
+        c("crossfade"),
+        c("clear", M.delete),
+        { sep: true },
+        c("loopSelection"),
+        c("gridCycle"),
+      ],
+    },
+    {
+      text: M.track,
+      items: [
+        c("newMono"),
+        c("newStereo"),
+        c("groupTracks"),
+        { sep: true },
+        c("renameTrack"),
+        c("armTrack"),
+        c("muteTrack"),
+        c("soloTrack"),
+        c("hideTrack"),
+        { sep: true },
+        ...later("freezeTrack", "bounceInPlace"),
+      ],
+    },
+    {
+      text: M.view,
+      items: [
+        ...workspaces.map((w): Item => ({ id: `ws:${w.id}`, text: w.builtIn ? (s.wsNames as Record<string, string>)[w.id] ?? w.name : w.name, check: true })),
+        { id: "ws:save", text: `${s.wsSaveAs}…` },
+        { sep: true },
+        { id: "view:tracks", text: s.layTracks, accel: keyOf("toggleTracks"), check: true },
+        { id: "view:inspector", text: s.viewInspector, accel: keyOf("inspector"), check: true },
+        { id: "view:panel", text: s.viewPanel, accel: keyOf("togglePanel"), check: true },
+        { id: "view:capture", text: s.captureShow, check: true },
+        c("showHidden"),
+        { sep: true },
+        { id: "view:vertical", text: s.viewVertical, check: true },
+        { id: "view:waveDb", text: s.viewWaveDb, check: true },
+        c("zoomIn"),
+        c("zoomOut"),
+        { sep: true },
+        { id: "view:layout", text: `${s.viewLayout}…`, accel: keyOf("customizeLayout") },
+        { id: "view:headers", text: `${s.viewHeaders}…` },
+        { id: "view:toolbar", text: `${s.viewToolbar}…` },
+      ],
+    },
+    {
+      text: M.transport,
+      items: [c("play"), c("toStart"), c("record"), c("loop", undefined, true), { sep: true }, c("click", undefined, true), c("countIn", undefined, true), c("tapTempo"), { sep: true }, c("lowLatency", undefined, true)],
+    },
+    {
+      text: s.tools,
+      items: [c("tuner"), c("triads"), { sep: true }, { id: "setup:audio", text: s.audioSetup }, c("hotkeys"), c("mapping", M.keys, true)],
+    },
+    {
+      text: M.window,
+      items: [
+        c("showEdit"),
+        c("showMix"),
+        { id: "view:mixWindow", text: s.viewMixWindow, check: true },
+        { sep: true },
+        { pre: "Minimize" },
+        { pre: "Maximize" },
+        { pre: "Fullscreen" },
+        { sep: true },
+        { pre: "BringAllToFront" },
+      ],
+    },
+    {
+      text: M.help,
+      items: [
+        { id: "help:devlog", text: M.devlog, always: true },
+        { id: "help:discord", text: "Discord", always: true },
+        { id: "help:source", text: M.source, always: true },
+      ],
+    },
+  ];
+  const shape = JSON.stringify(menus);
+
+  // Bouwen en neerzetten.
+  const [items, setItems] = useState<Map<string, { setEnabled(v: boolean): Promise<void>; setChecked?(v: boolean): Promise<void> }> | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    void (async () => {
+      const api = await import("@tauri-apps/api/menu");
+      const refs = new Map<string, { setEnabled(v: boolean): Promise<void>; setChecked?(v: boolean): Promise<void> }>();
+      const act = (id: string) => {
+        if (id === "app:about") return void window.dispatchEvent(new CustomEvent("studio:open", { detail: "prefs" }));
+        if (!runMenu(id)) own(id, (href) => routerRef.current.push(href));
+      };
+      const subs = [];
+      for (const m of menus) {
+        const list = [];
+        for (const it of m.items) {
+          if ("sep" in it) list.push(await api.PredefinedMenuItem.new({ item: "Separator" }));
+          else if ("pre" in it) list.push(await api.PredefinedMenuItem.new({ item: it.pre, text: it.text }));
+          else {
+            const opts = { id: it.id, text: it.text, accelerator: it.accel ?? undefined, action: () => act(it.id) };
+            const made = it.check ? await api.CheckMenuItem.new({ ...opts, checked: false }) : await api.MenuItem.new(opts);
+            if (!it.always) refs.set(it.id, made as never);
+            list.push(made);
+          }
+        }
+        subs.push(await api.Submenu.new({ text: m.text, items: list }));
+      }
+      const menu = await api.Menu.new({ items: subs });
+      if (!alive) return;
+      await menu.setAsAppMenu();
+      document.documentElement.classList.add("native-menu");
+      setItems(refs);
+    })().catch(() => {
+      // Lukt het niet, dan blijven de menu's in het venster gewoon staan.
+      document.documentElement.classList.remove("native-menu");
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, shape]);
+
+  // Grijs wat nu niemand kan, vinkjes zoals ze staan.
+  useEffect(() => {
+    if (!items) return;
+    const sync = () => {
+      const inStudio = menuHas("cmd:play");
+      for (const [id, ref] of items) {
+        const can = id.startsWith("ws:") ? menuHas("ws:") : STUDIO_ONLY.has(id) ? inStudio : menuHas(id);
+        void ref.setEnabled(can).catch(() => {});
+        if (!ref.setChecked) continue;
+        let v = menuChecked(id);
+        if (id.startsWith("ws:")) v = ws.active === id.slice(3);
+        if (id === "view:tracks") v = layout.left.includes("tracks") || layout.right.includes("tracks");
+        if (id === "view:inspector") v = layout.left.includes("inspector") || layout.right.includes("inspector");
+        if (id === "view:panel") v = layout.left.includes("panel") || layout.right.includes("panel");
+        if (id === "view:vertical") v = !!layout.vertical;
+        if (id === "view:waveDb") v = (layout.waveform ?? "db") === "db";
+        void ref.setChecked(!!v).catch(() => {});
+      }
+    };
+    sync();
+    return onMenuChange(sync);
+  }, [items, ws.active, layout]);
+
+  return null;
+}

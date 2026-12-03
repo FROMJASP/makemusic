@@ -6,6 +6,7 @@
 // Sets staan op deze computer (localStorage), zodat iedereen die hier werkt een
 // eigen set kan kiezen. Het rekenwerk staat in src/lib/hotkeys.ts.
 
+import { AppMenu } from "./AppMenu";
 import { Select } from "./Select";
 import { askConfirm, DialogHost } from "./Dialog";
 import { installKeepInView } from "@/lib/keepInView";
@@ -108,7 +109,7 @@ interface Pending {
   browser: boolean;
 }
 
-interface HotkeysApi {
+export interface HotkeysApi {
   mac: boolean;
   sets: HotkeySet[];
   active: HotkeySet;
@@ -316,6 +317,7 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
     <Ctx.Provider value={api}>
       {children}
       <DialogHost />
+      <AppMenu s={s} hot={api} />
       {mapping && <KeyBadges listening={listening} />}
       {(mapping || listening) && (
         <MapBar

@@ -167,6 +167,11 @@ const en = {
   volHint: "Volume: drag, Shift for fine, double-click for 0 dB",
   panHint2: "Pan: drag, Shift for fine, double-click for center",
   layCustomize: "Customize layout",
+  appMenu: {
+    about: "About OhMyDAW", updates: "Check for updates…", settings: "Settings…", file: "File", newProject: "New project", open: "Open…",
+    projects: "Projects", export: "Export…", saveTemplate: "Save as template…", reveal: "Show in Finder", edit: "Edit", undo: "Undo", redo: "Redo",
+    delete: "Delete", track: "Track", view: "View", transport: "Transport", keys: "Edit keys", window: "Window", help: "Help", devlog: "What's new", source: "Source code",
+  },
   viewShow: "Show",
   viewDisplay: "Display",
   viewCustomize: "Customize",
@@ -928,6 +933,11 @@ const nl: StudioDict = {
   volHint: "Volume: slepen, Shift voor fijn, dubbelklik voor 0 dB",
   panHint2: "Pan: slepen, Shift voor fijn, dubbelklik voor het midden",
   layCustomize: "Indeling aanpassen",
+  appMenu: {
+    about: "Over OhMyDAW", updates: "Zoek naar updates…", settings: "Instellingen…", file: "Archief", newProject: "Nieuw project", open: "Open…",
+    projects: "Projecten", export: "Exporteren…", saveTemplate: "Bewaar als template…", reveal: "Toon in Finder", edit: "Wijzig", undo: "Herstel", redo: "Opnieuw",
+    delete: "Verwijder", track: "Spoor", view: "Weergave", transport: "Transport", keys: "Toetsen aanpassen", window: "Venster", help: "Help", devlog: "Wat is nieuw", source: "Broncode",
+  },
   viewShow: "Tonen",
   viewDisplay: "Weergave",
   viewCustomize: "Aanpassen",

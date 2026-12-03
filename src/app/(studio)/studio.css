@@ -2235,3 +2235,6 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .pj-tplfoot { display: flex; gap: 8px; align-items: center; padding: 4px 4px 0; }
 .ask .askcheck { display: flex; gap: 8px; align-items: center; margin: 8px 0 14px; color: #cfcfd2; cursor: var(--cur-pointer); }
 .studio .pj-new .pj-err { order: 11; }
+
+/* De menubalk van macOS staat aan (AppMenu.tsx): de menu's in het venster zijn dan dubbel. */
+html.native-menu .studio .appbar .menus { display: none; }

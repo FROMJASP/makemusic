@@ -207,7 +207,7 @@ export function RegionClip({
     <div
       className={`clip rg ${own ? "" : "cv"} ${selected ? "selected" : ""} ${missing ? "away" : ""} ${drag ? "dragging" : ""}`}
       style={{ left, width, ...(own ? { background: `color-mix(in srgb, ${color} 62%, #262628)` } : {}), ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
-      title={missing ? `${take?.name ?? ""}: ${missingLabel}` : `${take?.name ?? ""}. ${hint}`}
+      title={missing ? `${take?.name ?? ""}: ${missingLabel}` : (take?.name ?? "")}
       data-zone={drag ? drag.mode : zone}
       {...handlers("move")}
       onPointerMove={(e) => (drag ? moveTo(e) : hover(e))}
