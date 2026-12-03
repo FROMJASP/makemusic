@@ -92,6 +92,19 @@ SOFTWARE.
 Signalsmith Linear (`stretch/vendor/signalsmith-linear/`) is under the same MIT
 license, Copyright (c) 2025 Signalsmith Audio.
 
+## Ableton Link
+
+Ableton Link (sharing tempo, phase and start/stop with other apps, `engine/src/link.rs`)
+uses the Link SDK by Ableton AG, licensed under the GNU General Public License,
+version 2 or (at your option) any later version (GPL-2.0-or-later). It is used
+through the crate `rusty_link` (GPL-2.0-or-later), which builds the SDK and its
+official C wrapper `abl_link` from source. Because the SDK allows any later version,
+OhMyDAW uses it under GPL-3.0, and section 13 of GPL-3.0 and of AGPL-3.0 allows
+combining GPL-3.0 and AGPL-3.0 code in one work: OhMyDAW as a whole stays
+AGPL-3.0-or-later, the Link SDK keeps its own license. The SDK includes
+asio-standalone (Boost Software License 1.0). Ableton Link is a trademark of
+Ableton AG. See `docs/link.md`.
+
 ## Rust crates
 
 The engine uses crates from crates.io under MIT, Apache-2.0 or similar

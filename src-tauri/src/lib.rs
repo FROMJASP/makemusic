@@ -14,6 +14,7 @@ use tauri::ipc::{InvokeBody, Request};
 use tauri::{Manager, State};
 
 mod auth;
+mod link;
 mod projects;
 mod samples;
 mod statusbin;
@@ -791,6 +792,10 @@ pub fn run() {
             engine_stop,
             engine_seek,
             engine_set_tempo,
+            link::engine_link_set,
+            link::engine_link_status,
+            link::engine_link_tempo,
+            link::engine_set_tempo_live,
             engine_set_click,
             engine_set_monitor,
             engine_set_extra_latency,

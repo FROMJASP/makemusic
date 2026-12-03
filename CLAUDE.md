@@ -1228,6 +1228,19 @@ nooit een tweede.
   `useEngineEpoch` laat EditWindow meeluisteren, ingangen en gains opnieuw sturen. `Status.bufferFrames` is
   de echte callbackgrootte. cpal kent geen WASAPI-exclusief: op Windows is ASIO de weg naar kleine buffers.
   Test: `.qa-out/site/lowlatency.mjs`; `cargo run -p ohmydaw-engine --example probe` (Mini: 32 frames, 2,9 ms uit).
+- **Ableton Link** (3-12-2026, app 0.71.0, alles in `docs/link.md`): tempo, maat (phase) en start/stop delen met
+  andere apps op het netwerk. SDK via crate `rusty_link` (GPL-2.0-or-later, onder GPL-3.0 samen met onze AGPL; CMake en
+  libclang nodig bij het bouwen; `target` staat in de exclude van tsconfig, want CMake legt daar `compiler_depend.ts`).
+  Eén sessie per proces (`engine/src/link.rs`, overleeft een herstart van de motor), commando's in `src-tauri/src/link.rs`.
+  De uitgang zet per buffer neer wanneer zijn eerste monster klinkt (klok van Link plus de uitgangsvertraging,
+  `Feed::publish`/`Shared::heard_at`); de rekenthread wacht bij een start in stilte tot de maat van de sessie
+  (`wait_frames`, telt als aftellen) en schuift per blok bij (`step`/`nudge`: tot 4 monsters, boven 20 ms springen).
+  Quantum = de maat in kwartnoten. Zolang Link aan staat speelt het stuk in het tempo van de sessie zonder tempopunten
+  (`linkBpm`/`linked()` in EditWindow; het project verandert niet, export gebruikt de eigen kaart); tempo tijdens
+  spelen via `engine_set_tempo_live` (plek in kwartnoten vast, `tempo_gen`). Eigen tempo gaat naar de sessie.
+  Start/Stop Sync (standaard aan): niet tijdens opnemen. Scherm: blok `link` in de balk (LINK met aantal apps,
+  rechtsklik), `src/lib/link.ts` (poll 10/s, `ohmydaw-link`). Meten: `--example link_sync` (twee processen, ~0,03 ms).
+  Test: `.qa-out/site/link.mjs`.
 - **Automation** (2-12-2026, 0.23.0): `src/lib/automation.ts`. Per spoor `TrackSpec.automation`, master
   `mix.masterAutomation`: sleutel `volume`, `pan` of `fx:<effect-id>:<param>`, punten `{ at, v }` in maten
   (volgen het tempo, net als regions). Rechte lijn tussen punten; volume in dB (dus exponentieel in
@@ -1290,6 +1303,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/offline.md` | freeze, bounce in place en audio bewerken (AudioSuite): hoe en waar |
 | `docs/export.md` | het exportvenster: doelen, bereik, formaten, naam en map, hoe het rekent, waarom geen AAC |
 | `docs/browser.md` | de browser als eigen paneel: plekken, mappen (ook van schijf in de app), slepen, toetsen |
+| `docs/link.md` | Ableton Link: licentie, hoe de motor meeloopt, tempowisselingen, metingen |
 | `docs/stretch.md` | time-stretch en transponeren: elastische regions, TCE, het algoritme, metingen |
 | `stretch/` | crate `ohmydaw-stretch`: Signalsmith Stretch (vendor/) achter een C-schil, ritmisch knippen |
 | `docs/projectmappen.md` | plan: projecten als map op schijf in plaats van browseropslag en server (1-12-2026) |

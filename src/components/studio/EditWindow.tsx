@@ -77,6 +77,8 @@ import { clearUnsaved, stashUnsaved, unsavedFor } from "@/lib/saveRescue";
 import { engineBounce, engineOffline, enginePlugins, engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, runningSampleRate, watchEngine } from "@/lib/nativePlayback";
 import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
 import { buildSpec, canFreeze, frozenOf, takeSegments } from "@/lib/nativeSpec";
+import { useLink, setLink, linkTempo, setTempoLive } from "@/lib/link";
+import { LINK } from "@/i18n/link";
 import { bounceTrack, editRegionAudio, FREEZE_TAIL, FREEZE_TRACK, freezeTrack, soundParts, STRIP_DEFAULT, type EditKind, type OfflineCtx } from "@/lib/offline";
 import { OFFLINE } from "@/i18n/offline";
 import { FrozenMark } from "./FrozenMark";
@@ -254,10 +256,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [title, setTitle] = useState(() => unsavedFor(song.id)?.title ?? song.title);
   /** Het tempo op maat 0 (wisselingen staan in de tempokaart). */
   const bpm = data.bpm ?? 92;
+  /**
+   * Ableton Link (docs/link.md): zolang Link aan staat speelt het stuk in het tempo van de
+   * sessie, zonder tempowisselingen (de maatsoorten blijven). Het project zelf verandert niet.
+   */
+  const link = useLink();
+  const linkBpm = link.on && link.bpm > 0 ? link.bpm : null;
+  const linked = (d: SongData): SongData => (linkBpm ? { ...d, bpm: linkBpm, tempos: undefined } : d);
   /** De tempo- en maatsoortkaart (src/lib/tempoMap.ts): waar een maat in seconden valt. */
-  const tmap = useMemo(() => timeMap({ bpm: data.bpm, tempos: data.tempos, meters: data.meters }), [data.bpm, data.tempos, data.meters]);
+  const tmap = useMemo(() => timeMap(linkBpm ? { bpm: linkBpm, meters: data.meters } : { bpm: data.bpm, tempos: data.tempos, meters: data.meters }), [data.bpm, data.tempos, data.meters, linkBpm]);
   /** Hoe regions in de tijd liggen: kaart plus tape-stand (zie regions.ts). */
-  const rtime = useMemo(() => regionTime({ bpm: data.bpm, tempos: data.tempos, meters: data.meters, tape: data.tape } as SongData, takes), [data.bpm, data.tempos, data.meters, data.tape, takes]);
+  const rtime = useMemo(() => regionTime({ bpm: linkBpm ?? data.bpm, tempos: linkBpm ? undefined : data.tempos, meters: data.meters, tape: data.tape } as SongData, takes), [data.bpm, data.tempos, data.meters, data.tape, takes, linkBpm]);
   /** In een callback met de nieuwste stand van het stuk. */
   const rtimeOf = (d: SongData) => regionTime(d, takesRef.current);
   const bars = useMemo(() => flatBars(data), [data]);
@@ -2377,8 +2386,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    */
   async function nativeSpec(sr: number, skip: ReadonlySet<string> = new Set()): Promise<ArrangementSpec> {
     const fx = engineFx();
-    const stems = await stemsFor(data, takes, sr, skip, audible, fx);
-    const spec = buildSpec({ song: withLanes(data, passRef.current), takes, audible, skip, stems, fx });
+    const stems = await stemsFor(linked(data), takes, sr, skip, audible, fx);
+    const spec = buildSpec({ song: withLanes(linked(data), passRef.current), takes, audible, skip, stems, fx });
     const stemIds = new Set(Object.values(stems).flatMap((x) => (x ? [x.sampleId] : [])));
     await syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)).filter((id) => !stemIds.has(id)), sr);
     return spec;
@@ -4360,6 +4369,51 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   useEffect(() => {
     nativeSpecRef.current = nativeSpec;
   });
+  // Ableton Link: een ander tempo van de sessie terwijl de motor speelt. De motor houdt de plek
+  // in kwartnoten vast (set_tempo_live), daarna komen de regions in het nieuwe tempo.
+  useEffect(() => {
+    const run = nativeRun.current;
+    if (!run || run.map === tmap || recordingRef.current) return;
+    run.map = tmap;
+    const sr = run.sr;
+    const f = (bar: number) => Math.round(tmap.sec(bar) * sr);
+    const to = rangeRef.current.from + rangeRef.current.count;
+    void setTempoLive(tmap.toEngine(), run.looping ? null : f(to), run.looping ? [f(run.from), f(to)] : null)
+      .then(() => nativeSpecRef.current(sr))
+      .then((spec) => (nativeRun.current === run ? setEngineArrangement(spec) : undefined))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkBpm]);
+  // Een tempo dat je hier zet gaat naar de sessie (alleen bij een wijziging, niet bij openen).
+  const projTempo = JSON.stringify([data.bpm ?? null, data.tempos ?? null]);
+  const lastProjTempo = useRef(projTempo);
+  useEffect(() => {
+    if (lastProjTempo.current === projTempo) return;
+    lastProjTempo.current = projTempo;
+    if (link.on) linkTempo(timeMap(data).bpmAt(cursorRef.current));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projTempo]);
+  // Start/stop delen: start of stop van een ander speelt of stopt hier ook (niet tijdens opnemen).
+  const linkPlayed = useRef(link.playing);
+  useEffect(() => {
+    const was = linkPlayed.current;
+    linkPlayed.current = link.playing;
+    if (!link.on || !link.startStop || was === link.playing || recordingRef.current) return;
+    if (link.playing && !playing) cmdRun.current.play?.(new KeyboardEvent("keydown"));
+    else if (!link.playing && playing) cmdRun.current.stop?.(new KeyboardEvent("keydown"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [link.playing]);
+  /** Link aan of uit. Alleen in de sessie: dan neemt Link het tempo van het project over. */
+  async function toggleLink(startStop?: boolean) {
+    const on = startStop === undefined ? !link.on : link.on;
+    const st = await setLink(on, startStop ?? link.startStop).catch(() => null);
+    if (st && on && !link.on && st.peers === 0) linkTempo(timeMap(data).bpmAt(cursorRef.current));
+  }
+  const linkItems = (): MenuItem[] => [
+    { kind: "title", label: LINK.title.toUpperCase() },
+    { label: LINK.on, checked: link.on, onClick: () => void toggleLink() },
+    { label: LINK.startStop, checked: link.startStop, onClick: () => void toggleLink(!link.startStop) },
+  ];
   // Na een tijdje niets doen duurde de eerste Play even: de motor en het geluid
   // worden dan pas klaargezet. Komt er na 15 s stilte weer beweging (muis, toets,
   // venster terug), dan zet de app dat al vast klaar, zodat Play meteen begint.
@@ -5683,6 +5737,22 @@ tb("countIn") && (
             onContextMenu={(e) => ctx.open(e, [{ kind: "title", label: s.lowLatency.toUpperCase() }, ...lowLatencyItems()], undefined, "lowLatency")}
           >
             <span className="tblbl">LL</span>
+          </button>
+        </div>
+      </div>
+    ),
+    // Ableton Link: LINK, licht op zolang hij aan staat, met het aantal andere apps erbij.
+    link: tb("link") && link.available && (
+      <div className="col">
+        <div className="row">
+          <button
+            className={`b cibtn linkbtn ${link.on ? "on" : ""}`}
+            title={link.on ? `${LINK.title}: ${LINK.peers(link.peers)}` : LINK.title}
+            onClick={() => void toggleLink()}
+            onContextMenu={(e) => ctx.open(e, linkItems(), undefined, "link")}
+          >
+            <span className="tblbl">LINK</span>
+            {link.on && <span className="lkpeers">{link.peers}</span>}
           </button>
         </div>
       </div>

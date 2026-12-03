@@ -245,12 +245,59 @@ struct Shared {
     midi_rec: AtomicBool,
     midi_in: AtomicU64,
     midi_side: Mutex<Option<MidiSide>>,
+    /// Ableton Link (link.rs): de uitgang zet per buffer neer wanneer zijn eerste monster
+    /// klinkt (klok van Link, µs), bij welke start (`tag`) en hoeveel monsters van die start
+    /// er al klonken. Zonder slot: een teller ervoor en erna (oneven = bezig).
+    link_seq: AtomicU64,
+    link_tag: AtomicU64,
+    link_played: AtomicU64,
+    link_heard_us: AtomicI64,
+    link_frames: AtomicU64,
+    /// Telt elke `set_tempo_live`: de rekenthread houdt dan de plek in kwartnoten vast.
+    tempo_gen: AtomicU64,
     /// Zoals `clock`, maar in de tijd van `midictl::base` (Instant): welk monster je op welk
     /// moment hoort. Voor de MIDI-uitgang (klok, MTC, externe instrumenten).
     wall: OutputClock,
 }
 
 impl Shared {
+    /// De uitgang: het eerste monster van deze buffer (`frames` lang) klinkt op `heard_us`;
+    /// van start `tag` klonken er al `played`.
+    fn publish_heard(&self, tag: u64, played: u64, heard_us: i64, frames: usize) {
+        self.link_seq.fetch_add(1, Ordering::AcqRel);
+        self.link_tag.store(tag, Ordering::Relaxed);
+        self.link_played.store(played, Ordering::Relaxed);
+        self.link_heard_us.store(heard_us, Ordering::Relaxed);
+        self.link_frames.store(frames as u64, Ordering::Relaxed);
+        self.link_seq.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Wanneer monster `k` van start `tag` klinkt (klok van Link, µs), of None als de
+    /// uitgang nog niets neerzette. Heeft de uitgang deze start nog niet gezien, dan begint
+    /// hij ermee bij zijn volgende buffer (direct na de vorige: de stroom loopt door).
+    fn heard_at(&self, tag: u64, k: u64) -> Option<i64> {
+        for _ in 0..4 {
+            let a = self.link_seq.load(Ordering::Acquire);
+            if a % 2 == 1 {
+                std::hint::spin_loop();
+                continue;
+            }
+            let t = self.link_tag.load(Ordering::Relaxed);
+            let played = self.link_played.load(Ordering::Relaxed);
+            let h = self.link_heard_us.load(Ordering::Relaxed);
+            let n = self.link_frames.load(Ordering::Relaxed);
+            if self.link_seq.load(Ordering::Acquire) != a {
+                continue;
+            }
+            if a == 0 {
+                return None;
+            }
+            let us = |frames: f64| (frames * 1e6 / self.sample_rate as f64).round() as i64;
+            return Some(if t == tag { h + us(k as f64 - played as f64) } else { h + us((n + k) as f64) });
+        }
+        None
+    }
+
     fn new(sample_rate: u32) -> Shared {
         Shared {
             sample_rate,
@@ -305,6 +352,12 @@ impl Shared {
             midi_rec: AtomicBool::new(false),
             midi_in: AtomicU64::new(0),
             midi_side: Mutex::new(None),
+            link_seq: AtomicU64::new(0),
+            link_tag: AtomicU64::new(u64::MAX),
+            link_played: AtomicU64::new(0),
+            link_heard_us: AtomicI64::new(0),
+            link_frames: AtomicU64::new(0),
+            tempo_gen: AtomicU64::new(0),
             wall: OutputClock::default(),
         }
     }
@@ -320,6 +373,8 @@ pub struct Simulated {
     thread: Option<JoinHandle<()>>,
     stop: Arc<AtomicBool>,
     _fx: rtrb::Producer<FxMsg>,
+    /// Link: de nagebootste vertraging van de uitgang (µs).
+    pub out_latency_us: i64,
 }
 
 /// Een realtime-rit van `Simulated::run`: rekentijd van de callback (deel van een buffer),
@@ -390,7 +445,23 @@ impl Simulated {
         } else {
             (Some(renderer), None)
         };
-        Simulated { shared, feed, renderer, thread, stop, _fx: fx_tx }
+        Simulated { shared, feed, renderer, thread, stop, _fx: fx_tx, out_latency_us: 0 }
+    }
+
+    /// Een ander tempo terwijl er gespeeld wordt, zoals `Engine::set_tempo_live`.
+    pub fn set_tempo_live(&self, map: TempoMap) {
+        self.shared.tempo.store(Arc::new(map));
+        self.shared.tempo_gen.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Klik aan of uit.
+    pub fn set_click(&self, on: bool) {
+        self.shared.click_on.store(on, Ordering::Release);
+    }
+
+    /// Waar de tijdbalk nu is (het laatst gehoorde monster).
+    pub fn frame(&self) -> u64 {
+        self.shared.frame.load(Ordering::Acquire)
     }
 
     pub fn play_from(&self, at: u64) {
@@ -408,10 +479,15 @@ impl Simulated {
         l.fill(0.0);
         r.fill(0.0);
         self.shared.out_frames.store(l.len() as u32, Ordering::Relaxed);
+        self.feed.publish(&self.shared, crate::link::now_us().map(|t| t + self.out_latency_us), l.len());
         if let Some(rd) = self.renderer.as_mut() {
             rd.sync(&self.shared, l.len());
         }
-        self.feed.pull(&self.shared, l, r).first.is_some()
+        let got = self.feed.pull(&self.shared, l, r);
+        if let Some(m) = got.last {
+            self.shared.frame.store(m.next, Ordering::Release);
+        }
+        got.first.is_some()
     }
 
     /// Hoeveel monsters er vooruit klaarstaan.
@@ -909,6 +985,8 @@ impl Engine {
     /// een opname, dan wordt die ook afgemaakt; anders blijft de recorder draaien
     /// en verdwijnt je spel.
     pub fn stop(&self) -> Option<Recording> {
+        // Link met start/stop delen: de anderen stoppen ook.
+        crate::link::set_playing(false);
         if self.shared.playing.load(Ordering::Acquire) {
             self.shared.stop_request.store(true, Ordering::Release);
             // De uitfade duurt 4 ms plus hoogstens een buffer.
@@ -1257,6 +1335,23 @@ impl Engine {
     pub fn load_disk(&self, id: String, path: &std::path::Path) -> Result<(), String> {
         let src = crate::disk::DiskSource::open(path, self.info.sample_rate)?;
         self.samples.lock().unwrap().insert(id, Arc::new(Sample::from_disk(src)));
+        Ok(())
+    }
+
+    /// Een ander tempo terwijl er gespeeld wordt (Ableton Link): de plek blijft dezelfde in
+    /// kwartnoten, eind en lus komen in monsters van het nieuwe tempo mee.
+    pub fn set_tempo_live(&self, map: TempoMap, end: Option<u64>, looped: Option<(u64, u64)>) -> Result<(), String> {
+        map.validate()?;
+        let s = &self.shared;
+        s.tempo.store(Arc::new(map));
+        if let Some((a, b)) = looped.filter(|(a, b)| b > a) {
+            s.loop_start.store(a, Ordering::Release);
+            s.loop_end.store(b, Ordering::Release);
+        }
+        if s.end_frame.load(Ordering::Acquire) != NONE {
+            s.end_frame.store(end.unwrap_or(NONE), Ordering::Release);
+        }
+        s.tempo_gen.fetch_add(1, Ordering::AcqRel);
         Ok(())
     }
 
@@ -1880,6 +1975,9 @@ where
                 shared.out_latency_ns.store(lat.as_nanos() as u64, Ordering::Relaxed);
             }
 
+            // Link: wanneer het eerste monster van deze buffer klinkt (nu plus de uitgang).
+            let lat_us = (shared.out_latency_ns.load(Ordering::Relaxed) / 1000) as i64;
+            feed.publish(&shared, crate::link::now_us().map(|t| t + lat_us), frames);
             // Zonder rekenthread (OHMYDAW_NO_ANTICIPATE=1): hier deze buffer rekenen, zoals vroeger.
             if let Some(rd) = renderer.as_mut() {
                 rd.sync(&shared, frames);

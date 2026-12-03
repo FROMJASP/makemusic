@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.71.0",
+    title: "Ableton Link",
+    items: [
+      "Play in time with Ableton Live, Logic, Bitwig and iOS apps on the same network. Click LINK in the toolbar: the small number is how many other apps are in the session.",
+      "OhMyDAW follows the session tempo and starts on the next bar of the session, with the latency of your interface taken into account. Change the tempo here and everyone follows.",
+      "Start/Stop Sync (right-click LINK): press play in one app and all of them start together on the bar. Recording is never stopped by another app.",
+      "While Link is on, the whole song plays at the session tempo. Tempo changes in your project are kept and come back when you turn Link off.",
+    ],
+    media: [{ src: "/devlog/link.png", alt: "The toolbar with LINK lit up next to the tempo, showing 2 connected apps and 128 BPM", caption: "LINK on, two other apps in the session." }],
+  },
+  {
+    date: "2026-12-03",
     version: "0.70.0",
     title: "MIDI learn, Mackie Control and HUI, MIDI clock out",
     items: [

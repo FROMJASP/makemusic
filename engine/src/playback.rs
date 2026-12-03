@@ -255,6 +255,12 @@ impl Player {
         }
     }
 
+    /// De plek verschoof zonder herstart (Ableton Link: ander tempo of bijgeschoven): de klik
+    /// zoekt zijn volgende tik opnieuw.
+    pub fn retarget(&mut self) {
+        self.click.retarget();
+    }
+
     /// Hoeveel er nog af te tellen is.
     pub fn counting_left(&self) -> u64 {
         self.counting

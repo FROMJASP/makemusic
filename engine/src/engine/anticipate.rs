@@ -85,6 +85,16 @@ pub struct Renderer {
     idle_events: Vec<(u16, u32)>,
     /// Welke `loud_reset` de meters het laatst zagen.
     loud_reset: u64,
+    /// Ableton Link (link.rs): de vooraf gemaakte sessiestand, hoeveel monsters er van deze
+    /// start al in de ring gingen, nog te wachten stilte tot de maat van Link, welke
+    /// `tempo_gen` gezien is, en waar het volgende blok begint in kwartnoten.
+    link: crate::link::Follow,
+    k: u64,
+    wait: u64,
+    /// Bij welke `k` het stuk echt begon (na het wachten).
+    started_at: u64,
+    gen: u64,
+    q_next: f64,
 }
 
 impl Renderer {
@@ -107,6 +117,12 @@ impl Renderer {
             idle_tracks: Vec::with_capacity(MAX_TARGETS),
             idle_events: Vec::with_capacity(1024),
             loud_reset: 0,
+            link: crate::link::Follow::new(),
+            k: 0,
+            wait: 0,
+            started_at: 0,
+            gen: 0,
+            q_next: f64::NAN,
         }
     }
 
@@ -234,6 +250,24 @@ impl Renderer {
             self.active = true;
             self.finished = false;
             self.served = starts;
+            self.k = 0;
+            self.wait = 0;
+            self.started_at = 0;
+            self.q_next = f64::NAN;
+            self.gen = s.tempo_gen.load(Ordering::Acquire);
+            // Link: in stilte wachten tot de maat van de sessie, zodat het begin (na het
+            // aftellen) op dezelfde phase valt als bij de anderen.
+            if crate::link::on() {
+                if let Some(t) = s.heard_at(starts, 0) {
+                    let map = s.tempo.load();
+                    let sec = at as f64 / self.sr;
+                    let (phase, quantum) = crate::link::bar_phase(&map, sec);
+                    let (bpm, _, _) = map.tempo_at_seconds(sec);
+                    let counted = c as f64 / self.sr * bpm / 60.0;
+                    self.wait = self.link.wait_frames(t, phase - counted, quantum, self.sr);
+                    self.started_at = self.wait;
+                }
+            }
             s.served.store(starts, Ordering::Release);
         }
         !self.finished
@@ -241,6 +275,50 @@ impl Renderer {
 
     /// Eén blok rekenen en in de ring zetten (er moet plek zijn).
     fn render(&mut self, s: &Shared, frames: usize, budget: Option<Duration>) {
+        // Link: wachten op de maat van de sessie, in stilte (telt als aftellen).
+        if self.wait > 0 {
+            let n = (self.wait.min(frames as u64)) as usize;
+            let (pos, left, tag) = (self.pos, self.wait + self.player.counting_left(), self.served as u32);
+            if let Ok(mut chunk) = self.ring.write_chunk_uninit(n) {
+                let (a, b) = chunk.as_mut_slices();
+                for (i, d) in a.iter_mut().chain(b.iter_mut()).enumerate() {
+                    let count = (left - i as u64).min(u32::MAX as u64) as u32;
+                    d.write(Frame { l: 0.0, r: 0.0, meta: Meta { pos, next: pos, count, flags: 0 }, tag });
+                }
+                unsafe { chunk.commit_all() };
+            }
+            self.wait -= n as u64;
+            self.k += n as u64;
+            return;
+        }
+        // Eerst de teller, dan de kaart: wie de nieuwe teller ziet, ziet ook de nieuwe kaart.
+        let gen = s.tempo_gen.load(Ordering::Acquire);
+        let map = s.tempo.load();
+        {
+            // Een nieuw tempo terwijl er gespeeld wordt (Link): dezelfde plek in kwartnoten.
+            if gen != self.gen {
+                self.gen = gen;
+                if self.q_next.is_finite() {
+                    self.pos = (map.sec_of_q(self.q_next) * self.sr).round().max(0.0) as u64;
+                    self.player.retarget();
+                }
+            }
+            // Link: de plek tegen de phase van de sessie op het moment dat dit blok klinkt.
+            // Niet in het eerste blok: het wachten zette het begin al op de maat, en de klik
+            // moet zijn eerste tik nog vinden.
+            if crate::link::on() && self.player.counting_left() == 0 && self.k > self.started_at {
+                if let Some(t) = s.heard_at(self.served, self.k) {
+                    let (phase, quantum) = crate::link::bar_phase(&map, self.pos as f64 / self.sr);
+                    if let crate::link::Step::Shift(n) = self.link.step(t, phase, quantum, self.sr) {
+                        self.pos = (self.pos as i64 - n).max(0) as u64;
+                        // Een sprong: de klik zoekt opnieuw (bijschuiven kan hij zelf aan).
+                        if n.unsigned_abs() > crate::link::NUDGE_MAX as u64 {
+                            self.player.retarget();
+                        }
+                    }
+                }
+            }
+        }
         self.player.set_budget(budget);
         let ctl = Controls {
             click_on: s.click_on.load(Ordering::Acquire),
@@ -272,7 +350,7 @@ impl Renderer {
             self.player.reset_loudness();
         }
         let arr = s.arrangement.load();
-        let o = self.player.render(&arr, &s.tempo.load(), ctl, self.pos, l, r);
+        let o = self.player.render(&arr, &map, ctl, self.pos, l, r);
         let tracks = arr.tracks.len();
         let tag = self.served as u32;
         if let Ok(mut chunk) = self.ring.write_chunk_uninit(frames) {
@@ -290,6 +368,8 @@ impl Renderer {
             }
         }
         self.pos = o.pos;
+        self.k += frames as u64;
+        self.q_next = map.q_of_sec(o.pos as f64 / self.sr);
         if o.stopped {
             self.finished = true;
         }
@@ -348,6 +428,9 @@ pub struct Feed {
     pub started: bool,
     fade: f32,
     fade_step: f32,
+    /// Link: bij welke start de getelde monsters horen, en hoeveel daarvan er klonken.
+    cur: u64,
+    played: u64,
 }
 
 /// Wat een buffer uit de ring kreeg.
@@ -364,7 +447,19 @@ pub struct Pulled {
 impl Feed {
     pub fn new(ring: rtrb::Consumer<Frame>, sample_rate: u32) -> Feed {
         // 4 ms, net als de speler.
-        Feed { ring, started: false, fade: 1.0, fade_step: 1.0 / (0.004 * sample_rate as f32) }
+        Feed { ring, started: false, fade: 1.0, fade_step: 1.0 / (0.004 * sample_rate as f32), cur: u64::MAX, played: 0 }
+    }
+
+    /// Link: het eerste monster van deze buffer (`frames` lang) klinkt op `heard_us` (klok
+    /// van Link). Vóór `pull` aanroepen.
+    pub fn publish(&mut self, s: &Shared, heard_us: Option<i64>, frames: usize) {
+        let Some(h) = heard_us else { return };
+        let served = s.served.load(Ordering::Acquire);
+        if served != self.cur {
+            self.cur = served;
+            self.played = 0;
+        }
+        s.publish_heard(served, self.played, h, frames);
     }
 
     /// Hoeveel monsters er klaarstaan.
@@ -392,6 +487,10 @@ impl Feed {
             return out;
         }
         let tag = served as u32;
+        if served != self.cur {
+            self.cur = served;
+            self.played = 0;
+        }
         let stopping = s.stop_request.load(Ordering::Acquire);
         let mut dry = false;
         for i in 0..l.len() {
@@ -416,6 +515,7 @@ impl Feed {
             };
             l[i] += f.l * self.fade;
             r[i] += f.r * self.fade;
+            self.played += 1;
             if out.first.is_none() {
                 out.first = Some(f.meta);
             }
@@ -651,6 +751,25 @@ mod tests {
         }
         assert!(ended && !s.playing.load(Ordering::Acquire));
         assert_eq!(s.render_late.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn link_weet_wanneer_een_monster_klinkt() {
+        let (s, mut r, mut f) = rig(384);
+        // Nog niets neergezet: onbekend.
+        assert_eq!(s.heard_at(0, 0), None);
+        start(&s, 0);
+        let (mut l, mut rr) = (vec![], vec![]);
+        // Twee buffers van 100 gespeeld (SR 1000: een monster is 1 ms).
+        callback(&s, &mut r, &mut f, 100, &mut l, &mut rr);
+        callback(&s, &mut r, &mut f, 100, &mut l, &mut rr);
+        let tag = s.served.load(Ordering::Acquire);
+        // De volgende buffer klinkt op 5 s: monster 200 van deze start dan, 700 een halve seconde later.
+        f.publish(&s, Some(5_000_000), 100);
+        assert_eq!(s.heard_at(tag, 200), Some(5_000_000));
+        assert_eq!(s.heard_at(tag, 700), Some(5_500_000));
+        // Een start die de uitgang nog niet zag: na deze buffer van 100.
+        assert_eq!(s.heard_at(tag + 1, 0), Some(5_100_000));
     }
 
     #[test]

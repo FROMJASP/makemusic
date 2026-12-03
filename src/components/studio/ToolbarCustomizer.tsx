@@ -171,6 +171,11 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
         {item("lowLatency", <button className="b cibtn llbtn"><span className="tblbl">LL</span></button>)}
       </div>
     ),
+    link: (
+      <div className="row">
+        {item("link", <button className="b cibtn linkbtn"><span className="tblbl">LINK</span></button>)}
+      </div>
+    ),
     tuner: (
       <div className="row">
         {item("tuner", <button className="b cibtn tunerbtn"><TunerIcon /></button>)}

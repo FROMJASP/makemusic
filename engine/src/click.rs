@@ -6,6 +6,9 @@ use crate::tempo::{Click, TempoMap};
 
 const LENGTH_SECONDS: f32 = 0.03;
 
+/// Zoveel monsters mag de plek over een tik heen schuiven (Ableton Link) zonder dat hij wegvalt.
+const NUDGE_SLACK: u64 = 16;
+
 pub struct ClickRenderer {
     sample_rate: u32,
     next: Option<Click>,
@@ -21,6 +24,12 @@ pub struct ClickRenderer {
 impl ClickRenderer {
     pub fn new(sample_rate: u32) -> Self {
         Self { sample_rate, next: None, remaining: 0, phase: 0.0, step: 0.0, amp: 0.0, decay: 0.0, level: 0.8 }
+    }
+
+    /// Een ander tempo of een verschoven plek (Ableton Link): de volgende tik opnieuw zoeken,
+    /// een klinkende tik klinkt uit.
+    pub fn retarget(&mut self) {
+        self.next = None;
     }
 
     /// Na springen of stoppen: de volgende tik opnieuw zoeken.
@@ -44,8 +53,17 @@ impl ClickRenderer {
     /// monsters vanaf `start_frame` op de tijdbalk.
     pub fn render(&mut self, map: &TempoMap, start_frame: u64, out: &mut [f32], channels: usize) {
         let frames = out.len() / channels.max(1);
-        if matches!(self.next, Some(c) if c.frame < start_frame) || self.next.is_none() {
-            self.next = Some(map.click_at_or_after(start_frame, self.sample_rate));
+        match self.next {
+            // Link schoof de plek een paar monsters vooruit over de tik heen: hij klinkt alsnog.
+            Some(c) if c.frame < start_frame && start_frame - c.frame <= NUDGE_SLACK => {
+                self.next = Some(Click { frame: start_frame, ..c });
+            }
+            Some(c) if c.frame >= start_frame => {}
+            _ => {
+                // Ook bij het zoeken: een tik vlak voor de plek (bijgeschoven) klinkt nog.
+                let c = map.click_at_or_after(start_frame.saturating_sub(NUDGE_SLACK), self.sample_rate);
+                self.next = Some(Click { frame: c.frame.max(start_frame), ..c });
+            }
         }
         for i in 0..frames {
             let now = start_frame + i as u64;
