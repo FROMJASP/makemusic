@@ -35,6 +35,9 @@ export interface Created {
 
 export type LockState = { state: "free" } | { state: "mine" } | { state: "other"; computer: string; age: number };
 
+/** Kent de app `project_write_raw`? null: nog niet geprobeerd. */
+let rawWrite: boolean | null = null;
+
 async function call<T>(cmd: string, args?: InvokeArgs, headers?: Record<string, string>): Promise<T> {
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<T>(cmd, args, headers ? { headers } : undefined);
@@ -79,8 +82,22 @@ export const projectFiles = {
   create: (parent: string, name: string, project: ProjectFile) =>
     call<Created>("project_create", { parent, name, json: JSON.stringify(project) }),
   read: async (file: string) => JSON.parse(await call<string>("project_read", { file })) as ProjectFile,
-  write: (file: string, project: ProjectFile) =>
-    call<void>("project_write", { file, json: JSON.stringify(project), stamp: localStamp() }),
+  /** Als ruwe bytes (vanaf 0.45.0, `project_write_raw`); een oudere app kent dat niet en krijgt de json als string. */
+  write: async (file: string, project: ProjectFile) => {
+    const json = JSON.stringify(project);
+    if (rawWrite !== false) {
+      try {
+        await call<void>("project_write_raw", new TextEncoder().encode(json), { "x-file": encodeURIComponent(file), "x-stamp": encodeURIComponent(localStamp()) });
+        rawWrite = true;
+        return;
+      } catch (e) {
+        // Alleen terugvallen als de app het commando niet kent; een echte fout (schijf vol) gaat door.
+        if (rawWrite === true || !/not found|unknown/i.test(String(e))) throw e;
+        rawWrite = false;
+      }
+    }
+    await call<void>("project_write", { file, json, stamp: localStamp() });
+  },
   /** Ongebruikt geluid uit `Audio Files` echt weggooien; geeft de vrijgekomen bytes. */
   deleteAudio: (dir: string, rels: string[]) => call<number>("project_audio_delete", { dir, rels }),
   /** De ruwe opnames die de app 14 dagen bewaart nu weggooien (niet tijdens opnemen). */

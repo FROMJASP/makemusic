@@ -49,7 +49,7 @@ import { CaptureStrip, type CaptureDrop } from "./CaptureStrip";
 import { HeaderCustomizer } from "./HeaderCustomizer";
 import { ToolbarCustomizer } from "./ToolbarCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
-import { activeWorkspace, type WorkspaceStudio } from "@/lib/workspace";
+import { activeWorkspace, pullWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
 import { DEFAULT_ZONES, layoutNow, pullLayout, setLayout, togglePanel, type PanelId, type ToolBlock, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
 import { MeterFader } from "./MeterFader";
 
@@ -58,6 +58,8 @@ const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: tru
 import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteStrip } from "@/lib/mixLink";
 import { keepStorage } from "@/lib/takeStore";
 import { localBackend, serverBackend, type ProjectBackend } from "@/lib/projectStore";
+import { diff as songDiff, apply as songApply } from "@/lib/songPatch";
+import { clearUnsaved, stashUnsaved, unsavedFor } from "@/lib/saveRescue";
 import { engineBounce, enginePlugins, engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, runningSampleRate, watchEngine } from "@/lib/nativePlayback";
 import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
 import { buildSpec, takeSegments } from "@/lib/nativeSpec";
@@ -190,6 +192,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     adoptMidiKind(d);
     // Groepen van voor de groene aux krijgen die kleur alsnog (een eigen kleur blijft).
     for (const t of d.tracks ?? []) if (t.kind === "group" && !t.color) t.color = GROUP_GREEN;
+    // Net herladen of gesloten voordat de laatste wijziging was opgeslagen: die weer erop (saveRescue.ts).
+    const r = unsavedFor(song.id);
+    if (r?.ops.length) {
+      try {
+        return songApply(structuredClone(d), r.ops);
+      } catch {}
+    }
     return d;
   });
   /** Alle takes van het project, ook weggegooide (die blijven tot opruimen, voor Ctrl+Z). */
@@ -201,7 +210,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     // Hernoemd in de Clips-lijst: die naam overal (regions, takebanen, export).
     return named ? list.map((t) => (named[t.id] ? { ...t, name: named[t.id] } : t)) : list;
   }, [allTakes, data.removedTakes, data.clipNames]);
-  const [title, setTitle] = useState(song.title);
+  const [title, setTitle] = useState(() => unsavedFor(song.id)?.title ?? song.title);
   const bpm = data.bpm ?? 92;
   /** Het tempo per region: met tape-stand dat van de opname (zie regions.ts). */
   const rbpm = useMemo(() => regionBpm({ bpm, tape: data.tape } as SongData, takes), [bpm, data.tape, takes]);
@@ -221,7 +230,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // ---------------------------------------------------------------- opslaan
   // Net als de werkplek: geen opslaan-knop. Elke wijziging wordt na een korte
   // pauze bewaard, op de server of op deze computer.
-  const [pending, setPending] = useState(false);
+  // Kwam er een wijziging terug uit saveRescue, dan is er meteen iets op te slaan.
+  const [pending, setPending] = useState(() => !!unsavedFor(song.id));
+  // Opslaan met alleen de wijziging: de server-kant moet weten wat er nu staat.
+  useState(() => store.opened?.(song));
   const [, setSavedAt] = useState(() => new Date(song.updatedAt));
   // Herladen voor een nieuwe versie wacht hierop (src/components/NewVersion.tsx).
   useEffect(() => {
@@ -230,7 +242,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       window.__makemusicSaving = false;
     };
   }, [pending]);
-  const dirty = useRef(false);
+  const dirty = useRef(pending);
+  /** Hoeveel opslagen er onderweg zijn; "bezig" gaat pas uit bij nul. */
+  const inflight = useRef(0);
+  /** Wat het laatst is opgeslagen (voor saveRescue bij sluiten). */
+  const savedRef = useRef(data);
+  // Een wijziging uit saveRescue is gelezen (zie `data`); de opslag hieronder gaat vanzelf.
+  useEffect(() => clearUnsaved(song.id), [song.id]);
   // Ongedaan maken: de stand van voor elke wijziging. Wijzigingen kort achter
   // elkaar (een fader slepen, een rij akkoorden typen) zijn samen één stap.
   const dataRef = useRef(data);
@@ -274,6 +292,22 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }
     });
   }
+  // Herladen of sluiten binnen de wachttijd van opslaan: meteen versturen (keepalive),
+  // anders was de laatste wijziging weg.
+  const titleRef = useRef(title);
+  useEffect(() => {
+    titleRef.current = title;
+  }, [title]);
+  useEffect(() => {
+    const flush = () => {
+      if (!dirty.current && !window.__makemusicSaving) return;
+      const t = titleRef.current.trim() || s.untitled;
+      stashUnsaved({ id: song.id, ops: songDiff(savedRef.current, dataRef.current), title: t });
+      store.flush?.(song.id, song.challengeId, t, dataRef.current);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, [store, song.id, song.challengeId, s.untitled]);
   // Mislukt opslaan (geen verbinding, server even weg) wordt herhaald en staat
   // in de statusbalk; het blijft nooit stil hangen.
   const [saveFailed, setSaveFailed] = useState(false);
@@ -282,14 +316,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (!dirty.current) return;
     const timer = setTimeout(() => {
       dirty.current = false;
+      inflight.current++;
       void store
         .save(song.id, song.challengeId, title.trim() || s.untitled, data)
         .then(() => {
-          setPending(false);
+          inflight.current--;
+          savedRef.current = data;
+          // Kwam er tijdens het opslaan nog iets bij, dan blijft het "bezig" (herladen wacht erop).
+          if (!dirty.current && inflight.current === 0) setPending(false);
           setSaveFailed(false);
           setSavedAt(new Date());
         })
         .catch(() => {
+          inflight.current--;
           dirty.current = true;
           setSaveFailed(true);
           window.setTimeout(() => setRetry((n) => n + 1), 3000);
@@ -400,7 +439,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const panelAt = (p: PanelId) => (layout.left.includes(p) ? "at-left" : "at-right");
   // Met een account: de indeling van de server, als die nieuwer is.
   useEffect(() => {
-    if (account) void pullLayout();
+    if (account) {
+      void pullLayout();
+      void pullWorkspaces();
+    }
   }, [account]);
   // Het Mix-venster in een eigen venster (zie "los Mix-venster" verderop).
   const [detached, setDetached] = useState(false);

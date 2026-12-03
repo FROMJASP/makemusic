@@ -173,6 +173,19 @@ Elke stap is los uit te brengen en houdt de app werkend.
    "test" moet nog op Windows) en voor apps die nog niet bijgewerkt zijn. Weggooien
    pas als niemand ze meer leest, na een backup.
 
+6. **Sneller opslaan** (app 0.45.0, 3-12-2026). Gemeten met een project van 10.000
+   regions (1,9 MB, `.qa-out/site/bigproject.mjs` en `--example writebench` in `project/`):
+   `project::write` kostte 12 ms, waarvan 6 ms de json nagaan door de hele boom op te bouwen.
+   Nu met `IgnoredAny` (1,4 ms), dus 8 ms in totaal. Het scherm stuurt het project als ruwe
+   bytes (`project_write_raw`, pad en tijd in headers) in plaats van als json-string in de
+   json van een commando (scheelt escapen heen en terug); een oudere app krijgt
+   `project_write`. De atomische regel blijft: altijd het hele bestand, eerst een tijdelijk
+   bestand met fsync, dan hernoemen. Een wijzigingslog naast het bestand zou sneller zijn,
+   maar dan is het projectbestand niet meer in zijn eentje het project; bij 8 ms per opslag
+   (na 700 ms stilte) is dat het niet waard. Herladen of sluiten binnen die 700 ms: de
+   studio schrijft meteen (`flush`) en zet de wijziging ook in sessionStorage
+   (`src/lib/saveRescue.ts`). Test: `.qa-out/site/folder-save.mjs`.
+
 Elke stap: `verify:native`, `verify:parity`, de motortests, en een proef op Windows
 en Mac met een project dat via een cloudmap verhuist.
 

@@ -47,8 +47,8 @@ mixen en exporteren. Geen figuurtjes of perkament (28-11-2026).
   honderdduizenden takes mogelijk hebben"). Projects laadt 50 tegelijk via
   `src/lib/projectList.ts` (alleen de velden van de lijst, niet `data`; "Load more" en
   zoeken via `GET /api/projects`). Indexen `takes_song_id_idx` en `songs_user_updated_idx`
-  (`drizzle/0006_indexes.sql`, op prod, dev en mini gedraaid). Nog niet: opslaan met
-  alleen de wijziging in plaats van het hele project, doorlopende backups naar S3.
+  (`drizzle/0006_indexes.sql`, op prod, dev en mini gedraaid). Opslaan stuurt alleen de
+  wijziging (zie "Opslaan gaat via PATCH"). Nog niet: doorlopende backups naar S3.
 - **Backups** (1-12-2026): de prod-database (`jk4oosc4sw8k8kswgscs4wc8`) maakt elke
   nacht om 03:00 (servertijd) een dump via Coolify (backup `gsg808w4cocgcgkggssgw0o0`,
   14 bewaard), op iam-main zelf. Nog geen kopie buiten de server (S3); daarvoor zijn
@@ -184,8 +184,11 @@ nooit een tweede.
   verborgen), Always recording (`captureSettings`) en de sporen waarmee een nieuw project begint (`starter`,
   via een verborgen veld `starter` in het formulier, `projectFromForm`). Ingebouwd: Default en Voice-over
   (balk zonder grid/tempo/tap/countIn/loop, alleen tijd bovenaan, raster uit, Click uit en verborgen, Always
-  recording uit, spoor "VO"). Eigen workspaces per computer (`ohmydaw-workspace`, `ohmydaw-workspaces`; nog niet
-  op het account). View > Workspace kiest (`applyWorkspace`, het project via `applyWsStudio`) en bewaart
+  recording uit, spoor "VO"). Eigen workspaces per computer (`ohmydaw-workspace`, `ohmydaw-workspaces`) en met een
+  account in `users.prefs.workspaces` (3-12-2026): `pullWorkspaces` bij openen van Projects en de studio, elke
+  wijziging gaat erheen; samenvoegen zonder verlies (`mergeWorkspaces` in `workspaceClean.ts`, ook op de server),
+  weggooien telt overal (`ohmydaw-workspaces-deleted`, `deleted`). Welke actief is blijft per computer. Test:
+  `.qa-out/site/wsaccount.mjs`. View > Workspace kiest (`applyWorkspace`, het project via `applyWsStudio`) en bewaart
   (`askText` in Dialog.tsx). Een nieuw project (geen `studio` in de data) krijgt de studio-instellingen van de
   actieve workspace. Een template (sporen, routing, plug-ins) is iets anders en bestaat nog niet.
   **De standaard** (wat een nieuwe gebruiker ziet, Jasper wil dit altijd precies weten): alle panelen dicht
@@ -840,11 +843,27 @@ nooit een tweede.
   ook wat er had moeten binnenkomen (`frames_expected`) en wat wegviel; het
   scherm meldt een tekort in de statusbalk. Ruwe opnames blijven 14 dagen in
   de map `takes` van de app (`prune_recordings`), ook na het knippen.
-- **Opslaan gaat via `PUT /api/songs/[id]`**, geen server action: een venster
-  van voor een deploy kon zijn action niet meer vinden, opslaan bleef hangen en
-  het herladen na 10 s gooide wijzigingen weg. Mislukt opslaan wordt herhaald
-  en staat in de statusbalk; de update-melding herlaadt alleen na opslaan en
-  vraagt het anders.
+- **Opslaan gaat via `PATCH /api/songs/[id]`** (3-12-2026, alleen de wijziging; eerder PUT met het hele
+  project, dat blijft als terugval), geen server action: een venster van voor een deploy kon zijn action
+  niet meer vinden, opslaan bleef hangen en het herladen na 10 s gooide wijzigingen weg. Mislukt opslaan
+  wordt herhaald en staat in de statusbalk; de update-melding herlaadt alleen na opslaan en vraagt het anders.
+  **Hoe**: `songs.version` (drizzle/0007) telt elke opslag. `src/lib/songPatch.ts`: `diff` (zetten of
+  weghalen per pad; een korter geworden lijst gaat heel) en `apply` (gooit bij een pad dat niet bestaat),
+  in `verify:theory` met 300 willekeurige rondes. `serverBackend` (projectStore.ts) onthoudt per project de
+  laatst aangekomen stand en versie (`opened`, uit EditWindow), stuurt één opslag tegelijk, en bij 409
+  (ander venster of computer) haalt hij de server-stand, verplaatst toevoegingen achteraan een lijst
+  (`rebase`) en stuurt opnieuw; past dat niet, of meer dan 5000 bewerkingen, dan PUT (dit venster wint).
+  Server: tot 64 bewerkingen in Postgres zelf (`ohmydaw_patch`, drizzle/0008, zelfde regels, gooit
+  P0001), meer in Node (`for update`); zonder de functie vanzelf Node. Gemeten met 10.000 regions
+  (`.qa-out/site/bigproject.mjs`): hele project 1,9 MB, wijziging ~100 B, server 137 ms (Node) naar 36 ms.
+  **Herladen of sluiten binnen de 700 ms**: `pagehide` stuurt de wijziging meteen (`flush`, keepalive,
+  `force`) en zet hem in sessionStorage (`saveRescue.ts`); de nieuwe pagina zet hem er weer op en slaat op
+  (zetten is dubbel doen zonder schade). "Bezig" (`__makemusicSaving`) gaat pas uit als er geen opslag
+  meer onderweg is (`inflight`). Test: `.qa-out/site/savepatch.mjs` (meten, twee vensters, herladen, trage
+  server). **Projectmappen**: nog steeds het hele bestand (atomisch: tijdelijk bestand, fsync, hernoemen),
+  maar als ruwe bytes (`project_write_raw`, app 0.45.0; oudere apps `project_write`) en `check_json` zonder
+  boom: 12 naar 8 ms bij 1,9 MB (`cargo run --release -p ohmydaw-project --example writebench -- <json>`).
+  Test: `.qa-out/site/folder-save.mjs`.
 - **Meeluisteren via de motor** (`engine/src/monitor.rs`): elk spoor met I aan
   tegelijk, met zijn fader, pan en demp/solo en de master erover. De ingangsthread
   mengt naar een stereopaar (vaste plekken met atomics, `MAX_MONITORS` 256); de

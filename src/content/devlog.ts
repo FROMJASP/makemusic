@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.45.0",
+    title: "Saving that keeps up with big sessions",
+    items: [
+      "Projects in your account now save only what you changed, not the whole session. A project with ten thousand regions used to send almost 2 MB after every edit; now it is about a hundred bytes, and the save is done four times faster.",
+      "Project folders save faster too: the app writes the project file straight to disk without packing it twice, still safely (a new file first, then swapped in, so a crash never leaves half a project).",
+      "Reload or close the window right after an edit and the edit is still there when you come back.",
+      "The same project open in two windows or on two computers: both keep their changes, also when each adds a track.",
+      "Your own workspaces (View > Workspace) now come with your account, so they are on every computer you sign in on. Delete one and it is gone everywhere.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     title: "Trim and fade in vertical edit",
     items: [
       "In vertical edit you can now trim a region at its top and bottom edge and drag fades from the small handles on the right, just like lying down. Alt for free placement, and undo works.",

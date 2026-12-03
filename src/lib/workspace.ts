@@ -4,46 +4,17 @@
 // studio eruitziet en wat aan staat, los van wat er in een project zit. Een workspace
 // is de indeling (panelen, spoorkoppen, gereedschapsbalk), de linialen, het raster,
 // Click en Always recording, en de sporen waarmee een nieuw project begint. Wij
-// leveren Default en Voice-over; je eigen workspaces bewaar je op deze computer.
+// leveren Default en Voice-over; je eigen workspaces staan op deze computer en, met
+// een account, ook op de server (`users.prefs.workspaces`, 3-12-2026).
 // Een template (sporen, routing, plug-ins) is iets anders en hoort bij een project.
 
 import { useSyncExternalStore } from "react";
-import { cleanLayout, defaultLayout, layoutNow, setLayout, type Layout } from "./layout";
+import { defaultLayout, layoutNow, setLayout, type Layout } from "./layout";
 import { setCapture, type CaptureSettings } from "./captureSettings";
+import { ALL_OFF, cleanSync, mergeWorkspaces, strip, type Workspace, type WorkspaceStudio, type WorkspaceSync } from "./workspaceClean";
+import { api } from "./api";
 
-export type RulerId = "bars" | "minsec" | "key" | "chords" | "markers";
-export type Rulers = Record<RulerId, boolean>;
-
-export interface WorkspaceStudio {
-  rulers: Rulers;
-  /** Raster in maten; 0 is uit. */
-  grid: number;
-  /** Click aan. */
-  click: boolean;
-  /** Het Click-spoor verborgen. */
-  hideClick: boolean;
-}
-
-export interface Workspace {
-  id: string;
-  name: string;
-  builtIn?: boolean;
-  layout: Omit<Layout, "accent" | "updatedAt">;
-  studio: WorkspaceStudio;
-  capture: CaptureSettings;
-  /** Sporen waarmee een nieuw project begint; leeg is het gewone eerste spoor. */
-  starter?: { name: string }[];
-}
-
-const ALL_OFF: Rulers = { bars: false, minsec: false, key: false, chords: false, markers: false };
-
-/** Een indeling zonder accentkleur (die is van jou, niet van de workspace). */
-function strip(l: Layout): Omit<Layout, "accent" | "updatedAt"> {
-  const c: Partial<Layout> = { ...l };
-  delete c.accent;
-  delete c.updatedAt;
-  return c as Omit<Layout, "accent" | "updatedAt">;
-}
+export type { RulerId, Rulers, Workspace, WorkspaceStudio } from "./workspaceClean";
 
 function base(): Omit<Layout, "accent" | "updatedAt"> {
   return strip(defaultLayout());
@@ -73,51 +44,79 @@ export const BUILT_IN: Workspace[] = [
 
 const ACTIVE = "ohmydaw-workspace";
 const OWN = "ohmydaw-workspaces";
+/** Weggegooide eigen workspaces, zodat een andere computer ze niet terugzet. */
+const DELETED = "ohmydaw-workspaces-deleted";
 const listeners = new Set<() => void>();
-let snap: { active: string; own: Workspace[] } | null = null;
+type Snap = { active: string; own: Workspace[]; deleted: string[] };
+let snap: Snap | null = null;
 
-function cleanOwn(x: unknown): Workspace[] {
-  if (!Array.isArray(x)) return [];
-  return x
-    .filter((w): w is Workspace => !!w && typeof w === "object" && typeof (w as Workspace).id === "string" && typeof (w as Workspace).name === "string")
-    .map((w) => {
-      const layout = strip(cleanLayout(w.layout));
-      return {
-        id: w.id,
-        name: w.name.slice(0, 60),
-        layout,
-        studio: {
-          rulers: { ...ALL_OFF, ...(w.studio?.rulers ?? {}) },
-          grid: typeof w.studio?.grid === "number" ? w.studio.grid : 1,
-          click: w.studio?.click !== false,
-          hideClick: w.studio?.hideClick === true,
-        },
-        capture: { seconds: typeof w.capture?.seconds === "number" ? w.capture.seconds : 600, visible: w.capture?.visible !== false },
-        starter: Array.isArray(w.starter) ? w.starter.filter((t) => t && typeof t.name === "string").slice(0, 64) : undefined,
-      };
-    });
-}
-
-function read() {
+function read(): Snap {
   if (snap) return snap;
   try {
-    snap = { active: localStorage.getItem(ACTIVE) ?? "default", own: cleanOwn(JSON.parse(localStorage.getItem(OWN) ?? "[]")) };
+    const sync = cleanSync({ own: JSON.parse(localStorage.getItem(OWN) ?? "[]"), deleted: JSON.parse(localStorage.getItem(DELETED) ?? "[]") });
+    snap = { active: localStorage.getItem(ACTIVE) ?? "default", ...sync };
   } catch {
-    snap = { active: "default", own: [] };
+    snap = { active: "default", own: [], deleted: [] };
   }
   return snap;
 }
 
-function write(next: { active: string; own: Workspace[] }) {
+let pushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function write(next: Snap, opts: { fromServer?: boolean } = {}) {
   snap = next;
   try {
     localStorage.setItem(ACTIVE, next.active);
     localStorage.setItem(OWN, JSON.stringify(next.own));
+    localStorage.setItem(DELETED, JSON.stringify(next.deleted));
   } catch {}
   listeners.forEach((l) => l());
+  if (!opts.fromServer) {
+    if (pushTimer) clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => void pushWorkspaces(), 800);
+  }
 }
 
-const SERVER = { active: "default", own: [] as Workspace[] };
+// ---------------------------------------------------------------- account
+
+/**
+ * Naar de server, als er iemand ingelogd is (anders weigert die stil). De server
+ * voegt samen met wat er al staat (`mergeWorkspaces`), dus twee computers tegelijk
+ * raken niets kwijt. Welke workspace actief is blijft per computer.
+ */
+async function pushWorkspaces(): Promise<void> {
+  const { own, deleted } = read();
+  try {
+    const r = await api("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ workspaces: { own, deleted } }) });
+    if (!r.ok) return;
+    const j = (await r.json()) as { workspaces?: unknown };
+    if (j.workspaces) adopt(cleanSync(j.workspaces));
+  } catch {}
+}
+
+/** Wat de server heeft hier overnemen (zonder het weer terug te sturen). */
+function adopt(server: WorkspaceSync) {
+  const here = read();
+  const merged = mergeWorkspaces(here, server);
+  const same = JSON.stringify(merged) === JSON.stringify({ own: here.own, deleted: here.deleted });
+  if (!same) write({ ...here, ...merged, active: merged.own.some((w) => w.id === here.active) || BUILT_IN.some((w) => w.id === here.active) ? here.active : "default" }, { fromServer: true });
+}
+
+/** Bij het openen met een account: de eigen workspaces van de server erbij, en die van hier erheen. */
+export async function pullWorkspaces(): Promise<void> {
+  try {
+    const r = await api("/api/prefs");
+    if (!r.ok) return;
+    const j = (await r.json()) as { workspaces?: unknown };
+    const server = cleanSync(j.workspaces);
+    adopt(server);
+    const here = read();
+    // Heeft deze computer iets wat de server niet heeft: erheen.
+    if (JSON.stringify(mergeWorkspaces(server, here)) !== JSON.stringify(server)) void pushWorkspaces();
+  } catch {}
+}
+
+const SERVER: Snap = { active: "default", own: [], deleted: [] };
 export function useWorkspaces() {
   return useSyncExternalStore(
     (l) => {
@@ -154,11 +153,11 @@ export function applyWorkspace(w: Workspace, studio?: (s: WorkspaceStudio) => vo
 export function saveWorkspace(name: string, studio: WorkspaceStudio, capture: CaptureSettings): Workspace {
   const layout = strip(layoutNow());
   const w: Workspace = { id: `own-${Date.now().toString(36)}`, name: name.slice(0, 60), layout, studio, capture };
-  write({ active: w.id, own: [...read().own, w] });
+  write({ ...read(), active: w.id, own: [...read().own, w] });
   return w;
 }
 
 export function deleteWorkspace(id: string) {
   const cur = read();
-  write({ active: cur.active === id ? "default" : cur.active, own: cur.own.filter((w) => w.id !== id) });
+  write({ active: cur.active === id ? "default" : cur.active, own: cur.own.filter((w) => w.id !== id), deleted: [...cur.deleted.filter((d) => d !== id), id] });
 }

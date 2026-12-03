@@ -31,7 +31,7 @@ import { StudioMenus, type Account } from "./StudioMenus";
 import { WindowChrome } from "./WindowChrome";
 import { useHotkeys } from "./Hotkeys";
 import { lastProjectRaw, parseLastProject } from "@/lib/lastProject";
-import { BUILT_IN, useWorkspaces } from "@/lib/workspace";
+import { BUILT_IN, pullWorkspaces, useWorkspaces } from "@/lib/workspace";
 
 export interface ProjectRow {
   id: string;
@@ -59,6 +59,10 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
   const router = useRouter();
   const hot = useHotkeys();
   const wss = useWorkspaces();
+  // Met een account: je eigen workspaces van een andere computer (een nieuw project begint met de actieve).
+  useEffect(() => {
+    if (account) void pullWorkspaces();
+  }, [account]);
   const starter = ([...BUILT_IN, ...wss.own].find((w) => w.id === wss.active)?.starter ?? []).map((t) => t.name).join("\n");
   const keyLabel = (k: Key) => `${k.tonic} ${k.mode === "major" ? s.major : s.minor}`;
   const [filter, setFilter] = useState("");

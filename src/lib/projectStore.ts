@@ -9,6 +9,7 @@ import type { Song, Take } from "@/db/schema";
 import type { SongData } from "@/lib/song";
 import { putTake, removeTake, runIn } from "@/lib/takeStore";
 import { api } from "@/lib/api";
+import { diff, apply, rebase, type Op } from "@/lib/songPatch";
 
 /** Wat een nieuwe opname of een geïmporteerd bestand bij zich heeft. */
 export interface TakeMeta {
@@ -27,7 +28,14 @@ export interface TakeMeta {
 export interface ProjectBackend {
   /** True als het project alleen op deze computer staat. */
   local: boolean;
+  /** Het project gaat open: wat er nu staat (de basis voor opslaan met alleen de wijziging). */
+  opened?(song: Song): void;
   save(id: string, challengeId: string, title: string, data: SongData): Promise<void>;
+  /**
+   * Het venster gaat dicht of herlaadt terwijl er nog iets niet opgeslagen is: nu
+   * meteen versturen, zonder te wachten (keepalive). Beste poging; `save` blijft de weg.
+   */
+  flush?(id: string, challengeId: string, title: string, data: SongData): void;
   listTakes(songId: string): Promise<Take[]>;
   /** De gegevens van een opname vastleggen; het geluid zet de studio zelf in de opslag. */
   addTake(meta: TakeMeta): Promise<Take | null>;
@@ -52,16 +60,107 @@ const browserAudio = {
   purgeAudio: (take: Take) => removeTake(take.id).then(() => 0),
 };
 
+// ---------------------------------------------------------------- op de server
+
+/**
+ * Wat de server van een project heeft, voor zover dit venster weet: de stand die
+ * het laatst is aangekomen en zijn versie. Opslaan stuurt alleen het verschil
+ * daarmee (`PATCH`, src/lib/songPatch.ts). Eén opslag tegelijk per project, zodat
+ * een oudere nooit na een nieuwere aankomt.
+ */
+type Sent = { data: SongData; title: string; version: number | null };
+const sent = new Map<string, Sent>();
+const queue = new Map<string, Promise<unknown>>();
+/** Meer bewerkingen dan dit: het hele project is dan net zo goed. */
+const MAX_OPS = 5000;
+/** Een server zonder PATCH (ouder dan 3-12-2026): niet elke keer opnieuw proberen. */
+let noPatch = false;
+
+/** Voor de tests en het meten: hoe de laatste opslag ging. */
+export const saveStats = { mode: "" as "" | "patch" | "rebase" | "full" | "none", bytes: 0, ops: 0 };
+
+async function putWhole(id: string, title: string, data: SongData): Promise<void> {
+  const body = JSON.stringify({ title, data });
+  const res = await api(`/api/songs/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body });
+  if (!res.ok) throw new Error(`opslaan: ${res.status}`);
+  const j = (await res.json().catch(() => ({}))) as { version?: number };
+  sent.set(id, { data: structuredClone(data), title, version: typeof j.version === "number" ? j.version : null });
+  Object.assign(saveStats, { mode: "full", bytes: body.length, ops: 0 });
+}
+
+async function patch(id: string, base: number, title: string | undefined, ops: Op[]): Promise<Response> {
+  const body = JSON.stringify({ base, ops, ...(title !== undefined ? { title } : {}) });
+  saveStats.bytes = body.length;
+  return api(`/api/songs/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body });
+}
+
+async function saveToServer(id: string, title: string, data: SongData): Promise<void> {
+  const was = sent.get(id);
+  if (!was || was.version === null || noPatch) return putWhole(id, title, data);
+  const ops = diff(was.data, data);
+  const newTitle = title !== was.title ? title : undefined;
+  if (!ops.length && newTitle === undefined) {
+    Object.assign(saveStats, { mode: "none", bytes: 0, ops: 0 });
+    return;
+  }
+  if (ops.length > MAX_OPS) return putWhole(id, title, data);
+  saveStats.ops = ops.length;
+  let res = await patch(id, was.version, newTitle, ops);
+  if (res.status === 405 || res.status === 404) {
+    // Geen PATCH op deze server: zoals vroeger het hele project.
+    if (res.status === 405) noPatch = true;
+    return putWhole(id, title, data);
+  }
+  if (res.status === 409) {
+    // Een ander venster of een andere computer sloeg intussen op. Onze wijziging op
+    // hun versie zetten, zodat allebei blijft staan; past dat niet, dan het geheel
+    // (dan wint dit venster, zoals vroeger bij elke opslag).
+    const now = await api(`/api/songs/${id}`).catch(() => null);
+    const row = now?.ok ? ((await now.json()) as { data: SongData; version?: number }) : null;
+    let ok = false;
+    if (row && typeof row.version === "number") {
+      try {
+        const moved = rebase(ops, was.data, row.data);
+        apply(structuredClone(row.data), moved);
+        res = await patch(id, row.version, title, moved);
+        ok = res.ok;
+      } catch {}
+    }
+    if (!ok) return putWhole(id, title, data);
+    saveStats.mode = "rebase";
+  } else if (!res.ok) throw new Error(`opslaan: ${res.status}`);
+  else saveStats.mode = "patch";
+  const j = (await res.json().catch(() => ({}))) as { version?: number };
+  sent.set(id, { data: structuredClone(data), title, version: typeof j.version === "number" ? j.version : null });
+}
+
 export const serverBackend: ProjectBackend = {
   local: false,
   ...browserAudio,
-  async save(id, _challengeId, title, data) {
-    const res = await api(`/api/songs/${id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, data }),
-    });
-    if (!res.ok) throw new Error(`opslaan: ${res.status}`);
+  opened(song) {
+    const v = (song as { version?: unknown }).version;
+    sent.set(song.id, { data: structuredClone(song.data), title: song.title, version: typeof v === "number" ? v : null });
+  },
+  flush(id, _challengeId, title, data) {
+    const was = sent.get(id);
+    let method = "PUT";
+    let body: string;
+    if (was && was.version !== null && !noPatch) {
+      const ops = diff(was.data, data);
+      if (!ops.length && title === was.title) return;
+      // `force`: ook als een opslag die nu onderweg is al aankwam (de bewerkingen zetten waarden, dus dubbel kan geen kwaad).
+      method = "PATCH";
+      body = JSON.stringify({ base: was.version, force: true, ops, title });
+    } else body = JSON.stringify({ title, data });
+    // Een keepalive-verzoek mag hoogstens 64 KB zijn; een wijziging is bijna altijd veel kleiner.
+    if (body.length > 60_000) return;
+    void api(`/api/songs/${id}`, { method, keepalive: true, headers: { "Content-Type": "application/json" }, body }).catch(() => {});
+  },
+  save(id, _challengeId, title, data) {
+    // Achter de vorige aan; een mislukte vorige houdt deze niet tegen.
+    const run = (queue.get(id) ?? Promise.resolve()).catch(() => {}).then(() => saveToServer(id, title, data));
+    queue.set(id, run);
+    return run;
   },
   async listTakes(songId) {
     const res = await api(`/api/takes?songId=${songId}`);
@@ -119,7 +218,7 @@ export async function localTakes(songId: string): Promise<Take[]> {
 export async function createLocalProject(p: { title: string; challengeId: string; data: SongData }): Promise<string> {
   const now = new Date();
   const id = crypto.randomUUID();
-  await putLocalProject({ id, userId: null, title: p.title, challengeId: p.challengeId, data: p.data, createdAt: now, updatedAt: now });
+  await putLocalProject({ id, userId: null, title: p.title, challengeId: p.challengeId, data: p.data, version: 0, createdAt: now, updatedAt: now });
   return id;
 }
 
@@ -140,7 +239,7 @@ export const localBackend: ProjectBackend = {
   ...browserAudio,
   async save(id, challengeId, title, data) {
     const old = await localProject(id);
-    await putLocalProject({ id, userId: null, challengeId, title: title.slice(0, 120), data, createdAt: old?.createdAt ?? new Date(), updatedAt: new Date() });
+    await putLocalProject({ id, userId: null, challengeId, title: title.slice(0, 120), data, version: 0, createdAt: old?.createdAt ?? new Date(), updatedAt: new Date() });
   },
   listTakes: localTakes,
   async addTake(meta) {

@@ -9,7 +9,7 @@ export const users = pgTable("users", {
   /** Leeg bij een account dat alleen via Google of Discord inlogt. */
   passwordHash: text("password_hash"),
   /** Persoonlijke voorkeuren die met je meegaan naar elke computer (de indeling van de studio). */
-  prefs: jsonb("prefs").$type<{ layout?: unknown }>(),
+  prefs: jsonb("prefs").$type<{ layout?: unknown; workspaces?: unknown }>(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -61,6 +61,8 @@ export const songs = pgTable("songs", {
   challengeId: text("challenge_id").notNull(),
   title: text("title").notNull(),
   data: jsonb("data").$type<SongData>().notNull(),
+  /** Telt bij elke keer opslaan op; een wijziging komt alleen aan tegen de versie die de server heeft (drizzle/0007). */
+  version: integer("version").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

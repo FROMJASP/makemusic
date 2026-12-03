@@ -145,6 +145,19 @@ pub fn project_write(p: State<Projects>, file: String, json: String, stamp: Stri
     project::write(&f, &json, &stamp)
 }
 
+/// Het project opslaan als ruwe bytes (vanaf 0.45.0): pad en tijd in headers (`x-file`,
+/// `x-stamp`). Scheelt bij een groot project het inpakken van de json als string in json
+/// (aanhalingstekens escapen en weer terug). Zelfde atomische regel als `project_write`.
+#[tauri::command]
+pub fn project_write_raw(p: State<Projects>, request: Request) -> Result<(), String> {
+    let InvokeBody::Raw(bytes) = request.body() else { return Err("verwacht ruwe bytes".into()) };
+    let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(|s| percent_decode(s));
+    let f = PathBuf::from(h("x-file").ok_or("x-file ontbreekt")?);
+    p.check(&f)?;
+    let json = std::str::from_utf8(bytes).map_err(|_| "geen utf-8".to_string())?;
+    project::write(&f, json, &h("x-stamp").unwrap_or_default())
+}
+
 /// Geluid in het project. Ruwe bytes; map, submap, naam en extensie in headers
 /// (`x-dir`, `x-sub`, `x-name`, `x-ext`). Geeft het pad binnen het project terug.
 #[tauri::command]

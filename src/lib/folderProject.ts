@@ -71,7 +71,7 @@ export class FolderProject {
 
   song(): Song {
     const p = this.proj;
-    return { id: p.id, userId: null, title: p.title, challengeId: p.challengeId, data: p.data, createdAt: new Date(p.createdAt), updatedAt: new Date(p.updatedAt) };
+    return { id: p.id, userId: null, title: p.title, challengeId: p.challengeId, data: p.data, version: 0, createdAt: new Date(p.createdAt), updatedAt: new Date(p.updatedAt) };
   }
 
   takes(): Take[] {
@@ -148,6 +148,11 @@ export class FolderProject {
     save: async (_id, challengeId, title, data) => {
       this.proj = { ...this.proj, challengeId, title: title.slice(0, 120), data };
       await this.persist();
+    },
+    // Venster dicht: het verzoek gaat meteen naar de app, die schrijft ook als het scherm weg is.
+    flush: (_id, challengeId, title, data) => {
+      this.proj = { ...this.proj, challengeId, title: title.slice(0, 120), data };
+      void this.persist().catch(() => {});
     },
     listTakes: async () => this.takes(),
     addTake: async (meta) => {
