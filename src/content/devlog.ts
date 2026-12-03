@@ -26,7 +26,7 @@ export const DEVLOG: DevlogEntry[] = [
   },
   {
     date: "2026-12-04",
-    version: "0.79.0",
+    version: "0.80.0",
     title: "OhMyDAW on your tablet, and touch",
     items: [
       "Open the Edit window and the Mix of your session on an iPad or Android tablet, in the browser. Pair it once like a phone (Setup > Remote), then tap Edit on the remote page, or go to /studio/tablet/ on the same address.",

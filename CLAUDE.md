@@ -201,7 +201,7 @@ nooit een tweede.
   Telefoon: `/remote/` (`src/app/(remote)`, `Phone.tsx`, `phone.css`): Transport, Mixer, Markers, Keys, Record; manifest voor
   het beginscherm. De tablet-sessie bouwt hierop. Test: `.qa-out/site/remote.mjs` (`SAME=1`: pagina uit de server zelf),
   `cargo test -p ohmydaw-remote`.
-- **Aanraken en tablet** (4-12-2026, app 0.79.0, alles in `docs/tablet.md`). Aanraken in Edit: `useTouch.ts` (alleen
+- **Aanraken en tablet** (4-12-2026, app 0.80.0, alles in `docs/tablet.md`). Aanraken in Edit: `useTouch.ts` (alleen
   `pointerType` touch; een vinger is de muis, twee vingers knijpen en scrollen, lang drukken 500 ms opent het menu en zet
   op een stuk de cursor op de vinger), `touch.css` (`.edit { touch-action: none }`, grotere vlakken bij `pointer: coarse`;
   een nieuw onderdeel dat met de vinger te klein is: een regel daar). De tablet-pagina `/studio/tablet/` (`Tablet.tsx`) is
