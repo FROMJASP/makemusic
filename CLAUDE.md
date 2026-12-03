@@ -230,6 +230,14 @@ nooit een tweede.
   "Layout settings horen hier helemaal niet in te staan"). Per computer in `ohmydaw-layout`, met een account in `users.prefs`
   (`/api/prefs`, migratie `drizzle/0005_prefs.sql`, op prod en dev gedraaid),
   exporteren en importeren als json. Hoort bij de persoon, niet bij het project.
+- **Menubalk van macOS** (3-12-2026, 0.55.0, Jasper: "omdat we een native hebben: moeten we niet de toolbar van het OS
+  gebruiken?"): `AppMenu.tsx` (in `HotkeysProvider`, alleen app + Mac + venster `main`) bouwt OhMyDAW, File, Edit, Track,
+  View, Transport, Tools, Window, Help met de Tauri-menu-API; `html.native-menu` verbergt dan de menu's in het venster.
+  Windows en Linux houden hun eigen balk. Eén bron: items zijn ids (`cmd:<CommandId>`, `view:*`, `ws:*`, `file:*`), wie
+  ze kan meldt zich met `setMenuOwner` (EditWindow, Dashboard, StudioMenus; `src/lib/appMenu.ts`); zonder handler grijs.
+  Sneltoetsen uit jouw set (`accelOf`, alleen met Cmd/Ctrl/Alt, anders pakt de Mac ze ook in tekstvelden af); een toets
+  die de pagina al afhandelde doet het menu niet nog eens (`runMenu`). Nieuw commando: ook in `AppMenu.tsx` zetten.
+  Test zonder app: `.qa-out/site/appmenu.mjs` (nagebootste Tauri, klikt items aan).
 - **Menu's**: één tegelijk open (`data-menu` en `src/lib/menus.ts`); ruime regels
   (vinkje in een vaste kolom, sneltoets rechts). Spoorkoppen kunnen de inserts tonen
   (`Layout.trackInserts`, `TrackInserts` in EditWindow, `.edit.with-ins`).

@@ -15,6 +15,15 @@ export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
     version: "0.55.0",
+    title: "The Mac menu bar",
+    items: [
+      "On a Mac, OhMyDAW now uses the menu bar at the top of the screen: File, Edit, Track, View, Transport, Tools, Window and Help, with your own shortcuts next to each command. The menus inside the window are gone there.",
+      "Help > Search finds any command. Windows and Linux keep the menus in the window.",
+    ],
+  },
+  {
+    date: "2026-12-03",
+    version: "0.55.0",
     title: "Drums are an instrument",
     items: [
       "There's no separate drum track anymore. Any track becomes a drum track when you pick Drums as its instrument: from the instrument button, right-click the track header (Instrument…), the insert menu in the mixer, or the sequencer itself.",
