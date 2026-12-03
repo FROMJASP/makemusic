@@ -27,7 +27,7 @@ export const DEVLOG: DevlogEntry[] = [
     media: [{ src: "/devlog/remote.jpg", alt: "Four phone screens: transport with a large position, a mixer with Guitar and Master, a page of buttons, and a large record button", caption: "Transport, mixer, your own buttons and the record screen." }],
   },  {
     date: "2026-12-03",
-    version: "0.74.0",
+    version: "0.76.0",
     title: "Pin tracks, Undo History, rename many at once",
     items: [
       "Pin a track to the top: right-click its header, its row in the track list or its name in the mixer and pick Pin to top. It stays in view while you scroll through the rest of the session. Pin as many as you like; in the mixer and in vertical edit they stay on the left. Click the pin to let go.",
