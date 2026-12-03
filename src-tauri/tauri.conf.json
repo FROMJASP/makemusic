@@ -5,7 +5,8 @@
   "identifier": "com.ohmydaw.app",
   "build": {
     "devUrl": "http://localhost:4027",
-    "frontendDist": "https://ohmydaw.com"
+    "frontendDist": "../.studio-out",
+    "beforeBuildCommand": "node scripts/build-studio.mjs"
   },
   "app": {
     "windows": [

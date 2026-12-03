@@ -5,6 +5,7 @@
 // de details kopiëren. Gebruikt door app/global-error.tsx en (studio)/error.tsx.
 
 import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
 
 async function appVersion(): Promise<string> {
   try {
@@ -28,7 +29,7 @@ export function ErrorScreen({ error, retry }: { error: Error & { digest?: string
       setApp(v);
       if (sent) return;
       sent = true;
-      void fetch("/api/client-error", {
+      void api("/api/client-error", {
         method: "POST",
         body: JSON.stringify({ message: `${error.name}: ${error.message}`, stack: error.stack, digest: error.digest, url: location.href, app: v }),
       }).catch(() => {});

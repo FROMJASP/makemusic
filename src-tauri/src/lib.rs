@@ -13,6 +13,7 @@ use ohmydaw_engine::{Engine, EngineConfig, Recording, RunningInfo, Status};
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{Manager, State};
 
+mod auth;
 mod projects;
 use projects::Projects;
 
@@ -518,6 +519,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            auth::auth_token_get,
+            auth::auth_token_set,
             plugins_scan,
             engine_plugin_state,
             engine_plugin_set_state,

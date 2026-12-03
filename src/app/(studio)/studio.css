@@ -2086,3 +2086,7 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 /* Een plug-in van anderen in het effectvenster: maker, en of hij laadde. */
 .studio .fxwin .fxplug { display: flex; justify-content: space-between; gap: 8px; color: var(--ink3, var(--ink2)); }
 .studio .fxwin .fxplug .err { color: #e5675b; }
+
+/* Verhuizen van de opslag van het oude adres (CarryOver.tsx, app 0.32.0). */
+.studio.carrying { display: grid; place-items: center; }
+.studio.carrying .carry-note { color: var(--ink-3, #9a9aa0); font-size: 13px; }

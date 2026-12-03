@@ -1,7 +1,8 @@
 //! Projecten als map op schijf (docs/projectmappen.md, stap 1). Het rekenwerk
 //! staat in de crate `ohmydaw-project`; hier alleen de commando's voor het scherm.
 //!
-//! Het scherm komt van ohmydaw.com. Een pagina mag daarom nooit zelf een pad
+//! Het scherm kwam tot en met 0.31 van ohmydaw.com en kan dat bij `pnpm desktop`
+//! nog steeds (van de dev-server). Een pagina mag daarom nooit zelf een pad
 //! verzinnen: het mag alleen in de standaardmap en in mappen die de gebruiker
 //! zelf in een venster koos. Die vensters opent de app (hier, in Rust), niet de
 //! pagina, en de lijst gekozen mappen staat in de app (`project-roots.json`).

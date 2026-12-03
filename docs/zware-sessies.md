@@ -195,8 +195,8 @@ gedaan.
    Alle volgende stappen worden met deze cijfers vergeleken.
 1. **Opnemen per kanaal, met RF64 en peakbestanden.** (Af, 3-12-2026, app 0.29.0.) Eerst, omdat je nu bij veel ingangen opnames
    kunt verliezen. Ook de grenzen van 64 omhoog.
-2. **De studio in de app** (zie hieronder). Lost de herlaadproblemen op en maakt offline werken
-   mogelijk.
+2. **De studio in de app** (Af, 3-12-2026, app 0.33.0; zie hieronder). Lost de herlaadproblemen op en
+   maakt offline werken mogelijk.
 3. **Afspelen van schijf.** Geheugen los van de lengte; openen gaat snel omdat niets vooraf geladen
    hoeft te worden.
 4. **Golfvormen uit peakbestanden**, ook voor oude takes: die worden één keer op de achtergrond
@@ -235,3 +235,33 @@ bij elke stap draaien: geen enkele stap mag de klank veranderen.
   een oude app heeft.
 - **Ontwikkelen.** `pnpm desktop` blijft de dev-server op :4027 laden (`devUrl`), dus snel werken met
   HMR blijft. Headless testen op mini.ohmydaw.com blijft ook werken.
+
+### Zo is het gebouwd (3-12-2026, app 0.33.0)
+
+- **Eén set componenten, twee bouwsels.** `pnpm build` blijft de server (site, API, en de studio voor
+  apps tot en met 0.32 en voor dev/mini). `node scripts/build-studio.mjs` maakt `.studio-out/`: Next met
+  `output: "export"`, `pageExtensions: ["studio.tsx"]` (alleen `*.studio.tsx` telt dan als pagina of
+  layout), eigen `distDir` (raakt `.next` van de dev-server niet) en `NEXT_PUBLIC_STUDIO_STATIC=1`.
+  `src-tauri/tauri.conf.json`: `frontendDist: "../.studio-out"`, `beforeBuildCommand` bouwt hem.
+- **Adressen.** De export kent geen pagina per id: `/studio/project?id=` en `/studio/local?id=`
+  (`src/lib/studioHref.ts`); `/studio/file?path=` en `/studio/mixer` bestaan al zo. De pagina's halen hun
+  data zelf op (`StaticStudio.tsx`: `/api/account`, `/api/projects`, `/api/songs/[id]`, `/api/takes`).
+- **Server actions zijn API-routes**: `/api/auth/{login,signup,logout,forgot,reset}`, `/api/account`
+  (GET wie, DELETE account weg), `POST /api/projects`, `/api/projects/adopt`, `DELETE /api/songs/[id]`.
+  Client-code praat via `api()` in `src/lib/api.ts`: op de site een gewone fetch, in de app naar
+  ohmydaw.com met `Authorization: Bearer`.
+- **Token.** `currentUser` leest de Authorization-header, anders de cookie. Inloggen in de app vraagt
+  `token: true` (ook `/api/auth/app` na de browserkoppeling) en bewaart het via `auth_token_set`
+  (`src-tauri/src/auth.rs`): een bestand met 0600 in de map van de app, nog niet de sleutelhanger (zonder
+  Developer ID vraagt macOS na elke update opnieuw om toestemming). `src/proxy.ts` zet CORS voor
+  `tauri://localhost`, `http://tauri.localhost` en localhost (tests), zonder credentials.
+- **Verhuizen van de opslag.** Opslag hoort bij een adres; de oude app gebruikte https://ohmydaw.com.
+  De nieuwe opent één keer een verborgen venster `carry` op `/carry` (`src/lib/carry.ts`) dat
+  localStorage, IndexedDB `makemusic` (projects, takemeta, takes in stukken van 2 MB) en een token
+  stuurt. Wat de nieuwe versie al had wint. Zonder internet na 15 s door, volgende start opnieuw.
+- **Links naar buiten** (devlog, Discord, broncode) opent de app in de systeembrowser (`StaticShell`).
+- **Testen**: `node scripts/build-studio.mjs && node scripts/serve-studio.mjs` (poort 4097, terugval
+  zoals Tauri), dan `.qa-out/site/static-studio.mjs <token>` (tegen mini), `.qa-out/site/carry.mjs`
+  (verhuizing met nagebootste Tauri) en `.qa-out/site/server-studio.mjs` (servervariant, cookie).
+- **Nog niet**: offline wachtrij voor projecten van je account (nu: melding, mapprojecten werken
+  gewoon), de studio van de server halen (pas als bijna niemand nog een app van voor 0.33 heeft).

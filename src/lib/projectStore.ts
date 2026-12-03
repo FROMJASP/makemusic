@@ -8,6 +8,7 @@
 import type { Song, Take } from "@/db/schema";
 import type { SongData } from "@/lib/song";
 import { putTake, removeTake, runIn } from "@/lib/takeStore";
+import { api } from "@/lib/api";
 
 /** Wat een nieuwe opname of een geïmporteerd bestand bij zich heeft. */
 export interface TakeMeta {
@@ -55,7 +56,7 @@ export const serverBackend: ProjectBackend = {
   local: false,
   ...browserAudio,
   async save(id, _challengeId, title, data) {
-    const res = await fetch(`/api/songs/${id}`, {
+    const res = await api(`/api/songs/${id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title, data }),
@@ -63,17 +64,17 @@ export const serverBackend: ProjectBackend = {
     if (!res.ok) throw new Error(`opslaan: ${res.status}`);
   },
   async listTakes(songId) {
-    const res = await fetch(`/api/takes?songId=${songId}`);
+    const res = await api(`/api/takes?songId=${songId}`);
     return res.ok ? res.json() : [];
   },
   async addTake(meta) {
     const form = new FormData();
     for (const [k, v] of Object.entries(meta)) form.set(k, String(v));
-    const res = await fetch("/api/takes", { method: "POST", body: form });
+    const res = await api("/api/takes", { method: "POST", body: form });
     return res.ok ? res.json() : null;
   },
   async deleteTake(id) {
-    await fetch(`/api/takes/${id}`, { method: "DELETE" });
+    await api(`/api/takes/${id}`, { method: "DELETE" });
   },
 };
 

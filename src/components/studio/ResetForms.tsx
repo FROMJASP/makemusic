@@ -4,11 +4,27 @@
 // nieuw wachtwoord. Zelfde stijl als het inlogscherm.
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useState } from "react";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
-import { requestReset, resetPassword, type AuthState } from "@/app/(studio)/login/actions";
+import { postAuth, type AuthState } from "@/components/studio/LoginForm";
 import { Brand } from "@/components/Brand";
+
+/** Een formulier dat naar een auth-route gaat; `done` krijgt een geslaagd antwoord. */
+function useAuthForm(path: string, done?: () => void) {
+  const [state, setState] = useState<AuthState>({});
+  const [busy, setBusy] = useState(false);
+  const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true);
+    const form = Object.fromEntries([...new FormData(e.currentTarget).entries()].map(([k, v]) => [k, String(v)]));
+    const r = await postAuth(path, form);
+    setBusy(false);
+    setState(r);
+    if (!r.error) done?.();
+  };
+  return { state, busy, onSubmit: (e: React.FormEvent<HTMLFormElement>) => void onSubmit(e) };
+}
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -21,14 +37,14 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 export function ForgotForm({ lang }: { lang: Lang }) {
   const s = STUDIO[lang];
-  const [state, action, busy] = useActionState<AuthState, FormData>(requestReset, {});
+  const { state, busy, onSubmit } = useAuthForm("/api/auth/forgot");
   return (
     <Shell>
       <h1>{s.authForgotTitle}</h1>
       {state.sent ? (
         <p className="note">{s.authForgotSent}</p>
       ) : (
-        <form action={action} className="fm">
+        <form onSubmit={onSubmit} className="fm">
           <p className="note">{s.authForgotIntro}</p>
           <label>
             <span>{s.authEmail}</span>
@@ -45,11 +61,11 @@ export function ForgotForm({ lang }: { lang: Lang }) {
 
 export function ResetForm({ lang, token }: { lang: Lang; token: string }) {
   const s = STUDIO[lang];
-  const [state, action, busy] = useActionState<AuthState, FormData>(resetPassword, {});
+  const { state, busy, onSubmit } = useAuthForm("/api/auth/reset", () => window.location.assign("/studio"));
   return (
     <Shell>
       <h1>{s.authResetTitle}</h1>
-      <form action={action} className="fm">
+      <form onSubmit={onSubmit} className="fm">
         <input type="hidden" name="token" value={token} />
         <label>
           <span>{s.authNewPassword}</span>

@@ -6,6 +6,7 @@ import { audioContext } from "./audio";
 import { getTake, hasTake } from "./takeStore";
 import type { Take } from "@/db/schema";
 import { resample } from "./varispeed";
+import { api } from "@/lib/api";
 
 /** Een aaneengesloten stuk uit één opname, in maten van het hele stuk. */
 export interface Slice {
@@ -66,7 +67,7 @@ function bufferFor(ctx: AudioContext, id: string): Promise<AudioBuffer> {
     pending = getTake(id)
       .then(async (local) => {
         if (local) return local.arrayBuffer();
-        const res = await fetch(`/api/takes/${id}`);
+        const res = await api(`/api/takes/${id}`);
         if (!res.ok) throw new Error("opname staat niet op deze computer");
         return res.arrayBuffer();
       })

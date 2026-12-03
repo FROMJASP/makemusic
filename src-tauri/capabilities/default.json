@@ -1,10 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Het hoofdvenster en het losse Mix-venster mogen de geluidsmotor aansturen en zichzelf bijwerken, ook als de pagina van onze eigen servers komt.",
+  "description": "Het hoofdvenster en het losse Mix-venster mogen de geluidsmotor aansturen en zichzelf bijwerken. Vanaf 0.32.0 komt hun scherm uit de app zelf; de remote-adressen zijn er voor het verborgen venster carry (ohmydaw.com/carry, de verhuizing van de opslag van het oude adres) en voor pnpm desktop tegen mini.",
   "windows": [
     "main",
-    "mix"
+    "mix",
+    "carry"
   ],
   "remote": {
     "urls": [

@@ -1,8 +1,10 @@
 // Accounts en sessies. Geen dienst van buiten: wachtwoorden worden met scrypt
 // (ingebouwd in Node) gehasht met een eigen zout, en een sessie is een
 // willekeurig token in een httpOnly-cookie waarvan alleen de sha256 in de
-// database staat. Elke pagina, actie en API-route die bij een project komt
-// vraagt hier wie er ingelogd is; de proxy doet niets met inloggen.
+// database staat. De desktop-app (vanaf 0.32.0, eigen scherm) stuurt hetzelfde
+// soort token als `Authorization: Bearer` mee in plaats van een cookie. Elke
+// pagina en API-route die bij een project komt vraagt hier wie er ingelogd is;
+// de proxy doet alleen CORS voor de app, niets met inloggen.
 
 import "server-only";
 import { cache } from "react";
@@ -36,26 +38,39 @@ export async function checkPassword(password: string, stored: string): Promise<b
 
 const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
 
-/** Een nieuwe sessie voor iemand, en de cookie erbij. */
-export async function startSession(userId: string) {
+/** Een nieuwe sessie, zonder cookie: het token zelf (voor de app, die het in zijn eigen opslag bewaart). */
+export async function createSessionToken(userId: string): Promise<{ token: string; expiresAt: Date }> {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400_000);
   await db.insert(sessions).values({ id: tokenHash(token), userId, expiresAt });
+  return { token, expiresAt };
+}
+
+/** Een nieuwe sessie voor iemand, en de cookie erbij. */
+export async function startSession(userId: string) {
+  const { token, expiresAt } = await createSessionToken(userId);
   const store = await cookies();
   const secure = (await headers()).get("x-forwarded-proto") === "https" || process.env.NODE_ENV === "production";
   store.set(SESSION_COOKIE, token, { httpOnly: true, secure, sameSite: "lax", path: "/", expires: expiresAt });
 }
 
+/** Het token van dit verzoek: de Authorization-header van de app, anders de cookie. */
+async function requestToken(): Promise<string | null> {
+  const auth = (await headers()).get("authorization");
+  if (auth?.toLowerCase().startsWith("bearer ")) return auth.slice(7).trim() || null;
+  return (await cookies()).get(SESSION_COOKIE)?.value ?? null;
+}
+
 export async function endSession() {
-  const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
+  const token = await requestToken();
   if (token) await db.delete(sessions).where(eq(sessions.id, tokenHash(token)));
-  store.delete(SESSION_COOKIE);
+  const store = await cookies();
+  if (store.get(SESSION_COOKIE)) store.delete(SESSION_COOKIE);
 }
 
 /** Wie er ingelogd is, of null. Eén keer per verzoek opgezocht. */
 export const currentUser = cache(async (): Promise<Pick<User, "id" | "email" | "name"> | null> => {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  const token = await requestToken();
   if (!token) return null;
   const [row] = await db
     .select({ id: users.id, email: users.email, name: users.name })

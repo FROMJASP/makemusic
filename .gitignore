@@ -45,3 +45,6 @@ next-env.d.ts
 # Rust / Tauri
 /target
 /src-tauri/gen/schemas
+
+# statische studio voor de desktop-app (scripts/build-studio.mjs)
+/.studio-out/

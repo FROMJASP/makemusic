@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-03",
+    version: "0.33.0",
+    title: "The studio now lives inside the app",
+    items: [
+      "OhMyDAW no longer loads its screen from our website. Everything you see is part of the app on your computer, so it opens faster, a server update can never interrupt your session, and project folders, recording, mixing and exporting work without an internet connection.",
+      "Your settings, layouts, shortcuts and older recordings move over by themselves the first time you start this version, and you stay signed in.",
+      "Your account still syncs when you're online. Signing in with Google or Discord keeps going through your own browser.",
+    ],
+  },
+  {
+    date: "2026-12-03",
     version: "0.32.0",
     title: "Big plugin sessions, much lighter",
     items: [

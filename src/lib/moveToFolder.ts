@@ -11,6 +11,7 @@ import { localProject, localTakes } from "@/lib/projectStore";
 import { PROJECT_FORMAT, projectFiles, type ProjectFile } from "@/lib/projectFiles";
 import { rememberRecent } from "@/lib/recentProjects";
 import { getTake } from "@/lib/takeStore";
+import { api } from "@/lib/api";
 
 const MOVED = "ohmydaw-moved";
 
@@ -35,10 +36,10 @@ async function load(id: string, local: boolean): Promise<{ song: Pick<Song, "id"
     const song = await localProject(id);
     return song ? { song, takes: await localTakes(id) } : null;
   }
-  const res = await fetch(`/api/songs/${id}`);
+  const res = await api(`/api/songs/${id}`);
   if (!res.ok) return null;
   const song = await res.json();
-  const takes = (await fetch(`/api/takes?songId=${id}`).then((r) => (r.ok ? r.json() : []))) as Take[];
+  const takes = (await api(`/api/takes?songId=${id}`).then((r) => (r.ok ? r.json() : []))) as Take[];
   return { song, takes };
 }
 
@@ -47,7 +48,7 @@ async function audioOf(t: Take): Promise<Blob | null> {
   const here = await getTake(t.id);
   if (here) return here;
   if (t.storage === "server" && t.file) {
-    const res = await fetch(`/api/takes/${t.id}`).catch(() => null);
+    const res = await api(`/api/takes/${t.id}`).catch(() => null);
     if (res?.ok) return new Blob([await res.arrayBuffer()], { type: t.mime || "audio/webm" });
   }
   return null;

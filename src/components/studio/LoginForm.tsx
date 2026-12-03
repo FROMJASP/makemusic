@@ -5,11 +5,40 @@
 // Discord, als die aan staan.
 
 import { Brand } from "@/components/Brand";
-import { useActionState, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { hasEngine } from "@/lib/engine";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
-import { signIn, signUp, type AuthState } from "@/app/(studio)/login/actions";
+import { apiBase, apiSend, setAppToken, siteUrl, STATIC_STUDIO } from "@/lib/api";
+
+export interface AuthState {
+  error?: "invalid" | "exists" | "short" | "email" | "busy" | "expired";
+  sent?: boolean;
+}
+
+/** Alleen terug naar een pagina van onszelf, nooit naar een ander adres. */
+export function safeNext(v: string | null | undefined): string {
+  const s = String(v ?? "");
+  return s.startsWith("/") && !s.startsWith("//") ? s : "/studio";
+}
+
+/**
+ * Een formulier naar een auth-route. In de app (statische studio) vraagt het een
+ * token en bewaart dat; op de site zet de server de cookie.
+ */
+export async function postAuth(path: string, body: Record<string, unknown>): Promise<AuthState & { ok?: boolean }> {
+  try {
+    const r = await apiSend(path, "POST", STATIC_STUDIO ? { ...body, token: true } : body);
+    const j = (await r.json().catch(() => ({}))) as AuthState & { ok?: boolean; token?: string };
+    if (j.token) await setAppToken(j.token);
+    return j.ok || j.sent ? j : { error: j.error ?? "busy" };
+  } catch {
+    return { error: "busy" };
+  }
+}
+
+/** Het formulier als gewoon object. */
+const fields = (f: FormData) => Object.fromEntries([...f.entries()].map(([k, v]) => [k, String(v)]));
 
 export const PROVIDER_NAMES = { google: "Google", discord: "Discord" } as const;
 
@@ -33,10 +62,16 @@ export function LoginForm({ lang, next, startNew, providers, error }: {
 }) {
   const s = STUDIO[lang];
   const [creating, setCreating] = useState(startNew);
-  const [inState, inAction, inBusy] = useActionState<AuthState, FormData>(signIn, {});
-  const [upState, upAction, upBusy] = useActionState<AuthState, FormData>(signUp, {});
-  const state = creating ? upState : inState;
-  const busy = creating ? upBusy : inBusy;
+  const [state, setState] = useState<AuthState>({});
+  const [busy, setBusy] = useState(false);
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    const r = await postAuth(creating ? "/api/auth/signup" : "/api/auth/login", fields(new FormData(e.currentTarget)));
+    setBusy(false);
+    if (r.ok) window.location.assign(safeNext(next));
+    else setState(r);
+  }
 
   // In de desktop-app: Google en Discord in de browser van het systeem, want het
   // venster van de app kan geen passkeys en kent je sessie niet (src/lib/appLogin.ts).
@@ -48,8 +83,8 @@ export function LoginForm({ lang, next, startNew, providers, error }: {
     const href = e.currentTarget.href;
     try {
       const { openUrl } = await import("@tauri-apps/plugin-opener");
-      const r = (await fetch("/api/auth/app", { method: "POST", body: "{}" }).then((x) => x.json())) as { id: string; code: string };
-      const url = `${location.origin}/login/app?code=${encodeURIComponent(r.code)}&p=${p}`;
+      const r = (await apiSend("/api/auth/app", "POST", {}).then((x) => x.json())) as { id: string; code: string };
+      const url = `${STATIC_STUDIO ? apiBase() : location.origin}/login/app?code=${encodeURIComponent(r.code)}&p=${p}`;
       await openUrl(url);
       setPairGone(false);
       setPair({ ...r, url });
@@ -62,11 +97,15 @@ export function LoginForm({ lang, next, startNew, providers, error }: {
     if (!pair) return;
     let alive = true;
     const t = setInterval(async () => {
-      const r = (await fetch("/api/auth/app", { method: "POST", body: JSON.stringify({ id: pair.id }) })
+      // De statische studio vraagt een token; een venster van de server krijgt de cookie.
+      const r = (await apiSend("/api/auth/app", "POST", { id: pair.id, token: STATIC_STUDIO })
         .then((x) => x.json())
-        .catch(() => ({ status: "waiting" }))) as { status: string };
+        .catch(() => ({ status: "waiting" }))) as { status: string; token?: string };
       if (!alive) return;
-      if (r.status === "ok") window.location.assign(next);
+      if (r.status === "ok") {
+        if (r.token) await setAppToken(r.token);
+        window.location.assign(safeNext(next));
+      }
       else if (r.status === "gone") {
         setPair(null);
         setPairGone(true);
@@ -114,7 +153,7 @@ export function LoginForm({ lang, next, startNew, providers, error }: {
             <>
               <div className="prov">
                 {providers.map((p) => (
-                  <a key={p} className={`pbtn ${p}`} href={`/api/auth/${p}?next=${encodeURIComponent(next)}`} onClick={(e) => void viaBrowser(e, p)}>
+                  <a key={p} className={`pbtn ${p}`} href={`${apiBase()}/api/auth/${p}?next=${encodeURIComponent(next)}`} onClick={(e) => void viaBrowser(e, p)}>
                     <ProviderLogo p={p} />
                     {s.authWith(PROVIDER_NAMES[p])}
                   </a>
@@ -125,7 +164,7 @@ export function LoginForm({ lang, next, startNew, providers, error }: {
               <div className="or"><span>{s.authOr}</span></div>
             </>
           )}
-        <form action={creating ? upAction : inAction} className="fm">
+        <form onSubmit={(e) => void submit(e)} className="fm">
           <input type="hidden" name="next" value={next} />
           {creating && (
             <label>
@@ -142,9 +181,9 @@ export function LoginForm({ lang, next, startNew, providers, error }: {
             <input name="password" type="password" required minLength={creating ? 8 : 1} autoComplete={creating ? "new-password" : "current-password"} />
           </label>
           {state.error && <p className="err">{s.authErrors[state.error]}</p>}
-          {!creating && <a href="/login/forgot" className="forgot">{s.authForgot}</a>}
+          {!creating && <a href={siteUrl("/login/forgot")} className="forgot">{s.authForgot}</a>}
           <button className="b on big" type="submit" disabled={busy}>{creating ? s.authCreateButton : s.authSignInButton}</button>
-          <button type="button" className="switch" onClick={() => setCreating((v) => !v)}>
+          <button type="button" className="switch" onClick={() => { setCreating((v) => !v); setState({}); }}>
             {creating ? s.authHaveAccount : s.authNoAccount}
           </button>
         </form>

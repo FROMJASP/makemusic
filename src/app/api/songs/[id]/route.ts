@@ -7,16 +7,13 @@ import type { SongData } from "@/lib/song";
 
 export const runtime = "nodejs";
 
-/** Een project van je account, om het naar een map op deze computer te zetten. */
+/** Een project van je account: om te openen (de studio in de app) of naar een map op deze computer te zetten. */
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await currentUser();
   if (!user) return NextResponse.json({ error: "not signed in" }, { status: 401 });
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "bad id" }, { status: 400 });
-  const [row] = await db
-    .select({ id: songs.id, title: songs.title, challengeId: songs.challengeId, data: songs.data, createdAt: songs.createdAt, updatedAt: songs.updatedAt })
-    .from(songs)
-    .where(and(eq(songs.id, id), eq(songs.userId, user.id)));
+  const [row] = await db.select().from(songs).where(and(eq(songs.id, id), eq(songs.userId, user.id)));
   if (!row) return NextResponse.json({ error: "not yours" }, { status: 404 });
   return NextResponse.json(row);
 }
@@ -41,5 +38,15 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     .where(and(eq(songs.id, id), eq(songs.userId, user.id)))
     .returning({ id: songs.id });
   if (!rows.length) return NextResponse.json({ error: "not yours" }, { status: 404 });
+  return NextResponse.json({ ok: true });
+}
+
+/** Een project van je account weggooien (Projects, ×). */
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const user = await currentUser();
+  if (!user) return NextResponse.json({ error: "not signed in" }, { status: 401 });
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "bad id" }, { status: 400 });
+  await db.delete(songs).where(and(eq(songs.id, id), eq(songs.userId, user.id)));
   return NextResponse.json({ ok: true });
 }

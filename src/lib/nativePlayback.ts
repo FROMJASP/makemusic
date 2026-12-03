@@ -15,6 +15,7 @@ import type { Take } from "@/db/schema";
 import { tracksOf, type SongData } from "@/lib/song";
 import { renderStem } from "@/lib/bounce";
 import { stemIsStereo, stemKey, stemMembers, stemsNeeded, trimStem, type Stem } from "@/lib/nativeSpec";
+import { api } from "@/lib/api";
 
 const KEY = "ohmydaw-native-playback";
 const listeners = new Set<() => void>();
@@ -301,7 +302,7 @@ export async function ensureEngine(input = false): Promise<RunningInfo> {
 async function takeBytes(id: string): Promise<ArrayBuffer | null> {
   const local = await getTake(id);
   if (local) return local.arrayBuffer();
-  const res = await fetch(`/api/takes/${id}`);
+  const res = await api(`/api/takes/${id}`);
   return res.ok ? res.arrayBuffer() : null;
 }
 

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev --turbopack --port 4027",
     "build": "next build",
+    "build:studio": "node scripts/build-studio.mjs",
     "start": "next start",
     "lint": "eslint",
     "db:push": "dotenv -e .env.local -- drizzle-kit push",

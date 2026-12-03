@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // De statische studio voor de app (scripts/build-studio.mjs) en Rust-builds.
+    ".studio-out/**",
+    "target/**",
   ]),
 ]);
 

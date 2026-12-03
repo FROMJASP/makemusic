@@ -1,5 +1,21 @@
 import type { NextConfig } from "next";
 
+// De studio als statische build in de desktop-app (vanaf 0.32.0, `pnpm build:studio`).
+// Alleen bestanden *.studio.tsx tellen dan als pagina of layout (src/app/layout.studio.tsx,
+// (studio)/studio/page.studio.tsx, ...); de site, de API en de server-pagina's blijven
+// erbuiten. Een eigen distDir, zodat de dev-server in .next er geen last van heeft.
+const studioExport: NextConfig = {
+  output: "export",
+  distDir: process.env.STUDIO_OUT || ".studio-out",
+  pageExtensions: ["studio.tsx", "studio.ts"],
+  trailingSlash: true,
+  images: { unoptimized: true },
+  env: {
+    NEXT_PUBLIC_STUDIO_STATIC: "1",
+    NEXT_PUBLIC_API_BASE: process.env.STUDIO_API_BASE || "https://ohmydaw.com",
+  },
+};
+
 const nextConfig: NextConfig = {
   // Standalone-output: de Dockerfile kopieert alleen .next/standalone naar de
   // runner-laag, zodat het productie-image geen node_modules meesleept.
@@ -29,4 +45,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default process.env.STUDIO_EXPORT === "1" ? studioExport : nextConfig;

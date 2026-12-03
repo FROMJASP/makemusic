@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
-import { deleteAccount, signOut } from "@/app/(studio)/login/actions";
+import { api, apiBase, setAppToken, STATIC_STUDIO } from "@/lib/api";
 import { askConfirm } from "./Dialog";
 import { PROVIDER_NAMES } from "./LoginForm";
 import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
@@ -33,6 +33,27 @@ export interface Account {
   /** Welke inlog van buiten gekoppeld is, en welke er kunnen. */
   linked?: ("google" | "discord")[];
   providers?: ("google" | "discord")[];
+}
+
+/** Uitloggen: de sessie op de server weg, en in de app ook het token. */
+async function signOut() {
+  await api("/api/auth/logout", { method: "POST" }).catch(() => null);
+  await setAppToken(null);
+  window.location.assign("/login");
+}
+
+/**
+ * Google of Discord aan je account koppelen. Op de site via de cookie; in de app
+ * (eigen scherm, geen cookie) in de browser van het systeem, waar je met
+ * hetzelfde account ingelogd moet zijn.
+ */
+async function linkProvider(p: string) {
+  if (!STATIC_STUDIO) {
+    location.href = `/api/auth/${p}?link=1&next=${encodeURIComponent(location.pathname)}`;
+    return;
+  }
+  const { openUrl } = await import("@tauri-apps/plugin-opener");
+  await openUrl(`${apiBase()}/login?next=${encodeURIComponent(`/api/auth/${p}?link=1&next=/login/app?state=done`)}`);
 }
 
 export function StudioMenus({ lang, children, account, setupItems }: { lang: Lang; children?: React.ReactNode; account?: Account | null; setupItems?: React.ReactNode }) {
@@ -148,21 +169,22 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
                     )}
                   </span>
                   {(account.providers ?? []).filter((p) => !account.linked?.includes(p)).map((p) => (
-                    <button key={p} onClick={() => void (location.href = `/api/auth/${p}?link=1&next=${encodeURIComponent(location.pathname)}`)}>
+                    <button key={p} onClick={() => void linkProvider(p)}>
                       {s.authLink(PROVIDER_NAMES[p])}
                     </button>
                   ))}
-                  <form action={signOut}>
-                    <button type="submit">{s.signOut}</button>
-                  </form>
+                  <button onClick={() => void signOut()}>{s.signOut}</button>
                   <button
                     className="danger"
                     onClick={async () => {
                       setMenu(null);
                       const yes = await askConfirm(s.deleteAccountAsk, { title: s.deleteAccountTitle, ok: s.deleteAccountOk, danger: true });
                       if (!yes) return;
-                      const r = await deleteAccount();
-                      if (r.ok) window.location.replace("/studio");
+                      const r = await api("/api/account", { method: "DELETE" }).catch(() => null);
+                      if (r?.ok) {
+                        await setAppToken(null);
+                        window.location.replace("/studio");
+                      }
                     }}
                   >
                     {s.deleteAccount}…

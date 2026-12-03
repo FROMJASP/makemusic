@@ -608,8 +608,9 @@ nooit een tweede.
 - Een nieuwe desktop-versie uitbrengen: `git tag desktop-0.2.0 && git push
   origin desktop-0.2.0`. Een streepje in de versie (`-dev.1`) maakt er een
   proefversie van.
-- **Bijwerken gaat vanzelf.** Het scherm komt van de server en is dus altijd
-  nieuw na een deploy van main. De app eromheen (venster en motor) werkt zich
+- **Bijwerken gaat vanzelf.** Apps tot en met 0.32 laden het scherm van de server (altijd
+  nieuw na een deploy van main); vanaf 0.33.0 zit het scherm in de app en komt het nieuwe
+  scherm met een nieuwe desktopversie. De app eromheen (venster en motor) werkt zich
   bij via de updater: hij leest `latest.json` uit de nieuwste gewone release
   (proefversies tellen niet mee) en meldt rechtsonder dat er een nieuwe versie
   is; onder Instellingen staat de versie en "Zoek naar updates"
@@ -632,6 +633,18 @@ nooit een tweede.
   .deb of .rpm. Er wordt geen .msi meer gemaakt (WiX wil geen proefversies).
 
 ## Desktop-app
+
+- **De studio zit in de app** (3-12-2026, 0.33.0, stap 2 van `docs/zware-sessies.md`; details daar).
+  `pnpm build:studio` maakt `.studio-out/` (Next-export, alleen `*.studio.tsx` telt, eigen distDir, raakt
+  `.next` niet), `frontendDist` in tauri.conf.json. Data via `api()` (`src/lib/api.ts`) met
+  `Authorization: Bearer` naar ohmydaw.com; token in een bestand van de app (`auth_token_get/set`,
+  `src-tauri/src/auth.rs`); CORS in `src/proxy.ts`. Geen server actions meer: alles API-routes
+  (`/api/auth/*`, `/api/account`, `/api/projects`). Projectadressen via `projectHref`/`localHref`
+  (`/studio/project?id=` in de app). Opslag van het oude adres verhuist één keer via het verborgen
+  venster `carry` (`src/lib/carry.ts`, pagina `/carry`). De server blijft de studio serveren voor apps
+  tot en met 0.32, dev, mini en `pnpm desktop` (devUrl). Nieuwe client-code: nooit kale
+  `fetch("/api/...")`, altijd `api()`; links naar de site met `siteUrl()`. Testen:
+  `scripts/serve-studio.mjs` (4097) plus `.qa-out/site/static-studio.mjs`, `carry.mjs`, `server-studio.mjs`.
 
 - **Starten**: `pnpm desktop` (Tauri, laadt de dev-server op :4027 in een
   venster). Rust staat in `~/.cargo`, niet in het shellprofiel: eerst

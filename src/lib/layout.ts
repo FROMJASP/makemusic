@@ -4,6 +4,8 @@
 // de server (zodat je op een andere computer je eigen indeling hebt), en als
 // bestand te exporteren en importeren.
 
+import { api } from "@/lib/api";
+
 export const PANELS = ["inspector", "tracks", "panel"] as const;
 export type PanelId = (typeof PANELS)[number];
 export const ACCENTS = ["neutral", "blue", "green", "orange", "purple"] as const;
@@ -240,14 +242,14 @@ export const ACCENT_SCRIPT = `try{var l=JSON.parse(localStorage.getItem(${JSON.s
 /** Naar de server, als er iemand ingelogd is (anders weigert die stil). */
 async function pushLayout(l: Layout) {
   try {
-    await fetch("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ layout: l }) });
+    await api("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ layout: l }) });
   } catch {}
 }
 
 /** Bij het openen met een account: de indeling van de server, als die nieuwer is. */
 export async function pullLayout() {
   try {
-    const r = await fetch("/api/prefs");
+    const r = await api("/api/prefs");
     if (!r.ok) return;
     const j = (await r.json()) as { layout?: unknown };
     if (!j.layout) {

@@ -17,7 +17,8 @@ import Link from "next/link";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO } from "@/i18n/studio";
 import type { Key } from "@/lib/theory";
-import { adoptLocalProject, createProject, deleteProject } from "@/app/(studio)/studio/actions";
+import { api, apiSend, STATIC_STUDIO, siteUrl } from "@/lib/api";
+import { localHref, projectHref } from "@/lib/studioHref";
 import { CHALLENGES } from "@/content/challenges";
 import { projectFromForm } from "@/lib/newProject";
 import { PROJECT_RATES } from "@/lib/song";
@@ -70,7 +71,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
   useEffect(() => {
     if (!account || !q) return;
     const t = setTimeout(() => {
-      void fetch(`/api/projects?q=${encodeURIComponent(q)}`)
+      void api(`/api/projects?q=${encodeURIComponent(q)}`)
         .then((r) => (r.ok ? r.json() : null))
         .then((r: { rows: ProjectRow[]; next: Next } | null) => r && setFound({ q, ...r }));
     }, 250);
@@ -84,7 +85,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
     if (!nextCursor || loadingMore) return;
     setLoadingMore(true);
     const u = `/api/projects?at=${encodeURIComponent(nextCursor.at)}&id=${nextCursor.id}${searching ? `&q=${encodeURIComponent(q)}` : ""}`;
-    const r = (await fetch(u).then((x) => (x.ok ? x.json() : null)).catch(() => null)) as { rows: ProjectRow[]; next: Next } | null;
+    const r = (await api(u).then((x) => (x.ok ? x.json() : null)).catch(() => null)) as { rows: ProjectRow[]; next: Next } | null;
     if (r) {
       if (searching) setFound((f) => (f && f.q === q ? { q, rows: [...f.rows, ...r.rows], next: r.next } : f));
       else setMore((m) => ({ rows: [...(m?.rows ?? []), ...r.rows], next: r.next }));
@@ -117,7 +118,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
   const last = parseLastProject(useSyncExternalStore(noSubscribe, lastProjectRaw, () => null));
   // Net overgenomen staat een project even in beide lijsten; de server wint.
   const projects = [...localRows.filter((l) => !serverProjects.some((p) => p.id === l.id)), ...serverProjects].sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt));
-  const href = (p: ProjectRow) => (p.local ? `/studio/local/${p.id}` : `/studio/${p.id}`);
+  const href = (p: ProjectRow) => (p.local ? localHref(p.id) : projectHref(p.id));
 
   // In de app vanaf 0.15.0: projecten zijn mappen op schijf (docs/projectmappen.md).
   const [folders, setFolders] = useState(false);
@@ -193,11 +194,19 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
         .catch((err) => setFolderErr(String(err)));
       return;
     }
-    if (account) return;
     e.preventDefault();
-    const p = projectFromForm(new FormData(e.currentTarget), lang);
+    const form = new FormData(e.currentTarget);
+    if (account) {
+      // Bij je account, op de server.
+      void api("/api/projects", { method: "POST", body: form })
+        .then((r) => (r.ok ? (r.json() as Promise<{ id: string }>) : Promise.reject(new Error(String(r.status)))))
+        .then((r) => router.push(projectHref(r.id)))
+        .catch((err) => setFolderErr(String(err)));
+      return;
+    }
+    const p = projectFromForm(form, lang);
     if (!p) return;
-    void createLocalProject(p).then((id) => router.push(`/studio/local/${id}`));
+    void createLocalProject(p).then((id) => router.push(localHref(id)));
   }
 
   const [adopting, setAdopting] = useState(false);
@@ -205,16 +214,20 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
     setAdopting(true);
     for (const p of local) {
       const takes = await localTakes(p.id);
-      const ok = await adoptLocalProject(
-        { id: p.id, title: p.title, challengeId: p.challengeId, data: p.data, createdAt: new Date(p.createdAt).toISOString(), updatedAt: new Date(p.updatedAt).toISOString() },
+      const ok = await apiSend("/api/projects/adopt", "POST", {
+        project: { id: p.id, title: p.title, challengeId: p.challengeId, data: p.data, createdAt: new Date(p.createdAt).toISOString(), updatedAt: new Date(p.updatedAt).toISOString() },
         takes,
-      );
+      })
+        .then((r) => (r.ok ? (r.json() as Promise<{ ok: boolean }>) : { ok: false }))
+        .then((r) => r.ok, () => false);
       // Het geluid blijft hier staan: daar zoekt het project het ook met een account.
       if (ok) await deleteLocalProject(p.id, true);
     }
     setAdopting(false);
     loadLocal();
-    router.refresh();
+    // De statische studio in de app heeft geen server-pagina om te verversen.
+    if (STATIC_STUDIO) window.location.reload();
+    else router.refresh();
   }
 
   // Alleen als dat project er nog is.
@@ -269,7 +282,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
           </header>
 
           {formOpen && (
-            <form action={account && !folders ? createProject : undefined} onSubmit={createHere} className="pj-new">
+            <form onSubmit={createHere} className="pj-new">
               <label className="pj-name">
                 <input name="title" placeholder={s.untitled} maxLength={120} autoFocus />
               </label>
@@ -390,7 +403,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
                             if (p.local) void deleteLocalProject(p.id).then(loadLocal);
                             else {
                               setGone((g) => new Set(g).add(p.id));
-                              void deleteProject(p.id);
+                              void api(`/api/songs/${p.id}`, { method: "DELETE" });
                             }
                           }}
                         >
@@ -416,7 +429,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
               {s.joinDiscord}
             </a>
             <a href={SOURCE_URL} target="_blank" rel="noreferrer">{s.sourceCode}</a>
-            <Link href="/devlog">Devlog</Link>
+            <a href={siteUrl("/devlog")}>Devlog</a>
           </footer>
         </div>
       </div>
