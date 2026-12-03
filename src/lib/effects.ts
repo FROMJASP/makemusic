@@ -59,12 +59,15 @@ export const EFFECTS: Record<EffectType, ParamSpec[]> = {
     { key: "predelay", min: 0, max: 120, step: 1, def: 20, unit: "ms" },
     { key: "tone", min: 1000, max: 14000, step: 100, def: 6000, unit: "Hz", auto: false },
     { key: "mix", min: 0, max: 100, step: 1, def: 25, unit: "%" },
+    // Het droge signaal; 0 op een aux (alleen de galm).
+    { key: "dry", min: 0, max: 100, step: 1, def: 100, unit: "%" },
   ],
   delay: [
     { key: "time", min: 20, max: 2000, step: 1, def: 375, unit: "ms" },
     { key: "feedback", min: 0, max: 90, step: 1, def: 35, unit: "%" },
     { key: "tone", min: 500, max: 14000, step: 100, def: 4000, unit: "Hz" },
     { key: "mix", min: 0, max: 100, step: 1, def: 25, unit: "%" },
+    { key: "dry", min: 0, max: 100, step: 1, def: 100, unit: "%" },
   ],
   limiter: [
     { key: "ceiling", min: -12, max: 0, step: 0.1, def: -1, unit: "dB" },
@@ -217,17 +220,18 @@ export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
   }
   if (e.type === "reverb") {
     const dry = ctx.createGain();
+    const dryLvl = ctx.createGain();
     const wet = ctx.createGain();
     const pre = ctx.createDelay(0.5);
     const conv = ctx.createConvolver();
-    input.connect(dry).connect(output);
+    input.connect(dry).connect(dryLvl).connect(output);
     input.connect(pre).connect(conv).connect(wet).connect(output);
     let shape = "";
     return bound(
       input,
       output,
       e,
-      { mix: [lin(dry.gain, -0.5 / 100, 1), lin(wet.gain, 1 / 100)], predelay: [lin(pre.delayTime, 1 / 1000)] },
+      { mix: [lin(dry.gain, -0.5 / 100, 1), lin(wet.gain, 1 / 100)], dry: [lin(dryLvl.gain, 1 / 100)], predelay: [lin(pre.delayTime, 1 / 1000)] },
       (x) => {
         const next = `${p(x, "size")}:${p(x, "tone")}`;
         if (next !== shape) {
@@ -239,16 +243,18 @@ export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
   }
   // delay
   const dry = ctx.createGain();
+  const dryLvl = ctx.createGain();
   const wet = ctx.createGain();
   const delay = ctx.createDelay(2.5);
   const tone = ctx.createBiquadFilter();
   tone.type = "lowpass";
   const fb = ctx.createGain();
-  input.connect(dry).connect(output);
+  input.connect(dry).connect(dryLvl).connect(output);
   input.connect(delay).connect(tone).connect(wet).connect(output);
   tone.connect(fb).connect(delay);
   return bound(input, output, e, {
     mix: [lin(dry.gain, -0.5 / 100, 1), lin(wet.gain, 1 / 100)],
+    dry: [lin(dryLvl.gain, 1 / 100)],
     time: [lin(delay.delayTime, 1 / 1000)],
     feedback: [lin(fb.gain, 1 / 100)],
     tone: [lin(tone.frequency)],

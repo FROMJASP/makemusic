@@ -4,6 +4,7 @@ import type { Region } from "./regions";
 import type { DrumClip, DrumKit } from "./drums";
 import type { Effect } from "./effects";
 import type { Automation } from "./automation";
+import type { Send } from "./sends";
 import type { Instrument, MidiClip } from "./midi";
 
 export interface Bar {
@@ -51,6 +52,8 @@ export interface TrackSpec {
   phase?: boolean;
   /** De effecten in de inserts, van boven naar beneden. */
   inserts?: Effect[];
+  /** De sends onder de inserts: naar een ander spoor (een aux of groep), zie sends.ts. */
+  sends?: Send[];
   /**
    * Automation: per parameter (`volume`, `pan`, `fx:<effect>:<parameter>`) punten
    * in maten. Een lijn met punten gaat voor de fader of knop (zie automation.ts).

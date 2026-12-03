@@ -28,6 +28,7 @@ import { comboOf, formatCombo, conflictOf, assign, removeKey, normalize, reserve
 import { faderToDb, dbToFader, formatDb, formatPan } from "../src/lib/mixer";
 import { formatBbt, formatMinSec, formatLength, compForTrack, compWithPicks, compWithoutTake } from "../src/lib/timeline";
 import { renderPluck } from "../src/lib/pluckSynth";
+import { audibleOf, canSend, isAux, liveSends, parseSendKey, routeOrder, sendKey, withNewAux } from "../src/lib/sends";
 
 let failures = 0;
 
@@ -978,6 +979,58 @@ check("pan midden", formatPan(0), "0");
   check("midi: maten voor noten", [barsFor([n("x", 60, 0, 4)]), barsFor([n("x", 60, 3, 1.5)]), barsFor([])], [1, 2, 1]);
   check("midi: namen", [pitchName(60), pitchName(61), pitchName(21), pitchName(127)], ["C4", "C#4", "A0", "G9"]);
   check("midi: zwarte toetsen", [60, 61, 63, 64, 66, 70, 71].map(isBlackKey), [false, true, true, false, true, true, false]);
+}
+
+// ---- Sends en aux-sporen (sends.ts, docs/sends.md) -------------------------
+{
+  const T = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, channel: 0, armed: false, ...extra });
+  // gitaar en zang sturen naar de galm, zang ook naar de delay; de delay stuurt naar de galm.
+  // De galm zit in groep "fx"; bas zit in groep "ritme".
+  const tracks = [
+    T("gitaar", { sends: [{ id: "s1", to: "galm" }] }),
+    T("zang", { sends: [{ id: "s2", to: "galm", pre: true }, { id: "s3", to: "delay" }] }),
+    T("bas", { group: "ritme" }),
+    T("ritme", { kind: "group" }),
+    T("delay", { sends: [{ id: "s4", to: "galm" }] }),
+    T("galm", { group: "fx" }),
+    T("fx", { kind: "group" }),
+  ] as never[];
+  const song = { key: { tonic: "C", mode: "major" }, sections: [], tracks, regions: { gitaar: [{}], zang: [{}] } } as never;
+  check("sends: naar zichzelf mag niet", canSend(song, "galm", "galm"), false);
+  check("sends: galm terug naar zang is een kring", canSend(song, "galm", "zang"), false);
+  check("sends: galm naar delay is een kring (delay stuurt naar galm)", canSend(song, "galm", "delay"), false);
+  check("sends: groep fx naar zang is een kring (galm zit in fx)", canSend(song, "fx", "zang"), false);
+  check("sends: bas naar galm mag", canSend(song, "bas", "galm"), true);
+  check("sends: naar een spoor dat er niet is", canSend(song, "bas", "weg"), false);
+  // Een kring in de data zelf: de eerste wint, de tweede telt niet.
+  const kring = [T("a", { sends: [{ id: "x", to: "b" }] }), T("b", { sends: [{ id: "y", to: "a" }, { id: "z", to: "c" }] }), T("c")] as never[];
+  check("sends: kring in de data, eerste wint", [...liveSends(kring)].map(([k, v]) => [k, v.map((s) => s.id)]), [["a", ["x"]], ["b", ["z"]], ["c", []]]);
+  check("sends: naar een verwijderd spoor telt niet", liveSends([T("a", { sends: [{ id: "x", to: "weg" }] })] as never[]).get("a"), []);
+  check("sends: uitgezet klinkt niet", liveSends([T("a", { sends: [{ id: "x", to: "b", off: true }] }), T("b")] as never[]).get("a"), []);
+  // Uitgezet telt wel voor kringen: aanzetten mag nooit ineens een kring maken.
+  check("sends: uitgezet blokkeert een kring", canSend({ key: {}, sections: [], tracks: [T("a", { sends: [{ id: "x", to: "b", off: true }] }), T("b")] } as never, "b", "a"), false);
+  // Volgorde: bronnen eerst (laag 0), dan delay (1), galm (2: na delay), fx (3); ritme (1) na bas.
+  check("sends: volgorde van rekenen", routeOrder(tracks).map((r) => `${r.id}:${r.level}`), ["gitaar:0", "zang:0", "bas:0", "ritme:1", "delay:1", "galm:2", "fx:3"]);
+  check("sends: lege groep is ook een bus", routeOrder([T("g", { kind: "group" })] as never[]), [{ id: "g", level: 1 }]);
+  // Aux: geen regions, ontvangt sends. Gitaar heeft regions (en ontvangt niets), bas ontvangt niets.
+  const tr = (id: string) => tracks.find((t: { id: string }) => t.id === id)!;
+  check("sends: aux herkennen", ["gitaar", "delay", "galm", "bas", "fx"].map((id) => isAux(song, tr(id))), [false, true, true, false, false]);
+  check("sends: met regions is het geen aux meer", isAux({ ...(song as object), regions: { galm: [{}] } } as never, tr("galm")), false);
+  check("sends: automationsleutel", [sendKey("s1"), parseSendKey("send:s1"), parseSendKey("volume")], ["send:s1", "s1", null]);
+  // Solo: zang in solo laat delay, galm en fx klinken (stroomafwaarts), gitaar en bas niet.
+  const ids = ["gitaar", "zang", "bas", "ritme", "delay", "galm", "fx"];
+  check("solo: stroomafwaarts", ids.map(audibleOf(song, {}, { zang: true })), [false, true, false, false, true, true, true]);
+  check("solo: gedempte galm blijft stil", ids.map(audibleOf(song, { galm: true }, { zang: true })), [false, true, false, false, true, false, true]);
+  check("solo: op de aux alleen de aux (en waar hij in speelt)", ids.map(audibleOf(song, {}, { galm: true })), [false, false, false, false, false, true, true]);
+  check("solo: groep laat leden klinken", ids.map(audibleOf(song, {}, { ritme: true })), [false, false, true, true, false, false, false]);
+  check("solo: solo safe op de aux", ids.map(audibleOf({ ...(song as object), soloSafe: ["delay"] } as never, {}, { bas: true })), [false, false, true, true, true, false, false]);
+  check("solo: zonder solo alleen demp", ids.map(audibleOf(song, { bas: true }, {})), [true, true, false, true, true, true, true]);
+  // New aux with Reverb: aux achteraan, nat, sends met de pan van het spoor.
+  const two = [T("a", { pan: -0.5 }), T("b")] as never[];
+  const made = withNewAux(two, ["a", "b"], "reverb", { aux: "aux", effect: "fx1", send: (i) => `n${i}` }, "Reverb") as { id: string; sends?: unknown[]; inserts?: { type: string; params: Record<string, number> }[] }[];
+  check("new aux: sporen", made.map((t) => t.id), ["a", "b", "aux"]);
+  check("new aux: sends", made.map((t) => t.sends ?? null), [[{ id: "n0", to: "aux", pan: -0.5 }], [{ id: "n1", to: "aux" }], null]);
+  check("new aux: galm helemaal nat", [made[2].inserts![0].type, made[2].inserts![0].params.mix, made[2].inserts![0].params.dry], ["reverb", 100, 0]);
 }
 
 // -------------------------------------------------------------------------
