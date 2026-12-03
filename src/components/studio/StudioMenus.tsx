@@ -17,6 +17,7 @@ import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
 import { Tuner } from "@/components/Tuner";
 import { TriadTrainer } from "@/components/TriadTrainer";
 import { EngineSettings } from "./EngineSettings";
+import { RemoteSetup } from "@/components/remote/RemoteSetup";
 import { hasEngine } from "@/lib/engine";
 import { AudioSettings } from "@/components/AudioSettings";
 import { UpdateSettings } from "@/components/UpdateCheck";
@@ -26,7 +27,7 @@ import { announceMenu, onOtherMenu } from "@/lib/menus";
 import { HotkeysPanel, useHotkeys } from "./Hotkeys";
 import { comboOf, type CommandId } from "@/lib/hotkeys";
 
-type WindowId = "tuner" | "triads" | "engine" | "prefs" | "hotkeys";
+type WindowId = "tuner" | "triads" | "engine" | "prefs" | "hotkeys" | "remote";
 
 // Welk zwevend venster open is, voor knoppen elders (het stemapparaat in de gereedschapsbalk licht op).
 let openWin: WindowId | null = null;
@@ -131,7 +132,7 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
     const via = (cmd: CommandId) => () => void winKeys.current(cmd);
     setMenuOwner(
       "studiomenus",
-      { "cmd:tuner": via("tuner"), "cmd:triads": via("triads"), "cmd:preferences": via("preferences"), "cmd:hotkeys": via("hotkeys"), "cmd:mapping": via("mapping"), "setup:audio": () => { setMenu(null); setWin("engine"); } },
+      { "cmd:tuner": via("tuner"), "cmd:triads": via("triads"), "cmd:preferences": via("preferences"), "cmd:hotkeys": via("hotkeys"), "cmd:mapping": via("mapping"), "setup:audio": () => { setMenu(null); setWin("engine"); }, "setup:remote": () => { setMenu(null); setWin("remote"); } },
       { "cmd:mapping": hot.mapping },
     );
   });
@@ -170,7 +171,7 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
     setMenu(null);
     setWin(w);
   };
-  const titles: Record<WindowId, string> = { tuner: s.tuner, triads: s.triadTrainer, engine: s.audioTitle, prefs: s.preferences, hotkeys: s.cmds.hotkeys };
+  const titles: Record<WindowId, string> = { tuner: s.tuner, triads: s.triadTrainer, engine: s.audioTitle, prefs: s.preferences, hotkeys: s.cmds.hotkeys, remote: "Remote" };
 
   return (
     <>
@@ -192,6 +193,7 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
             <span className="drop" data-menu="setup" onClick={(e) => (e.target as Element).closest("[data-close]") && setMenu(null)}>
               {setupItems && <>{setupItems}<hr /></>}
               <button onClick={() => open("engine")}>{s.audioSetup}</button>
+              {hasEngine() && <button onClick={() => open("remote")}>Remote…</button>}
               <button {...hot.hk("hotkeys")} onClick={() => open("hotkeys")}>{s.cmds.hotkeys}<kbd>{hot.label("hotkeys")}</kbd></button>
               <button {...hot.hk("preferences")} onClick={() => open("prefs")}>{s.preferences}<kbd>{hot.label("preferences")}</kbd></button>
               {!account && (
@@ -258,6 +260,7 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
               {win === "triads" && <TriadTrainer />}
               {win === "engine" && (hasEngine() ? <EngineSettings s={s} /> : <div className="prefs"><AudioSettings /></div>)}
               {win === "hotkeys" && <HotkeysPanel s={s} />}
+              {win === "remote" && <RemoteSetup />}
               {win === "prefs" && (
                 <div className="prefs">
                   <UpdateSettings />

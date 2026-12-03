@@ -175,6 +175,17 @@ nooit een tweede.
   stuurt elke seconde `ping`; drie seconden niets is dicht. Dezelfde knop haalt de
   Mix terug (`close`), Mix en de wisseltoets halen het losse venster naar voren.
   Edit los: het hoofdvenster is dan Edit, dus dat sleep je zelf naar een scherm.
+- **Remote: telefoon en tablet** (4-12-2026, app 0.75.0, alles in `docs/remote.md`; Jasper: bedienen vanaf de bank of in de
+  opnameruimte, geen app uit een winkel). Setup > Remote (ook macOS-menu `setup:remote`) zet een server aan in de app: crate
+  `remote/` (`ohmydaw-remote`, gewone threads, eigen WebSocket), `src-tauri/src/remote.rs` (aan/uit in `remote.json`, poort
+  4848 of een vrije, bestanden uit de app via `asset_resolver`, events `remote://msg`/`remote://devices`, commando's `remote_*`).
+  Uit = geen open poort. Koppelen: QR met `#c=<code>`, 6 cijfers, open zolang het venster open is (10 min, 5 fouten); token per
+  apparaat, alleen de sha256 in `remote-devices.json` (map van de app), intrekken sluit meteen (4401). Studio-kant:
+  `RemoteHost.tsx` (in `HotkeysProvider`, alleen venster `main`) leest `controlHost()` (`remote()`, `meters()`, `locate()`,
+  in EditWindow) en stuurt `state`/`tx`/`cmds` plus een binair meterframe (`remoteProto.ts`); handelingen zijn `MixAction`.
+  Telefoon: `/remote/` (`src/app/(remote)`, `Phone.tsx`, `phone.css`): Transport, Mixer, Markers, Keys, Record; manifest voor
+  het beginscherm. De tablet-sessie bouwt hierop. Test: `.qa-out/site/remote.mjs` (`SAME=1`: pagina uit de server zelf),
+  `cargo test -p ohmydaw-remote`.
 - **Highlight en menuknoppen** (3-12-2026, Jasper: oranje/geel "lelijk", labels "zitten in elkaar", "zorg dat dit
   altijd goed gaat"). `--hl`/`--hl-ink` op html (globals.css): standaard het groen van het OMD-logo, anders de
   accentkleur; `--amber` in studio.css wijst ernaar, `--warn` is alleen voor waarschuwingen. Nooit meer een vaste
@@ -1325,6 +1336,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/offline.md` | freeze, bounce in place en audio bewerken (AudioSuite): hoe en waar |
 | `docs/dawproject.md` | DAWproject importeren en exporteren: schema, wat wel en niet meegaat, testen, licentie |
 | `docs/export.md` | het exportvenster: doelen, bereik, formaten, naam en map, hoe het rekent, waarom geen AAC |
+| `docs/remote.md` | telefoon en tablet: server in de app, koppelen, het protocol (berichten en meterframe), testen zonder app |
 | `docs/browser.md` | de browser als eigen paneel: plekken, mappen (ook van schijf in de app), slepen, toetsen |
 | `docs/link.md` | Ableton Link: licentie, hoe de motor meeloopt, tempowisselingen, metingen |
 | `docs/stretch.md` | time-stretch en transponeren: elastische regions, TCE, het algoritme, metingen |

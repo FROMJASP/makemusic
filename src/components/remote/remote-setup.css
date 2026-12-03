@@ -1,0 +1,20 @@
+/* Setup > Remote (RemoteSetup.tsx). */
+.remote-setup { width: 460px; max-width: 100%; display: flex; flex-direction: column; gap: 14px; color: #e4e4e4; }
+.remote-setup .dim { color: #8a8a8a; }
+.remote-setup .small { font-size: 12px; margin: 0; }
+.remote-setup .rs-switch { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.remote-setup .sw { width: 38px; height: 22px; border-radius: 11px; background: #141415; border: 1px solid #4a4a4d; position: relative; cursor: var(--cur-pointer, pointer); padding: 0; }
+.remote-setup .sw span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #8a8a8a; transition: left 0.15s; }
+.remote-setup .sw.on { background: var(--hl); border-color: var(--hl); }
+.remote-setup .sw.on span { left: 18px; background: var(--hl-ink); }
+.remote-setup .rs-err { color: #e8443a; margin: 0; }
+.remote-setup .rs-pair { display: flex; align-items: center; gap: 18px; }
+.remote-setup .rs-qr { width: 168px; height: 168px; flex: none; border-radius: 6px; overflow: hidden; }
+.remote-setup .rs-qr svg { width: 100%; height: 100%; display: block; }
+.remote-setup .rs-code { display: flex; flex-direction: column; gap: 6px; user-select: text; }
+.remote-setup .rs-code .big { font-size: 34px; font-weight: 700; letter-spacing: 3px; font-variant-numeric: tabular-nums; color: var(--hl); }
+.remote-setup .rs-devs { list-style: none; margin: 0; padding: 0; border-top: 1px solid #3a3a3c; }
+.remote-setup .rs-devs li { display: flex; align-items: center; gap: 10px; height: 40px; border-bottom: 1px solid #3a3a3c; }
+.remote-setup .rs-devs .nm { flex: 1; }
+.remote-setup .rs-devs .dot { width: 8px; height: 8px; border-radius: 50%; background: #5a5a5d; }
+.remote-setup .rs-devs .dot.on { background: var(--hl); }

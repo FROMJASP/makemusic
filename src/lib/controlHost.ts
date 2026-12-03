@@ -24,6 +24,12 @@ export interface ControlHost {
   /** Tempo, start en stop van een externe klok overnemen. */
   play(): void;
   stop(): void;
+  /** Telefoon en tablet (docs/remote.md): project, markers, maatsoort en plek (maten en seconden). */
+  remote?(): { song: string; title: string; markers: { name: string; bar: number }[]; sig: [number, number]; countIn: boolean; at: number; sec: number };
+  /** De hoogste uitslag per kanaal van elke strook (lineair), sinds de vorige keer. */
+  meters?(): Record<string, number[]>;
+  /** Naar een maat (tijdens afspelen daarvandaan verder). */
+  locate?(bar: number): void;
 }
 
 let host: ControlHost | null = null;

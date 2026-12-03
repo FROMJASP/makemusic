@@ -30,6 +30,7 @@ import {
   TEMPLATES,
 } from "@/lib/hotkeys";
 import { STUDIO, type StudioDict } from "@/i18n/studio";
+import { RemoteHost } from "@/components/remote/RemoteHost";
 import { MidiControl, midiLearn, idOfTarget, useMidiLearn, useMidiMap } from "./MidiControl";
 import { activeSet, midiSets, MIDI_TEMPLATES, removeBinding as removeMidiBinding, updateBinding, type MidiTemplateId } from "@/lib/midiMap";
 import { MODE_NAMES, sourceLabel, targetLabel, type MidiBinding, type MidiMode, type MidiTarget } from "@/lib/midiLearn";
@@ -358,6 +359,7 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
       <DialogHost />
       <AppMenu s={s} hot={api} />
       <MidiControl />
+      <RemoteHost />
       {mapping && <KeyBadges listening={listening} midi={midi.on} />}
       {(mapping || listening) && (
         <MapBar

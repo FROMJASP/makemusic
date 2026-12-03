@@ -16,6 +16,7 @@ use tauri::{Manager, State};
 mod auth;
 mod link;
 mod projects;
+mod remote;
 mod samples;
 mod statusbin;
 use projects::Projects;
@@ -737,6 +738,9 @@ pub fn run() {
             // Geopend met een projectbestand (Windows en Linux geven het als argument).
             let args: Vec<String> = std::env::args().collect();
             projects::open_from_args(app.handle(), &args);
+            // Telefoon en tablet (docs/remote.md): stond Remote aan, dan weer aan.
+            app.manage(remote::Remote::new());
+            remote::boot(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -744,6 +748,12 @@ pub fn run() {
             plugins_scan_cancel,
             auth::auth_token_get,
             auth::auth_token_set,
+            remote::remote_get,
+            remote::remote_set,
+            remote::remote_pair,
+            remote::remote_revoke,
+            remote::remote_send,
+            remote::remote_send_bin,
             plugins_scan,
             engine_plugin_state,
             engine_plugin_set_state,

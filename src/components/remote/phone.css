@@ -1,0 +1,125 @@
+/* OhMyDAW op de telefoon (docs/remote.md): de kleuren van de studio, grote vlakken. */
+
+body:has(.omdr) { background: #141415; margin: 0; overscroll-behavior: none; }
+body:has(.omdr)::after, body:has(.omdr)::before { display: none !important; }
+
+.omdr {
+  --bg: #1c1c1d; --win: #2d2d2f; --well: #141415; --line: #3a3a3c; --ink: #e4e4e4; --ink2: #b4b4b4; --ink3: #8a8a8a;
+  --red: #e8443a; --lcd: #57f07c; --hl: #5fe08a;
+  position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--ink);
+  font-family: Inter, system-ui, -apple-system, sans-serif; font-variant-numeric: tabular-nums;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+.omdr button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
+.omdr svg { width: 1em; height: 1em; display: block; fill: currentColor; }
+.omdr .big button, .omdr .toggles button { color: var(--ink); }
+
+.omdr .top { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--line); flex: none; }
+.omdr .top .title { flex: 1; font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.omdr .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink3); flex: none; }
+.omdr .dot.on { background: var(--hl); }
+.omdr .body { flex: 1; min-height: 0; overflow: auto; }
+.omdr .empty { height: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--ink3); font-size: 15px; padding: 24px; text-align: center; }
+.omdr .spin { width: 16px; height: 16px; border: 2px solid var(--ink3); border-top-color: transparent; border-radius: 50%; animation: omdr-spin 0.8s linear infinite; }
+@keyframes omdr-spin { to { transform: rotate(360deg); } }
+
+.omdr .tabs { display: flex; flex: none; border-top: 1px solid var(--line); background: var(--well); padding-bottom: env(safe-area-inset-bottom); }
+.omdr .tabs .tb { flex: 1; height: 60px; display: flex; align-items: center; justify-content: center; font-size: 24px; color: var(--ink3); }
+.omdr .tabs .tb.on { color: var(--hl); }
+.omdr .tabs .tb.rec { color: #a0453f; }
+.omdr .tabs .tb.rec.on { color: var(--red); }
+
+/* plek */
+.omdr .pos { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.omdr .pos .bars { font-size: 64px; font-weight: 700; color: var(--lcd); letter-spacing: -1px; }
+.omdr .pos .time { font-size: 22px; color: var(--ink2); margin-top: 8px; }
+.omdr .pos.small { flex-direction: row; gap: 10px; align-items: baseline; }
+.omdr .pos.small .bars { font-size: 17px; letter-spacing: 0; }
+.omdr .pos.small .time { font-size: 13px; margin: 0; }
+
+/* transport */
+.omdr .transport { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 20px; box-sizing: border-box; }
+.omdr .tempo { color: var(--ink3); font-size: 15px; }
+.omdr .big { display: flex; gap: 16px; }
+.omdr .big button { width: 92px; height: 92px; border-radius: 22px; background: var(--win); font-size: 38px; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 1px 0 rgba(255,255,255,0.07); }
+.omdr .big button:active { filter: brightness(1.3); }
+.omdr .big .play.on { color: var(--hl); }
+.omdr .strip .ghost { visibility: hidden; }
+.omdr .big .rec { color: var(--red); }
+.omdr .big .rec.on { background: var(--red); color: #fff; }
+.omdr .toggles { display: flex; gap: 12px; }
+.omdr .toggles button { width: 76px; height: 56px; border-radius: 14px; background: var(--win); font-size: 26px; display: flex; align-items: center; justify-content: center; color: var(--ink3) !important; }
+.omdr .toggles button.on { color: var(--hl) !important; }
+.omdr .toggles button.on { color: var(--hl); background: #26382c; }
+
+/* mixer */
+.omdr .mixer { display: flex; height: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; }
+.omdr .strip { flex: none; width: 84px; display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 6px 10px; border-right: 1px solid var(--line); box-sizing: border-box; scroll-snap-align: start; }
+.omdr .strip.master { background: #222224; }
+.omdr .strip .nm { font-size: 12px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 3px solid var(--c); padding-top: 5px; }
+.omdr .strip .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.omdr .strip .btns button { height: 34px; border-radius: 8px; background: var(--win); font-weight: 700; font-size: 14px; color: var(--ink3); }
+.omdr .strip .btns .m.on { background: #d9a43a; color: #1a1200; }
+.omdr .strip .btns .s.on { background: #e0d23a; color: #1a1700; }
+.omdr .strip .btns .r { color: #a0453f; }
+.omdr .strip .btns .r.on { background: var(--red); color: #fff; }
+.omdr .strip .btns .i.on { background: #3f9a5c; color: #fff; }
+.omdr .pan { position: relative; height: 30px; border-radius: 8px; background: var(--well); touch-action: none; }
+.omdr .pan .pk { position: absolute; top: 4px; bottom: 4px; width: 4px; margin-left: -2px; background: var(--hl); border-radius: 2px; opacity: 0.8; }
+.omdr .pan .pv { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: 6px; font-size: 11px; color: var(--ink3); pointer-events: none; }
+.omdr .fader { position: relative; flex: 1; min-height: 160px; margin: 10px 0; touch-action: none; display: flex; justify-content: center; gap: 3px; }
+.omdr .meter { position: relative; width: 8px; height: 100%; background: var(--well); border-radius: 2px; overflow: hidden; }
+.omdr .meter::after { content: ""; position: absolute; inset: 0; clip-path: inset(calc((1 - var(--m, 0)) * 100%) 0 0 0);
+  background: linear-gradient(to top, #2fbf5a 0%, #57f07c 70%, #e0d23a 88%, var(--red) 92%); }
+.omdr .fader .cap { position: absolute; left: 6px; right: 6px; height: 28px; border-radius: 6px; pointer-events: none;
+  background: linear-gradient(180deg, #d8d8d8, #8c8c8c); box-shadow: 0 2px 6px rgba(0,0,0,0.5), inset 0 -1px 0 rgba(0,0,0,0.3); }
+.omdr .fader .cap::after { content: ""; position: absolute; left: 4px; right: 4px; top: 13px; height: 2px; background: #333; }
+.omdr .strip .db { text-align: center; font-size: 12px; color: var(--ink2); }
+
+/* markers */
+.omdr .marks { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.omdr .mk { display: flex; align-items: center; justify-content: space-between; height: 64px; padding: 0 18px; border-radius: 14px; background: var(--win); font-size: 18px; font-weight: 600; }
+.omdr .mk .b { color: var(--ink3); font-weight: 500; font-size: 15px; }
+.omdr .mk.on { box-shadow: inset 4px 0 0 var(--hl); color: var(--hl); }
+.omdr .mk:active { filter: brightness(1.3); }
+
+/* eigen knoppen */
+.omdr .keys { position: relative; min-height: 100%; }
+.omdr .keys .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px 12px 90px; }
+.omdr .keys .key { min-height: 84px; border-radius: 16px; background: var(--win); font-size: 16px; font-weight: 600; padding: 10px; }
+.omdr .keys .key:active { background: #26382c; color: var(--hl); }
+.omdr .keys .pick { padding: 8px 12px 90px; }
+.omdr .keys .gt { text-transform: uppercase; font-size: 11px; letter-spacing: 1px; color: var(--ink3); margin: 14px 4px 6px; }
+.omdr .keys .row { display: flex; align-items: center; gap: 12px; width: 100%; height: 48px; padding: 0 8px; border-bottom: 1px solid #262628; font-size: 15px; text-align: left; }
+.omdr .keys .row .ck { width: 22px; color: var(--hl); font-weight: 700; }
+.omdr .keys .editk { position: fixed; right: 18px; bottom: calc(78px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border-radius: 50%; background: var(--win); font-size: 22px; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,0.5); }
+.omdr .keys .editk.on { background: var(--hl); color: #0b2414; }
+
+/* opnamescherm */
+.omdr.tab-rec .body { display: flex; }
+.omdr .recscreen { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 24px; }
+.omdr .recscreen .clock { font-size: 72px; font-weight: 700; color: var(--ink); letter-spacing: -1px; }
+.omdr.recording .recscreen .clock { color: var(--red); }
+.omdr .recscreen .take { color: var(--ink2); font-size: 17px; text-align: center; min-height: 22px; }
+.omdr .bigrec { width: min(62vw, 300px); height: min(62vw, 300px); border-radius: 50%; border: 6px solid #4a4a4d !important; display: flex; align-items: center; justify-content: center; }
+.omdr .bigrec span { width: 70%; height: 70%; border-radius: 50%; background: var(--red); transition: all 0.2s; }
+.omdr .bigrec.on span { width: 38%; height: 38%; border-radius: 12%; background: #fff; }
+.omdr.recording .bigrec { border-color: var(--red) !important; animation: omdr-pulse 1.4s ease-in-out infinite; }
+@keyframes omdr-pulse { 50% { box-shadow: 0 0 0 18px rgba(232, 68, 58, 0.15); } }
+.omdr .recmeters { display: flex; gap: 10px; height: 80px; }
+.omdr .recmeters .rm { display: flex; gap: 3px; }
+.omdr .recmeters .meter { width: 10px; }
+.omdr.recording { box-shadow: inset 0 0 0 4px var(--red); }
+
+/* koppelen */
+.omdr.pair { align-items: center; justify-content: center; gap: 18px; padding: 24px; }
+.omdr.pair .logo { font-size: 56px; font-weight: 800; color: var(--hl); letter-spacing: 4px; }
+.omdr.pair .hint { color: var(--ink3); margin: 0; }
+.omdr.pair input { width: min(320px, 86vw); box-sizing: border-box; background: var(--well); border: 1px solid var(--line); color: var(--ink); border-radius: 14px; text-align: center; font: inherit; outline: none; }
+.omdr.pair input:focus { border-color: var(--hl); }
+.omdr.pair .code { font-size: 40px; letter-spacing: 10px; height: 76px; font-weight: 700; }
+.omdr.pair .name { font-size: 16px; height: 48px; }
+.omdr.pair .go { width: min(320px, 86vw); height: 60px; border-radius: 14px; background: var(--hl); color: #0b2414; font-size: 18px; font-weight: 700; }
+.omdr.pair .go:disabled { opacity: 0.35; }
+.omdr.pair .err { color: var(--red); margin: 0; }

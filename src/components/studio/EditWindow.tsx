@@ -5425,8 +5425,27 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // MIDI-bediening (MidiControl.tsx): MIDI learn, Mackie Control en HUI vinden de studio hier.
   const remoteStripsRef = useRef(remoteStrips);
   remoteStripsRef.current = remoteStrips;
-  const hostNow = useRef({ playing, recording, loop, click, cursorBpm, tmap, setTempoAtCursor });
-  hostNow.current = { playing, recording, loop, click, cursorBpm, tmap, setTempoAtCursor };
+  /** Telefoon en tablet (docs/remote.md): naar een maat, en tijdens afspelen daarvandaan verder. */
+  function remoteLocate(bar: number) {
+    if (recordingRef.current) return;
+    const at = Math.max(0, Math.min(total, bar));
+    setSel(null);
+    setCursor(at);
+    cursorMoved.current = true;
+    if (!playing) return;
+    const r = nativeRun.current;
+    if (r) {
+      const f = (b: number) => Math.round(r.map.sec(b) * r.sr);
+      r.from = Math.floor(at);
+      r.looping = false;
+      void engine.playRange(f(at), f(total), null, 0);
+    } else {
+      stop();
+      void run(false, at);
+    }
+  }
+  const hostNow = useRef({ playing, recording, loop, click, cursorBpm, tmap, setTempoAtCursor, countIn, cursor, title, remoteLocate });
+  hostNow.current = { playing, recording, loop, click, cursorBpm, tmap, setTempoAtCursor, countIn, cursor, title, remoteLocate };
   useEffect(() => {
     const ev = { shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {}, stopPropagation() {} } as unknown as React.MouseEvent;
     setControlHost({
@@ -5444,6 +5463,34 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       bbt: () => hostNow.current.tmap.bbt(autoBar()),
       play: () => !hostNow.current.playing && cmdRun.current.play?.(new KeyboardEvent("keydown")),
       stop: () => hostNow.current.playing && cmdRun.current.stop?.(new KeyboardEvent("keydown")),
+      remote: () => {
+        const h = hostNow.current;
+        const d = dataRef.current;
+        let bar = 0;
+        const markers = d.sections.map((x) => {
+          const m = { name: x.name, bar };
+          bar += x.bars.length;
+          return m;
+        });
+        const at = h.playing ? autoBar() : h.cursor;
+        const sig = h.tmap.meterAt(at);
+        return { song: song.id, title: h.title, markers, sig: [sig.num, sig.den], countIn: h.countIn, at, sec: h.tmap.sec(at) };
+      },
+      meters: () => {
+        const m: Record<string, number[]> = {};
+        for (const st of stripsRef.current) {
+          m[st.id] = st.meter().map((node) => {
+            if (!node) return 0;
+            const buf = new Float32Array(node.fftSize);
+            node.getFloatTimeDomainData(buf);
+            let p = 0;
+            for (const v of buf) p = Math.max(p, Math.abs(v));
+            return p;
+          });
+        }
+        return m;
+      },
+      locate: (bar) => hostNow.current.remoteLocate(bar),
     });
     return () => setControlHost(null);
   }, []);

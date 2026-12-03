@@ -3411,6 +3411,7 @@ version = "0.1.0"
 dependencies = [
  "ohmydaw-engine",
  "ohmydaw-project",
+ "ohmydaw-remote",
  "serde",
  "serde_json",
  "tauri",
@@ -3465,6 +3466,17 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ohmydaw-remote"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.2.17",
+ "qrcode",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -3927,6 +3939,12 @@ dependencies = [
  "libc",
  "winapi",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quick-xml"

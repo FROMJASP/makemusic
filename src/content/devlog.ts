@@ -13,6 +13,19 @@ export interface DevlogEntry {
 
 export const DEVLOG: DevlogEntry[] = [
   {
+    date: "2026-12-04",
+    version: "0.75.0",
+    title: "OhMyDAW on your phone",
+    items: [
+      "Control the session from your phone or tablet, from the couch or the recording booth. Turn on Setup > Remote, scan the QR code and confirm the code: no app to install, your phone's browser is enough.",
+      "Transport with play, stop, record, loop, click, count-in and return to zero, and where you are in bars and time.",
+      "A mixer with fader, pan, mute, solo, record arm and input monitoring on every track, with meters that run smoothly.",
+      "Jump to the parts of your song, and make your own page of buttons from any command, like Undo, Split or New track.",
+      "A big record screen for the booth: one button, a clock, and the tracks you are recording on.",
+      "Only devices you paired can connect, each with its own key. Setup > Remote lists them and lets you revoke one. With Remote off nothing on your computer listens.",
+    ],
+    media: [{ src: "/devlog/remote.jpg", alt: "Four phone screens: transport with a large position, a mixer with Guitar and Master, a page of buttons, and a large record button", caption: "Transport, mixer, your own buttons and the record screen." }],
+  },  {
     date: "2026-12-03",
     version: "0.73.0",
     title: "Open and save DAWproject files",

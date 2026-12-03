@@ -192,7 +192,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
     },
     {
       text: s.tools,
-      items: [c("tuner"), c("triads"), { sep: true }, { id: "setup:audio", text: s.audioSetup }, c("hotkeys"), c("mapping", M.keys, true)],
+      items: [c("tuner"), c("triads"), { sep: true }, { id: "setup:audio", text: s.audioSetup }, { id: "setup:remote", text: "Remote…" }, c("hotkeys"), c("mapping", M.keys, true)],
     },
     {
       text: M.window,
