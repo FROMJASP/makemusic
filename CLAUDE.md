@@ -237,7 +237,7 @@ nooit een tweede.
   actieve workspace. Een template (sporen, routing, plug-ins) is iets anders: zie **Projecttemplates**.
   **De standaard** (wat een nieuwe gebruiker ziet, Jasper wil dit altijd precies weten): alle panelen dicht
   (rand: inspector links, Tracks en Panel rechts, `PANEL_HOME`), spoorkoppen rechts, balk bovenaan compleet
-  (links Edit|Mix, raster, tempo; midden transport en LL; rechts 1234, PRE, stemapparaat; PRE en LL
+  (links Edit|Mix, raster, tempo; midden transport en LL; rechts Count In / Pre-roll als één knop, stemapparaat; Pre-roll en LL
   alleen in de app), boven de koppen +, oogje en Automation, Bars|Beats bovenaan en de tijd onderaan (Key, Chords en Markers uit), raster 1 maat, Click aan, Click en
   Master 34 px (`PSEUDO_LOW`, één rij met liggende fader), Always recording 10 min zichtbaar, eerste spoor
   "Guitar". Dubbelklik op een lege plek in een spoorkop opent of sluit de inspector (groep: in- en uitklappen).
@@ -521,9 +521,12 @@ nooit een tweede.
   (`Layout.toolbar.zones`, `cleanZones`); in EditWindow `toolBlocks` per blok, in het venster te slepen
   (streep waar hij landt, kopie volgt de muis). Een nieuw onderdeel: `TOOL_ITEMS`, `toolItems`, `tb("...")`,
   en een blok in `TOOL_BLOCKS`/`DEFAULT_ZONES` plus `toolBlocks` en `blocks` in ToolbarCustomizer.
-  **Ronde 3** (3-12-2026): Count In heet "1234" (aan: "×maten"), Pre-roll "PRE" (aan: "2s"; klik aan/uit,
-  rechtsklik de lengte, `preRollChoice`), LL (Low Latency, `lowLatencyItems`; het oranje `LowLatencyTag` alleen nog
-  als LL niet in de balk staat) en het stemapparaat (stemvork, `toggleStudioWindow("tuner")`, licht op via
+  **Ronde 3** (3-12-2026): Count In heet "1234" (aan: "×maten"), Pre-roll "PRE" (aan: "2s"). Sinds 4-12-2026
+  (Jasper: "count in knop kan beter samen met pre knop als 1 knop") één blok `countIn` (`.cisplit`): klik zet het
+  laatst gekozene (`preKind`) aan of uit, het pijltje (`.cichev`) of rechtsklik opent één menu met Count In en
+  Pre-roll (`countInChoice`, `preRollChoice`, sluiten elkaar uit); het losse blok `preRoll` bestaat niet meer en valt
+  uit oude indelingen. Low Latency is een bliksem (`LowLatencyIcon`, `lowLatencyItems`; het oranje `LowLatencyTag`
+  alleen nog als hij niet in de balk staat) en het stemapparaat (stemvork, `toggleStudioWindow("tuner")`, licht op via
   `useOpenWindow` uit StudioMenus; event `studio:toggle`). PRE en LL alleen met de motor. Voice-over zonder 1234 en
   stemapparaat. "Save current setup as workspace…" met één regel uitleg in het naamvenster (`wsSaveAsk`).
   Test: `.qa-out/site/toolbar3.mjs` (nagebootste app; het losse Mix-venster in een gewone browsercontext).

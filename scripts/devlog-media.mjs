@@ -453,6 +453,34 @@ const SHOTS = {
       await p.waitForTimeout(900);
       return { x: 0, y: 28, width: 980, height: 832 };
     }),
+  // 2026-12-04: Count In en Pre-roll als één knop met het menu open, Low Latency als bliksem.
+  // Met een nagebootste app, want Pre-roll en LL bestaan alleen met de motor.
+  precount: () =>
+    still("precount", async (p) => {
+      await p.addInitScript(() => {
+        window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+        const info = { sampleRate: 48000, bufferFrames: 256, inputChannels: 2, outputChannels: 2, inputName: "Interface", outputName: "Interface" };
+        window.__TAURI_INTERNALS__ = {
+          plugins: { event: { unregisterListener: () => {} } }, metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+          transformCallback: () => 0, unregisterListener: () => {}, unregisterCallback: () => {}, convertFileSrc: (x) => x,
+          invoke: async (cmd) => {
+            if (cmd === "plugin:app|version") return "0.14.0";
+            if (cmd === "engine_start" || cmd === "engine_ensure") return info;
+            if (cmd === "engine_missing_samples") return [];
+            if (cmd === "engine_status_bin") throw new Error("command not found");
+            if (cmd === "engine_capture_peaks") return { sampleRate: 48000, hop: 480, total: 0, oldest: 0, first: 0, peaks: [], channels: [], keepSeconds: 0 };
+            if (cmd === "engine_status") return { playing: false, frame: 0, position: { bar: 0, beat: 0, fraction: 0 }, recording: false, peaks: [0, 0], trackPeaks: [], masterPeaks: [0, 0], outputLatencyMs: 0, inputLatencyMs: 0, dropouts: 0, bufferFrames: 256, laps: 0 };
+            return null;
+          },
+        };
+      });
+      await project(p, { tracks: 2, drums: false });
+      await p.locator(".tools .cisplit .cichev").click();
+      await p.waitForTimeout(300);
+      const m = await p.locator(".ctxmenu").boundingBox();
+      const x = Math.min(m.x, VIEW.width - 520);
+      return { x, y: 28, width: VIEW.width - x, height: Math.max(m.y + m.height + 12, 120) - 28 };
+    }),
   // 2026-12-03: de balk met 1234, PRE, LL en het stemapparaat, en het instrument bovenaan de kanaalstrook (Mix).
   // Met een nagebootste app, want Pre-roll en LL bestaan alleen met de motor.
   toolbar3: () =>

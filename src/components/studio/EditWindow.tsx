@@ -92,7 +92,7 @@ import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } fr
 import { rememberProject } from "@/lib/lastProject";
 import { engine, hasEngine, type PluginInfo, type EditOp, type ArrangementSpec, type MidiPort, type MidiTake, type MonitorSpec, type PluginStatus, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, toggleStudioWindow, useOpenWindow, type Account } from "./StudioMenus";
-import { AutoIcon, EyeIcon, PlusIcon, TunerIcon } from "./ToolIcons";
+import { AutoIcon, EyeIcon, LowLatencyIcon, PlusIcon, TunerIcon } from "./ToolIcons";
 import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
 import { LaneCanvas, type LaneItem } from "./LaneCanvas";
@@ -592,6 +592,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * verborgen op. Het een aanzetten zet het ander uit.
    */
   function toggleCountIn() {
+    setPreKind("count");
     setCountIn((v) => {
       if (!v) setPreRollSec(0);
       return !v;
@@ -599,6 +600,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
   /** De laatst gekozen pre-roll, zodat aanzetten in het menu die lengte terugzet. */
   const lastPreRoll = useRef(preRollSec || 1);
+  /** Wat de knop Count In / Pre-roll aanzet: het laatst gekozene (4-12-2026, één knop voor beide). */
+  const [preKind, setPreKind] = useState<"count" | "pre">(preRollSec > 0 ? "pre" : "count");
   /** Opnemen als nieuwe take (de oude blijven in de takebanen) of over wat er lag heen. */
   const [recMode, setRecMode] = useState<"takes" | "replace">(saved0.recMode ?? "takes");
   const recModeRef = useRef(recMode);
@@ -4573,27 +4576,29 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (preRollSec > 0) setPreRollSec(0);
     else {
       setPreRollSec(lastPreRoll.current);
+      setPreKind("pre");
       setCountIn(false);
     }
   };
   const preRollChoice: MenuItem = {
     kind: "choice", label: s.preRoll, title: s.preRollHint, checked: preRollSec > 0, value: preRollSec || null,
     onToggle: togglePreRoll,
-    onPick: (v: number | string) => { lastPreRoll.current = Number(v); setPreRollSec(Number(v)); setCountIn(false); },
+    onPick: (v: number | string) => { lastPreRoll.current = Number(v); setPreRollSec(Number(v)); setPreKind("pre"); setCountIn(false); },
     options: [1, 2, 3, 5].map((n) => ({ value: n, label: `${n} s` })),
   };
-  const preRollMenu = (): MenuItem[] => [{ kind: "title", label: s.preRoll.toUpperCase() }, preRollChoice];
+  // Eén menu voor Count In en Pre-roll (ze sluiten elkaar uit); Pre-roll alleen met de motor.
   const countInMenu = (): MenuItem[] => [
-                  { kind: "title", label: s.countInSettings },
+                  { kind: "title", label: native ? s.toolItems.countIn.toUpperCase() : s.countInSettings },
                   countInChoice,
+                  ...(native ? [preRollChoice] : []),
                   { kind: "sep" as const },
                   { label: s.onlyRecording, checked: countInRecOnly, onClick: () => setCountInRecOnly((v) => !v) },
                 ];
-  const liveMenus: Record<string, () => MenuItem[]> = { record: recordMenu, countIn: countInMenu, preRoll: preRollMenu, lowLatency: () => lowLatencyItems() };
+  const liveMenus: Record<string, () => MenuItem[]> = { record: recordMenu, countIn: countInMenu, lowLatency: () => lowLatencyItems() };
   /** Count In als één menuregel: de naam zet hem aan of uit, de maten staan ernaast (kiezen zet hem ook aan). */
   const countInChoice: MenuItem = {
     kind: "choice", label: s.countIn, checked: countIn, onToggle: () => toggleCountIn(), value: countIn ? countInBars : null,
-    onPick: (v) => { setCountInBars(Number(v)); setCountIn(true); setPreRollSec(0); },
+    onPick: (v) => { setCountInBars(Number(v)); setCountIn(true); setPreKind("count"); setPreRollSec(0); },
     options: [1, 2, 4].map((n) => ({ value: n, label: s.countInBarsN(n) })),
   };
   /** Knoppen boven de spoorkoppen, in de kop van de linialen: spoor erbij, verborgen sporen tonen. */
@@ -6288,45 +6293,44 @@ tb("grid") && (
         <LowLatencyTag s={s} show={nativeAvailable && !tb("lowLatency")} />
         </>
     ),
-    countIn: (
-tb("countIn") && (
+    // Count In en Pre-roll als één knop (4-12-2026, Jasper): klik zet het laatst gekozene aan of uit, het
+    // pijltje of rechtsklik opent het menu met allebei. 1234 met de maten, of PRE met de seconden.
+    countIn: tb("countIn") && (() => {
+      const pre = native && (preRollSec > 0 || (!countIn && preKind === "pre"));
+      const on = countIn || preRollSec > 0;
+      // Het menu onder de knop (niet op de muis), zodat het pijltje vrij blijft en een tweede klik sluit.
+      const menu = (e: React.MouseEvent) => {
+        e.preventDefault();
+        const el = e.currentTarget as HTMLElement;
+        const r = (el.closest(".cisplit") ?? el).getBoundingClientRect();
+        const at = { type: e.type, currentTarget: el, clientX: r.left, clientY: r.bottom + 4, timeStamp: e.timeStamp, preventDefault() {}, stopPropagation() {} } as unknown as React.MouseEvent;
+        ctx.open(at, countInMenu(), undefined, "countIn");
+      };
+      const toggle = () => (countIn ? toggleCountIn() : preRollSec > 0 ? setPreRollSec(0) : pre ? togglePreRoll() : toggleCountIn());
+      return (
         <div className="col">
           <div className="row">
-            <button
-              className={`b cibtn ${countIn ? "on" : ""} ${countIn && countInRecOnly ? "reconly" : ""}`}
-              {...hot.hk("countIn")}
-              title={countIn && countInRecOnly ? `${s.countIn}: ${s.onlyRecording.toLowerCase()}` : s.countIn}
-              onClick={() => toggleCountIn()}
-              onContextMenu={(e) =>
-                ctx.open(e, countInMenu(), undefined, "countIn")
-              }
-            >
-              {/* Aftellen als "1234" (zoals Logic), aan: het aantal maten erachter; rood stipje = alleen bij opnemen. */}
-              <span className="tblbl num">1234</span>
-              {countIn && <span className="cnt">×{countInBars}</span>}
-              {countIn && countInRecOnly && <i className="recdot" />}
-            </button>
+            <span className={`cisplit ${on ? "on" : ""}`} onContextMenu={menu}>
+              <button
+                className={`b cibtn ${on ? "on" : ""} ${countIn && countInRecOnly ? "reconly" : ""}`}
+                {...hot.hk("countIn")}
+                title={pre ? s.preRoll : countIn && countInRecOnly ? `${s.countIn}: ${s.onlyRecording.toLowerCase()}` : s.countIn}
+                onClick={toggle}
+              >
+                {pre ? <span className="tblbl">PRE</span> : <span className="tblbl num">1234</span>}
+                {countIn && <span className="cnt">×{countInBars}</span>}
+                {preRollSec > 0 && <span className="cnt num">{preRollSec}s</span>}
+                {countIn && countInRecOnly && <i className="recdot" />}
+              </button>
+              <button className="b cichev" title={s.rightClickHint} onClick={menu}>
+                <svg className="schev" viewBox="0 0 10 10" width="8" height="8" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
+              </button>
+            </span>
           </div>
         </div>
-)
-    ),
-    // Pre-roll: hoeveel eerder het opnemen begint (alleen met de motor); klik aan/uit, rechtsklik de lengte.
-    preRoll: tb("preRoll") && native && (
-      <div className="col">
-        <div className="row">
-          <button
-            className={`b cibtn prbtn ${preRollSec > 0 ? "on" : ""}`}
-            title={`${s.preRoll}. ${s.rightClickHint}`}
-            onClick={togglePreRoll}
-            onContextMenu={(e) => ctx.open(e, preRollMenu(), undefined, "preRoll")}
-          >
-            <span className="tblbl">PRE</span>
-            {preRollSec > 0 && <span className="cnt num">{preRollSec}s</span>}
-          </button>
-        </div>
-      </div>
-    ),
-    // Low Latency Mode: LL, licht op zolang hij aan staat (omlijnd als de kaart hem weigerde).
+      );
+    })(),
+    // Low Latency Mode: een bliksem, licht op zolang hij aan staat (omlijnd als de kaart hem weigerde).
     lowLatency: tb("lowLatency") && nativeAvailable && (
       <div className="col">
         <div className="row">
@@ -6337,7 +6341,7 @@ tb("countIn") && (
             onClick={() => setLowLatency(!lowLatency)}
             onContextMenu={(e) => ctx.open(e, [{ kind: "title", label: s.lowLatency.toUpperCase() }, ...lowLatencyItems()], undefined, "lowLatency")}
           >
-            <span className="tblbl">LL</span>
+            <LowLatencyIcon />
           </button>
         </div>
       </div>

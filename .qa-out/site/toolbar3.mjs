@@ -1,4 +1,4 @@
-// Gereedschapsbalk ronde 3 (3-12-2026): Count In "1234", Pre-roll, LL en stemapparaat in de balk;
+// Gereedschapsbalk ronde 3 (3-12-2026): Count In "1234" en Pre-roll (sinds 4-12 één knop), Low Latency en stemapparaat in de balk;
 // knoppen boven de spoorkoppen aanpasbaar (Automation erbij, rechtsklik Customize toolbar);
 // het instrument bovenaan de kanaalstrook (Mix, inspector, los Mix-venster); nieuwe namen.
 // Met een nagebootste motor (Pre-roll en LL bestaan alleen in de app).
@@ -42,25 +42,39 @@ await p.addStyleTag({ content: "nextjs-portal{display:none!important}" });
 await p.waitForTimeout(2000);
 
 // ---- 1. De balk
-const ci = p.locator(".tools .cibtn:not(.prbtn):not(.llbtn):not(.tunerbtn)").first();
+// Count In en Pre-roll zijn één knop (4-12-2026): klik zet het laatst gekozene aan/uit, het pijltje opent het menu.
+const ci = p.locator(".tools .cisplit .cibtn");
+const chev = p.locator(".tools .cisplit .cichev");
+ok((await p.locator(".tools .prbtn").count()) === 0, "geen losse Pre-roll-knop meer");
 ok((await ci.textContent())?.includes("1234"), `Count In toont 1234 (${await ci.textContent()})`);
 await ci.click();
 await p.waitForTimeout(200);
 ok((await ci.getAttribute("class")).includes("on") && /×\d/.test(await ci.textContent()), `Count In aan met maten (${await ci.textContent()})`);
-const pre = p.locator(".tools .prbtn");
-ok((await pre.count()) === 1, "Pre-roll in de balk");
-await pre.click();
+await chev.click();
 await p.waitForTimeout(200);
-ok((await pre.getAttribute("class")).includes("on") && /\ds/.test(await pre.textContent()), `Pre-roll aan (${await pre.textContent()})`);
-ok(!(await ci.getAttribute("class")).includes(" on"), "Pre-roll zet Count In uit");
-await pre.click({ button: "right" });
-await p.waitForTimeout(200);
+const both = await p.locator(".ctxmenu").textContent();
+ok(/Count In/.test(both) && /Pre-roll/.test(both), "het menu heeft Count In en Pre-roll");
 await p.locator(".ctxmenu button", { hasText: /^3 s$/ }).first().click().catch(() => ok(false, "lengte 3 s in het menu"));
 await p.waitForTimeout(200);
-ok((await pre.textContent()).includes("3s"), `Pre-roll 3 s gekozen (${await pre.textContent()})`);
+ok(/PRE/.test(await ci.textContent()) && /3s/.test(await ci.textContent()) && !/×/.test(await ci.textContent()), `Pre-roll 3 s, Count In uit (${await ci.textContent()})`);
+await chev.click();
+await p.waitForTimeout(200);
+ok((await p.locator(".ctxmenu").count()) === 0, "tweede klik op het pijltje sluit het menu");
+await ci.click();
+await p.waitForTimeout(200);
+ok(!(await ci.getAttribute("class")).includes(" on") && /PRE/.test(await ci.textContent()), `klik zet Pre-roll uit, de knop blijft PRE (${await ci.textContent()})`);
+await ci.click();
+await p.waitForTimeout(200);
+ok((await ci.getAttribute("class")).includes("on") && /3s/.test(await ci.textContent()), `klik zet Pre-roll weer aan met 3 s (${await ci.textContent()})`);
+await ci.click({ button: "right" });
+await p.waitForTimeout(200);
+await p.locator(".ctxmenu button", { hasText: /^2 bars$/ }).first().click().catch(() => ok(false, "2 bars in het menu"));
+await p.waitForTimeout(200);
+ok(/1234/.test(await ci.textContent()) && /×2/.test(await ci.textContent()), `rechtsklik, 2 bars: Count In aan, Pre-roll uit (${await ci.textContent()})`);
 await p.keyboard.press("Escape");
+await ci.click();
 const ll = p.locator(".tools .llbtn");
-ok((await ll.count()) === 1 && (await ll.textContent()) === "LL", "LL in de balk");
+ok((await ll.count()) === 1 && (await ll.locator("svg").count()) === 1 && !(await ll.textContent()).trim(), "Low Latency als icoon in de balk");
 await ll.click();
 await p.waitForTimeout(400);
 ok((await ll.getAttribute("class")).includes("on"), "LL aan");
@@ -120,7 +134,7 @@ await p.keyboard.press("Escape");
 await p.locator("button.m:has-text('View')").click();
 await p.locator(".viewdrop .wsrow", { hasText: "Voice-over" }).click();
 await p.waitForTimeout(600);
-ok((await p.locator(".tools .cibtn:not(.prbtn):not(.llbtn):not(.tunerbtn)").count()) === 0, "Voice-over: geen Count In");
+ok((await p.locator(".tools .cisplit").count()) === 0, "Voice-over: geen Count In / Pre-roll");
 ok((await p.locator(".hdtools").first().locator(".hidtog, .autotog").count()) === 0, "Voice-over: geen Hide en Automation");
 ok((await p.locator(".lane.masterlane").count()) === 0, "Voice-over: geen masterbaan");
 ok((await p.locator(".tools .tloud").count()) === 0, "geen luidheidsmeter in de balk");

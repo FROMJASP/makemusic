@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.81.0",
+    title: "Count In and Pre-roll in one button",
+    items: [
+      "Count In and Pre-roll share one button in the toolbar. Click it to turn on or off whichever you used last; the small arrow (or a right-click) shows both with their lengths. It reads 1234 with the bars, or PRE with the seconds.",
+      "Low Latency Mode has a lightning icon instead of the letters LL.",
+    ],
+    media: [{ src: "/devlog/precount.jpg", alt: "The Count In button with its arrow, and the menu below it with Count In (1, 2 or 4 bars) and Pre-roll (1, 2, 3 or 5 seconds)", caption: "One button, both settings." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.80.0",
     title: "Quantize audio",
     items: [

@@ -28,6 +28,15 @@ export function PlusIcon() {
   );
 }
 
+/** Low Latency Mode: een bliksem (snel, direct). */
+export function LowLatencyIcon() {
+  return (
+    <svg className="ico" viewBox="0 0 14 14" width="14" height="14" aria-hidden>
+      <path d="M8.2 1 3 8h3.6l-1 5L11 5.8H7.4L8.2 1Z" fill="currentColor" />
+    </svg>
+  );
+}
+
 /** Het stemapparaat: een stemvork. */
 export function TunerIcon() {
   return (

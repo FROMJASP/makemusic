@@ -8,7 +8,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { StudioDict } from "@/i18n/studio";
-import { AutoIcon, EyeIcon, PlusIcon, TunerIcon } from "./ToolIcons";
+import { AutoIcon, EyeIcon, LowLatencyIcon, PlusIcon, TunerIcon } from "./ToolIcons";
 import { cleanZones, DEFAULT_ZONES, HEAD_ITEMS, layoutNow, setLayout, TOOL_HIDDEN, TOOLBAR_PLACES, type ToolBlock, type ToolbarPlace, type ToolItem, type ToolZone, type ToolZones } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
 import { useDragWindow } from "./useDragWindow";
@@ -157,18 +157,16 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
     countIn: (
       <div className="row">
         {item("countIn", (
-          <button className="b cibtn"><span className="tblbl num">1234</span></button>
+          <span className="cisplit">
+            <button className="b cibtn"><span className="tblbl num">1234</span></button>
+            <button className="b cichev">{chev}</button>
+          </span>
         ))}
-      </div>
-    ),
-    preRoll: (
-      <div className="row">
-        {item("preRoll", <button className="b cibtn prbtn"><span className="tblbl">PRE</span></button>)}
       </div>
     ),
     lowLatency: (
       <div className="row">
-        {item("lowLatency", <button className="b cibtn llbtn"><span className="tblbl">LL</span></button>)}
+        {item("lowLatency", <button className="b cibtn llbtn"><LowLatencyIcon /></button>)}
       </div>
     ),
     link: (
