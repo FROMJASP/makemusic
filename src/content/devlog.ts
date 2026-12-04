@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.167.0",
+    title: "Print the score",
+    items: [
+      "Print score in the title menu lays out every part on A4 pages: the song title on top, each part on its own page, as many bars per line as fit, lines filled to the margin.",
+      "It opens your system's print dialog, so you can print on paper or save a PDF.",
+    ],
+    media: [{ src: "/devlog/print.jpg", alt: "A printed page with the title on top and four lines of music" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.166.0",
     title: "Lyrics in the score",
     items: [

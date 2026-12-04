@@ -132,6 +132,20 @@ regels tussen haken tellen niet (`src/lib/notation/lyrics.ts`). Eén couplet; me
 MusicXML: `lyric number="1"` met `syllabic` (single, begin, middle, end) en `text`; lezen neemt het eerste couplet.
 Guitar Pro (alphaTab) kent alleen de tekst per slag: het streepje gaat in de tekst mee ("Hap-"), zoals in Guitar Pro.
 
+## Afdrukken en PDF
+
+Titelmenu "Print score…" (`ScorePrint.tsx`): alle partijen met noten (MIDI-blokken zonder drumkit, via `songToXml`)
+als één doorlopend blok per partij, tot de laatste maat met muziek. A4 staand, marges 15 mm, schaal 0,7 (een
+notenbalk ruim 7 mm). De titel van het project boven de eerste partij, elke partij op een nieuwe pagina met zijn naam.
+Maten per regel (`breakSystems` in `src/lib/notation/pages.ts`): een maat is vaste ruimte (sleutel en voortekening aan
+het begin van elk systeem, de maatsoort waar hij verandert) plus lengte maal ruimte per kwartnoot (`printPpq`: 2,2
+ruimtes voor de kortste noot, tussen 36 en 120); een systeem neemt maten zolang ze passen en wordt uitgevuld, het laatste
+alleen als het driekwart vol is. Pagina's verdeelt de printfunctie (`@media print` in score.css: alleen `.scoreprint`,
+een systeem breekt niet, een partij begint op een nieuwe pagina). ScoreEditor tekent elk systeem met prop `print`
+(alleen die maten, eigen ruimte, geen knoppen). In de app opent het commando `print_window` (`WebviewWindow::print`) het
+printvenster van het systeem, met "Bewaar als PDF"; een oudere app of de browser `window.print`. Nog niet: een partituur
+met alle partijen onder elkaar in één systeem, paginanummers.
+
 ## Tab
 
 - Aan in de kop met Tab: onder de notatie of alleen tab (`TrackSpec.score.tab`). Stemming per spoor
@@ -196,6 +210,6 @@ Guitar Pro (alphaTab) kent alleen de tekst per slag: het streepje gaat in de tek
 6. Twee stemmen per balk (gebouwd). Tests: `verify-notation.ts`, `verify-musicxml.ts`, `verify-gp.ts`, headless `voices.mjs`.
 7. Dynamiek, articulaties en liedtekst (gebouwd). Tests: `verify-dynamics.ts`, `verify-lyrics.ts`, `verify-musicxml.ts`,
    `verify-gp.ts`, headless `dynamics.mjs` en `lyrics.mjs`.
-8. Afdrukken en PDF: pagina met titel, partijen, systemen per pagina en marges, via de printfunctie van het systeem.
+8. Afdrukken en PDF (gebouwd). Tests: `verify-pages.ts`, headless `print.mjs`.
 9. Drums uit Guitar Pro en MusicXML (percussiebalk, GM-map) en drumnotatie in de editor.
 10. Waarschuwingsvoortekens en schuine waardestrepen.

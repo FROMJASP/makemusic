@@ -21,6 +21,7 @@ mod samples;
 mod peakreaders;
 mod statusbin;
 mod stt;
+mod print;
 use projects::Projects;
 
 #[derive(Default)]
@@ -899,6 +900,7 @@ pub fn run() {
             engine_capture_audition_stop,
             engine_scrub_prepare,
             engine_take_pitch,
+            print::print_window,
             stt::stt_status,
             stt::stt_progress,
             stt::stt_cancel,

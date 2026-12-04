@@ -4,35 +4,49 @@
   src: url("/fonts/bravura.woff2") format("woff2");
   font-display: block;
 }
-.studio .proll.score .scbody { position: relative; flex: 1; min-height: 0; overflow: auto; background: #e9e8e4; outline: none; }
-.studio .proll.score .scbody:focus-visible { box-shadow: inset 0 0 0 1px var(--hl); }
-.studio .proll.score svg { display: block; user-select: none; touch-action: none; }
-.studio .proll.score .scg { font-family: "Bravura"; font-size: 40px; fill: #1b1b1d; }
-.studio .proll.score .scg.small { font-size: 30px; }
-.studio .proll.score .hhit { fill: transparent; cursor: var(--cur-grab); }
-.studio .proll.score .scg.on { fill: color-mix(in srgb, var(--hl) 85%, #000); }
-.studio .proll.score .scg.mute { fill: #9a9994; }
-.studio .proll.score .scline { stroke: #4a4946; stroke-width: 1; fill: none; }
-.studio .proll.score .scledger { stroke: #1b1b1d; stroke-width: 1.4; }
-.studio .proll.score .scbar { stroke: #1b1b1d; stroke-width: 1.2; }
-.studio .proll.score .scbar.end { stroke-width: 3; }
-.studio .proll.score .scstem { stroke: #1b1b1d; stroke-width: 1.2; }
-.studio .proll.score .scbeam, .studio .proll.score .sctie, .studio .proll.score .scdot { fill: #1b1b1d; }
-.studio .proll.score .schair { stroke: #1b1b1d; stroke-width: 1.2; fill: none; }
-.studio .proll.score .sctext { font: italic 13px Georgia, "Times New Roman", serif; fill: #1b1b1d; }
-.studio .proll.score .scdynbtn i { font: italic 600 12px Georgia, serif; }
-.studio .proll.score .schit { fill: transparent; cursor: crosshair; }
-.studio .proll.score .schead { stroke: var(--hl); stroke-width: 2; pointer-events: none; }
-.studio .proll.score svg * { pointer-events: none; }
-.studio .proll.score svg .schit, .studio .proll.score svg .hhit { pointer-events: auto; }
-.studio .proll.score svg .tabn { pointer-events: auto; cursor: var(--cur-grab); }
-.studio .proll.score .tabn rect { fill: #e9e8e4; }
-.studio .proll.score .tabn text { font: 600 12px var(--font-sans, system-ui); fill: #1b1b1d; }
-.studio .proll.score .tabn.on text { fill: color-mix(in srgb, var(--hl) 85%, #000); }
-.studio .proll.score .tabn.mute text { fill: #9a9994; }
-.studio .proll.score .tabn.focus rect { stroke: var(--hl); stroke-width: 1.5; }
-.studio .proll.score svg .tabn * { pointer-events: auto; }
-.studio .proll.score .sclyr { font: 15px/1 Georgia, "Times New Roman", serif; fill: #1b1b1d; cursor: var(--cur-text); }
-.studio .proll.score svg .sclyr { pointer-events: auto; }
-.studio .proll.score svg .sclyr.hy { pointer-events: none; }
-.studio .proll.score .sclyrin { position: absolute; width: 90px; height: 24px; padding: 0 4px; border: 1px solid var(--hl); border-radius: 4px; background: #fff; color: #1b1b1d; font: 15px Georgia, "Times New Roman", serif; text-align: center; outline: none; }
+:is(.studio .proll.score, .scoreprint) .scbody { position: relative; flex: 1; min-height: 0; overflow: auto; background: #e9e8e4; outline: none; }
+:is(.studio .proll.score, .scoreprint) .scbody:focus-visible { box-shadow: inset 0 0 0 1px var(--hl); }
+:is(.studio .proll.score, .scoreprint) svg { display: block; user-select: none; touch-action: none; }
+:is(.studio .proll.score, .scoreprint) .scg { font-family: "Bravura"; font-size: 40px; fill: #1b1b1d; }
+:is(.studio .proll.score, .scoreprint) .scg.small { font-size: 30px; }
+:is(.studio .proll.score, .scoreprint) .hhit { fill: transparent; cursor: var(--cur-grab); }
+:is(.studio .proll.score, .scoreprint) .scg.on { fill: color-mix(in srgb, var(--hl) 85%, #000); }
+:is(.studio .proll.score, .scoreprint) .scg.mute { fill: #9a9994; }
+:is(.studio .proll.score, .scoreprint) .scline { stroke: #4a4946; stroke-width: 1; fill: none; }
+:is(.studio .proll.score, .scoreprint) .scledger { stroke: #1b1b1d; stroke-width: 1.4; }
+:is(.studio .proll.score, .scoreprint) .scbar { stroke: #1b1b1d; stroke-width: 1.2; }
+:is(.studio .proll.score, .scoreprint) .scbar.end { stroke-width: 3; }
+:is(.studio .proll.score, .scoreprint) .scstem { stroke: #1b1b1d; stroke-width: 1.2; }
+:is(.studio .proll.score, .scoreprint) .scbeam, :is(.studio .proll.score, .scoreprint) .sctie, :is(.studio .proll.score, .scoreprint) .scdot { fill: #1b1b1d; }
+:is(.studio .proll.score, .scoreprint) .schair { stroke: #1b1b1d; stroke-width: 1.2; fill: none; }
+:is(.studio .proll.score, .scoreprint) .sctext { font: italic 13px Georgia, "Times New Roman", serif; fill: #1b1b1d; }
+:is(.studio .proll.score, .scoreprint) .scdynbtn i { font: italic 600 12px Georgia, serif; }
+:is(.studio .proll.score, .scoreprint) .schit { fill: transparent; cursor: crosshair; }
+:is(.studio .proll.score, .scoreprint) .schead { stroke: var(--hl); stroke-width: 2; pointer-events: none; }
+:is(.studio .proll.score, .scoreprint) svg * { pointer-events: none; }
+:is(.studio .proll.score, .scoreprint) svg .schit, :is(.studio .proll.score, .scoreprint) svg .hhit { pointer-events: auto; }
+:is(.studio .proll.score, .scoreprint) svg .tabn { pointer-events: auto; cursor: var(--cur-grab); }
+:is(.studio .proll.score, .scoreprint) .tabn rect { fill: #e9e8e4; }
+:is(.studio .proll.score, .scoreprint) .tabn text { font: 600 12px var(--font-sans, system-ui); fill: #1b1b1d; }
+:is(.studio .proll.score, .scoreprint) .tabn.on text { fill: color-mix(in srgb, var(--hl) 85%, #000); }
+:is(.studio .proll.score, .scoreprint) .tabn.mute text { fill: #9a9994; }
+:is(.studio .proll.score, .scoreprint) .tabn.focus rect { stroke: var(--hl); stroke-width: 1.5; }
+:is(.studio .proll.score, .scoreprint) svg .tabn * { pointer-events: auto; }
+:is(.studio .proll.score, .scoreprint) .sclyr { font: 15px/1 Georgia, "Times New Roman", serif; fill: #1b1b1d; cursor: var(--cur-text); }
+:is(.studio .proll.score, .scoreprint) svg .sclyr { pointer-events: auto; }
+:is(.studio .proll.score, .scoreprint) svg .sclyr.hy { pointer-events: none; }
+:is(.studio .proll.score, .scoreprint) .sclyrin { position: absolute; width: 90px; height: 24px; padding: 0 4px; border: 1px solid var(--hl); border-radius: 4px; background: #fff; color: #1b1b1d; font: 15px Georgia, "Times New Roman", serif; text-align: center; outline: none; }
+
+/* Afdrukken (ScorePrint.tsx): alleen op papier te zien; titel, partijnaam, systemen die nooit breken. */
+.scoreprint { display: none; }
+@media print {
+  @page { size: A4; margin: 15mm; }
+  html, body { background: #fff !important; height: auto !important; overflow: visible !important; }
+  body > *:not(.scoreprint) { display: none !important; }
+  .scoreprint { display: block; color: #1b1b1d; }
+}
+.scoreprint .scpart + .scpart { break-before: page; }
+.scoreprint .sctitle { margin: 0 0 4mm; font: 600 22pt/1.2 Georgia, "Times New Roman", serif; text-align: center; }
+.scoreprint .scpartname { margin: 0 0 3mm; font: italic 11pt/1.2 Georgia, "Times New Roman", serif; }
+.scoreprint .scsysrow { break-inside: avoid; margin: 0 0 2mm; }
+.scoreprint .scsys { display: block; overflow: hidden; }

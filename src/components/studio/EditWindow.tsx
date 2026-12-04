@@ -8155,6 +8155,7 @@ tb("grid") && (
                 { label: DAWP.exportAs, onClick: () => void exportDawprojectNow(title, dataRef.current, takesRef.current, setNotice) },
                 { label: SC.exportXml, onClick: () => void exportMusicXml() },
                 { label: SC.exportGp, onClick: () => void exportGuitarPro() },
+                { label: SC.printScore, onClick: () => void import("./ScorePrint").then((m) => m.printScore(dataRef.current, title, s)) },
               ])
             }
           >

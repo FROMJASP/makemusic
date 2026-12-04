@@ -1278,6 +1278,16 @@ nooit een tweede.
   `src/lib/notation/lyrics.ts`. MusicXML `lyric number="1"` met `syllabic`; Guitar Pro via alphaTab kent alleen tekst per
   slag, dus het streepje gaat in de tekst. Testen: `verify-lyrics.ts`, `verify-musicxml.ts`, `verify-gp.ts`,
   `.qa-out/site/lyrics.mjs` (`DEVLOG=1`). Nog niet: meer coupletten, verlengstrepen.
+  Afdrukken en PDF (app 0.167.0, stap 4): titelmenu "Print score…" (`printScore` in `ScorePrint.tsx`, lui geladen): elke
+  partij (`songToXml`) als één blok tot de laatste maat met muziek, A4, schaal 0,7 (`PRINT_SCALE`, regel `PRINT_WIDTH`
+  eenheden), titel boven de eerste partij, elke partij een nieuwe pagina. Maten per regel: `breakSystems` en `printPpq` in
+  `src/lib/notation/pages.ts` (`barFixed` deelt ScoreEditor voor zijn maatbreedtes). ScoreEditor prop `print` ({ from, to,
+  ppq, scale }) tekent alleen die maten als `svg.scsys` (sleutel en voortekening aan het begin van elk systeem). De
+  printfunctie verdeelt de pagina's: `@media print` in score.css toont alleen `.scoreprint` (de selectors daar zijn
+  `:is(.studio .proll.score, .scoreprint)`). In de app commando `print_window` (`src-tauri/src/print.rs`,
+  `WebviewWindow::print`: printvenster van het systeem met "Bewaar als PDF"), anders `window.print`. Testen:
+  `verify-pages.ts`, `.qa-out/site/print.mjs` (`DEVLOG=1`; telt de pagina's van `page.pdf`). Nog niet: alle partijen in
+  één systeem, paginanummers, in het macOS-menu.
   **MusicXML** (app 0.158.0, stap 4): `src/lib/notation/musicxml.ts` (`writeMusicXml`, `readMusicXml`, `readMxl`; divisions
   48; schrijft wat `buildScore` tekent, tab als `technical` met stemming en capo in `staff-details`, fret vanaf de capo)
   en `songXml.ts` (`songToXml`: sporen met MIDI-blokken zonder drumkit, maten en tempo uit de kaart, geen ramps;

@@ -25,6 +25,7 @@ import { beamSegments, tabRhythm } from "@/lib/notation/tabRhythm";
 import { artMark, artTexts, dynamicsOf, DYNS, DYN_VEL, dynOf, type ArtMark } from "@/lib/notation/dynamics";
 import { assignLyrics, cleanLyric, lyricText, syllables } from "@/lib/notation/lyrics";
 import { docToText, type Note as TextNote } from "@/lib/notes";
+import { barFixed } from "@/lib/notation/pages";
 import { TUNINGS } from "@/lib/tunings";
 import "./score.css";
 
@@ -94,7 +95,7 @@ const TAB_CLEF = { 6: "\ue06d", 4: "\ue06e" } as Record<number, string>;
 type Drag = { x: number; y: number; ids: Set<string>; orig: Note[]; moved: boolean; timeOnly?: boolean };
 
 export function ScoreEditor({
-  track, clip, s, float, followRef, onFloat, onNotes, onScore, onClose, instrument, keys, map, view, onView, docs,
+  track, clip, s, float, followRef, onFloat, onNotes, onScore, onClose, instrument, keys, map, view, onView, docs, print,
 }: {
   track: TrackSpec;
   clip: MidiClip;
@@ -113,6 +114,8 @@ export function ScoreEditor({
   onView(v: RollView): void;
   /** De notities van het project (Notes-paneel): liedtekst daaruit op de noten zetten. */
   docs?: TextNote[];
+  /** Afdrukken (ScorePrint.tsx): alleen maten `from` tot `to` als één systeem, met `ppq` per kwartnoot, zonder knoppen. */
+  print?: { from: number; to: number; ppq: number; scale: number };
 }) {
   const [ppq, setPpq] = useState(view.sppq ?? 64);
   const viewRef = useRef(view);
@@ -135,7 +138,8 @@ export function ScoreEditor({
   const notes = draft ?? clip.notes;
 
   // Een lege maat achter het blok, zodat je verder kunt schrijven (het blok groeit dan mee).
-  const bars = useMemo(() => clipBars({ ...clip, bars: Math.ceil(clip.start + clip.bars - 1e-9) - clip.start + 1 }, map), [clip, map]);
+  const extraBar = print ? 0 : 1;
+  const bars = useMemo(() => clipBars({ ...clip, bars: Math.ceil(clip.start + clip.bars - 1e-9) - clip.start + extraBar }, map), [clip, map, extraBar]);
   const keyAt = (q: number) => keyAtBeat(keys, Math.max(0, q));
   const from = bars[0]?.start ?? 0;
   const to = bars.length ? bars[bars.length - 1].start + bars[bars.length - 1].len : 0;
@@ -193,6 +197,11 @@ export function ScoreEditor({
   const typed = useRef<{ id: string; text: string; t: number } | null>(null);
 
   // ------------------------------------------------------------ maten naast elkaar
+  // Afdrukken: alleen de maten van dit systeem; de andere liggen ver buiten beeld (en worden niet getekend).
+  const r0 = print?.from ?? 0;
+  const r1 = print?.to ?? bars.length;
+  const inRange = (bi: number) => bi >= r0 && bi < r1;
+  const ppqUsed = print?.ppq ?? ppq;
   const layout = useMemo(() => {
     const keyOf = (i: number) => keyAtBeat(keys, Math.max(0, bars[i].start));
     const out: { x: number; w: number; pre: number; key: Key; keyNew: boolean; meterNew: boolean; clefW: number; keyW: number }[] = [];
@@ -203,31 +212,31 @@ export function ScoreEditor({
       const keyNew = !prev || prev.tonic !== key.tonic || prev.mode !== key.mode;
       const meterNew = i === 0 || bars[i - 1].num !== b.num || bars[i - 1].den !== b.den;
       const sig = keySigSteps(key, "treble").steps.length;
-      const clefW = i === 0 ? 3.4 * SP : 0;
-      const keyW = keyNew ? sig * 1.1 * SP + (sig ? 0.8 * SP : 0) : 0;
-      const meterW = meterNew ? 2.6 * SP : 0;
-      // Ruimte na de maatstreep, ook voor een voorteken op de eerste tel.
-      const pre = clefW + keyW + meterW + 2.4 * SP;
-      const x = i ? out[i - 1].x + out[i - 1].w : SP;
-      out.push({ x, w: pre + b.len * ppq + 0.6 * SP, pre, key, keyNew, meterNew, clefW, keyW });
+      // Sleutel en voortekening aan het begin van elk systeem (op het scherm is er één); ruimte na de maatstreep, ook
+      // voor een voorteken op de eerste tel (pages.ts).
+      const start = i === r0;
+      const f = barFixed({ start, sig, keyNew, meterNew }, SP);
+      const x = i < r0 ? -1e6 + i * 1e4 : i === r0 ? SP : out[i - 1].x + out[i - 1].w + (i === r1 ? 1e6 : 0);
+      out.push({ x, w: f.fixed + b.len * ppqUsed, pre: f.pre, key, keyNew: keyNew || start, meterNew, clefW: f.clefW, keyW: f.keyW });
     }
     return out;
-  }, [bars, keys, ppq]);
-  const W = (layout.length ? layout[layout.length - 1].x + layout[layout.length - 1].w : 0) + SP * 2;
+  }, [bars, keys, ppqUsed, r0, r1]);
+  const lastL = layout[Math.min(r1, layout.length) - 1];
+  const W = (lastL ? lastL.x + lastL.w : 0) + (print ? SP : SP * 2);
   const tabTop = TOP + noteStaves.length * gap - (noteStaves.length ? 2 * SP : 0);
   const yStr = (k: number) => tabTop + (k - 1) * TSP;
   const H = tabMode ? yStr(strings.length) + (tabMode === "only" ? 7.5 : 5) * SP : TOP + staves.length * gap;
   const xOfQ = (q: number) => {
     for (let i = 0; i < bars.length; i++) {
       const b = bars[i];
-      if (q < b.start + b.len - 1e-9 || i === bars.length - 1) return layout[i].x + layout[i].pre + (q - b.start) * ppq;
+      if (q < b.start + b.len - 1e-9 || i === bars.length - 1) return layout[i].x + layout[i].pre + (q - b.start) * ppqUsed;
     }
     return 0;
   };
   const qOfX = (x: number) => {
     for (let i = 0; i < bars.length; i++) {
       const L = layout[i];
-      if (x < L.x + L.w || i === bars.length - 1) return bars[i].start + Math.max(0, Math.min(bars[i].len - 1e-6, (x - L.x - L.pre) / ppq));
+      if (x < L.x + L.w || i === bars.length - 1) return bars[i].start + Math.max(0, Math.min(bars[i].len - 1e-6, (x - L.x - L.pre) / ppqUsed));
     }
     return from;
   };
@@ -595,9 +604,10 @@ export function ScoreEditor({
       <path key={`ln${si}`} className="scline" d={[0, 2, 4, 6, 8].map((k) => `M${SP} ${yOf(si, k)}H${W - SP}`).join("")} />,
     );
     layout.forEach((L, bi) => {
+      if (!inRange(bi)) return;
       const b = bars[bi];
       let x = L.x + 0.6 * SP;
-      if (bi === 0) {
+      if (L.clefW) {
         drawn.push(<text key={`cl${si}`} className="scg" x={x} y={yOf(si, clefStep(st.clef))}>{GLYPH[st.clef]}</text>);
         x += L.clefW;
       }
@@ -621,7 +631,7 @@ export function ScoreEditor({
   });
   if (noteStaves.length === 2) {
     // Piano: één streep over beide balken voor elke maat.
-    layout.forEach((L, bi) => drawn.push(<path key={`gb${bi}`} className="scbar" d={`M${L.x + L.w} ${yOf(0, 0)}V${yOf(1, 8)}`} />));
+    layout.forEach((L, bi) => inRange(bi) && drawn.push(<path key={`gb${bi}`} className="scbar" d={`M${L.x + L.w} ${yOf(0, 0)}V${yOf(1, 8)}`} />));
     drawn.push(<path key="gbs" className="scbar" d={`M${SP} ${yOf(0, 8)}V${yOf(1, 0)}`} />);
   }
 
@@ -669,11 +679,11 @@ export function ScoreEditor({
     drawn.push(
       <rect key="tabhit" className="schit" x={0} y={y0 - TSP / 2} width={W} height={y1 - y0 + TSP} onPointerDown={downTab} />,
       <path key="tabln" className="scline" d={strings.map((_, k) => `M${SP} ${yStr(k + 1)}H${W - SP}`).join("")} />,
-      <text key="tabcl" className="scg" x={layout[0] ? layout[0].x + 0.6 * SP : SP} y={(y0 + y1) / 2}>{TAB_CLEF[strings.length >= 6 ? 6 : 4]}</text>,
+      <text key="tabcl" className="scg" x={layout[r0] ? layout[r0].x + 0.6 * SP : SP} y={(y0 + y1) / 2}>{TAB_CLEF[strings.length >= 6 ? 6 : 4]}</text>,
     );
-    layout.forEach((L, bi) => drawn.push(<path key={`tb${bi}`} className={`scbar ${bi === bars.length - 1 ? "end" : ""}`} d={`M${L.x + L.w} ${y0}V${y1}`} />));
+    layout.forEach((L, bi) => inRange(bi) && drawn.push(<path key={`tb${bi}`} className={`scbar ${bi === bars.length - 1 ? "end" : ""}`} d={`M${L.x + L.w} ${y0}V${y1}`} />));
     tabStaff.bars.forEach((evs, bi) =>
-      evs.forEach((e) => {
+      inRange(bi) && evs.forEach((e) => {
         // Het vervolg van een boog krijgt geen getal (zoals Guitar Pro).
         if (e.cont) return;
         const x = xOfQ(bars[bi].start + e.at) + HEAD / 2;
@@ -701,6 +711,7 @@ export function ScoreEditor({
     // Alleen tab: het ritme eronder, zoals Guitar Pro (steeltjes omlaag, strepen, punten, rusten, triolen).
     if (tabMode === "only")
       tabStaff.bars.forEach((all, bi) => {
+        if (!inRange(bi)) return;
         // Met twee stemmen het ritme van stem 1, zoals Guitar Pro.
         const evs = all.filter((e) => e.voice !== 2);
         const r = tabRhythm(evs);
@@ -715,7 +726,7 @@ export function ScoreEditor({
           if (m.rest) {
             const bv = m.dur;
             const glyph = evs[k].bar ? REST[0][1] : (REST.find(([v]) => Math.abs(v - (isDotted(bv) ? (bv * 2) / 3 : bv)) < 1e-6) ?? REST[REST.length - 1])[1];
-            const rx = evs[k].bar ? L.x + L.pre + (b.len * ppq) / 2 - 0.7 * SP : x - 0.6 * SP;
+            const rx = evs[k].bar ? L.x + L.pre + (b.len * ppqUsed) / 2 - 0.7 * SP : x - 0.6 * SP;
             // Een hele rust hangt aan de middelste lijn, een halve staat op de lijn eronder, de rest in het midden.
             const mid = Math.ceil(strings.length / 2);
             const bvb = isDotted(bv) ? (bv * 2) / 3 : bv;
@@ -814,7 +825,7 @@ export function ScoreEditor({
       if (!e.heads.length) {
         const bv = baseOf(e.dur);
         const glyph = e.bar ? REST[0][1] : (REST.find(([v]) => Math.abs(v - bv) < 1e-6) ?? REST[REST.length - 1])[1];
-        const rx = e.bar ? L.x + L.pre + (b.len * ppq) / 2 - 0.7 * SP : x;
+        const rx = e.bar ? L.x + L.pre + (b.len * ppqUsed) / 2 - 0.7 * SP : x;
         // Met twee stemmen: rusten van stem 1 hoger, van stem 2 lager.
         const whole = e.bar || bv >= 4;
         const half = !whole && bv >= 2;
@@ -903,6 +914,16 @@ export function ScoreEditor({
   const STAFFS: StaffKind[] = ["auto", "treble", "bass", "grand", "guitar", "bassGuitar"];
   const Q_LABEL: Record<number, string> = { 1: "1/4", 0.5: "1/8", 0.25: "1/16", 0.125: "1/32" };
 
+  if (print) {
+    // Eén systeem op papier: van net boven de hoogste hulplijnen tot onder de liedtekst of tab.
+    const top = TOP - 4.5 * SP;
+    const bottom = tabMode ? H : Math.min(H, Math.max(yOf(staves.length - 1, -6) + 2 * SP, hasLyr ? lyrY + SP : 0, hasDyn ? yOf(0, -6) + 2 * SP + dynDrop : 0));
+    return (
+      <svg className="scsys" width={W * print.scale} height={(bottom - top) * print.scale} viewBox={`0 ${top} ${W} ${bottom - top}`} data-from={print.from} data-to={print.to} style={{ ["--nc" as string]: "#1b1b1d" }}>
+        {drawn}
+      </svg>
+    );
+  }
   return (
     <div
       ref={winRef}

@@ -29,6 +29,7 @@ export const SC = {
   exportXml: "Export as MusicXML…",
   noNotes: "No MIDI notes to export.",
   exportGp: "Export as Guitar Pro…",
+  printScore: "Print score…",
   importFailed: "Could not read this score file.",
   imported: (n: number) => (n === 1 ? "Imported 1 part" : `Imported ${n} parts`),
   hint: "Click to add a note. Drag to move. 2 to 7 set the length, . a dot, arrows move, Alt+arrow a half step, V the other voice, L lyrics.",
