@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.200.0",
+    title: "Sampler: velocity crossfades and round robin",
+    items: [
+      "X-fade blends neighbouring velocity layers, so playing harder moves smoothly from the soft sample to the hard one instead of jumping.",
+      "RR turns on round robin: zones with the same keys and velocity take turns, so a repeated note does not sound like a machine gun.",
+    ],
+    media: [{ src: "/devlog/sampler-rr.jpg", alt: "The sampler window with RR on and X-fade at 24" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.199.0",
     title: "VCAs inside VCAs, and faders that follow",
     items: [

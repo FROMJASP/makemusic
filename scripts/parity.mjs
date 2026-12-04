@@ -245,6 +245,13 @@ function samplerMix(m, sr, frames, samples) {
       const c = chOf(z.takeId);
       if (c) zones.push(zoneOf(z, c));
     }
+    // Round robin: zones met hetzelfde bereik vormen een rij in de volgorde van de lijst (sampler.rs `with_zones`).
+    for (const [i, z] of zones.entries()) {
+      const same = (y) => y.lo === z.lo && y.hi === z.hi && y.vlo === z.vlo && y.vhi === z.vhi;
+      z.rrN = sp.roundRobin ? zones.filter(same).length : 1;
+      z.rrK = sp.roundRobin ? zones.slice(0, i).filter(same).length : 0;
+    }
+    const fade = Number.isFinite(sp.velFade) ? clamp(sp.velFade ?? 0, 0, 127) : 0;
     const stereo = zones.some((z) => z.ch.length === 2);
     const { start, end } = zones[0];
     let edges = sp.slices.map((x) => clamp(x * sr, start, end)).filter((x) => x < end).sort((a, b) => a - b);
@@ -261,7 +268,17 @@ function samplerMix(m, sr, frames, samples) {
       const al = sn / (2 * q), a0 = 1 + al;
       f = [(1 - cs) / 2 / a0, (1 - cs) / a0, (1 - cs) / 2 / a0, (-2 * cs) / a0, (1 - al) / a0];
     }
-    const playing = (p, v) => (sp.mode === "slice" ? [zones[0]] : zones.filter((z) => Math.round(p) >= z.lo && Math.round(p) <= z.hi && Math.round(v) >= z.vlo && Math.round(v) <= z.vhi));
+    // Hoe hard een zone klinkt (`Zone::weight`): binnen het bereik 1, met een overgang aan de binnenranden van de aanslag.
+    const weight = (z, p, v, rr) => {
+      p = Math.round(p);
+      v = Math.round(v);
+      if (p < z.lo || p > z.hi || (z.rrN > 1 && rr % z.rrN !== z.rrK)) return 0;
+      if (fade <= 0) return v >= z.vlo && v <= z.vhi ? 1 : 0;
+      const low = z.vlo === 0 ? 1 : clamp((v - (z.vlo - 0.5 - fade / 2)) / fade, 0, 1);
+      const high = z.vhi >= 127 ? 1 : clamp((z.vhi + 0.5 + fade / 2 - v) / fade, 0, 1);
+      return low * high;
+    };
+    const playing = (p, v, rr) => (sp.mode === "slice" ? [[zones[0], 1]] : zones.map((z) => [z, weight(z, p, v, rr)]).filter(([, w]) => w > 0));
     const region = (z, p) => {
       if (sp.mode === "classic") return [z.start, z.end, 2 ** ((p - z.root) / 12), true];
       if (sp.mode === "oneshot") return [z.start, z.end, 1, false];
@@ -270,9 +287,9 @@ function samplerMix(m, sr, frames, samples) {
     };
     const held = (t) => (t < A ? t / A : t < A + D && D > 0 ? 1 - ((1 - S) * (t - A)) / D : S);
     const env = (t, len) => (t < len ? held(t) : Math.max(held(len) * (1 - (t - len) / R), 0));
-    const duration = (len, p, v) => {
+    const duration = (len, p, v, rr) => {
       let d = 0;
-      for (const z of playing(p, v)) {
+      for (const [z] of playing(p, v, rr)) {
         const r = region(z, p);
         if (!r) continue;
         const smp = (r[1] - r[0]) / r[2] / sr;
@@ -287,7 +304,7 @@ function samplerMix(m, sr, frames, samples) {
       const c = (y2 - y0) * 0.5;
       return y1 + fr * (c + fr * (y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3 + fr * (1.5 * (y1 - y2) + 0.5 * (y3 - y0))));
     };
-    const zoneVoice = (z, i, len, p, vel) => {
+    const zoneVoice = (z, i, len, p, vel, w) => {
       const r = region(z, p);
       if (!r) return null;
       const [b, stop, rate, gated] = r;
@@ -296,30 +313,40 @@ function samplerMix(m, sr, frames, samples) {
       else if (pos >= stop) return null;
       const t = i / sr;
       let g = ((gain * vel) / 127) * z.gain;
+      if (w !== 1) g *= w;
       if (gated) g *= env(t, len);
       else g *= Math.min(t / MIN, 1) * Math.min((stop - pos) / (MIN * sr * rate), 1);
       const l = herm(z.ch[0], pos) * g;
       return [l, z.ch.length === 2 ? herm(z.ch[1], pos) * g : l];
     };
     // De som van de zones die de noot laat klinken; null als ze allemaal voorbij zijn.
-    const voice = (i, len, p, vel) => {
+    const voice = (i, len, p, vel, rr) => {
       let o = null;
-      for (const z of playing(p, vel)) {
-        const v = zoneVoice(z, i, len, p, vel);
+      for (const [z, w] of playing(p, vel, rr)) {
+        const v = zoneVoice(z, i, len, p, vel, w);
         if (v) o = o ? [o[0] + v[0], o[1] + v[1]] : [0 + v[0], 0 + v[1]];
       }
       return o;
     };
     const L = new Float64Array(frames), Rr = new Float64Array(frames), M = new Float64Array(frames);
+    // Round robin: per noot de hoeveelste op zijn toets, op volgorde van begin (`round_robin_counts`).
+    const rrOf = new Map();
+    const seen = new Map();
+    for (const n of tr.notes.filter((n) => n.length > 0 && Number.isFinite(n.start)).sort((a, b) => a.start - b.start)) {
+      const k = Math.round(n.pitch);
+      rrOf.set(n, seen.get(k) ?? 0);
+      seen.set(k, (seen.get(k) ?? 0) + 1);
+    }
     for (const n of tr.notes) {
       if (!(n.length > 0)) continue;
-      const d = duration(n.length, n.pitch, n.vel);
+      const rr = rrOf.get(n) ?? 0;
+      const d = duration(n.length, n.pitch, n.vel, rr);
       if (d <= 0) continue;
       const s0 = Math.round(n.start * sr);
       const e0 = s0 + Math.ceil(d * sr) + 1;
       const z = [[0, 0], [0, 0]];
       for (let at = Math.max(s0, 0); at < Math.min(e0, frames); at++) {
-        const v = voice(at - s0, n.length, n.pitch, n.vel);
+        const v = voice(at - s0, n.length, n.pitch, n.vel, rr);
         if (!v) break;
         if (f) for (let c = 0; c < 2; c++) {
           const x = v[c];

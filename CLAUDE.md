@@ -1137,7 +1137,9 @@ nooit een tweede.
   `layerVelocity`, `rootFromName` (ook voor een nieuwe sampler) in sampler.ts. Motor: `ZoneSpec`, `Zone`, `duration`
   kent de aanslag. Venster: kaart, tab per zone, + of slepen voegt zones toe (`addSamplerZones`). `specTakes` neemt de
   takes van de zones mee. Een verandering: ook in `samplerMix` van parity.mjs. Testen: `sampler::`, `verify-sampler.ts`,
-  parity `sampler` (spoor sm4), `.qa-out/site/samplerzones.mjs`.
+  parity `sampler` (spoor sm4), `.qa-out/site/samplerzones.mjs`. Overvloeien en round robin (app 0.200.0): `velFade` (0 tot 64,
+  helling gecentreerd op de halve grens, buitenkant hard) en `roundRobin` (zones met gelijk bereik wisselen per aanslag op
+  die toets, `round_robin_counts`; live `Live.rr_count`), knoppen RR en X-fade; parity spoor sm5, `.qa-out/site/samplerrr.mjs`.
 - **Hardware-insert** (4-12-2026, app 0.198.0, alles in `docs/hwinsert.md`; zoals I/O in Logic): effectsoort `hwinsert`
   (out, in vanaf 0, stereo, send, ret in dB, latency in ms), alleen in de app (insertmenu, `HwPanel.tsx`, regels in
   `src/lib/hwInsert.ts`, teksten `src/i18n/hwInsert.ts`). Motor `engine/src/hwinsert.rs`: volgnummer per monster van de

@@ -98,7 +98,21 @@ van Logic Sampler (EXS24) en Kontakt.
   stukjes gelijk), `scripts/verify-sampler.ts` (met de hand: verdelen, lagen, root uit de naam, spec, rondgang),
   `verify:parity` variant `sampler` met een vierde spoor met zones (-100 dB; zonder de zones in de losse rekensom
   -9,8 dB, dus ze klinken echt), `.qa-out/site/samplerzones.mjs`.
-- **Nog niet**: overvloeien tussen lagen (velocity crossfade), round robin, zones in een drum-pad.
+- **Nog niet**: zones in een drum-pad.
+
+### Overvloeien en round robin (app 0.200.0)
+
+- **Overvloeien** (`velFade`, 0 tot 64 aanslagstappen, schuif X-fade in het venster): elke grens van een laag wordt een
+  rechte helling van `velFade` breed, gecentreerd op de halve waarde tussen de lagen (een laag 0-64 en een laag 65-127
+  delen 64,5). Twee lagen naast elkaar tellen dus altijd op tot 1 (gelijke versterking). De buitenkant (0 en 127) blijft
+  hard: daar is niets om naar over te vloeien. Zonder `velFade` precies als vroeger.
+- **Round robin** (`roundRobin`, knop RR): zones met precies hetzelfde toets- en aanslagbereik wisselen elkaar af. Welke
+  klinkt is de hoeveelste aanslag op die toets (afgerond) in tijdsvolgorde, modulo het aantal zones in de groep
+  (`round_robin_counts` in sampler.rs, dezelfde telling in parity.mjs). Telt per toets, niet per sampler, zoals Kontakt.
+  Vast uit te rekenen, dus afspelen, export, freeze en de losse rekensom zijn gelijk. Live spelen telt in `Live.rr_count`.
+- **Testen**: `cargo test -p ohmydaw-engine sampler::` (`lagen_vloeien_over`, `round_robin_per_toets`, met de hand
+  uitgeschreven), `scripts/verify-sampler.ts`, `verify:parity` variant `sampler` met spoor sm5 (-101,8 dB; zonder de
+  twee in de losse rekensom -14,8 dB), `.qa-out/site/samplerrr.mjs`.
 
 ## 2. Drum-pads met samples
 
@@ -145,5 +159,5 @@ kick/snare/hi-hat, een akkoordenreeks), `.qa-out/site/tomidi.mjs`.
 ## Nog niet
 
 Audio naar MIDI met meer drumsoorten (toms, bekkens) en een eigen gevoeligheid, melodie met aanslag uit de luidheid,
-overvloeien tussen aanslaglagen en round robin, opnemen in de sampler (Recorder), warpen in de sampler,
+opnemen in de sampler (Recorder), warpen in de sampler,
 filterenvelope en LFO in de sampler (modulatoren werken wel op het spoor), polyfone aftertouch.

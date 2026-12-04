@@ -37,6 +37,10 @@ export interface SamplerInstrument {
   vhi?: number;
   /** Meer samples (multisample, aanslaglagen). */
   zones?: SamplerZone[];
+  /** Overvloeien tussen aanslaglagen: breedte van de overgang in aanslag (zonder: harde grens). */
+  velFade?: number;
+  /** Round robin: zones met precies hetzelfde bereik wisselen elkaar af, per toets geteld. */
+  roundRobin?: boolean;
 }
 
 /** Een zone: een take met zijn root en waar hij klinkt (noten `lo` tot en met `hi`, aanslag `vlo` tot en met `vhi`). */
@@ -54,6 +58,9 @@ export interface SamplerZone {
   /** dB, bovenop de gain van de sampler. */
   gain?: number;
 }
+
+/** Hoogstens zo breed is de overgang tussen aanslaglagen. */
+export const MAX_VEL_FADE = 64;
 
 /** Zoveel zones naast het hoofdgeluid. */
 export const MAX_ZONES = 127;
@@ -97,6 +104,9 @@ export function cleanSampler(x: unknown): SamplerInstrument | null {
     const zs = s.zones.map(cleanZone).filter((z): z is SamplerZone => !!z).slice(0, MAX_ZONES);
     if (zs.length) out.zones = zs;
   }
+  const fade = num(s.velFade, 0, MAX_VEL_FADE, 0);
+  if (fade > 0) out.velFade = Math.round(fade);
+  if (s.roundRobin === true) out.roundRobin = true;
   if (Array.isArray(s.slices)) {
     const sl = [...new Set(s.slices.filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0))].sort((p, q) => p - q).slice(0, 128);
     if (sl.length) out.slices = sl;
@@ -219,6 +229,9 @@ export function samplerSpec(i: SamplerInstrument) {
   const range = { lo: i.lo ?? 0, hi: i.hi ?? 127, velLo: i.vlo ?? 0, velHi: i.vhi ?? 127 };
   const extra = {
     ...(range.lo !== 0 || range.hi !== 127 || range.velLo !== 0 || range.velHi !== 127 ? range : {}),
+    // Overvloeien en round robin alleen als ze aan staan (zelfde afdruk zonder).
+    ...(i.velFade ? { velFade: i.velFade } : {}),
+    ...(i.roundRobin ? { roundRobin: true } : {}),
     ...(i.zones?.length
       ? { zones: i.zones.map((z) => ({ takeId: z.take, root: z.root, lo: z.lo, hi: z.hi, velLo: z.vlo, velHi: z.vhi, start: z.start ?? 0, end: z.end ?? 0, loopOn: !!z.loop?.on, loopStart: z.loop?.start ?? 0, loopEnd: z.loop?.end ?? 0, gainDb: z.gain ?? 0 })) }
       : {}),

@@ -423,6 +423,11 @@ export function ParityRunner() {
             { take: "parity-t1", root: 57, lo: 0, hi: 59, vlo: 81, vhi: 127, start: 0.1, gain: 2 },
             { take: "parity-t2", root: 64, lo: 60, hi: 127, vlo: 0, vhi: 127, loop: { on: true, start: 0.3, end: 0.7 }, gain: -4 },
           ] } },
+          // Overvloeien (24 breed rond 70,5) en round robin: de zachte laag wisselt tussen twee takes, de harde staat alleen.
+          { id: "sm5", name: "Round robin", channel: 0, armed: false, volumeDb: -4, pan: -0.2, instrument: { type: "sampler", take: "parity-t1", mode: "oneshot", root: 60, vhi: 70, end: 0.6, velFade: 24, roundRobin: true, zones: [
+            { take: "parity-t2", root: 60, lo: 0, hi: 127, vlo: 0, vhi: 70, end: 0.6 },
+            { take: "parity-t1", root: 60, lo: 0, hi: 127, vlo: 71, vhi: 127, start: 0.2, end: 0.8, gain: -3 },
+          ] } },
         );
         song.midiClips = {
           ...song.midiClips,
@@ -430,6 +435,7 @@ export function ParityRunner() {
           sm2: [{ id: "s2", start: 1, bars: 2, notes: [n("d", 60, 0, 0.25), n("e", 72, 3, 0.1, 70)] }],
           sm3: [{ id: "s3", start: 0.5, bars: 2, notes: [n("f", 36, 0, 1), n("g", 38, 1, 1), n("h", 37, 2.5, 0.5), n("i", 39, 4, 1), n("j", 40, 5, 1)] }],
           sm4: [{ id: "s4", start: 0, bars: 3, notes: [n("k", 55, 0, 1, 60), n("l", 55, 1.5, 1, 120), n("m", 67, 2, 4, 100), n("o", 59, 3, 1.5, 81), n("q", 60, 6, 2, 80)] }],
+          sm5: [{ id: "s5", start: 0, bars: 3, notes: [n("r", 50, 0, 0.5, 65), n("s", 50, 1, 0.5, 75), n("t", 50, 2, 0.5, 40), n("u", 50, 3, 0.5, 100), n("v", 52, 3.5, 0.5, 70), n("w", 50, 5, 0.5, 60)] }],
         };
         const map = timeMap(song);
         samplerRef = {

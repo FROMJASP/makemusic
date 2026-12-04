@@ -78,6 +78,13 @@ pub struct SamplerSpec {
     /// Meer zones (multisample, aanslaglagen).
     #[serde(default)]
     pub zones: Vec<ZoneSpec>,
+    /// Overvloeien tussen aanslaglagen: zo breed (in aanslag) is de overgang aan elke binnenrand van een zone, gelijk
+    /// verdeeld over beide kanten; 0 is een harde grens.
+    #[serde(default)]
+    pub vel_fade: f64,
+    /// Round robin: zones met precies hetzelfde bereik (noten en aanslag) wisselen elkaar af, per toets geteld.
+    #[serde(default)]
+    pub round_robin: bool,
 }
 
 /// Een zone naast het hoofdgeluid: een eigen take en waar hij klinkt.
@@ -139,6 +146,9 @@ pub struct Zone {
     pub hi: u8,
     pub vel_lo: u8,
     pub vel_hi: u8,
+    /// Round robin: zoveel zones met dit bereik, en de hoeveelste deze is (1 en 0 zonder round robin).
+    pub rr_n: u32,
+    pub rr_k: u32,
 }
 
 impl Zone {
@@ -166,13 +176,30 @@ impl Zone {
             hi: z.hi,
             vel_lo: z.vel_lo,
             vel_hi: z.vel_hi,
+            rr_n: 1,
+            rr_k: 0,
         }
     }
 
-    /// Valt een noot met deze aanslag in de zone?
-    pub fn takes(&self, pitch: f64, vel: f64) -> bool {
+    /// Hoe hard de zone klinkt bij deze noot (0: niet). Binnen het bereik 1; met `fade` loopt hij aan een binnenrand
+    /// (niet op 0 of 127) recht over `fade` aanslag, de helft aan elke kant van de grens halverwege twee waarden, zodat
+    /// twee aansluitende lagen samen altijd 1 zijn. `rr`: de hoeveelste noot op deze toets (round robin).
+    pub fn weight(&self, pitch: f64, vel: f64, fade: f64, rr: u32) -> f64 {
         let (p, v) = (pitch.round(), vel.round());
-        p >= self.lo as f64 && p <= self.hi as f64 && v >= self.vel_lo as f64 && v <= self.vel_hi as f64
+        if p < self.lo as f64 || p > self.hi as f64 || (self.rr_n > 1 && rr % self.rr_n != self.rr_k) {
+            return 0.0;
+        }
+        if fade <= 0.0 {
+            return if v >= self.vel_lo as f64 && v <= self.vel_hi as f64 { 1.0 } else { 0.0 };
+        }
+        let low = if self.vel_lo == 0 { 1.0 } else { ((v - (self.vel_lo as f64 - 0.5 - fade / 2.0)) / fade).clamp(0.0, 1.0) };
+        let high = if self.vel_hi >= 127 { 1.0 } else { (((self.vel_hi as f64 + 0.5 + fade / 2.0) - v) / fade).clamp(0.0, 1.0) };
+        low * high
+    }
+
+    /// Valt een noot met deze aanslag in de zone (harde grenzen, zonder round robin)?
+    pub fn takes(&self, pitch: f64, vel: f64) -> bool {
+        self.weight(pitch, vel, 0.0, 0) > 0.0
     }
 }
 
@@ -192,6 +219,8 @@ pub struct SamplerSound {
     pub edges: Vec<f64>,
     pub sr: f64,
     stereo: bool,
+    /// Overvloeien tussen aanslaglagen (aanslag), 0 hard.
+    pub vel_fade: f64,
 }
 
 /// RBJ-laagdoorlaat; None als hij open staat.
@@ -232,7 +261,17 @@ impl SamplerSound {
         }
         edges.push(end);
         let stereo = zones.iter().any(|z| z.ch.len() == 2);
+        // Round robin: zones met hetzelfde bereik vormen een rij, in de volgorde van de lijst.
+        if spec.round_robin {
+            let key = |z: &Zone| (z.lo, z.hi, z.vel_lo, z.vel_hi);
+            for i in 0..zones.len() {
+                let k = key(&zones[i]);
+                zones[i].rr_k = zones[..i].iter().filter(|z| key(z) == k).count() as u32;
+                zones[i].rr_n = zones.iter().filter(|z| key(z) == k).count() as u32;
+            }
+        }
         SamplerSound {
+            vel_fade: if spec.vel_fade.is_finite() { spec.vel_fade.clamp(0.0, 127.0) } else { 0.0 },
             zones,
             mode: spec.mode,
             stereo,
@@ -251,11 +290,16 @@ impl SamplerSound {
         self.stereo
     }
 
-    /// De zones die een noot laat klinken (slice: alleen het hoofdgeluid, zonder bereik).
+    /// De zones die een noot laat klinken, met hoe hard (slice: alleen het hoofdgeluid, zonder bereik).
     #[inline]
-    fn playing(&self, pitch: f64, vel: f64) -> impl Iterator<Item = &Zone> {
+    fn playing(&self, pitch: f64, vel: f64, rr: u32) -> impl Iterator<Item = (&Zone, f64)> {
         let slice = self.mode == Mode::Slice;
-        self.zones.iter().take(if slice { 1 } else { usize::MAX }).filter(move |z| slice || z.takes(pitch, vel))
+        let fade = self.vel_fade;
+        self.zones
+            .iter()
+            .take(if slice { 1 } else { usize::MAX })
+            .map(move |z| (z, if slice { 1.0 } else { z.weight(pitch, vel, fade, rr) }))
+            .filter(|(_, w)| *w > 0.0)
     }
 
     /// Waar een noot in zone `z` speelt: (begin, eind, snelheid, houdt hij rekening met noot-uit), of None (geen stukje).
@@ -279,9 +323,9 @@ impl SamplerSound {
     }
 
     /// Hoe lang een noot klinkt (seconden), met release: de langste zone die hij laat klinken.
-    pub fn duration(&self, len: f64, pitch: f64, vel: f64) -> f64 {
+    pub fn duration(&self, len: f64, pitch: f64, vel: f64, rr: u32) -> f64 {
         let mut d: f64 = 0.0;
-        for z in self.playing(pitch, vel) {
+        for (z, _) in self.playing(pitch, vel, rr) {
             let Some((b, e, rate, gated)) = self.region_in(z, pitch) else { continue };
             let sample = (e - b) / rate / self.sr;
             d = d.max(if gated {
@@ -314,11 +358,11 @@ impl SamplerSound {
     /// Monster `i` (vanaf het begin van de noot) van een noot, per kanaal, vóór het filter: de som van zijn zones. None:
     /// de noot is voorbij.
     #[inline]
-    pub fn voice(&self, i: i64, len: f64, pitch: f64, vel: f64) -> Option<[f64; 2]> {
+    pub fn voice(&self, i: i64, len: f64, pitch: f64, vel: f64, rr: u32) -> Option<[f64; 2]> {
         let mut out = [0.0; 2];
         let mut any = false;
-        for z in self.playing(pitch, vel) {
-            if let Some(v) = self.zone_voice(z, i, len, pitch, vel) {
+        for (z, w) in self.playing(pitch, vel, rr) {
+            if let Some(v) = self.zone_voice(z, i, len, pitch, vel, w) {
                 out[0] += v[0];
                 out[1] += v[1];
                 any = true;
@@ -328,7 +372,7 @@ impl SamplerSound {
     }
 
     #[inline]
-    fn zone_voice(&self, z: &Zone, i: i64, len: f64, pitch: f64, vel: f64) -> Option<[f64; 2]> {
+    fn zone_voice(&self, z: &Zone, i: i64, len: f64, pitch: f64, vel: f64, w: f64) -> Option<[f64; 2]> {
         let (begin, stop, rate, gated) = self.region_in(z, pitch)?;
         let mut pos = begin + i as f64 * rate;
         if gated && z.loop_on && pos >= z.loop_end {
@@ -338,6 +382,9 @@ impl SamplerSound {
         }
         let t = i as f64 / self.sr;
         let mut g = self.gain * vel / 127.0 * z.gain;
+        if w != 1.0 {
+            g *= w;
+        }
         if gated {
             g *= self.env(t, len);
         } else {
@@ -401,6 +448,23 @@ struct NotePlan {
     len: f64,
     pitch: f64,
     vel: f64,
+    /// Round robin: de hoeveelste noot op deze toets (vanaf 0, op volgorde van begin).
+    rr: u32,
+}
+
+/// Per noot de hoeveelste op zijn toets (round robin): op volgorde van begin, bij gelijk begin de volgorde van de lijst.
+/// Noten zonder lengte of begin tellen niet. Zo rekenen afspelen, export en de losse rekensom van parity hetzelfde.
+pub fn round_robin_counts(notes: &[NoteSpec]) -> Vec<u32> {
+    let mut order: Vec<usize> = (0..notes.len()).filter(|&i| notes[i].length > 0.0 && notes[i].start.is_finite()).collect();
+    order.sort_by(|&a, &b| notes[a].start.partial_cmp(&notes[b].start).unwrap());
+    let mut seen = std::collections::HashMap::<i64, u32>::new();
+    let mut out = vec![0; notes.len()];
+    for i in order {
+        let c = seen.entry(notes[i].pitch.round() as i64).or_insert(0);
+        out[i] = *c;
+        *c += 1;
+    }
+    out
 }
 
 /// De filtertoestand van een noot: geldig als het afspelen precies bij `next` doorgaat.
@@ -425,16 +489,18 @@ unsafe impl Sync for SamplerPlan {}
 impl SamplerPlan {
     pub fn new(sound: Arc<SamplerSound>, notes: &[NoteSpec]) -> SamplerPlan {
         let sr = sound.sr;
+        let rr = round_robin_counts(notes);
         let mut plans: Vec<NotePlan> = notes
             .iter()
-            .filter(|n| n.length > 0.0 && n.start.is_finite())
-            .filter_map(|n| {
-                let d = sound.duration(n.length, n.pitch, n.vel);
+            .zip(rr)
+            .filter(|(n, _)| n.length > 0.0 && n.start.is_finite())
+            .filter_map(|(n, rr)| {
+                let d = sound.duration(n.length, n.pitch, n.vel, rr);
                 if d <= 0.0 {
                     return None;
                 }
                 let start = (n.start * sr).round() as i64;
-                Some(NotePlan { start, end: start + (d * sr).ceil() as i64 + 1, len: n.length, pitch: n.pitch, vel: n.vel })
+                Some(NotePlan { start, end: start + (d * sr).ceil() as i64 + 1, len: n.length, pitch: n.pitch, vel: n.vel, rr })
             })
             .collect();
         plans.sort_by_key(|n| n.start);
@@ -471,7 +537,7 @@ impl SamplerPlan {
                 st.z = [[0.0; 2]; 2];
             }
             for at in a..b {
-                let Some(mut v) = s.voice(at - note.start, note.len, note.pitch, note.vel) else { break };
+                let Some(mut v) = s.voice(at - note.start, note.len, note.pitch, note.vel, note.rr) else { break };
                 if let Some(f) = s.filter {
                     for c in 0..2 {
                         let x = v[c];
@@ -508,7 +574,7 @@ mod tests {
         (0..n).map(|i| (i as f64 * f * 2.0 * std::f64::consts::PI / 48000.0).sin() as f32 * 0.5).collect()
     }
     fn spec(mode: Mode) -> SamplerSpec {
-        SamplerSpec { take_id: "t".into(), mode, root: 60.0, start: 0.0, end: 0.0, loop_on: false, loop_start: 0.0, loop_end: 0.0, attack: 0.005, decay: 0.1, sustain: 0.6, release: 0.1, cutoff: 20000.0, res: 0.0, gain_db: 0.0, slices: vec![], lo: 0, hi: 127, vel_lo: 0, vel_hi: 127, zones: vec![] }
+        SamplerSpec { take_id: "t".into(), mode, root: 60.0, start: 0.0, end: 0.0, loop_on: false, loop_start: 0.0, loop_end: 0.0, attack: 0.005, decay: 0.1, sustain: 0.6, release: 0.1, cutoff: 20000.0, res: 0.0, gain_db: 0.0, slices: vec![], lo: 0, hi: 127, vel_lo: 0, vel_hi: 127, zones: vec![], vel_fade: 0.0, round_robin: false }
     }
     fn note(start: f64, length: f64, pitch: f64) -> NoteSpec {
         NoteSpec { start, length, pitch, vel: 127.0, rel: 0.0, ch: 0 }
@@ -549,25 +615,25 @@ mod tests {
         sp.attack = 0.0;
         sp.sustain = 1.0;
         let s = SamplerSound::new(&sp, vec![src.clone()], 48000);
-        let v = s.voice(1000, 1.0, 72.0, 127.0).unwrap()[0];
+        let v = s.voice(1000, 1.0, 72.0, 127.0, 0).unwrap()[0];
         assert!((v - src[2000] as f64).abs() < 1e-6, "{v}");
         // Met lus 0,25 tot 0,5 s: voorbij het eind van de lus terug naar het begin.
         sp.loop_on = true;
         sp.loop_start = 0.25;
         sp.loop_end = 0.5;
         let s = SamplerSound::new(&sp, vec![src.clone()], 48000);
-        let v = s.voice(24000 + 600, 2.0, 60.0, 127.0).unwrap()[0];
+        let v = s.voice(24000 + 600, 2.0, 60.0, 127.0, 0).unwrap()[0];
         assert!((v - src[12000 + 600] as f64).abs() < 1e-6, "{v}");
         // Zonder lus: na het eind stil.
-        assert!(SamplerSound::new(&spec(Mode::Classic), vec![src], 48000).voice(48001, 5.0, 60.0, 127.0).is_none());
+        assert!(SamplerSound::new(&spec(Mode::Classic), vec![src], 48000).voice(48001, 5.0, 60.0, 127.0, 0).is_none());
     }
 
     #[test]
     fn oneshot_speelt_door_na_noot_uit_en_slice_kiest_het_stukje() {
         let src: Vec<f32> = (0..48000).map(|i| i as f32 / 48000.0).collect();
         let s = SamplerSound::new(&spec(Mode::Oneshot), vec![src.clone()], 48000);
-        assert!(s.voice(30000, 0.01, 90.0, 127.0).is_some());
-        assert!((s.duration(0.01, 60.0, 127.0) - 1.0).abs() < 1e-9);
+        assert!(s.voice(30000, 0.01, 90.0, 127.0, 0).is_some());
+        assert!((s.duration(0.01, 60.0, 127.0, 0) - 1.0).abs() < 1e-9);
         let mut sp = spec(Mode::Slice);
         sp.slices = vec![0.0, 0.25, 0.5];
         let s = SamplerSound::new(&sp, vec![src.clone()], 48000);
@@ -575,7 +641,7 @@ mod tests {
         assert_eq!(s.region(38.0).map(|r| (r.0, r.1)), Some((24000.0, 48000.0)));
         assert!(s.region(39.0).is_none() && s.region(35.0).is_none());
         // Stukje 1 begint op de bron bij 0,25 s.
-        let v = s.voice(200, 1.0, 37.0, 127.0).unwrap()[0];
+        let v = s.voice(200, 1.0, 37.0, 127.0, 0).unwrap()[0];
         assert!((v - src[12200] as f64).abs() < 1e-6);
     }
 
@@ -621,7 +687,7 @@ mod tests {
         sp.hi = 59;
         sp.zones = vec![zone("a", 60.0, 60, 127, 0, 64), ZoneSpec { gain_db: -20.0 * 2f64.log10(), ..zone("b", 60.0, 60, 127, 65, 127) }];
         let s = SamplerSound::with_zones(&sp, vec![vec![0.1; 4800]], vec![Some(vec![vec![0.2; 4800]]), Some(vec![vec![0.4; 4800]])], 48000);
-        let at = |p: f64, v: f64| s.voice(1000, 0.05, p, v).map(|x| x[0]);
+        let at = |p: f64, v: f64| s.voice(1000, 0.05, p, v, 0).map(|x| x[0]);
         assert!((at(48.0, 127.0).unwrap() - 0.1).abs() < 1e-6);
         assert!((at(60.0, 64.0).unwrap() - 0.2 * 64.0 / 127.0).abs() < 1e-6);
         assert!((at(72.0, 65.0).unwrap() - 0.4 * 0.5 * 65.0 / 127.0).abs() < 1e-6);
@@ -629,7 +695,7 @@ mod tests {
         assert!((at(60.0, 64.4).unwrap() - 0.2 * 64.4 / 127.0).abs() < 1e-6);
         // Een zone zonder take valt weg: noot 60 hard is stil.
         let s2 = SamplerSound::with_zones(&sp, vec![vec![0.1; 4800]], vec![Some(vec![vec![0.2; 4800]]), None], 48000);
-        assert!(s2.voice(1000, 0.05, 60.0, 100.0).is_none() && s2.duration(0.05, 60.0, 100.0) == 0.0);
+        assert!(s2.voice(1000, 0.05, 60.0, 100.0, 0).is_none() && s2.duration(0.05, 60.0, 100.0, 0) == 0.0);
     }
 
     #[test]
@@ -638,9 +704,9 @@ mod tests {
         let mut sp = spec(Mode::Oneshot);
         sp.zones = vec![zone("a", 60.0, 0, 127, 0, 127)];
         let s = SamplerSound::with_zones(&sp, vec![vec![0.1; 4800]], vec![Some(vec![vec![0.2; 24000]])], 48000);
-        assert!((s.voice(1000, 0.05, 60.0, 127.0).unwrap()[0] - 0.3).abs() < 1e-6);
-        assert!((s.voice(10000, 0.05, 60.0, 127.0).unwrap()[0] - 0.2).abs() < 1e-6);
-        assert!((s.duration(0.05, 60.0, 127.0) - 0.5).abs() < 1e-6);
+        assert!((s.voice(1000, 0.05, 60.0, 127.0, 0).unwrap()[0] - 0.3).abs() < 1e-6);
+        assert!((s.voice(10000, 0.05, 60.0, 127.0, 0).unwrap()[0] - 0.2).abs() < 1e-6);
+        assert!((s.duration(0.05, 60.0, 127.0, 0) - 0.5).abs() < 1e-6);
         // Classic: elke zone zijn eigen root. Zone 1 met root 72 op noot 72 leest op ware snelheid.
         let src: Vec<f32> = (0..48000).map(|i| i as f32 / 48000.0).collect();
         let mut sp = spec(Mode::Classic);
@@ -649,8 +715,8 @@ mod tests {
         sp.hi = 65;
         sp.zones = vec![zone("a", 72.0, 66, 127, 0, 127)];
         let s = SamplerSound::with_zones(&sp, vec![src.clone()], vec![Some(vec![src.clone()])], 48000);
-        assert!((s.voice(1000, 1.0, 72.0, 127.0).unwrap()[0] - src[1000] as f64).abs() < 1e-6);
-        assert!((s.voice(1000, 1.0, 65.0, 127.0).unwrap()[0] - src[(1000.0 * 2f64.powf(5.0 / 12.0)) as usize] as f64).abs() < 1e-4);
+        assert!((s.voice(1000, 1.0, 72.0, 127.0, 0).unwrap()[0] - src[1000] as f64).abs() < 1e-6);
+        assert!((s.voice(1000, 1.0, 65.0, 127.0, 0).unwrap()[0] - src[(1000.0 * 2f64.powf(5.0 / 12.0)) as usize] as f64).abs() < 1e-4);
     }
 
     #[test]
@@ -659,7 +725,7 @@ mod tests {
         sp.hi = 10; // telt niet in slice
         sp.zones = vec![zone("a", 60.0, 0, 127, 0, 127)];
         let s = SamplerSound::with_zones(&sp, vec![vec![0.1; 4800]], vec![Some(vec![vec![0.2; 4800]])], 48000);
-        assert!((s.voice(1000, 0.05, 36.0, 127.0).unwrap()[0] - 0.1).abs() < 1e-6);
+        assert!((s.voice(1000, 0.05, 36.0, 127.0, 0).unwrap()[0] - 0.1).abs() < 1e-6);
         // Een stereo-hoofdgeluid en een mono zone: de zone komt in beide kanten.
         let mut sp = spec(Mode::Oneshot);
         sp.zones = vec![zone("a", 60.0, 0, 127, 0, 127)];
@@ -683,5 +749,56 @@ mod tests {
         let parts = render(&SamplerPlan::new(s, &notes), 96000, 211);
         assert_eq!(whole, parts);
         assert!(whole[(0.9 * 48000.0) as usize..].iter().any(|v| v.abs() > 0.05), "de lus van zone 1 klinkt door");
+    }
+
+    #[test]
+    fn lagen_vloeien_over() {
+        // Zacht tot 63 (0,2), hard vanaf 64 (0,4), overgang 20 breed rond 63,5: van 53,5 tot 73,5.
+        let mut sp = spec(Mode::Oneshot);
+        sp.vel_hi = 63;
+        sp.vel_fade = 20.0;
+        sp.zones = vec![zone("b", 60.0, 0, 127, 64, 127)];
+        let s = SamplerSound::with_zones(&sp, vec![vec![0.2; 4800]], vec![Some(vec![vec![0.4; 4800]])], 48000);
+        let at = |v: f64| s.voice(1000, 0.05, 60.0, v, 0).unwrap()[0] / (v / 127.0);
+        // Aanslag 60: zacht (73,5 - 60) / 20 = 0,675, hard (60 - 53,5) / 20 = 0,325.
+        assert!((at(60.0) - (0.2 * 0.675 + 0.4 * 0.325)).abs() < 1e-6);
+        // Aanslag 50 en 80: buiten de overgang alleen de eigen laag.
+        assert!((at(50.0) - 0.2).abs() < 1e-6 && (at(80.0) - 0.4).abs() < 1e-6);
+        // Op de grens 63,5 zou het half om half zijn; 63 en 64 liggen er even ver vanaf: 0,525 en 0,475.
+        assert!((at(63.0) - (0.2 * 0.525 + 0.4 * 0.475)).abs() < 1e-6);
+        assert!((at(64.0) - (0.2 * 0.475 + 0.4 * 0.525)).abs() < 1e-6);
+        // De buitenranden (0 en 127) lopen niet af: aanslag 1 en 127 vol.
+        assert!((at(1.0) - 0.2).abs() < 1e-6 && (at(127.0) - 0.4).abs() < 1e-6);
+        // Zonder overgang hard: 63 alleen zacht.
+        sp.vel_fade = 0.0;
+        let h = SamplerSound::with_zones(&sp, vec![vec![0.2; 4800]], vec![Some(vec![vec![0.4; 4800]])], 48000);
+        assert!((h.voice(1000, 0.05, 60.0, 63.0, 0).unwrap()[0] - 0.2 * 63.0 / 127.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn round_robin_per_toets() {
+        // Op volgorde van begin: 36 op 0, 36 op 0,25, 38 op 0,5, 36 op 1. In de lijst staan ze anders.
+        let notes = [note(0.0, 0.1, 36.0), note(0.5, 0.1, 38.0), note(1.0, 0.1, 36.0), note(0.25, 0.1, 36.0), note(2.0, 0.0, 36.0)];
+        assert_eq!(round_robin_counts(&notes), vec![0, 0, 2, 1, 0]);
+        // Drie zones met hetzelfde bereik (0,1, 0,2, 0,3) en een andere (0,05 vanaf aanslag 100) wisselen per noot.
+        let mut sp = spec(Mode::Oneshot);
+        sp.round_robin = true;
+        sp.vel_hi = 99;
+        sp.zones = vec![zone("a", 60.0, 0, 127, 0, 99), zone("b", 60.0, 0, 127, 0, 99), zone("c", 60.0, 0, 127, 100, 127)];
+        let s = SamplerSound::with_zones(&sp, vec![vec![0.1; 4800]], vec![Some(vec![vec![0.2; 4800]]), Some(vec![vec![0.3; 4800]]), Some(vec![vec![0.05; 4800]])], 48000);
+        let at = |rr: u32, v: f64| s.voice(1000, 0.05, 60.0, v, rr).unwrap()[0] / (v / 127.0);
+        assert!((at(0, 64.0) - 0.1).abs() < 1e-6 && (at(1, 64.0) - 0.2).abs() < 1e-6 && (at(2, 64.0) - 0.3).abs() < 1e-6 && (at(3, 64.0) - 0.1).abs() < 1e-6);
+        // De zone die alleen staat speelt elke keer.
+        assert!((at(0, 110.0) - 0.05).abs() < 1e-6 && (at(1, 110.0) - 0.05).abs() < 1e-6);
+        // Zonder round robin klinken ze samen.
+        sp.round_robin = false;
+        let all = SamplerSound::with_zones(&sp, vec![vec![0.1; 4800]], vec![Some(vec![vec![0.2; 4800]]), Some(vec![vec![0.3; 4800]]), Some(vec![vec![0.05; 4800]])], 48000);
+        assert!((all.voice(1000, 0.05, 60.0, 127.0, 5).unwrap()[0] / 1.0 - 0.05).abs() < 1e-6);
+        assert!((all.voice(1000, 0.05, 60.0, 64.0, 5).unwrap()[0] / (64.0 / 127.0) - 0.6).abs() < 1e-6);
+        // In een plan: twee noten op 60 na elkaar klinken eerst 0,1 en dan 0,2.
+        let soft = |t: f64| NoteSpec { vel: 63.5, ..note(t, 0.05, 60.0) };
+        let p = SamplerPlan::new(Arc::new(s), &[soft(0.0), soft(0.1)]);
+        let out = render(&p, 9600, 9600);
+        assert!((out[1000] as f64 - 0.05).abs() < 1e-6 && (out[4800 + 1000] as f64 - 0.1).abs() < 1e-6);
     }
 }

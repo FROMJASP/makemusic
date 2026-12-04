@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Take } from "@/db/schema";
 import { SMP } from "@/i18n/sampler";
-import { DEFAULT_ADSR, layerVelocity, noteName, OPEN, SAMPLER_MODES, SLICE_BASE, spreadKeys, withZones, zonesOf, type SamplerInstrument, type SamplerZone } from "@/lib/sampler";
+import { DEFAULT_ADSR, layerVelocity, MAX_VEL_FADE, noteName, OPEN, SAMPLER_MODES, SLICE_BASE, spreadKeys, withZones, zonesOf, type SamplerInstrument, type SamplerZone } from "@/lib/sampler";
 import { SAMPLE_DRAG } from "@/lib/sampleLibrary";
 import { rangePeaks } from "@/lib/wavePeaks";
 import { TAKE_DRAG } from "./ClipsList";
@@ -213,6 +213,38 @@ export function SamplerWindow({ inst, takeOf, secondsOf, onChange, onDetect, onA
               <>
                 <button className="b dark" data-act="keys" onClick={() => onChange(spreadKeys(inst))}>{SMP.mapKeys}</button>
                 <button className="b dark" data-act="vel" onClick={() => onChange(layerVelocity(inst))}>{SMP.layerVel}</button>
+                <button
+                  className={`b dark${inst.roundRobin ? " on" : ""}`}
+                  data-act="rr"
+                  title={SMP.roundRobinTip}
+                  onClick={() => {
+                    const next = { ...inst };
+                    if (inst.roundRobin) delete next.roundRobin;
+                    else next.roundRobin = true;
+                    onChange(next);
+                  }}
+                >
+                  {SMP.roundRobin}
+                </button>
+                <span className="smpzgain" title={SMP.velFadeTip}>
+                  <input
+                    type="range"
+                    min={0}
+                    max={MAX_VEL_FADE}
+                    step={1}
+                    value={inst.velFade ?? 0}
+                    data-act="vfade"
+                    aria-label={SMP.velFade}
+                    onChange={(e) => {
+                      const v = Math.round(Number(e.target.value) || 0);
+                      const next = { ...inst };
+                      if (v > 0) next.velFade = v;
+                      else delete next.velFade;
+                      onChange(next);
+                    }}
+                  />
+                  <em>{SMP.velFade} {inst.velFade ?? 0}</em>
+                </span>
               </>
             )}
           </div>

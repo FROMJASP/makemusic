@@ -60,6 +60,15 @@ check("spec met zones", samplerSpec(withZones(base, [{ take: "c3", root: 48, lo:
 });
 // Rondgang: withZones(zonesOf(x)) verandert niets.
 check("rondgang", withZones(layered, zonesOf(layered)), layered);
+// Overvloeien en round robin: velFade afgerond binnen 0-64, roundRobin alleen als het echt true is.
+check("overvloeien schoon", [cleanSampler({ type: "sampler", take: "t", velFade: 12.6, roundRobin: true })?.velFade, cleanSampler({ type: "sampler", take: "t", velFade: 12.6, roundRobin: true })?.roundRobin], [13, true]);
+check("overvloeien grens", cleanSampler({ type: "sampler", take: "t", velFade: 500 })?.velFade, 64);
+check("rr geen true", cleanSampler({ type: "sampler", take: "t", roundRobin: "yes" })?.roundRobin, undefined);
+check("geen overvloeien", "velFade" in (cleanSampler({ type: "sampler", take: "t", velFade: 0 }) ?? {}), false);
+const xfSpec = samplerSpec({ ...newSampler("t1"), velFade: 24, roundRobin: true }) as unknown as Record<string, unknown>;
+check("spec overvloeien", [xfSpec.velFade, xfSpec.roundRobin], [24, true]);
+const plainSpec = samplerSpec(newSampler("t1")) as unknown as Record<string, unknown>;
+check("spec zonder", ["velFade" in plainSpec, "roundRobin" in plainSpec], [false, false]);
 
 if (failures) {
   console.log(`sampler: ${failures} fout(en)`);

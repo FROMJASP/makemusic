@@ -381,6 +381,9 @@ pub struct Live {
     /// Per stem: het geluid van de sampler (None bij de synth) en de filtertoestand.
     snd: [Option<Arc<crate::sampler::SamplerSound>>; MAX_VOICES],
     vz: [[[f64; 2]; 2]; MAX_VOICES],
+    /// Round robin (sampler.rs): per stem de hoeveelste noot op zijn toets, en de teller per toets.
+    rr: [u32; MAX_VOICES],
+    rr_count: [u32; 128],
     clock: i64,
     sr: f64,
     scratch: Vec<f32>,
@@ -403,6 +406,8 @@ pub fn link(sample_rate: u32) -> (MidiSide, Live, LiveRender) {
         Live { rx, plug_tx, idle_rx, rec_tx, ext_tx, sustain: Sustain::default(), voices: [SILENT; MAX_VOICES],
             snd: std::array::from_fn(|_| None),
             vz: [[[0.0; 2]; 2]; MAX_VOICES],
+            rr: [0; MAX_VOICES],
+            rr_count: [0; 128],
             clock: 0,
             sr: sample_rate as f64,
             scratch: vec![0.0; 8192],
@@ -460,7 +465,7 @@ impl Live {
                 continue;
             }
             let (rec_tx, clock, chains) = (&mut self.rec_tx, self.clock, &mut self.chains);
-            let mut out = Outs { voices: &mut self.voices, snd: &mut self.snd, vz: &mut self.vz, sounds: &targets.sounds, plug_tx: &mut self.plug_tx, ext_tx: &mut self.ext_tx, now, clock, sr: self.sr };
+            let mut out = Outs { voices: &mut self.voices, snd: &mut self.snd, vz: &mut self.vz, rr: &mut self.rr, rr_count: &mut self.rr_count, sounds: &targets.sounds, plug_tx: &mut self.plug_tx, ext_tx: &mut self.ext_tx, now, clock, sr: self.sr };
             self.sustain.apply(m.port, m.kind, |key, vel| {
                 if heard.record {
                     let _ = rec_tx.push(RecMsg { pos: heard.pos + k as f64 - heard.delay, lap: heard.lap, port: m.port, key, vel, rec: heard.rec, run: heard.run, ctl: 0, ch: m.ch });
@@ -480,7 +485,7 @@ impl Live {
             let t = targets.list.get(i).filter(|t| t.fx.is_some());
             let here = t.map(|t| (t.track, t.dest()));
             let chain = &mut self.chains[i];
-            let mut out = Outs { voices: &mut self.voices, snd: &mut self.snd, vz: &mut self.vz, sounds: &targets.sounds, plug_tx: &mut self.plug_tx, ext_tx: &mut self.ext_tx, now, clock: self.clock, sr: self.sr };
+            let mut out = Outs { voices: &mut self.voices, snd: &mut self.snd, vz: &mut self.vz, rr: &mut self.rr, rr_count: &mut self.rr_count, sounds: &targets.sounds, plug_tx: &mut self.plug_tx, ext_tx: &mut self.ext_tx, now, clock: self.clock, sr: self.sr };
             if self.chain_track[i] != here {
                 // Een ander spoor (of geen keten meer) op deze plek: wat de keten liet klinken gaat los.
                 if let Some((track, dest)) = self.chain_track[i] {
@@ -553,7 +558,7 @@ impl Live {
                         if at < 0 {
                             continue;
                         }
-                        let Some(mut x) = s.voice(at, len, v.key as f64, v.vel as f64) else {
+                        let Some(mut x) = s.voice(at, len, v.key as f64, v.vel as f64, self.rr[vi]) else {
                             ended = true;
                             break;
                         };
@@ -566,7 +571,7 @@ impl Live {
                             }
                         }
                         *out += ((x[0] + x[1]) * 0.5) as f32;
-                        if v.len.is_some() && at as f64 / self.sr > s.duration(len, v.key as f64, v.vel as f64) {
+                        if v.len.is_some() && at as f64 / self.sr > s.duration(len, v.key as f64, v.vel as f64, self.rr[vi]) {
                             ended = true;
                             break;
                         }
@@ -617,6 +622,8 @@ struct Outs<'a> {
     voices: &'a mut [Voice; MAX_VOICES],
     snd: &'a mut [Option<Arc<crate::sampler::SamplerSound>>; MAX_VOICES],
     vz: &'a mut [[[f64; 2]; 2]; MAX_VOICES],
+    rr: &'a mut [u32; MAX_VOICES],
+    rr_count: &'a mut [u32; 128],
     sounds: &'a [Arc<crate::sampler::SamplerSound>],
     plug_tx: &'a mut rtrb::Producer<(u16, u32)>,
     ext_tx: &'a mut rtrb::Producer<ExtEv>,
@@ -641,6 +648,11 @@ impl Outs<'_> {
                     // Een kloon van de Arc: geen allocatie. De stem rekent met dit geluid tot hij klaar is.
                     self.snd[slot] = Some(sound.clone());
                     self.vz[slot] = [[0.0; 2]; 2];
+                    if vel > 0 {
+                        let c = &mut self.rr_count[(key & 127) as usize];
+                        self.rr[slot] = *c;
+                        *c = c.wrapping_add(1);
+                    }
                 }
             }
             Dest::Plugin => send(self.voices, self.plug_tx, track, None, key, vel, at),

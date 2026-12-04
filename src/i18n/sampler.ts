@@ -26,4 +26,8 @@ export const SMP = {
   removeZone: "Remove zone",
   mapKeys: "Map keys",
   layerVel: "Layer velocity",
+  roundRobin: "RR",
+  roundRobinTip: "Round robin: alternate zones with the same keys and velocity",
+  velFade: "X-fade",
+  velFadeTip: "Crossfade between velocity layers",
 };
