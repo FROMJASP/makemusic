@@ -369,3 +369,12 @@ export interface MidiTake {
   ccs?: MidiRecCc[];
   ports: string[];
 }
+
+/** Spraak naar tekst (vanaf 0.145.0, src-tauri/src/stt.rs). */
+export const stt = {
+  status: () => call<{ ready: boolean; bytes: number }>("stt_status"),
+  download: () => call<void>("stt_download"),
+  progress: () => call<import("./stt").SttProgress>("stt_progress"),
+  cancel: () => call<void>("stt_cancel"),
+  transcribe: (take: string, from: number, to: number, language?: string) => call<import("./stt").SttSegment[]>("stt_transcribe", { take, from, to, language: language ?? null }),
+};

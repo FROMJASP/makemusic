@@ -20,6 +20,7 @@ mod remote;
 mod samples;
 mod peakreaders;
 mod statusbin;
+mod stt;
 use projects::Projects;
 
 #[derive(Default)]
@@ -881,6 +882,11 @@ pub fn run() {
             engine_capture_audition_stop,
             engine_scrub_prepare,
             engine_take_pitch,
+            stt::stt_status,
+            stt::stt_progress,
+            stt::stt_cancel,
+            stt::stt_download,
+            stt::stt_transcribe,
             engine_scrub,
             engine_take_from_recording,
             engine_take_to_project,

@@ -1,0 +1,11 @@
+[package]
+name = "ohmydaw-stt"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+description = "Spraak naar tekst voor OhMyDAW: whisper.cpp lokaal, model downloaden naar de cachemap"
+
+[dependencies]
+whisper-rs = "0.16"
+ureq = "2"
+serde = { version = "1", features = ["derive"] }

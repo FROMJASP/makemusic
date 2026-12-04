@@ -1214,6 +1214,12 @@ nooit een tweede.
   getallenvelden of onder `data-noemoji`. Sneltoetsen van de studio slaan contenteditable over. Bestandsnamen korten per zichtbaar
   teken in (`sliceGraphemes` in `safeName`). DAWproject: notities als tekst in `Comment` en terug. Testen: `verify:theory`
   (`scripts/verify-notes.ts`), `.qa-out/site/notes.mjs`.
+- **Spraak naar tekst** (4-12-2026, app 0.146.0, alles in `docs/stt.md`; voor de cursisten van Stemacteren): regionmenu
+  Transcribe, spoorkop Transcribe track. Crate `stt/` (`ohmydaw-stt`: whisper.cpp via `whisper-rs`, `to_16k`, `download`
+  met `ureq`), commando's in `src-tauri/src/stt.rs` (`stt_status`, `stt_download`, `stt_progress`, `stt_cancel`,
+  `stt_transcribe`; voortgang en stoppen via statics). Model `ggml-base.bin` (meertalig, 148 MB) bij eerste gebruik naar
+  `<app cache>/models`, nooit in git. Zinnen naar de notitie `transcript` met `attrs.at` (`src/lib/stt.ts`,
+  `verify-stt.ts`), `SttProgress.tsx` met Annuleren. Proef met een echt model: `--example try -- <wav>`.
 - **Clips** (3-12-2026, Jasper: "een scherm met alle opnames gemaakt in de sessie zoals Pro Tools"): tab CLIPS
   in het zijpaneel (`ClipsList.tsx`, rijen `clipRows` in EditWindow): alle takes (niet `removedTakes`), nieuwste
   bovenaan, spoor en lengte, gedimd als hij nergens op de tijdlijn ligt (teller ernaast filtert die), rood als het

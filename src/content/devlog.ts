@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.146.0",
+    title: "Transcribe voice-over to text",
+    items: [
+      "Right-click a region and choose Transcribe (or Transcribe track in the track header): the words appear in Notes, line by line. Click a line to jump to it; while you play, the line you hear lights up.",
+      "It runs on your own computer. The first time it downloads a speech model (148 MB) with a progress bar and Cancel; your audio never leaves the computer. Dutch and English both work.",
+    ],
+    media: [{ src: "/devlog/stt.jpg", alt: "Notes with a transcript of a voice-over take" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.144.0",
     title: "Edit pitch note by note",
     items: [

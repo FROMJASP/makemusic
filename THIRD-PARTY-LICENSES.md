@@ -127,6 +127,15 @@ AGPL-3.0-or-later, the Link SDK keeps its own license. The SDK includes
 asio-standalone (Boost Software License 1.0). Ableton Link is a trademark of
 Ableton AG. See `docs/link.md`.
 
+## whisper.cpp, whisper-rs and the Whisper model (speech to text)
+
+Transcribe (`stt/`, `src-tauri/src/stt.rs`, `docs/stt.md`) runs whisper.cpp inside the app, through the Rust crate
+`whisper-rs` (The Unlicense; it builds whisper.cpp from source). whisper.cpp and ggml: MIT License, Copyright (c)
+2023-2024 The ggml authors. The speech model is OpenAI Whisper base (MIT License, Copyright (c) 2022 OpenAI) in the
+ggml format of whisper.cpp; it is not part of the app or this repository: the app downloads `ggml-base.bin` from
+huggingface.co/ggerganov/whisper.cpp on first use into its cache folder. Audio never leaves the computer. The model
+download uses `ureq` (MIT OR Apache-2.0).
+
 ## Rust crates
 
 The engine uses crates from crates.io under MIT, Apache-2.0 or similar

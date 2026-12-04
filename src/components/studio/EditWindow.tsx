@@ -97,7 +97,7 @@ import { OFFLINE } from "@/i18n/offline";
 import { FrozenMark } from "./FrozenMark";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
 import { rememberProject } from "@/lib/lastProject";
-import { engine, hasEngine, type PluginInfo, type EditOp, type ArrangementSpec, type MidiPort, type MidiTake, type MonitorSpec, type PluginStatus, type Recording as EngineRecording } from "@/lib/engine";
+import { engine, stt, hasEngine, type PluginInfo, type EditOp, type ArrangementSpec, type MidiPort, type MidiTake, type MonitorSpec, type PluginStatus, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, toggleStudioWindow, useOpenWindow, type Account } from "./StudioMenus";
 import { AutoIcon, EyeIcon, LowLatencyIcon, PlusIcon, TunerIcon } from "./ToolIcons";
 import { WindowChrome } from "./WindowChrome";
@@ -159,6 +159,10 @@ import { ScrubLayer } from "./ScrubLayer";
 import { ArrangerRuler } from "./ArrangerRuler";
 import { PadTabs } from "./PadTabs";
 import { PitchEditor } from "./PitchEditor";
+import { SttProgress } from "./SttProgress";
+import { STT } from "@/i18n/stt";
+import { TRANSCRIPT_ID, transcriptBlocks, transcriptInto, type SttProgress as SttProgressT } from "@/lib/stt";
+import type { PMNode } from "@/lib/notes";
 import { PE } from "@/i18n/pitchEdit";
 import { readPitch, type PitchTrack } from "@/lib/pitchEdit";
 import { PADS } from "@/i18n/pads";
@@ -1584,6 +1588,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       },
       ...(pitch ? [{ label: STRETCH.resetPitch, onClick: () => apply((x) => setPitch(x, 0)) }] : []),
       { label: PE.menu, onClick: () => void openPitch(trackId, r) },
+      { label: STT.menu, onClick: () => void transcribe([{ trackId, r }]) },
       // Audio kwantiseren (docs/quantize.md).
       { kind: "sep" },
       { label: QZ.menu, hint: hot.label("quantizeAudio"), onClick: () => void openQuantize(trackId, r) },
@@ -4806,6 +4811,59 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   async function arrangerRename(i: number) {
     const v = await askText(ARR.renameAsk, { title: ARR.rename.replace("…", ""), value: data.sections[i]?.name ?? "" });
     if (v) update((d) => void (d.sections[i] && (d.sections[i].name = v.slice(0, 40))), "Rename section");
+  }
+
+  // Spraak naar tekst (docs/stt.md, stt.ts): whisper.cpp in de app; het model bij eerste gebruik, met voortgang en
+  // Annuleren; de zinnen als alinea's met een plek in de notitie Transcript (één undo-stap).
+  const [sttP, setSttP] = useState<SttProgressT | null>(null);
+  async function sttWatch<T>(job: () => Promise<T>): Promise<T> {
+    setSttP({ phase: "idle", done: 0, total: 0, percent: 0, error: "" });
+    const timer = setInterval(() => void stt.progress().then((p) => setSttP((x) => (x ? p : x))).catch(() => {}), 200);
+    try {
+      return await job();
+    } finally {
+      clearInterval(timer);
+      setSttP(null);
+    }
+  }
+  async function transcribe(items: { trackId: string; r: Region }[]) {
+    if (!items.length) return;
+    if (!native) return setNotice(STT.appOnly);
+    const st = await stt.status().catch(() => null);
+    if (!st) return setNotice(STT.appOnly);
+    if (!st.ready) {
+      if (!(await askConfirm(STT.askModel(Math.round(st.bytes / 1e6)), { title: STT.askTitle, ok: STT.download, cancel: s.askCancel }))) return;
+      const err = await sttWatch(async () => {
+        await stt.download();
+        for (;;) {
+          await new Promise((res) => setTimeout(res, 250));
+          const p = await stt.progress();
+          if (p.phase === "done") return null;
+          if (p.phase === "error") return p.error;
+        }
+      }).catch((e) => String(e));
+      if (err) return setNotice(err === "cancelled" ? STT.cancel : `${STT.failed}: ${err}`);
+    }
+    try {
+      const sr = (await ensureEngine(false)).sampleRate;
+      await syncTakes([...new Set(items.map((x) => x.r.takeId))], sr);
+      const blocks: PMNode[] = [];
+      for (const { trackId, r } of items) {
+        const from = Math.round(r.offset * sr);
+        const to = from + Math.max(1, Math.round(r.length * sr));
+        const segs = await sttWatch(() => stt.transcribe(r.takeId, from, to));
+        const name = `${tracks.find((t) => t.id === trackId)?.name ?? ""} · ${takesRef.current.find((t) => t.id === r.takeId)?.name ?? ""}`;
+        blocks.push(...transcriptBlocks(name, segs, (sec) => barAfterFile(rtime, r, r.start, sec)));
+      }
+      if (!blocks.length) return setNotice(STT.nothing);
+      update((d) => void (d.notes = transcriptInto(notesOf(d), blocks)), "Transcribe");
+      setNotesTab(TRANSCRIPT_ID);
+      if (!shownPanel("notes")) setLayout(togglePanel(layoutNow(), "notes"));
+      setNotice(STT.done(blocks.filter((b) => b.type === "paragraph").length));
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      setNotice(m === "cancelled" ? STT.cancel : `${STT.failed}: ${m}`);
+    }
   }
 
   // Toonhoogte per noot (stap 2 van docs/pitchcorrect.md, pitchEdit.ts): meten in de motor, bijsturen in PitchEditor,
@@ -8145,6 +8203,7 @@ tb("grid") && (
                         { kind: "sep" },
                         ...freezeItems(tr),
                         ...chordItems(tr.id),
+                        ...(regionsOf(data, takes, tr.id, firstTrackId).length ? [{ label: STT.trackMenu, onClick: () => void transcribe(regionsOf(data, takes, tr.id, firstTrackId).filter((x) => !x.mute).map((r) => ({ trackId: tr.id, r }))) }] : []),
                         { kind: "sep" },
                         (() => {
                           const ids = chosen.has(tr.id) ? [...chosen] : [tr.id];
@@ -9181,6 +9240,7 @@ tb("grid") && (
           />
         );
       })()}
+      {sttP && <SttProgress p={sttP} onCancel={() => void stt.cancel()} />}
       {pitchWin && (
         <PitchEditor
           title={`${tracks.find((t) => t.id === pitchWin.trackId)?.name ?? ""}`}
