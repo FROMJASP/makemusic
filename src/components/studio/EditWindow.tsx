@@ -242,6 +242,7 @@ import { UndoHistory } from "./UndoHistory";
 import { VersionsWindow } from "./VersionsWindow";
 import { VER } from "@/i18n/versions";
 import { restoreData } from "@/lib/versions";
+import { VX } from "@/i18n/videoExport";
 import { RenameMany } from "./RenameMany";
 import { PinMark } from "./PinMark";
 import { usePinOffsets } from "./usePinOffsets";
@@ -4575,6 +4576,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: VIDEO.startAtCursor, onClick: () => moveVideo(Math.round(tmap.sec(cursorRef.current) * video.fps) / video.fps) },
       { label: VIDEO.startAtZero, onClick: () => moveVideo(0) },
       { kind: "sep" },
+      { label: VX.menu, disabled: !video.file || !store.exportVideo || !!exportBusy, onClick: () => void exportVideo() },
+      { kind: "sep" },
       { label: s.hideTrackMenu, onClick: () => toggleLane("__video") },
       { label: VIDEO.remove, onClick: () => update((d) => void (d.video = null)) },
     ]);
@@ -4717,6 +4720,45 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }
     } finally {
       exportAbort.current = null;
+      setExportBusy(null);
+    }
+  }
+  /**
+   * Video-export (docs/videoexport.md): de mix over de lengte van de video (met de instellingen van Mix, als wav op 48
+   * kHz) en dan het beeld ongewijzigd erbij in `Bounces/<naam>.mov` (`project_video_export`).
+   */
+  async function exportVideo() {
+    const d = dataRef.current;
+    const v = d.video;
+    if (!v?.file || !store.exportVideo) return setNotice(VX.needsFolder);
+    const mix = exportSet.per.mix;
+    const settings: ExportSettings = {
+      ...exportSet, target: "mix", tail: 0, pre: Math.max(0, -v.start), post: 0, stamp: false,
+      per: { ...exportSet.per, mix: { ...mix, format: "wav", bits: mix.bits === 16 ? 16 : mix.bits === 32 ? 32 : 24, rate: 48000, mono: false } },
+    };
+    const from = tmap.bar(Math.max(0, v.start));
+    const to = tmap.bar(v.start + v.duration);
+    let wav: Uint8Array | null = null;
+    const ac = new AbortController();
+    setExportBusy({ done: 0, total: 1, label: VX.busy });
+    setNotice(VX.busy);
+    try {
+      await runExportJob({
+        song: d, takes, title, settings, range: { from, to }, audible, accent: clickAccent,
+        viaEngine: native && engineBounce(),
+        projectRate: d.sampleRate ?? 48000,
+        dest: { kind: "bounces", save: async (f, n) => { wav = new Uint8Array(await f.arrayBuffer()); return n; } },
+        names: { mix: s.exportMix, click: s.clickTrack, targets: EXPORT.targets },
+        onProgress: (p) => setExportBusy(p),
+        signal: ac.signal,
+      });
+      if (!wav) throw new Error("no mix");
+      const rel = await store.exportVideo(v.file, `${title} - ${v.name.replace(/\.[^.]+$/, "")}`, wav);
+      setNotice(VX.done(rel.replace(/^Bounces\//, "")));
+    } catch (e) {
+      console.error("video export", e);
+      setNotice(/not found|unknown command/i.test(String(e)) ? EXPORT.needsApp : VX.failed);
+    } finally {
       setExportBusy(null);
     }
   }

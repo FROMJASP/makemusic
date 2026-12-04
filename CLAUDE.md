@@ -784,7 +784,7 @@ nooit een tweede.
   `showPos`): stilstand het beeld op de cursor, afspelen bijsturen met de snelheid, sprong vanaf drie beelden met de
   gemeten zoektijd vooruit. Zwevend (`VideoFloat`) of zijpaneel (tab VIDEO), `StudioState.videoWin`; `WorkspaceStudio.video`
   (Voice-over: zijpaneel, 440 px). Timecode uu:mm:ss:ff (DF met `;`). Piepjes voor opnemen (`StudioState.beeps`,
-  Record-menu): spoor `__beeps` in de spec van de motor (`addBeeps`), pre-roll minstens 3 s. Export: alleen geluid.
+  Record-menu): spoor `__beeps` in de spec van de motor (`addBeeps`), pre-roll minstens 3 s. Export: alleen geluid, of beeld plus mix als .mov (Video-export).
   Testen: `verify:theory` (`scripts/verify-video.ts`), `.qa-out/site/video.mjs` (Chrome vanwege H.264).
 - **MIDI en instrumenten** (3-12-2026, app 0.39.0; plan in `docs/midi.md`). **Eén soort spoor, zoals REAPER** (Jasper:
   "wat voor soort track het is wordt bepaald door wat jij als gebruiker ermee doet"): geen MIDI-spoorsoort. Een gewoon
@@ -906,6 +906,12 @@ nooit een tweede.
   Restore doet eerst `project_backup_now` en zet dan alles behalve `studio` terug in één undo-stap (`restoreData` in
   `src/lib/versions.ts`). `read_version` leest alleen een kale naam in die map. Test: `versies_lijst_lezen_en_nu_bewaren`,
   `verify-versions.ts`, `.qa-out/site/versions.mjs`.
+- **Video-export** (4-12-2026, app 0.196.0, alles in `docs/videoexport.md`): rechtsklik op het videospoor > Export video with
+  mix… (projectmap, app). `exportVideo` in EditWindow rekent de mix over de lengte van de video (Mix-instellingen, wav
+  48 kHz) en `project_video_export` schrijft `Bounces/<project> - <video>.mov`: `project/src/mux.rs` kopieert de chunks
+  van beeld en timecode byte voor byte (nieuwe `co64`), laat de geluidssporen van de bron weg en zet de mix erbij als
+  `lpcm` (SoundDescription v2). Geen AAC en geen ffmpeg in de app (keuze in de docs). Test: `cargo test -p
+  ohmydaw-project mux` (ook met ffmpeg), `.qa-out/site/videoexport.mjs`.
 - **Stem: luidheid, stemeffecten, stemketen** (3-12-2026, app 0.57.0, alles in `docs/voice.md`; voor de cursisten van
   Stemacteren). **Meter** (EBU R128): `engine/src/loudness.rs` (K-weging, momentary/short-term, integrated met
   histogram van 0,05 LU, true peak 4x met 16 tikken per fase, geen allocatie na `new`); master in `Player.loud`, tot 4
@@ -2096,6 +2102,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/tempodetect.md` | tempo uit audio: tellen en maatstrepen uit een opname, tempokaart zetten of de region laten volgen |
 | `docs/comping.md` | comping per stuk: vegen over takes los van maatgrenzen, crossfades op de naden, samensmelten |
 | `docs/versions.md` | versies van een projectmap in het scherm: lijst, terugzetten met undo, wat wel en niet meegaat |
+| `docs/videoexport.md` | video-export: beeld ongewijzigd plus de mix als PCM in een .mov, waarom geen AAC of ffmpeg, de muxer |
 | `docs/strippresets.md` | strook-presets: wat erin zit, sends en sidechains op naam, opslag naast de effectpresets |
 | `docs/markers.md` | markers: nummers, liniaal, lijst, sneltoetsen per set, mee met tijd en arranger, DAWproject |
 | `docs/punch.md` | punch in/out: balk, auto en quick punch, pre- en post-roll, monster-exact knippen |

@@ -145,6 +145,7 @@ export class FolderProject {
   readonly backend: ProjectBackend = {
     reveal: () => projectFiles.reveal(this.file),
     versions: () => projectFiles.versions(this.file),
+    exportVideo: (video, name, wav) => projectFiles.videoExport(this.dir, video, name, wav),
     readVersion: (name) => projectFiles.readVersion(this.file, name),
     backupNow: async () => {
       if (this.writing) await this.writing.catch(() => {});

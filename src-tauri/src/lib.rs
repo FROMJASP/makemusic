@@ -1004,6 +1004,7 @@ pub fn run() {
             projects::project_versions,
             projects::project_version_read,
             projects::project_backup_now,
+            projects::project_video_export,
             samples::samples_roots,
             samples::samples_pick,
             samples::samples_forget,

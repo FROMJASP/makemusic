@@ -112,6 +112,13 @@ export const projectFiles = {
       "x-ext": encodeURIComponent(ext),
     }),
   readAudio: (dir: string, rel: string) => call<ArrayBuffer>("project_audio_read", { dir, rel }),
+  /** Video-export (docs/videoexport.md): beeld uit `video` plus de mix (wav) als `Bounces/<name>.mov`; vanaf app 0.196.0. */
+  videoExport: (dir: string, video: string, name: string, wav: Uint8Array) =>
+    call<string>("project_video_export", wav, {
+      "x-dir": encodeURIComponent(dir),
+      "x-video": encodeURIComponent(video),
+      "x-name": encodeURIComponent(name),
+    }),
   missing: (dir: string, rels: string[]) => call<string[]>("project_missing", { dir, rels }),
   exists: (files: string[]) => call<boolean[]>("project_exists", { files }),
   lockState: (dir: string) => call<LockState>("project_lock_state", { dir }),

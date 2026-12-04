@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.196.0",
+    title: "Export video with your mix",
+    items: [
+      "Right-click the video track and choose Export video with mix. You get a .mov in Bounces with the picture and your mix underneath.",
+      "The picture is copied as it is, frame for frame, so nothing is re-encoded. The sound is uncompressed PCM, which every video editor opens.",
+    ],
+    media: [{ src: "/devlog/video-export.jpg", alt: "The video track menu with Export video with mix" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.195.0",
     title: "Project versions",
     items: [

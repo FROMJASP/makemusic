@@ -23,6 +23,8 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+pub mod mux;
+
 use serde::{Deserialize, Serialize};
 
 pub const EXT: &str = "ohmydaw";
@@ -300,6 +302,20 @@ pub fn audio_write(dir: &Path, sub: &str, name: &str, ext: &str, bytes: &[u8]) -
     Ok(format!("{sub}/{}", to.file_name().unwrap_or_default().to_string_lossy()))
 }
 
+/// Video-export (docs/videoexport.md): het beeld van `video` (pad binnen het project, in `Video`) met de mix uit `wav`
+/// als `Bounces/<name>.mov`. Geeft het pad binnen het project.
+pub fn video_export(dir: &Path, video: &str, name: &str, wav: &[u8]) -> Result<String> {
+    let src = inside(dir, video)?;
+    if Path::new(video).components().next() != Some(Component::Normal(VIDEO.as_ref())) {
+        return Err("not a video".into());
+    }
+    let to_dir = dir.join(BOUNCES);
+    fs::create_dir_all(&to_dir).map_err(err)?;
+    let to = unique_in(&to_dir, &safe_name(name), Some("mov"));
+    mux::mux(&src, wav, &to)?;
+    Ok(format!("{BOUNCES}/{}", to.file_name().unwrap_or_default().to_string_lossy()))
+}
+
 /// Een export in een map die de gebruiker koos (de app controleert dat): in `dir`, of in de
 /// submap `sub` (één naam, bijvoorbeeld "Song stems"). Nooit iets overschrijven: bestaat de
 /// naam al, dan " 2" erachter. Geeft het volledige pad.
@@ -548,6 +564,15 @@ mod tests {
         assert!(write(&PathBuf::from(&p.dir).join("x.json"), "{}", "x").is_err());
         assert!(read(&PathBuf::from(&p.dir).join("x.json")).is_err());
         fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn video_export_alleen_uit_video_naar_bounces() {
+        let d = tmp("videoexport");
+        assert!(video_export(&d, "../x.mp4", "Film", b"").is_err());
+        assert!(video_export(&d, "Audio Files/x.wav", "Film", b"").is_err(), "alleen uit Video");
+        assert!(video_export(&d, "Video/weg.mp4", "Film", b"").is_err());
+        assert!(!d.join(BOUNCES).join("Film.mov").exists());
     }
 
     #[test]

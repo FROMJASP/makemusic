@@ -71,9 +71,10 @@ filmmuziek, zoals in Pro Tools en Logic. Voor de cursisten van Stemacteren.
 
 ## Export
 
-Alleen geluid: de export en bounce zien het geluidsspoor van de video als elk ander
-spoor. **Nog niet**: de video exporteren met het nieuwe geluid eronder (muxen, bijvoorbeeld
-via ffmpeg in de app of AVFoundation). Ook nog niet: meer dan één video, streamers en
+De gewone export is alleen geluid: hij ziet het geluidsspoor van de video als elk ander
+spoor. Beeld plus mix als één bestand: rechtsklik op het videospoor > Export video with mix…
+(app 0.196.0, alles in `docs/videoexport.md`): een .mov met het beeld ongewijzigd en de mix als
+PCM. Nog niet: meer dan één video, streamers en
 punches, timecode als liniaal, een video uit een projectmap streamen in plaats van het
 hele bestand te laden (nu leest het scherm het hele bestand via `project_audio_read`;
 groot werkt, maar kost geheugen), het geluid van lange video's zonder alles te decoderen.

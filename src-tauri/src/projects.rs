@@ -169,6 +169,17 @@ pub fn project_backup_now(p: State<Projects>, file: String, stamp: String) -> Re
     project::backup_now(&f, &stamp)
 }
 
+/// Video-export (docs/videoexport.md): de mix als ruwe wav-bytes, project, video en naam in headers (`x-dir`,
+/// `x-video`, `x-name`). Schrijft `Bounces/<naam>.mov` met het beeld ongewijzigd; geeft het pad binnen het project.
+#[tauri::command(async)]
+pub fn project_video_export(p: State<Projects>, request: Request) -> Result<String, String> {
+    let InvokeBody::Raw(bytes) = request.body() else { return Err("verwacht ruwe bytes".into()) };
+    let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(|s| percent_decode(s));
+    let dir = PathBuf::from(h("x-dir").ok_or("x-dir ontbreekt")?);
+    p.check(&dir)?;
+    project::video_export(&dir, &h("x-video").ok_or("x-video ontbreekt")?, &h("x-name").unwrap_or_default(), bytes)
+}
+
 /// Het project opslaan als ruwe bytes (vanaf 0.45.0): pad en tijd in headers (`x-file`,
 /// `x-stamp`). Scheelt bij een groot project het inpakken van de json als string in json
 /// (aanhalingstekens escapen en weer terug). Zelfde atomische regel als `project_write`.

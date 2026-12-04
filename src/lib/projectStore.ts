@@ -67,6 +67,8 @@ export interface ProjectBackend {
   readVersion?(name: string): Promise<{ title: string; data: SongData }>;
   /** Alleen een projectmap: wat er nu staat meteen als versie bewaren (na de lopende opslag). */
   backupNow?(): Promise<void>;
+  /** Alleen een projectmap: video-export (docs/videoexport.md), het beeld plus de mix in `Bounces`; geeft het pad. */
+  exportVideo?(video: string, name: string, wav: Uint8Array): Promise<string>;
 }
 
 const browserAudio = {
