@@ -65,6 +65,8 @@ export function readGuitarPro(bytes: Uint8Array): XmlOut {
                 vel: VEL[dyn] ?? 90,
                 // Liedtekst per slag, op de bovenste noot van stem 1; "-" aan het eind laat het woord doorlopen.
                 ...(vi === 0 && staff === track.staves[0] && beat.lyrics?.[0]?.trim() && n.realValue === Math.max(...beat.notes.map((m) => m.realValue)) ? { lyric: beat.lyrics[0].trim() } : {}),
+                // Een slag als schuine streep (ritme).
+                ...(beat.slashed ? { slash: true } : {}),
                 // alphaTab telt snaar 1 als de laagste; wij de hoogste. De fret telt vanaf de capo.
                 ...(strings.length && n.string > 0 ? { tab: { s: strings.length - n.string + 1, f: n.fret } } : {}),
               };
@@ -98,6 +100,21 @@ export function writeGuitarPro(musicXml: string): Uint8Array {
   const xml = musicXml.replace(/<syllabic>(begin|middle)<\/syllabic><text>([^<]*)<\/text>/g, "<syllabic>$1</syllabic><text>$2-</text>");
   const score = at.importer.ScoreLoader.loadScoreFromBytes(new TextEncoder().encode(xml), settings);
   for (const t of score.tracks) {
+    // Schuine strepen: alphaTab leest <notehead>slash</notehead> als een kop (SMuFL U+E100 tot U+E103); Guitar Pro kent
+    // het als een slag met strepen.
+    for (const st of t.staves)
+      for (const bar of st.bars)
+        for (const v of bar.voices)
+          for (const beat of v.beats) {
+            const isSlash = (n: (typeof beat.notes)[number]) => {
+              const h = Number(n.style?.noteHead ?? 0);
+              return h >= 0xe100 && h <= 0xe103;
+            };
+            if (beat.notes.length && beat.notes.every(isSlash)) {
+              beat.slashed = true;
+              for (const n of beat.notes) n.style = undefined;
+            }
+          }
     // Notenbalk plus TAB-balk met dezelfde noten: in Guitar Pro is dat één balk die beide toont.
     if (t.staves.length === 2 && !t.staves[0].isStringed && t.staves[1].isStringed) {
       const tab = t.staves[1];

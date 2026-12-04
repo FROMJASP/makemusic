@@ -57,11 +57,26 @@ Bron is de toonsoort op die plek (`keySegments` en `keyAtBeat` in `keySnap.ts`) 
    die bleef niet staan als de standaard door de richting veranderde. Alleen weergave en MusicXML; een andere
    toonhoogte haalt hem weg.
 4. **Voortekens in de maat**: een voorteken geldt tot de maatstreep en voor dezelfde letter in hetzelfde octaaf; een
-   herstellingsteken als de voortekening of een eerder voorteken iets anders zei. Na de maatstreep geen
-   waarschuwingsvoorteken (cautionary) in stap 2.
+   herstellingsteken als de voortekening of een eerder voorteken iets anders zei.
+5. **Waarschuwingsvoortekens** (`cautionaryInBar`), zoals Dorico en MuseScore standaard: had de maat ervoor een
+   voorteken op dezelfde letter in hetzelfde octaaf, dan krijgt de eerste noot daarvan in deze maat zijn voorteken
+   tussen haakjes, ook als hij gewoon de voortekening volgt (F# in maat 1, F in maat 2: een herstellingsteken tussen
+   haakjes; in G een F en daarna een F#: een kruis tussen haakjes). Alleen de maat direct erna, niet in een ander
+   octaaf; het laatste voorteken van de maat ervoor telt. Het vervolg van een boog over de maatstreep telt als de
+   eerste (een latere noot met die letter krijgt dan een gewoon voorteken). MusicXML: `<accidental cautionary="yes" parentheses="yes">`.
 
 Elk geval komt eerst met de hand uitgeschreven in `scripts/verify-notation.ts` (alle 24 toonsoorten, de
 chromatische ladder op en neer in een kruis- en een moltoonsoort, de verhoogde 6 en 7 in mineur), daarna pas de code.
+
+## Schuine strepen
+
+`Note.slash`: de noot staat als schuine streep op de middelste lijn (ritme zonder toonhoogte, voor begeleiding), met
+het steeltje omhoog. Een stuk is pas een streep als al zijn noten het zijn; een streep telt niet mee voor voortekens.
+In de editor zet / de gekozen noten (steeds het hele akkoord) als strepen en terug, of "Rhythm slashes" in het menu
+op een noot. De breedtes van de koppen zijn gemeten (zwart 2,13, half 3,12, heel 3,92 ruimtes); de streep staat
+rechts tegen het steeltje. MusicXML: elke noot met zijn toonhoogte en `<notehead>slash</notehead>`, terug als
+`slash`. Guitar Pro: alphaTab leest die kop als notestijl (U+E100 tot U+E103); de schrijver maakt daar een slag met
+strepen van (`beat.slashed`) en de lezer zet `slash` op de noten van zo'n slag.
 
 ## Weergave-kwantiseren (de noten blijven zoals ze zijn)
 
@@ -236,4 +251,5 @@ spoor met de drumkit (een nieuw spoor als het doelspoor een ander instrument hee
 8. Afdrukken en PDF (gebouwd). Tests: `verify-pages.ts`, headless `print.mjs`.
 9. Drums uit Guitar Pro en MusicXML (percussiebalk, GM-map) en drumnotatie in de editor (gebouwd). Tests:
    `verify-drumscore.ts`, `verify-musicxml.ts`, `verify-gp.ts`, headless `drumscore.mjs`.
-10. Waarschuwingsvoortekens en schuine waardestrepen.
+10. Waarschuwingsvoortekens en schuine strepen (gebouwd). Tests: `verify-cautionary.ts`, `verify-musicxml.ts`,
+    `verify-gp.ts`, headless `cautionary.mjs`.

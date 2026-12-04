@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.170.0",
+    title: "Courtesy accidentals and rhythm slashes",
+    items: [
+      "After a bar with an accidental, the first note on that line or space in the next bar gets a reminder in brackets, like a natural after an F sharp.",
+      "Press / on selected notes (or use Rhythm slashes in the note menu) to show them as slashes on the middle line: just the rhythm, for comping. The notes keep their pitch and still play.",
+      "Both go out and come back in MusicXML and Guitar Pro files.",
+    ],
+    media: [{ src: "/devlog/cautionary.jpg", alt: "A bracketed natural sign in the second bar and two rhythm slashes in the first" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.169.0",
     title: "Drum notation",
     items: [

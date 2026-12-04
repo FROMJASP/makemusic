@@ -44,6 +44,7 @@ export function songToXml(d: SongData, title: string): XmlIn | null {
           ...(o?.voice === 1 || o?.voice === 2 ? { voice: o.voice } : {}),
           ...(o?.art ? { art: o.art } : {}),
           ...(o?.lyric ? { lyric: o.lyric } : {}),
+          ...(o?.slash ? { slash: true } : {}),
         });
       }
       lastBar = Math.max(lastBar, Math.ceil(c.start + c.bars - 1e-9));
@@ -71,6 +72,7 @@ export function partNotes(part: XmlPartOut, newId: () => string): Note[] {
     ...(n.tab ? { tab: n.tab } : {}),
     ...(n.voice === 2 ? { voice: 2 } : {}),
     ...(n.lyric ? { lyric: n.lyric } : {}),
+    ...(n.slash ? { slash: true } : {}),
   }));
 }
 

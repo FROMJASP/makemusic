@@ -4,7 +4,7 @@
 
 import type { Key } from "../theory";
 import { barEvents, DEFAULT_SCORE, type BarEvent, type ScoreBar, type ScoreNote, type ScoreSettings } from "./rhythm";
-import { accidentalsInBar, signatureAlters, spellChord, spellPitch, type Accidental, type Spelled } from "./spell";
+import { accidentalOf, accidentalsInBar, cautionaryInBar, signatureAlters, spellChord, spellPitch, type Accidental, type Spelled } from "./spell";
 import { clefsFor, GRAND_SPLIT, staffStep, stemDown, stepLetter, type Clef, type StaffKind } from "./layout";
 import { drumPlace, type DrumPlace } from "./drums";
 
@@ -46,6 +46,10 @@ export interface Head {
   side: boolean;
   /** Op een percussiebalk: de kop en plek van de klank. */
   drum?: DrumPlace;
+  /** Waarschuwingsvoorteken (tussen haakjes): `acc` is dan het teken. */
+  caut?: boolean;
+  /** Schuine streep op de middelste lijn: alleen het ritme. */
+  slash?: boolean;
 }
 
 export interface StaffEvent extends BarEvent {
@@ -66,6 +70,8 @@ export interface ScoreNoteIn extends ScoreNote {
   spell?: number;
   /** Eigen keuze van de stem (1 of 2). */
   voice?: number;
+  /** Als schuine streep (ritme zonder toonhoogte). */
+  slash?: boolean;
 }
 
 /**
@@ -135,16 +141,28 @@ export function buildScore(
       return [...one, ...two].sort((a, b) => a.at - b.at || a.voice - b.voice);
     });
     for (const bar of out) for (const e of bar) placeSides(e.heads, e.down);
-    // Voortekens per maat (beide stemmen in tijdsvolgorde); het vervolg van een boog krijgt er geen.
+    // Voortekens per maat (beide stemmen in tijdsvolgorde); het vervolg van een boog krijgt er geen. Daarna de
+    // waarschuwingsvoortekens uit de maat ervoor (tussen haakjes).
+    // Een schuine streep heeft geen toonhoogte: hij telt niet mee.
+    let prev: Spelled[] | null = null;
     out.forEach((bar, bi) => {
-      const list = bar.flatMap((e) => e.heads);
-      const accs = accidentalsInBar(list.map((h) => h.spelled), keyAt(bars[bi].start));
+      const pairs = bar.flatMap((e) => e.heads.filter((h) => !h.slash).map((h) => ({ h, cont: e.cont })));
+      const spelled = pairs.map((x) => x.h.spelled);
+      const key = keyAt(bars[bi].start);
+      const accs = accidentalsInBar(spelled, key);
+      const caut = cautionaryInBar(spelled, key, prev, bi ? keyAt(bars[bi - 1].start) : null, pairs.map((x) => x.cont));
       let k = 0;
-      for (const e of bar)
-        for (const h of e.heads) {
-          h.acc = e.cont || clef === "perc" ? null : accs[k];
+      for (const { h, cont } of pairs) {
+        {
+          h.acc = cont || clef === "perc" ? null : accs[k];
+          if (!h.acc && caut[k] && clef !== "perc") {
+            h.acc = accidentalOf(h.spelled.alter);
+            h.caut = true;
+          }
           k++;
         }
+      }
+      prev = spelled;
     });
     return { clef, bars: out };
   });
@@ -181,7 +199,10 @@ function voiceEvents(mine: ScoreNoteIn[], bars: ScoreBar[], keyAt: (q: number) =
       const sps = spellChord(e.pitches, key, e.ids.map((id) => ({ spell: byId.get(id)?.spell })));
       heads = e.ids.map((id, j) => ({ id, pitch: e.pitches[j], spelled: sps[j], step: staffStep(sps[j], clef), acc: null, side: false }));
     }
-    const down = stemDown(heads.map((h) => h.step));
+    // Schuine strepen: alle noten van dit stuk een streep op de middelste lijn, het steeltje omhoog.
+    const slashed = heads.length > 0 && e.ids.every((id) => byId.get(id)?.slash);
+    if (slashed) for (const h of heads) Object.assign(h, { step: 4, acc: null, side: false, slash: true });
+    const down = slashed ? false : stemDown(heads.map((h) => h.step));
     const cont = !!prevTie && prevTie.ids.join() === e.ids.join() && e.ids.length > 0;
     prevTie = e.tie ? e : null;
     out[bi].push({ ...e, heads, down, cont });

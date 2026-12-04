@@ -340,6 +340,16 @@ const handDrums = `<?xml version="1.0"?><score-partwise><part-list><score-part i
 read = readMusicXml(handDrums);
 check("drums lezen zonder instrumenten", [drumBrief(read.parts[0].notes), read.parts[0].score], [[[36, 0, 1], [49, 0, 1], [38, 1, 1], [42, 2, 2]], { staff: "drums" }]);
 
+// Waarschuwingsvoorteken: F#4 (gespeld als F) in maat 1, F4 in maat 2: het herstellingsteken tussen haakjes.
+xml = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("a", 66, 0, 1, { spell: 3 }), nt("b", 65, 4, 1)] }], C, 2));
+check("waarschuwingsvoorteken", xml.match(/<accidental[^>]*>[a-z-]+<\/accidental>/g), ["<accidental>sharp</accidental>", '<accidental cautionary="yes" parentheses="yes">natural</accidental>']);
+
+// Schuine strepen: C4 en E4 op tel 1 en D4 op tel 2 als strepen (de toonhoogte blijft in het bestand), F4 gewoon.
+xml = writeMusicXml(song([{ id: "p", name: "Gtr", notes: [nt("a", 60, 0, 1, { slash: true }), nt("b", 64, 0, 1, { slash: true }), nt("c", 62, 1, 1, { slash: true }), nt("d", 65, 2, 2)] }]));
+check("strepen: drie slash-koppen, toonhoogtes erbij", [xml.match(/<notehead>slash<\/notehead>/g)?.length, summary(xml).slice(0, 4)], [3, ["C4 48 quarter", "+ E4 48 quarter", "D4 48 quarter", "F4 96 half"]]);
+read = readMusicXml(xml);
+check("strepen terug", read.parts[0].notes.map((n) => [n.pitch, n.start, n.slash ?? false]), [[60, 0, true], [64, 0, true], [62, 1, true], [65, 2, false]]);
+
 if (failures) {
   console.log(`\nmusicxml: ${failures} FOUT`);
   process.exit(1);

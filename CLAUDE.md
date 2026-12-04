@@ -1299,6 +1299,15 @@ nooit een tweede.
   zestienden), dus ook export en afdrukken; een geïmporteerde drumpartij komt op een spoor met de kit
   (`defaultKit`). Testen: `verify-drumscore.ts`, `verify-musicxml.ts`, `verify-gp.ts`, `.qa-out/site/drumscore.mjs`
   (`DEVLOG=1`).
+  Waarschuwingsvoortekens en schuine strepen (app 0.170.0, stap 6; notatielijst 2 is daarmee af): `cautionaryInBar` in
+  spell.ts (voorteken op dezelfde letter en octaaf in de maat ervoor: de eerste noot daarvan krijgt zijn voorteken
+  tussen haakjes; vervolg van een boog telt als de eerste), `Head.caut`, getekend met U+E26A/U+E26B, MusicXML
+  `cautionary="yes" parentheses="yes"`. `Note.slash` (midi.ts): een stuk waarvan alle noten `slash` zijn staat als
+  streep op de middelste lijn, steeltje omhoog, telt niet mee voor voortekens; `/` of "Rhythm slashes" in het menu
+  (`toggleSlash`, het hele akkoord). Koppen `SLASH` met gemeten breedtes, rechts tegen het steeltje. MusicXML
+  `<notehead>slash</notehead>` met de echte toonhoogte; Guitar Pro via `beat.slashed` (writeGuitarPro zet het uit de
+  notestijl van alphaTab). Testen: `verify-cautionary.ts`, `verify-musicxml.ts`, `verify-gp.ts`,
+  `.qa-out/site/cautionary.mjs` (`DEVLOG=1`).
   **MusicXML** (app 0.158.0, stap 4): `src/lib/notation/musicxml.ts` (`writeMusicXml`, `readMusicXml`, `readMxl`; divisions
   48; schrijft wat `buildScore` tekent, tab als `technical` met stemming en capo in `staff-details`, fret vanaf de capo)
   en `songXml.ts` (`songToXml`: sporen met MIDI-blokken zonder drumkit, maten en tempo uit de kaart, geen ramps;

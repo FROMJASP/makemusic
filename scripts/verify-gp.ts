@@ -96,6 +96,10 @@ check("drums terug", [read.parts[0].score, read.parts[0].notes.map((n) => [n.pit
   [[36, 0, 2, 2], [42, 0, 1, 1], [38, 1, 1, 1], [42, 1, 1, 1], [42, 2, 1, 1], [38, 3, 1, 1], [46, 3, 1, 1], [49, 4, 4, 1]],
 ]);
 
+// 12. Schuine strepen heen en terug: C4 en E4 op tel 1 en D4 op tel 2 als strepen, F4 gewoon.
+read = readGuitarPro(gp([{ id: "g", name: "Guitar", notes: [{ ...nt("a", 60, 0, 1), slash: true }, { ...nt("b", 64, 0, 1), slash: true }, { ...nt("c", 62, 1, 1), slash: true }, nt("d", 65, 2, 2)] }]));
+check("strepen terug", read.parts[0].notes.map((n) => [n.pitch, n.start, n.slash ?? false]), [[60, 0, true], [64, 0, true], [62, 1, true], [65, 2, false]]);
+
 if (failures) {
   console.log(`\ngp: ${failures} FOUT`);
   process.exit(1);

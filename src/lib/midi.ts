@@ -32,6 +32,8 @@ export interface Note {
   voice?: number;
   /** Notatie: lettergreep onder de noot; eindigt op "-" als het woord doorloopt (notation/lyrics.ts). */
   lyric?: string;
+  /** Notatie: als schuine streep op de middelste lijn (ritme zonder toonhoogte, notation/score.ts). */
+  slash?: boolean;
 }
 
 /** Een punt van een expressielijn: `at` in tellen vanaf het begin van de noot. */

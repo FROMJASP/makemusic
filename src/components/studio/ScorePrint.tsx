@@ -54,6 +54,7 @@ export function printParts(d: SongData, title: string): PrintPart[] {
       ...(n.voice ? { voice: n.voice } : {}),
       ...(n.art ? { art: n.art } : {}),
       ...(n.lyric ? { lyric: n.lyric } : {}),
+      ...(n.slash ? { slash: true } : {}),
     }));
     const clip: MidiClip = { id: `print-${p.id}`, start: 0, bars: barCount, offset: 0, notes };
     const bars = clipBars(clip, map);

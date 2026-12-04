@@ -45,6 +45,8 @@ export interface XmlNote {
   art?: string;
   /** Lettergreep; eindigt op "-" als het woord doorloopt (lyrics.ts). */
   lyric?: string;
+  /** Als schuine streep (`<notehead>slash</notehead>`, de toonhoogte blijft in het bestand). */
+  slash?: boolean;
 }
 
 export interface XmlPartIn {
@@ -264,9 +266,9 @@ export function writeMusicXml(inp: XmlIn): string {
                   el("voice", voice),
                   el("type", typeOf(e.dur)),
                   isDotted(e.dur) ? "<dot/>" : "",
-                  h.acc ? el("accidental", ACC[h.acc]) : "",
+                  h.acc ? el("accidental", ACC[h.acc], h.caut ? ' cautionary="yes" parentheses="yes"' : "") : "",
                   e.tuplet !== undefined ? el("time-modification", [el("actual-notes", "3"), el("normal-notes", "2")]) : "",
-                  h.drum && NOTEHEAD[h.drum.head] ? el("notehead", NOTEHEAD[h.drum.head]) : "",
+                  h.slash ? el("notehead", "slash") : h.drum && NOTEHEAD[h.drum.head] ? el("notehead", NOTEHEAD[h.drum.head]) : "",
                   staffTag,
                   notationsOf(tied, pos, j === 0 && !e.cont && !isTab ? markOf(h.id) : null, !!h.drum?.open && !e.cont),
                   !e.cont && !isTab ? (lyricOf.get(h.id) ?? "") : "",
@@ -521,6 +523,7 @@ export function readMusicXml(src: string): XmlOut {
             ...(s > 0 && f >= 0 ? { tab: { s, f } } : {}),
             ...(second ? { voice: 2 } : {}),
             ...(lyTxt ? { lyric: lySyl === "begin" || lySyl === "middle" ? `${lyTxt}-` : lyTxt } : {}),
+            ...(text(kid(c, "notehead")) === "slash" ? { slash: true } : {}),
           };
           notes.push(n);
           staffOf.set(n, staffNo);

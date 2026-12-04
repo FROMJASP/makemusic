@@ -167,3 +167,32 @@ export function accidentalsInBar(notes: Spelled[], key: Key): Accidental[] {
     return n.alter === 0 ? "n" : n.alter === 1 ? "#" : n.alter === -1 ? "b" : n.alter === 2 ? "##" : "bb";
   });
 }
+
+/**
+ * Waarschuwingsvoortekens (stap 10 van docs/notatie.md), zoals Dorico en MuseScore ze standaard zetten: had de maat
+ * ervoor een voorteken op dezelfde letter in hetzelfde octaaf, dan krijgt de eerste noot met die letter en dat octaaf
+ * in deze maat zijn voorteken tussen haakjes, ook als hij gewoon de voortekening volgt. Alleen de maat direct erna;
+ * `skip` (het vervolg van een boog) telt als de eerste maar krijgt er geen. True per noot die er een krijgt.
+ */
+export function cautionaryInBar(notes: Spelled[], key: Key, prev: Spelled[] | null, prevKey: Key | null, skip: boolean[] = []): boolean[] {
+  const was = new Map<string, number>();
+  if (prev && prevKey) {
+    const sig = signatureAlters(prevKey);
+    const last = new Map<string, Spelled>();
+    for (const n of prev) last.set(`${n.letter}:${n.octave}`, n);
+    for (const [id, n] of last) if (n.alter !== sig[n.letter]) was.set(id, n.alter);
+  }
+  const sig = signatureAlters(key);
+  const seen = new Set<string>();
+  return notes.map((n, i) => {
+    const id = `${n.letter}:${n.octave}`;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    if (skip[i]) return false;
+    const p = was.get(id);
+    return p !== undefined && p !== n.alter && n.alter === sig[n.letter];
+  });
+}
+
+/** Het teken voor een verhoging of verlaging (0 is het herstellingsteken). */
+export const accidentalOf = (alter: number): Accidental => (alter === 0 ? "n" : alter === 1 ? "#" : alter === -1 ? "b" : alter === 2 ? "##" : "bb");

@@ -75,6 +75,8 @@ const levels = (d: number) => {
   return b <= 0.125 + 1e-6 ? 3 : b <= 0.25 + 1e-6 ? 2 : b <= 0.5 + 1e-6 ? 1 : 0;
 };
 const clefStep = (c: Clef) => (c === "bass" || c === "bass8vb" ? 6 : c === "perc" ? 4 : 2);
+/** Schuine strepen (SMuFL): hele, halve, zwarte, met hun breedte in ruimtes (gemeten); rechts tegen het steeltje. */
+const SLASH: [string, number][] = [["\ue102", 3.92], ["\ue103", 3.12], ["\ue101", 2.13]];
 /** Koppen van drumklanken (SMuFL): hele, halve, zwarte. */
 const DRUM_HEAD: Record<string, [string, string, string]> = {
   x: ["\ue0a7", "\ue0a8", "\ue0a9"],
@@ -153,7 +155,7 @@ export function ScoreEditor({
   const to = bars.length ? bars[bars.length - 1].start + bars[bars.length - 1].len : 0;
   const shown = notes.filter((n) => n.start >= from - 1e-9 && n.start < to - 1e-9);
   const byId = new Map(notes.map((n) => [n.id, n]));
-  const scoreIn = shown.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, length: n.length, spell: n.spell, voice: n.voice }));
+  const scoreIn = shown.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, length: n.length, spell: n.spell, voice: n.voice, slash: n.slash }));
   // Tab (stap 3): snaar en fret per noot, onder de notatie of alleen.
   const tabMode = score.tab;
   const tuning = score.tuning ?? defaultTuning(score.staff);
@@ -363,6 +365,20 @@ export function ScoreEditor({
     setDrag(null);
   };
 
+  /** Strepen aan of uit, steeds voor het hele akkoord waar een gekozen noot in zit. */
+  const toggleSlash = (chosen: Set<string>, on: boolean) => {
+    const ids = new Set(chosen);
+    for (const st of staves) for (const bar of st.bars) for (const e of bar) if (e.heads.some((h) => chosen.has(h.id))) for (const h of e.heads) ids.add(h.id);
+    commit(
+      clip.notes.map((n) => {
+        if (!ids.has(n.id)) return n;
+        const out = { ...n };
+        if (on) out.slash = true;
+        else delete out.slash;
+        return out;
+      }),
+    );
+  };
   const edit = (fn: (n: Note) => Note) => {
     if (!sel.size) return;
     commit(clip.notes.map((n) => (sel.has(n.id) ? fn(n) : n)));
@@ -416,6 +432,8 @@ export function ScoreEditor({
       // V: de gekozen noten naar de andere stem.
       const toTwo = clip.notes.some((n) => sel.has(n.id) && n.voice !== 2);
       edit((n) => ({ ...n, voice: toTwo ? 2 : 1 }));
+    } else if (e.key === "/" && !mod && !e.altKey && sel.size) {
+      toggleSlash(sel, !clip.notes.some((n) => sel.has(n.id) && n.slash));
     } else if (e.key.toLowerCase() === "l" && !mod && !e.altKey && lyricOn.length) {
       // L: liedtekst typen vanaf de gekozen noot (of de eerste).
       const at = lyricOn.find((o) => o.ids.some((id) => sel.has(id))) ?? lyricOn[0];
@@ -538,6 +556,8 @@ export function ScoreEditor({
           }),
         ),
     });
+    // Schuine strepen aan of uit op de gekozen noten (ook de toets /).
+    items.push({ label: SC.slashes, checked: !!n.slash, onClick: () => toggleSlash(chosen, !n.slash) });
     // Liedtekst: op het begin waar deze noot bij hoort.
     const on = lyricOn.find((o) => o.ids.includes(id));
     if (on) {
@@ -797,7 +817,7 @@ export function ScoreEditor({
     for (const g of groups.values()) {
       const all = g.flatMap((e) => e.heads.map((h) => h.step));
       // Drums met één stem: altijd omhoog (de handen).
-      const down = g[0].voice ? g[0].voice === 2 : drums ? false : (Math.min(...all) + Math.max(...all)) / 2 >= 4;
+      const down = g[0].voice ? g[0].voice === 2 : drums || g.every((e) => e.heads[0]?.slash) ? false : (Math.min(...all) + Math.max(...all)) / 2 >= 4;
       let end = down ? -Infinity : Infinity;
       for (const e of g) {
         const G = geo.get(e)!;
@@ -856,11 +876,17 @@ export function ScoreEditor({
       // Voortekens van boven naar beneden, elk een kolom verder naar links.
       let col = 0;
       for (const h of [...e.heads].sort((p, q) => q.step - p.step)) {
-        const hx = h.side ? (G.down ? x - hw : x + hw) : x;
+        const hx = h.slash ? x + hw - SLASH[shape][1] * SP : h.side ? (G.down ? x - hw : x + hw) : x;
         for (const l of ledgers(h.step)) drawn.push(<path key={`lg${key}:${h.id}:${l}`} className="scledger" d={`M${hx - 0.4 * SP} ${yOf(si, l)}h${hw + 0.8 * SP}`} />);
         if (h.acc) {
-          drawn.push(<text key={`ac${key}:${h.id}`} className={`scg ${ink(h.id)}`} x={x - 1.3 * SP - col * 1.1 * SP} y={yOf(si, h.step)}>{ACC[h.acc]}</text>);
-          col++;
+          // Een waarschuwingsvoorteken tussen haakjes (een kolom breder).
+          const ax = x - 1.3 * SP - col * 1.1 * SP - (h.caut ? 1.12 * SP : 0);
+          drawn.push(
+            <text key={`ac${key}:${h.id}`} className={`scg ${ink(h.id)}`} data-caut={h.caut ? "1" : undefined} x={ax} y={yOf(si, h.step)}>
+              {h.caut ? `\ue26a${ACC[h.acc]}\ue26b` : ACC[h.acc]}
+            </text>,
+          );
+          col += h.caut ? 2 : 1;
         }
         drawn.push(
           <text
@@ -871,10 +897,11 @@ export function ScoreEditor({
             data-acc={h.acc ?? ""}
             data-voice={e.voice ?? ""}
             data-drum={h.drum?.head ?? ""}
+            data-slash={h.slash ? "1" : undefined}
             x={hx}
             y={yOf(si, h.step)}
           >
-            {h.drum && h.drum.head !== "normal" ? DRUM_HEAD[h.drum.head][shape] : plain}
+            {h.slash ? SLASH[shape][0] : h.drum && h.drum.head !== "normal" ? DRUM_HEAD[h.drum.head][shape] : plain}
           </text>,
           // Klikvlak zo groot als de kop: het tekstvak van een glyph is veel hoger en ving klikken op andere koppen.
           <rect
@@ -883,7 +910,7 @@ export function ScoreEditor({
             data-id={h.id}
             x={hx - 0.15 * SP}
             y={yOf(si, h.step) - 0.6 * SP}
-            width={hw + 0.3 * SP}
+            width={(h.slash ? SLASH[shape][1] * SP : hw) + 0.3 * SP}
             height={1.2 * SP}
             onPointerDown={(ev) => downHead(ev, h.id)}
             onContextMenu={(ev) => headMenu(ev, h.id)}
