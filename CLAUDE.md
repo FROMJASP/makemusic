@@ -1506,6 +1506,12 @@ nooit een tweede.
   Nog niet: Trim, Off, alleen bepaalde parameters schrijven, automation van plug-ins van anderen.
 - **Audiothreads**: geen slot, geen allocatie, geen bestanden in de callbacks.
   Alleen atomics en ringbuffers; wav schrijven gebeurt in een eigen thread.
+- **Geen commando op de hoofdthread** (4-12-2026, Setup > Audio liet de app vastlopen: een gewoon
+  `#[tauri::command] fn` draait op de hoofdthread, en een geluidskaart of slot dat niet antwoordt zet
+  dan de hele app stil). Elk commando is `async fn` of `#[tauri::command(async)]`;
+  `scripts/verify-commands.ts` (in `verify:native`, dus CI) weigert anders. `src/lib/hangWatch.ts`
+  (in `HotkeysProvider`) meldt een commando boven 4 s als `SlowCommand` en een stilstaand scherm als
+  `Freeze` (met wat er liep) in de client-error-log; een commando dat terecht lang duurt: in `SLOW_OK`.
 
 ## Voor je muziektheorie aanraakt
 

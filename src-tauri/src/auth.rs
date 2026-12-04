@@ -20,7 +20,7 @@ fn token_file(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Het bewaarde token, of niets (niet ingelogd).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn auth_token_get(app: AppHandle) -> Result<Option<String>, String> {
     match fs::read_to_string(token_file(&app)?) {
         Ok(t) if !t.trim().is_empty() => Ok(Some(t.trim().to_string())),
@@ -29,7 +29,7 @@ pub fn auth_token_get(app: AppHandle) -> Result<Option<String>, String> {
 }
 
 /// Bewaren na inloggen, weggooien (`None`) na uitloggen.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn auth_token_set(app: AppHandle, token: Option<String>) -> Result<(), String> {
     let path = token_file(&app)?;
     let Some(token) = token.filter(|t| !t.trim().is_empty()) else {

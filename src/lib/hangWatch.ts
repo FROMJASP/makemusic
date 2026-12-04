@@ -1,0 +1,98 @@
+"use client";
+
+// Vastlopers vinden voordat Jasper ze vindt. In de app meet dit elk commando naar de
+// Rust-kant: duurt er een langer dan HANG_MS (en hoort hij niet bij de commando's die
+// lang mogen duren), dan gaat er een melding naar /api/client-error. Daarnaast een
+// hartslag: staat het scherm zelf langer dan FREEZE_MS stil terwijl het venster in
+// beeld is, dan ook een melding, met de commando's die op dat moment liepen.
+// Zoeken: `docker logs <container> 2>&1 | grep -E "SlowCommand|Freeze"`.
+
+import { api } from "@/lib/api";
+
+const HANG_MS = 4000;
+const FREEZE_MS = 3000;
+
+/** Commando's die van zichzelf lang duren: scannen, rekenen, een systeemvenster dat op de gebruiker wacht. */
+const SLOW_OK = [
+  /^plugins_scan/,
+  /_pick/,
+  /^dawproject_open$/,
+  /^engine_bounce$/,
+  /^engine_render_take$/,
+  /^engine_edit_take$/,
+  /^engine_take_transients$/,
+  /^engine_take_peaks$/,
+  /^engine_capture_take$/,
+  /^engine_load_/,
+  /^engine_take_/,
+  /^project_audio_/,
+  /^export_write$/,
+  /^remote_/,
+  /^plugin:/,
+];
+
+const inFlight = new Map<number, { cmd: string; t: number }>();
+let seq = 0;
+let sent = 0;
+
+function report(message: string) {
+  if (sent >= 10) return; // hooguit tien per sessie
+  sent++;
+  void (async () => {
+    let app = "app ?";
+    try {
+      const m = await import("@tauri-apps/api/app");
+      app = `app ${await m.getVersion()}`;
+    } catch {}
+    await api("/api/client-error", {
+      method: "POST",
+      body: JSON.stringify({ message, url: location.href, app }),
+    }).catch(() => {});
+  })();
+}
+
+let installed = false;
+
+export function installHangWatch(): () => void {
+  if (installed || typeof window === "undefined") return () => {};
+  const internals = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (...a: unknown[]) => Promise<unknown> } }).__TAURI_INTERNALS__;
+  if (!internals?.invoke) return () => {};
+  installed = true;
+
+  const orig = internals.invoke;
+  internals.invoke = function (this: unknown, ...args: unknown[]) {
+    const cmd = String(args[0]);
+    const id = ++seq;
+    const t = performance.now();
+    inFlight.set(id, { cmd, t });
+    const done = () => {
+      inFlight.delete(id);
+      const ms = performance.now() - t;
+      if (ms > HANG_MS && !SLOW_OK.some((r) => r.test(cmd))) report(`SlowCommand: ${cmd} took ${Math.round(ms)} ms`);
+    };
+    const p = orig.apply(this, args);
+    p.then(done, done);
+    return p;
+  };
+
+  // Hartslag: een gat tussen twee tikken terwijl het venster zichtbaar bleef.
+  let last = performance.now();
+  let wasVisible = document.visibilityState === "visible";
+  const tick = setInterval(() => {
+    const now = performance.now();
+    const visible = document.visibilityState === "visible";
+    const gap = now - last;
+    if (gap > FREEZE_MS && visible && wasVisible) {
+      const running = [...inFlight.values()].map((f) => `${f.cmd} (${Math.round(now - f.t)} ms)`).join(", ");
+      report(`Freeze: screen blocked ${Math.round(gap)} ms${running ? `; running: ${running}` : ""}`);
+    }
+    last = now;
+    wasVisible = visible;
+  }, 500);
+
+  return () => {
+    clearInterval(tick);
+    internals.invoke = orig;
+    installed = false;
+  };
+}

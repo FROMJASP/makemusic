@@ -91,7 +91,7 @@ fn path_of(f: tauri_plugin_dialog::FilePath) -> Option<PathBuf> {
     f.into_path().ok()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_default_dir(p: State<Projects>) -> String {
     p.default_dir.to_string_lossy().into_owned()
 }
@@ -124,21 +124,21 @@ pub async fn project_pick_file(app: AppHandle, p: State<'_, Projects>, title: St
     Ok(Some(file.to_string_lossy().into_owned()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_create(p: State<Projects>, parent: String, name: String, json: String) -> Result<Created, String> {
     let parent = PathBuf::from(parent);
     p.check(&parent)?;
     project::create(&parent, &name, &json)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_read(p: State<Projects>, file: String) -> Result<String, String> {
     let f = PathBuf::from(file);
     p.check(&f)?;
     project::read(&f)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_write(p: State<Projects>, file: String, json: String, stamp: String) -> Result<(), String> {
     let f = PathBuf::from(file);
     p.check(&f)?;
@@ -148,7 +148,7 @@ pub fn project_write(p: State<Projects>, file: String, json: String, stamp: Stri
 /// Het project opslaan als ruwe bytes (vanaf 0.45.0): pad en tijd in headers (`x-file`,
 /// `x-stamp`). Scheelt bij een groot project het inpakken van de json als string in json
 /// (aanhalingstekens escapen en weer terug). Zelfde atomische regel als `project_write`.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_write_raw(p: State<Projects>, request: Request) -> Result<(), String> {
     let InvokeBody::Raw(bytes) = request.body() else { return Err("verwacht ruwe bytes".into()) };
     let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(|s| percent_decode(s));
@@ -160,7 +160,7 @@ pub fn project_write_raw(p: State<Projects>, request: Request) -> Result<(), Str
 
 /// Geluid in het project. Ruwe bytes; map, submap, naam en extensie in headers
 /// (`x-dir`, `x-sub`, `x-name`, `x-ext`). Geeft het pad binnen het project terug.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_audio_write(p: State<Projects>, request: Request) -> Result<String, String> {
     let InvokeBody::Raw(bytes) = request.body() else { return Err("verwacht ruwe bytes".into()) };
     let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(|s| percent_decode(s));
@@ -195,7 +195,7 @@ pub async fn dawproject_open(app: AppHandle, p: State<'_, Projects>, title: Stri
 }
 
 /// Een exportbestand (ruwe bytes) in een gekozen map; headers x-dir, x-sub, x-name, x-ext.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn export_write(p: State<Projects>, request: Request) -> Result<String, String> {
     let InvokeBody::Raw(bytes) = request.body() else { return Err("verwacht ruwe bytes".into()) };
     let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(|s| percent_decode(s));
@@ -225,7 +225,7 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_audio_read(p: State<Projects>, dir: String, rel: String) -> Result<Response, String> {
     let d = PathBuf::from(dir);
     p.check(&d)?;
@@ -233,14 +233,14 @@ pub fn project_audio_read(p: State<Projects>, dir: String, rel: String) -> Resul
 }
 
 /// Ongebruikt geluid echt weggooien; geeft de vrijgekomen bytes terug.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_audio_delete(p: State<Projects>, dir: String, rels: Vec<String>) -> Result<u64, String> {
     let d = PathBuf::from(dir);
     p.check(&d)?;
     project::audio_delete(&d, &rels)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_missing(p: State<Projects>, dir: String, rels: Vec<String>) -> Result<Vec<String>, String> {
     let d = PathBuf::from(dir);
     p.check(&d)?;
@@ -248,12 +248,12 @@ pub fn project_missing(p: State<Projects>, dir: String, rels: Vec<String>) -> Re
 }
 
 /// Welke recente projecten er nog zijn. Paden buiten de gekozen mappen: nee.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_exists(p: State<Projects>, files: Vec<String>) -> Vec<bool> {
     files.iter().map(|f| PathBuf::from(f)).map(|f| p.check(&f).is_ok() && f.is_file()).collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_lock_state(p: State<Projects>, dir: String) -> Result<LockState, String> {
     let d = PathBuf::from(dir);
     p.check(&d)?;
@@ -261,14 +261,14 @@ pub fn project_lock_state(p: State<Projects>, dir: String) -> Result<LockState, 
 }
 
 /// Het slot zetten of verversen (elke minuut zolang het project open is).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_lock(p: State<Projects>, dir: String) -> Result<(), String> {
     let d = PathBuf::from(dir);
     p.check(&d)?;
     project::lock_take(&d, &p.me, &p.computer, SystemTime::now())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_unlock(p: State<Projects>, dir: String) -> Result<(), String> {
     let d = PathBuf::from(dir);
     p.check(&d)?;
@@ -276,7 +276,7 @@ pub fn project_unlock(p: State<Projects>, dir: String) -> Result<(), String> {
 }
 
 /// "Show in Finder" / "Show in Explorer".
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_reveal(app: AppHandle, p: State<Projects>, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let f = PathBuf::from(path);

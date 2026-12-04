@@ -132,12 +132,12 @@ fn info(app: &AppHandle, r: &Remote) -> RemoteInfo {
     RemoteInfo { enabled: s.enabled, running: slot.is_some(), port, urls, error: r.error.lock().unwrap().clone(), pairing, devices }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_get(app: AppHandle, r: tauri::State<'_, Remote>) -> RemoteInfo {
     info(&app, &r)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_set(app: AppHandle, r: tauri::State<'_, Remote>, enabled: bool) -> RemoteInfo {
     let mut s = settings(&app);
     s.enabled = enabled;
@@ -151,7 +151,7 @@ pub fn remote_set(app: AppHandle, r: tauri::State<'_, Remote>, enabled: bool) ->
     info(&app, &r)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_pair(app: AppHandle, r: tauri::State<'_, Remote>, open: bool) -> RemoteInfo {
     if let Some(srv) = r.server.lock().unwrap().as_ref() {
         srv.pair_open(open);
@@ -159,7 +159,7 @@ pub fn remote_pair(app: AppHandle, r: tauri::State<'_, Remote>, open: bool) -> R
     info(&app, &r)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_revoke(app: AppHandle, r: tauri::State<'_, Remote>, id: String) -> RemoteInfo {
     match r.server.lock().unwrap().as_ref() {
         Some(srv) => {
@@ -175,7 +175,7 @@ pub fn remote_revoke(app: AppHandle, r: tauri::State<'_, Remote>, id: String) ->
     info(&app, &r)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_send(r: tauri::State<'_, Remote>, text: String, to: Option<String>) {
     if let Some(srv) = r.server.lock().unwrap().as_ref() {
         srv.send_text(to.as_deref(), text);
@@ -183,7 +183,7 @@ pub fn remote_send(r: tauri::State<'_, Remote>, text: String, to: Option<String>
 }
 
 /// Het meterframe, als ruwe bytes (geen JSON-lijst van getallen).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_send_bin(r: tauri::State<'_, Remote>, request: tauri::ipc::Request<'_>) {
     if let tauri::ipc::InvokeBody::Raw(b) = request.body() {
         if let Some(srv) = r.server.lock().unwrap().as_ref() {

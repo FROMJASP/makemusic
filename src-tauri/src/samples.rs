@@ -48,7 +48,7 @@ impl Samples {
 }
 
 /// De gekozen mappen, in de volgorde waarin ze erbij kwamen.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn samples_roots(s: State<Samples>) -> Result<Vec<String>, String> {
     Ok(s.roots.lock().map_err(|_| "locked")?.roots.iter().map(|p| p.to_string_lossy().into_owned()).collect())
 }
@@ -66,7 +66,7 @@ pub async fn samples_pick(app: AppHandle, s: State<'_, Samples>, title: String) 
 }
 
 /// Een map uit de lijst halen (de map zelf blijft staan).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn samples_forget(s: State<Samples>, path: String) -> Result<(), String> {
     let mut r = s.roots.lock().map_err(|_| "locked")?;
     let p = PathBuf::from(path);
@@ -75,7 +75,7 @@ pub fn samples_forget(s: State<Samples>, path: String) -> Result<(), String> {
 }
 
 /// Wat er in een map staat: mappen en geluidsbestanden, zonder verborgen bestanden.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn samples_list(s: State<Samples>, dir: String) -> Result<Vec<Entry>, String> {
     let d = PathBuf::from(dir);
     s.check(&d)?;
@@ -97,7 +97,7 @@ pub fn samples_list(s: State<Samples>, dir: String) -> Result<Vec<Entry>, String
 }
 
 /// Een bestand als ruwe bytes, om voor te luisteren of in een project te zetten.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn samples_read(s: State<Samples>, path: String) -> Result<Response, String> {
     let p = PathBuf::from(path);
     s.check(&p)?;

@@ -95,6 +95,9 @@ These keep OhMyDAW trustworthy and fast. Pull requests that break them get sent 
   the DOM directly, not through React state.
 - **Audio threads (Rust):** no locks, no allocation and no file access in audio
   callbacks. Only atomics and ring buffers.
+- **No command on the main thread (Rust):** every `#[tauri::command]` is an
+  `async fn` or `#[tauri::command(async)]`, so a device, lock or disk that hangs
+  never freezes the whole app. `pnpm verify:native` checks it.
 - **English only, for now.** New text goes into `src/i18n/` in English. The
   Dutch strings that are still there are not shown; you don't need to add them.
 - **New sounds go into the native engine too.** Anything you can hear (a new

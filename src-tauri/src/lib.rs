@@ -50,7 +50,7 @@ fn off_main<T: Send + 'static>(app: tauri::AppHandle, f: impl FnOnce(&Engine) ->
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_start(audio: State<Audio>, config: EngineConfig) -> Result<RunningInfo, String> {
     let mut guard = audio.0.lock().map_err(|_| "motor op slot".to_string())?;
     // Eerst de oude dicht, anders houdt hij de kaart vast.
@@ -64,7 +64,7 @@ fn engine_start(audio: State<Audio>, config: EngineConfig) -> Result<RunningInfo
 /// De motor aanzetten als hij nog uit staat; staat hij al aan (bijvoorbeeld
 /// vanuit het Motor-paneel), dan blijft hij zoals hij is. Alleen als er een
 /// ingang nodig is en hij zonder draait, start hij opnieuw met ingang.
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_ensure(audio: State<Audio>, config: EngineConfig) -> Result<RunningInfo, String> {
     let mut guard = audio.0.lock().map_err(|_| "motor op slot".to_string())?;
     if let Some(e) = guard.as_ref() {
@@ -82,7 +82,7 @@ fn engine_ensure(audio: State<Audio>, config: EngineConfig) -> Result<RunningInf
 /// Het geluid van een take, als ruwe bytes: per kanaal na elkaar, 32-bit float
 /// little-endian, al op de samplerate van de motor. De take en het aantal
 /// kanalen staan in de headers `x-take` en `x-channels`.
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_load_sample(audio: State<Audio>, request: Request) -> Result<(), String> {
     let InvokeBody::Raw(bytes) = request.body() else { return Err("verwacht ruwe bytes".into()) };
     let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
@@ -103,12 +103,12 @@ fn engine_load_sample(audio: State<Audio>, request: Request) -> Result<(), Strin
     with(&audio, |e| e.load_sample(id, data))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_missing_samples(audio: State<Audio>, ids: Vec<String>) -> Result<Vec<String>, String> {
     with(&audio, |e| Ok(e.missing_samples(&ids)))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_keep_samples(audio: State<Audio>, ids: Vec<String>) -> Result<(), String> {
     with(&audio, |e| {
         e.keep_samples(&ids);
@@ -125,20 +125,20 @@ async fn plugins_scan(extra: Option<Vec<String>>) -> Result<serde_json::Value, S
 }
 
 /// Hoe ver het zoeken naar plug-ins is.
-#[tauri::command]
+#[tauri::command(async)]
 fn plugins_scan_progress() -> serde_json::Value {
     let (done, total, current) = ohmydaw_engine::fx::scan_progress();
     serde_json::json!({ "done": done, "total": total, "current": current })
 }
 
 /// Het zoeken naar plug-ins stoppen.
-#[tauri::command]
+#[tauri::command(async)]
 fn plugins_scan_cancel() {
     ohmydaw_engine::fx::scan_cancel();
 }
 
 /// De toestand van de plug-in achter een insert (base64).
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_plugin_state(audio: State<Audio>, id: String) -> Result<Option<String>, String> {
     with(&audio, |e| Ok(e.plugin_state(&id)))
 }
@@ -182,22 +182,22 @@ async fn engine_take_transients(audio: State<'_, Audio>, take: String) -> Result
 }
 
 /// Het eigen venster van een plug-in openen of sluiten.
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_plugin_editor(audio: State<Audio>, id: String, open: bool, title: String) -> Result<(), String> {
     with(&audio, |e| e.plugin_editor(&id, open, &title))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_plugin_set_state(audio: State<Audio>, id: String, state: String) -> Result<bool, String> {
     with(&audio, |e| Ok(e.plugin_set_state(&id, &state)))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_plugin_status(audio: State<Audio>) -> Result<ohmydaw_engine::engine::PluginStatus, String> {
     with(&audio, |e| Ok(e.plugin_status()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_set_arrangement(audio: State<Audio>, spec: ArrangementSpec) -> Result<(), String> {
     with(&audio, |e| {
         e.set_arrangement(&spec);
@@ -205,7 +205,7 @@ fn engine_set_arrangement(audio: State<Audio>, spec: ArrangementSpec) -> Result<
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_play_range(audio: State<Audio>, start: u64, end: Option<u64>, loop_start: Option<u64>, loop_end: Option<u64>, count_in: Option<u64>) -> Result<(), String> {
     with(&audio, |e| {
         e.play_range(start, end, loop_start.zip(loop_end), count_in.unwrap_or(0));
@@ -213,7 +213,7 @@ fn engine_play_range(audio: State<Audio>, start: u64, end: Option<u64>, loop_sta
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_set_input_gain(audio: State<Audio>, channel: u16, db: f32) -> Result<(), String> {
     with(&audio, |e| {
         e.set_input_gain(channel, db);
@@ -221,7 +221,7 @@ fn engine_set_input_gain(audio: State<Audio>, channel: u16, db: f32) -> Result<(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_set_monitor_pair(audio: State<Audio>, channel: Option<u16>, right: Option<u16>, gain: f32) -> Result<(), String> {
     with(&audio, |e| {
         e.set_monitor_pair(channel, right, gain);
@@ -230,7 +230,7 @@ fn engine_set_monitor_pair(audio: State<Audio>, channel: Option<u16>, right: Opt
 }
 
 /// Meeluisteren naar alle sporen in de lijst, elk met fader en pan.
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_set_monitors(audio: State<Audio>, list: Vec<MonitorSpec>, master_db: f64) -> Result<(), String> {
     with(&audio, |e| {
         e.set_monitors(&list, master_db);
@@ -268,7 +268,7 @@ fn remove_recording(p: &std::path::Path) -> Option<u64> {
 
 /// Ruwe opnames van de app nu weggooien (opruimen), behalve een die nog loopt.
 /// Geeft de vrijgekomen bytes terug.
-#[tauri::command]
+#[tauri::command(async)]
 fn recordings_clear(app: tauri::AppHandle, audio: State<Audio>) -> Result<u64, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("takes");
     let busy = with(&audio, |e| Ok(e.status().recording)).unwrap_or(false);
@@ -297,7 +297,7 @@ fn take_path(app: &tauri::AppHandle, path: &str) -> Result<PathBuf, String> {
 /// Een take uit een opname: kanalen `channels` van het bestand, van monster
 /// `from` tot `to` (mag voor het begin, dan stil). De motor houdt het geluid
 /// meteen onder `take` om af te spelen; het scherm krijgt een wav om te bewaren.
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_take_from_recording(
     app: tauri::AppHandle,
     audio: State<Audio>,
@@ -318,7 +318,7 @@ fn engine_take_from_recording(
 /// Als `engine_take_from_recording`, maar de take komt als wav in `Audio Files`
 /// van het project (docs/projectmappen.md). Het scherm krijgt alleen het pad
 /// binnen het project, niet het hele bestand.
-#[tauri::command]
+#[tauri::command(async)]
 #[allow(clippy::too_many_arguments)]
 fn engine_take_to_project(
     app: tauri::AppHandle,
@@ -350,7 +350,7 @@ fn engine_take_to_project(
 /// Een take uit de projectmap rechtstreeks in de motor, zonder dat het scherm het
 /// bestand leest en uitpakt. Alleen een wav op de samplerate van de motor; anders
 /// een fout en doet het scherm het zoals vroeger (omrekenen in de browser).
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_load_file(audio: State<Audio>, projects: State<Projects>, take: String, dir: String, rel: String) -> Result<(), String> {
     let d = PathBuf::from(dir);
     projects::check_dir(&projects, &d)?;
@@ -473,19 +473,19 @@ async fn engine_take_sound_parts(audio: State<'_, Audio>, take: String, from: i6
 }
 
 /// Een opname weggooien als alle takes eruit zijn.
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_discard_recording(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let p = take_path(&app, &path)?;
     remove_recording(&p).map(|_| ()).ok_or_else(|| "die opname kan niet weg".to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_shutdown(audio: State<Audio>) -> Result<(), String> {
     *audio.0.lock().map_err(|_| "motor op slot".to_string())? = None;
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_status(window: tauri::Window, audio: State<Audio>, readers: State<peakreaders::PeakReaders>) -> Result<Status, String> {
     with(&audio, |e| Ok(readers.read(window.label(), e.status())))
 }
@@ -493,13 +493,13 @@ fn engine_status(window: tauri::Window, audio: State<Audio>, readers: State<peak
 /// Hetzelfde als `engine_status`, maar als vaste binaire indeling (`statusbin.rs`): het
 /// scherm leest elk beeld zo de meters van alle sporen zonder JSON. Oudere apps kennen
 /// dit commando niet; het scherm valt dan terug op `engine_status`.
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_status_bin(window: tauri::Window, audio: State<Audio>, readers: State<peakreaders::PeakReaders>) -> Result<tauri::ipc::Response, String> {
     // Elk venster zijn eigen pieken (meer vensters, docs/vensters.md).
     with(&audio, |e| Ok(tauri::ipc::Response::new(statusbin::pack(&readers.read(window.label(), e.status())))))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_play(audio: State<Audio>) -> Result<(), String> {
     with(&audio, |e| {
         e.play();
@@ -507,12 +507,12 @@ fn engine_play(audio: State<Audio>) -> Result<(), String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_stop(audio: State<Audio>) -> Result<Option<Recording>, String> {
     with(&audio, |e| Ok(e.stop()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_seek(audio: State<Audio>, frame: u64) -> Result<(), String> {
     with(&audio, |e| {
         e.seek(frame);
@@ -520,12 +520,12 @@ fn engine_seek(audio: State<Audio>, frame: u64) -> Result<(), String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_set_tempo(audio: State<Audio>, map: TempoMap) -> Result<(), String> {
     with(&audio, |e| e.set_tempo(map))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_set_click(audio: State<Audio>, on: bool) -> Result<(), String> {
     with(&audio, |e| {
         e.set_click(on);
@@ -533,7 +533,7 @@ fn engine_set_click(audio: State<Audio>, on: bool) -> Result<(), String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_set_monitor(audio: State<Audio>, channel: Option<u16>, gain: f32) -> Result<(), String> {
     with(&audio, |e| {
         e.set_monitor(channel, gain);
@@ -541,7 +541,7 @@ fn engine_set_monitor(audio: State<Audio>, channel: Option<u16>, gain: f32) -> R
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_set_extra_latency(audio: State<Audio>, frames: i64) -> Result<(), String> {
     with(&audio, |e| {
         e.set_extra_latency(frames);
@@ -551,7 +551,7 @@ fn engine_set_extra_latency(audio: State<Audio>, frames: i64) -> Result<(), Stri
 
 /// Opnames gaan naar de app-map van de gebruiker, niet waar het scherm wil:
 /// een webpagina hoort niet zelf paden op je schijf te kiezen.
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_record_start(app: tauri::AppHandle, audio: State<Audio>, channels: Vec<u16>) -> Result<String, String> {
     let dir: PathBuf = app.path().app_data_dir().map_err(|e| e.to_string())?.join("takes");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -568,7 +568,7 @@ fn engine_record_start(app: tauri::AppHandle, audio: State<Audio>, channels: Vec
 
 /// Altijd meeopnemen: deze ingangskanalen, zoveel seconden terug (0 = uit).
 /// De segmenten staan in `takes/capture` van de app en verdwijnen vanzelf.
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_capture_set(app: tauri::AppHandle, audio: State<Audio>, channels: Vec<u16>, seconds: u32) -> Result<bool, String> {
     let dir: PathBuf = app.path().app_data_dir().map_err(|e| e.to_string())?.join("takes").join("capture");
     with(&audio, |e| e.capture_set(&dir, channels, seconds))
@@ -576,19 +576,19 @@ fn engine_capture_set(app: tauri::AppHandle, audio: State<Audio>, channels: Vec<
 
 /// Luidheid (EBU R128): de master en de gegeven sporen (index in het arrangement, hooguit 4).
 /// `reset` begint een nieuwe meting. Vanaf app 0.57.0.
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_loudness(audio: State<Audio>, tracks: Vec<usize>, reset: bool) -> Result<Vec<ohmydaw_engine::loudness::Reading>, String> {
     with(&audio, |e| Ok(e.loudness(&tracks, reset)))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_capture_peaks(audio: State<Audio>, since: u64) -> Result<ohmydaw_engine::capture::CapturePeaks, String> {
     with(&audio, |e| Ok(e.capture_peaks(since)))
 }
 
 /// Een stuk uit wat er meeliep als losse opname in `takes`; daarna gaat het als
 /// elke opname naar een take (engine_take_to_project of engine_take_from_recording).
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_capture_take(app: tauri::AppHandle, audio: State<Audio>, from: u64, to: u64, channels: Vec<u16>) -> Result<ohmydaw_engine::capture::CaptureExport, String> {
     let dir: PathBuf = app.path().app_data_dir().map_err(|e| e.to_string())?.join("takes");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -601,12 +601,12 @@ fn engine_capture_take(app: tauri::AppHandle, audio: State<Audio>, from: u64, to
 }
 
 /// Een stuk uit wat er meeliep terugluisteren, los van het project.
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_capture_audition(audio: State<Audio>, from: u64, to: u64, channels: Vec<u16>) -> Result<ohmydaw_engine::capture::CaptureExport, String> {
     with(&audio, |e| e.capture_audition(from, to, &channels))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_capture_audition_stop(audio: State<Audio>) -> Result<(), String> {
     with(&audio, |e| {
         e.capture_audition_stop();
@@ -621,7 +621,7 @@ async fn engine_midi_ports(app: tauri::AppHandle) -> Result<Vec<ohmydaw_engine::
 }
 
 /// Welke sporen live noten krijgen (scherp of meeluisteren, met een instrument).
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_midi_targets(audio: State<Audio>, list: Vec<ohmydaw_engine::engine::MidiTarget>) -> Result<(), String> {
     with(&audio, |e| {
         e.set_midi_targets(list);
@@ -629,7 +629,7 @@ fn engine_midi_targets(audio: State<Audio>, list: Vec<ohmydaw_engine::engine::Mi
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_midi_record(audio: State<Audio>, on: bool) -> Result<(), String> {
     with(&audio, |e| {
         e.midi_record(on);
@@ -637,19 +637,19 @@ fn engine_midi_record(audio: State<Audio>, on: bool) -> Result<(), String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_midi_take(audio: State<Audio>) -> Result<ohmydaw_engine::engine::MidiTake, String> {
     with(&audio, |e| Ok(e.midi_take()))
 }
 
 /// Een MIDI-bericht alsof het van een ingang kwam (toetsenbord op het scherm, proeven).
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_midi_inject(audio: State<Audio>, port: Option<String>, bytes: Vec<u8>) -> Result<bool, String> {
     with(&audio, |e| Ok(e.midi_inject(port.as_deref(), &bytes)))
 }
 
 /// Bediening (MIDI learn, Mackie Control, HUI): wat er binnenkwam, plus klok en MTC per ingang.
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_midi_poll(audio: State<Audio>) -> Result<ohmydaw_engine::engine::MidiPoll, String> {
     with(&audio, |e| Ok(e.midi_poll()))
 }
@@ -660,12 +660,12 @@ async fn engine_midi_outputs(app: tauri::AppHandle) -> Result<Vec<ohmydaw_engine
     off_main(app, |e| Ok(e.midi_outputs())).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_midi_send(audio: State<Audio>, port: String, bytes: Vec<u8>) -> Result<bool, String> {
     with(&audio, |e| Ok(e.midi_send(&port, &bytes)))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_midi_control(audio: State<Audio>, swallow: Vec<ohmydaw_engine::midictl::Swallow>, control_ports: Vec<String>, learning: bool) -> Result<(), String> {
     with(&audio, |e| {
         e.midi_control(&swallow, &control_ports, learning);
@@ -673,7 +673,7 @@ fn engine_midi_control(audio: State<Audio>, swallow: Vec<ohmydaw_engine::midictl
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_midi_out_config(audio: State<Audio>, config: ohmydaw_engine::midictl::OutConfig) -> Result<(), String> {
     with(&audio, |e| {
         e.midi_out_config(config);
@@ -681,17 +681,17 @@ fn engine_midi_out_config(audio: State<Audio>, config: ohmydaw_engine::midictl::
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_midi_activity(audio: State<Audio>) -> Result<u64, String> {
     with(&audio, |e| Ok(e.midi_activity()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_position(audio: State<Audio>, frame: f64) -> Result<ohmydaw_engine::tempo::Position, String> {
     with(&audio, |e| Ok(e.position_of(frame)))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn engine_record_stop(audio: State<Audio>) -> Result<Option<Recording>, String> {
     with(&audio, |e| e.record_stop())
 }
