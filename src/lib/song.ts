@@ -290,6 +290,11 @@ export interface StudioState {
   preRoll?: number;
   /** Pre-roll in seconden (vervangt `preRoll` in maten). */
   preRollSec?: number;
+  /** Punch in/out (docs/punch.md): het vaste bereik in maten, auto-punch, quick punch en post-roll in seconden. */
+  punch?: { from: number; to: number } | null;
+  autoPunch?: boolean;
+  quickPunch?: boolean;
+  postRollSec?: number;
   /** Opnemen als nieuwe take (standaard) of over wat er lag heen (`replace`). */
   recMode?: "takes" | "replace";
   /** Automatische crossfade als een region over een andere valt (regions stap 2). */

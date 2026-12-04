@@ -17,6 +17,9 @@ export const COMMANDS = [
   { id: "record", group: "transport" },
   { id: "loop", group: "transport" },
   { id: "loopSelection", group: "transport" },
+  { id: "autoPunch", group: "transport" },
+  { id: "quickPunch", group: "transport" },
+  { id: "punchFromSel", group: "transport" },
   { id: "click", group: "transport" },
   { id: "countIn", group: "transport" },
   { id: "tapTempo", group: "transport" },
@@ -299,6 +302,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       insertTime: "Mod+I", removeTime: "Mod+Shift+Backspace",
       // Transponeren van de gekozen regions en blokken (zoals Logic); met Shift een octaaf.
       transposeUp: "Alt+Up", transposeDown: "Alt+Down", transposeOctUp: "Alt+Shift+Up", transposeOctDown: "Alt+Shift+Down",
+      // Punch (docs/punch.md): auto-punch aan/uit, quick punch, bereik uit de selectie.
+      autoPunch: "Mod+Alt+U", quickPunch: "Mod+Shift+Space", punchFromSel: "Mod+Alt+Shift+U",
     },
   },
   protools: {
@@ -324,6 +329,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       joinRegions: "Mod+H", trimToSelection: "Mod+T", trimStartToCursor: "A", trimEndToCursor: "S", nextTransient: "Tab", prevTransient: "Alt+Tab",
       // Insert Silence; Cut Time (Time Operations) heeft geen standaardtoets, hier die van Delete Time in Cubase.
       insertTime: "Mod+Shift+E", removeTime: "Mod+Shift+Backspace",
+      // QuickPunch.
+      quickPunch: "Mod+Shift+Space",
     },
   },
   logic: {
@@ -370,6 +377,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       play: "Space", toStart: "Num.", record: "Num*", loop: "Num/", click: "C",
       toggleEditMix: "F3", armTrack: "R", muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
       zoomIn: "H", zoomOut: "G", duplicate: "Mod+D", loopSelection: "P",
+      // Punch In (I).
+      autoPunch: "I",
       nudgeLeft: "Mod+Left", nudgeRight: "Mod+Right", nudgeStartLeft: "Alt+Left", nudgeStartRight: "Alt+Right", nudgeEndLeft: "Alt+Shift+Left", nudgeEndRight: "Alt+Shift+Right",
       // Range > Insert Silence en Delete Time.
       insertTime: "Mod+Shift+E", removeTime: "Mod+Shift+Backspace",
@@ -406,7 +415,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 23;
+export const TEMPLATE_REV = 24;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

@@ -879,6 +879,12 @@ body:has(.studio)::after { display: none; }
 .studio .ruler .tl .loopbar::before { left: -1px; border-radius: 2px 0 0 2px; }
 .studio .ruler .tl .loopbar::after { right: -1px; border-radius: 0 2px 2px 0; }
 .studio .ruler .tl .loopbar.on::before, .studio .ruler .tl .loopbar.on::after { background: var(--amber); }
+/* Punch-bereik (PunchBar.tsx): een smalle rode strook onderin dezelfde liniaal. */
+.studio .ruler .tl .punchbar { position: absolute; bottom: 0; height: 6px; background: color-mix(in srgb, var(--red, #d33) 22%, transparent); border: 1px solid color-mix(in srgb, var(--red, #d33) 55%, transparent); border-radius: 2px; z-index: 2; cursor: var(--cur-grab); touch-action: none; }
+.studio .ruler .tl .punchbar.on { background: color-mix(in srgb, var(--red, #d33) 60%, transparent); border-color: var(--red, #d33); }
+.studio .ruler .tl .punchbar[data-edge="start"] { cursor: var(--cur-trimstart); }
+.studio .ruler .tl .punchbar[data-edge="end"] { cursor: var(--cur-trimend); }
+.studio .ruler .tl .punchbar.drag-move { cursor: var(--cur-grabbing); }
 .studio .ruler .tl .loopbar.drag-start::before, .studio .ruler .tl .loopbar.drag-end::after { width: 6px; }
 
 /* Takes openklappen, comps en verborgen takes */

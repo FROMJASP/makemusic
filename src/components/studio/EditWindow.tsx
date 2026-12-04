@@ -160,6 +160,9 @@ import { autoTrack, razorClear, razorCopy, razorDuplicate, razorMove, razorPaste
 import { RazorLayer, razorOrder } from "./RazorLayer";
 import { ScrubLayer } from "./ScrubLayer";
 import { ArrangerRuler } from "./ArrangerRuler";
+import { PunchBar } from "./PunchBar";
+import { cleanPunch, punchRun, punchSegment, quickPairs, QUICK_HANDLE_SEC, type PunchRange } from "@/lib/punch";
+import { PUNCH } from "@/i18n/punch";
 import { PadTabs } from "./PadTabs";
 import { PitchEditor } from "./PitchEditor";
 import { SttProgress } from "./SttProgress";
@@ -687,6 +690,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Opnemen als nieuwe take (de oude blijven in de takebanen) of over wat er lag heen. */
   const [recMode, setRecMode] = useState<"takes" | "replace">(saved0.recMode ?? "takes");
   const recModeRef = useRef(recMode);
+  // Punch in/out (docs/punch.md): een vast bereik op de liniaal, auto-punch, quick punch tijdens afspelen en post-roll.
+  const [punch, setPunch] = useState<PunchRange | null>(cleanPunch(saved0.punch));
+  const [autoPunch, setAutoPunch] = useState(!!saved0.autoPunch);
+  const [quickPunch, setQuickPunch] = useState(!!saved0.quickPunch);
+  const [postRollSec, setPostRollSec] = useState(saved0.postRollSec ?? 0);
+  /** Quick punch: de opname die loopt zolang er gespeeld wordt, en wanneer opnemen aan en uit ging. */
+  const quickRec = useRef<{ path: string; union: number[]; armed: Armed[]; sr: number; map: TimeMap; toggles: number[] } | null>(null);
   /** Automatische crossfade bij overlap, en de soort voor Mod+F (regions stap 2). */
   const [autoXfade, setAutoXfade] = useState(!!saved0.autoXfade);
   const [xfadeKind, setXfadeKind] = useState<"power" | "gain">(saved0.xfadeKind ?? "power");
@@ -2237,7 +2247,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Wat de motor teruggaf bij het stoppen: de opname, als die liep. */
   const nativeStopped = useRef<Promise<EngineRecording | null> | null>(null);
   /** Een opname via de motor: het bestand, welke ingangen erin staan, en het bereik. */
-  const nativeRec = useRef<{ path: string; union: number[]; midi: string[]; from: number; to: number; looping: boolean; sr: number; map: TimeMap } | null>(null);
+  const nativeRec = useRef<{ path: string; union: number[]; midi: string[]; from: number; to: number; looping: boolean; sr: number; map: TimeMap; punch?: PunchRange } | null>(null);
   /** Hoeveel ingangen de motor heeft, voor de keuze per spoor. */
   const [engineInputs, setEngineInputs] = useState(0);
 
@@ -2911,6 +2921,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       nativeStopped.current = engine.stop();
       forgetNativeRun();
     }
+    const q = quickRec.current;
+    if (q) {
+      quickRec.current = null;
+      setRecording(false);
+      const stopAt = Math.round(q.map.sec(at ?? cursorRef.current) * q.sr);
+      const pending = nativeStopped.current;
+      nativeStopped.current = null;
+      void finishQuickPunch(q, stopAt, pending);
+    }
     stopComps();
     setPlaying(false);
     // Doorgaan waar je stopte, of terug naar waar je de cursor had gezet. Heb je
@@ -2946,6 +2965,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (native) {
       const counting = countIn && (!countInRecOnly || forRecording) ? countInBars : 0;
       // Pre-roll: het stuk speelt al eerder mee; wat je daar speelt staat verborgen in de take.
+      // Punch (docs/punch.md): auto-punch over het vaste bereik, of een selectie met post-roll. De motor speelt pre- en
+      // post-roll mee en neemt alles op; de take wordt daarna monster-exact op het bereik geknipt.
+      const pr = forRecording && at === undefined ? (autoPunch && punch ? punch : !looping && sel && postRollSec > 0 ? sel : null) : null;
+      if (pr) {
+        const p = punchRun(pr, beeps ? Math.max(preRollSec, BEEPS) : preRollSec, postRollSec, tmap, total);
+        return runNative(p.begin, p.from, p.stopAt, false, true, counting, p.to);
+      }
       const pre = forRecording && !looping ? Math.min(begin, preRollBars(begin, beeps ? Math.max(preRollSec, BEEPS) : preRollSec)) : 0;
       return runNative(begin - pre, looping ? selFrom : begin, exactTo, looping, forRecording, counting);
     }
@@ -3034,10 +3060,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * bij een app van voor 0.24.0 ook sporen met effecten) worden eerst
    * uitgerekend (stems); het geluid van takes gaat mee als de motor het nog niet heeft.
    */
-  async function nativeSpec(sr: number, skip: ReadonlySet<string> = new Set()): Promise<ArrangementSpec> {
+  async function nativeSpec(sr: number, skip: ReadonlySet<string> = new Set(), cut?: { ids: string[]; from: number; to: number }): Promise<ArrangementSpec> {
     const fx = engineFx();
     // Session View: de starts als tijdlijn (sessionView.ts), zodat de motor gewoon een tijdlijn speelt.
-    const song = withSession(linked(data));
+    let song = withSession(linked(data));
+    // Punch: de scherpe sporen zwijgen binnen het bereik (docs/punch.md).
+    if (cut?.ids.length) {
+      const regions = { ...(song.regions ?? {}) };
+      for (const id of cut.ids) regions[id] = clearRegionsIn(regionsOf(song, takes, id, firstTrackId), cut.from, cut.to, rtime, () => crypto.randomUUID());
+      song = { ...song, regions };
+    }
     const stems = await stemsFor(song, takes, sr, skip, audible, fx);
     const spec = buildSpec({ song: withLanes(song, passRef.current), takes, audible, skip, stems, fx });
     const stemIds = new Set(Object.values(stems).flatMap((x) => (x ? [x.sampleId] : [])));
@@ -3070,6 +3102,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         forgetNativeRun();
         setPlaying(false);
         sessionStop(lastPos.current);
+        // Quick punch tot het eind van het stuk: het laatste stuk sluit daar.
+        const q = quickRec.current;
+        if (q) {
+          quickRec.current = null;
+          setRecording(false);
+          void finishQuickPunch(q, Math.round(q.map.sec(lastPos.current ?? cursorRef.current) * q.sr), null);
+        }
         lastPos.current = null;
         drumFollow.current?.(null);
           midiFollow.current?.(null);
@@ -3114,21 +3153,24 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * zijn status. Bij opnemen spelen de sporen waarop je speelt niet mee, en
    * telt de motor zelf af.
    */
-  async function runNative(begin: number, from: number, to: number, looping: boolean, forRecording = false, countBars = 0) {
+  async function runNative(begin: number, from: number, to: number, looping: boolean, forRecording = false, countBars = 0, punchTo?: number) {
     setPlaying(true);
     loopingRef.current = looping;
     rangeRef.current = { from, count: to - from };
-    const skip = new Set(forRecording ? armedRef.current.map((a) => a.id) : []);
+    // Bij een punch klinken de scherpe sporen buiten het bereik gewoon mee (je hoort waar je in valt); erin niet.
+    const punching = forRecording && punchTo !== undefined;
+    const skip = new Set(forRecording && !punching ? armedRef.current.map((a) => a.id) : []);
+    const cut = punching ? { ids: armedRef.current.map((a) => a.id), from, to: punchTo } : undefined;
     let sr = 0;
     const map = tmap;
     try {
       sr = (await ensureEngine(forRecording)).sampleRate;
-      const spec = await nativeSpec(sr, skip);
+      const spec = await nativeSpec(sr, skip, cut);
       if (forRecording && beeps) await addBeeps(spec, sr, map.sec(from));
       await engine.setTempo(map.toEngine());
       await engine.setClick(click && (!clickRecOnly || forRecording));
       await setEngineArrangement(spec);
-      if (forRecording && nativeRec.current) Object.assign(nativeRec.current, { from, to, looping, sr, map });
+      if (forRecording && nativeRec.current) Object.assign(nativeRec.current, { from, to, looping, sr, map, punch: punchTo !== undefined ? { from, to: punchTo } : undefined });
       const f = (bar: number) => Math.round(map.sec(bar) * sr);
       nativeRun.current = { sr, map, from, looping, unwatch: () => {} };
       // Aftellen in het tempo en de maatsoort van waar je begint.
@@ -3162,6 +3204,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (follower) return follower.call("play");
     if (recordingRef.current) return void stopRecording();
     if (transport.current || nativeRun.current) return stop();
+    if (quickPunch && native) return void startQuickPunch();
     void run(false);
   }
 
@@ -3255,7 +3298,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   /** Wat je net opnam klinkt meteen mee, op zijn eigen spoor: een region per verse take, bovenop wat er al lag. */
   /** Verse takes als regions neerleggen; `at` is het precieze begin (in maten) als dat niet op een maatgrens ligt. */
-  function placeFresh(fresh: Take[], at?: number) {
+  function placeFresh(fresh: Take[], at?: number, exact?: { offset: number; length: number }) {
     const all = [...takesRef.current, ...fresh];
     update((d) => {
       const first = tracksOf(d)[0].id;
@@ -3269,11 +3312,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       for (const row of fresh) {
         const tid = trackOfTake(row, first);
         const list = regs[tid] ?? regionsOf(d, all, tid, first);
-        const offset = row.offsetMs / 1000;
+        // Een punch geeft offset en lengte precies mee (offsetMs in de take is afgerond op een ms).
+        const offset = exact ? exact.offset : row.offsetMs / 1000;
         const rt = regionTime(d, all);
         const start = at ?? row.startBar;
         // Hoogstens de maten van de opname: de kaart zegt hoeveel seconden dat zijn.
-        const length = Math.min(rt.map.secBetween(row.startBar, row.startBar + row.barCount), Math.max(MIN_LENGTH, row.durationMs / 1000 - offset));
+        const length = exact ? exact.length : Math.min(rt.map.secBetween(row.startBar, row.startBar + row.barCount), Math.max(MIN_LENGTH, row.durationMs / 1000 - offset));
         regs[tid] = place(list, { id: crypto.randomUUID(), takeId: row.id, start, offset, length, fadeIn: 0, fadeOut: 0 }, rt);
       }
       d.regions = regs;
@@ -3309,6 +3353,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
 
   async function startRecording() {
+    if (quickRec.current && nativeRun.current) return toggleQuickPunch();
     if (recordingRef.current) return;
     setNotice(null);
     if (transport.current) stop();
@@ -3520,6 +3565,86 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setSelClip({ trackId: tr.id, id: clip.id });
   }
 
+  /** Punch-stukken uit één opname als takes, met de region precies op het bereik (docs/punch.md). */
+  async function savePunchSegments(path: string, union: number[], armed: Armed[], segs: { seg: NonNullable<ReturnType<typeof punchSegment>>; at: number }[], sr: number, map: TimeMap) {
+    const number = ++takeNoRef.current;
+    for (const [i, { seg, at }] of segs.entries()) {
+      const fresh: Take[] = [];
+      for (const a of armed) {
+        const chans = (a.stereo ? [a.channel, a.channel + 1] : [a.channel]).map((c) => union.indexOf(c)).filter((k) => k >= 0);
+        if (!chans.length) continue;
+        const row = await store.addTake({
+          songId: song.id,
+          trackId: a.id,
+          name: segs.length > 1 ? s.takeLapName(number, i + 1) : s.takeName(number),
+          durationMs: ((seg.fileTo - seg.fileFrom) / sr) * 1000,
+          startBar: Math.floor(at),
+          barCount: Math.max(1, Math.ceil(map.barAfter(at, seg.lengthSec) - Math.floor(at) - 1e-6)),
+          bpm,
+          lap: 0,
+          mime: "audio/wav",
+          offsetMs: Math.round(seg.offsetMs),
+        });
+        if (!row) continue;
+        if (!(store.nativeTake && (await store.nativeTake(row, { path, channels: chans, from: seg.fileFrom, to: seg.fileTo })))) {
+          const wav = await engine.takeFromRecording(path, chans, seg.fileFrom, seg.fileTo, row.id);
+          await store.putAudio(row, new Blob([wav], { type: "audio/wav" }));
+        }
+        fresh.push(row);
+      }
+      if (fresh.length) placeFresh(fresh, at, { offset: seg.offsetMs / 1000, length: seg.lengthSec });
+    }
+    await refreshTakes();
+  }
+
+  /**
+   * Quick punch (docs/punch.md): met de stand aan neemt de motor bij Play al op voor de scherpe sporen; opnemen aan en uit
+   * tijdens het spelen zet alleen de punten. Zonder scherpe audiosporen gewoon afspelen.
+   */
+  async function startQuickPunch() {
+    const going = tracks.filter((tr) => tr.armed && !playsKit(tr, data) && !instrumentOf(tr, data));
+    if (!going.length) return void run(false);
+    let info: Awaited<ReturnType<typeof ensureEngine>>;
+    try {
+      info = await ensureEngine(true);
+    } catch (e) {
+      setNotice(`${s.nativeFailed}: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    const union = [...new Set(going.flatMap((tr) => (tr.stereo ? [tr.channel, tr.channel + 1] : [tr.channel])))].filter((c) => c < info.inputChannels).sort((a, b) => a - b);
+    if (!union.length) return void run(false);
+    const armed = going.map((tr) => ({ id: tr.id, channel: tr.channel, stereo: !!tr.stereo }));
+    try {
+      const path = await engine.recordStart(union);
+      quickRec.current = { path, union, armed, sr: info.sampleRate, map: tmap, toggles: [] };
+    } catch (e) {
+      setNotice(`${s.nativeFailed}: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    if (!(await run(false))) {
+      quickRec.current = null;
+      await engine.recordStop().catch(() => null);
+    }
+  }
+  /** Opnemen aan of uit tijdens quick punch, op het monster dat je nu hoort. */
+  function toggleQuickPunch() {
+    const q = quickRec.current;
+    if (!q) return;
+    q.toggles.push(Math.round(q.map.sec(lastPos.current ?? cursorRef.current) * q.sr));
+    setRecording(q.toggles.length % 2 === 1);
+  }
+  async function finishQuickPunch(q: NonNullable<typeof quickRec.current>, stopAt: number, pending: Promise<EngineRecording | null> | null) {
+    const r = (pending ? await pending.catch(() => null) : null) ?? (await engine.recordStop().catch(() => null));
+    const pairs = quickPairs(q.toggles, stopAt);
+    if (!r || !pairs.length) return;
+    const segs = pairs.flatMap(([A, B]) => {
+      const seg = punchSegment(A, B, r.startFrame, r.frames, q.sr, QUICK_HANDLE_SEC);
+      return seg ? [{ seg, at: q.map.bar(A / q.sr) }] : [];
+    });
+    if (!segs.length) return setNotice(PUNCH.nothing);
+    await savePunchSegments(r.path, q.union, q.armed, segs, q.sr, q.map);
+  }
+
   /**
    * Na het opnemen via de motor: de opname in takes knippen, precies op de
    * maatgrenzen. De motor heeft je spel al uitgelijnd (startFrame is het
@@ -3529,6 +3654,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   async function saveNativeTakes(info: NonNullable<typeof nativeRec.current>, r: EngineRecording) {
     const { sr, map } = info;
     if (!sr) return;
+    if (info.punch) {
+      const A = Math.round(map.sec(info.punch.from) * sr);
+      const B = Math.round(map.sec(info.punch.to) * sr);
+      const seg = punchSegment(A, B, r.startFrame, r.frames, sr);
+      if (!seg) return setNotice(PUNCH.nothing);
+      await savePunchSegments(r.path, info.union, armedRef.current, [{ seg, at: info.punch.from }], sr, map);
+      return;
+    }
     const S = r.startFrame;
     const segs = takeSegments({ sampleRate: sr, map, from: info.from, to: info.to, looping: info.looping, startFrame: S, frames: r.frames });
     const number = ++takeNoRef.current;
@@ -5657,6 +5790,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       record: toggleRecord,
       loop: () => setLoop((v) => !v),
       loopSelection: () => loopSelection(),
+      autoPunch: () => toggleAutoPunch(),
+      quickPunch: () => setQuickPunch((v) => !v),
+      punchFromSel: () => punchFromSelection(),
       freezeTrack: () => {
         const ids = (chosen.size ? [...chosen] : [selected]).filter((id) => tracks.some((t) => t.id === id && t.kind !== "group"));
         const first = tracks.find((t) => t.id === ids[0]);
@@ -6127,6 +6263,28 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       />
     );
   })();
+  const punchBand = () =>
+    punch && native && (
+      <PunchBar
+        range={punch}
+        on={autoPunch}
+        barW={barW}
+        total={total}
+        snapTo={(v, free) => loopSnap(v, free)}
+        isFree={(e) => mouseHolds(e, "free")}
+        title={PUNCH.barHint}
+        locked={recording}
+        onChange={(r) => setPunch(r)}
+        onToggle={() => setAutoPunch((v) => !v)}
+        onMenu={(e) => ctx.open(e, [{ kind: "title", label: PUNCH.title }, ...punchItems()])}
+      />
+    );
+  const rulerBands = () => (
+    <>
+      {loopBand()}
+      {punchBand()}
+    </>
+  );
   const rulerItems = (): MenuItem[] => [
       { kind: "title", label: s.rulersTitle },
       // Elke liniaal mag uit, zolang er één over blijft.
@@ -6241,7 +6399,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 { label: s.recModeReplace, checked: recMode === "replace", onClick: () => setRecMode("replace") },
                 { kind: "choice", label: MIDI_IN.recMidi, value: midiRecMode ?? "replace", onPick: (v: number | string) => setMidiRecMode(v === "merge" || v === "takes" ? v : undefined), options: [{ value: "merge", label: MIDI_IN.merge }, { value: "replace", label: MIDI_IN.replace }, { value: "takes", label: MIDI_IN.takes }] },
                 { kind: "sep" },
-                ...(native ? [preRollChoice, { label: VIDEO.beeps, checked: beeps, onClick: () => setBeeps((v) => !v) }] : []),
+                ...(native ? [preRollChoice, postRollChoice, { label: VIDEO.beeps, checked: beeps, onClick: () => setBeeps((v) => !v) }] : []),
+                ...(native ? [{ kind: "sep" as const }, ...punchItems()] : []),
                 countInChoice,
                 { kind: "sep" as const },
                 { label: s.click, checked: click, onClick: () => setClick((v) => !v) },
@@ -6270,6 +6429,35 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     onPick: (v: number | string) => { lastPreRoll.current = Number(v); setPreRollSec(Number(v)); setPreKind("pre"); setCountIn(false); },
     options: [1, 2, 3, 5].map((n) => ({ value: n, label: `${n} s` })),
   };
+  // Post-roll (docs/punch.md): na het punch-out-punt (of het eind van de selectie) speelt hij nog zoveel door.
+  const postRollChoice: MenuItem = {
+    kind: "choice", label: PUNCH.postRoll, title: PUNCH.postRollHint, checked: postRollSec > 0, value: postRollSec || null,
+    onToggle: () => setPostRollSec((v) => (v > 0 ? 0 : 2)),
+    onPick: (v: number | string) => setPostRollSec(Number(v)),
+    options: [1, 2, 3, 5].map((n) => ({ value: n, label: `${n} s` })),
+  };
+  /** De punch-regels van het opnamemenu en van de punch-balk. */
+  const punchItems = (): MenuItem[] => [
+    { label: PUNCH.autoPunch, checked: autoPunch, hint: hot.label("autoPunch") || undefined, onClick: () => toggleAutoPunch() },
+    { label: PUNCH.quickPunch, checked: quickPunch, hint: hot.label("quickPunch") || undefined, onClick: () => setQuickPunch((v) => !v) },
+    { label: PUNCH.fromSel, disabled: !selNow, hint: hot.label("punchFromSel") || undefined, onClick: () => punchFromSelection() },
+    ...(punch ? [{ label: PUNCH.clear, onClick: () => { setPunch(null); setAutoPunch(false); } }] : []),
+  ];
+  /** Auto-punch aan of uit; zonder bereik maakt de selectie (of de lus) er een. */
+  function toggleAutoPunch() {
+    if (autoPunch) return setAutoPunch(false);
+    if (!punch) {
+      const r = selNow ?? loopRange;
+      if (!r || r.to - r.from < 1e-6) return setNotice(PUNCH.needRange);
+      setPunch({ from: r.from, to: r.to });
+    }
+    setAutoPunch(true);
+  }
+  function punchFromSelection() {
+    if (!selNow || selNow.to - selNow.from < 1e-6) return setNotice(PUNCH.needRange);
+    setPunch({ from: selNow.from, to: selNow.to });
+    setAutoPunch(true);
+  }
   // Eén menu voor Count In en Pre-roll (ze sluiten elkaar uit); Pre-roll alleen met de motor.
   const countInMenu = (): MenuItem[] => [
                   { kind: "title", label: native ? s.toolItems.countIn.toUpperCase() : s.countInSettings },
@@ -6326,7 +6514,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 <div className={`lane ruler ${firstRuler === "minsec" ? "first" : ""}`}>
               <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "minsec" && hdTools}</div>
               <div className="tl num" style={{ width }} title={s.minSec} onContextMenu={rulerMenu} {...(loopRuler === "minsec" ? loopProps : tlProps)}>
-                {loopRuler === "minsec" && loopBand()}
+                {loopRuler === "minsec" && rulerBands()}
                 {secondsLabel.map((sec) => (
                   <span key={sec} className="t" style={{ left: tmap.bar(sec) * barW }}>
                     {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, "0")}
@@ -6374,7 +6562,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, preRollSec, recMode, drumFloat, midiFloat, export: exportSet, beeps, videoWin, transients: showTransients || undefined,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, preRollSec, recMode, punch, autoPunch: autoPunch || undefined, quickPunch: quickPunch || undefined, postRollSec: postRollSec || undefined, drumFloat, midiFloat, export: exportSet, beeps, videoWin, transients: showTransients || undefined,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -7634,7 +7822,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }, [detached]);
   // ---------------------------------------------------------------- meer vensters (docs/vensters.md)
   /** De studiostand die alle vensters van dit project delen; zoom, scroll, panelen en weergave zijn per venster. */
-  const shared: SharedStudio = { cursor, sel, click, countIn, loop, loopRange, mute, solo, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, autoArm, armFollows, preRollSec, recMode, beeps };
+  const shared: SharedStudio = { cursor, sel, click, countIn, loop, loopRange, mute, solo, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, autoArm, armFollows, preRollSec, recMode, beeps, punch, autoPunch, quickPunch, postRollSec };
   function applyShared(x: SharedStudio) {
     const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
     if (x.cursor !== undefined && x.cursor !== cursorRef.current) setCursor(x.cursor);
@@ -7656,6 +7844,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (x.preRollSec !== undefined) setPreRollSec(x.preRollSec);
     if (x.recMode) setRecMode(x.recMode);
     if (x.beeps !== undefined) setBeeps(x.beeps);
+    if (x.punch !== undefined && !same(x.punch, punch)) setPunch(cleanPunch(x.punch));
+    if (x.autoPunch !== undefined) setAutoPunch(!!x.autoPunch);
+    if (x.quickPunch !== undefined) setQuickPunch(!!x.quickPunch);
+    if (x.postRollSec !== undefined) setPostRollSec(x.postRollSec);
     sharedAt.current = Date.now();
   }
   const sharedAt = useRef(0);
@@ -8149,7 +8341,7 @@ tb("grid") && (
   chosenRef.current = chosen;
   const [chosenLive] = useState(() => liveSet(() => chosenRef.current));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, detached, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, beeps, videoWin, preKind, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, showExport, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, midiFxWin, artWin, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, undoOpen, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, openRegionFx, sessOpen, launches, sessRec, samplerOpen, headDrop, modOpen, anOpen, sttP, pitchWin, tapMode, tapped, loopEdit, tbDrag, openFx, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
+  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, detached, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, postRollSec, beeps, videoWin, preKind, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, showExport, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, midiFxWin, artWin, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, undoOpen, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, openRegionFx, sessOpen, launches, sessRec, samplerOpen, headDrop, modOpen, anOpen, sttP, pitchWin, tapMode, tapped, loopEdit, tbDrag, openFx, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
   // Eén baan (docs/lanes-memo.md): getekend door TrackLane, gememoïseerd. De functies komen via `laneFwd` (altijd de
   // nieuwste), `chosen` is een levende set: zo lezen handlers van een baan die niet opnieuw rendert toch de stand van nu.
   function renderLane({ tr, i, depth }: (typeof editRows)[number], rowIx: number): React.ReactNode {
@@ -9270,7 +9462,7 @@ tb("grid") && (
                 {Array.from({ length: shown }, (_, i) => (
                   <span key={i} className={`t ${i >= total ? "past" : ""}`} style={{ left: i * barW }}>{(barW >= 36 || i % 2 === 0) ? i + 1 : ""}</span>
                 ))}
-                {loopRuler === "bars" && loopBand()}
+                {loopRuler === "bars" && rulerBands()}
               </div>
             </div>}
             {rulers.minsec && !timeBottom && minsecLaneEl()}
@@ -9279,7 +9471,7 @@ tb("grid") && (
             {rulers.key && <div className={`lane ruler ${firstRuler === "key" ? "first" : ""}`}>
               <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "key" && hdTools}</div>
               <div className="tl" style={{ width }} title={s.keyRuler} onContextMenu={rulerMenu} {...(loopRuler === "key" ? loopProps : tlProps)}>
-                {loopRuler === "key" && loopBand()}
+                {loopRuler === "key" && rulerBands()}
                 {sections
                   .filter((x, i) => i === 0 || x.key.tonic !== sections[i - 1].key.tonic || x.key.mode !== sections[i - 1].key.mode)
                   .map((x) => {
@@ -9350,7 +9542,7 @@ tb("grid") && (
             {rulers.markers && <div className={`lane ruler ${firstRuler === "markers" ? "first" : ""}`}>
               <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "markers" && hdTools}</div>
               <div className="tl" style={{ width }} title={s.markers} onContextMenu={rulerMenu} {...(loopRuler === "markers" ? loopProps : tlProps)}>
-                {loopRuler === "markers" && loopBand()}
+                {loopRuler === "markers" && rulerBands()}
                 {sections.map((x) => (
                   <span key={x.from} className="mk" style={{ left: x.from * barW + 2, background: x.color }}>
                     {x.name}

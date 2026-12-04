@@ -701,6 +701,14 @@ nooit een tweede.
   bleef); een effect zonder deps plant wat nog gerekend moet (na undo of openen), mislukte sleutels niet opnieuw.
   Regionmenu REGION FX (`regionFxItems`), venster `openRegionFx` (FxWindow). Naam op de region krijgt "FX". Test met
   nagebootste motor: `.qa-out/site/regionfx.mjs` (`DEVLOG=1`).
+- **Punch in/out** (4-12-2026, app 0.182.0, alles in `docs/punch.md`; lijst uit `docs/gaten.md` stap 1): alleen met de motor.
+  Punch-balk onderin de bovenste liniaal (`PunchBar.tsx`, `.punchbar`; slepen, klik auto punch aan/uit, rechtsklik menu).
+  Rekenwerk `src/lib/punch.ts`: `punchRun` (begin met pre-roll, stop na post-roll `StudioState.postRollSec`), `punchSegment`
+  (monster-exact: region op het bereik binnen de hele opname, offset en lengte exact via `placeFresh(..., exact)`, niet via
+  de afgeronde `offsetMs`), `quickPairs`. Auto punch: scherpe sporen spelen in het bereik niet mee (`clearRegionsIn` in de
+  spec). Quick punch: opname loopt vanaf Play, opnemen aan/uit zet punten, 2 s handles. Commando's `autoPunch`,
+  `quickPunch`, `punchFromSel` (TEMPLATE_REV 24), opnamemenu en Edit-menu van macOS. Test: `scripts/verify-punch.ts`,
+  `.qa-out/site/punch.mjs` (`DEVLOG=1`).
 - **Arranger-spoor** (4-12-2026, app 0.139.0, alles in `docs/arranger.md`; zoals Studio One en Logic): liniaal Arranger
   (`StudioState.rulers.arranger`, rechtsklik op een liniaal), `ArrangerRuler.tsx` (klasse van de baan `arrlane`, niet
   `arranger`: die is van het vlak erin). Een deel slepen verhuist het met alles erin, Cmd/Ctrl kopieert, menu: Split here,
@@ -2002,6 +2010,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
 | `docs/saturate.md` | saturatie en distortie: soorten, oversampling (Kaiser-FIR, polyfase), vertraging, testen |
 | `docs/presets.md` | presets voor effecten: wat erin zit, KEEP, herkennen, opslag en samenvoegen, testen |
+| `docs/punch.md` | punch in/out: balk, auto en quick punch, pre- en post-roll, monster-exact knippen |
 | `docs/modfx.md` | chorus, flanger en phaser: parameters, de rekensom (LFO, vertraging, allpass), testen |
 | `docs/analyzer.md` | de analyzer: bron, spectrum, goniometer, correlatie en breedte, ballistiek |
 | `docs/eq.md` | de EQ met acht banden: parameters, rekenen in browser en motor, oude projecten omzetten, spectrum uit de motor |

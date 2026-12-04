@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.182.0",
+    title: "Punch in and out",
+    items: [
+      "Set a punch range from your selection and turn on Auto punch: playback starts with your pre-roll, recording happens only inside the red range, and the take lands exactly on it, to the sample.",
+      "Drag the red bar on the ruler to move or resize the range, click it to switch Auto punch on or off.",
+      "Quick punch: press record while playing to punch in, press again to punch out. Everything you played around it stays hidden in the take.",
+      "New post-roll setting in the record menu keeps playing after the punch-out point.",
+    ],
+    media: [{ src: "/devlog/punch.jpg", alt: "A red punch range on the ruler over bar 2, with the recorded take placed exactly inside it" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.181.0",
     title: "Presets for every effect",
     items: [
