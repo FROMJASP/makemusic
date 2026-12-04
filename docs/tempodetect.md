@@ -32,8 +32,14 @@ Alles in `src/lib/tempoDetect.ts`, zonder React:
 5. Elke tel gaat naar de dichtstbijzijnde aanslag binnen een vijfde tel (`SNAP_PART`), elke aanslag hooguit één keer.
    Tellen zonder aanslag komen gelijk verdeeld tussen de buren; tellen in de stilte voor de eerste en na de laatste
    aanslag vallen weg.
-6. Tel 1: de fase (0 tot tellen per maat) met de hardste aanslagen gemiddeld. Tellen per maat uit de maatsoort op de
-   beginmaat van de region.
+6. Tel 1: de fase (0 tot tellen per maat) met de hardste aanslagen gemiddeld. Tellen per maat (app 0.202.0):
+   - wisselt de maatsoortkaart binnen de region, dan volgen de maatstrepen de kaart maat voor maat (`downbeatsFor`
+     met `quartersIn` van elke maat): meer maatsoorten in één region;
+   - anders raadt `guessMeter` de maatsoort uit de accenten: voor 2 tot 7 tellen per maat (minstens twee hele maten)
+     het verschil tussen de hardste fase en de rest gemiddeld (`meterContrast`). Een andere maatsoort dan die van het
+     project wint alleen als zijn verschil 15% groter is (`GUESS_MARGIN`) en minstens 5% van de gemiddelde sterkte
+     (`GUESS_FLOOR`). Set tempo zet de geraden maatsoort (n/4) in de kaart voor de maten van de region (`meterSpan`:
+     punten daartussen weg, daarna weer wat er stond); Follow laat de kaart staan en gebruikt alleen tel 1.
 7. `adaptTempos` (Set tempo): per maat `60 * kwartnoten / (volgende maatstreep - deze)`; punten van vroeger binnen het
    stuk gaan weg, een punt erna blijft. Ligt de eerste maatstreep niet op een maat, dan krijgt de maat ervoor een tempo
    dat daar eindigt (de studio schuift de region zelf, dus dat gebeurt alleen bij los gebruik).
@@ -41,7 +47,8 @@ Alles in `src/lib/tempoDetect.ts`, zonder React:
 
 ## Grenzen
 
-- Eén maatsoort per region; een maatsoortwissel in de opname herkent hij niet.
+- Raden geeft één maatsoort per region; een wissel midden in de opname komt alleen uit de kaart (zet hem eerst daar).
+- Geraden is altijd n/4: of iets 6/8 of 3/4 is, hoor je niet aan de aanslagen alleen.
 - Rubato zonder duidelijke aanslagen (zang, pad) geeft geen of een slecht resultaat; dan de melding "No clear beat".
 - Tel 1 is een gok op luidheid; klopt hij niet, dan de region een tel verschuiven en opnieuw.
 
@@ -53,3 +60,7 @@ Alles in `src/lib/tempoDetect.ts`, zonder React:
 - `.qa-out/site/tempodetect.mjs`: nagebootste motor met 32 tellen op 100 in een project op 120; Set tempo geeft maat 1
   tot 7 op 100 en maat 8 weer 120 met de region op maat 0,975; Follow geeft 32 markers en tel 1 op maat 1; undo.
   `DEVLOG=1` maakt `public/devlog/tempo-detect.jpg`.
+- Maatsoorten: `verify-tempodetect.ts` raadt 3, 4 en 2 uit accenten, laat het project staan zonder of met een te zwak
+  accent, maatstrepen met 4 dan 3 tellen, een kaart met 4/4 en 3/4 die op 120 blijft, en `meterSpan`.
+  `.qa-out/site/tempometer.mjs`: een wals op 100 in een 4/4-project op 120 geeft 3/4 van maat 1 tot 10, maat 1 tot 9 op
+  100 en de melding "in 3/4"; Follow laat de maatsoort staan. `DEVLOG=1` maakt `public/devlog/tempo-meter.jpg`.

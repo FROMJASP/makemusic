@@ -896,7 +896,10 @@ nooit een tweede.
   `adaptTempos` (Set tempo: een tempopunt per maat tot de volgende maatstreep, daarna het oude tempo; de region wordt
   gewoon en schuift met tel 1 op een hele maat) en `followMarkers` (Follow: elastisch met een warp-marker per tel, tel 1
   op de dichtstbijzijnde maat). `detectTempo` in EditWindow, één undo. Test: `verify-tempodetect.ts`,
-  `.qa-out/site/tempodetect.mjs`.
+  `.qa-out/site/tempodetect.mjs`. Maatsoorten (app 0.202.0): wisselt de kaart binnen de region, dan volgen de maatstrepen
+  die (`downbeatsFor`); anders raadt `guessMeter` 2 tot 7 tellen uit de accenten (15% duidelijker dan het project) en
+  zet Set tempo die als n/4 voor de maten van de region (`meterSpan`). Test `.qa-out/site/tempometer.mjs`. Les: haal in
+  een test nooit een React-knoop weg (`.toasts`), verberg hem; anders crasht de pagina bij de volgende melding.
 - **Comping per stuk** (4-12-2026, app 0.194.0, alles in `docs/comping.md`; Quick Swipe Comping van Logic): vegen over een
   takebaan op het raster (Alt vrij, `mouseHolds(e, "free")`), een klik kiest het hele stuk van de comp eronder
   (`clickSpan`). `compSwipe` (`src/lib/compSwipe.ts`): crossfades met hun naad in het stuk eerst terug, dan `place`,

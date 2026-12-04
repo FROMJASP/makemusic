@@ -10,7 +10,7 @@
 // gaat daarna naar de aanslag binnen een vijfde tel (precies), tellen zonder aanslag komen gelijk verdeeld ertussen. De eerste
 // maatstreep is de fase (tel 1 van de maat) met de hardste aanslagen.
 
-import type { TempoPoint, TimeMap } from "./tempoMap";
+import type { MeterPoint, TempoPoint, TimeMap } from "./tempoMap";
 
 export const FPS = 100;
 export const MIN_TEMPO = 60;
@@ -32,6 +32,8 @@ export interface Beats {
   beats: number[];
   /** Index in `beats` van de eerste maatstreep (tel 1). */
   downbeat: number;
+  /** Sterkte van de aanslag op elke tel (0 als er geen was), voor het raden van de maatsoort. */
+  strength?: number[];
 }
 
 /** De omhullende: per frame (1/FPS s vanaf `from`) de sterkte van de aanslagen, uitgesmeerd over ±3 frames. */
@@ -159,7 +161,72 @@ export function detectBeats(on: Onsets, from: number, to: number, perBar = 4): B
   }
   const span = beats[beats.length - 1] - beats[0];
   const bpm = span > 0 ? (60 * (beats.length - 1)) / span : bpm0;
-  return { bpm, beats, downbeat };
+  return { bpm, beats, downbeat, strength: snapped.map((x) => x?.s ?? 0) };
+}
+
+/** De fase met de hardste aanslagen bij `perBar` tellen per maat, en hoeveel harder die is dan de rest gemiddeld. */
+export function meterContrast(strength: readonly number[], perBar: number): { phase: number; contrast: number } {
+  const total = strength.reduce((a, b) => a + b, 0);
+  let phase = 0;
+  let best = -1;
+  let bestSum = 0;
+  let bestCount = 0;
+  for (let k = 0; k < Math.min(perBar, strength.length); k++) {
+    let sum = 0;
+    let count = 0;
+    for (let i = k; i < strength.length; i += perBar) {
+      sum += strength[i];
+      count++;
+    }
+    if (sum / count > best + 1e-12) [best, phase, bestSum, bestCount] = [sum / count, k, sum, count];
+  }
+  const rest = strength.length - bestCount;
+  return { phase, contrast: rest > 0 && best >= 0 ? best - (total - bestSum) / rest : 0 };
+}
+
+/** Maatsoorten die het raden probeert (tellen per maat). */
+export const METER_GUESSES = [2, 3, 4, 5, 6, 7];
+/** Een andere maatsoort dan die van het project moet zoveel duidelijker zijn. */
+export const GUESS_MARGIN = 1.15;
+/** En het accent minstens zoveel van de gemiddelde sterkte. */
+export const GUESS_FLOOR = 0.05;
+
+/**
+ * De maatsoort uit de accenten (tellen per maat, en de fase van tel 1). Elke kandidaat heeft minstens twee hele maten
+ * nodig; een andere dan `fallback` (die van het project) wint alleen als zijn accent GUESS_MARGIN keer duidelijker is en
+ * boven GUESS_FLOOR van de gemiddelde sterkte ligt.
+ */
+export function guessMeter(strength: readonly number[], fallback: number): { perBar: number; phase: number } {
+  const own = meterContrast(strength, fallback);
+  const mean = strength.length ? strength.reduce((a, b) => a + b, 0) / strength.length : 0;
+  let pick = { perBar: fallback, phase: own.phase };
+  let best = own.contrast * GUESS_MARGIN;
+  for (const p of METER_GUESSES) {
+    if (p === fallback || strength.length < 2 * p) continue;
+    const c = meterContrast(strength, p);
+    if (c.contrast > best + 1e-12 && c.contrast >= GUESS_FLOOR * mean) [best, pick] = [c.contrast, { perBar: p, phase: c.phase }];
+  }
+  return pick;
+}
+
+/** De maatstrepen: vanaf tel `phase`, elke maat `perBarAt(k)` tellen verder (k is de maat vanaf de eerste). */
+export function downbeatsFor<T>(beats: readonly T[], phase: number, perBarAt: (k: number) => number): T[] {
+  const out: T[] = [];
+  for (let i = phase, k = 0; i < beats.length; i += Math.max(1, perBarAt(k)), k++) out.push(beats[i]);
+  return out;
+}
+
+/**
+ * Maatsoorten met `num/den` van maat `from` tot `to` (niet meer): punten daartussen gaan weg, op `to` geldt weer wat er
+ * stond (een punt daar blijft). Een punt dat niets verandert komt er niet bij.
+ */
+export function meterSpan(map: TimeMap, from: number, to: number, num: number, den: number): MeterPoint[] {
+  const before = from > 0 ? map.meterAt(from - 1) : { num: 4, den: 4 };
+  const after = map.meterAt(to);
+  const out: MeterPoint[] = map.meters.filter((m) => m.bar < from || m.bar >= to).map((m) => ({ ...m }));
+  if (before.num !== num || before.den !== den) out.push({ bar: from, num, den });
+  if (!map.meters.some((m) => m.bar === to) && (after.num !== num || after.den !== den)) out.push({ bar: to, num: after.num, den: after.den });
+  return out.sort((a, b) => a.bar - b.bar);
 }
 
 /**

@@ -145,7 +145,7 @@ import { barAfterFile, growToFit, crossfade, placeWithXfade, keepParts, heardReg
 import { parseSemitones, pitchLabel, STRETCH } from "@/i18n/stretch";
 import { QZ } from "@/i18n/quantize";
 import { clearMarkers, hasMarkers, minStrength, quantize as quantizeAudio, transientsIn } from "@/lib/audioQuantize";
-import { adaptTempos, detectBeats, followMarkers } from "@/lib/tempoDetect";
+import { adaptTempos, detectBeats, downbeatsFor, followMarkers, guessMeter, meterSpan } from "@/lib/tempoDetect";
 import { clickSpan, COMP_XFADE, compSwipe, litSpans } from "@/lib/compSwipe";
 import { TD } from "@/i18n/tempoDetect";
 import { setTransientView, transientsOf, type Transients } from "@/lib/transients";
@@ -1740,19 +1740,35 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
     const b = detectBeats({ t, s }, r.offset, r.offset + r.length, perBar);
     if (!b) return setNotice(TD.none);
-    const downs = b.beats.filter((_, i) => i >= b.downbeat && (i - b.downbeat) % perBar === 0);
+    // Maatsoort: wisselt de kaart binnen de region, dan die (meer maatsoorten per region); anders geraden uit de accenten.
+    const startBar = Math.floor(r.start);
+    const endBar = map.bar(map.sec(r.start) + r.length);
+    const changes = map.meters.some((m) => m.bar > startBar && m.bar < endBar);
+    const g = changes || !b.strength ? { perBar, phase: b.downbeat } : guessMeter(b.strength, perBar);
+    const guessed = g.perBar !== perBar;
+    const fromMap = (first: number) => (k: number) => (guessed ? g.perBar : Math.max(1, Math.round(map.quartersIn(first + k))));
+    let downs = downbeatsFor(b.beats, g.phase, fromMap(startBar));
+    let bars = Math.max(0, downs.length - 1);
     if (mode === "adapt") {
       const rt0 = rtimeOf(d0);
       const plain = r.elastic ? setElastic(r, false, rt0) : r;
+      const secOf = (f: number) => map.sec(barAfterFile(rt0, plain, plain.start, f - plain.offset));
       // De region schuift zo dat de eerste maatstreep precies op een hele maat valt (nooit voor 0).
-      const raw = downs.map((f) => map.sec(barAfterFile(rt0, plain, plain.start, f - plain.offset)));
-      let bar = Math.round(map.bar(raw[0]));
-      if (map.sec(plain.start) + map.sec(bar) - raw[0] < 0) bar++;
+      const first = secOf(b.beats[g.phase]);
+      let bar = Math.round(map.bar(first));
+      if (map.sec(plain.start) + map.sec(bar) - first < 0) bar++;
+      downs = downbeatsFor(b.beats, g.phase, fromMap(bar));
+      bars = Math.max(0, downs.length - 1);
+      const raw = downs.map(secOf);
       const shift = map.sec(bar) - raw[0];
       const startSec = map.sec(plain.start) + shift;
-      const res = adaptTempos(map, raw.map((x) => x + shift));
+      // Een geraden maatsoort gaat in de kaart voor de maten van de region; daarna weer wat er stond.
+      const meters = guessed ? meterSpan(map, bar, bar + bars, g.perBar, 4) : null;
+      const map2 = meters ? timeMap({ bpm: d0.bpm, tempos: d0.tempos, meters }) : map;
+      const res = adaptTempos(map2, raw.map((x) => x + shift));
       if (!res) return setNotice(TD.none);
       update((d) => {
+        if (meters) d.meters = meters.length ? meters : undefined;
         d.bpm = res.bpm;
         d.tempos = res.tempos.length ? res.tempos : undefined;
         const m = timeMap(d);
@@ -1778,7 +1794,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         d.regions = { ...(d.regions ?? {}), [trackId]: list };
       }, "Detect tempo");
     }
-    setNotice(TD.found(b.bpm, Math.max(0, downs.length - 1)));
+    setNotice(TD.found(b.bpm, bars, guessed ? g.perBar : null));
   }
   async function openQuantize(trackId: string, r: Region | null) {
     const picked = quantizeTargets(trackId, r);

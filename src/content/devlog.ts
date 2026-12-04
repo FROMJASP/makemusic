@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.202.0",
+    title: "Detect tempo knows the time signature",
+    items: [
+      "Detect tempo now hears whether a recording is in 2, 3, 4, 5, 6 or 7 from its accents. Set tempo puts that time signature on the bars of the region and goes back to yours after it.",
+      "If your project already changes time signature inside the region, the bar lines follow it, so a region can span several time signatures.",
+    ],
+    media: [{ src: "/devlog/tempo-meter.jpg", alt: "A waltz recording with 3/4 and tempo 100 set on its bars" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.201.0",
     title: "MusicXML: tied unisons stay apart",
     items: [

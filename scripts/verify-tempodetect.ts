@@ -1,7 +1,7 @@
 // Tempo uit audio (docs/tempodetect.md): tempo, tellen, eerste maatstreep, de tempokaart en de warp-markers, tegen
 // waarden die met de hand zijn uitgeschreven. npx tsx scripts/verify-tempodetect.ts
 import { TimeMap } from "../src/lib/tempoMap";
-import { adaptTempos, detectBeats, followMarkers } from "../src/lib/tempoDetect";
+import { adaptTempos, detectBeats, downbeatsFor, followMarkers, guessMeter, meterSpan } from "../src/lib/tempoDetect";
 
 let failures = 0;
 function check(name: string, ok: boolean, detail: unknown) {
@@ -92,6 +92,54 @@ check("te weinig aanslagen", detectBeats({ t: [0, 0.5, 1], s: [1, 1, 1] }, 0, 2)
 {
   const m = followMarkers({ bpm: 100, beats: [1, 1.62, 2.2], downbeat: 0 });
   check("markers: gelijke afstand vanaf de eerste tel", m.length === 3 && m.every(([f, at], i) => f === [1, 1.62, 2.2][i] && near(at, [1, 1.6, 2.2][i], 1e-12)), m);
+}
+
+// 6. Maatsoort raden uit de accenten (sterkte per tel), alles met de hand.
+{
+  const acc = (n: number, every: number, at: number, hard = 1, soft = 0.5) => Array.from({ length: n }, (_, i) => (i % every === at ? hard : soft));
+  // Om de drie hard vanaf tel 1 (index 1): verschil 1 - 0,5 = 0,5 bij 3; bij 4 heeft elke fase een derde accenten (0).
+  check("raden: 3 uit 24 tellen", JSON.stringify(guessMeter(acc(24, 3, 1), 4)) === JSON.stringify({ perBar: 3, phase: 1 }), guessMeter(acc(24, 3, 1), 4));
+  // Om de vier hard vanaf 0: bij 4 verschil 0,5, bij 2 (1 + 0,5) / 2 - 0,5 = 0,25, bij 6 0,75 - 0,6 = 0,15.
+  check("raden: 4 terwijl het project 3 zegt", JSON.stringify(guessMeter(acc(24, 4, 0), 3)) === JSON.stringify({ perBar: 4, phase: 0 }), guessMeter(acc(24, 4, 0), 3));
+  // Om de twee hard: 2 (verschil 0,5) wint van 4 (fase 0 alleen accenten: 1 - (6 + 12 * 0,5) / 18 = 0,33).
+  check("raden: 2", guessMeter(acc(24, 2, 0), 4).perBar === 2, guessMeter(acc(24, 2, 0), 4));
+  // Alles even hard: geen accent, dus de maatsoort van het project, fase 0.
+  check("raden: geen accent, project", JSON.stringify(guessMeter(acc(24, 3, 0, 0.5), 4)) === JSON.stringify({ perBar: 4, phase: 0 }), guessMeter(acc(24, 3, 0, 0.5), 4));
+  // Een klein accent (0,52 tegen 0,5: verschil 0,02, onder 5% van de gemiddelde sterkte 0,507): het project.
+  check("raden: te zwak, project", guessMeter(acc(24, 3, 1, 0.52), 4).perBar === 4, guessMeter(acc(24, 3, 1, 0.52), 4));
+  // Om de drie, maar het project zegt 6: 3 haalt 0,5, 6 haalt 1 - (4 * 1 + 16 * 0,5) / 20 = 0,4. 3 is meer dan 15%
+  // beter dan 6, dus 3.
+  check("raden: 3 boven 6 van het project", guessMeter(acc(24, 3, 1), 6).perBar === 3, guessMeter(acc(24, 3, 1), 6));
+  // Te weinig tellen voor twee maten van 7 (13): 7 doet niet mee.
+  check("raden: twee hele maten nodig", guessMeter(acc(13, 7, 0), 4).perBar !== 7, guessMeter(acc(13, 7, 0), 4));
+}
+
+// 7. Maatstrepen met een wisselende maatsoort: tellen 0 tot 11, tel 1 op index 1, eerst 4 tellen, dan 3.
+check("maatstrepen: 4 dan 3", JSON.stringify(downbeatsFor([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 1, (k) => (k === 0 ? 4 : 3))) === JSON.stringify([1, 5, 8, 11]), downbeatsFor([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 1, (k) => (k === 0 ? 4 : 3)));
+
+// 8. Uit de tempokaart: 120, 4/4 en vanaf maat 2 3/4. Tellen om de 0,5 s vanaf 0; maatstrepen op tel 0, 4, 8, 11, 14
+// (0, 2, 4, 5,5 en 7 s): elke maat 120.
+{
+  const map = new TimeMap({ bpm: 120, meters: [{ bar: 2, num: 3, den: 4 }] });
+  const beats = Array.from({ length: 16 }, (_, i) => i * 0.5);
+  const downs = downbeatsFor(beats, 0, (k) => Math.round(map.quartersIn(k)));
+  check("kaart: maatstrepen", JSON.stringify(downs) === JSON.stringify([0, 2, 4, 5.5, 7]), downs);
+  const a = adaptTempos(map, downs)!;
+  check("kaart: alles blijft 120", a.first === 0 && near(a.bpm, 120, 1e-9) && a.tempos.every((p) => near(p.bpm, 120, 1e-9)), a);
+}
+
+// 9. Een geraden maatsoort in de kaart: van maat 2 tot 5 3/4, daarna weer wat er stond.
+{
+  const sp = (meters: { bar: number; num: number; den: number }[], from: number, to: number, num: number, den: number) => meterSpan(new TimeMap({ bpm: 120, meters }), from, to, num, den);
+  check("span: in 4/4", JSON.stringify(sp([], 2, 5, 3, 4)) === JSON.stringify([{ bar: 2, num: 3, den: 4 }, { bar: 5, num: 4, den: 4 }]), sp([], 2, 5, 3, 4));
+  // Een 6/8 vanaf maat 3 zit erin: die gaat weg, na maat 5 geldt weer 6/8.
+  check("span: over een wissel", JSON.stringify(sp([{ bar: 3, num: 6, den: 8 }], 2, 5, 3, 4)) === JSON.stringify([{ bar: 2, num: 3, den: 4 }, { bar: 5, num: 6, den: 8 }]), sp([{ bar: 3, num: 6, den: 8 }], 2, 5, 3, 4));
+  // Vanaf maat 0, en een punt op maat 7 blijft staan.
+  check("span: vanaf 0", JSON.stringify(sp([{ bar: 7, num: 5, den: 4 }], 0, 5, 3, 4)) === JSON.stringify([{ bar: 0, num: 3, den: 4 }, { bar: 5, num: 4, den: 4 }, { bar: 7, num: 5, den: 4 }]), sp([{ bar: 7, num: 5, den: 4 }], 0, 5, 3, 4));
+  // Al 4/4: niets erbij.
+  check("span: gelijk, geen punten", JSON.stringify(sp([], 2, 5, 4, 4)) === "[]", sp([], 2, 5, 4, 4));
+  // Er staat al een punt op het eind: dat blijft.
+  check("span: punt op het eind blijft", JSON.stringify(sp([{ bar: 5, num: 2, den: 4 }], 2, 5, 3, 4)) === JSON.stringify([{ bar: 2, num: 3, den: 4 }, { bar: 5, num: 2, den: 4 }]), sp([{ bar: 5, num: 2, den: 4 }], 2, 5, 3, 4));
 }
 
 console.log(failures ? `${failures} FOUT` : "Tempo uit audio: alle controles kloppen.");
