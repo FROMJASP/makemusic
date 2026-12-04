@@ -1,0 +1,20 @@
+/* Spot bovenin de inspector (stap 4 van docs/regions-ux.md). */
+.studio .spotp {
+  flex: none; display: grid; gap: 3px; padding: 6px 8px 7px; background: var(--well); border-bottom: 1px solid #111; border-right: 1px solid #111;
+  font-variant-numeric: tabular-nums;
+}
+.studio .spotp .sphead { font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: 2px; }
+.studio .spotp .sprow { display: grid; grid-template-columns: 46px 1fr; align-items: center; gap: 6px; color: var(--ink3); font-size: 11px; }
+.studio .spotp input, .studio .spotp .spnudge {
+  all: unset; box-sizing: border-box; height: 20px; padding: 0 6px; border-radius: 4px; background: var(--deep); border: 1px solid #0c0c0d;
+  color: var(--ink); font-size: 11px; min-width: 0; cursor: var(--cur-text); transition: border-color 0.12s, background-color 0.12s;
+}
+.studio .spotp input:hover { border-color: #333336; }
+.studio .spotp input:focus { border-color: var(--hl); background: #0f0f10; }
+.studio .spotp input[readonly] { color: var(--ink2); cursor: var(--cur-default); }
+.studio .spotp input.bad { border-color: var(--red); animation: spot-shake 0.25s; }
+.studio .spotp .spnudge { display: flex; align-items: center; justify-content: space-between; cursor: var(--cur-pointer); }
+.studio .spotp .spnudge:hover { border-color: #333336; }
+.studio .spotp .spnudge svg { color: var(--ink3); }
+@keyframes spot-shake { 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+@media (prefers-reduced-motion: reduce) { .studio .spotp input.bad { animation: none; } }

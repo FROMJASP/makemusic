@@ -588,6 +588,19 @@ nooit een tweede.
   LaneCanvas). PROCESS neemt de lijn mee naar het nieuwe bestand (`lineFrom`, Reverse spiegelt). Proefproject van
   `verify:parity` heeft een region met lijn. Nog niet: golfvorm volgt de lijn, DAWproject, meer punten tegelijk.
   Testen: `verify:theory` (`scripts/verify-clipgain.ts`), `.qa-out/site/clipgain.mjs` (`DEVLOG=1`).
+  **Stap 4, slip, nudge en Spot** (app 0.96.0): rekenwerk in `src/lib/nudge.ts` (in `verify:theory`, `scripts/verify-nudge.ts`).
+  Slip: Alt+Mod slepen in een region (zone `slip`, `withStretch`) verandert alleen `offset` (`slipRegion`, binnen het bestand),
+  het hele bestand gedimd erachter schuift mee, label in ms. Nudge: stap `StudioState.nudge` (ms, frame met de fps van de video
+  of 30, of een deel van een maat; standaard 10 ms), commando's `nudgeLeft/Right` (stuk; niets gekozen: selectie of cursor),
+  `nudgeContentLeft/Right` (slip), `nudgeStartLeft/Right`, `nudgeEndLeft/Right` (rand), ook voor drum- en MIDI-blokken
+  (`nudgeClip*`, `contentShift`). Eén stuk gaat via `place`, meer stukken schuiven samen. Toetsen (TEMPLATE_REV 14): OhMyDAW
+  Alt+pijl, Mod+Alt inhoud, Alt+Shift begin, Mod+Alt+Shift eind; Pro Tools Num-/Num+ en , . (Ctrl inhoud, Alt begin, Cmd
+  eind); Logic Alt+pijl; Cubase Mod+pijl, Alt begin, Alt+Shift eind; REAPER Num4/Num6. Spot: `SpotPanel.tsx` (`spot.css`,
+  teksten `src/i18n/spot.ts`) bovenin de inspector, rijen uit `spotRows` in EditWindow: Start, End, Length (s), Offset, Gain
+  (region) of Start, End, Length in maten (blok); met meer stukken alleen Start (`moveMulti`). Typen: maat.tel.tick, 1:23.5,
+  12.5 s, 250 ms, 12 f, timecode, en +/- vanaf wat er staat (`parsePos`, `parseLengthEnd`, `parseDur`); fout is rood. Elk
+  veld een eigen undo-naam ("Spot start" ...), anders voegt Undo History ze samen. Commando `spot` (Mod+Alt+S) opent de
+  inspector met de focus in Start; Edit-menu van macOS: Nudge left/right, Spot. Test: `.qa-out/site/spot.mjs` (`DEVLOG=1`).
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

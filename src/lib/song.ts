@@ -277,6 +277,8 @@ export interface StudioState {
   xfadeKind?: "power" | "gain";
   /** Clip gain-lijn bewerken (stap 3 van docs/regions-ux.md). */
   gainEdit?: boolean;
+  /** Nudge-stap (stap 4 van docs/regions-ux.md, src/lib/nudge.ts); zonder 10 ms. */
+  nudge?: import("./nudge").NudgeStep;
   /** Wat de piano roll laat zien: zoom, raster, kleur, vouwen, spoken (src/lib/rollView.ts). */
   rollView?: import("./rollView").RollView;
   /** Het drumvenster los: plek en maat. */

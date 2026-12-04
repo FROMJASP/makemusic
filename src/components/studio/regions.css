@@ -37,3 +37,7 @@
 .studio .clip.rg .gpt.on { background: #57f07c; }
 .studio .clip.rg .gnum { position: absolute; padding: 0 4px; border-radius: 2px; background: #111; color: #57f07c; font-size: 9.5px; font-weight: 600; white-space: nowrap; pointer-events: none; z-index: 5; }
 .studio .clip.rg[data-zone="line"] { cursor: var(--cur-gain); }
+
+/* Slip: Alt+Mod slepen schuift het geluid binnen de randen. */
+.studio .clip.rg[data-zone="slip"] { cursor: var(--cur-grab); }
+.studio .clip.rg.dragging[data-zone="slip"] { cursor: var(--cur-grabbing); }

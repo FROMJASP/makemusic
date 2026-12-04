@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.96.0",
+    title: "Slip, nudge and Spot",
+    items: [
+      "Hold Alt and Cmd (Ctrl on Windows) and drag inside a region to slide the audio within the same edges. The whole file shows dimmed behind it, so you see what comes into view.",
+      "Nudge regions, MIDI and drum clips by a fixed step: Alt plus the arrow keys moves them, add Cmd or Ctrl to nudge only the audio inside, Shift for the start, Cmd or Ctrl and Shift for the end. Pick the step under the inspector: 1, 10 or 100 ms, a video frame, or part of a bar.",
+      "The inspector now shows the start, end, length, offset and gain of the selected region, and you can type them: bar.beat.tick, 1:23.5, 250 ms, a timecode, or +1 and -10 ms to move from where it is. Cmd+Alt+S jumps straight to it.",
+      "The Pro Tools, Logic, Cubase and REAPER shortcut sets have their own nudge keys.",
+    ],
+    media: [{ src: "/devlog/spot.jpg", alt: "The inspector with start, end, length, offset and gain fields, next to a region whose audio is being slid to the right", caption: "Spot in the inspector, and slipping the audio inside a region." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.95.0",
     title: "Piano roll: controllers and velocity tools",
     items: [

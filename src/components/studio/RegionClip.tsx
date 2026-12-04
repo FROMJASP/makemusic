@@ -22,6 +22,7 @@ import { atOfX, dbY, gainLinePath, xOfAt, yDb } from "./gainLine";
 import { waveHeight } from "@/lib/waveform";
 import { useLayout } from "./LayoutUI";
 import { cachedPeaks, useLaneDrag } from "./LaneCanvas";
+import { slipRegion } from "@/lib/nudge";
 
 /** Een golfvorm op een canvas: een of twee banen, het volume van de region erin. */
 function paintPeaks(c: HTMLCanvasElement, lanes: Float32Array[], gainDb: number, scale: "db" | "linear") {
@@ -76,7 +77,7 @@ const secLabel = (s: number) => (s < 10 ? `${s.toFixed(2)} s` : `${s.toFixed(1)}
 /** Hoe ver het geluid buiten de rand mag tonen tijdens bijsnijden, in pixels per kant. */
 const GHOST_PX = 4000;
 
-export type Mode = "move" | "trimStart" | "trimEnd" | "stretchStart" | "stretchEnd" | "fadeIn" | "fadeOut" | "gain" | "line";
+export type Mode = "move" | "trimStart" | "trimEnd" | "stretchStart" | "stretchEnd" | "fadeIn" | "fadeOut" | "gain" | "line" | "slip";
 /** Waar de muis op een region staat, zoals de Smart Tool van Pro Tools. */
 export type Zone = Mode | "select";
 
@@ -94,9 +95,10 @@ export function zoneAt(x: number, y: number, w: number, h: number): Zone {
   return y < top + (h - top) / 2 ? "select" : "move";
 }
 
-/** Met Cmd/Ctrl wordt bijsnijden uitrekken (TCE). */
-export function withStretch(z: Zone, e: { metaKey: boolean; ctrlKey: boolean }): Zone {
+/** Met Cmd/Ctrl wordt bijsnijden uitrekken (TCE); met Alt+Cmd/Ctrl op het midden schuift het geluid binnen de randen (slip). */
+export function withStretch(z: Zone, e: { metaKey: boolean; ctrlKey: boolean; altKey?: boolean }): Zone {
   if (!(e.metaKey || e.ctrlKey)) return z;
+  if (e.altKey && (z === "move" || z === "select")) return "slip";
   return z === "trimStart" ? "stretchStart" : z === "trimEnd" ? "stretchEnd" : z;
 }
 
@@ -238,7 +240,7 @@ export function RegionClip({
       e.currentTarget.setPointerCapture(e.pointerId);
       const box = el.getBoundingClientRect();
       setDrag({ mode, x: e.clientX, y: e.clientY, h: box.height - 12, orig: region, cur: region, moved: false, el });
-      if ((mode === "trimStart" || mode === "trimEnd") && take && !region.locked) {
+      if ((mode === "trimStart" || mode === "trimEnd" || mode === "slip") && take && !region.locked) {
         // Waar het bestand begint en eindigt op de tijdlijn, hooguit GHOST_PX naast de region.
         const o = region;
         const total = takeSeconds(take);
@@ -260,6 +262,11 @@ export function RegionClip({
     if (drag.mode === "move") cur = { ...o, start: snap(o.start + dx, g, rt.map) };
     if (drag.mode === "trimStart") cur = trimStart(o, snap(o.start + dx, g, rt.map), rt);
     if (drag.mode === "trimEnd") cur = trimEnd(o, snap(oEnd + dx, g, rt.map), rt, take ? takeSeconds(take) : o.offset + o.length);
+    if (drag.mode === "slip") {
+      // Het geluid schuift met de muis mee, binnen dezelfde randen (vrij, niet op het raster).
+      const d = dx >= 0 ? fileSec(rt, o, o.start, o.start + dx) : -fileSec(rt, o, o.start + dx, o.start);
+      cur = slipRegion(o, d, take ? takeSeconds(take) : o.offset + o.length);
+    }
     if (drag.mode === "stretchEnd") cur = stretchTo(o, o.start, Math.max(o.start + 1e-3, snap(oEnd + dx, g, rt.map)), rt);
     if (drag.mode === "stretchStart") cur = stretchTo(o, Math.min(oEnd - 1e-3, snap(o.start + dx, g, rt.map)), oEnd, rt, true);
     if (drag.mode === "fadeIn") cur = setFades(o, o.fadeIn + fileSec(rt, o, o.start, o.start + dx), o.fadeOut);
@@ -295,8 +302,10 @@ export function RegionClip({
       : mode === "fadeIn" ? barAfterFile(rt, cur, cur.start, cur.fadeIn)
       : mode === "fadeOut" ? barAfterFile(rt, cur, end, -cur.fadeOut)
       : cur.start;
+    const slipMs = Math.round((drag?.orig.offset ?? cur.offset) * 1000 - cur.offset * 1000);
     const text =
-      mode === "move" ? posLabel(rt, cur.start)
+      mode === "slip" ? `${slipMs > 0 ? "+" : slipMs < 0 ? "\u2212" : ""}${Math.abs(slipMs)} ms`
+      : mode === "move" ? posLabel(rt, cur.start)
       : mode === "trimStart" || mode === "stretchStart" ? `${posLabel(rt, cur.start)}  ${len}`
       : mode === "trimEnd" || mode === "stretchEnd" ? `${posLabel(rt, end)}  ${len}`
       : mode === "fadeIn" ? `${Math.round(cur.fadeIn * 1000)} ms`
@@ -306,7 +315,7 @@ export function RegionClip({
     const t = tl.getBoundingClientRect();
     const b = edit.getBoundingClientRect();
     const box = el.getBoundingClientRect();
-    return { x: t.left + edge * barW, top: b.top, height: b.height, tagTop: Math.max(b.top + 2, box.top - 18), text, line: mode !== "fadeIn" && mode !== "fadeOut" };
+    return { x: t.left + edge * barW, top: b.top, height: b.height, tagTop: Math.max(b.top + 2, box.top - 18), text, line: mode !== "fadeIn" && mode !== "fadeOut" && mode !== "slip" };
   }
   function up(e: React.PointerEvent<HTMLElement>) {
     e.stopPropagation();
@@ -396,7 +405,19 @@ export function RegionClip({
   const root = drag?.el.closest(".studio");
   return (
     <>
-    {ghost && <div className="rgghost" style={{ left: ghost.from * barW, width: (ghost.to - ghost.from) * barW }}><canvas ref={ghostCv} /></div>}
+    {ghost && (
+      <div
+        className="rgghost"
+        style={{
+          left: ghost.from * barW,
+          width: (ghost.to - ghost.from) * barW,
+          // Slip: het hele bestand schuift mee met het geluid.
+          ...(drag?.mode === "slip" ? { transform: `translateX(${(barAfterFile(rt, drag.cur, drag.cur.start, -drag.cur.offset) - barAfterFile(rt, drag.orig, drag.orig.start, -drag.orig.offset)) * barW}px)` } : {}),
+        }}
+      >
+        <canvas ref={ghostCv} />
+      </div>
+    )}
     {guide && root && createPortal(
       <>
         {guide.line && <div className="rgsnap" style={{ left: Math.round(guide.x), top: guide.top, height: guide.height }} />}

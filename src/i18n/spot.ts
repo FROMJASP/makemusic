@@ -1,0 +1,10 @@
+// Spot en nudge (stap 4 van docs/regions-ux.md). Alleen Engels, zoals de rest van de app.
+export const SPOT = {
+  start: "Start",
+  end: "End",
+  length: "Length",
+  offset: "Offset",
+  gain: "Gain",
+  nudge: "Nudge",
+  many: (n: number) => `${n} selected`,
+};

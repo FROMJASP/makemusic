@@ -68,6 +68,15 @@ export const COMMANDS = [
   { id: "duplicate", group: "edit" },
   { id: "crossfade", group: "edit" },
   { id: "quantizeAudio", group: "edit" },
+  { id: "nudgeLeft", group: "edit" },
+  { id: "nudgeRight", group: "edit" },
+  { id: "nudgeContentLeft", group: "edit" },
+  { id: "nudgeContentRight", group: "edit" },
+  { id: "nudgeStartLeft", group: "edit" },
+  { id: "nudgeStartRight", group: "edit" },
+  { id: "nudgeEndLeft", group: "edit" },
+  { id: "nudgeEndRight", group: "edit" },
+  { id: "spot", group: "edit" },
   { id: "gridCycle", group: "edit" },
   { id: "groupTracks", group: "tracks" },
   { id: "importAudio", group: "tracks" },
@@ -252,6 +261,10 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       split: "Mod+E", gridCycle: "Mod+Alt+G", groupTracks: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
       toggleTracks: "Mod+Alt+T", inspector: ["I", "Mod+Alt+I"], togglePanel: "Mod+Alt+P", showHidden: "H", hideTrack: "Shift+H", toggleBrowser: "Mod+B",
       lowLatency: "Mod+Alt+L", duplicate: "Mod+D", loopSelection: "Mod+L", autoFocus: "Alt+A", toggleNotes: "Mod+Alt+N", clipGain: "Ctrl+Shift+-",
+      // Nudge (stap 4 van docs/regions-ux.md): Alt+pijl verschuift, met Mod de inhoud, met Shift het begin, Mod+Shift het eind.
+      nudgeLeft: "Alt+Left", nudgeRight: "Alt+Right", nudgeContentLeft: "Mod+Alt+Left", nudgeContentRight: "Mod+Alt+Right",
+      nudgeStartLeft: "Alt+Shift+Left", nudgeStartRight: "Alt+Shift+Right", nudgeEndLeft: "Mod+Alt+Shift+Left", nudgeEndRight: "Mod+Alt+Shift+Right",
+      spot: "Mod+Alt+S",
     },
   },
   protools: {
@@ -267,6 +280,10 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       toggleTracks: "Mod+Alt+T", inspector: "Mod+Alt+I", togglePanel: "Mod+Alt+P", groupTracks: "Mod+G", duplicate: "Mod+D", toggleBrowser: "Alt+;",
       // Show/Hide Clip Gain Line.
       clipGain: "Ctrl+Shift+-",
+      // Nudge met + en - op het numerieke toetsenbord (en , . met Commands Keyboard Focus); Ctrl de inhoud,
+      // Alt het begin, Cmd het eind.
+      nudgeLeft: ["Num-", ","], nudgeRight: ["Num+", "."], nudgeContentLeft: "Ctrl+Num-", nudgeContentRight: "Ctrl+Num+",
+      nudgeStartLeft: ["Alt+Num-", "Alt+,"], nudgeStartRight: ["Alt+Num+", "Alt+."], nudgeEndLeft: "Mod+Num-", nudgeEndRight: "Mod+Num+",
     },
   },
   logic: {
@@ -278,6 +295,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
       zoomIn: "Mod+Right", zoomOut: "Mod+Left", split: "Mod+T", importAudio: "Mod+Shift+I", bounce: "Mod+B",
       duplicate: "Mod+R", loopSelection: "Mod+U", undoHistory: "Alt+Z", toggleNotes: "Mod+Alt+P",
+      nudgeLeft: "Alt+Left", nudgeRight: "Alt+Right",
     },
   },
   ableton: {
@@ -297,6 +315,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       play: "Space", toStart: "Num.", record: "Num*", loop: "Num/", click: "C",
       toggleEditMix: "F3", armTrack: "R", muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
       zoomIn: "H", zoomOut: "G", duplicate: "Mod+D", loopSelection: "P",
+      nudgeLeft: "Mod+Left", nudgeRight: "Mod+Right", nudgeStartLeft: "Alt+Left", nudgeStartRight: "Alt+Right", nudgeEndLeft: "Alt+Shift+Left", nudgeEndRight: "Alt+Shift+Right",
     },
   },
   reaper: {
@@ -305,6 +324,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       ...COMMON,
       play: "Space", toStart: "Home", record: "Mod+R", loop: "R",
       toggleEditMix: "Mod+M", newMono: "Mod+T", split: "S", zoomIn: "=", zoomOut: "-", bounce: "Mod+Alt+R", duplicate: "Mod+D", toggleBrowser: "Mod+Alt+X",
+      nudgeLeft: "Num4", nudgeRight: "Num6",
     },
   },
 };
@@ -323,7 +343,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 13;
+export const TEMPLATE_REV = 14;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

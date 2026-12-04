@@ -124,6 +124,9 @@ import { useTouch } from "./useTouch";
 import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
+import { cleanNudge, clipEndTo, DEFAULT_FPS, DEFAULT_NUDGE, formatBars, formatPos, formatSec, nudgeAt, nudgeClip, nudgeClipContent, nudgeClipEdge, nudgeContent, nudgeEdge, nudgeLabel, nudgeRegion, NUDGE_CHOICES, parseDur, parseLengthEnd, parsePos, sameNudge, spotOffset, spotRegion, spotRegionEnd, type NudgeStep } from "@/lib/nudge";
+import { SPOT } from "@/i18n/spot";
+import { SpotPanel, type SpotRow } from "./SpotPanel";
 import { growToFit, crossfade, placeWithXfade, keepParts, heardRegions, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, type RegionTime } from "@/lib/regions";
 import { parseSemitones, pitchLabel, STRETCH } from "@/i18n/stretch";
 import { QZ } from "@/i18n/quantize";
@@ -622,6 +625,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [xfadeKind, setXfadeKind] = useState<"power" | "gain">(saved0.xfadeKind ?? "power");
   /** Clip gain-lijn bewerken (commando clipGain): punten zetten en slepen op elke region. */
   const [gainEdit, setGainEdit] = useState<boolean>(saved0.gainEdit ?? false);
+  /** Hoe ver een nudge-toets verschuift (regions stap 4). */
+  const [nudge, setNudge] = useState<NudgeStep>(() => cleanNudge(saved0.nudge));
   /** Wat de piano roll laat zien (zoom, raster, kleur, vouwen, spoken). */
   const [rollView, setRollView] = useState<RollView>(saved0.rollView ?? {});
   useEffect(() => {
@@ -3891,6 +3896,157 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const t = takesRef.current.find((x) => x.id === takeId);
     return t ? takeSeconds(t) : 0;
   };
+  // ---------------------------------------------------------------- nudge en Spot (regions stap 4)
+  const nudgeFps = video?.fps ?? DEFAULT_FPS;
+  /** Waar nudge en Spot op werken: de multi-selectie, of anders het ene gekozen stuk. */
+  const pickedKeys = () => (multi.size > 1 ? [...multi] : selRegion ? [keyR(selRegion.trackId, selRegion.id)] : selClip ? [keyC(selClip.trackId, selClip.id)] : []);
+  /** Een nudge-stap: het stuk, de inhoud (slip) of een rand; zonder gekozen stuk de selectie of de cursor. */
+  function nudgeBy(what: "move" | "content" | "start" | "end", dir: 1 | -1) {
+    if (view !== "edit" || recordingRef.current) return;
+    const keys = pickedKeys();
+    if (!keys.length) {
+      if (what !== "move") return;
+      if (sel) {
+        const from = Math.max(0, nudgeAt(tmap, sel.from, nudge, dir, nudgeFps));
+        setSel({ from, to: from + (sel.to - sel.from) });
+      } else setCursor(Math.max(0, nudgeAt(tmap, cursor, nudge, dir, nudgeFps)));
+      return;
+    }
+    update((dd) => {
+      const rt = rtimeOf(dd);
+      const first = tracksOf(dd)[0].id;
+      for (const k of keys) {
+        const [kind, trackId, id] = k.split(":");
+        if (kind === "r") {
+          const list = regionsOf(dd, takesRef.current, trackId, first);
+          const r = list.find((x) => x.id === id);
+          if (!r) continue;
+          const src = sourceSeconds(r.takeId);
+          const next =
+            what === "move" ? nudgeRegion(r, nudge, dir, rt, nudgeFps)
+            : what === "content" ? nudgeContent(r, nudge, dir, rt, src, nudgeFps)
+            : nudgeEdge(r, what, nudge, dir, rt, src, nudgeFps);
+          if (next === r) continue;
+          // Eén stuk: wat eronder komt wordt bijgesneden, zoals bij slepen. Meer stukken schuiven samen.
+          dd.regions = { ...(dd.regions ?? {}), [trackId]: keys.length === 1 && what !== "content" ? place(list.filter((x) => x.id !== id), next, rt) : list.map((x) => (x.id === id ? next : x)) };
+        } else {
+          const list = clipsIn(dd, trackId);
+          if (!list.length) continue;
+          putClips(dd, trackId, list.map((c) => (c.id !== id ? c
+            : what === "move" ? nudgeClip(c, nudge, dir, rt.map, nudgeFps)
+            : what === "content" ? nudgeClipContent(c, nudge, dir, rt.map, nudgeFps)
+            : nudgeClipEdge(c, what, nudge, dir, rt.map, nudgeFps))));
+        }
+      }
+    }, "Nudge");
+  }
+  /** Spot bovenin de inspector: plek, eind en lengte van wat gekozen is, om te typen. */
+  function spotRows(): { head?: string; rows: SpotRow[] } {
+    const keys = pickedKeys();
+    if (!keys.length) return { rows: [] };
+    const pos = (t: string, cur: number) => parsePos(t, cur, tmap, nudgeFps);
+    if (keys.length > 1) {
+      // Meer stukken: het begin van het eerste; alles schuift even ver mee.
+      const starts = keys.flatMap((k) => {
+        const [kind, trackId, id] = k.split(":");
+        const x = kind === "r" ? regionsOf(data, takes, trackId, firstTrackId).find((q) => q.id === id) : clipsIn(data, trackId).find((q) => q.id === id);
+        return x ? [x.start] : [];
+      });
+      if (!starts.length) return { rows: [] };
+      const from = Math.min(...starts);
+      return {
+        head: SPOT.many(keys.length),
+        rows: [{ key: "start", label: SPOT.start, value: formatPos(tmap, from), set: (t) => {
+          const at = pos(t, from);
+          if (at === null) return false;
+          moveMulti(Math.max(at, 0) - from);
+          return true;
+        } }],
+      };
+    }
+    const [kind, trackId, id] = keys[0].split(":");
+    if (kind === "r") {
+      const r = regionsOf(data, takes, trackId, firstTrackId).find((x) => x.id === id);
+      if (!r) return { rows: [] };
+      const end = regionEnd(r, rtime);
+      const src = sourceSeconds(r.takeId);
+      // Elk veld zijn eigen naam in Undo History (dezelfde naam kort na elkaar wordt één stap).
+      const edit = (fn: (x: Region, rt: RegionTime) => Region, label: string) =>
+        editRegions(trackId, (l, d) => {
+          const x = l.find((q) => q.id === id);
+          if (!x) return l;
+          const next = fn(x, rtimeOf(d));
+          return next === x ? l : place(l.filter((q) => q.id !== id), next, rtimeOf(d));
+        }, [], label);
+      const can = !r.locked;
+      return {
+        head: takes.find((t) => t.id === r.takeId)?.name ?? "",
+        rows: [
+          { key: "start", label: SPOT.start, value: formatPos(tmap, r.start), set: can ? (t) => {
+            const at = pos(t, r.start);
+            if (at === null) return false;
+            edit((x) => spotRegion(x, at), "Spot start");
+            return true;
+          } : undefined },
+          { key: "end", label: SPOT.end, value: formatPos(tmap, end), set: can ? (t) => {
+            const at = pos(t, end);
+            if (at === null || at <= r.start) return false;
+            edit((x, rt) => spotRegionEnd(x, at, rt, src), "Spot end");
+            return true;
+          } : undefined },
+          { key: "length", label: SPOT.length, value: formatSec(tmap.secBetween(r.start, end)), set: can ? (t) => {
+            const e = parseLengthEnd(t, r.start, end, tmap, nudgeFps);
+            if (e === null || e <= r.start) return false;
+            edit((x, rt) => spotRegionEnd(x, e, rt, src), "Spot length");
+            return true;
+          } : undefined },
+          { key: "offset", label: SPOT.offset, value: formatSec(r.offset), set: can ? (t) => {
+            const tt = t.trim();
+            const rel = tt[0] === "+" ? 1 : tt[0] === "-" ? -1 : 0;
+            const d = parseDur(rel ? tt.slice(1) : tt, tmap, r.start, nudgeFps);
+            if (!d || !("sec" in d)) return false;
+            edit((x) => spotOffset(x, rel ? x.offset + rel * d.sec : d.sec, src), "Spot offset");
+            return true;
+          } : undefined },
+          { key: "gain", label: SPOT.gain, value: `${formatDb(r.gainDb ?? 0)} dB`, set: can ? (t) => {
+            const v = Number(t.replace(/db/i, "").replace(",", ".").replace("\u2212", "-").trim());
+            if (!Number.isFinite(v)) return false;
+            edit((x) => regionGain(x, v), "Spot gain");
+            return true;
+          } : undefined },
+        ],
+      };
+    }
+    const c = clipsIn(data, trackId).find((x) => x.id === id);
+    if (!c) return { rows: [] };
+    const cend = c.start + c.bars;
+    const editC = (fn: (x: AnyClip) => AnyClip, label: string) => editAnyClips(trackId, (l) => l.map((x) => (x.id === id ? fn(x) : x)), label);
+    return {
+      head: tracks.find((t) => t.id === trackId)?.name ?? "",
+      rows: [
+        { key: "start", label: SPOT.start, value: formatPos(tmap, c.start), set: (t) => {
+          const at = pos(t, c.start);
+          if (at === null) return false;
+          editC((x) => ({ ...x, start: Math.max(0, at) }), "Spot start");
+          return true;
+        } },
+        { key: "end", label: SPOT.end, value: formatPos(tmap, cend), set: (t) => {
+          const at = pos(t, cend);
+          if (at === null || at <= c.start) return false;
+          editC((x) => clipEndTo(x, at), "Spot end");
+          return true;
+        } },
+        { key: "length", label: SPOT.length, value: formatBars(tmap, c.start, c.bars), set: (t) => {
+          const e = parseLengthEnd(t, c.start, cend, tmap, nudgeFps);
+          if (e === null || e <= c.start) return false;
+          editC((x) => clipEndTo(x, e), "Spot length");
+          return true;
+        } },
+      ],
+    };
+  }
+  const nudgeMenu = (e: React.MouseEvent) =>
+    ctx.open(e, NUDGE_CHOICES.map((c) => ({ label: nudgeLabel(c), checked: sameNudge(c, nudge), onClick: () => setNudge(c) })));
   /** Standaardlengte van een crossfade, zoals een korte crossfade in een DAW. */
   const XFADE = 0.1;
   function crossfadeSelected(seconds = XFADE) {
@@ -4194,6 +4350,20 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         setChords(start, chordClip.current.slice(0, total - start));
       },
       split: () => view === "edit" && !recordingRef.current && splitAtCursor(),
+      nudgeLeft: () => nudgeBy("move", -1),
+      nudgeRight: () => nudgeBy("move", 1),
+      nudgeContentLeft: () => nudgeBy("content", -1),
+      nudgeContentRight: () => nudgeBy("content", 1),
+      nudgeStartLeft: () => nudgeBy("start", -1),
+      nudgeStartRight: () => nudgeBy("start", 1),
+      nudgeEndLeft: () => nudgeBy("end", -1),
+      nudgeEndRight: () => nudgeBy("end", 1),
+      spot: () => {
+        if (view !== "edit") return;
+        if (!inspector) setLayout(togglePanel(layoutNow(), "inspector"));
+        // Na het tekenen: het eerste veld dat je kunt typen.
+        requestAnimationFrame(() => requestAnimationFrame(() => (document.querySelector(".spotp input:not([readonly])") as HTMLInputElement | null)?.focus()));
+      },
       crossfade: () => view === "edit" && !recordingRef.current && crossfadeSelected(),
       quantizeAudio: () => !recordingRef.current && void openQuantize(selRegion?.trackId ?? "", null),
       bounce: () => !recordingRef.current && openExport(),
@@ -4788,6 +4958,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ...(autoXfade ? { autoXfade: true } : {}),
     ...(xfadeKind !== "power" ? { xfadeKind } : {}),
     ...(gainEdit ? { gainEdit } : {}),
+    ...(!sameNudge(nudge, DEFAULT_NUDGE) ? { nudge } : {}),
     ...(Object.keys(rollView).length ? { rollView } : {}),
   });
   const firstStudio = useRef(studioState);
@@ -6571,6 +6742,10 @@ tb("grid") && (
               {s.layInspectorShort.toUpperCase()}
               <button className="b dark hidep" title={s.hidePanel(s.layInspector)} onClick={() => setLayout(togglePanel(layout, "inspector"))}>×</button>
             </div>
+            {(() => {
+              const sp = spotRows();
+              return <SpotPanel head={sp.head} rows={sp.rows} nudge={nudgeLabel(nudge)} nudgeTitle={[hot.label("nudgeLeft"), hot.label("nudgeRight")].filter(Boolean).join("  ")} onNudge={nudgeMenu} />;
+            })()}
             <Inspector strips={strips} selected={selected} s={s} />
           </div>
         )}
