@@ -1,7 +1,7 @@
 // Controles voor muis per handeling (stap 9c van docs/regions-ux.md). Draait in `pnpm verify:theory`.
 // Verwachte waarden met de hand.
 
-import { clashes, cleanMouse, holds, modsOf, MOUSE_TEMPLATES, normalizeMods } from "../src/lib/mouseMods";
+import { clashes, cleanMouse, holds, modsOf, MOUSE_TEMPLATES, normalizeMods, pickAction } from "../src/lib/mouseMods";
 import { withStretch } from "../src/components/studio/RegionClip";
 
 let failures = 0;
@@ -24,8 +24,12 @@ check("houdt vast", holds(ev("as"), "Alt", true), true);
 check("niet genoeg", holds(ev("a"), "Alt+Shift", true), false);
 check("leeg is nooit", holds(ev(""), "", true), false);
 // Een vreemde instelling wordt de standaard, een goede blijft.
-check("opruimen", cleanMouse({ free: "Shift", slip: "Hyper", razor: 3 }), { free: "Shift", slip: "Alt+Mod", stretch: "Mod", razor: "Alt+Shift", razorAdd: "Mod" });
+check("opruimen", cleanMouse({ free: "Shift", slip: "Hyper", razor: 3 }), { free: "Shift", slip: "Alt+Mod", stretch: "Mod", razor: "Alt+Shift", razorAdd: "Mod", scrub: "Alt+Mod+Shift" });
 check("botsing", clashes({ ...MOUSE_TEMPLATES.makemusic, slip: "Alt+Shift" }), [["slip", "razor"]]);
+// Alt+Cmd+Shift houdt ook Alt+Shift (razor) vast: de langste wint, dus scrub.
+check("langste wint", pickAction(ev("asmc"), ["razor", "scrub"], MOUSE_TEMPLATES.makemusic, false), "scrub");
+check("alleen razor", pickAction(ev("as"), ["razor", "scrub"], MOUSE_TEMPLATES.makemusic, false), "razor");
+check("niets", pickAction(ev("s"), ["razor", "scrub"], MOUSE_TEMPLATES.makemusic, false), null);
 check("templates zonder botsing", Object.values(MOUSE_TEMPLATES).map((m) => clashes(m).length), [0, 0, 0, 0, 0, 0]);
 // De zones met de standaard (geen localStorage hier): Cmd op de rand rekt uit, Alt+Cmd in het midden schuift.
 // Cmd en Ctrl allebei, zodat het op de Mac en elders (CI) hetzelfde is.

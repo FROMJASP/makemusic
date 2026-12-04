@@ -152,6 +152,9 @@ import { transposeClip } from "@/lib/transpose";
 import { mouseHolds } from "@/lib/mouseMods";
 import { razorClear, razorCopy, razorDuplicate, razorPaste, razorSplit, type RazorArea, type RazorClip } from "@/lib/razor";
 import { RazorLayer, razorOrder } from "./RazorLayer";
+import { ScrubLayer } from "./ScrubLayer";
+import { snippetFrames } from "@/lib/scrub";
+import { MOUSE } from "@/i18n/mouse";
 import { insertTime, rangeAfterInsert, rangeAfterRemove, removeTime, wholeBars } from "@/lib/timeEdit";
 import { keyAtBar, keySegments } from "@/lib/keySnap";
 import { detectChordsInWorker } from "@/lib/chordWorker";
@@ -4551,6 +4554,38 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     return true;
   }
 
+  // Scrubben (stap 9d van docs/regions-ux.md, scrub.ts): korte stukjes via de motor, alleen in stilstand.
+  const scrubRun = useRef<{ sr: number; map: TimeMap } | null>(null);
+  async function scrubStart(): Promise<boolean> {
+    if (!native) {
+      setNotice(MOUSE.scrubApp);
+      return false;
+    }
+    if (playing || recordingRef.current || nativeRun.current) return false;
+    try {
+      const sr = (await ensureEngine(false)).sampleRate;
+      await engine.setTempo(tmap.toEngine());
+      await engine.setClick(false);
+      await setEngineArrangement(await nativeSpec(sr));
+      scrubRun.current = { sr, map: tmap };
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function scrubAt(bar: number, seconds: number) {
+    const r = scrubRun.current;
+    if (!r) return;
+    const [a, b] = snippetFrames(r.map.sec(bar), seconds, r.sr);
+    void engine.playRange(a, b, null, 0).catch(() => {});
+    showPos(bar);
+  }
+  function scrubEnd() {
+    scrubRun.current = null;
+    void engine.stop().catch(() => {});
+    showPos(cursorRef.current);
+  }
+
   /** De gekozen regions (hun `pitch`) en MIDI-blokken (de noten) `st` halve tonen op of neer; een drumkit niet. */
   function transposeBy(st: number) {
     const { regions, clips } = pickedPieces();
@@ -8627,6 +8662,7 @@ tb("grid") && (
           }}
         />
       )}
+      <ScrubLayer barW={barW} enabled={view === "edit"} onStart={scrubStart} onAt={scrubAt} onEnd={scrubEnd} />
       <RazorLayer areas={razor} barW={barW} snap={(b) => (grid ? tmap.snap(b, grid) : b)} onChange={setRazor} enabled={view === "edit"} />
       {undoOpen && <UndoHistory rows={historyRows(history.current, data)} onJump={travelTo} onClose={() => setUndoOpen(false)} />}
       {renameMany && (() => {

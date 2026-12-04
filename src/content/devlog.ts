@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.118.0",
+    title: "Scrub",
+    items: [
+      "Hold Alt+Cmd+Shift (Alt+Ctrl+Shift on Windows) and drag over a track or a ruler to hear what is under the mouse, with all your effects and plug-ins. Drag faster for shorter snippets.",
+      "Pick other keys in the Mouse section of the keyboard shortcuts window; the Pro Tools set scrubs with Control.",
+    ],
+    media: [{ src: "/devlog/scrub.jpg", alt: "The Mouse section with the keys for scrubbing" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.116.0",
     title: "Choose your mouse modifiers",
     items: [

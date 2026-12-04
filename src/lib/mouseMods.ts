@@ -8,14 +8,14 @@
 
 import type { TemplateId } from "./hotkeys";
 
-export const MOUSE_ACTIONS = ["free", "slip", "stretch", "razor", "razorAdd"] as const;
+export const MOUSE_ACTIONS = ["free", "slip", "stretch", "razor", "razorAdd", "scrub"] as const;
 export type MouseAction = (typeof MOUSE_ACTIONS)[number];
 export type MouseMods = Record<MouseAction, string>;
 
 /** De keuzes per handeling; leeg is "nooit". */
 export const MOD_CHOICES = ["", "Alt", "Shift", "Mod", "Ctrl", "Alt+Shift", "Alt+Mod", "Mod+Shift", "Ctrl+Alt", "Ctrl+Shift", "Alt+Mod+Shift"] as const;
 
-const DEFAULT: MouseMods = { free: "Alt", slip: "Alt+Mod", stretch: "Mod", razor: "Alt+Shift", razorAdd: "Mod" };
+const DEFAULT: MouseMods = { free: "Alt", slip: "Alt+Mod", stretch: "Mod", razor: "Alt+Shift", razorAdd: "Mod", scrub: "Alt+Mod+Shift" };
 
 /** Per DAW wat dat programma standaard doet, voor zover het die handeling kent; de rest zoals OhMyDAW. */
 export const MOUSE_TEMPLATES: Record<TemplateId, MouseMods> = {
@@ -26,7 +26,8 @@ export const MOUSE_TEMPLATES: Record<TemplateId, MouseMods> = {
   ableton: { ...DEFAULT, free: "Mod", stretch: "Alt" },
   // REAPER: Shift zonder snap, Alt schuift de inhoud en rekt op de rand uit.
   reaper: { ...DEFAULT, free: "Shift", slip: "Alt", stretch: "Alt" },
-  protools: DEFAULT,
+  // Pro Tools: Control slepen scrubt (op de Mac; de Start-toets van Windows komt niet bij de browser).
+  protools: { ...DEFAULT, scrub: "Ctrl" },
   cubase: DEFAULT,
 };
 
@@ -75,7 +76,7 @@ export function cleanMouse(x: unknown): MouseMods {
 /** Twee handelingen met dezelfde toetsen die elkaar in de weg zitten (zelfde plek in een region). */
 export function clashes(m: MouseMods): [MouseAction, MouseAction][] {
   // slip werkt op het midden van een region, stretch op de rand, razor overal in de baan.
-  const pairs: [MouseAction, MouseAction][] = [["slip", "razor"], ["stretch", "razor"]];
+  const pairs: [MouseAction, MouseAction][] = [["slip", "razor"], ["stretch", "razor"], ["scrub", "razor"], ["scrub", "slip"], ["scrub", "stretch"]];
   return pairs.filter(([a, b]) => m[a] && m[a] === m[b]);
 }
 
@@ -107,6 +108,20 @@ export function onMouseMods(f: () => void): () => void {
 }
 
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+/**
+ * Welke van `actions` dit slepen is: van wat vastzit wint de handeling met de meeste toetsen (Alt+Cmd+Shift voor scrub
+ * gaat voor Alt+Shift van razor). Null als geen enkele.
+ */
+export function pickAction(e: ModEvent, actions: readonly MouseAction[], m: MouseMods, mac: boolean): MouseAction | null {
+  let best: MouseAction | null = null;
+  for (const a of actions) if (holds(e, m[a], mac) && (!best || m[a].split("+").length > m[best].split("+").length)) best = a;
+  return best;
+}
+/** `pickAction` met de instelling van deze computer: of dit slepen `action` is en geen langere andere. */
+export function mouseIs(e: ModEvent, action: MouseAction, among: readonly MouseAction[]): boolean {
+  return pickAction(e, among, mouseMods(), isMac()) === action;
+}
+
 /** Of het slepen nu `action` doet, met de instelling van deze computer. */
 export function mouseHolds(e: ModEvent, action: MouseAction): boolean {
   return holds(e, mouseMods()[action], isMac());

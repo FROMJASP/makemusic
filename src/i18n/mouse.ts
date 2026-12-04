@@ -4,12 +4,14 @@ export const MOUSE = {
   hint: "Keys you hold while dragging in the timeline",
   template: "From",
   never: "Never",
-  clash: "Same keys as Razor area",
+  clash: "Same keys as another drag",
+  scrubApp: "Scrubbing works in the desktop app",
   actions: {
     free: "Drag off the grid",
     slip: "Slip contents in a region",
     stretch: "Stretch at a region edge",
     razor: "Razor area",
     razorAdd: "Add another razor area",
+    scrub: "Scrub (hear under the mouse)",
   } as Record<import("@/lib/mouseMods").MouseAction, string>,
 };

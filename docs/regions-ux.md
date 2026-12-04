@@ -114,6 +114,11 @@ Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templa
      REAPER; Pro Tools en Cubase zoals OhMyDAW). Per computer, net als de sneltoetsensets. Een handeling geldt als
      minstens die toetsen vastzitten; dezelfde toetsen als razor kleurt rood. Nog niet: klikken (alleen slepen), de
      MIDI-blokken (`MidiClip.tsx` is van de piano roll; daar blijft Alt los van het raster).
+   - 9d gebouwd 0.118.0 (`scrub.ts`, `ScrubLayer.tsx`): slepen met Alt+Cmd+Shift (instelbaar onder Mouse; Pro Tools:
+     Control) in een baan of op een liniaal laat horen wat onder de muis ligt. De motor speelt steeds een kort stukje
+     (40 tot 120 ms, korter als je sneller sleept) vanaf de muis via `engine_play_range` met een eind, dus met effecten,
+     plug-ins en automation; geen motorwijziging nodig. Alleen in stilstand en in de app (de browserstudio krijgt geen
+     nieuwe geluidsfuncties). Nog niet: achteruit horen en snelheid volgen (shuttle), dat vraagt een stuk in de motor.
 
 Hetzelfde geldt voor MIDI-blokken en drumblokken: fades vallen weg, de rest (kleur, slip, nudge, bewerkstanden,
 groepen, tijd invoegen) moet daar precies zo werken.

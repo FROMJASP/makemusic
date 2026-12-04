@@ -669,6 +669,11 @@ nooit een tweede.
   RazorLayer). Een nieuwe sleep met een modifier: een actie in `MOUSE_ACTIONS` en `mouseHolds`, geen kale `e.altKey`.
   Sectie Mouse onderaan het sneltoetsenvenster (`MouseMappings.tsx`). In `verify:theory` met
   `scripts/verify-mousemods.ts`. Test: `.qa-out/site/mousemods.mjs` (`DEVLOG=1`).
+  **9d, scrubben** (app 0.118.0): `src/lib/scrub.ts` (`snippetSeconds`, `shouldPlay`, `snippetFrames`; in `verify:theory`
+  met `scripts/verify-scrub.ts`), `ScrubLayer.tsx` (capture op window, actie `scrub` in mouseMods, standaard
+  Alt+Mod+Shift; `pickAction`: bij meer passende acties wint die met de meeste toetsen, dus scrub gaat voor razor). In
+  EditWindow `scrubStart` (motor, tempo, klik uit, arrangement), `scrubAt` (`engine.playRange` met eind, playhead op de
+  muis), `scrubEnd` (stop). Alleen in de app en in stilstand. Test met nagebootste motor: `.qa-out/site/scrub.mjs`.
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

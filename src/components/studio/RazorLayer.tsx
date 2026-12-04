@@ -7,7 +7,7 @@
 
 import { useEffect, useRef } from "react";
 import { tracksBetween, withArea, type RazorArea } from "@/lib/razor";
-import { mouseHolds } from "@/lib/mouseMods";
+import { mouseHolds, mouseIs } from "@/lib/mouseMods";
 import "./razor.css";
 
 const LANES = ".lane.trk[data-track]:not(.special):not(.autolane):not(.masterlane)";
@@ -44,6 +44,7 @@ export function RazorLayer({ areas, barW, snap, onChange, enabled }: {
       const t = e.target as HTMLElement | null;
       if (!t?.closest(".tl")) return;
       const lane = t.closest<HTMLElement>(LANES);
+      if (mouseIs(e, "scrub", ["razor", "scrub"])) return;
       if (!lane || !mouseHolds(e, "razor")) {
         // Een gewone klik in de tijdlijn (sporen of linialen): de gebieden weg (de klik zelf gaat gewoon door).
         if (L.areas.length) L.onChange([]);
