@@ -261,6 +261,23 @@ check(".mxl uitpakken", readMxl(zip), handXml);
   check("lezen: aanslag uit de tekens", rd.parts[0].notes.map((n) => n.vel), [49, 49, 96, 96]);
 }
 
+// Liedtekst: "Hap-py birth-day" op vier kwarten.
+{
+  const lyr = (x: string) =>
+    [...x.matchAll(/<lyric number="1"><syllabic>(\w+)<\/syllabic><text>([^<]*)<\/text><\/lyric>/g)].map(([, sy, t]) => `${t}:${sy}`);
+  const lx = writeMusicXml(song([{ id: "p", name: "Voice", notes: [nt("a", 67, 0, 1, { lyric: "Hap-" }), nt("b", 67, 1, 1, { lyric: "py" }), nt("c", 69, 2, 1, { lyric: "birth-" }), nt("d", 67, 3, 1, { lyric: "day" })] }]));
+  check("lettergrepen met hun plaats in het woord", lyr(lx), ["Hap:begin", "py:end", "birth:begin", "day:end"]);
+  check("heen en terug", readMusicXml(lx).parts[0].notes.map((n) => n.lyric), ["Hap-", "py", "birth-", "day"]);
+  const mid = readMusicXml(`<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>V</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><lyric number="1"><syllabic>begin</syllabic><text>ev</text></lyric></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><lyric number="1"><syllabic>middle</syllabic><text>ery</text></lyric><lyric number="2"><syllabic>single</syllabic><text>x</text></lyric></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><lyric><syllabic>end</syllabic><text>one</text></lyric></note>
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice></note>
+</measure></part></score-partwise>`);
+  check("lezen: begin, middle, end en een tweede couplet dat niet telt", mid.parts[0].notes.map((n) => n.lyric ?? null), ["ev-", "ery-", "one", null]);
+}
+
 if (failures) {
   console.log(`\nmusicxml: ${failures} FOUT`);
   process.exit(1);

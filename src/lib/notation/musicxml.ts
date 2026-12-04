@@ -20,6 +20,7 @@ import { assignTab, defaultTuning, effectiveStaff, stringPitches, type TabPos } 
 import { parseXml, type El } from "../dawproject";
 import { artMark, artTexts, dynamicsOf, DYNS, DYN_VEL, type ArtMark, type Dyn } from "./dynamics";
 import type { ArtMap } from "../articulation";
+import { lyricText, syllabicOf } from "./lyrics";
 
 export const DIVISIONS = 48;
 const LETTERS = "CDEFGAB";
@@ -38,6 +39,8 @@ export interface XmlNote {
   voice?: number;
   /** Articulatie (id uit de expression map van het spoor). */
   art?: string;
+  /** Lettergreep; eindigt op "-" als het woord doorloopt (lyrics.ts). */
+  lyric?: string;
 }
 
 export interface XmlPartIn {
@@ -141,6 +144,9 @@ export function writeMusicXml(inp: XmlIn): string {
     const texts = staves[0]
       ? artTexts(staves[0].bars.flatMap((evs, bi) => evs.filter((e) => e.heads.length && !e.cont && e.voice !== 2).map((e) => ({ q: inp.bars[bi].start + e.at, mark: markOf(e.heads[0].id) }))))
       : [];
+    // Liedtekst: de plaats in het woord volgt uit de lettergreep ervoor (op volgorde van tijd).
+    const sung = p.notes.filter((n) => n.lyric).sort((a, b) => a.start - b.start || b.pitch - a.pitch);
+    const lyricOf = new Map(sung.map((n, i) => [n.id, el("lyric", [el("syllabic", syllabicOf(sung[i - 1]?.lyric, n.lyric!)), el("text", esc(lyricText(n.lyric!)))], ' number="1"')]));
     const all = tabStaff ? [...staves, tabStaff] : staves;
     const tabNo = staves.length + 1;
     const measures = inp.bars.map((b, bi) => {
@@ -251,6 +257,7 @@ export function writeMusicXml(inp: XmlIn): string {
                   e.tuplet !== undefined ? el("time-modification", [el("actual-notes", "3"), el("normal-notes", "2")]) : "",
                   staffTag,
                   notationsOf(tied, pos, j === 0 && !e.cont && !isTab ? markOf(h.id) : null),
+                  !e.cont && !isTab ? (lyricOf.get(h.id) ?? "") : "",
                 ], n?.vel && n.vel !== 90 && !e.cont ? ` dynamics="${Math.round((n.vel / 90) * 10000) / 100}"` : ""),
               );
             });
@@ -466,6 +473,10 @@ export function readMusicXml(src: string): XmlOut {
           }
           const dyn = Number(c.a.dynamics);
           if (c.a.dynamics !== undefined) noteDyn = true;
+          // De eerste regel liedtekst; begin en middle lopen door naar de volgende lettergreep.
+          const ly = kids(c, "lyric").find((l) => !l.a.number || l.a.number === "1") ?? kid(c, "lyric");
+          const lyTxt = ly ? kids(ly, "text").map(text).join("").trim() : "";
+          const lySyl = ly ? text(kid(ly, "syllabic")) : "";
           const n: XmlNote = {
             id: `x${pi}.${seq++}`,
             pitch,
@@ -475,6 +486,7 @@ export function readMusicXml(src: string): XmlOut {
             spell: letter,
             ...(s > 0 && f >= 0 ? { tab: { s, f } } : {}),
             ...(second ? { voice: 2 } : {}),
+            ...(lyTxt ? { lyric: lySyl === "begin" || lySyl === "middle" ? `${lyTxt}-` : lyTxt } : {}),
           };
           notes.push(n);
           staffOf.set(n, staffNo);
@@ -501,6 +513,7 @@ export function readMusicXml(src: string): XmlOut {
         for (const t of onTab) {
           const m = onStaff.find((n) => !n.tab && n.pitch === t.pitch && Math.abs(n.start - t.start) < 1e-6);
           if (m && t.tab) m.tab = t.tab;
+          if (m && t.lyric && !m.lyric) m.lyric = t.lyric;
         }
         kept = onStaff;
       } else kept = onTab;

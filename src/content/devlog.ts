@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.166.0",
+    title: "Lyrics in the score",
+    items: [
+      "Write lyrics under the notes: press L on a note and type. Space goes to the next note, a hyphen keeps the word going, Enter finishes.",
+      "Lyrics from pours the text of a note from the Notes panel onto the melody, one syllable per note. Write hyphens between syllables and an underscore to hold a syllable over a note.",
+      "Lyrics go in and out of MusicXML and Guitar Pro files.",
+    ],
+    media: [{ src: "/devlog/lyrics.jpg", alt: "A melody with the syllables Hap-py birth-day written under the notes" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.165.0",
     title: "Dynamics and articulations in the score",
     items: [

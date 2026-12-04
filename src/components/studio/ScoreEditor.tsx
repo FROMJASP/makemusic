@@ -23,6 +23,8 @@ import { spellPitch, spelledName, withLetter } from "@/lib/notation/spell";
 import { assignTab, defaultTuning, effectiveStaff, MAX_FRET, otherString, stringPitches } from "@/lib/notation/tab";
 import { beamSegments, tabRhythm } from "@/lib/notation/tabRhythm";
 import { artMark, artTexts, dynamicsOf, DYNS, DYN_VEL, dynOf, type ArtMark } from "@/lib/notation/dynamics";
+import { assignLyrics, cleanLyric, lyricText, syllables } from "@/lib/notation/lyrics";
+import { docToText, type Note as TextNote } from "@/lib/notes";
 import { TUNINGS } from "@/lib/tunings";
 import "./score.css";
 
@@ -92,7 +94,7 @@ const TAB_CLEF = { 6: "\ue06d", 4: "\ue06e" } as Record<number, string>;
 type Drag = { x: number; y: number; ids: Set<string>; orig: Note[]; moved: boolean; timeOnly?: boolean };
 
 export function ScoreEditor({
-  track, clip, s, float, followRef, onFloat, onNotes, onScore, onClose, instrument, keys, map, view, onView,
+  track, clip, s, float, followRef, onFloat, onNotes, onScore, onClose, instrument, keys, map, view, onView, docs,
 }: {
   track: TrackSpec;
   clip: MidiClip;
@@ -109,6 +111,8 @@ export function ScoreEditor({
   map: TimeMap;
   view: RollView;
   onView(v: RollView): void;
+  /** De notities van het project (Notes-paneel): liedtekst daaruit op de noten zetten. */
+  docs?: TextNote[];
 }) {
   const [ppq, setPpq] = useState(view.sppq ?? 64);
   const viewRef = useRef(view);
@@ -171,10 +175,20 @@ export function ScoreEditor({
     const a = arts.find((x) => x.id === byId.get(id)?.art) ?? arts[0];
     return artMark(a.name);
   };
-  // Onder de bovenste balk, en lager als de noten daar lager staan.
+  // Liedtekst (stap 7): per begin in stem 1 van de bovenste balk de hoogste noot, op volgorde van tijd.
+  const lyricOn: { id: string; q: number; ids: string[] }[] = noteStaves[0]
+    ? noteStaves[0].bars.flatMap((evs, bi) =>
+        evs.filter((e) => e.heads.length && !e.cont && e.voice !== 2).map((e) => ({ id: e.heads[e.heads.length - 1].id, q: bars[bi].start + e.at, ids: e.heads.map((h) => h.id) })),
+      )
+    : [];
+  const [lyr, setLyr] = useState<{ id: string; text: string } | null>(null);
+  const hasDyn = dyn.marks.length > 0 || dyn.hairpins.length > 0;
+  const hasLyr = !!lyr || lyricOn.some((o) => byId.get(o.id)?.lyric);
+  // Onder de bovenste balk, en lager als de noten daar lager staan; de liedtekst onder de dynamiek.
   const low0 = noteStaves[0] ? Math.min(0, ...noteStaves[0].bars.flat().flatMap((e) => e.heads.map((h) => h.step))) : 0;
-  const dynDrop = dyn.marks.length || dyn.hairpins.length ? Math.max(0, (-low0 - 2) * (SP / 2)) : 0;
-  const gap = GAP + dynDrop;
+  const dynDrop = hasDyn || hasLyr ? Math.max(0, (-low0 - 2) * (SP / 2)) : 0;
+  const LYR = 2.6 * SP;
+  const gap = GAP + dynDrop + (hasDyn && hasLyr ? LYR : 0);
   const [tabFocus, setTabFocus] = useState<string | null>(null);
   const typed = useRef<{ id: string; text: string; t: number } | null>(null);
 
@@ -218,6 +232,8 @@ export function ScoreEditor({
     return from;
   };
   const yOf = (staff: number, step: number) => TOP + staff * gap + ((8 - step) * SP) / 2;
+  const xq = (q: number) => xOfQ(q) + HEAD / 2;
+  const lyrY = yOf(0, -6) + SP + dynDrop + (hasDyn ? LYR : 0);
 
   // ------------------------------------------------------------ playhead
   const headRef = useRef<SVGLineElement>(null);
@@ -378,6 +394,10 @@ export function ScoreEditor({
       // V: de gekozen noten naar de andere stem.
       const toTwo = clip.notes.some((n) => sel.has(n.id) && n.voice !== 2);
       edit((n) => ({ ...n, voice: toTwo ? 2 : 1 }));
+    } else if (e.key.toLowerCase() === "l" && !mod && !e.altKey && lyricOn.length) {
+      // L: liedtekst typen vanaf de gekozen noot (of de eerste).
+      const at = lyricOn.find((o) => o.ids.some((id) => sel.has(id))) ?? lyricOn[0];
+      openLyric(at.id);
     } else if (e.key === "Escape") {
       setSel(new Set());
       setTabFocus(null);
@@ -389,6 +409,66 @@ export function ScoreEditor({
       e.stopPropagation();
     }
   };
+  // ------------------------------------------------------------ liedtekst
+  const openLyric = (id: string) => setLyr({ id, text: byId.get(id)?.lyric ?? "" });
+  const setLyric = (id: string, typed: string | null) => {
+    const l = typed === null ? null : cleanLyric(typed);
+    if ((byId.get(id)?.lyric ?? null) === l) return;
+    commit(
+      clip.notes.map((x) => {
+        if (x.id !== id) return x;
+        const out = { ...x };
+        if (l) out.lyric = l;
+        else delete out.lyric;
+        return out;
+      }),
+    );
+  };
+  /** Liedtekst invullen vanaf noot `id`: een lettergreep per begin (een "_" slaat een noot over). */
+  const fillLyrics = (id: string, text: string) => {
+    const from = Math.max(0, lyricOn.findIndex((o) => o.id === id));
+    const put = assignLyrics(lyricOn.slice(from).map((o) => o.id), syllables(text));
+    commit(
+      clip.notes.map((x) => {
+        if (!put.has(x.id)) return x;
+        const out = { ...x };
+        const l = put.get(x.id);
+        if (l) out.lyric = l;
+        else delete out.lyric;
+        return out;
+      }),
+    );
+  };
+  const lyricKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    e.stopPropagation();
+    if (!lyr) return;
+    const i = lyricOn.findIndex((o) => o.id === lyr.id);
+    const go = (d: number, typed: string | null) => {
+      e.preventDefault();
+      setLyric(lyr.id, typed);
+      const next = lyricOn[i + d];
+      if (next) openLyric(next.id);
+      else {
+        setLyr(null);
+        bodyRef.current?.focus();
+      }
+    };
+    if (e.key === " " || (e.key === "Tab" && !e.shiftKey)) go(1, lyr.text);
+    else if (e.key === "-") go(1, `${lyr.text.replace(/-+$/, "")}-`);
+    else if (e.key === "Tab" && e.shiftKey) go(-1, lyr.text);
+    else if (e.key === "Backspace" && !lyr.text && i > 0) go(-1, null);
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      setLyric(lyr.id, lyr.text);
+      setLyr(null);
+      bodyRef.current?.focus();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setLyr(null);
+      bodyRef.current?.focus();
+    }
+  };
+
   const headMenu = (e: React.MouseEvent, id: string) => {
     const n = byId.get(id);
     if (!n) return;
@@ -436,6 +516,27 @@ export function ScoreEditor({
           }),
         ),
     });
+    // Liedtekst: op het begin waar deze noot bij hoort.
+    const on = lyricOn.find((o) => o.ids.includes(id));
+    if (on) {
+      items.push({ kind: "sep" }, { label: SC.lyric, onClick: () => openLyric(on.id) });
+      const texts = (docs ?? []).filter((d) => docToText(d.doc).trim());
+      if (texts.length)
+        items.push({ kind: "choice", label: SC.lyricsFrom, options: texts.map((d) => ({ label: d.name, value: d.id })), value: null, onPick: (v) => fillLyrics(on.id, docToText(texts.find((d) => d.id === v)!.doc)) });
+      if (lyricOn.some((o) => (chosen.has(o.id) || o.ids.some((x) => chosen.has(x))) && byId.get(o.id)?.lyric))
+        items.push({
+          label: SC.clearLyrics,
+          onClick: () =>
+            commit(
+              clip.notes.map((x) => {
+                if (!x.lyric || !(chosen.has(x.id) || lyricOn.some((o) => o.id === x.id && o.ids.some((y) => chosen.has(y))))) return x;
+                const out = { ...x };
+                delete out.lyric;
+                return out;
+              }),
+            ),
+        });
+    }
     items.push({ kind: "sep" }, { label: SC.remove, onClick: () => commit(clip.notes.filter((x) => !(sel.has(x.id) || x.id === id))) });
     menu.open(e, items);
   };
@@ -527,7 +628,6 @@ export function ScoreEditor({
   if (noteStaves.length) {
     // Dynamiek onder de bovenste balk: tekens en haarspelden.
     const dy = yOf(0, -6) + SP + dynDrop;
-    const xq = (q: number) => xOfQ(q) + HEAD / 2;
     dyn.marks.forEach((m) =>
       drawn.push(<text key={`dy${m.q}`} className="scg dyn" data-dyn={m.dyn} x={xq(m.q)} y={dy} textAnchor="middle">{DYN_GLYPH[m.dyn]}</text>),
     );
@@ -548,6 +648,19 @@ export function ScoreEditor({
     artTexts(artOn).forEach((t) =>
       drawn.push(<text key={`at${t.q}`} className="sctext" x={xOfQ(t.q)} y={yOf(0, 13)}>{t.text}</text>),
     );
+    // Liedtekst onder de dynamiek; een streepje tussen twee lettergrepen van één woord.
+    lyricOn.forEach((o, i) => {
+      const l = lyr?.id === o.id ? null : byId.get(o.id)?.lyric;
+      if (!l) return;
+      drawn.push(
+        <text key={`ly${o.id}`} className="sclyr" data-lyr={l} x={xq(o.q)} y={lyrY} textAnchor="middle" onDoubleClick={() => openLyric(o.id)}>
+          {lyricText(l)}
+        </text>,
+      );
+      if (!l.endsWith("-")) return;
+      const next = lyricOn.slice(i + 1).find((n) => byId.get(n.id)?.lyric);
+      if (next) drawn.push(<text key={`lh${o.id}`} className="sclyr hy" x={(xq(o.q) + xq(next.q)) / 2} y={lyrY} textAnchor="middle">-</text>);
+    });
   }
 
   if (tabMode && tabOf && tabStaff) {
@@ -877,6 +990,24 @@ export function ScoreEditor({
           {drawn}
           <line ref={headRef} className="schead" x1={0} x2={0} y1={TOP - 5 * SP} y2={H - 2 * SP} style={{ display: "none" }} />
         </svg>
+        {lyr && lyricOn.some((o) => o.id === lyr.id) ? (
+          <input
+            key={lyr.id}
+            className="sclyrin"
+            data-noemoji
+            autoFocus
+            onFocus={(e) => e.currentTarget.select()}
+            spellCheck={false}
+            style={{ left: xq(lyricOn.find((o) => o.id === lyr.id)!.q) - 45, top: lyrY - 1.6 * SP }}
+            value={lyr.text}
+            onChange={(e) => setLyr({ id: lyr.id, text: e.target.value })}
+            onKeyDown={lyricKey}
+            onBlur={() => {
+              setLyric(lyr.id, lyr.text);
+              setLyr(null);
+            }}
+          />
+        ) : null}
       </div>
       <ContextMenu menu={menu.menu} onClose={menu.close} />
     </div>

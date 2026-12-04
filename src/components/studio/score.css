@@ -4,7 +4,7 @@
   src: url("/fonts/bravura.woff2") format("woff2");
   font-display: block;
 }
-.studio .proll.score .scbody { flex: 1; min-height: 0; overflow: auto; background: #e9e8e4; outline: none; }
+.studio .proll.score .scbody { position: relative; flex: 1; min-height: 0; overflow: auto; background: #e9e8e4; outline: none; }
 .studio .proll.score .scbody:focus-visible { box-shadow: inset 0 0 0 1px var(--hl); }
 .studio .proll.score svg { display: block; user-select: none; touch-action: none; }
 .studio .proll.score .scg { font-family: "Bravura"; font-size: 40px; fill: #1b1b1d; }
@@ -32,3 +32,7 @@
 .studio .proll.score .tabn.mute text { fill: #9a9994; }
 .studio .proll.score .tabn.focus rect { stroke: var(--hl); stroke-width: 1.5; }
 .studio .proll.score svg .tabn * { pointer-events: auto; }
+.studio .proll.score .sclyr { font: 15px/1 Georgia, "Times New Roman", serif; fill: #1b1b1d; cursor: var(--cur-text); }
+.studio .proll.score svg .sclyr { pointer-events: auto; }
+.studio .proll.score svg .sclyr.hy { pointer-events: none; }
+.studio .proll.score .sclyrin { position: absolute; width: 90px; height: 24px; padding: 0 4px; border: 1px solid var(--hl); border-radius: 4px; background: #fff; color: #1b1b1d; font: 15px Georgia, "Times New Roman", serif; text-align: center; outline: none; }

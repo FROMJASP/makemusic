@@ -9673,6 +9673,7 @@ tb("grid") && (
               view={rollView}
               onView={setRollView}
               onNotes={(notes: Note[]) => editMidiClip(tr.id, clip.id, (c) => ({ ...c, notes, bars: Math.max(c.bars, barsFor(notes, c.offset ?? 0)) }))}
+              docs={data.notes}
               onScore={(next) => updateTrack(tr.id, (t) => { t.score = next; }, SC.score)}
               onClose={() => setMidiEdit(null)}
             />

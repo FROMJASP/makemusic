@@ -119,6 +119,19 @@ horen (alphaTab en Guitar Pro lezen ze per slag; met een offset vooraan de maat 
 teken). Articulaties in `notations`. Lezen: een noot zonder `dynamics`-attribuut krijgt de aanslag van het laatste
 teken ervoor. Guitar Pro: de dynamiek per slag gaat mee naar de TAB-balk die blijft.
 
+## Liedtekst
+
+Eén lettergreep per noot (`Note.lyric`), op de bovenste noot van elk begin in stem 1 van de bovenste balk. Loopt het
+woord door, dan eindigt de lettergreep op "-" (zoals je typt in MuseScore en Sibelius); onder de balk staat hij zonder
+streepje, met een streepje tussen de lettergrepen van één woord. Typen: L op een noot, spatie of Tab naar de volgende,
+"-" naar de volgende binnen het woord, Shift+Tab terug, Backspace in een leeg veld wist en gaat terug, Enter klaar.
+Dubbelklik op een lettergreep bewerkt hem. "Lyrics from" in het notenmenu zet een notitie uit het Notes-paneel op de
+noten vanaf die noot: woorden op spaties, lettergrepen op "-", een losse "_" slaat een noot over (melisme), kopjes en
+regels tussen haken tellen niet (`src/lib/notation/lyrics.ts`). Eén couplet; meer regels en verlengstrepen nog niet.
+
+MusicXML: `lyric number="1"` met `syllabic` (single, begin, middle, end) en `text`; lezen neemt het eerste couplet.
+Guitar Pro (alphaTab) kent alleen de tekst per slag: het streepje gaat in de tekst mee ("Hap-"), zoals in Guitar Pro.
+
 ## Tab
 
 - Aan in de kop met Tab: onder de notatie of alleen tab (`TrackSpec.score.tab`). Stemming per spoor
@@ -181,8 +194,8 @@ teken ervoor. Guitar Pro: de dynamiek per slag gaat mee naar de TAB-balk die bli
 4. MusicXML heen en terug (gebouwd); Guitar Pro via alphaTab (gebouwd).
 5. Ritme onder de tab bij Tab only (gebouwd). Tests: `verify-tab.ts`, headless `tab.mjs`.
 6. Twee stemmen per balk (gebouwd). Tests: `verify-notation.ts`, `verify-musicxml.ts`, `verify-gp.ts`, headless `voices.mjs`.
-7. Dynamiek en articulaties (gebouwd); liedtekst per noot volgt. Tests: `verify-dynamics.ts`, `verify-musicxml.ts`,
-   `verify-gp.ts`, headless `dynamics.mjs`.
+7. Dynamiek, articulaties en liedtekst (gebouwd). Tests: `verify-dynamics.ts`, `verify-lyrics.ts`, `verify-musicxml.ts`,
+   `verify-gp.ts`, headless `dynamics.mjs` en `lyrics.mjs`.
 8. Afdrukken en PDF: pagina met titel, partijen, systemen per pagina en marges, via de printfunctie van het systeem.
 9. Drums uit Guitar Pro en MusicXML (percussiebalk, GM-map) en drumnotatie in de editor.
 10. Waarschuwingsvoortekens en schuine waardestrepen.

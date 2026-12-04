@@ -63,6 +63,8 @@ export function readGuitarPro(bytes: Uint8Array): XmlOut {
                 start: q6(start),
                 length: q6(len),
                 vel: VEL[dyn] ?? 90,
+                // Liedtekst per slag, op de bovenste noot van stem 1; "-" aan het eind laat het woord doorlopen.
+                ...(vi === 0 && staff === track.staves[0] && beat.lyrics?.[0]?.trim() && n.realValue === Math.max(...beat.notes.map((m) => m.realValue)) ? { lyric: beat.lyrics[0].trim() } : {}),
                 // alphaTab telt snaar 1 als de laagste; wij de hoogste. De fret telt vanaf de capo.
                 ...(strings.length && n.string > 0 ? { tab: { s: strings.length - n.string + 1, f: n.fret } } : {}),
               };
@@ -90,7 +92,10 @@ export function readGuitarPro(bytes: Uint8Array): XmlOut {
 /** Ons MusicXML als Guitar Pro 7 (.gp). */
 export function writeGuitarPro(musicXml: string): Uint8Array {
   const settings = new at.Settings();
-  const score = at.importer.ScoreLoader.loadScoreFromBytes(new TextEncoder().encode(musicXml), settings);
+  // alphaTab leest de tekst van een lettergreep maar niet of het woord doorloopt: zet dat als "-" in de tekst, zoals je
+  // het in Guitar Pro intypt ("Hap-" en dan "py").
+  const xml = musicXml.replace(/<syllabic>(begin|middle)<\/syllabic><text>([^<]*)<\/text>/g, "<syllabic>$1</syllabic><text>$2-</text>");
+  const score = at.importer.ScoreLoader.loadScoreFromBytes(new TextEncoder().encode(xml), settings);
   for (const t of score.tracks) {
     // Notenbalk plus TAB-balk met dezelfde noten: in Guitar Pro is dat één balk die beide toont.
     if (t.staves.length === 2 && !t.staves[0].isStringed && t.staves[1].isStringed) {

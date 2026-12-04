@@ -30,6 +30,8 @@ export interface Note {
   tab?: { s: number; f: number };
   /** Notatie: zelf gekozen stem (1 steeltjes omhoog, 2 omlaag); zonder rekent de editor hem uit (notation/score.ts). */
   voice?: number;
+  /** Notatie: lettergreep onder de noot; eindigt op "-" als het woord doorloopt (notation/lyrics.ts). */
+  lyric?: string;
 }
 
 /** Een punt van een expressielijn: `at` in tellen vanaf het begin van de noot. */

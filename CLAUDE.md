@@ -1268,7 +1268,16 @@ nooit een tweede.
   MusicXML: `direction` tussen de noten van stem 1 vlak voor zijn noot (met een offset vooraan de maat zette alphaTab
   alles op het laatste teken), articulaties in `notations`; lezen zet de aanslag uit het laatste teken als een noot geen
   `dynamics`-attribuut heeft. Guitar Pro: dynamiek per slag gaat mee naar de TAB-balk. Testen: `verify-dynamics.ts`,
-  `verify-musicxml.ts`, `verify-gp.ts`, `.qa-out/site/dynamics.mjs` (`DEVLOG=1`). Nog niet: liedtekst.
+  `verify-musicxml.ts`, `verify-gp.ts`, `.qa-out/site/dynamics.mjs` (`DEVLOG=1`).
+  Liedtekst (app 0.166.0, stap 3b): `Note.lyric` is één lettergreep, met "-" aan het eind als het woord doorloopt; op de
+  bovenste noot van elk begin in stem 1 van de bovenste balk (`lyricOn` in ScoreEditor), onder de dynamiek (`.sclyr`,
+  `data-lyr`, streepjes `.sclyr.hy`). L op een noot opent het veld `.sclyrin` (spatie/Tab volgende, "-" volgende in het
+  woord, Shift+Tab terug, Backspace leeg wist en gaat terug, Enter klaar; `data-noemoji`), dubbelklik bewerkt. Notenmenu:
+  Lyric…, "Lyrics from" (een notitie uit het Notes-paneel: prop `docs={data.notes}` van EditWindow; `syllables` splitst
+  op spaties en "-", "_" slaat een noot over, kopjes en [haken] tellen niet), Clear lyrics. Rekenwerk in
+  `src/lib/notation/lyrics.ts`. MusicXML `lyric number="1"` met `syllabic`; Guitar Pro via alphaTab kent alleen tekst per
+  slag, dus het streepje gaat in de tekst. Testen: `verify-lyrics.ts`, `verify-musicxml.ts`, `verify-gp.ts`,
+  `.qa-out/site/lyrics.mjs` (`DEVLOG=1`). Nog niet: meer coupletten, verlengstrepen.
   **MusicXML** (app 0.158.0, stap 4): `src/lib/notation/musicxml.ts` (`writeMusicXml`, `readMusicXml`, `readMxl`; divisions
   48; schrijft wat `buildScore` tekent, tab als `technical` met stemming en capo in `staff-details`, fret vanaf de capo)
   en `songXml.ts` (`songToXml`: sporen met MIDI-blokken zonder drumkit, maten en tempo uit de kaart, geen ramps;
