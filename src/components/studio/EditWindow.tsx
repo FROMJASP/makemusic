@@ -141,10 +141,12 @@ import { MusicalTyping } from "./MusicalTyping";
 import { clipStartTo, cleanNudge, clipEndTo, DEFAULT_FPS, DEFAULT_NUDGE, formatSec, nudgeAt, nudgeClip, nudgeClipContent, nudgeClipEdge, nudgeContent, nudgeEdge, nudgeLabel, nudgeRegion, NUDGE_CHOICES, parseDur, parseLengthEnd, parsePos, sameNudge, spotOffset, spotRegion, spotRegionEnd, type NudgeStep } from "@/lib/nudge";
 import { SPOT } from "@/i18n/spot";
 import { SpotPanel, type SpotRow } from "./SpotPanel";
-import { barAfterFile, growToFit, crossfade, placeWithXfade, keepParts, heardRegions, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, trimEnd as trimRegionEnd, trimStart as trimRegionStart, type RegionTime } from "@/lib/regions";
+import { barAfterFile, growToFit, crossfade, placeWithXfade, keepParts, heardRegions, leftNeighbour, MIN_LENGTH, place, qOfFile, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, trimEnd as trimRegionEnd, trimStart as trimRegionStart, type RegionTime } from "@/lib/regions";
 import { parseSemitones, pitchLabel, STRETCH } from "@/i18n/stretch";
 import { QZ } from "@/i18n/quantize";
-import { clearMarkers, hasMarkers, quantize as quantizeAudio, transientsIn } from "@/lib/audioQuantize";
+import { clearMarkers, hasMarkers, minStrength, quantize as quantizeAudio, transientsIn } from "@/lib/audioQuantize";
+import { adaptTempos, detectBeats, followMarkers } from "@/lib/tempoDetect";
+import { TD } from "@/i18n/tempoDetect";
 import { setTransientView, transientsOf, type Transients } from "@/lib/transients";
 import { QuantizeWindow, lastQuantize, type QuantizeSettings } from "./QuantizeWindow";
 import { MidiFxWindow } from "./MidiFxWindow";
@@ -1658,6 +1660,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       // Audio kwantiseren (docs/quantize.md).
       { kind: "sep" },
       { label: QZ.menu, hint: hot.label("quantizeAudio"), onClick: () => void openQuantize(trackId, r) },
+      // Tempo uit audio (docs/tempodetect.md): de kaart naar de opname, of de opname naar de kaart.
+      {
+        kind: "choice",
+        label: TD.menu,
+        options: [{ label: TD.adapt, value: "adapt" }, { label: TD.follow, value: "follow" }],
+        value: null,
+        onPick: (v) => void detectTempo(trackId, r, v === "adapt" ? "adapt" : "follow"),
+      },
       ...(hasMarkers(r) || picked.length > 1 ? [{ label: QZ.clear, onClick: () => apply((x) => clearMarkers(x)) }] : []),
       { label: QZ.show, checked: showTransients, onClick: () => setShowTransients((v) => !v) },
     ];
@@ -1704,6 +1714,67 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Spoor waarvan het expression map-venster open is (articulation.ts). */
   const [artWin, setArtWin] = useState<string | null>(null);
   const [qz, setQz] = useState<null | { targets: ReturnType<typeof editTargets>; tr: Map<string, Transients>; base: SongData }>(null);
+  /**
+   * Tempo uit audio (docs/tempodetect.md). `adapt`: de tempokaart zo zetten dat de maatstrepen op de opname vallen (de
+   * region wordt gewoon, niet elastisch, en schuift zo dat tel 1 op een hele maat valt). `follow`: de region volgt het tempo van het
+   * project met een warp-marker op elke tel, tel 1 op de dichtstbijzijnde maatstreep.
+   */
+  async function detectTempo(trackId: string, r: Region, mode: "adapt" | "follow") {
+    const tr = await transientsOf(r.takeId);
+    if (!tr) return setNotice(QZ.needsApp);
+    const d0 = dataRef.current;
+    const map = timeMap(d0);
+    const perBar = Math.max(1, Math.round(map.quartersIn(Math.floor(r.start))));
+    const min = minStrength(70);
+    const t: number[] = [];
+    const s: number[] = [];
+    for (let i = 0; i < tr.t.length; i++) {
+      if (tr.s[i] < min) continue;
+      t.push(tr.t[i]);
+      s.push(tr.s[i]);
+    }
+    const b = detectBeats({ t, s }, r.offset, r.offset + r.length, perBar);
+    if (!b) return setNotice(TD.none);
+    const downs = b.beats.filter((_, i) => i >= b.downbeat && (i - b.downbeat) % perBar === 0);
+    if (mode === "adapt") {
+      const rt0 = rtimeOf(d0);
+      const plain = r.elastic ? setElastic(r, false, rt0) : r;
+      // De region schuift zo dat de eerste maatstreep precies op een hele maat valt (nooit voor 0).
+      const raw = downs.map((f) => map.sec(barAfterFile(rt0, plain, plain.start, f - plain.offset)));
+      let bar = Math.round(map.bar(raw[0]));
+      if (map.sec(plain.start) + map.sec(bar) - raw[0] < 0) bar++;
+      const shift = map.sec(bar) - raw[0];
+      const startSec = map.sec(plain.start) + shift;
+      const res = adaptTempos(map, raw.map((x) => x + shift));
+      if (!res) return setNotice(TD.none);
+      update((d) => {
+        d.bpm = res.bpm;
+        d.tempos = res.tempos.length ? res.tempos : undefined;
+        const m = timeMap(d);
+        const first = tracksOf(d)[0].id;
+        const list = regionsOf(d, takesRef.current, trackId, first).map((x) => (x.id === r.id ? { ...plain, start: m.bar(startSec) } : x));
+        d.regions = { ...(d.regions ?? {}), [trackId]: list };
+      }, "Detect tempo");
+    } else {
+      update((d) => {
+        const rt = rtimeOf(d);
+        const first = tracksOf(d)[0].id;
+        let list = regionsOf(d, takesRef.current, trackId, first).map((x) => ({ ...x }));
+        const x = list.find((y) => y.id === r.id);
+        if (!x) return;
+        const e = { bpm: b.bpm, ...(x.elastic?.mode ? { mode: x.elastic.mode } : {}), markers: followMarkers(b) };
+        let next: Region = { ...x, elastic: e };
+        // Tel 1 op de dichtstbijzijnde maatstreep.
+        const qd = qOfFile(rt, next, downs[0]);
+        let bar = Math.round(rt.map.barOfQ(qd));
+        if (rt.map.qAt(next.start) + rt.map.qAt(bar) - qd < 0) bar++;
+        next = { ...next, start: Math.max(0, rt.map.barOfQ(rt.map.qAt(next.start) + rt.map.qAt(bar) - qd)) };
+        list = place(list.filter((y) => y.id !== r.id), next, rt);
+        d.regions = { ...(d.regions ?? {}), [trackId]: list };
+      }, "Detect tempo");
+    }
+    setNotice(TD.found(b.bpm, Math.max(0, downs.length - 1)));
+  }
   async function openQuantize(trackId: string, r: Region | null) {
     const picked = quantizeTargets(trackId, r);
     if (!picked.length) return;

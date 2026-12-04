@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.193.0",
+    title: "Tempo from audio",
+    items: [
+      "Right-click a region and choose Detect tempo. OhMyDAW finds the beats and the downbeat in the recording.",
+      "Set tempo writes a tempo change on every bar, so the bar lines follow a take you played without a click.",
+      "Follow keeps your project tempo and warps the region onto the grid, beat by beat.",
+    ],
+    media: [{ src: "/devlog/tempo-detect.jpg", alt: "A recording with the tempo ruler following it, 100 BPM per bar" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.192.0",
     title: "VCA faders",
     items: [
