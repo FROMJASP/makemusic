@@ -771,7 +771,7 @@ nooit een tweede.
   rekenthread (`Mixdown::live` tijdens afspelen, `Player::render_live` bij stilstand). Sustain wordt langere noten.
   Alle CC's, pitch bend, aftertouch per kanaal en programmawissel gaan live naar een instrument-plug-in (`MsgKind::Ctl`,
   `shm::NoteEvent::Ctl`) en via de doorvoer naar een extern instrument (`thru_bytes`, aftertouch per toets alleen daar),
-  tenzij ze aan een knop hangen (app 0.123.0).
+  tenzij ze aan een knop hangen (app 0.122.0).
   Opnemen (`engine_midi_record`/`engine_midi_take`) zet noten op de plek die je hoorde; `recordedClip` maakt één blok
   (lus: alle rondes samen). `.mid` slepen of importeren (`readSmf`) en "Export as .mid" op een blok (`writeSmf`,
   `src/lib/smf.ts`). Teksten in `src/i18n/midiIn.ts`. Testen: `--example midi_live [-- plugin]` (virtuele poort),
@@ -1050,7 +1050,7 @@ nooit een tweede.
   (`bakeMidiFx`, `bakeFx` in EditWindow) schrijft het resultaat in de blokken en maakt de keten leeg, één undo-stap.
   Keuze: de keten rekent in TypeScript op de notenlijst, niet in de motor, zodat afspelen, export en vastzetten zeker
   gelijk zijn. Test: `.qa-out/site/pianoroll6b.mjs` (`DEVLOG=1`).
-  **Live door de keten** (app 0.123.0): wat je op een keyboard of met musical typing speelt gaat ook door de MIDI-effecten.
+  **Live door de keten** (app 0.119.0): wat je op een keyboard of met musical typing speelt gaat ook door de MIDI-effecten.
   Motor `engine/src/midifx.rs`: dezelfde zes effecten als een realtime keten op noten aan/los (arpeggiator vrij lopend
   vanaf de eerste toets, echo's en arp-noten gepland in vaste rijen, geen allocatie in de uitgang, toeval uit een eigen
   teller), per doel een `Chain` in `Live` (midiin.rs); verandert de keten of verdwijnt het doel, dan gaat alles wat hij
