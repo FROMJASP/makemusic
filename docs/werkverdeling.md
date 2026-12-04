@@ -48,6 +48,13 @@ Klopt een regel niet meer, pas hem dan aan. Weet je het niet zeker, vraag het Ja
 
 ## Ideeën (nog niemand)
 
+- **Stems uit een mix** (4-12-2026, Jasper: nog niet bouwen tot de licentie duidelijk is). Gevonden: de code van Demucs
+  (facebookresearch/demucs, sinds 1-1-2025 gearchiveerd) en demucs.cpp (C++ met ggml) zijn MIT, maar de maker schreef in
+  issues uit 2022 en 2023 dat de htdemucs-gewichten niet onder MIT vallen en "for research purpose" zijn (getraind op
+  MUSDB18 plus eigen materiaal); de modelkaart op Hugging Face (adefossez/HTDemucs) zegt wel MIT en daar staat een open
+  vraag over (discussions/1). Open-Unmix: code MIT, de umxl-gewichten CC BY-NC-SA 4.0 (niet commercieel), umxhq op
+  MUSDB18-HQ (onderzoek). Spleeter (Deezer): code én gewichten MIT, 2, 4 of 5 stems, vrij maar duidelijk zwakker. Een
+  vrije weg zou Spleeter zijn, of een eigen model op vrije data.
 - Clip-weergave zoals Session View in Ableton (clips en scènes starten op de maat).
 - Stems uit een mix halen (Demucs, lokaal).
 - Toonhoogtecorrectie.
