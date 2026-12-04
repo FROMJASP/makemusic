@@ -1454,6 +1454,9 @@ nooit een tweede.
   Het vervolg van een boog houdt de spelling van zijn begin (app 0.175.0, stap 5, `prevHeads` in `voiceEvents`), ook in een
   nieuwe toonsoort; daarvoor werd Ab achter de maatstreep G#. Gevonden met een rondgang van willekeurige stukken door
   MusicXML (schrijven, lezen, weer schrijven moet hetzelfde bestand geven). Test in `verify-cautionary.ts` en `verify-musicxml.ts`.
+  Unisono bij inlezen (app 0.201.0): de MusicXML-lezer houdt per balk, stem en toon een rij open bogen (`open` in musicxml.ts),
+  een vervolgnoot pakt die op dezelfde snaar, anders de eerste; twee gelijke noten in een akkoord houden zo elk hun boog.
+  Test `verify-musicxml.ts`, `.qa-out/site/unisontie.mjs`.
   Drums (app 0.169.0, stap 5, uitleg in docs/notatie.md onder Drums): sleutel `perc` en balk `drums` (layout.ts; geen
   voortekening). `src/lib/notation/drums.ts`: `DRUM_PLACES` (GM-noot naar plek, kop x/circleX/diamond, open hihat,
   stem 2 voor de voeten), `drumAtStep` (plek naar klank, gelijk: de hogere), `drumStepMove`. `buildScore` zet op een

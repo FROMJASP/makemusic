@@ -441,6 +441,26 @@ check("voortekens uit een ander programma", read.parts[0].notes.map((n) => n.acc
 xml = writeMusicXml({ title: "T", bars: [0, 3].map((st) => ({ start: st, len: 3, num: 3, den: 4 })), keyAt: (x) => (x >= 3 ? G : C), tempos: [{ q: 0, bpm: 120 }], parts: [{ id: "p", name: "K", notes: [nt("a", 68, 2, 2)] }] });
 check("boog naar G houdt Ab", [...xml.matchAll(/<step>(\w)<\/step>(?:<alter>(-?\d)<\/alter>)?<octave>(\d)<\/octave>/g)].map((m) => m.slice(1).join("")), ["A-14", "A-14"]);
 
+// Unisono: twee gelijke noten in één akkoord (gitaar, E4 open op snaar 1 en vijfde fret op snaar 2) houden elk hun
+// eigen boog, ook als de vervolgnoten in een andere volgorde staan. De ene noot op snaar 2 is niet gebonden; in maat 2
+// klinkt daarnaast een nieuwe E4 op snaar 2. E4 = 64, letter 2.
+const uni = (body2: string) => readMusicXml(`<score-partwise><part-list><score-part id="G"><part-name>Gtr</part-name></score-part></part-list><part id="G">
+  <measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+    <note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><tie type="start"/><notations><tied type="start"/><technical><string>1</string><fret>0</fret></technical></notations></note>
+    <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><tie type="start"/><notations><tied type="start"/><technical><string>2</string><fret>5</fret></technical></notations></note></measure>
+  <measure number="2">${body2}</measure></part></score-partwise>`).parts[0].notes;
+const stopOn = (str: number, fret: number, chord = false) => `<note>${chord ? "<chord/>" : ""}<pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><tie type="stop"/><notations><tied type="stop"/><technical><string>${str}</string><fret>${fret}</fret></technical></notations></note>`;
+check("lezen: unisono, elk zijn boog", brief(uni(stopOn(2, 5) + stopOn(1, 0, true))), [[64, 0, 6, 2, "1/0"], [64, 0, 6, 2, "2/5"]]);
+check("lezen: unisono, zelfde volgorde", brief(uni(stopOn(1, 0) + stopOn(2, 5, true))), [[64, 0, 6, 2, "1/0"], [64, 0, 6, 2, "2/5"]]);
+// Zonder snaar: de eerste open noot eerst, de tweede vervolgnoot hoort bij de tweede.
+const bare = (body2: string) => uni(body2).map((n) => [n.start, n.length]);
+check("lezen: unisono zonder snaar", bare(`<note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><tie type="stop"/></note><note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><tie type="stop"/></note>`), [[0, 6], [0, 6]]);
+// Beide gebonden, plus een nieuwe aanslag op dezelfde toon die er eerst staat: die blijft een eigen noot.
+check("lezen: nieuwe aanslag naast de boog", brief(uni(`<note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration><notations><technical><string>2</string><fret>5</fret></technical></notations></note>` + stopOn(1, 0, true) + stopOn(2, 5, true))), [[64, 0, 6, 2, "1/0"], [64, 0, 6, 2, "2/5"], [64, 4, 2, 2, "2/5"]]);
+// Rondgang: twee gelijke E4's van tel 3 tot over de maatstreep (4 tellen) blijven twee noten van 4 tellen.
+xml = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("a", 64, 2, 4), nt("b", 64, 2, 4)] }], C, 2));
+check("rondgang: unisono over de maatstreep", readMusicXml(xml).parts[0].notes.map((n) => [n.pitch, n.start, n.length]), [[64, 2, 4], [64, 2, 4]]);
+
 if (failures) {
   console.log(`\nmusicxml: ${failures} FOUT`);
   process.exit(1);

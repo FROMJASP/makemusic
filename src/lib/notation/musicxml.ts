@@ -465,7 +465,8 @@ export function readMusicXml(src: string): XmlOut {
     let capo = 0;
     let seq = 0;
     // Wachtende bogen per toonhoogte en stem.
-    const open = new Map<string, XmlNote>();
+    // Open bogen per balk, stem en toon. Een rij: bij unisono (twee gelijke noten in een akkoord) heeft elke noot zijn eigen boog.
+    const open = new Map<string, XmlNote[]>();
     // Voorslagen (drums) die op de volgende noot wachten, en die van de noot die nu gelezen wordt.
     let upcoming: number[] = [];
     let graces: number[] = [];
@@ -565,12 +566,17 @@ export function readMusicXml(src: string): XmlOut {
           const s = numOf(kid(tech, "string"), 0);
           const f = numOf(kid(tech, "fret"), -1);
           const tk = `${staffNo}:${voice}:${pitch}`;
-          const prev = open.get(tk);
           const q = (x: number) => Math.round(x * 1e6) / 1e6;
-          if (ties.includes("stop") && prev && Math.abs(prev.start + prev.length - start) < 1e-6) {
-            prev.length = q(prev.length + d);
-            if (!ties.includes("start")) open.delete(tk);
-            continue;
+          if (ties.includes("stop")) {
+            // De open noot die precies hier ophoudt; bij unisono die op dezelfde snaar, anders de eerste.
+            const row = open.get(tk) ?? [];
+            const fits = row.filter((x) => Math.abs(x.start + x.length - start) < 1e-6);
+            const prev = (s > 0 ? fits.find((x) => x.tab?.s === s) : undefined) ?? fits.find((x) => !(s > 0 && x.tab && x.tab.s !== s)) ?? fits[0];
+            if (prev) {
+              prev.length = q(prev.length + d);
+              if (!ties.includes("start")) open.set(tk, row.filter((x) => x !== prev));
+              continue;
+            }
           }
           const dyn = Number(c.a.dynamics);
           if (c.a.dynamics !== undefined) noteDyn = true;
@@ -633,7 +639,7 @@ export function readMusicXml(src: string): XmlOut {
             const shown = ac && ac.a["print-object"] !== "no" ? (ACC_IN[text(ac)] ?? null) : null;
             printed.set(n, { acc: shown, paren: !!shown && (ac?.a.parentheses === "yes" || ac?.a.bracket === "yes") });
           }
-          if (ties.includes("start")) open.set(tk, n);
+          if (ties.includes("start")) open.set(tk, [...(open.get(tk) ?? []), n]);
         }
       }
       // Een lege of onvolledige maat (opmaat) duurt wat erin stond; een lege maat de maatsoort.

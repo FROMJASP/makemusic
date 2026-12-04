@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.201.0",
+    title: "MusicXML: tied unisons stay apart",
+    items: [
+      "A guitar part with the same note on two strings, both tied over the barline, now imports as two long notes, each on its own string. Before, the ties got mixed up and one note was cut in two.",
+    ],
+    media: [{ src: "/devlog/musicxml.jpg", alt: "An imported guitar part in the score editor" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.200.0",
     title: "Sampler: velocity crossfades and round robin",
     items: [

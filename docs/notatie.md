@@ -262,6 +262,9 @@ ghost notes, voorslagen en tremolo picking. Tests: `verify-drumscore.ts`, `verif
   of + New track): per part een MIDI-blok, de eerste op dit spoor, de rest op nieuwe sporen, met balk, tab en
   spelling (`Note.spell` is de letter uit het bestand). Een leeg project op maat 1 neemt tempo, maatsoort en toonsoort
   over. Bogen worden één noot, akkoorden, backup en forward, opmaat; versieringsnoten vallen weg; score-timewise niet.
+  Unisono (app 0.201.0): twee gelijke noten in een akkoord (een gitaar op twee snaren) houden elk hun eigen boog. Per
+  balk, stem en toon is er een rij open bogen; een vervolgnoot hoort bij de open noot die precies daar ophoudt, op
+  dezelfde snaar als die er is, anders de eerste. Daarvoor kreeg de tweede boog de eerste en bleef de rest los.
   Ook `.mxl` (zip, via `META-INF/container.xml`). Controles en rondgang in `scripts/verify-musicxml.ts`, headless
   `.qa-out/site/musicxml.mjs`.
 - **Guitar Pro** (gebouwd, zie CLAUDE.md): er is geen openbare specificatie. GP3 tot GP5 zijn binair, GP6 (`.gpx`) een eigen compressie,
