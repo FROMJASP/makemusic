@@ -131,7 +131,7 @@ import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, typ
 import { cleanEditMode, closeGaps, shiftAfter, type EditModeSet } from "@/lib/editMode";
 import { edgeFor, partnersOf, type Span } from "@/lib/editGroups";
 import { healRegions, joinMidiClips, nextTransient as nextHit, spanOf, trimClipTo, trimRegionTo } from "@/lib/joinTrim";
-import { captureRange, cleanTyping, lapClip, mergeRecorded, mergeTarget, pickLap, recordedWithCc, type TypingState } from "@/lib/midiRecord";
+import { captureRange, cleanTyping, lapClip, mpeExpr, mergeRecorded, mergeTarget, pickLap, recordedWithCc, type TypingState } from "@/lib/midiRecord";
 import { noteIn } from "@/lib/noteInput";
 import { MusicalTyping } from "./MusicalTyping";
 import { clipStartTo, cleanNudge, clipEndTo, DEFAULT_FPS, DEFAULT_NUDGE, formatBars, formatPos, formatSec, nudgeAt, nudgeClip, nudgeClipContent, nudgeClipEdge, nudgeContent, nudgeEdge, nudgeLabel, nudgeRegion, NUDGE_CHOICES, parseDur, parseLengthEnd, parsePos, sameNudge, spotOffset, spotRegion, spotRegionEnd, type NudgeStep } from "@/lib/nudge";
@@ -3332,11 +3332,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     for (const id of info.midi) {
       const tr = tracks.find((t) => t.id === id);
       if (!tr) continue;
-      const notes = take.notes
+      const played = take.notes
         .filter((n) => !tr.midiIn || take.ports[n.port] === tr.midiIn)
-        .map((n) => ({ start: at(n.start), length: at(n.start + n.length) - at(n.start), pitch: n.pitch, vel: n.vel, lap: n.lap }));
+        .map((n) => ({ start: at(n.start), length: at(n.start + n.length) - at(n.start), pitch: n.pitch, vel: n.vel, lap: n.lap, ch: n.ch }));
       // Controllers, pitch bend en aftertouch van dezelfde ingang komen als banen in het blok.
-      const ccs = (take.ccs ?? []).filter((c) => !tr.midiIn || take.ports[c.port] === tr.midiIn).map((c) => ({ at: at(c.pos), kind: c.kind, num: c.num, v: c.v, lap: c.lap }));
+      const heard = (take.ccs ?? []).filter((c) => !tr.midiIn || take.ports[c.port] === tr.midiIn).map((c) => ({ at: at(c.pos), kind: c.kind, num: c.num, v: c.v, lap: c.lap, ch: c.ch }));
+      // Een MPE-keyboard (een kanaal per noot): bend, druk en CC 74 worden de lijnen van die noot.
+      const { notes, ccs } = mpeExpr(played, heard);
       // Takes in een lus (stap 5b): elke ronde bewaard in het blok, de laatste klinkt.
       const clip = midiRecMode === "takes" && info.looping ? lapClip(notes, info.from, info.to, ccs) : recordedWithCc(notes, ccs, info.from, info.looping ? info.to : null);
       // Kwantiseren tijdens opnemen (piano roll stap 4): op het raster en met de instellingen van de piano roll.
@@ -3373,10 +3375,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const sr = await runningSampleRate().catch(() => 0);
     if (!sr) return setNotice(MIDI_IN.captureApp);
     const at = (f: number) => tmap.bar(f / sr);
-    const notes = take.notes
+    const played = take.notes
       .filter((n) => !tr.midiIn || take.ports[n.port] === tr.midiIn)
-      .map((n) => ({ start: at(n.start), length: at(n.start + n.length) - at(n.start), pitch: n.pitch, vel: n.vel, lap: n.lap }));
-    const ccs = (take.ccs ?? []).filter((c) => !tr.midiIn || take.ports[c.port] === tr.midiIn).map((c) => ({ at: at(c.pos), kind: c.kind, num: c.num, v: c.v, lap: c.lap }));
+      .map((n) => ({ start: at(n.start), length: at(n.start + n.length) - at(n.start), pitch: n.pitch, vel: n.vel, lap: n.lap, ch: n.ch }));
+    const heard = (take.ccs ?? []).filter((c) => !tr.midiIn || take.ports[c.port] === tr.midiIn).map((c) => ({ at: at(c.pos), kind: c.kind, num: c.num, v: c.v, lap: c.lap, ch: c.ch }));
+    const { notes, ccs } = mpeExpr(played, heard);
     const range = captureRange(notes, loop && loopRange ? loopRange : null);
     const clip = !range ? null : midiRecMode === "takes" && range.to !== null ? lapClip(notes, range.from, range.to, ccs) : recordedWithCc(notes, ccs, range.from, range.to);
     if (!clip) return setNotice(MIDI_IN.captureNone);

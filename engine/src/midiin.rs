@@ -34,6 +34,8 @@ pub const MAX_TARGETS: usize = 32;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LiveMsg {
     pub port: u8,
+    /// MIDI-kanaal (0 tot 15): bij een MPE-keyboard heeft elke noot zijn eigen kanaal.
+    pub ch: u8,
     pub kind: MsgKind,
     pub at: Instant,
 }
@@ -109,6 +111,8 @@ pub struct RecMsg {
     pub run: u64,
     /// 0: een noot. Anders een controller: `shm::CTL_*` plus 1, met `key` en `vel` als de twee databytes.
     pub ctl: u8,
+    /// MIDI-kanaal (MPE: per noot een eigen kanaal; een noot-los via het pedaal krijgt dat van het pedaal).
+    pub ch: u8,
 }
 
 /// Een opgenomen controller, in monsters op de tijdbalk: soort als `shm::CTL_*`, nummer (CC), waarde (pitch bend
@@ -122,6 +126,7 @@ pub struct RecCc {
     pub kind: u8,
     pub num: u8,
     pub v: u16,
+    pub ch: u8,
 }
 
 /// Opgenomen controllers op hun plek, elke lusronde apart (zoals de noten in `assemble`).
@@ -138,7 +143,7 @@ pub fn assemble_ccs(events: &[RecMsg], looped: Option<(f64, f64)>) -> Vec<RecCc>
                 CTL_BEND => (0, (e.vel as u16) << 7 | e.key as u16),
                 _ => (0, e.key as u16),
             };
-            RecCc { pos, lap, port: e.port, kind, num, v }
+            RecCc { pos, lap, port: e.port, kind, num, v, ch: e.ch }
         })
         .collect();
     out.sort_by(|a, b| a.lap.cmp(&b.lap).then(a.pos.total_cmp(&b.pos)));
@@ -173,6 +178,8 @@ pub struct RecNote {
     pub vel: u8,
     pub lap: u64,
     pub port: u8,
+    /// Het kanaal van de aanslag (MPE: de expressie van deze noot staat op dit kanaal).
+    pub ch: u8,
 }
 
 /// Van berichten naar noten. Een ronde van een lus (`looped`, van tot in monsters) telt
@@ -182,10 +189,10 @@ pub struct RecNote {
 /// houdt op bij `end`.
 pub fn assemble(events: &[RecMsg], looped: Option<(f64, f64)>, end: Option<(f64, u64)>) -> Vec<RecNote> {
     let norm = |pos: f64, lap: u64| norm_lap(pos, lap, looped);
-    let mut open: Vec<(u8, u8, f64, u64, u8)> = vec![];
+    let mut open: Vec<(u8, u8, f64, u64, u8, u8)> = vec![];
     let mut out = vec![];
-    let close = |o: (u8, u8, f64, u64, u8), pos: f64, lap: u64, out: &mut Vec<RecNote>| {
-        let (port, key, start, slap, vel) = o;
+    let close = |o: (u8, u8, f64, u64, u8, u8), pos: f64, lap: u64, out: &mut Vec<RecNote>| {
+        let (port, key, start, slap, vel, ch) = o;
         let stop = if lap != slap {
             match looped {
                 Some((_, b)) => b,
@@ -194,7 +201,7 @@ pub fn assemble(events: &[RecMsg], looped: Option<(f64, f64)>, end: Option<(f64,
         } else {
             pos
         };
-        out.push(RecNote { start, length: (stop - start).max(1.0), pitch: key, vel, lap: slap, port });
+        out.push(RecNote { start, length: (stop - start).max(1.0), pitch: key, vel, lap: slap, port, ch });
     };
     for e in events.iter().filter(|e| e.ctl == 0) {
         let (pos, lap) = norm(e.pos, e.lap);
@@ -204,7 +211,7 @@ pub fn assemble(events: &[RecMsg], looped: Option<(f64, f64)>, end: Option<(f64,
             close(o, pos, lap, &mut out);
         }
         if e.vel > 0 {
-            open.push((e.port, e.key, pos, lap, e.vel));
+            open.push((e.port, e.key, pos, lap, e.vel, e.ch));
         }
     }
     for o in open {
@@ -398,7 +405,7 @@ impl Live {
             // het sustainpedaal).
             if let MsgKind::Ctl { kind, a, b } = m.kind {
                 if heard.record {
-                    let _ = self.rec_tx.push(RecMsg { pos: heard.pos + k as f64 - heard.delay, lap: heard.lap, port: m.port, key: a, vel: b, rec: heard.rec, run: heard.run, ctl: kind + 1 });
+                    let _ = self.rec_tx.push(RecMsg { pos: heard.pos + k as f64 - heard.delay, lap: heard.lap, port: m.port, key: a, vel: b, rec: heard.rec, run: heard.run, ctl: kind + 1, ch: m.ch });
                 }
                 for t in targets.list.iter().filter(|t| t.synth.is_none() && t.port.is_none_or(|p| p == m.port)) {
                     let _ = self.plug_tx.push((t.track as u16, ohmydaw_plugins::shm::NoteEvent::Ctl { frame: 0, kind, a, b }.pack()));
@@ -408,7 +415,7 @@ impl Live {
             let (voices, plug_tx, rec_tx, clock, chains) = (&mut self.voices, &mut self.plug_tx, &mut self.rec_tx, self.clock, &mut self.chains);
             self.sustain.apply(m.port, m.kind, |key, vel| {
                 if heard.record {
-                    let _ = rec_tx.push(RecMsg { pos: heard.pos + k as f64 - heard.delay, lap: heard.lap, port: m.port, key, vel, rec: heard.rec, run: heard.run, ctl: 0 });
+                    let _ = rec_tx.push(RecMsg { pos: heard.pos + k as f64 - heard.delay, lap: heard.lap, port: m.port, key, vel, rec: heard.rec, run: heard.run, ctl: 0, ch: m.ch });
                 }
                 for (i, t) in targets.list.iter().enumerate().filter(|(_, t)| t.port.is_none_or(|p| p == m.port)) {
                     match (t.fx, chains.get_mut(i)) {
@@ -633,7 +640,7 @@ impl MidiInputs {
                         }
                         if let Some(kind) = parse(bytes) {
                             if let Ok(mut t) = tx.lock() {
-                                let _ = t.push(LiveMsg { port: id, kind, at });
+                                let _ = t.push(LiveMsg { port: id, ch: bytes[0] & 15, kind, at });
                             }
                         }
                     };
@@ -657,7 +664,7 @@ impl MidiInputs {
             return true;
         }
         match parse(bytes) {
-            Some(kind) => self.tx.lock().map(|mut t| t.push(LiveMsg { port: id, kind, at: Instant::now() }).is_ok()).unwrap_or(false),
+            Some(kind) => self.tx.lock().map(|mut t| t.push(LiveMsg { port: id, ch: bytes.first().map_or(0, |b| b & 15), kind, at: Instant::now() }).is_ok()).unwrap_or(false),
             None => false,
         }
     }
@@ -705,7 +712,7 @@ mod tests {
     }
 
     fn m(pos: f64, lap: u64, key: u8, vel: u8) -> RecMsg {
-        RecMsg { pos, lap, port: 0, key, vel, rec: true, run: 0, ctl: 0 }
+        RecMsg { pos, lap, port: 0, key, vel, rec: true, run: 0, ctl: 0, ch: 0 }
     }
 
     #[test]
@@ -750,7 +757,7 @@ mod tests {
         let targets = LiveTargets { list: vec![LiveTarget { track: 0, port: None, synth: Some(preset("keys")), fx: None }] };
         let heard = Heard { playing: false, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
         let t = Instant::now();
-        side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: MsgKind::Note { key: 60, vel: 100 }, at: t }).unwrap();
+        side.tx.lock().unwrap().push(LiveMsg { port: 0, ch: 0, kind: MsgKind::Note { key: 60, vel: 100 }, at: t }).unwrap();
         let (mut l, mut r) = (vec![0f32; 256], vec![0f32; 256]);
         live.process(&targets, &heard, t, &G, &mut l, &mut r);
         // Gespeeld op het moment van de callback: hoort op het laatste monster.
@@ -763,7 +770,7 @@ mod tests {
             loud = loud.max(l.iter().fold(0f32, |m, v| m.max(v.abs())));
         }
         assert!(loud > 0.01, "{loud}");
-        side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: MsgKind::Note { key: 60, vel: 0 }, at: t }).unwrap();
+        side.tx.lock().unwrap().push(LiveMsg { port: 0, ch: 0, kind: MsgKind::Note { key: 60, vel: 0 }, at: t }).unwrap();
         // Na de release (0,25 s) stil, en de stem is vrij.
         for _ in 0..60 {
             l.fill(0.0);
@@ -792,7 +799,7 @@ mod tests {
         let heard = Heard { playing: false, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
         let t = Instant::now();
         for bytes in [[0xB0u8, 1, 64], [0xE0, 0, 96], [0xD0, 90, 0]] {
-            side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: parse(&bytes).unwrap(), at: t }).unwrap();
+            side.tx.lock().unwrap().push(LiveMsg { port: 0, ch: 0, kind: parse(&bytes).unwrap(), at: t }).unwrap();
         }
         let (mut l, mut r) = (vec![0f32; 64], vec![0f32; 64]);
         live.process(&targets, &heard, t, &G, &mut l, &mut r);
@@ -813,7 +820,7 @@ mod tests {
         let heard = Heard { playing: true, record: true, rec: true, run: 1, pos: 5000.0, lap: 0, delay: 0.0 };
         let t = Instant::now();
         for bytes in [[0xB0u8, 1, 64], [0xE0, 0, 96], [0x90, 60, 100]] {
-            side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: parse(&bytes).unwrap(), at: t }).unwrap();
+            side.tx.lock().unwrap().push(LiveMsg { port: 0, ch: 0, kind: parse(&bytes).unwrap(), at: t }).unwrap();
         }
         let (mut l, mut r) = (vec![0f32; 100], vec![0f32; 100]);
         live.process(&LiveTargets::default(), &heard, t, &G, &mut l, &mut r);
@@ -828,9 +835,31 @@ mod tests {
         assert_eq!(ccs.iter().map(|c| (c.kind, c.num, c.v)).collect::<Vec<_>>(), vec![(CTL_CC, 1, 64), (CTL_BEND, 0, 96 << 7)]);
         assert_eq!(ccs[0].pos, 5099.0);
         // In een lus: na het eind hoort bij de volgende ronde.
-        let late = RecMsg { pos: 2100.0, lap: 0, port: 0, key: 90, vel: 0, rec: true, run: 1, ctl: CTL_PRESSURE + 1 };
+        let late = RecMsg { pos: 2100.0, lap: 0, port: 0, key: 90, vel: 0, rec: true, run: 1, ctl: CTL_PRESSURE + 1, ch: 0 };
         let c = &assemble_ccs(&[late], Some((1000.0, 2000.0)))[0];
         assert_eq!((c.pos, c.lap, c.kind, c.v), (1100.0, 1, CTL_PRESSURE, 90));
+    }
+
+    #[test]
+    fn mpe_kanalen_opnemen() {
+        // Een MPE-keyboard: elke noot een eigen kanaal, met pitch bend op dat kanaal.
+        let (side, mut live, _render) = link(1000);
+        let mut rec = side.rec_rx;
+        let heard = Heard { playing: true, record: true, rec: true, run: 1, pos: 0.0, lap: 0, delay: 0.0 };
+        let t = Instant::now();
+        for bytes in [[0x91u8, 60, 100], [0x92, 64, 90], [0xE2, 0, 80], [0x81, 60, 0]] {
+            side.tx.lock().unwrap().push(LiveMsg { port: 0, ch: bytes[0] & 15, kind: parse(&bytes).unwrap(), at: t }).unwrap();
+        }
+        let (mut l, mut r) = (vec![0f32; 50], vec![0f32; 50]);
+        live.process(&LiveTargets::default(), &heard, t, &G, &mut l, &mut r);
+        let mut msgs = vec![];
+        while let Ok(m) = rec.pop() {
+            msgs.push(m);
+        }
+        let notes = assemble(&msgs, None, Some((100.0, 0)));
+        assert_eq!(notes.iter().map(|n| (n.pitch, n.ch)).collect::<Vec<_>>(), vec![(60, 1), (64, 2)]);
+        let ccs = assemble_ccs(&msgs, None);
+        assert_eq!(ccs.iter().map(|c| (c.kind, c.ch, c.v)).collect::<Vec<_>>(), vec![(ohmydaw_plugins::shm::CTL_BEND, 2, 80 << 7)]);
     }
 
     #[test]
@@ -847,7 +876,7 @@ mod tests {
         };
         let heard = Heard { playing: false, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
         let t = Instant::now();
-        side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: MsgKind::Note { key: 60, vel: 100 }, at: t }).unwrap();
+        side.tx.lock().unwrap().push(LiveMsg { port: 0, ch: 0, kind: MsgKind::Note { key: 60, vel: 100 }, at: t }).unwrap();
         let (mut l, mut r) = (vec![0f32; 512], vec![0f32; 512]);
         live.process(&targets, &heard, t, &G, &mut l, &mut r);
         let mut keys: Vec<u8> = live.voices.iter().filter(|v| v.on).map(|v| v.key).collect();
@@ -883,10 +912,10 @@ mod tests {
         // Buffer van 100 monsters op plek 5000; de noot kwam net binnen (hoort op monster 99),
         // vertraging buffer plus uitgang = 130.
         let heard = Heard { playing: true, record: true, rec: true, run: 7, pos: 5000.0, lap: 3, delay: 130.0 };
-        side.tx.lock().unwrap().push(LiveMsg { port: 2, kind: MsgKind::Note { key: 67, vel: 101 }, at: t }).unwrap();
+        side.tx.lock().unwrap().push(LiveMsg { port: 2, ch: 0, kind: MsgKind::Note { key: 67, vel: 101 }, at: t }).unwrap();
         let (mut l, mut r) = (vec![0f32; 100], vec![0f32; 100]);
         live.process(&targets, &heard, t, &G, &mut l, &mut r);
-        assert_eq!(rec.pop().unwrap(), RecMsg { pos: 5000.0 + 99.0 - 130.0, lap: 3, port: 2, key: 67, vel: 101, rec: true, run: 7, ctl: 0 });
+        assert_eq!(rec.pop().unwrap(), RecMsg { pos: 5000.0 + 99.0 - 130.0, lap: 3, port: 2, key: 67, vel: 101, rec: true, run: 7, ctl: 0, ch: 0 });
     }
 
     #[test]
@@ -895,7 +924,7 @@ mod tests {
         let mut rec = side.rec_rx;
         let t = Instant::now();
         let heard = Heard { playing: true, record: true, rec: false, run: 4, pos: 0.0, lap: 0, delay: 0.0 };
-        side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: MsgKind::Note { key: 60, vel: 90 }, at: t }).unwrap();
+        side.tx.lock().unwrap().push(LiveMsg { port: 0, ch: 0, kind: MsgKind::Note { key: 60, vel: 90 }, at: t }).unwrap();
         let (mut l, mut r) = (vec![0f32; 100], vec![0f32; 100]);
         live.process(&LiveTargets::default(), &heard, t, &G, &mut l, &mut r);
         let m = rec.pop().unwrap();
@@ -909,9 +938,9 @@ mod tests {
         let targets = LiveTargets { list: vec![LiveTarget { track: 4, port: Some(1), synth: None, fx: None }] };
         let heard = Heard { playing: true, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
         let t = Instant::now();
-        side.tx.lock().unwrap().push(LiveMsg { port: 1, kind: MsgKind::Note { key: 40, vel: 50 }, at: t }).unwrap();
+        side.tx.lock().unwrap().push(LiveMsg { port: 1, ch: 0, kind: MsgKind::Note { key: 40, vel: 50 }, at: t }).unwrap();
         // Andere poort: niet voor dit spoor.
-        side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: MsgKind::Note { key: 41, vel: 50 }, at: t }).unwrap();
+        side.tx.lock().unwrap().push(LiveMsg { port: 0, ch: 0, kind: MsgKind::Note { key: 41, vel: 50 }, at: t }).unwrap();
         let (mut l, mut r) = (vec![0f32; 64], vec![0f32; 64]);
         live.process(&targets, &heard, t, &G, &mut l, &mut r);
         let (track, e) = render.plug_rx.pop().unwrap();

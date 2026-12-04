@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.125.0",
+    title: "Record from an MPE keyboard",
+    items: [
+      "Play an MPE controller (Seaboard, LinnStrument, Osmose) and the slides, pressure and timbre of each finger are recorded on its own note, as note expression you can edit in the piano roll.",
+      "A normal keyboard on one channel records exactly as before: pitch bend and aftertouch stay lanes in the clip.",
+    ],
+    media: [{ src: "/devlog/mpe-rec.jpg", alt: "A recorded note with its own pitch bend line in the piano roll" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.124.0",
     title: "Record mod wheel, pitch bend and knobs",
     items: [

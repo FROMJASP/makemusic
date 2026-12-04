@@ -2,8 +2,9 @@
 // (musical typing), stapinvoer in de piano roll en samenvoegen van een opname met het blok dat er al lag. Geen React;
 // het rekenwerk staat in scripts/verify-midirecord.ts.
 
-import { midiClipId, noteId, recordedClip, type MidiClip, type Note, type RecordedNote } from "./midi";
+import { midiClipId, noteId, recordedClip, type ExprPt, type MidiClip, type Note, type NoteExpr, type RecordedNote } from "./midi";
 import { cleanPoints, type CcLane, type CcLanes, type CcPoint } from "./midiCc";
+import { cleanExpr, MPE_BEND, type ExprKind } from "./mpe";
 import type { TimeMap } from "./tempoMap";
 
 // ---------------------------------------------------------------- musical typing
@@ -166,6 +167,57 @@ function mergeLanes(cc: CcLanes | undefined, rec: CcLanes | undefined, base: num
     out[k] = cleanPoints(k, [...keep, ...pts.map((p) => ({ ...p, at: p.at + base }))]);
   }
   return out;
+}
+
+// ---------------------------------------------------------------- MPE opnemen
+
+/** Zo ver voor de aanslag mag een expressiewaarde komen (een MPE-keyboard stuurt bend en timbre vlak voor de noot). */
+const MPE_EARLY = 1 / 256;
+
+/** Welke expressie een controller op een ledenkanaal is: pitch bend, kanaal-aftertouch of CC 74. */
+const exprOf = (c: RecordedCc): ExprKind | null => (c.kind === 1 ? "bend" : c.kind === 2 ? "press" : c.kind === 0 && c.num === 74 ? "timbre" : null);
+
+/**
+ * MPE-invoer naar `Note.expr`. Speelt de opname op twee of meer kanalen (een MPE-keyboard geeft elke noot een eigen
+ * kanaal), dan wordt pitch bend (bereik `MPE_BEND`), aftertouch en CC 74 op het kanaal van een klinkende noot de lijn van
+ * die noot, in tellen vanaf zijn begin. Zulke controllers zonder klinkende noot (het uitklinken) vallen weg; de rest
+ * (sustain, het modwiel, alles op één kanaal) blijft een baan. Eén kanaal: alles blijft zoals het was.
+ */
+export function mpeExpr<N extends RecordedNote & { ch?: number }, C extends RecordedCc & { ch?: number }>(notes: N[], ccs: C[]): { notes: (N & { expr?: NoteExpr })[]; ccs: C[] } {
+  if (new Set(notes.map((n) => n.ch ?? 0)).size < 2) return { notes, ccs };
+  const memberCh = new Set(notes.map((n) => n.ch ?? 0));
+  const lines = new Map<N, Partial<Record<ExprKind, { at: number; v: number }[]>>>();
+  const rest: C[] = [];
+  for (const c of ccs) {
+    const k = exprOf(c);
+    const ch = c.ch ?? 0;
+    if (!k || !memberCh.has(ch)) {
+      rest.push(c);
+      continue;
+    }
+    // De noot op dit kanaal die nu klinkt (de laatst begonnen als er twee overlappen).
+    let hit: N | undefined;
+    for (const n of notes) if ((n.ch ?? 0) === ch && c.at >= n.start - MPE_EARLY && c.at < n.start + n.length && (!hit || n.start > hit.start)) hit = n;
+    if (!hit) continue;
+    const v = k === "bend" ? ((c.v - 8192) / 8192) * MPE_BEND : c.v;
+    const l = lines.get(hit) ?? {};
+    (l[k] ??= []).push({ at: Math.max(0, (c.at - hit.start) * 4), v });
+    lines.set(hit, l);
+  }
+  const out = notes.map((n) => {
+    const l = lines.get(n);
+    if (!l) return n;
+    const expr: NoteExpr = { ...n.expr };
+    for (const [k, pts] of Object.entries(l) as [ExprKind, ExprPt[]][]) {
+      // Gelijke tijden: de laatste wint (zo stuurt een keyboard een waarde bij).
+      const byAt = new Map<number, number>();
+      for (const p of pts) byAt.set(Math.round(p.at * 1e6) / 1e6, p.v);
+      const clean = cleanExpr(k, [...byAt].map(([at, v]) => ({ at, v })), n.length * 4);
+      if (clean) expr[k] = clean;
+    }
+    return { ...n, expr };
+  });
+  return { notes: out, ccs: rest };
 }
 
 /** Het MIDI-blok waarmee een opname samengaat: het eerste dat de opname raakt (patroonblokken niet). */

@@ -1083,7 +1083,13 @@ nooit een tweede.
   Scherm: in de baankeuze onderin de piano roll "Note expression" met Pitch, Pressure, Timbre (per note): de lijn van de
   eerst gekozen noot als controllerbaan (`EXPR_LANES` in PianoRoll.tsx, bend getoond in 14 bits), zijn stuk licht op
   (`.prxspan`); de bocht staat ook over de noot in het raster (`.prbends`, een rij per halve toon). Test:
-  `.qa-out/site/pianoroll7.mjs` (`DEVLOG=1`). Nog niet: MPE-invoer van een MPE-keyboard opnemen.
+  `.qa-out/site/pianoroll7.mjs` (`DEVLOG=1`).
+  **MPE opnemen** (app 0.125.0): de motor bewaart het kanaal van elke noot en controller (`LiveMsg.ch`, `RecNote.ch`,
+  `RecCc.ch`); `mpeExpr` in midiRecord.ts maakt van een opname op twee of meer kanalen lijnen per noot: pitch bend
+  (bereik `MPE_BEND`), kanaal-aftertouch en CC 74 op het kanaal van een klinkende noot (tot 1/256 maat voor de aanslag)
+  worden `Note.expr`, in tellen vanaf de noot; zonder klinkende noot vallen ze weg, de rest (modwiel, sustain) blijft een
+  baan. Eén kanaal: niets verandert. `recordedClip` neemt `expr` mee (een noot die net voor het blok begon houdt zijn
+  laatste waarde op het begin). Ook Capture MIDI. Test: `verify-midirecord.ts`, `mpe_kanalen_opnemen`, `.qa-out/site/mperec.mjs`.
   **Generators en transforms** (app 0.113.0, zoals Ableton 12): `src/lib/noteGen.ts` (in `verify:theory`,
   `scripts/verify-notegen.ts`). Generators over het hele blok (venster van het blok): Rhythm (euclidisch, `euclid`, op
   één toon, accent op de eerste slag), Seed (willekeur met vaste seed, `rng` mulberry32, op de toonsoort), Stacks

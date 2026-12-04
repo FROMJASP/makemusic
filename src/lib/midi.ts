@@ -251,6 +251,8 @@ export interface RecordedNote {
   length: number;
   pitch: number;
   vel: number;
+  /** Expressie per noot (MPE), `at` in tellen vanaf het begin van de opgenomen noot. */
+  expr?: NoteExpr;
 }
 
 /** Zo ver voor het opnamebegin mag een noot vallen en toch meetellen (een achtste tel, een vroege aanslag). */
@@ -270,13 +272,27 @@ export function recordedClip(notes: RecordedNote[], from: number, to: number | n
   const out: Note[] = inside.map((n) => {
     const s = Math.max(n.start, from);
     const e = Math.min(n.start + n.length, end);
-    return {
+    const note: Note = {
       id: noteId(),
       pitch: Math.max(0, Math.min(127, Math.round(n.pitch))),
       start: (s - from) * BEATS_PER_BAR,
       length: Math.max(1 / 64, (e - s) * BEATS_PER_BAR),
       vel: Math.max(1, Math.min(127, Math.round(n.vel))),
     };
+    if (n.expr) {
+      // Begon de noot voor het blok, dan schuift zijn lijn mee; wat buiten de noot valt gaat weg.
+      const cut = (s - n.start) * BEATS_PER_BAR;
+      const expr: NoteExpr = {};
+      for (const [k, pts] of Object.entries(n.expr) as [keyof NoteExpr, ExprPt[] | undefined][]) {
+        const moved = (pts ?? []).map((p) => ({ at: p.at - cut, v: p.v })).filter((p) => p.at <= note.length + 1e-9);
+        // Wat voor het begin lag: alleen de laatste waarde blijft, op het begin.
+        const before = moved.filter((p) => p.at < 0);
+        const kept = [...(before.length ? [{ at: 0, v: before[before.length - 1].v }] : []), ...moved.filter((p) => p.at >= 0)];
+        if (kept.length) expr[k] = kept;
+      }
+      if (Object.keys(expr).length) note.expr = expr;
+    }
+    return note;
   });
   out.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
   return { id, start: from, bars: end - from, notes: out };

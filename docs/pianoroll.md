@@ -53,7 +53,7 @@ drie van die zeven; wat maar één DAW heeft staat apart onder "Eigen".
 | CC-banen: modwiel (1), expressie (11), sustain (64), pitch bend, aftertouch, program change; meerdere banen open | allemaal | gebouwd 0.95.0, ook in de motor (CLAP, VST3, AU, extern); één baan tegelijk |
 | Punten tekenen, lijnen en curves, uitdunnen, raster aan/uit | allemaal | gebouwd 0.95.0 (klik, Shift vrije hand, Cmd/Ctrl lijn, glijden per punt, Alt los van het raster) |
 | Opgenomen CC's blijven als data (nu wordt sustain omgezet in lange noten) | allemaal | nog niet (stap 5, opnemen) |
-| MPE en note expression: per noot toonhoogte, druk, timbre | Bitwig, Cubase, Logic, Pro Tools 2026.11 | gebouwd 0.111.0 (`mpe.ts`: kanaal per noot naar CLAP/AU/extern, note expression naar VST3; stap 7) |
+| MPE en note expression: per noot toonhoogte, druk, timbre | Bitwig, Cubase, Logic, Pro Tools 2026.11 | gebouwd 0.111.0 (`mpe.ts`: kanaal per noot naar CLAP/AU/extern, note expression naar VST3; stap 7); opnemen van een MPE-keyboard 0.125.0 (`mpeExpr`) |
 
 ## 4. Timing
 

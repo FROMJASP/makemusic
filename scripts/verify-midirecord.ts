@@ -1,8 +1,8 @@
 // Controles voor MIDI opnemen en invoeren (stap 5 van docs/pianoroll.md, deel a). Draait in `pnpm verify:theory`.
 // De verwachte waarden zijn met de hand uitgerekend, niet overgetypt uit de code.
 
-import type { MidiClip, Note } from "../src/lib/midi";
-import { captureRange, cleanTyping, lapClip, mergeRecorded, pickLap, mergeTarget, recordedCcs, recordedWithCc, stepBack, stepInsert, typingControl, typingPitch, TYPING_DEFAULT } from "../src/lib/midiRecord";
+import { recordedClip, type MidiClip, type Note } from "../src/lib/midi";
+import { captureRange, cleanTyping, lapClip, mergeRecorded, mpeExpr, pickLap, mergeTarget, recordedCcs, recordedWithCc, stepBack, stepInsert, typingControl, typingPitch, TYPING_DEFAULT } from "../src/lib/midiRecord";
 import { timeMap } from "../src/lib/tempoMap";
 
 let failures = 0;
@@ -117,6 +117,25 @@ check("rondes: kiezen wisselt de controllers", pickLap(lcc, 0).cc, { cc1: [{ at:
 check("rondes: alle samen", pickLap(lcc, -1).cc, { cc1: [{ at: 0, v: 10 }, { at: 2, v: 20 }] });
 // Een ronde met alleen controllers telt ook als ronde.
 check("ronde met alleen controllers", lapClip([R(60, 2, 0)], 2, 3, [C(2.25, 0, 1, 5, 1)])!.laps!.length, 2);
+
+// MPE-invoer (MIDI-lijst 2, punt 3). Noot 60 op kanaal 1 van maat 1 tot 1,5 (2 tellen), noot 64 op kanaal 2 van 1,25 tot
+// 1,5 (1 tel). Bend 12288 is +24 halve tonen bij een bereik van 48, 8192 is 0.
+const M = (at: number, kind: number, num: number, v: number, ch: number) => ({ at, kind, num, v, lap: 0, ch });
+const mn = [{ start: 1, length: 0.5, pitch: 60, vel: 90, lap: 0, ch: 1 }, { start: 1.25, length: 0.25, pitch: 64, vel: 80, lap: 0, ch: 2 }];
+const mc = [M(1, 1, 0, 12288, 1), M(1.1, 0, 1, 50, 0), M(1.25, 1, 0, 8192, 1), M(1.25, 2, 0, 70, 2), M(1.375, 0, 74, 100, 2), M(1.3, 0, 64, 127, 1), M(1.75, 1, 0, 0, 1)];
+const mx = mpeExpr(mn, mc);
+check("mpe: bend van kanaal 1 op de eerste noot", mx.notes[0].expr, { bend: [{ at: 0, v: 24 }, { at: 1, v: 0 }] });
+check("mpe: druk en timbre van kanaal 2 op de tweede noot", mx.notes[1].expr, { press: [{ at: 0, v: 70 }], timbre: [{ at: 0.5, v: 100 }] });
+// Het modwiel (master) en sustain blijven banen; de bend na het loslaten valt weg.
+check("mpe: de rest blijft een baan", mx.ccs.map((c) => [c.kind, c.num, c.ch]), [[0, 1, 0], [0, 64, 1]]);
+// Eén kanaal: geen MPE, alles blijft.
+const one = mpeExpr([{ ...mn[0], ch: 0 }], [M(1, 1, 0, 12288, 0)]);
+check("mpe: één kanaal blijft zoals het was", [one.notes[0].expr, one.ccs.length], [undefined, 1]);
+// Het blok houdt de lijnen; een noot die net voor het blok begon houdt zijn laatste waarde op het begin.
+const mclip = recordedWithCc(mx.notes, mx.ccs, 1)!;
+check("mpe: het blok houdt de lijnen", mclip.notes.map((n) => n.expr), [{ bend: [{ at: 0, v: 24 }, { at: 1, v: 0 }] }, { press: [{ at: 0, v: 70 }], timbre: [{ at: 0.5, v: 100 }] }]);
+const early = recordedClip([{ start: 0.99, length: 0.5, pitch: 60, vel: 90, expr: { bend: [{ at: 0, v: 3 }, { at: 0.02, v: 5 }, { at: 1, v: 7 }] } }], 1)!;
+check("mpe: vroege noot schuift zijn lijn", early.notes[0].expr!.bend!.map((p) => [Math.round(p.at * 100) / 100, p.v]), [[0, 5], [0.96, 7]]);
 
 if (failures) {
   console.log(`\n${failures} controle(s) mislukt`);

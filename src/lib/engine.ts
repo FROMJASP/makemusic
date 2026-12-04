@@ -340,6 +340,8 @@ export interface MidiRecNote {
   vel: number;
   lap: number;
   port: number;
+  /** MIDI-kanaal 0 tot 15 (vanaf 0.125.0; een MPE-keyboard geeft elke noot een eigen kanaal). */
+  ch?: number;
 }
 
 /** Een opgenomen controller (vanaf 0.124.0): soort 0 CC, 1 pitch bend (0 tot 16383), 2 aftertouch, 3 program. */
@@ -350,6 +352,8 @@ export interface MidiRecCc {
   kind: number;
   num: number;
   v: number;
+  /** MIDI-kanaal 0 tot 15 (vanaf 0.125.0). */
+  ch?: number;
 }
 
 export interface MidiTake {
