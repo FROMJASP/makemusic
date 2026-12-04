@@ -72,6 +72,9 @@
 .mtyping .mtk.blk { height: 52px; background: linear-gradient(180deg, #2a2a2d, #111); color: #aaa; z-index: 2; border: 1px solid #000; }
 .mtyping .mtk.on { background: var(--hl); color: var(--hl-ink, #000); }
 
+/* Clip alias: een schakeltje in de naam van een gekoppeld blok (MidiClip.tsx). */
+.studio .mc .cn .mclink { font-style: normal; margin-left: 5px; display: inline-flex; align-items: center; opacity: 0.85; }
+
 /* Note expression (MPE): de bocht van een noot over het raster en de noot in de expressiebaan. */
 .proll .prbends { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
 .proll .prbends polyline { fill: none; stroke: var(--nc); stroke-width: 1.5; opacity: 0.9; }

@@ -52,6 +52,10 @@ export interface MidiClip {
   laps?: Note[][];
   /** Welke ronde klinkt (index in `laps`), of -1: alle samen. */
   lap?: number;
+  /** Clip alias: blokken met dezelfde koppeling delen hun inhoud (clipAlias.ts, `syncAliases`). */
+  link?: string;
+  /** Alleen tijdens een bewerking: een net gemaakte alias (`makeAlias`), weg na `syncAliases`. */
+  fresh?: boolean;
 }
 
 /** De presets van het eigen instrument. */

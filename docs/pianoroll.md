@@ -89,7 +89,7 @@ drie van die zeven; wat maar één DAW heeft staat apart onder "Eigen".
 - **Ableton 12 generators en transforms** (Rhythm, Seed, Stacks, Strum, Ornament, Connect): MIDI maken en
   omvormen met een paar knoppen. Gebouwd 0.113.0 (`noteGen.ts`): Rhythm, Seed, Stacks, Connect, Recombine; Strum en
   Ornament (flam) zaten al in stap 6a.
-- **Bitwig Clip Aliases**: gekoppelde kopieën (staat al op de lijst van de andere sessie).
+- **Bitwig Clip Aliases**: gekoppelde kopieën. Gebouwd 0.115.0 (`clipAlias.ts`, voor MIDI-blokken; regions niet).
 - **FL Studio Ghost notes en Chord stamp**: noten van andere kanalen en een akkoord in één klik.
 - **Cubase Expression Maps**: articulaties per noot voor orkestbibliotheken. Past bij de 100+ mics-orkestsessie,
   later.

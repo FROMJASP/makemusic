@@ -106,4 +106,8 @@ export const PR = {
   recombine: "Recombine",
   rotate: "Rotate",
   shuffle: "Shuffle",
+  // Clip aliases.
+  duplicateAlias: "Duplicate as alias",
+  makeUnique: (n: number) => `Make unique (linked to ${n - 1})`,
+  linked: (n: number) => `Alias: ${n} linked clips share these notes`,
 };

@@ -9,13 +9,16 @@ import { moveSnap } from "@/lib/editMode";
 import { useState } from "react";
 import { inkOn } from "@/lib/ink";
 import { audibleNotes, type MidiClip } from "@/lib/midi";
+import { PR } from "@/i18n/pianoroll";
 import { contentShift } from "@/lib/drums";
 import { clipZoneAt, type ClipZone } from "./DrumClip";
 
 export function MidiClipView({
-  clip, map, name, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0, gridRel = false,
+  clip, map, name, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0, gridRel = false, linkCount = 0,
 }: {
   clip: MidiClip;
+  /** Clip alias: hoeveel blokken deze inhoud delen. */
+  linkCount?: number;
   name: string;
   color: string;
   barW: number;
@@ -104,6 +107,11 @@ export function MidiClipView({
     >
       <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>
         {name}
+        {c.link ? (
+          <i className="mclink" title={PR.linked(linkCount)} aria-label={PR.linked(linkCount)}>
+            <svg width="11" height="8" viewBox="0 0 11 8" aria-hidden><path d="M4.5 2H3a2 2 0 0 0 0 4h1.5M6.5 2H8a2 2 0 0 1 0 4H6.5M3.5 4h4" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
+          </i>
+        ) : null}
         {c.laps && c.laps.length > 1 ? <i className="mclap">{(c.lap ?? c.laps.length - 1) < 0 ? `${c.laps.length}+` : `${(c.lap ?? c.laps.length - 1) + 1}/${c.laps.length}`}</i> : null}
       </span>
       <svg className="dots notes" viewBox={`0 0 ${beats} ${span}`} preserveAspectRatio="none">

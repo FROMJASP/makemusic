@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.115.0",
+    title: "Clip aliases",
+    items: [
+      "Right-click a MIDI clip and choose Duplicate as alias: a linked copy. Change a note in one and every alias changes with it, even on other tracks.",
+      "Each alias keeps its own place and length. A small link icon shows which clips are linked; Make unique cuts one loose.",
+    ],
+    media: [{ src: "/devlog/clipalias.jpg", alt: "Two linked MIDI clips with a link icon" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.113.0",
     title: "Generators and transforms in the piano roll",
     items: [

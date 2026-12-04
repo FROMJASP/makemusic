@@ -145,6 +145,7 @@ import { QuantizeWindow, lastQuantize, type QuantizeSettings } from "./QuantizeW
 import { MidiFxWindow } from "./MidiFxWindow";
 import { MFX } from "@/i18n/midiFx";
 import { bakeMidiFx, hasMidiFx } from "@/lib/midiFx";
+import { aliasCount, makeAlias, makeUnique, syncAliases } from "@/lib/clipAlias";
 import { timeMap, type TimeMap } from "@/lib/tempoMap";
 import { transposeClip } from "@/lib/transpose";
 import { razorClear, razorCopy, razorDuplicate, razorPaste, razorSplit, type RazorArea, type RazorClip } from "@/lib/razor";
@@ -355,6 +356,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const base = predicted.current ?? dataRef.current;
       const next = structuredClone(base) as SongData;
       fn(next);
+      syncAliases(base, next);
       growToFit(next, takesRef.current);
       predicted.current = next;
       sendEdit(follower, base, next, label);
@@ -366,6 +368,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setData((prev) => {
       const next = structuredClone(prev) as SongData;
       fn(next);
+      // Clip aliases: wat in een gekoppeld blok veranderde komt in al zijn aliassen (clipAlias.ts).
+      syncAliases(prev, next);
       // Komt er iets voorbij het eind, dan wordt het stuk langer (afspelen, motor en export volgen).
       growToFit(next, takesRef.current);
       return next;
@@ -8045,6 +8049,7 @@ tb("grid") && (
                             key={c.id}
                             clip={c}
                             map={tmap}
+                            linkCount={aliasCount(data, c.link)}
                             name={instrumentName(instrumentOf(tr, data) ?? undefined)}
                             color={color}
                             barW={barW}
@@ -8117,6 +8122,19 @@ tb("grid") && (
                                     ]
                                   : []),
                                 { kind: "sep" as const },
+                                ...("notes" in c
+                                  ? [
+                                      {
+                                        label: PR.duplicateAlias,
+                                        onClick: () =>
+                                          editAnyClips(tr.id, (l) => {
+                                            const { original, alias } = makeAlias(c, crypto.randomUUID());
+                                            return [...l.map((x) => (x.id === c.id ? original : x)), alias];
+                                          }, "Duplicate as alias"),
+                                      },
+                                      ...(c.link ? [{ label: PR.makeUnique(aliasCount(data, c.link)), onClick: () => editAnyClips(tr.id, (l) => l.map((x) => (x.id === c.id && "notes" in x ? makeUnique(x) : x)), "Make unique") }] : []),
+                                    ]
+                                  : []),
                                 ...("notes" in c && new Set(c.notes.map((n) => n.pitch)).size > 1 ? [{ label: PR.splitPitch, onClick: () => splitClipByPitch(tr.id, c.id) }] : []),
                                 { label: MIDI_IN.exportMid, onClick: () => saveFile(new Blob([writeSmf(c, tmap.bpmAt(c.start), tr.name) as Uint8Array<ArrayBuffer>], { type: "audio/midi" }), `${tr.name || "MIDI"}.mid`) },
                               ]);

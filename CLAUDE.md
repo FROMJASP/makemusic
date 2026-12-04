@@ -1050,6 +1050,13 @@ nooit een tweede.
   notenmenu (twee of meer gekozen): Connect (gaten vullen met laddertonen richting de volgende noot, `connectNotes`) en
   Recombine (toonhoogtes draaien, omkeren of schudden, ritme blijft, `recombineNotes`). Test: `.qa-out/site/notegen.mjs`
   (`DEVLOG=1`).
+  **Clip aliases** (app 0.115.0, zoals Bitwig): `MidiClip.link`; blokken met dezelfde koppeling delen noten, controllers en
+  lusrondes, plek, lengte en offset blijven per blok, ook over sporen heen. `src/lib/clipAlias.ts` (in `verify:theory`,
+  `scripts/verify-clipalias.ts`): `syncAliases(prev, next)` draait in `update()` van EditWindow (ook in een extra
+  venster) en zet de inhoud van het gekoppelde blok dat veranderde in al zijn aliassen, dus elke bewerking werkt
+  vanzelf. Een nieuw blok met een koppeling maar zonder `fresh` (gewone kopie, knippen, plakken) wordt los; een
+  koppeling met één blok verdwijnt. Blokmenu: "Duplicate as alias" (`makeAlias`, direct erachter) en "Make unique"
+  (`makeUnique`). Schakeltje `.mclink` in de naam (MidiClip.tsx, `linkCount`). Test: `.qa-out/site/clipalias.mjs`.
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten
