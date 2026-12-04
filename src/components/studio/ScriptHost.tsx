@@ -3,7 +3,7 @@
 // Het Edit-venster als plek waar scripts draaien (docs/scripting.md): meldt `run` aan bij scripting.ts en luistert naar
 // de toetsen van scripts (niet in een tekstveld, en nooit een toets die een commando al heeft).
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { comboOf } from "@/lib/hotkeys";
 import { setScriptHost, userScripts, type UserScript } from "@/lib/scripting";
 import { useHotkeys } from "./Hotkeys";
@@ -11,9 +11,12 @@ import { useHotkeys } from "./Hotkeys";
 export function ScriptHost({ run }: { run(s: UserScript): void }) {
   const hot = useHotkeys();
   const ref = useRef(run);
-  ref.current = run;
   const hotRef = useRef(hot);
-  hotRef.current = hot;
+  // De nieuwste `run` en sneltoetsen, na elke render (niet tijdens: dat mag React niet).
+  useLayoutEffect(() => {
+    ref.current = run;
+    hotRef.current = hot;
+  });
   useEffect(() => {
     setScriptHost((s) => ref.current(s));
     const onKey = (e: KeyboardEvent) => {
