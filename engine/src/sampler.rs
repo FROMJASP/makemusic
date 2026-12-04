@@ -3,6 +3,10 @@
 //! 36 + i). Het geluid en de instellingen zitten in een `SamplerSound` (gemaakt buiten de audiothread, gedeeld via een
 //! `Arc`); een noot is een stem. Alleen het filter heeft toestand: per noot in de plan, vooraf gemaakt. Dezelfde rekensom
 //! staat los in scripts/parity.mjs (verify:parity variant `sampler`): verander je hier iets, dan daar ook.
+//!
+//! Zones (multisample en aanslaglagen, zoals EXS24/Sampler en Kontakt): het hoofdgeluid is zone 0, `zones` zijn er meer,
+//! elk met een eigen take, root, start, eind, lus, volume en een bereik van noten en aanslag. Een noot speelt elke zone
+//! waar hij in valt, opgeteld (lagen); ADSR, filter en gain gelden voor allemaal. Slice kent alleen het hoofdgeluid.
 
 use crate::synth::NoteSpec;
 use serde::Deserialize;
@@ -62,6 +66,50 @@ pub struct SamplerSpec {
     /// Begin van elk stukje (seconden); het eerste stukje begint bij `start` als de lijst leeg is.
     #[serde(default)]
     pub slices: Vec<f64>,
+    /// Bereik van het hoofdgeluid: noten `lo..=hi`, aanslag `vel_lo..=vel_hi`.
+    #[serde(default)]
+    pub lo: u8,
+    #[serde(default = "top")]
+    pub hi: u8,
+    #[serde(default)]
+    pub vel_lo: u8,
+    #[serde(default = "top")]
+    pub vel_hi: u8,
+    /// Meer zones (multisample, aanslaglagen).
+    #[serde(default)]
+    pub zones: Vec<ZoneSpec>,
+}
+
+/// Een zone naast het hoofdgeluid: een eigen take en waar hij klinkt.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ZoneSpec {
+    pub take_id: String,
+    #[serde(default = "root")]
+    pub root: f64,
+    #[serde(default)]
+    pub lo: u8,
+    #[serde(default = "top")]
+    pub hi: u8,
+    #[serde(default)]
+    pub vel_lo: u8,
+    #[serde(default = "top")]
+    pub vel_hi: u8,
+    #[serde(default)]
+    pub start: f64,
+    #[serde(default)]
+    pub end: f64,
+    #[serde(default)]
+    pub loop_on: bool,
+    #[serde(default)]
+    pub loop_start: f64,
+    #[serde(default)]
+    pub loop_end: f64,
+    #[serde(default)]
+    pub gain_db: f64,
+}
+fn top() -> u8 {
+    127
 }
 fn root() -> f64 {
     60.0
@@ -76,16 +124,63 @@ fn open() -> f64 {
     20000.0
 }
 
-/// Het geluid en de instellingen in monsters, klaar voor de audiothread.
-pub struct SamplerSound {
+/// Eén zone in monsters: het geluid, waar het speelt en waar hij klinkt.
+pub struct Zone {
     pub ch: Vec<Vec<f32>>,
-    pub mode: Mode,
     pub root: f64,
     pub start: f64,
     pub end: f64,
     pub loop_on: bool,
     pub loop_start: f64,
     pub loop_end: f64,
+    /// Volume van de zone (het hoofdgeluid 1).
+    pub gain: f64,
+    pub lo: u8,
+    pub hi: u8,
+    pub vel_lo: u8,
+    pub vel_hi: u8,
+}
+
+impl Zone {
+    fn new(ch: Vec<Vec<f32>>, sr: f64, z: &ZoneSpec) -> Zone {
+        let mut ch: Vec<Vec<f32>> = ch.into_iter().take(2).collect();
+        let max = (MAX_SECONDS * sr) as usize;
+        for c in ch.iter_mut() {
+            c.truncate(max);
+        }
+        let frames = ch.first().map(|c| c.len()).unwrap_or(0) as f64;
+        let start = (z.start.max(0.0) * sr).min(frames);
+        let end = if z.end > 0.0 { (z.end * sr).min(frames) } else { frames }.max(start);
+        let loop_start = (z.loop_start * sr).clamp(start, end);
+        let loop_end = if z.loop_end > 0.0 { (z.loop_end * sr).clamp(loop_start, end) } else { end };
+        Zone {
+            ch,
+            root: z.root,
+            start,
+            end,
+            loop_on: z.loop_on && loop_end - loop_start >= 4.0,
+            loop_start,
+            loop_end,
+            gain: if z.gain_db == 0.0 { 1.0 } else { 10f64.powf(z.gain_db / 20.0) },
+            lo: z.lo,
+            hi: z.hi,
+            vel_lo: z.vel_lo,
+            vel_hi: z.vel_hi,
+        }
+    }
+
+    /// Valt een noot met deze aanslag in de zone?
+    pub fn takes(&self, pitch: f64, vel: f64) -> bool {
+        let (p, v) = (pitch.round(), vel.round());
+        p >= self.lo as f64 && p <= self.hi as f64 && v >= self.vel_lo as f64 && v <= self.vel_hi as f64
+    }
+}
+
+/// Het geluid en de instellingen in monsters, klaar voor de audiothread.
+pub struct SamplerSound {
+    /// Zone 0 is het hoofdgeluid.
+    pub zones: Vec<Zone>,
+    pub mode: Mode,
     pub attack: f64,
     pub decay: f64,
     pub sustain: f64,
@@ -96,6 +191,7 @@ pub struct SamplerSound {
     /// Grenzen van de stukjes in monsters: stukje i is `edges[i]..edges[i + 1]`.
     pub edges: Vec<f64>,
     pub sr: f64,
+    stereo: bool,
 }
 
 /// RBJ-laagdoorlaat; None als hij open staat.
@@ -112,19 +208,22 @@ pub fn lowpass(cutoff: f64, res: f64, sr: f64) -> Option<[f64; 5]> {
 }
 
 impl SamplerSound {
-    /// Uit de spec en de monsters van de take (een of twee kanalen, op de samplerate van de motor).
+    /// Uit de spec en de monsters van de take (een of twee kanalen, op de samplerate van de motor). Zonder zones.
     pub fn new(spec: &SamplerSpec, ch: Vec<Vec<f32>>, sample_rate: u32) -> SamplerSound {
+        SamplerSound::with_zones(spec, ch, vec![], sample_rate)
+    }
+
+    /// Met de monsters van de zones in `spec.zones` (in die volgorde; None: de take ontbreekt, de zone valt weg).
+    pub fn with_zones(spec: &SamplerSpec, ch: Vec<Vec<f32>>, extra: Vec<Option<Vec<Vec<f32>>>>, sample_rate: u32) -> SamplerSound {
         let sr = sample_rate as f64;
-        let mut ch: Vec<Vec<f32>> = ch.into_iter().take(2).collect();
-        let max = (MAX_SECONDS * sr) as usize;
-        for c in ch.iter_mut() {
-            c.truncate(max);
+        let main = ZoneSpec { take_id: String::new(), root: spec.root, lo: spec.lo, hi: spec.hi, vel_lo: spec.vel_lo, vel_hi: spec.vel_hi, start: spec.start, end: spec.end, loop_on: spec.loop_on, loop_start: spec.loop_start, loop_end: spec.loop_end, gain_db: 0.0 };
+        let mut zones = vec![Zone::new(ch, sr, &main)];
+        for (z, c) in spec.zones.iter().zip(extra) {
+            if let Some(c) = c {
+                zones.push(Zone::new(c, sr, z));
+            }
         }
-        let frames = ch.first().map(|c| c.len()).unwrap_or(0) as f64;
-        let start = (spec.start.max(0.0) * sr).min(frames);
-        let end = if spec.end > 0.0 { (spec.end * sr).min(frames) } else { frames }.max(start);
-        let loop_start = (spec.loop_start * sr).clamp(start, end);
-        let loop_end = if spec.loop_end > 0.0 { (spec.loop_end * sr).clamp(loop_start, end) } else { end };
+        let (start, end) = (zones[0].start, zones[0].end);
         let mut edges: Vec<f64> = spec.slices.iter().map(|s| (s * sr).clamp(start, end)).filter(|s| *s < end).collect();
         edges.sort_by(|a, b| a.partial_cmp(b).unwrap());
         edges.dedup_by(|a, b| (*a - *b).abs() < 1.0);
@@ -132,15 +231,11 @@ impl SamplerSound {
             edges.insert(0, start);
         }
         edges.push(end);
+        let stereo = zones.iter().any(|z| z.ch.len() == 2);
         SamplerSound {
-            ch,
+            zones,
             mode: spec.mode,
-            root: spec.root,
-            start,
-            end,
-            loop_on: spec.loop_on && loop_end - loop_start >= 4.0,
-            loop_start,
-            loop_end,
+            stereo,
             attack: spec.attack.max(MIN_RAMP),
             decay: spec.decay.max(0.0),
             sustain: spec.sustain.clamp(0.0, 1.0),
@@ -153,14 +248,21 @@ impl SamplerSound {
     }
 
     pub fn stereo(&self) -> bool {
-        self.ch.len() == 2
+        self.stereo
     }
 
-    /// Waar een noot speelt: (begin, eind, snelheid, houdt hij rekening met noot-uit), of None (geen stukje).
-    pub fn region(&self, pitch: f64) -> Option<(f64, f64, f64, bool)> {
+    /// De zones die een noot laat klinken (slice: alleen het hoofdgeluid, zonder bereik).
+    #[inline]
+    fn playing(&self, pitch: f64, vel: f64) -> impl Iterator<Item = &Zone> {
+        let slice = self.mode == Mode::Slice;
+        self.zones.iter().take(if slice { 1 } else { usize::MAX }).filter(move |z| slice || z.takes(pitch, vel))
+    }
+
+    /// Waar een noot in zone `z` speelt: (begin, eind, snelheid, houdt hij rekening met noot-uit), of None (geen stukje).
+    pub fn region_in(&self, z: &Zone, pitch: f64) -> Option<(f64, f64, f64, bool)> {
         match self.mode {
-            Mode::Classic => Some((self.start, self.end, 2f64.powf((pitch - self.root) / 12.0), true)),
-            Mode::Oneshot => Some((self.start, self.end, 1.0, false)),
+            Mode::Classic => Some((z.start, z.end, 2f64.powf((pitch - z.root) / 12.0), true)),
+            Mode::Oneshot => Some((z.start, z.end, 1.0, false)),
             Mode::Slice => {
                 let k = pitch.round() as i32 - SLICE_BASE;
                 if k < 0 || k as usize + 1 >= self.edges.len() {
@@ -171,15 +273,24 @@ impl SamplerSound {
         }
     }
 
-    /// Hoe lang een noot klinkt (seconden), met release.
-    pub fn duration(&self, len: f64, pitch: f64) -> f64 {
-        let Some((b, e, rate, gated)) = self.region(pitch) else { return 0.0 };
-        let sample = (e - b) / rate / self.sr;
-        if gated {
-            if self.loop_on { len + self.release } else { (len + self.release).min(sample) }
-        } else {
-            sample
+    /// Het stuk van het hoofdgeluid.
+    pub fn region(&self, pitch: f64) -> Option<(f64, f64, f64, bool)> {
+        self.region_in(&self.zones[0], pitch)
+    }
+
+    /// Hoe lang een noot klinkt (seconden), met release: de langste zone die hij laat klinken.
+    pub fn duration(&self, len: f64, pitch: f64, vel: f64) -> f64 {
+        let mut d: f64 = 0.0;
+        for z in self.playing(pitch, vel) {
+            let Some((b, e, rate, gated)) = self.region_in(z, pitch) else { continue };
+            let sample = (e - b) / rate / self.sr;
+            d = d.max(if gated {
+                if z.loop_on { len + self.release } else { (len + self.release).min(sample) }
+            } else {
+                sample
+            });
         }
+        d
     }
 
     /// De omhullende op tijd `t` (seconden) van een noot die `len` ingedrukt was.
@@ -200,26 +311,41 @@ impl SamplerSound {
         }
     }
 
-    /// Monster `i` (vanaf het begin van de noot) van een noot, per kanaal, vóór het filter. None: de noot is voorbij.
+    /// Monster `i` (vanaf het begin van de noot) van een noot, per kanaal, vóór het filter: de som van zijn zones. None:
+    /// de noot is voorbij.
     #[inline]
     pub fn voice(&self, i: i64, len: f64, pitch: f64, vel: f64) -> Option<[f64; 2]> {
-        let (begin, stop, rate, gated) = self.region(pitch)?;
+        let mut out = [0.0; 2];
+        let mut any = false;
+        for z in self.playing(pitch, vel) {
+            if let Some(v) = self.zone_voice(z, i, len, pitch, vel) {
+                out[0] += v[0];
+                out[1] += v[1];
+                any = true;
+            }
+        }
+        any.then_some(out)
+    }
+
+    #[inline]
+    fn zone_voice(&self, z: &Zone, i: i64, len: f64, pitch: f64, vel: f64) -> Option<[f64; 2]> {
+        let (begin, stop, rate, gated) = self.region_in(z, pitch)?;
         let mut pos = begin + i as f64 * rate;
-        if gated && self.loop_on && pos >= self.loop_end {
-            pos = self.loop_start + (pos - self.loop_start) % (self.loop_end - self.loop_start);
+        if gated && z.loop_on && pos >= z.loop_end {
+            pos = z.loop_start + (pos - z.loop_start) % (z.loop_end - z.loop_start);
         } else if pos >= stop {
             return None;
         }
         let t = i as f64 / self.sr;
-        let mut g = self.gain * vel / 127.0;
+        let mut g = self.gain * vel / 127.0 * z.gain;
         if gated {
             g *= self.env(t, len);
         } else {
             // Geen noot-uit: alleen aan het begin en vlak voor het eind een korte loop.
             g *= (t / MIN_RAMP).min(1.0) * ((stop - pos) / (MIN_RAMP * self.sr * rate)).min(1.0);
         }
-        let l = hermite(&self.ch[0], pos) * g;
-        let r = if self.stereo() { hermite(&self.ch[1], pos) * g } else { l };
+        let l = hermite(&z.ch[0], pos) * g;
+        let r = if z.ch.len() == 2 { hermite(&z.ch[1], pos) * g } else { l };
         Some([l, r])
     }
 }
@@ -243,21 +369,27 @@ pub fn sound_for(spec: &SamplerSpec, samples: &std::collections::HashMap<String,
     use std::sync::{Mutex, Weak};
     static CACHE: Mutex<Vec<(String, Weak<SamplerSound>)>> = Mutex::new(Vec::new());
     let sample = samples.get(&spec.take_id)?;
-    let key = format!("{:?}|{:p}|{sample_rate}", spec, Arc::as_ptr(sample));
+    let mut key = format!("{:?}|{:p}|{sample_rate}", spec, Arc::as_ptr(sample));
+    for z in &spec.zones {
+        key += &format!("|{:p}", samples.get(&z.take_id).map(Arc::as_ptr).unwrap_or(std::ptr::null()));
+    }
     let mut cache = CACHE.lock().unwrap();
     cache.retain(|(_, w)| w.strong_count() > 0);
     if let Some(s) = cache.iter().find(|(k, _)| *k == key).and_then(|(_, w)| w.upgrade()) {
         return Some(s);
     }
-    let frames = sample.frames().min((MAX_SECONDS * sample_rate as f64) as usize);
-    let n = sample.channel_count().clamp(1, 2);
-    let ch: Vec<Vec<f32>> = if sample.disk.is_none() {
-        sample.channels.iter().take(n).map(|c| c[..frames.min(c.len())].to_vec()).collect()
-    } else {
-        let mut tap = sample.tap(true);
-        (0..n).map(|c| (0..frames).map(|i| tap.get(c, i)).collect()).collect()
+    let read = |sample: &crate::arrange::Sample| -> Vec<Vec<f32>> {
+        let frames = sample.frames().min((MAX_SECONDS * sample_rate as f64) as usize);
+        let n = sample.channel_count().clamp(1, 2);
+        if sample.disk.is_none() {
+            sample.channels.iter().take(n).map(|c| c[..frames.min(c.len())].to_vec()).collect()
+        } else {
+            let mut tap = sample.tap(true);
+            (0..n).map(|c| (0..frames).map(|i| tap.get(c, i)).collect()).collect()
+        }
     };
-    let s = Arc::new(SamplerSound::new(spec, ch, sample_rate));
+    let extra = spec.zones.iter().map(|z| samples.get(&z.take_id).map(|s| read(s))).collect();
+    let s = Arc::new(SamplerSound::with_zones(spec, read(sample), extra, sample_rate));
     cache.push((key, Arc::downgrade(&s)));
     Some(s)
 }
@@ -297,7 +429,7 @@ impl SamplerPlan {
             .iter()
             .filter(|n| n.length > 0.0 && n.start.is_finite())
             .filter_map(|n| {
-                let d = sound.duration(n.length, n.pitch);
+                let d = sound.duration(n.length, n.pitch, n.vel);
                 if d <= 0.0 {
                     return None;
                 }
@@ -376,7 +508,7 @@ mod tests {
         (0..n).map(|i| (i as f64 * f * 2.0 * std::f64::consts::PI / 48000.0).sin() as f32 * 0.5).collect()
     }
     fn spec(mode: Mode) -> SamplerSpec {
-        SamplerSpec { take_id: "t".into(), mode, root: 60.0, start: 0.0, end: 0.0, loop_on: false, loop_start: 0.0, loop_end: 0.0, attack: 0.005, decay: 0.1, sustain: 0.6, release: 0.1, cutoff: 20000.0, res: 0.0, gain_db: 0.0, slices: vec![] }
+        SamplerSpec { take_id: "t".into(), mode, root: 60.0, start: 0.0, end: 0.0, loop_on: false, loop_start: 0.0, loop_end: 0.0, attack: 0.005, decay: 0.1, sustain: 0.6, release: 0.1, cutoff: 20000.0, res: 0.0, gain_db: 0.0, slices: vec![], lo: 0, hi: 127, vel_lo: 0, vel_hi: 127, zones: vec![] }
     }
     fn note(start: f64, length: f64, pitch: f64) -> NoteSpec {
         NoteSpec { start, length, pitch, vel: 127.0, rel: 0.0, ch: 0 }
@@ -435,7 +567,7 @@ mod tests {
         let src: Vec<f32> = (0..48000).map(|i| i as f32 / 48000.0).collect();
         let s = SamplerSound::new(&spec(Mode::Oneshot), vec![src.clone()], 48000);
         assert!(s.voice(30000, 0.01, 90.0, 127.0).is_some());
-        assert!((s.duration(0.01, 60.0) - 1.0).abs() < 1e-9);
+        assert!((s.duration(0.01, 60.0, 127.0) - 1.0).abs() < 1e-9);
         let mut sp = spec(Mode::Slice);
         sp.slices = vec![0.0, 0.25, 0.5];
         let s = SamplerSound::new(&sp, vec![src.clone()], 48000);
@@ -475,5 +607,81 @@ mod tests {
         p.render(0, 0, 0.0, &mut m, &mut l, &mut r);
         assert!(m.iter().all(|v| *v == 0.0));
         assert!((l[1000] - 0.5).abs() < 1e-6 && (r[1000] + 0.25).abs() < 1e-6);
+    }
+
+    fn zone(take: &str, root: f64, lo: u8, hi: u8, vel_lo: u8, vel_hi: u8) -> ZoneSpec {
+        ZoneSpec { take_id: take.into(), root, lo, hi, vel_lo, vel_hi, start: 0.0, end: 0.0, loop_on: false, loop_start: 0.0, loop_end: 0.0, gain_db: 0.0 }
+    }
+
+    #[test]
+    fn zones_kiezen_op_noot_en_aanslag() {
+        // Drie bronnen met een vaste waarde, zodat je hoort welke zone speelt. Hoofdgeluid tot noot 59 (0,1), zone 1
+        // vanaf 60 zacht tot aanslag 64 (0,2), zone 2 vanaf 60 hard vanaf 65 (0,4), met -6,0206 dB (half zo hard).
+        let mut sp = spec(Mode::Oneshot);
+        sp.hi = 59;
+        sp.zones = vec![zone("a", 60.0, 60, 127, 0, 64), ZoneSpec { gain_db: -20.0 * 2f64.log10(), ..zone("b", 60.0, 60, 127, 65, 127) }];
+        let s = SamplerSound::with_zones(&sp, vec![vec![0.1; 4800]], vec![Some(vec![vec![0.2; 4800]]), Some(vec![vec![0.4; 4800]])], 48000);
+        let at = |p: f64, v: f64| s.voice(1000, 0.05, p, v).map(|x| x[0]);
+        assert!((at(48.0, 127.0).unwrap() - 0.1).abs() < 1e-6);
+        assert!((at(60.0, 64.0).unwrap() - 0.2 * 64.0 / 127.0).abs() < 1e-6);
+        assert!((at(72.0, 65.0).unwrap() - 0.4 * 0.5 * 65.0 / 127.0).abs() < 1e-6);
+        // Aanslag 64,4 rondt af naar 64: de zachte laag.
+        assert!((at(60.0, 64.4).unwrap() - 0.2 * 64.4 / 127.0).abs() < 1e-6);
+        // Een zone zonder take valt weg: noot 60 hard is stil.
+        let s2 = SamplerSound::with_zones(&sp, vec![vec![0.1; 4800]], vec![Some(vec![vec![0.2; 4800]]), None], 48000);
+        assert!(s2.voice(1000, 0.05, 60.0, 100.0).is_none() && s2.duration(0.05, 60.0, 100.0) == 0.0);
+    }
+
+    #[test]
+    fn lagen_tellen_op_en_de_langste_bepaalt_de_duur() {
+        // Hoofdgeluid 0,1 s (4800) en zone 1 0,5 s (24000) over het hele bereik: samen 0,3, daarna alleen 0,2.
+        let mut sp = spec(Mode::Oneshot);
+        sp.zones = vec![zone("a", 60.0, 0, 127, 0, 127)];
+        let s = SamplerSound::with_zones(&sp, vec![vec![0.1; 4800]], vec![Some(vec![vec![0.2; 24000]])], 48000);
+        assert!((s.voice(1000, 0.05, 60.0, 127.0).unwrap()[0] - 0.3).abs() < 1e-6);
+        assert!((s.voice(10000, 0.05, 60.0, 127.0).unwrap()[0] - 0.2).abs() < 1e-6);
+        assert!((s.duration(0.05, 60.0, 127.0) - 0.5).abs() < 1e-6);
+        // Classic: elke zone zijn eigen root. Zone 1 met root 72 op noot 72 leest op ware snelheid.
+        let src: Vec<f32> = (0..48000).map(|i| i as f32 / 48000.0).collect();
+        let mut sp = spec(Mode::Classic);
+        sp.attack = 0.0;
+        sp.sustain = 1.0;
+        sp.hi = 65;
+        sp.zones = vec![zone("a", 72.0, 66, 127, 0, 127)];
+        let s = SamplerSound::with_zones(&sp, vec![src.clone()], vec![Some(vec![src.clone()])], 48000);
+        assert!((s.voice(1000, 1.0, 72.0, 127.0).unwrap()[0] - src[1000] as f64).abs() < 1e-6);
+        assert!((s.voice(1000, 1.0, 65.0, 127.0).unwrap()[0] - src[(1000.0 * 2f64.powf(5.0 / 12.0)) as usize] as f64).abs() < 1e-4);
+    }
+
+    #[test]
+    fn slice_kent_alleen_het_hoofdgeluid_en_mono_zone_in_stereo() {
+        let mut sp = spec(Mode::Slice);
+        sp.hi = 10; // telt niet in slice
+        sp.zones = vec![zone("a", 60.0, 0, 127, 0, 127)];
+        let s = SamplerSound::with_zones(&sp, vec![vec![0.1; 4800]], vec![Some(vec![vec![0.2; 4800]])], 48000);
+        assert!((s.voice(1000, 0.05, 36.0, 127.0).unwrap()[0] - 0.1).abs() < 1e-6);
+        // Een stereo-hoofdgeluid en een mono zone: de zone komt in beide kanten.
+        let mut sp = spec(Mode::Oneshot);
+        sp.zones = vec![zone("a", 60.0, 0, 127, 0, 127)];
+        let s = Arc::new(SamplerSound::with_zones(&sp, vec![vec![0.5; 4800], vec![-0.25; 4800]], vec![Some(vec![vec![0.1; 4800]])], 48000));
+        assert!(s.stereo());
+        let p = SamplerPlan::new(s, &[note(0.0, 0.05, 60.0)]);
+        let (mut m, mut l, mut r) = (vec![0f32; 4800], vec![0f32; 4800], vec![0f32; 4800]);
+        p.render(0, 0, 0.0, &mut m, &mut l, &mut r);
+        assert!((l[1000] - 0.6).abs() < 1e-6 && (r[1000] + 0.15).abs() < 1e-6);
+    }
+
+    #[test]
+    fn met_zones_in_stukjes_is_hetzelfde_als_in_een_keer() {
+        let mut sp = spec(Mode::Classic);
+        sp.cutoff = 3000.0;
+        sp.hi = 62;
+        sp.zones = vec![ZoneSpec { loop_on: true, loop_start: 0.1, loop_end: 0.3, ..zone("a", 67.0, 63, 127, 0, 90) }, zone("b", 67.0, 63, 127, 91, 127)];
+        let s = Arc::new(SamplerSound::with_zones(&sp, vec![sine(48000, 440.0)], vec![Some(vec![sine(48000, 330.0)]), Some(vec![sine(48000, 550.0)])], 48000));
+        let notes = [note(0.0, 1.2, 60.0), NoteSpec { vel: 80.0, ..note(0.2, 0.9, 70.0) }, note(0.25, 0.5, 64.0)];
+        let whole = render(&SamplerPlan::new(s.clone(), &notes), 96000, 96000);
+        let parts = render(&SamplerPlan::new(s, &notes), 96000, 211);
+        assert_eq!(whole, parts);
+        assert!(whole[(0.9 * 48000.0) as usize..].iter().any(|v| v.abs() > 0.05), "de lus van zone 1 klinkt door");
     }
 }

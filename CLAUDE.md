@@ -1129,6 +1129,13 @@ nooit een tweede.
   in `src/lib/audioToMidi.ts` (`melodyNotes` uit `engine_take_pitch`, `drumNotes`/`classifyHit` op `CLASSIFY_SR` uit de
   transiënten, `chordNotes` uit Detect chords per tel, `toNotes`). Nieuw spoor eronder met één blok, één undo-stap. Test:
   `verify-audiotomidi.ts`, `.qa-out/site/tomidi.mjs`.
+  **Zones** (app 0.197.0, multisample en aanslaglagen, zoals EXS24 en Kontakt): het hoofdgeluid is zone 0 (bereik in `lo`,
+  `hi`, `vlo`, `vhi`), `zones` (`SamplerZone`: take, root, bereik, stuk, lus, gain) zijn er meer; een noot speelt elke
+  zone waar hij in valt, opgeteld; ADSR, filter en gain voor de som. `zonesOf`/`withZones`, `spreadKeys` (Map keys),
+  `layerVelocity`, `rootFromName` (ook voor een nieuwe sampler) in sampler.ts. Motor: `ZoneSpec`, `Zone`, `duration`
+  kent de aanslag. Venster: kaart, tab per zone, + of slepen voegt zones toe (`addSamplerZones`). `specTakes` neemt de
+  takes van de zones mee. Een verandering: ook in `samplerMix` van parity.mjs. Testen: `sampler::`, `verify-sampler.ts`,
+  parity `sampler` (spoor sm4), `.qa-out/site/samplerzones.mjs`.
 - **Automation-stand** (3-12-2026, zoals Bitwig 6): commando `autoFocus` (OhMyDAW-set Alt+A, View > "Automation follows
   touch", ook in het macOS-menu). `src/lib/autoFocus.ts`: `focusOf` maakt van een lijn een parameter los van het spoor
   (volume, pan, send naar hetzelfde doel, de n-de compressor enz.), `focusLanes` geeft per spoor de lijn. In EditWindow

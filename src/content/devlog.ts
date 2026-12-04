@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.197.0",
+    title: "Multisampled instruments in the sampler",
+    items: [
+      "Drop more samples on the sampler window to add zones. Each zone has its own root note, key range and velocity range, and the root is read from the file name (Piano C4, Cello A#2).",
+      "Map keys spreads the zones over the keyboard, Layer velocity splits zones on the same keys into soft and hard layers. Zones that overlap play together.",
+    ],
+    media: [{ src: "/devlog/sampler-zones.jpg", alt: "The sampler with a zone map, four zones and their key and velocity ranges" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.196.0",
     title: "Export video with your mix",
     items: [

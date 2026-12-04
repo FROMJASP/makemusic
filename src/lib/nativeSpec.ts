@@ -207,7 +207,7 @@ export function trackNotes(song: SongData, tr: TrackSpec, map: TimeMap) {
 
 /** Alle takes die de motor voor dit arrangement nodig heeft: van de regions en van de samplers. */
 export function specTakes(spec: ArrangementSpec): string[] {
-  return [...new Set(spec.tracks.flatMap((t) => [...t.regions.map((r) => r.takeId), ...(t.instrument?.type === "sampler" ? [t.instrument.takeId] : [])]))];
+  return [...new Set(spec.tracks.flatMap((t) => [...t.regions.map((r) => r.takeId), ...(t.instrument?.type === "sampler" ? [t.instrument.takeId, ...(t.instrument.zones ?? []).map((z) => z.takeId)] : [])]))];
 }
 
 /** Het instrument van een spoor zoals de motor het krijgt (de drumkit niet: die gaat als stem). */

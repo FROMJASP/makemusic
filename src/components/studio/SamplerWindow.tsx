@@ -2,35 +2,50 @@
 
 // De sampler (docs/sampler.md): golfvorm met start, eind, lus en stukjes (te slepen), modus, root, ADSR, filter en gain.
 // Het rekenen gebeurt in de motor (engine/src/sampler.rs); dit venster verandert alleen het instrument in het project.
+// Zones (multisample, aanslaglagen): een kaart van noten tegen aanslag, een tab per zone; de golfvorm, root en lus horen
+// bij de gekozen zone. Een sample op het venster slepen (of +) voegt een zone toe.
 
 import { useEffect, useRef, useState } from "react";
 import type { Take } from "@/db/schema";
 import { SMP } from "@/i18n/sampler";
-import { DEFAULT_ADSR, noteName, OPEN, SAMPLER_MODES, SLICE_BASE, type SamplerInstrument } from "@/lib/sampler";
+import { DEFAULT_ADSR, layerVelocity, noteName, OPEN, SAMPLER_MODES, SLICE_BASE, spreadKeys, withZones, zonesOf, type SamplerInstrument, type SamplerZone } from "@/lib/sampler";
+import { SAMPLE_DRAG } from "@/lib/sampleLibrary";
 import { rangePeaks } from "@/lib/wavePeaks";
+import { TAKE_DRAG } from "./ClipsList";
 import { useDragWindow } from "./useDragWindow";
 import "./sampler.css";
 
 type Marker = "start" | "end" | "loopStart" | "loopEnd" | `slice:${number}`;
 
-export function SamplerWindow({ inst, take, seconds, onChange, onDetect, onClose }: {
+export function SamplerWindow({ inst, takeOf, secondsOf, onChange, onDetect, onAddZones, onClose }: {
   inst: SamplerInstrument;
-  take: Take | null;
-  /** Lengte van de take in seconden. */
-  seconds: number;
+  takeOf(id: string): Take | null;
+  /** Lengte van een take in seconden. */
+  secondsOf(take: Take | null): number;
   onChange(next: SamplerInstrument): void;
   onDetect(): void;
+  /** Samples erbij als zones (gesleept of gekozen). */
+  onAddZones(dt: DataTransfer): void;
   onClose(): void;
 }) {
   const win = useDragWindow("sampler", 560);
   const cv = useRef<HTMLCanvasElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [peaks, setPeaks] = useState<Float32Array[] | null>(null);
   const [drag, setDrag] = useState<Marker | null>(null);
   const [near, setNear] = useState(false);
-  const dur = Math.max(0.001, seconds);
-  const start = inst.start ?? 0;
-  const end = inst.end ?? dur;
-  const loop = inst.loop ?? { on: false, start, end };
+  const [dropOver, setDropOver] = useState(false);
+  const [pick, setPick] = useState(0);
+  const zones = zonesOf(inst);
+  const sliced = inst.mode === "slice";
+  const zi = sliced ? 0 : Math.min(pick, zones.length - 1);
+  const zone = zones[zi];
+  const take = takeOf(zone.take);
+  const setZone = (patch: Partial<SamplerZone>) => onChange(withZones(inst, zones.map((z, k) => (k === zi ? { ...z, ...patch } : z))));
+  const dur = Math.max(0.001, secondsOf(take));
+  const start = zone.start ?? 0;
+  const end = zone.end ?? dur;
+  const loop = zone.loop ?? { on: false, start, end };
   const adsr = inst.adsr ?? DEFAULT_ADSR;
   const filter = inst.filter ?? { cutoff: OPEN, res: 0 };
 
@@ -108,10 +123,10 @@ export function SamplerWindow({ inst, take, seconds, onChange, onDetect, onClose
     return best?.[0] ?? null;
   };
   const move = (k: Marker, t: number) => {
-    if (k === "start") onChange({ ...inst, start: Math.min(t, end - 0.001) });
-    else if (k === "end") onChange({ ...inst, end: Math.max(t, start + 0.001) });
-    else if (k === "loopStart") onChange({ ...inst, loop: { ...loop, start: Math.min(t, loop.end - 0.001) } });
-    else if (k === "loopEnd") onChange({ ...inst, loop: { ...loop, end: Math.max(t, loop.start + 0.001) } });
+    if (k === "start") setZone({ start: Math.min(t, end - 0.001) });
+    else if (k === "end") setZone({ end: Math.max(t, start + 0.001) });
+    else if (k === "loopStart") setZone({ loop: { ...loop, start: Math.min(t, loop.end - 0.001) } });
+    else if (k === "loopEnd") setZone({ loop: { ...loop, end: Math.max(t, loop.start + 0.001) } });
     else {
       const i = Number(k.split(":")[1]);
       const s = [...(inst.slices ?? [])];
@@ -129,13 +144,104 @@ export function SamplerWindow({ inst, take, seconds, onChange, onDetect, onClose
   );
   // Filter op een log-schaal: 0 is 20 Hz, 1 is open.
   const cutPos = Math.log(filter.cutoff / 20) / Math.log(OPEN / 20);
+  const canDrop = (dt: DataTransfer) => !sliced && (dt.types.includes(SAMPLE_DRAG) || dt.types.includes(TAKE_DRAG) || dt.types.includes("Files"));
+  const range = (label: string, lo: number, hi: number, set: (lo: number, hi: number) => void, names: boolean) => (
+    <span className="smprange">
+      <span>{label}</span>
+      <input type="number" min={0} max={127} value={lo} onChange={(e) => set(clamp7(e.target.value), hi)} />
+      <i>–</i>
+      <input type="number" min={0} max={127} value={hi} onChange={(e) => set(lo, clamp7(e.target.value))} />
+      {names && <em>{noteName(lo)}–{noteName(hi)}</em>}
+    </span>
+  );
   return (
-    <div className="smpwin" role="dialog" aria-label={SMP.title} style={win.style} onKeyDown={(e) => e.key === "Escape" && onClose()} tabIndex={-1}>
+    <div
+      className={`smpwin ${dropOver ? "dropover" : ""}`}
+      role="dialog"
+      aria-label={SMP.title}
+      style={win.style}
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      tabIndex={-1}
+      onDragOver={(e) => {
+        if (!canDrop(e.dataTransfer)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setDropOver(true);
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropOver(false)}
+      onDrop={(e) => {
+        if (!canDrop(e.dataTransfer)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setDropOver(false);
+        setPick(zones.length);
+        onAddZones(e.dataTransfer);
+      }}
+    >
       <div className="wt" {...win.handle}>
         <span>{SMP.title}</span>
-        <span className="nm">{inst.name ?? take?.name ?? ""}</span>
+        <span className="nm">{zone.name ?? take?.name ?? ""}</span>
         <button className="b dark" onClick={onClose} aria-label={SMP.close}>×</button>
       </div>
+      {!sliced && (
+        <>
+          <ZoneMap zones={zones} pick={zi} onPick={setPick} />
+          <div className="smpzones">
+            {zones.map((z, k) => (
+              <button key={k} className={`b ${k === zi ? "on" : "dark"}`} data-zone={k} title={z.name ?? takeOf(z.take)?.name ?? ""} onClick={() => setPick(k)}>
+                {noteName(z.root)}
+              </button>
+            ))}
+            <button className="b dark" data-add title={SMP.addZone} onClick={() => fileRef.current?.click()}>+</button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.ogg"
+              multiple
+              hidden
+              onChange={(e) => {
+                const dt = new DataTransfer();
+                for (const f of e.target.files ?? []) dt.items.add(f);
+                e.target.value = "";
+                if (dt.files.length) {
+                  setPick(zones.length);
+                  onAddZones(dt);
+                }
+              }}
+            />
+            {zones.length > 1 && (
+              <>
+                <button className="b dark" data-act="keys" onClick={() => onChange(spreadKeys(inst))}>{SMP.mapKeys}</button>
+                <button className="b dark" data-act="vel" onClick={() => onChange(layerVelocity(inst))}>{SMP.layerVel}</button>
+              </>
+            )}
+          </div>
+          <div className="smprow">
+            {range(SMP.keys, zone.lo, zone.hi, (lo, hi) => setZone({ lo: Math.min(lo, hi), hi: Math.max(lo, hi) }), true)}
+            {range(SMP.vel, zone.vlo, zone.vhi, (lo, hi) => setZone({ vlo: Math.min(lo, hi), vhi: Math.max(lo, hi) }), false)}
+            {zi > 0 && (
+              <>
+                <span className="smpzgain">
+                  <input type="range" min={-36} max={12} step={0.5} value={zone.gain ?? 0} onChange={(e) => setZone({ gain: Number(e.target.value) || undefined })} aria-label={SMP.gain} />
+                  <em>{(zone.gain ?? 0).toFixed(1)} dB</em>
+                </span>
+                <button
+                  className="b dark"
+                  data-act="remove"
+                  aria-label={SMP.removeZone}
+                  title={SMP.removeZone}
+                  onClick={() => {
+                    onChange(withZones(inst, zones.filter((_, k) => k !== zi)));
+                    setPick(zi - 1);
+                  }}
+                >
+                  ×
+                </button>
+              </>
+            )}
+          </div>
+        </>
+      )}
       <canvas
         ref={cv}
         className={near || drag ? "grab" : ""}
@@ -160,9 +266,9 @@ export function SamplerWindow({ inst, take, seconds, onChange, onDetect, onClose
         {inst.mode === "classic" && (
           <>
             <span>{SMP.root}</span>
-            <input type="number" min={0} max={127} value={inst.root ?? 60} onChange={(e) => onChange({ ...inst, root: Math.max(0, Math.min(127, Math.round(Number(e.target.value)) || 0)) })} />
-            <em>{noteName(inst.root ?? 60)}</em>
-            <button className={`b ${loop.on ? "on" : "dark"}`} onClick={() => onChange({ ...inst, loop: { ...loop, on: !loop.on } })}>{SMP.loop}</button>
+            <input type="number" min={0} max={127} value={zone.root} onChange={(e) => setZone({ root: clamp7(e.target.value) })} />
+            <em>{noteName(zone.root)}</em>
+            <button className={`b ${loop.on ? "on" : "dark"}`} onClick={() => setZone({ loop: { ...loop, on: !loop.on } })}>{SMP.loop}</button>
           </>
         )}
         {inst.mode === "slice" && (
@@ -186,5 +292,39 @@ export function SamplerWindow({ inst, take, seconds, onChange, onDetect, onClose
         {num(SMP.gain, inst.gain ?? 0, -36, 12, 0.5, `${(inst.gain ?? 0).toFixed(1)} dB`, (v) => onChange({ ...inst, gain: v }))}
       </div>
     </div>
+  );
+}
+
+const clamp7 = (v: string) => Math.max(0, Math.min(127, Math.round(Number(v)) || 0));
+
+/** De zones als vakken: noten van links naar rechts, aanslag van onder naar boven. Klik kiest de bovenste onder de muis. */
+function ZoneMap({ zones, pick, onPick }: { zones: SamplerZone[]; pick: number; onPick(k: number): void }) {
+  const W = 128;
+  const H = 128;
+  return (
+    <svg
+      className="smpmap"
+      viewBox={`0 0 ${W} ${H}`}
+      preserveAspectRatio="none"
+      onPointerDown={(e) => {
+        const b = e.currentTarget.getBoundingClientRect();
+        const key = ((e.clientX - b.left) / b.width) * W;
+        const vel = 127 - ((e.clientY - b.top) / b.height) * H;
+        for (let k = zones.length - 1; k >= 0; k--) {
+          const z = zones[k];
+          if (key >= z.lo && key < z.hi + 1 && vel >= z.vlo - 0.5 && vel <= z.vhi + 0.5) return onPick(k);
+        }
+      }}
+    >
+      {[0, 12, 24, 36, 48, 60, 72, 84, 96, 108, 120].map((c) => (
+        <line key={c} x1={c} x2={c} y1={0} y2={H} className="oct" />
+      ))}
+      {zones.map((z, k) => (
+        <rect key={k} data-zone={k} className={k === pick ? "on" : ""} x={z.lo} width={z.hi - z.lo + 1} y={127 - z.vhi} height={z.vhi - z.vlo + 1} />
+      ))}
+      {zones.map((z, k) => (
+        <line key={`r${k}`} className={`root ${k === pick ? "on" : ""}`} x1={z.root + 0.5} x2={z.root + 0.5} y1={127 - z.vhi} y2={128 - z.vlo} />
+      ))}
+    </svg>
   );
 }

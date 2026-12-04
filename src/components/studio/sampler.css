@@ -14,6 +14,21 @@
 .studio .smpwin .smpgrid label { display: grid; grid-template-columns: 34px minmax(0, 1fr) 56px; align-items: center; gap: 6px; }
 .studio .smpwin .smpgrid input[type=range] { width: 100%; min-width: 0; }
 .studio .smpwin .smpgrid label em { font-style: normal; text-align: right; color: var(--ink2); }
+.studio .smpwin.dropover { outline: 2px solid var(--hl); outline-offset: -2px; }
+.studio .smpwin .smpmap { display: block; width: 100%; height: 44px; background: #151517; border-radius: 4px; margin-bottom: 6px; cursor: var(--cur-pointer, pointer); }
+.studio .smpwin .smpmap .oct { stroke: rgba(255,255,255,.06); stroke-width: .3; vector-effect: non-scaling-stroke; }
+.studio .smpwin .smpmap rect { fill: color-mix(in srgb, var(--hl) 22%, transparent); stroke: color-mix(in srgb, var(--hl) 55%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.studio .smpwin .smpmap rect.on { fill: color-mix(in srgb, var(--hl) 45%, transparent); stroke: var(--hl); }
+.studio .smpwin .smpmap .root { stroke: rgba(255,255,255,.35); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.studio .smpwin .smpmap .root.on { stroke: #fff; }
+.studio .smpwin .smpzones { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.studio .smpwin .smpzones .b { min-width: 34px; }
+.studio .smpwin .smprange { display: inline-flex; align-items: center; gap: 4px; }
+.studio .smpwin .smprange i { font-style: normal; }
+.studio .smpwin .smprange em, .studio .smpwin .smpzgain em { font-style: normal; color: var(--ink2); }
+.studio .smpwin .smprange input[type=number] { width: 44px; }
+.studio .smpwin .smpzgain { display: inline-flex; align-items: center; gap: 6px; }
+.studio .smpwin .smpzgain input { width: 90px; }
 .studio .hd.smpdrop { outline: 2px solid var(--hl); outline-offset: -2px; position: relative; }
 .studio .hd.smpdrop::after { content: attr(data-drop); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); color: var(--hl); font-weight: 700; font-size: 11px; letter-spacing: .05em; pointer-events: none; }
 /* Sample-pads in de drumsequencer (DrumEditor.tsx). */

@@ -69,6 +69,37 @@ lichtende kop als je erboven bent); noot 36 heet in OhMyDAW C2 (C4 = 60), waar S
 filtertoestand). Gemeten: `verify:parity` variant `sampler` -99,8 dB (zonder de losse rekensom -0,7 dB: de sampler klinkt
 echt). Testen: `cargo test -p ohmydaw-engine sampler::`, `scripts/verify-sampler.ts`, `.qa-out/site/sampler.mjs`.
 
+### Zones: multisample en aanslaglagen (app 0.197.0)
+
+Stap 7 van de lijst na `docs/gaten.md`: "Sampler: velocity-lagen en meer samples per noot (multisample)". Zoals de zones
+van Logic Sampler (EXS24) en Kontakt.
+
+- **In het project**: het hoofdgeluid (`take`, `root`, `start`, `end`, `loop`) is zone 0, met zijn bereik in `lo`, `hi`
+  (noten) en `vlo`, `vhi` (aanslag); `zones` zijn er meer, elk `{ take, name, root, lo, hi, vlo, vhi, start, end, loop,
+  gain }` (`SamplerZone` in `src/lib/sampler.ts`, hoogstens 127). `zonesOf` geeft ze op een rij, `withZones` zet ze terug
+  (standaarden blijven weg, dus een sampler zonder zones houdt precies dezelfde spec en afdruk).
+- **Klinken**: een noot laat elke zone klinken waar hij in valt (noot en aanslag afgerond, grenzen erbij), opgeteld:
+  zo maak je ook lagen die tegelijk klinken. Elke zone heeft zijn eigen root, stuk, lus en volume; ADSR, filter en
+  gain gelden voor de som (het filter is lineair, dus één filter op de som is hetzelfde als een filter per zone). Een
+  noot klinkt zo lang als zijn langste zone. Slice kent alleen het hoofdgeluid.
+- **Motor**: `SamplerSpec` krijgt `lo`, `hi`, `velLo`, `velHi` en `zones` (`ZoneSpec`), `SamplerSound` een lijst `Zone`;
+  `sound_for` leest de take van elke zone (een ontbrekende take: die zone valt weg). Live spelen werkt vanzelf (de stem
+  rekent met het hele geluid); `duration` kent nu de aanslag.
+- **Gereedschap**: `spreadKeys` (Map keys) verdeelt de toetsen tot halverwege de volgende root (zones met dezelfde root
+  zijn lagen en delen hun bereik; een toets precies in het midden hoort bij de lagere); `layerVelocity` (Layer velocity)
+  verdeelt de aanslag gelijk over zones met hetzelfde toetsbereik, de eerste is de zachtste (laag j van n tot
+  round(127 (j + 1) / n)); `rootFromName` leest de root uit de bestandsnaam ("Piano C4", "Cello_A#2", "bass-Eb1",
+  "Cs3"; C4 = 60), ook voor een nieuwe sampler.
+- **Scherm**: in het venster een kaart (noten van links naar rechts, aanslag van onder naar boven; klik kiest), een
+  tab per zone met zijn root, + kiest bestanden, samples op het venster slepen voegt zones toe (meer tegelijk mag,
+  `addSamplerZones` in EditWindow, één undo-stap). Golfvorm, root, lus, Keys en Vel horen bij de gekozen zone; een extra
+  zone heeft een eigen volume en ×.
+- **Testen**: `cargo test -p ohmydaw-engine sampler::` (zones kiezen, lagen tellen op, slice, mono zone in stereo, in
+  stukjes gelijk), `scripts/verify-sampler.ts` (met de hand: verdelen, lagen, root uit de naam, spec, rondgang),
+  `verify:parity` variant `sampler` met een vierde spoor met zones (-100 dB; zonder de zones in de losse rekensom
+  -9,8 dB, dus ze klinken echt), `.qa-out/site/samplerzones.mjs`.
+- **Nog niet**: overvloeien tussen lagen (velocity crossfade), round robin, zones in een drum-pad.
+
 ## 2. Drum-pads met samples
 
 `Pad` (drums.ts) krijgt `sample?: { take, start?, end? }` en `pitch` (halve tonen), `decay` (ms, 0 is de hele sample),
@@ -114,5 +145,5 @@ kick/snare/hi-hat, een akkoordenreeks), `.qa-out/site/tomidi.mjs`.
 ## Nog niet
 
 Audio naar MIDI met meer drumsoorten (toms, bekkens) en een eigen gevoeligheid, melodie met aanslag uit de luidheid,
-meerdere samples per instrument (zones, velocity-lagen), opnemen in de sampler (Recorder), warpen in de sampler,
+overvloeien tussen aanslaglagen en round robin, opnemen in de sampler (Recorder), warpen in de sampler,
 filterenvelope en LFO in de sampler (modulatoren werken wel op het spoor), polyfone aftertouch.

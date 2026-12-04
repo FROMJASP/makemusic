@@ -194,7 +194,7 @@ import { TOMIDI } from "@/i18n/toMidi";
 import { CLASSIFY_SR, chordNotes, drumNotes, melodyNotes, toNotes, type RawNote } from "@/lib/audioToMidi";
 import { SamplerWindow } from "./SamplerWindow";
 import { SMP } from "@/i18n/sampler";
-import { newSampler, slicesFrom } from "@/lib/sampler";
+import { addZone, newSampler, slicesFrom } from "@/lib/sampler";
 import { araFeature, araInsert, isAraEffect } from "@/lib/ara";
 import { ARA } from "@/i18n/ara";
 import { ScriptHost } from "./ScriptHost";
@@ -5516,6 +5516,31 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setSelected(trackId);
     setSamplerOpen(trackId);
   }
+  /** Samples als zones erbij (docs/sampler.md, zones): elk bestand wordt een take, de root uit de naam. Eén undo-stap. */
+  async function addSamplerZones(trackId: string, dt: DataTransfer) {
+    // Meer bestanden tegelijk: elk apart door takeFromDrop (die neemt er één).
+    const parts: DataTransfer[] = [];
+    const files = [...dt.files];
+    if (dt.getData(TAKE_DRAG) || dt.getData(SAMPLE_DRAG) || files.length <= 1) parts.push(dt);
+    else
+      for (const f of files) {
+        const one = new DataTransfer();
+        one.items.add(f);
+        parts.push(one);
+      }
+    const got: Take[] = [];
+    for (const p of parts) {
+      const t = await takeFromDrop(trackId, p);
+      if (t) got.push(t);
+    }
+    if (!got.length) return;
+    updateTrack(trackId, (x) => {
+      if (x.instrument?.type !== "sampler") return;
+      let inst = x.instrument;
+      for (const t of got) inst = addZone(inst, t.id, t.name);
+      x.instrument = inst;
+    }, "Sampler zone");
+  }
   async function detectSlices(trackId: string) {
     const tr = tracks.find((t) => t.id === trackId);
     const inst = tr?.instrument;
@@ -10445,14 +10470,14 @@ tb("grid") && (
         const tr = tracks.find((t) => t.id === samplerOpen);
         const inst = tr?.instrument;
         if (!tr || inst?.type !== "sampler") return null;
-        const take = takes.find((t) => t.id === inst.take) ?? null;
         return (
           <SamplerWindow
             inst={inst}
-            take={take}
-            seconds={take ? takeSeconds(take) : 1}
+            takeOf={(id) => takes.find((t) => t.id === id) ?? null}
+            secondsOf={(t) => (t ? takeSeconds(t) : 1)}
             onChange={(next) => updateTrack(tr.id, (x) => void (x.instrument = next), "Sampler")}
             onDetect={() => void detectSlices(tr.id)}
+            onAddZones={(dt) => void addSamplerZones(tr.id, dt)}
             onClose={() => setSamplerOpen(null)}
           />
         );

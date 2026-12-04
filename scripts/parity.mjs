@@ -224,18 +224,29 @@ function samplerMix(m, sr, frames, samples) {
   const out = [new Float64Array(frames), new Float64Array(frames)];
   const master = 10 ** ((m.masterDb ?? 0) / 20);
   const MIN = 0.002;
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const chOf = (id) => {
+    const src = samples.find((s) => s.id === id);
+    return src ? src.channels.slice(0, 2).map((c) => new Float32Array(Buffer.from(c, "base64").buffer.slice(0)).subarray(0, Math.floor(600 * sr))) : null;
+  };
+  // Een zone in monsters (het hoofdgeluid is zone 0 met gain 1, zonder take valt een zone weg).
+  const zoneOf = (z, ch) => {
+    const len0 = ch[0].length;
+    const start = Math.min(Math.max(z.start, 0) * sr, len0);
+    const end = Math.max(z.end > 0 ? Math.min(z.end * sr, len0) : len0, start);
+    const ls = clamp(z.loopStart * sr, start, end);
+    const le = z.loopEnd > 0 ? clamp(z.loopEnd * sr, ls, end) : end;
+    return { ch, start, end, ls, le, loopOn: z.loopOn && le - ls >= 4, root: z.root, gain: z.gainDb ? 10 ** (z.gainDb / 20) : 1, lo: z.lo ?? 0, hi: z.hi ?? 127, vlo: z.velLo ?? 0, vhi: z.velHi ?? 127 };
+  };
   for (const tr of m.tracks) {
     const sp = tr.spec;
-    const src = samples.find((s) => s.id === sp.takeId);
-    const ch = src.channels.slice(0, 2).map((c) => new Float32Array(Buffer.from(c, "base64").buffer.slice(0)).subarray(0, Math.floor(600 * sr)));
-    const stereo = ch.length === 2;
-    const len0 = ch[0].length;
-    const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
-    const start = Math.min(Math.max(sp.start, 0) * sr, len0);
-    const end = Math.max(sp.end > 0 ? Math.min(sp.end * sr, len0) : len0, start);
-    const ls = clamp(sp.loopStart * sr, start, end);
-    const le = sp.loopEnd > 0 ? clamp(sp.loopEnd * sr, ls, end) : end;
-    const loopOn = sp.loopOn && le - ls >= 4;
+    const zones = [zoneOf({ ...sp, gainDb: 0 }, chOf(sp.takeId))];
+    for (const z of sp.zones ?? []) {
+      const c = chOf(z.takeId);
+      if (c) zones.push(zoneOf(z, c));
+    }
+    const stereo = zones.some((z) => z.ch.length === 2);
+    const { start, end } = zones[0];
     let edges = sp.slices.map((x) => clamp(x * sr, start, end)).filter((x) => x < end).sort((a, b) => a - b);
     edges = edges.filter((x, i) => i === 0 || Math.abs(x - edges[i - 1]) >= 1);
     if (!edges.length || edges[0] > start + 0.5) edges.unshift(start);
@@ -250,19 +261,24 @@ function samplerMix(m, sr, frames, samples) {
       const al = sn / (2 * q), a0 = 1 + al;
       f = [(1 - cs) / 2 / a0, (1 - cs) / a0, (1 - cs) / 2 / a0, (-2 * cs) / a0, (1 - al) / a0];
     }
-    const region = (p) => {
-      if (sp.mode === "classic") return [start, end, 2 ** ((p - sp.root) / 12), true];
-      if (sp.mode === "oneshot") return [start, end, 1, false];
+    const playing = (p, v) => (sp.mode === "slice" ? [zones[0]] : zones.filter((z) => Math.round(p) >= z.lo && Math.round(p) <= z.hi && Math.round(v) >= z.vlo && Math.round(v) <= z.vhi));
+    const region = (z, p) => {
+      if (sp.mode === "classic") return [z.start, z.end, 2 ** ((p - z.root) / 12), true];
+      if (sp.mode === "oneshot") return [z.start, z.end, 1, false];
       const k = Math.round(p) - 36;
       return k < 0 || k + 1 >= edges.length ? null : [edges[k], edges[k + 1], 1, false];
     };
     const held = (t) => (t < A ? t / A : t < A + D && D > 0 ? 1 - ((1 - S) * (t - A)) / D : S);
     const env = (t, len) => (t < len ? held(t) : Math.max(held(len) * (1 - (t - len) / R), 0));
-    const duration = (len, p) => {
-      const r = region(p);
-      if (!r) return 0;
-      const smp = (r[1] - r[0]) / r[2] / sr;
-      return r[3] ? (loopOn ? len + R : Math.min(len + R, smp)) : smp;
+    const duration = (len, p, v) => {
+      let d = 0;
+      for (const z of playing(p, v)) {
+        const r = region(z, p);
+        if (!r) continue;
+        const smp = (r[1] - r[0]) / r[2] / sr;
+        d = Math.max(d, r[3] ? (z.loopOn ? len + R : Math.min(len + R, smp)) : smp);
+      }
+      return d;
     };
     const herm = (s, x) => {
       const i = Math.floor(x), fr = x - i;
@@ -271,24 +287,33 @@ function samplerMix(m, sr, frames, samples) {
       const c = (y2 - y0) * 0.5;
       return y1 + fr * (c + fr * (y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3 + fr * (1.5 * (y1 - y2) + 0.5 * (y3 - y0))));
     };
-    const voice = (i, len, p, vel) => {
-      const r = region(p);
+    const zoneVoice = (z, i, len, p, vel) => {
+      const r = region(z, p);
       if (!r) return null;
       const [b, stop, rate, gated] = r;
       let pos = b + i * rate;
-      if (gated && loopOn && pos >= le) pos = ls + ((pos - ls) % (le - ls));
+      if (gated && z.loopOn && pos >= z.le) pos = z.ls + ((pos - z.ls) % (z.le - z.ls));
       else if (pos >= stop) return null;
       const t = i / sr;
-      let g = (gain * vel) / 127;
+      let g = ((gain * vel) / 127) * z.gain;
       if (gated) g *= env(t, len);
       else g *= Math.min(t / MIN, 1) * Math.min((stop - pos) / (MIN * sr * rate), 1);
-      const l = herm(ch[0], pos) * g;
-      return [l, stereo ? herm(ch[1], pos) * g : l];
+      const l = herm(z.ch[0], pos) * g;
+      return [l, z.ch.length === 2 ? herm(z.ch[1], pos) * g : l];
+    };
+    // De som van de zones die de noot laat klinken; null als ze allemaal voorbij zijn.
+    const voice = (i, len, p, vel) => {
+      let o = null;
+      for (const z of playing(p, vel)) {
+        const v = zoneVoice(z, i, len, p, vel);
+        if (v) o = o ? [o[0] + v[0], o[1] + v[1]] : [0 + v[0], 0 + v[1]];
+      }
+      return o;
     };
     const L = new Float64Array(frames), Rr = new Float64Array(frames), M = new Float64Array(frames);
     for (const n of tr.notes) {
       if (!(n.length > 0)) continue;
-      const d = duration(n.length, n.pitch);
+      const d = duration(n.length, n.pitch, n.vel);
       if (d <= 0) continue;
       const s0 = Math.round(n.start * sr);
       const e0 = s0 + Math.ceil(d * sr) + 1;

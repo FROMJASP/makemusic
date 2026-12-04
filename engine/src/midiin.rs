@@ -566,7 +566,7 @@ impl Live {
                             }
                         }
                         *out += ((x[0] + x[1]) * 0.5) as f32;
-                        if v.len.is_some() && at as f64 / self.sr > s.duration(len, v.key as f64) {
+                        if v.len.is_some() && at as f64 / self.sr > s.duration(len, v.key as f64, v.vel as f64) {
                             ended = true;
                             break;
                         }

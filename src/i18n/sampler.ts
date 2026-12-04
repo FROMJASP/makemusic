@@ -20,4 +20,10 @@ export const SMP = {
   close: "Close",
   menu: "Sampler…",
   open: "Open sampler",
+  keys: "Keys",
+  vel: "Vel",
+  addZone: "Add sample (or drop one here)",
+  removeZone: "Remove zone",
+  mapKeys: "Map keys",
+  layerVel: "Layer velocity",
 };

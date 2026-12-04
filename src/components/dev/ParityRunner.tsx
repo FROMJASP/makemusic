@@ -418,12 +418,18 @@ export function ParityRunner() {
           { id: "sm1", name: "Classic", channel: 0, armed: false, volumeDb: -2, pan: -0.3, instrument: { type: "sampler", take: "parity-t1", mode: "classic", root: 57, loop: { on: true, start: 0.5, end: 0.9 }, adsr: { a: 10, d: 150, s: 0.6, r: 200 }, filter: { cutoff: 2000, res: 0.3 }, gain: -3 } },
           { id: "sm2", name: "One-shot", channel: 0, armed: false, pan: 0.4, instrument: { type: "sampler", take: "parity-t2", mode: "oneshot", start: 0.2, end: 1.0 } },
           { id: "sm3", name: "Slices", channel: 0, armed: false, volumeDb: -4, instrument: { type: "sampler", take: "parity-t1", mode: "slice", slices: [0, 0.3, 0.7, 1.2] } },
+          // Zones: zacht en hard op de mono take onder noot 60 (de harde laag vanaf 0,1 s), de stereo take erboven met lus.
+          { id: "sm4", name: "Zones", channel: 0, armed: false, volumeDb: -3, pan: 0.2, instrument: { type: "sampler", take: "parity-t1", mode: "classic", root: 57, hi: 59, vhi: 80, adsr: { a: 5, d: 100, s: 0.7, r: 150 }, filter: { cutoff: 5000, res: 0.1 }, zones: [
+            { take: "parity-t1", root: 57, lo: 0, hi: 59, vlo: 81, vhi: 127, start: 0.1, gain: 2 },
+            { take: "parity-t2", root: 64, lo: 60, hi: 127, vlo: 0, vhi: 127, loop: { on: true, start: 0.3, end: 0.7 }, gain: -4 },
+          ] } },
         );
         song.midiClips = {
           ...song.midiClips,
           sm1: [{ id: "s1", start: 0, bars: 3, notes: [n("a", 57, 0, 3), n("b", 64, 2, 1.5, 90), n("c", 69, 4.5, 6, 127)] }],
           sm2: [{ id: "s2", start: 1, bars: 2, notes: [n("d", 60, 0, 0.25), n("e", 72, 3, 0.1, 70)] }],
           sm3: [{ id: "s3", start: 0.5, bars: 2, notes: [n("f", 36, 0, 1), n("g", 38, 1, 1), n("h", 37, 2.5, 0.5), n("i", 39, 4, 1), n("j", 40, 5, 1)] }],
+          sm4: [{ id: "s4", start: 0, bars: 3, notes: [n("k", 55, 0, 1, 60), n("l", 55, 1.5, 1, 120), n("m", 67, 2, 4, 100), n("o", 59, 3, 1.5, 81), n("q", 60, 6, 2, 80)] }],
         };
         const map = timeMap(song);
         samplerRef = {
