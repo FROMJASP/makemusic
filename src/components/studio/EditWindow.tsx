@@ -156,6 +156,9 @@ import { cleanSpotView, formatAt, formatSpan, type SpotView } from "@/lib/spotVi
 import { autoTrack, razorClear, razorCopy, razorDuplicate, razorMove, razorPaste, razorSplit, type RazorArea, type RazorClip } from "@/lib/razor";
 import { RazorLayer, razorOrder } from "./RazorLayer";
 import { ScrubLayer } from "./ScrubLayer";
+import { ArrangerRuler } from "./ArrangerRuler";
+import { ARR } from "@/i18n/arranger";
+import { deleteSection, moveSection, splitSection } from "@/lib/arranger";
 import { liveChain, needsRender, REGION_FX_TYPES, regionFxKey } from "@/lib/regionFx";
 import { RFX } from "@/i18n/regionFx";
 import { scrubNeedsMore, scrubSpan, snippetFrames } from "@/lib/scrub";
@@ -710,7 +713,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [loopDrag, setLoopDrag] = useState<{ start: number; to: number; moved: boolean } | null>(null);
   /** Welke linialen te zien zijn. */
   // Zonder eigen keuze: Bars|Beats bovenaan en de tijd onderaan (de standaard-workspace).
-  const [rulers, setRulers] = useState({ bars: true, minsec: true, key: false, chords: false, markers: false, tempo: false, meter: false, ...(saved0.rulers ?? {}) });
+  const [rulers, setRulers] = useState({ bars: true, minsec: true, key: false, chords: false, markers: false, tempo: false, meter: false, arranger: false, ...(saved0.rulers ?? {}) });
   /** Het raster in maten: 1, een kwart, een achtste, of uit (0). */
   const GRIDS = [1, 0.25, 0.125, 0];
   /** Het raster van voor rechtsklik-uit, om terug te zetten. */
@@ -4769,6 +4772,34 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     showPos(cursorRef.current);
   }
 
+  // Arranger-spoor (docs/arranger.md, arranger.ts): een deel met alles erin verplaatsen, kopiëren of weghalen.
+  function withRegionLists(d: SongData) {
+    const first = tracksOf(d)[0]?.id ?? firstTrackId;
+    for (const t of tracksOf(d)) {
+      if (d.regions?.[t.id]) continue;
+      const l = regionsOf(d, takesRef.current, t.id, first);
+      if (l.length) d.regions = { ...(d.regions ?? {}), [t.id]: l };
+    }
+  }
+  function arrangerMove(from: number, to: number, copy: boolean) {
+    if (recordingRef.current) return;
+    update((d) => {
+      withRegionLists(d);
+      moveSection(d, from, to, copy, (x) => regionTime(x, takesRef.current), () => crypto.randomUUID(), () => crypto.randomUUID());
+    }, copy ? "Copy section" : "Move section");
+  }
+  function arrangerDelete(i: number) {
+    if (recordingRef.current || data.sections.length < 2) return;
+    update((d) => {
+      withRegionLists(d);
+      deleteSection(d, i, { rt: regionTime(d, takesRef.current), newId: () => crypto.randomUUID() });
+    }, "Delete section");
+  }
+  async function arrangerRename(i: number) {
+    const v = await askText(ARR.renameAsk, { title: ARR.rename.replace("…", ""), value: data.sections[i]?.name ?? "" });
+    if (v) update((d) => void (d.sections[i] && (d.sections[i].name = v.slice(0, 40))), "Rename section");
+  }
+
   /** De gekozen regions (hun `pitch`) en MIDI-blokken (de noten) `st` halve tonen op of neer; een drumkit niet. */
   function transposeBy(st: number) {
     const { regions, clips } = pickedPieces();
@@ -5519,8 +5550,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const rulerItems = (): MenuItem[] => [
       { kind: "title", label: s.rulersTitle },
       // Elke liniaal mag uit, zolang er één over blijft.
-      ...(["bars", "minsec", "tempo", "meter", "key", "chords", "markers"] as const).map((k) => ({
-        label: { bars: s.barsBeats, minsec: s.minSec, tempo: TEMPO.tempoRuler, meter: TEMPO.meterRuler, key: s.keyRuler, chords: s.chords, markers: s.markers }[k],
+      ...(["bars", "minsec", "tempo", "meter", "key", "chords", "markers", "arranger"] as const).map((k) => ({
+        label: { bars: s.barsBeats, minsec: s.minSec, tempo: TEMPO.tempoRuler, meter: TEMPO.meterRuler, key: s.keyRuler, chords: s.chords, markers: s.markers, arranger: ARR.ruler }[k],
         checked: rulers[k],
         disabled: rulers[k] && Object.values(rulers).filter(Boolean).length === 1,
         onClick: () => setRulers((r) => ({ ...r, [k]: !r[k] })),
@@ -7902,6 +7933,12 @@ tb("grid") && (
                     {x.name}
                   </span>
                 ))}
+              </div>
+            </div>}
+            {rulers.arranger && <div className="lane ruler arrlane">
+              <div className="hd" onContextMenu={rulerMenu} />
+              <div className="tl" style={{ width }} title={ARR.hint} onContextMenu={rulerMenu}>
+                <ArrangerRuler blocks={sections} barW={barW} onMove={arrangerMove} onDelete={arrangerDelete} onRename={(i) => void arrangerRename(i)} onSplit={(bar) => update((d) => void splitSection(d, bar, () => crypto.randomUUID()), "Split section")} openMenu={(e, items) => ctx.open(e, items)} />
               </div>
             </div>}
             </div>

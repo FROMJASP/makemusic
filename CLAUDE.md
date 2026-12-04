@@ -701,6 +701,13 @@ nooit een tweede.
   bleef); een effect zonder deps plant wat nog gerekend moet (na undo of openen), mislukte sleutels niet opnieuw.
   Regionmenu REGION FX (`regionFxItems`), venster `openRegionFx` (FxWindow). Naam op de region krijgt "FX". Test met
   nagebootste motor: `.qa-out/site/regionfx.mjs` (`DEVLOG=1`).
+- **Arranger-spoor** (4-12-2026, app 0.138.0, alles in `docs/arranger.md`; zoals Studio One en Logic): liniaal Arranger
+  (`StudioState.rulers.arranger`, rechtsklik op een liniaal), `ArrangerRuler.tsx` (klasse van de baan `arrlane`, niet
+  `arranger`: die is van het vlak erin). Een deel slepen verhuist het met alles erin, Cmd/Ctrl kopieert, menu: Split here,
+  Rename, Duplicate, Delete section (Delete-toets op een gekozen blok ook), dubbelklik hernoemt. Rekenwerk
+  `src/lib/arranger.ts` (`sliceOf`, `pasteSlice`, `moveSection`, `deleteSection`, `splitSection`; `insertTime` met
+  `{ bars: false }` maakt lege tijd zonder maten in een deel), in `verify:theory` met `scripts/verify-arranger.ts`.
+  In EditWindow `arrangerMove`/`arrangerDelete`/`arrangerRename`, eerst `withRegionLists`. Test: `.qa-out/site/arranger.mjs`.
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

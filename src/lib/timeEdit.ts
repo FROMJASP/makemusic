@@ -295,7 +295,7 @@ function videoAudio(d: SongData) {
 }
 
 /** `n` hele maten stilte op maat `at`, over het hele stuk. Bewerkt `d` (een draft in `update`). */
-export function insertTime(d: SongData, at: number, n: number, ctx: TimeEditCtx): void {
+export function insertTime(d: SongData, at: number, n: number, ctx: TimeEditCtx, opts: { bars?: boolean } = {}): void {
   at = Math.max(0, Math.round(at));
   n = Math.round(n);
   if (n < 1) return;
@@ -310,7 +310,8 @@ export function insertTime(d: SongData, at: number, n: number, ctx: TimeEditCtx)
   if (d.mix?.masterAutomation) d.mix = { ...d.mix, masterAutomation: mapAutomation(d.mix.masterAutomation, (p) => insertPoints(p, at, n)) };
   if (map.tempos.length) d.tempos = insertTempos(map, at, n);
   if (map.meters.length) d.meters = insertMeters(map, at, n);
-  insertBars(d, at, n);
+  // Zonder `bars: false` komen er lege maten in het deel ervoor; de arranger zet er zelf een heel deel neer.
+  if (opts.bars !== false) insertBars(d, at, n);
   if (d.notes) d.notes = d.notes.map((x) => ({ ...x, doc: mapNoteDoc(x.doc, (p) => mapInsert(p, at, n, true)) }));
   if (d.loop) d.loop = rangeAfterInsert(d.loop, at, n);
   if (d.video) {

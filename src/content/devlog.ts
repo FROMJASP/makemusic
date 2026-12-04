@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.139.0",
+    title: "Arranger track",
+    items: [
+      "Turn on the Arranger ruler (right-click any ruler) to see your sections as blocks. Drag a block to move the whole section with everything in it: audio, MIDI, automation, tempo and chords. Hold Cmd (Ctrl on Windows) to copy it.",
+      "Right-click a block to split it where you clicked, rename it, duplicate it or delete it; deleting closes the gap.",
+    ],
+    media: [{ src: "/devlog/arranger.jpg", alt: "The Arranger ruler with three sections after moving one to the front" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.137.0",
     title: "Shuffle takes automation and tempo along",
     items: [

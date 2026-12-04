@@ -234,7 +234,7 @@ export interface StudioState {
   /** De lus (cycle) in de Bars|Beats-liniaal, los van de selectie. In maten, `to` telt niet mee. */
   loopRange?: { from: number; to: number } | null;
   /** Welke linialen te zien zijn (Bars|Beats altijd). */
-  rulers?: { bars?: boolean; minsec?: boolean; key?: boolean; chords?: boolean; markers?: boolean; tempo?: boolean; meter?: boolean };
+  rulers?: { bars?: boolean; minsec?: boolean; key?: boolean; chords?: boolean; markers?: boolean; tempo?: boolean; meter?: boolean; arranger?: boolean };
   /** De kanaalstrook van het gekozen spoor links in het Edit-venster, zoals de inspector van Logic. */
   inspector?: boolean;
   /** Hoogte van het klik- en akkoordspoor (`__click`, `__chords`). */
