@@ -164,6 +164,8 @@ import { PitchEditor } from "./PitchEditor";
 import { SttProgress } from "./SttProgress";
 import { ModulatorWindow } from "./ModulatorWindow";
 import { SessionWindow } from "./SessionWindow";
+import { TrackLane } from "./TrackLane";
+import { forwarders, liveSet } from "@/lib/latest";
 import { TOMIDI } from "@/i18n/toMidi";
 import { CLASSIFY_SR, chordNotes, drumNotes, melodyNotes, toNotes, type RawNote } from "@/lib/audioToMidi";
 import { SamplerWindow } from "./SamplerWindow";
@@ -8119,448 +8121,23 @@ tb("grid") && (
 
   };
 
-  return (
-    <div className={`studio ${hot.mapping ? "mapping" : ""} ${soloPanel ? "solo-panel" : ""}`} onContextMenu={panelHeadMenu}>
-      {(soloPanel || away.length > 0) && <style>{panelCss(soloPanel, away)}</style>}
-      <div className="appbar" data-tauri-drag-region>
-        <Brand />
-        <StudioMenus lang={lang} account={account} setupItems={<button data-close onClick={() => setCleanOpen(true)}>{s.cleanup}…</button>}>
-          <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
-          <ViewMenu s={s} onCustomize={() => { setView("edit"); setCustomizing(true); }} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} mixWindow={follower ? undefined : { on: detached, toggle: () => void detachMix() }} windows={{ edit: () => newWindow("edit"), mix: () => newWindow("mix") }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} workspace={{ apply: applyWsStudio, now: wsStudioNow }} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
-        </StudioMenus>
-        {meta === "title" ? (
-          <input
-            className="ttl edit"
-            defaultValue={title}
-            autoFocus
-            maxLength={120}
-            onBlur={(e) => rename(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") rename(e.currentTarget.value);
-              if (e.key === "Escape") setMeta(null);
-            }}
-          />
-        ) : (
-          <span
-            className="ttl"
-            title={s.projectNameHint}
-            onDoubleClick={() => setMeta("title")}
-            onClick={(e) =>
-              ctx.open(e, [
-                { kind: "title", label: s.projectWord.toUpperCase() },
-                { label: `${s.renameProject}…`, onClick: () => setMeta("title") },
-                ...(store.reveal ? [{ label: s.revealProject, onClick: () => void store.reveal?.() }] : []),
-                { kind: "sep" },
-                { label: TPL.saveAs, onClick: () => void askSaveTemplate(dataRef.current, title, setNotice) },
-                { label: DAWP.exportAs, onClick: () => void exportDawprojectNow(title, dataRef.current, takesRef.current, setNotice) },
-                { label: SC.exportXml, onClick: () => void exportMusicXml() },
-                { label: SC.exportGp, onClick: () => void exportGuitarPro() },
-                { label: SC.printScore, onClick: () => void import("./ScorePrint").then((m) => m.printScore(dataRef.current, title, s)) },
-              ])
-            }
-          >
-            {title}
-          </span>
-        )}
-        <WindowChrome />
-      </div>
-
-      <div className={`work tb-${tbPlace}`}>
-      {/* gereedschapsbalk: rechtsklik op een lege plek kiest wat erin staat en waar; slepen aan een lege plek verplaatst hem */}
-      <div className={`tools ${tbVertical ? "vert" : ""}`} onContextMenu={toolsMenu} onPointerDown={startToolbarDrag}>
-        {(["left", "mid", "right"] as const).map((z) => (
-          <div key={z} className={`tgroup ${z}`}>
-            {tbZones[z].map((k) => <Fragment key={k}>{toolBlocks[k]}</Fragment>)}
-            {z === "right" && (lat !== null && (
-          <div className="lcdbox mini num" style={{ marginLeft: "auto" }}>
-            <span className="k">Round trip</span>
-            <span className="v">{lat.toFixed(1)} ms</span>
-          </div>
-        ))}
-          </div>
-        ))}
-      </div>
-
-      <div className="workmain">
-      {view === "mix" ? (
-        <div className="main mixmain">
-          {!customizing && <PanelRail side="left" s={s} start={panelDrag.start} only={["browser", "notes"]} />}
-          {browserPanel}
-          {notesPanel}
-          <MixWindow strips={strips} s={s} onAdd={recording ? undefined : openAddMenu} onReorder={reorderTrack} canDrop={droppable} onDropOn={dropOnStrip} />
-          {!customizing && <PanelRail side="right" s={s} start={panelDrag.start} only={["browser", "notes"]} />}
-        </div>
-      ) : (
-      <>
-      {customizing && <LayoutBar s={s} account={!!account} onDone={() => setCustomizing(false)} />}
-      <div className={`main ${customizing ? "customizing" : ""}`}>
-        {panelDrag.ghost}
-        {customizing && (
-          <>
-            <DropZone side="left" s={s} />
-            <DropZone side="left" inner s={s} />
-            <DropZone side="right" inner s={s} />
-            <DropZone side="right" s={s} />
-          </>
-        )}
-        {!customizing && <PanelRail side="left" s={s} start={panelDrag.start} />}
-        {!customizing && <PanelRail side="right" s={s} start={panelDrag.start} />}
-        {browserPanel}
-        {notesPanel}
-        {inspector && (
-          <div data-panel="inspector" className={`lpanel inspw ${panelAt("inspector")} ${panelDrag.dragging === "inspector" ? "lifted" : ""}`} style={{ order: panelOrder("inspector") }}>
-            {customizing && <PanelOverlay p="inspector" s={s} />}
-            <div className="ph insph" onPointerDown={panelDrag.start("inspector")} title={s.dragPanelHint}>
-              {s.layInspectorShort.toUpperCase()}
-              <button className="b dark hidep" title={s.hidePanel(s.layInspector)} onClick={() => setLayout(togglePanel(layout, "inspector"))}>×</button>
-            </div>
-            {(() => {
-              const sp = spotRows();
-              return <SpotPanel head={sp.head} rows={sp.rows} view={spotView} onView={setSpotView} nudge={nudgeLabel(nudge)} nudgeTitle={[hot.label("nudgeLeft"), hot.label("nudgeRight")].filter(Boolean).join("  ")} onNudge={nudgeMenu} />;
-            })()}
-            <Inspector strips={strips} selected={selected} s={s} />
-          </div>
-        )}
-        {/* lijst met sporen */}
-        {shownPanel("tracks") && (
-        <div data-panel="tracks" className={`side lpanel ${panelAt("tracks")} ${panelDrag.dragging === "tracks" ? "lifted" : ""}`} style={{ order: panelOrder("tracks"), width: layout.widths?.tracks }}>
-          <PanelResizer p="tracks" side={panelAt("tracks") === "at-right" ? "right" : "left"} s={s} />
-          {customizing && <PanelOverlay p="tracks" s={s} />}
-          <div className="ph" onPointerDown={panelDrag.start("tracks")} title={s.dragPanelHint}>
-            <span className="pt">{s.tracks}</span>
-            <span className="addw">
-              <button className={`b dark addtr ${addMenu ? "on" : ""}`} title={s.addTrack} disabled={recording} onClick={() => setAddMenu((v) => !v)}>
-                <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.6" /></svg>
-                {s.addShort}
-              </button>
-              {(tracks.some((t) => t.hidden) || hiddenLanes.length > 0) && (
-                <button className={`b dark showhid ${revealHidden ? "on" : ""}`} {...hot.hk("showHidden")} title={s.showHiddenHint} onClick={() => setRevealHidden((v) => !v)}>
-                  {s.hiddenTracksCount(tracks.filter((t) => t.hidden).length + hiddenLanes.length)}
-                </button>
-              )}
-              <button className="b dark hidep" title={s.hidePanel(s.layTracks)} onClick={() => setLayout(togglePanel(layout, "tracks"))}>×</button>
-              {addMenu && (
-                <span className="drop">
-                  <button {...hot.hk("newMono")} onClick={() => addTrack(false)}>{s.monoTrack}<kbd>{hot.label("newMono")}</kbd></button>
-                  <button {...hot.hk("newStereo")} onClick={() => addTrack(true)}>{s.stereoTrack}<kbd>{hot.label("newStereo")}</kbd></button>
-                  <button onClick={() => addTrack(false, "group")}>{s.groupTrack}</button>
-                  <button {...hot.hk("importAudio")} onClick={() => askImport()}>{s.importAudioMenu}<kbd>{hot.label("importAudio")}</kbd></button>
-                  <button {...hot.hk("importVideo")} onClick={() => (setAddMenu(false), videoInput.current?.click())}>{VIDEO.importMenu}<kbd>{hot.label("importVideo")}</kbd></button>
-                </span>
-              )}
-            </span>
-          </div>
-          <label className="tsearch">
-            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><circle cx="5" cy="5" r="3.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M7.7 7.7 11 11" stroke="currentColor" strokeWidth="1.4" /></svg>
-            <input
-              value={trackQuery}
-              placeholder={s.searchTracks}
-              spellCheck={false}
-              onChange={(e) => setTrackQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") { setTrackQuery(""); e.currentTarget.blur(); }
-                if (e.key === "Enter" && listRows[0]) { selectTrack(listRows[0].tr.id, e as unknown as React.MouseEvent); revealTrack(listRows[0].tr.id); }
-                e.stopPropagation();
-              }}
-            />
-            {trackQuery && <button className="clr" title={s.clearSearch} onClick={() => setTrackQuery("")}>×</button>}
-          </label>
-          <div className={`list ${rowDrag?.on ? "reordering" : ""}`} style={{ flex: 1 }} ref={listRef}>
-            <div className={laneHidden("__click") ? "hid" : ""} style={{ display: trackQuery ? "none" : undefined }}>
-              <i
-                className="pick"
-                style={{ background: data.mix?.click?.color ?? "#8c8c8c" }}
-                title={s.trackColor}
-                onClick={(e) => { e.stopPropagation(); openColorPick("__click", e); }}
-              />
-              <span className="tn">{s.clickTrack}</span>
-              <Eye on={!laneHidden("__click")} title={laneHidden("__click") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__click")} />
-            </div>
-            {listRows.map(({ tr, depth }) => (
-              <div
-                key={tr.id}
-                data-row={tr.id}
-                className={`${chosen.has(tr.id) ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "isgroup" : ""} ${isHiddenTrack(tr) ? "hid" : ""} ${rowDrag?.on && rowDrag.id === tr.id ? "dragging" : ""}`}
-                style={{
-                  ...(rowDrag?.on && rowDrag.id === tr.id ? { transform: `translateY(${rowDrag.dy}px)` } : {}),
-                  ...(depth && tr.group ? ({ "--lgc": colorOfTrack(tr.group) } as React.CSSProperties) : {}),
-                }}
-                onClick={(e) => { if (rowDragged.current) return; selectTrack(tr.id, e); revealTrack(tr.id); }}
-                onPointerDown={(e) => startRowDrag(tr.id, e)}
-                onContextMenu={(e) => {
-                  if (!chosen.has(tr.id)) selectTrack(tr.id, e);
-                  const ids = pinIds(tr.id);
-                  ctx.open(e, [
-                    { kind: "title", label: ids.length > 1 ? `${ids.length} TRACKS` : tr.name.toUpperCase() },
-                    pinItem(tr.id),
-                    ids.length > 1
-                      ? { label: ED.renameMany(ids.length, "tracks"), onClick: () => setRenameMany({ what: "tracks", ids }) }
-                      : { label: `${ED.rename}…`, onClick: () => setRenaming({ id: tr.id, at: "side" }) },
-                    { kind: "sep" },
-                    isHiddenTrack(tr)
-                      ? { label: s.showTrackMenu, onClick: () => setTracksHidden(ids, false) }
-                      : { label: ids.length > 1 ? s.hideTracksMenu(ids.length) : s.hideTrackMenu, onClick: () => setTracksHidden(ids, true) },
-                    ...(tracks.length > ids.length && !recording ? [{ label: ids.length > 1 ? s.deleteTracksMenu(ids.length) : s.deleteTrackMenu, danger: true, onClick: () => deleteTracks(ids) } as MenuItem] : []),
-                  ]);
-                }}
-                title={s.renameHint}
-              >
-                <i
-                  className="pick"
-                  style={{ background: colorOfTrack(tr.id) }}
-                  title={s.trackColor}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openColorPick(tr.id, e);
-                  }}
-                />
-                {renaming?.id === tr.id && renaming.at === "side" ? (
-                  <input
-                    className="rn"
-                    defaultValue={tr.name}
-                    autoFocus
-                    maxLength={40}
-                    onFocus={(e) => e.target.select()}
-                    onBlur={(e) => {
-                      setRenaming(null);
-                      const v = e.target.value.trim();
-                      if (v && v !== tr.name) updateTrack(tr.id, (x) => void (x.name = v));
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") e.currentTarget.blur();
-                      if (e.key === "Escape") setRenaming(null);
-                    }}
-                  />
-                ) : (
-                  <span className="tn" onDoubleClick={() => setRenaming({ id: tr.id, at: "side" })}>{tr.name}</span>
-                )}
-                {pinned.includes(tr.id) && <PinMark onClick={() => togglePin([tr.id])} />}
-                {tracks.length > 1 && !recording && (
-                  <button className="del" title={s.deleteTrack} onClick={(e) => { e.stopPropagation(); deleteTrack(tr.id); }}>×</button>
-                )}
-                <Eye on={!tr.hidden} title={tr.hidden ? s.eyeShow : s.eyeHide} onToggle={() => setTracksHidden(chosen.has(tr.id) ? [...chosen] : [tr.id], !tr.hidden)} />
-              </div>
-            ))}
-            <div className={laneHidden("__master") ? "hid" : ""} style={{ display: trackQuery ? "none" : undefined }}>
-              <i className="pick" style={{ background: "#e4e4e4" }} />
-              <span className="tn">{s.master}</span>
-              <Eye on={!laneHidden("__master")} title={laneHidden("__master") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__master")} />
-            </div>
-            {native && (
-              <div className={captureCfg.visible ? "" : "hid"} style={{ display: trackQuery ? "none" : undefined }}>
-                <i className="pick" style={{ background: "#d9534f" }} />
-                <span className="tn">{s.captureLane}</span>
-                <Eye on={captureCfg.visible} title={captureCfg.visible ? s.eyeHide : s.eyeShow} onToggle={() => setCapture({ visible: !captureCfg.visible })} />
-              </div>
-            )}
-          </div>
-        </div>
-
-        )}
-
-        {/* tijdlijn */}
-        <div className={`edit ${timeBottom && rulers.minsec ? "tbottom" : ""} ${layout.headers === "right" ? "hdr-right" : ""} ${layout.parts.inserts ? "with-ins" : ""} ${layout.vertical ? "vertical" : ""}`} ref={editRef} style={{ order: 50 }}>
-          {layout.vertical ? (
-            <VerticalEdit
-              columns={editRows.map(({ tr, i, depth }, rowIx) => ({
-                tr,
-                depth,
-                pinned: rowIx < pinnedRows.count,
-                color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length],
-                regions: tr.kind === "group" ? [] : regionsOf(data, takes, tr.id, firstTrackId),
-                drums: tr.drums ? (data.drumClips?.[tr.id] ?? []) : [],
-              }))}
-              takes={takes}
-              barH={barW}
-              shown={Math.max(total + 4, shown)}
-              total={total}
-              rt={rtime}
-              grid={grid}
-              cursor={cursor}
-              sel={sel}
-              selRegion={selRegion}
-              sections={data.sections.map((sec, k) => ({ name: sec.name, start: data.sections.slice(0, k).reduce((n, x) => n + x.bars.length, 0) }))}
-              headRef={vheadRef}
-              playing={playing}
-              renderHead={(c) => (
-                <>
-                  <div className="name" onContextMenu={(e) => ctx.open(e, [{ kind: "title", label: c.tr.name.toUpperCase() }, pinItem(c.tr.id), ...renameItem(c.tr.id)])}>
-                    <span className="nm">{c.tr.name}</span>
-                    {pinned.includes(c.tr.id) && <PinMark onClick={() => togglePin([c.tr.id])} />}
-                  </div>
-                  <div className="btns">
-                    {(c.tr.kind ?? "audio") === "audio" && recButtons(c.tr)}
-                    {soloMute(c.tr.id)}
-                  </div>
-                  <div className="mixer vmix">
-                    <MeterFader vertical db={c.tr.volumeDb ?? 0} sources={trackMeter(c.tr)} title={s.faderHint} auto={autoId(c.tr.id, "volume")} onChange={(v) => updateTrack(c.tr.id, (x) => void (x.volumeDb = v))} />
-                  </div>
-                </>
-              )}
-              onCursor={(at) => {
-                if (playing) stop();
-                setSelRegion(null);
-                setCursor(at);
-              }}
-              onSel={setSel}
-              onSelectRegion={(tid, r) => {
-                setSelected(tid);
-                setSelRegion({ trackId: tid, id: r.id });
-                setSel(null);
-              }}
-              onMoveRegion={(tid, next) => {
-                setSelRegion({ trackId: tid, id: next.id });
-                editRegions(tid, (l, d) => place(l.filter((x) => x.id !== next.id), next, rtimeOf(d)));
-              }}
-              onChangeRegion={(tid, next) => {
-                setSelRegion({ trackId: tid, id: next.id });
-                editRegions(tid, (l) => l.map((x) => (x.id === next.id ? next : x)));
-              }}
-              onRegionMenu={(e, tid, r) => {
-                setSelected(tid);
-                setSelRegion({ trackId: tid, id: r.id });
-                ctx.open(e, regionMenu(tid, r));
-              }}
-            />
-          ) : (
-          <div style={{ position: "relative", minWidth: "max-content", minHeight: "100%", display: "flex", flexDirection: "column" }}>
-            {/* De linialen blijven bovenaan staan als je door de sporen scrolt, zoals in elke DAW. */}
-            <div className="rulers">
-            {(data.pads?.length ?? 0) > 0 && <PadTabs pads={padList(data)} active={activePad(data)} onSwitch={padSwitch} onNew={padNew} onMenu={padMenu} />}
-            {hdPad > 0 && <div className="lane ruler hdpad"><div className="hd" /><div className="tl" style={{ width, height: hdPad - 1 }} {...tlProps} /></div>}
-            {rulers.bars && <div className={`lane ruler ${firstRuler === "bars" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{firstRuler === "bars" && hdTools}</div>
-              <div className="tl num" style={{ width }} title={`${s.barsBeats}. ${s.loopHint}`} onContextMenu={rulerMenu} {...loopProps}>
-                {Array.from({ length: shown }, (_, i) => (
-                  <span key={i} className={`t ${i >= total ? "past" : ""}`} style={{ left: i * barW }}>{(barW >= 36 || i % 2 === 0) ? i + 1 : ""}</span>
-                ))}
-                {loopRuler === "bars" && loopBand()}
-              </div>
-            </div>}
-            {rulers.minsec && !timeBottom && minsecLaneEl()}
-            {rulers.tempo && <TempoRuler {...tempoRulerProps()} hd={firstRuler === "tempo" && hdTools} first={firstRuler === "tempo"} />}
-            {rulers.meter && <MeterRuler {...tempoRulerProps()} hd={firstRuler === "meter" && hdTools} first={firstRuler === "meter"} />}
-            {rulers.key && <div className={`lane ruler ${firstRuler === "key" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "key" && hdTools}</div>
-              <div className="tl" style={{ width }} title={s.keyRuler} onContextMenu={rulerMenu} {...(loopRuler === "key" ? loopProps : tlProps)}>
-                {loopRuler === "key" && loopBand()}
-                {sections
-                  .filter((x, i) => i === 0 || x.key.tonic !== sections[i - 1].key.tonic || x.key.mode !== sections[i - 1].key.mode)
-                  .map((x) => {
-                    const sig = keySignature(x.key);
-                    const sigText = sig.type === "none" ? "" : ` · ${sig.count} ${sig.type === "sharps" ? "#" : "b"} (${sig.notes.join(" ")})`;
-                    return (
-                      <span key={x.from} className="kb" style={{ left: x.from * barW, right: 0 }}>
-                        {keyName(x.key, s)}{sigText}
-                      </span>
-                    );
-                  })}
-              </div>
-            </div>}
-            {rulers.chords && <div className={`lane ruler ${firstRuler === "chords" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "chords" && hdTools}</div>
-              <div
-                className="tl" style={{ width }} {...tlProps} title={s.chordEditHint}
-                onDoubleClick={(e) => openChordEditor(barFromEvent(e))}
-                onContextMenu={(e) => chordMenu(e, barFromEvent(e))}
-                onPointerDownCapture={(e) => {
-                  // Alt-klik wist het akkoord meteen, zoals Option-klik in Pro Tools.
-                  if (!e.altKey || e.button !== 0) return;
-                  const r = e.currentTarget.getBoundingClientRect();
-                  const b = Math.floor((e.clientX - r.left) / barW);
-                  if (b >= 0 && b < total && bars[b]?.chord.trim()) {
-                    e.stopPropagation();
-                    clearChords(b);
-                  }
-                }}
-              >
-                {editing && bars[editing.bar] && (
-                  <ChordInput
-                    key={editing.bar}
-                    left={editing.bar * barW}
-                    initial={editing.text}
-                    typed={!!editing.typed}
-                    current={bars[editing.bar].chord.trim()}
-                    keyOf={bars[editing.bar].key}
-                    s={s}
-                    onDone={(value, move) => chordEdited(editing.bar, value, move)}
-                  />
-                )}
-                {bars.map((b, i) => {
-                  const ch = b.chord.trim() ? parseChord(b.chord) : null;
-                  const deg = ch ? analyzeChord(ch, b.key) : null;
-                  // Wisselingen binnen de maat (herkend per tel): elk akkoord vanaf zijn kwartnoot.
-                  const qpb = b.beats?.length ? timeMap(data).quartersIn(i) : 4;
-                  const cut = b.beats?.length ? (b.beats[0].at / qpb) * barW : barW;
-                  return (
-                    <Fragment key={i}>
-                      <span className={`t ch ${i === curBar ? "cur" : ""}`} style={{ left: i * barW, width: cut, overflow: "hidden" }}>
-                        {b.chord.trim()}
-                        {deg && cut >= 48 && <small>{deg.numeral}</small>}
-                      </span>
-                      {b.beats?.map((x, k) => {
-                        const end = k + 1 < b.beats!.length ? b.beats![k + 1].at : qpb;
-                        return (
-                          <span key={k} className="t ch sub" style={{ left: i * barW + (x.at / qpb) * barW, width: ((end - x.at) / qpb) * barW, overflow: "hidden" }}>
-                            {x.chord}
-                          </span>
-                        );
-                      })}
-                    </Fragment>
-                  );
-                })}
-              </div>
-            </div>}
-            {rulers.markers && <div className={`lane ruler ${firstRuler === "markers" ? "first" : ""}`}>
-              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "markers" && hdTools}</div>
-              <div className="tl" style={{ width }} title={s.markers} onContextMenu={rulerMenu} {...(loopRuler === "markers" ? loopProps : tlProps)}>
-                {loopRuler === "markers" && loopBand()}
-                {sections.map((x) => (
-                  <span key={x.from} className="mk" style={{ left: x.from * barW + 2, background: x.color }}>
-                    {x.name}
-                  </span>
-                ))}
-              </div>
-            </div>}
-            {rulers.arranger && <div className="lane ruler arrlane">
-              <div className="hd" onContextMenu={rulerMenu} />
-              <div className="tl" style={{ width }} title={ARR.hint} onContextMenu={rulerMenu}>
-                <ArrangerRuler blocks={sections} barW={barW} onMove={arrangerMove} onDelete={arrangerDelete} onRename={(i) => void arrangerRename(i)} onSplit={(bar) => update((d) => void splitSection(d, bar, () => crypto.randomUUID()), "Split section")} openMenu={(e, items) => ctx.open(e, items)} />
-              </div>
-            </div>}
-            </div>
-
-            {/* klik en akkoordbegeleiding: echte sporen die je kunt dempen */}
-            {(revealHidden || !laneHidden("__click")) && <PseudoTrack ghost={laneHidden("__click")} special="click" onMenu={openClickMenu}
-              eye={revealHidden && <Eye on={!laneHidden("__click")} title={laneHidden("__click") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__click")} />}
-              icon={<svg className="sp-ico" viewBox="0 0 14 14" aria-hidden><path d="M5 1.5h4l2.6 11H2.4z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /><path d="M7 9.5 10.5 3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>}
-              name={s.clickTrack} color={data.mix?.click?.color ?? "#8c8c8c"}
-              onColor={(e) => openColorPick("__click", e)} info={s.click} width={width} grid={gridBg} tl={tlProps}
-              height={pseudoH("__click")} resizer={pseudoResizer("__click")}
-              db={data.mix?.click?.volumeDb ?? 0} onDb={(v) => setMix("click", (x) => void (x.volumeDb = v))} dbHint={s.volHint}
-              muted={!click} soloed={!!solo.__click}
-              onMute={() => setClick((c) => !c)}
-              onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))}
-              meter={strips[0].meter} />}
-            {/* Always recording: een vast spoor met wat er op je ingangen binnenkwam (alleen in de app). */}
-            {native && (
-              <CaptureStrip s={s} channels={captureChannels} dropAt={captureDropAt} onPlace={placeCapture} openMenu={(e, items) => ctx.open(e, items)}
-                pxPerSec={() => barW / tmap.barSeconds(cursorRef.current)} width={width} height={pseudoH("__capture")} resizer={pseudoResizer("__capture")}
-                show={captureCfg.visible || revealHidden} ghost={!captureCfg.visible}
-                eye={revealHidden && <Eye on={captureCfg.visible} title={captureCfg.visible ? s.eyeHide : s.eyeShow} onToggle={() => setCapture({ visible: !captureCfg.visible })} />} />
-            )}
-            {/* Het videospoor: miniaturen op de tijdlijn, slepen verschuift (docs/video.md). */}
-            {video && (revealHidden || !laneHidden("__video")) && (
-              <VideoLane video={video} url={vidUrl} map={tmap} barW={barW} viewW={viewW} width={width} tl={tlProps}
-                height={pseudoH("__video")} resizer={pseudoResizer("__video")} ghost={laneHidden("__video")}
-                eye={revealHidden && <Eye on={!laneHidden("__video")} title={laneHidden("__video") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__video")} />}
-                muted={!!(video.audioTrack && mute[video.audioTrack])}
-                onMute={() => video.audioTrack && setMute((m) => ({ ...m, [video.audioTrack!]: !m[video.audioTrack!] }))}
-                onMove={moveVideo} onMenu={videoMenu} onOpen={() => (videoWin === "off" ? setVideoWin("float") : videoWin === "dock" ? showVideo("dock") : undefined)} />
-            )}
-
-
-            {editRows.map(({ tr, i, depth }, rowIx) => {
+  // Banen memoïseren (docs/lanes-memo.md): `laneGen` is nieuw bij elke wijziging behalve de selectie (niet de objecten die
+  // `usePanelDrag`, `useContextMenu`, `usePluginLibrary` en `useRecorder` elke render nieuw maken: de banen gebruiken daar
+  // alleen `ctx.open` van, en die zet alleen de menustand); `laneFwd` stuurt
+  // door naar de nieuwste functies; `chosenLive` laat altijd de gekozen sporen van nu zien.
+  const laneLatest = useRef({ renderLane, addTrack, applyDevice, askImport, autoKeyOf, autoLabel, autoLaneEl, autoModeMenu, autoModeOf, autoOwner, compName, deleteTracks, droppable, duplicateTracks, editAnyClips, editClips, editComps, editPartners, editRegions, fadeMulti, followOf, freezeItems, freezeState, groupIdOf, heightOf, importFiles, inMulti, inRange, inputSelect, instrumentButton, isHiddenTrack, keyC, keyR, listen, makeSampler, moveMulti, openColorPick, openInstrumentMenu, phaseButton, pick, pickItem, pinItem, placeTakeAt, recButtons, regionMenu, removeTake, resizer, rtimeOf, samplerDrag, selectTrack, sendToSession, setAutoLanes, setGroup, setTracksHidden, shuffleClip, shuffleRegion, soloMute, sourceSeconds, splitClipByPitch, startLaneDrag, stop, toggleAuto, toggleMidiEditor, togglePin, trackMeter, transcribe, trimMulti, ungroup, update, updateTrack });
+  laneLatest.current = { renderLane, addTrack, applyDevice, askImport, autoKeyOf, autoLabel, autoLaneEl, autoModeMenu, autoModeOf, autoOwner, compName, deleteTracks, droppable, duplicateTracks, editAnyClips, editClips, editComps, editPartners, editRegions, fadeMulti, followOf, freezeItems, freezeState, groupIdOf, heightOf, importFiles, inMulti, inRange, inputSelect, instrumentButton, isHiddenTrack, keyC, keyR, listen, makeSampler, moveMulti, openColorPick, openInstrumentMenu, phaseButton, pick, pickItem, pinItem, placeTakeAt, recButtons, regionMenu, removeTake, resizer, rtimeOf, samplerDrag, selectTrack, sendToSession, setAutoLanes, setGroup, setTracksHidden, shuffleClip, shuffleRegion, soloMute, sourceSeconds, splitClipByPitch, startLaneDrag, stop, toggleAuto, toggleMidiEditor, togglePin, trackMeter, transcribe, trimMulti, ungroup, update, updateTrack };
+  const [laneFwd] = useState(() => forwarders(laneLatest));
+  const chosenRef = useRef(chosen);
+  chosenRef.current = chosen;
+  const [chosenLive] = useState(() => liveSet(() => chosenRef.current));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, detached, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, beeps, videoWin, preKind, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, showExport, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, midiFxWin, artWin, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, undoOpen, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, openRegionFx, sessOpen, launches, sessRec, samplerOpen, headDrop, modOpen, sttP, pitchWin, tapMode, tapped, loopEdit, tbDrag, openFx, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
+  // Eén baan (docs/lanes-memo.md): getekend door TrackLane, gememoïseerd. De functies komen via `laneFwd` (altijd de
+  // nieuwste), `chosen` is een levende set: zo lezen handlers van een baan die niet opnieuw rendert toch de stand van nu.
+  function renderLane({ tr, i, depth }: (typeof editRows)[number], rowIx: number): React.ReactNode {
+    const { addTrack, applyDevice, askImport, autoKeyOf, autoLabel, autoLaneEl, autoModeMenu, autoModeOf, autoOwner, compName, deleteTracks, droppable, duplicateTracks, editAnyClips, editClips, editComps, editPartners, editRegions, fadeMulti, followOf, freezeItems, freezeState, groupIdOf, heightOf, importFiles, inMulti, inRange, inputSelect, instrumentButton, isHiddenTrack, keyC, keyR, listen, makeSampler, moveMulti, openColorPick, openInstrumentMenu, phaseButton, pick, pickItem, pinItem, placeTakeAt, recButtons, regionMenu, removeTake, resizer, rtimeOf, samplerDrag, selectTrack, sendToSession, setAutoLanes, setGroup, setTracksHidden, shuffleClip, shuffleRegion, soloMute, sourceSeconds, splitClipByPitch, startLaneDrag, stop, toggleAuto, toggleMidiEditor, togglePin, trackMeter, transcribe, trimMulti, ungroup, update, updateTrack } = laneFwd;
+    const chosen = chosenLive;
               // De laatste van een groep: daar sluit de groepsbalk af.
               const lastMember = depth === 1 && editRows[rowIx + 1]?.depth !== 1;
               const color = tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length];
@@ -9359,7 +8936,452 @@ tb("grid") && (
                 })}
               </Fragment>
               );
-            })}
+  }
+
+  return (
+    <div className={`studio ${hot.mapping ? "mapping" : ""} ${soloPanel ? "solo-panel" : ""}`} onContextMenu={panelHeadMenu}>
+      {(soloPanel || away.length > 0) && <style>{panelCss(soloPanel, away)}</style>}
+      <div className="appbar" data-tauri-drag-region>
+        <Brand />
+        <StudioMenus lang={lang} account={account} setupItems={<button data-close onClick={() => setCleanOpen(true)}>{s.cleanup}…</button>}>
+          <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
+          <ViewMenu s={s} onCustomize={() => { setView("edit"); setCustomizing(true); }} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} mixWindow={follower ? undefined : { on: detached, toggle: () => void detachMix() }} windows={{ edit: () => newWindow("edit"), mix: () => newWindow("mix") }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} workspace={{ apply: applyWsStudio, now: wsStudioNow }} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
+        </StudioMenus>
+        {meta === "title" ? (
+          <input
+            className="ttl edit"
+            defaultValue={title}
+            autoFocus
+            maxLength={120}
+            onBlur={(e) => rename(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") rename(e.currentTarget.value);
+              if (e.key === "Escape") setMeta(null);
+            }}
+          />
+        ) : (
+          <span
+            className="ttl"
+            title={s.projectNameHint}
+            onDoubleClick={() => setMeta("title")}
+            onClick={(e) =>
+              ctx.open(e, [
+                { kind: "title", label: s.projectWord.toUpperCase() },
+                { label: `${s.renameProject}…`, onClick: () => setMeta("title") },
+                ...(store.reveal ? [{ label: s.revealProject, onClick: () => void store.reveal?.() }] : []),
+                { kind: "sep" },
+                { label: TPL.saveAs, onClick: () => void askSaveTemplate(dataRef.current, title, setNotice) },
+                { label: DAWP.exportAs, onClick: () => void exportDawprojectNow(title, dataRef.current, takesRef.current, setNotice) },
+                { label: SC.exportXml, onClick: () => void exportMusicXml() },
+                { label: SC.exportGp, onClick: () => void exportGuitarPro() },
+                { label: SC.printScore, onClick: () => void import("./ScorePrint").then((m) => m.printScore(dataRef.current, title, s)) },
+              ])
+            }
+          >
+            {title}
+          </span>
+        )}
+        <WindowChrome />
+      </div>
+
+      <div className={`work tb-${tbPlace}`}>
+      {/* gereedschapsbalk: rechtsklik op een lege plek kiest wat erin staat en waar; slepen aan een lege plek verplaatst hem */}
+      <div className={`tools ${tbVertical ? "vert" : ""}`} onContextMenu={toolsMenu} onPointerDown={startToolbarDrag}>
+        {(["left", "mid", "right"] as const).map((z) => (
+          <div key={z} className={`tgroup ${z}`}>
+            {tbZones[z].map((k) => <Fragment key={k}>{toolBlocks[k]}</Fragment>)}
+            {z === "right" && (lat !== null && (
+          <div className="lcdbox mini num" style={{ marginLeft: "auto" }}>
+            <span className="k">Round trip</span>
+            <span className="v">{lat.toFixed(1)} ms</span>
+          </div>
+        ))}
+          </div>
+        ))}
+      </div>
+
+      <div className="workmain">
+      {view === "mix" ? (
+        <div className="main mixmain">
+          {!customizing && <PanelRail side="left" s={s} start={panelDrag.start} only={["browser", "notes"]} />}
+          {browserPanel}
+          {notesPanel}
+          <MixWindow strips={strips} s={s} onAdd={recording ? undefined : openAddMenu} onReorder={reorderTrack} canDrop={droppable} onDropOn={dropOnStrip} />
+          {!customizing && <PanelRail side="right" s={s} start={panelDrag.start} only={["browser", "notes"]} />}
+        </div>
+      ) : (
+      <>
+      {customizing && <LayoutBar s={s} account={!!account} onDone={() => setCustomizing(false)} />}
+      <div className={`main ${customizing ? "customizing" : ""}`}>
+        {panelDrag.ghost}
+        {customizing && (
+          <>
+            <DropZone side="left" s={s} />
+            <DropZone side="left" inner s={s} />
+            <DropZone side="right" inner s={s} />
+            <DropZone side="right" s={s} />
+          </>
+        )}
+        {!customizing && <PanelRail side="left" s={s} start={panelDrag.start} />}
+        {!customizing && <PanelRail side="right" s={s} start={panelDrag.start} />}
+        {browserPanel}
+        {notesPanel}
+        {inspector && (
+          <div data-panel="inspector" className={`lpanel inspw ${panelAt("inspector")} ${panelDrag.dragging === "inspector" ? "lifted" : ""}`} style={{ order: panelOrder("inspector") }}>
+            {customizing && <PanelOverlay p="inspector" s={s} />}
+            <div className="ph insph" onPointerDown={panelDrag.start("inspector")} title={s.dragPanelHint}>
+              {s.layInspectorShort.toUpperCase()}
+              <button className="b dark hidep" title={s.hidePanel(s.layInspector)} onClick={() => setLayout(togglePanel(layout, "inspector"))}>×</button>
+            </div>
+            {(() => {
+              const sp = spotRows();
+              return <SpotPanel head={sp.head} rows={sp.rows} view={spotView} onView={setSpotView} nudge={nudgeLabel(nudge)} nudgeTitle={[hot.label("nudgeLeft"), hot.label("nudgeRight")].filter(Boolean).join("  ")} onNudge={nudgeMenu} />;
+            })()}
+            <Inspector strips={strips} selected={selected} s={s} />
+          </div>
+        )}
+        {/* lijst met sporen */}
+        {shownPanel("tracks") && (
+        <div data-panel="tracks" className={`side lpanel ${panelAt("tracks")} ${panelDrag.dragging === "tracks" ? "lifted" : ""}`} style={{ order: panelOrder("tracks"), width: layout.widths?.tracks }}>
+          <PanelResizer p="tracks" side={panelAt("tracks") === "at-right" ? "right" : "left"} s={s} />
+          {customizing && <PanelOverlay p="tracks" s={s} />}
+          <div className="ph" onPointerDown={panelDrag.start("tracks")} title={s.dragPanelHint}>
+            <span className="pt">{s.tracks}</span>
+            <span className="addw">
+              <button className={`b dark addtr ${addMenu ? "on" : ""}`} title={s.addTrack} disabled={recording} onClick={() => setAddMenu((v) => !v)}>
+                <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d="M5 1v8M1 5h8" stroke="currentColor" strokeWidth="1.6" /></svg>
+                {s.addShort}
+              </button>
+              {(tracks.some((t) => t.hidden) || hiddenLanes.length > 0) && (
+                <button className={`b dark showhid ${revealHidden ? "on" : ""}`} {...hot.hk("showHidden")} title={s.showHiddenHint} onClick={() => setRevealHidden((v) => !v)}>
+                  {s.hiddenTracksCount(tracks.filter((t) => t.hidden).length + hiddenLanes.length)}
+                </button>
+              )}
+              <button className="b dark hidep" title={s.hidePanel(s.layTracks)} onClick={() => setLayout(togglePanel(layout, "tracks"))}>×</button>
+              {addMenu && (
+                <span className="drop">
+                  <button {...hot.hk("newMono")} onClick={() => addTrack(false)}>{s.monoTrack}<kbd>{hot.label("newMono")}</kbd></button>
+                  <button {...hot.hk("newStereo")} onClick={() => addTrack(true)}>{s.stereoTrack}<kbd>{hot.label("newStereo")}</kbd></button>
+                  <button onClick={() => addTrack(false, "group")}>{s.groupTrack}</button>
+                  <button {...hot.hk("importAudio")} onClick={() => askImport()}>{s.importAudioMenu}<kbd>{hot.label("importAudio")}</kbd></button>
+                  <button {...hot.hk("importVideo")} onClick={() => (setAddMenu(false), videoInput.current?.click())}>{VIDEO.importMenu}<kbd>{hot.label("importVideo")}</kbd></button>
+                </span>
+              )}
+            </span>
+          </div>
+          <label className="tsearch">
+            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><circle cx="5" cy="5" r="3.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M7.7 7.7 11 11" stroke="currentColor" strokeWidth="1.4" /></svg>
+            <input
+              value={trackQuery}
+              placeholder={s.searchTracks}
+              spellCheck={false}
+              onChange={(e) => setTrackQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") { setTrackQuery(""); e.currentTarget.blur(); }
+                if (e.key === "Enter" && listRows[0]) { selectTrack(listRows[0].tr.id, e as unknown as React.MouseEvent); revealTrack(listRows[0].tr.id); }
+                e.stopPropagation();
+              }}
+            />
+            {trackQuery && <button className="clr" title={s.clearSearch} onClick={() => setTrackQuery("")}>×</button>}
+          </label>
+          <div className={`list ${rowDrag?.on ? "reordering" : ""}`} style={{ flex: 1 }} ref={listRef}>
+            <div className={laneHidden("__click") ? "hid" : ""} style={{ display: trackQuery ? "none" : undefined }}>
+              <i
+                className="pick"
+                style={{ background: data.mix?.click?.color ?? "#8c8c8c" }}
+                title={s.trackColor}
+                onClick={(e) => { e.stopPropagation(); openColorPick("__click", e); }}
+              />
+              <span className="tn">{s.clickTrack}</span>
+              <Eye on={!laneHidden("__click")} title={laneHidden("__click") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__click")} />
+            </div>
+            {listRows.map(({ tr, depth }) => (
+              <div
+                key={tr.id}
+                data-row={tr.id}
+                className={`${chosen.has(tr.id) ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "isgroup" : ""} ${isHiddenTrack(tr) ? "hid" : ""} ${rowDrag?.on && rowDrag.id === tr.id ? "dragging" : ""}`}
+                style={{
+                  ...(rowDrag?.on && rowDrag.id === tr.id ? { transform: `translateY(${rowDrag.dy}px)` } : {}),
+                  ...(depth && tr.group ? ({ "--lgc": colorOfTrack(tr.group) } as React.CSSProperties) : {}),
+                }}
+                onClick={(e) => { if (rowDragged.current) return; selectTrack(tr.id, e); revealTrack(tr.id); }}
+                onPointerDown={(e) => startRowDrag(tr.id, e)}
+                onContextMenu={(e) => {
+                  if (!chosen.has(tr.id)) selectTrack(tr.id, e);
+                  const ids = pinIds(tr.id);
+                  ctx.open(e, [
+                    { kind: "title", label: ids.length > 1 ? `${ids.length} TRACKS` : tr.name.toUpperCase() },
+                    pinItem(tr.id),
+                    ids.length > 1
+                      ? { label: ED.renameMany(ids.length, "tracks"), onClick: () => setRenameMany({ what: "tracks", ids }) }
+                      : { label: `${ED.rename}…`, onClick: () => setRenaming({ id: tr.id, at: "side" }) },
+                    { kind: "sep" },
+                    isHiddenTrack(tr)
+                      ? { label: s.showTrackMenu, onClick: () => setTracksHidden(ids, false) }
+                      : { label: ids.length > 1 ? s.hideTracksMenu(ids.length) : s.hideTrackMenu, onClick: () => setTracksHidden(ids, true) },
+                    ...(tracks.length > ids.length && !recording ? [{ label: ids.length > 1 ? s.deleteTracksMenu(ids.length) : s.deleteTrackMenu, danger: true, onClick: () => deleteTracks(ids) } as MenuItem] : []),
+                  ]);
+                }}
+                title={s.renameHint}
+              >
+                <i
+                  className="pick"
+                  style={{ background: colorOfTrack(tr.id) }}
+                  title={s.trackColor}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openColorPick(tr.id, e);
+                  }}
+                />
+                {renaming?.id === tr.id && renaming.at === "side" ? (
+                  <input
+                    className="rn"
+                    defaultValue={tr.name}
+                    autoFocus
+                    maxLength={40}
+                    onFocus={(e) => e.target.select()}
+                    onBlur={(e) => {
+                      setRenaming(null);
+                      const v = e.target.value.trim();
+                      if (v && v !== tr.name) updateTrack(tr.id, (x) => void (x.name = v));
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                      if (e.key === "Escape") setRenaming(null);
+                    }}
+                  />
+                ) : (
+                  <span className="tn" onDoubleClick={() => setRenaming({ id: tr.id, at: "side" })}>{tr.name}</span>
+                )}
+                {pinned.includes(tr.id) && <PinMark onClick={() => togglePin([tr.id])} />}
+                {tracks.length > 1 && !recording && (
+                  <button className="del" title={s.deleteTrack} onClick={(e) => { e.stopPropagation(); deleteTrack(tr.id); }}>×</button>
+                )}
+                <Eye on={!tr.hidden} title={tr.hidden ? s.eyeShow : s.eyeHide} onToggle={() => setTracksHidden(chosen.has(tr.id) ? [...chosen] : [tr.id], !tr.hidden)} />
+              </div>
+            ))}
+            <div className={laneHidden("__master") ? "hid" : ""} style={{ display: trackQuery ? "none" : undefined }}>
+              <i className="pick" style={{ background: "#e4e4e4" }} />
+              <span className="tn">{s.master}</span>
+              <Eye on={!laneHidden("__master")} title={laneHidden("__master") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__master")} />
+            </div>
+            {native && (
+              <div className={captureCfg.visible ? "" : "hid"} style={{ display: trackQuery ? "none" : undefined }}>
+                <i className="pick" style={{ background: "#d9534f" }} />
+                <span className="tn">{s.captureLane}</span>
+                <Eye on={captureCfg.visible} title={captureCfg.visible ? s.eyeHide : s.eyeShow} onToggle={() => setCapture({ visible: !captureCfg.visible })} />
+              </div>
+            )}
+          </div>
+        </div>
+
+        )}
+
+        {/* tijdlijn */}
+        <div className={`edit ${timeBottom && rulers.minsec ? "tbottom" : ""} ${layout.headers === "right" ? "hdr-right" : ""} ${layout.parts.inserts ? "with-ins" : ""} ${layout.vertical ? "vertical" : ""}`} ref={editRef} style={{ order: 50 }}>
+          {layout.vertical ? (
+            <VerticalEdit
+              columns={editRows.map(({ tr, i, depth }, rowIx) => ({
+                tr,
+                depth,
+                pinned: rowIx < pinnedRows.count,
+                color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length],
+                regions: tr.kind === "group" ? [] : regionsOf(data, takes, tr.id, firstTrackId),
+                drums: tr.drums ? (data.drumClips?.[tr.id] ?? []) : [],
+              }))}
+              takes={takes}
+              barH={barW}
+              shown={Math.max(total + 4, shown)}
+              total={total}
+              rt={rtime}
+              grid={grid}
+              cursor={cursor}
+              sel={sel}
+              selRegion={selRegion}
+              sections={data.sections.map((sec, k) => ({ name: sec.name, start: data.sections.slice(0, k).reduce((n, x) => n + x.bars.length, 0) }))}
+              headRef={vheadRef}
+              playing={playing}
+              renderHead={(c) => (
+                <>
+                  <div className="name" onContextMenu={(e) => ctx.open(e, [{ kind: "title", label: c.tr.name.toUpperCase() }, pinItem(c.tr.id), ...renameItem(c.tr.id)])}>
+                    <span className="nm">{c.tr.name}</span>
+                    {pinned.includes(c.tr.id) && <PinMark onClick={() => togglePin([c.tr.id])} />}
+                  </div>
+                  <div className="btns">
+                    {(c.tr.kind ?? "audio") === "audio" && recButtons(c.tr)}
+                    {soloMute(c.tr.id)}
+                  </div>
+                  <div className="mixer vmix">
+                    <MeterFader vertical db={c.tr.volumeDb ?? 0} sources={trackMeter(c.tr)} title={s.faderHint} auto={autoId(c.tr.id, "volume")} onChange={(v) => updateTrack(c.tr.id, (x) => void (x.volumeDb = v))} />
+                  </div>
+                </>
+              )}
+              onCursor={(at) => {
+                if (playing) stop();
+                setSelRegion(null);
+                setCursor(at);
+              }}
+              onSel={setSel}
+              onSelectRegion={(tid, r) => {
+                setSelected(tid);
+                setSelRegion({ trackId: tid, id: r.id });
+                setSel(null);
+              }}
+              onMoveRegion={(tid, next) => {
+                setSelRegion({ trackId: tid, id: next.id });
+                editRegions(tid, (l, d) => place(l.filter((x) => x.id !== next.id), next, rtimeOf(d)));
+              }}
+              onChangeRegion={(tid, next) => {
+                setSelRegion({ trackId: tid, id: next.id });
+                editRegions(tid, (l) => l.map((x) => (x.id === next.id ? next : x)));
+              }}
+              onRegionMenu={(e, tid, r) => {
+                setSelected(tid);
+                setSelRegion({ trackId: tid, id: r.id });
+                ctx.open(e, regionMenu(tid, r));
+              }}
+            />
+          ) : (
+          <div style={{ position: "relative", minWidth: "max-content", minHeight: "100%", display: "flex", flexDirection: "column" }}>
+            {/* De linialen blijven bovenaan staan als je door de sporen scrolt, zoals in elke DAW. */}
+            <div className="rulers">
+            {(data.pads?.length ?? 0) > 0 && <PadTabs pads={padList(data)} active={activePad(data)} onSwitch={padSwitch} onNew={padNew} onMenu={padMenu} />}
+            {hdPad > 0 && <div className="lane ruler hdpad"><div className="hd" /><div className="tl" style={{ width, height: hdPad - 1 }} {...tlProps} /></div>}
+            {rulers.bars && <div className={`lane ruler ${firstRuler === "bars" ? "first" : ""}`}>
+              <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{firstRuler === "bars" && hdTools}</div>
+              <div className="tl num" style={{ width }} title={`${s.barsBeats}. ${s.loopHint}`} onContextMenu={rulerMenu} {...loopProps}>
+                {Array.from({ length: shown }, (_, i) => (
+                  <span key={i} className={`t ${i >= total ? "past" : ""}`} style={{ left: i * barW }}>{(barW >= 36 || i % 2 === 0) ? i + 1 : ""}</span>
+                ))}
+                {loopRuler === "bars" && loopBand()}
+              </div>
+            </div>}
+            {rulers.minsec && !timeBottom && minsecLaneEl()}
+            {rulers.tempo && <TempoRuler {...tempoRulerProps()} hd={firstRuler === "tempo" && hdTools} first={firstRuler === "tempo"} />}
+            {rulers.meter && <MeterRuler {...tempoRulerProps()} hd={firstRuler === "meter" && hdTools} first={firstRuler === "meter"} />}
+            {rulers.key && <div className={`lane ruler ${firstRuler === "key" ? "first" : ""}`}>
+              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "key" && hdTools}</div>
+              <div className="tl" style={{ width }} title={s.keyRuler} onContextMenu={rulerMenu} {...(loopRuler === "key" ? loopProps : tlProps)}>
+                {loopRuler === "key" && loopBand()}
+                {sections
+                  .filter((x, i) => i === 0 || x.key.tonic !== sections[i - 1].key.tonic || x.key.mode !== sections[i - 1].key.mode)
+                  .map((x) => {
+                    const sig = keySignature(x.key);
+                    const sigText = sig.type === "none" ? "" : ` · ${sig.count} ${sig.type === "sharps" ? "#" : "b"} (${sig.notes.join(" ")})`;
+                    return (
+                      <span key={x.from} className="kb" style={{ left: x.from * barW, right: 0 }}>
+                        {keyName(x.key, s)}{sigText}
+                      </span>
+                    );
+                  })}
+              </div>
+            </div>}
+            {rulers.chords && <div className={`lane ruler ${firstRuler === "chords" ? "first" : ""}`}>
+              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "chords" && hdTools}</div>
+              <div
+                className="tl" style={{ width }} {...tlProps} title={s.chordEditHint}
+                onDoubleClick={(e) => openChordEditor(barFromEvent(e))}
+                onContextMenu={(e) => chordMenu(e, barFromEvent(e))}
+                onPointerDownCapture={(e) => {
+                  // Alt-klik wist het akkoord meteen, zoals Option-klik in Pro Tools.
+                  if (!e.altKey || e.button !== 0) return;
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const b = Math.floor((e.clientX - r.left) / barW);
+                  if (b >= 0 && b < total && bars[b]?.chord.trim()) {
+                    e.stopPropagation();
+                    clearChords(b);
+                  }
+                }}
+              >
+                {editing && bars[editing.bar] && (
+                  <ChordInput
+                    key={editing.bar}
+                    left={editing.bar * barW}
+                    initial={editing.text}
+                    typed={!!editing.typed}
+                    current={bars[editing.bar].chord.trim()}
+                    keyOf={bars[editing.bar].key}
+                    s={s}
+                    onDone={(value, move) => chordEdited(editing.bar, value, move)}
+                  />
+                )}
+                {bars.map((b, i) => {
+                  const ch = b.chord.trim() ? parseChord(b.chord) : null;
+                  const deg = ch ? analyzeChord(ch, b.key) : null;
+                  // Wisselingen binnen de maat (herkend per tel): elk akkoord vanaf zijn kwartnoot.
+                  const qpb = b.beats?.length ? timeMap(data).quartersIn(i) : 4;
+                  const cut = b.beats?.length ? (b.beats[0].at / qpb) * barW : barW;
+                  return (
+                    <Fragment key={i}>
+                      <span className={`t ch ${i === curBar ? "cur" : ""}`} style={{ left: i * barW, width: cut, overflow: "hidden" }}>
+                        {b.chord.trim()}
+                        {deg && cut >= 48 && <small>{deg.numeral}</small>}
+                      </span>
+                      {b.beats?.map((x, k) => {
+                        const end = k + 1 < b.beats!.length ? b.beats![k + 1].at : qpb;
+                        return (
+                          <span key={k} className="t ch sub" style={{ left: i * barW + (x.at / qpb) * barW, width: ((end - x.at) / qpb) * barW, overflow: "hidden" }}>
+                            {x.chord}
+                          </span>
+                        );
+                      })}
+                    </Fragment>
+                  );
+                })}
+              </div>
+            </div>}
+            {rulers.markers && <div className={`lane ruler ${firstRuler === "markers" ? "first" : ""}`}>
+              <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "markers" && hdTools}</div>
+              <div className="tl" style={{ width }} title={s.markers} onContextMenu={rulerMenu} {...(loopRuler === "markers" ? loopProps : tlProps)}>
+                {loopRuler === "markers" && loopBand()}
+                {sections.map((x) => (
+                  <span key={x.from} className="mk" style={{ left: x.from * barW + 2, background: x.color }}>
+                    {x.name}
+                  </span>
+                ))}
+              </div>
+            </div>}
+            {rulers.arranger && <div className="lane ruler arrlane">
+              <div className="hd" onContextMenu={rulerMenu} />
+              <div className="tl" style={{ width }} title={ARR.hint} onContextMenu={rulerMenu}>
+                <ArrangerRuler blocks={sections} barW={barW} onMove={arrangerMove} onDelete={arrangerDelete} onRename={(i) => void arrangerRename(i)} onSplit={(bar) => update((d) => void splitSection(d, bar, () => crypto.randomUUID()), "Split section")} openMenu={(e, items) => ctx.open(e, items)} />
+              </div>
+            </div>}
+            </div>
+
+            {/* klik en akkoordbegeleiding: echte sporen die je kunt dempen */}
+            {(revealHidden || !laneHidden("__click")) && <PseudoTrack ghost={laneHidden("__click")} special="click" onMenu={openClickMenu}
+              eye={revealHidden && <Eye on={!laneHidden("__click")} title={laneHidden("__click") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__click")} />}
+              icon={<svg className="sp-ico" viewBox="0 0 14 14" aria-hidden><path d="M5 1.5h4l2.6 11H2.4z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /><path d="M7 9.5 10.5 3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>}
+              name={s.clickTrack} color={data.mix?.click?.color ?? "#8c8c8c"}
+              onColor={(e) => openColorPick("__click", e)} info={s.click} width={width} grid={gridBg} tl={tlProps}
+              height={pseudoH("__click")} resizer={pseudoResizer("__click")}
+              db={data.mix?.click?.volumeDb ?? 0} onDb={(v) => setMix("click", (x) => void (x.volumeDb = v))} dbHint={s.volHint}
+              muted={!click} soloed={!!solo.__click}
+              onMute={() => setClick((c) => !c)}
+              onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))}
+              meter={strips[0].meter} />}
+            {/* Always recording: een vast spoor met wat er op je ingangen binnenkwam (alleen in de app). */}
+            {native && (
+              <CaptureStrip s={s} channels={captureChannels} dropAt={captureDropAt} onPlace={placeCapture} openMenu={(e, items) => ctx.open(e, items)}
+                pxPerSec={() => barW / tmap.barSeconds(cursorRef.current)} width={width} height={pseudoH("__capture")} resizer={pseudoResizer("__capture")}
+                show={captureCfg.visible || revealHidden} ghost={!captureCfg.visible}
+                eye={revealHidden && <Eye on={captureCfg.visible} title={captureCfg.visible ? s.eyeHide : s.eyeShow} onToggle={() => setCapture({ visible: !captureCfg.visible })} />} />
+            )}
+            {/* Het videospoor: miniaturen op de tijdlijn, slepen verschuift (docs/video.md). */}
+            {video && (revealHidden || !laneHidden("__video")) && (
+              <VideoLane video={video} url={vidUrl} map={tmap} barW={barW} viewW={viewW} width={width} tl={tlProps}
+                height={pseudoH("__video")} resizer={pseudoResizer("__video")} ghost={laneHidden("__video")}
+                eye={revealHidden && <Eye on={!laneHidden("__video")} title={laneHidden("__video") ? s.eyeShow : s.eyeHide} onToggle={() => toggleLane("__video")} />}
+                muted={!!(video.audioTrack && mute[video.audioTrack])}
+                onMute={() => video.audioTrack && setMute((m) => ({ ...m, [video.audioTrack!]: !m[video.audioTrack!] }))}
+                onMove={moveVideo} onMenu={videoMenu} onOpen={() => (videoWin === "off" ? setVideoWin("float") : videoWin === "dock" ? showVideo("dock") : undefined)} />
+            )}
+
+
+            {editRows.map((row, rowIx) => (
+              <TrackLane key={row.tr.id} draw={laneFwd.renderLane} row={row} rowIx={rowIx} next={editRows[rowIx + 1]?.depth} gen={laneGen} sel={selected === row.tr.id} ch={chosen.has(row.tr.id)} />
+            ))}
 
             <div className="lane addrow" onDoubleClick={openAddMenu} onContextMenu={openAddMenu}>
               <div className="hd">

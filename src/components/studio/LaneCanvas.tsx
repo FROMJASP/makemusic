@@ -619,6 +619,22 @@ function drawBlock(d: DrawCtx, it: Extract<LaneItem, { kind: "block" }>) {
   ctx.restore();
 }
 
+/** Tekenen deze twee hetzelfde? Per stuk dezelfde velden (de objecten erin komen uit het project, dus vergelijken op wie ze zijn). */
+function sameLook(
+  a: { items: LaneItem[]; color: string; barW: number; height: number; scale: string; rev: number; gainEdit: boolean },
+  b: typeof a,
+): boolean {
+  if (a.color !== b.color || a.barW !== b.barW || a.height !== b.height || a.scale !== b.scale || a.rev !== b.rev || a.gainEdit !== b.gainEdit) return false;
+  if (a.items.length !== b.items.length) return false;
+  for (let i = 0; i < a.items.length; i++) {
+    const x = a.items[i] as Record<string, unknown>;
+    const y = b.items[i] as Record<string, unknown>;
+    for (const k in y) if (x[k] !== y[k]) return false;
+    for (const k in x) if (!(k in y)) return false;
+  }
+  return true;
+}
+
 // ---- het onderdeel -------------------------------------------------------------------
 
 export function LaneCanvas({
@@ -702,7 +718,10 @@ export function LaneCanvas({
   }, []);
 
   useLayoutEffect(() => {
+    const was = props.current;
     props.current = { items, color, barW, height, scale, rev, gainEdit };
+    // Een spoor kiezen tekent de baan opnieuw met nieuwe, maar gelijke stukken: dan niet tekenen.
+    if (was.items !== items && sameLook(was, props.current)) return;
     draw();
   });
   useEffect(() => {

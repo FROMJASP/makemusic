@@ -39,3 +39,23 @@ baan kan overslaan.
 5. Controle: de hele `pnpm test:e2e` (commands.mjs raakt elke handeling) en `sweep.mjs` in Chromium en
    WebKit, plus de bestaande tests van regions, drumblokken, MIDI en automation in `.qa-out/site`.
    Meet daarna opnieuw; doel: selecteren onder 30 ms bij 150 sporen.
+
+## Gebouwd (4-12-2026)
+
+Anders dan het plan, kleiner: het blok bleef in `EditWindow` staan als functie `renderLane`, zodat het niet als
+honderden verplaatste regels door een samenvoeging hoeft.
+
+- `TrackLane.tsx`: `memo` om `renderLane(row, rowIx)`. Rendert opnieuw als `gen`, `sel` (dit spoor is het gekozen),
+  `ch` (dit spoor zit in de keuze), het spoor zelf, zijn plek of de diepte van de volgende rij verandert.
+- `laneGen` (useMemo) is een nieuw object bij elke wijziging van alle state, props en hook-uitkomsten van EditWindow,
+  **behalve** `selected`, `selTracks` en `trackFocus`. Ook niet de objecten die `usePanelDrag`, `useContextMenu`,
+  `usePluginLibrary` en `useRecorder` elke render nieuw maken (de banen gebruiken daarvan alleen `ctx.open`).
+  Komt er state bij in EditWindow die een baan leest: in de lijst van `laneGen` zetten, anders tekent de baan oud.
+- Handlers en hulpfuncties gaan via `forwarders` (`src/lib/latest.ts`): stabiele functies die altijd de nieuwste
+  versie aanroepen; `chosen` via `liveSet`. Zo werkt een klik in een baan die niet opnieuw rendert op de nieuwste stand.
+- `LaneCanvas` tekent niet opnieuw als de stukken veld voor veld gelijk zijn (`sameLook`): een baan die rendert omdat
+  hij gekozen werd hoeft zijn golfvormen niet opnieuw te tekenen.
+
+Gemeten (statische build, 150 sporen, 60 regions per spoor): een klik op een spoor kost ~10 ms (handler plus render),
+`heavyregions.mjs` "spoor selecteren": 95% 16,7 ms, zwaarste 33 ms (was 117 ms). De oude meting telde ook het
+nalopen van het zoomen mee; `heavyregions.mjs` wacht nu 1,5 s voor het selecteren.
