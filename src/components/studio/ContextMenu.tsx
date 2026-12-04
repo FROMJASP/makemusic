@@ -4,7 +4,7 @@
 // opslaan, inspecteren) hoort niet in een DAW; waar het zin heeft staat ons
 // eigen menu, zoals bij Click, Count In en een region.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export type MenuItem =
   | { kind?: "item"; label: string; onClick(): void; checked?: boolean; disabled?: boolean; hint?: string }
@@ -117,6 +117,13 @@ export function ContextMenu({ menu, onClose, live }: { menu: MenuState | null; o
       window.removeEventListener("blur", blur);
     };
   }, [menu, onClose]);
+
+  // De eigen plek staat (binnen het venster): een verschuiving die keepInView nog op de klikplek mat
+  // (een rAF die net na de onze liep) eraf. Anders stond een hoog menu laag op het scherm half
+  // boven de rand (het notenmenu van de piano roll op y -350, bugjacht 4-12-2026).
+  useLayoutEffect(() => {
+    if (pos && box.current) box.current.style.translate = "";
+  }, [pos]);
 
   if (!menu) return null;
   const at = pos ?? { x: menu.x, y: menu.y };
