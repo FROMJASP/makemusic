@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.147.0",
+    title: "Modulators: LFO and envelope on any control",
+    items: [
+      "Open View > Modulators (Cmd+Alt+M), click + LFO or + Envelope and touch any fader, pan knob, send or effect control: it starts to move. Pick the shape, the rate in bars, the depth and the phase.",
+      "The envelope repeats on the beat for pumping and gating effects. Modulators ride on top of your automation and sound the same in your export.",
+    ],
+    media: [{ src: "/devlog/modulators.jpg", alt: "The Modulators window with an LFO on pan and an envelope on volume" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.146.0",
     title: "Transcribe voice-over to text",
     items: [

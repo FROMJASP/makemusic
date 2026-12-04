@@ -951,6 +951,13 @@ nooit een tweede.
   instrument-plug-in (app 0.132.0): `Instrument.ab` (alleen de toestand, `abInstrument`), regels Switch/Copy onder de
   plug-in in het instrumentmenu (`abInstrumentOf` in EditWindow haalt eerst `inst:<spoor>` op; ook in Mix en het losse
   venster, die het menu van het hoofdvenster krijgen). Test ook `.qa-out/site/instplug.mjs`. Rekenwerk in `verify:theory` (`scripts/verify-abfocus.ts`). Test: `.qa-out/site/abfocus.mjs`.
+- **Modulatoren** (4-12-2026, app 0.147.0, alles in `docs/modulators.md`; zoals Bitwig): venster `ModulatorWindow.tsx`
+  (Mod+Alt+M, View), "+ LFO"/"+ Envelope" en dan een knop aanraken (touch-probe, `touchProbe()` in autoLive.ts geeft de
+  vorige terug, zodat MIDI learn blijft werken). `TrackSpec.mods`, `mix.masterMods`. `withModulators(song)`
+  (`src/lib/modulators.ts`) maakt er automation-punten van; aangeroepen in `buildSpec`, `render` en `renderStem`, dus
+  motor en export gelijk (`verify:parity` variant `mod`, -94 dB). Stem- en freeze-afdrukken nemen `tr.mods` mee (alleen
+  als er modulatoren zijn). Een nieuwe plek die automation leest: daar ook `withModulators`. Test:
+  `scripts/verify-modulators.ts`, `.qa-out/site/modulators.mjs`. TEMPLATE_REV 21.
 - **Automation-stand** (3-12-2026, zoals Bitwig 6): commando `autoFocus` (OhMyDAW-set Alt+A, View > "Automation follows
   touch", ook in het macOS-menu). `src/lib/autoFocus.ts`: `focusOf` maakt van een lijn een parameter los van het spoor
   (volume, pan, send naar hetzelfde doel, de n-de compressor enz.), `focusLanes` geeft per spoor de lijn. In EditWindow

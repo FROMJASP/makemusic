@@ -160,6 +160,7 @@ import { ArrangerRuler } from "./ArrangerRuler";
 import { PadTabs } from "./PadTabs";
 import { PitchEditor } from "./PitchEditor";
 import { SttProgress } from "./SttProgress";
+import { ModulatorWindow } from "./ModulatorWindow";
 import { STT } from "@/i18n/stt";
 import { TRANSCRIPT_ID, transcriptBlocks, transcriptInto, type SttProgress as SttProgressT } from "@/lib/stt";
 import type { PMNode } from "@/lib/notes";
@@ -4813,6 +4814,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (v) update((d) => void (d.sections[i] && (d.sections[i].name = v.slice(0, 40))), "Rename section");
   }
 
+  // Modulatoren (docs/modulators.md, modulators.ts): het venster; de modulatie zelf zit in buildSpec en de export.
+  const [modOpen, setModOpen] = useState(false);
+
   // Spraak naar tekst (docs/stt.md, stt.ts): whisper.cpp in de app; het model bij eerste gebruik, met voortgang en
   // Annuleren; de zinnen als alinea's met een plek in de notitie Transcript (één undo-stap).
   const [sttP, setSttP] = useState<SttProgressT | null>(null);
@@ -5346,6 +5350,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       trimToSelection: () => trimToSelection(),
       insertTime: () => void timeEdit("insert"),
       newScratchPad: () => view === "edit" && padNew(),
+      modulators: () => setModOpen((v) => !v),
       transposeUp: () => transposeBy(1),
       transposeDown: () => transposeBy(-1),
       transposeOctUp: () => transposeBy(12),
@@ -9240,6 +9245,17 @@ tb("grid") && (
           />
         );
       })()}
+      {modOpen && (
+        <ModulatorWindow
+          owners={[...tracks.map((t) => ({ id: t.id, name: t.name, mods: t.mods ?? [], inserts: t.inserts })), { id: "__master", name: s.master, mods: data.mix?.masterMods ?? [], inserts: data.mix?.masterInserts }]}
+          label={autoLabel}
+          onChange={(owner, mods) => update((d) => {
+            if (owner === "__master") d.mix = { ...(d.mix ?? {}), masterMods: mods.length ? mods : undefined };
+            else d.tracks = tracksOf(d).map((t) => (t.id === owner ? { ...t, mods: mods.length ? mods : undefined } : t));
+          }, "Modulator")}
+          onClose={() => setModOpen(false)}
+        />
+      )}
       {sttP && <SttProgress p={sttP} onCancel={() => void stt.cancel()} />}
       {pitchWin && (
         <PitchEditor

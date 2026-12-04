@@ -19,6 +19,7 @@
 //   de effecten erin, een groep met effecten als stem van al zijn leden, en
 //   geen effecten op de master.
 
+import { withModulators } from "./modulators";
 import { gainKnots } from "./clipGain";
 import { isLinear } from "./fadeShape";
 import { timeMap, type TimeMap } from "./tempoMap";
@@ -202,7 +203,7 @@ export function stemKey(song: SongData, takes: Take[], id: string, members: stri
       const mt = tracks.find((t) => t.id === m);
       return [stemKey(song, takes, m), mt?.volumeDb ?? 0, mt?.pan ?? 0, !!mt?.phase, mt?.automation ?? null];
     });
-    return hash(JSON.stringify(["group", bpm, !!song.tape, tr.inserts ?? [], fxLanes(tr.automation), parts]));
+    return hash(JSON.stringify(["group", bpm, !!song.tape, tr.inserts ?? [], fxLanes(tr.automation), parts, ...(tr.mods?.length ? [tr.mods] : [])]));
   }
   // De kit: zijn pads en patronen, de blokken en de MIDI-noten die hij speelt. Een droge stem (`dry`, de
   // motor rekent inserts en regions zelf) heeft alleen de drums; anders ook de regions.
@@ -212,7 +213,8 @@ export function stemKey(song: SongData, takes: Take[], id: string, members: stri
   // Zonder MIDI en regions precies als vroeger: [kit, blokken].
   const notes = song.midiClips?.[tr.id]?.length ?? 0;
   const sound = kit ? (dry || !(audio[0] as unknown[]).length ? (notes ? kit : kit.slice(0, 2)) : [kit, audio]) : audio;
-  const fx = dry ? "dry" : [tr.inserts ?? [], fxLanes(tr.automation)];
+  // Modulatoren tellen alleen mee als ze er zijn: zonder blijft de afdruk zoals vroeger.
+  const fx = dry ? "dry" : [tr.inserts ?? [], fxLanes(tr.automation), ...(tr.mods?.length ? [tr.mods] : [])];
   // Een spoor met de kit heet hier "drums", zoals een drumspoor van voor 0.55.0: dezelfde afdruk, dus na omzetten geen nieuwe stem.
   return hash(JSON.stringify(["track", bpm, !!song.tape, kit ? "drums" : (tr.kind ?? "audio"), fx, sound, song.sections.map((s) => s.bars.length)]));
 }
@@ -273,6 +275,7 @@ export function freezeKey(song: SongData, tr: TrackSpec): string {
       noState(tr.inserts),
       fxLanes(tr.automation),
       noState(tr.instrument),
+      ...(tr.mods?.length ? [tr.mods] : []),
       tracks[0]?.id === tr.id,
     ]),
   );
@@ -308,7 +311,9 @@ export function tapSpec(spec: ArrangementSpec, trackId: string): ArrangementSpec
   };
 }
 
-export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = false }: SpecInput): ArrangementSpec {
+export function buildSpec({ song: raw, takes, audible, skip = new Set(), stems, fx = false }: SpecInput): ArrangementSpec {
+  // Modulatoren (modulators.ts) als automation: de export doet hetzelfde, dus ze klinken gelijk.
+  const song = withModulators(raw);
   const map = timeMap(song);
   const tracks = tracksOf(song);
   // Tape-stand: de motor resamplet zelf, met dezelfde sinc als de webkant.

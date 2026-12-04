@@ -4,6 +4,7 @@
 // klik gaan alleen mee als je dat kiest. Daarna een WAV, of een zip met de mix
 // en elk spoor apart (stems).
 
+import { withModulators } from "./modulators";
 import type { Take } from "@/db/schema";
 import { flatBars, tracksOf, type SongData } from "./song";
 import { heardRegions, rateOf } from "./regions";
@@ -196,7 +197,9 @@ function channelIn(
 }
 
 /** Eén weergave: de hele mix, of alleen het kanaal `only` (voor een stem). */
-async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
+async function render(input: BounceOptions, only?: string): Promise<AudioBuffer> {
+  // Modulatoren (modulators.ts) als automation, net als in de motor (buildSpec).
+  const o = { ...input, song: withModulators(input.song) };
   const map = timeMap(o.song);
   const seconds = map.secBetween(o.from, o.to) + o.tail;
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(seconds * o.sampleRate)), o.sampleRate);
@@ -415,7 +418,8 @@ export function saveFile(file: Blob, name: string) {
  * zelf, zodat het precies klinkt als hier en in de browser. Met `dry` zonder de
  * inserts: die rekent een motor vanaf app 0.24.0 zelf.
  */
-export async function renderStem(song: SongData, takes: Take[], id: string, sampleRate: number, tail = 2, members: string[] = [], dry = false): Promise<AudioBuffer> {
+export async function renderStem(raw: SongData, takes: Take[], id: string, sampleRate: number, tail = 2, members: string[] = [], dry = false): Promise<AudioBuffer> {
+  const song = withModulators(raw);
   const map = timeMap(song);
   const bars = flatBars(song);
   const total = bars.length;

@@ -66,6 +66,8 @@ export interface TrackSpec {
    * in maten. Een lijn met punten gaat voor de fader of knop (zie automation.ts).
    */
   automation?: Automation;
+  /** Modulatoren (LFO, envelope) op knoppen van dit spoor (modulators.ts). */
+  mods?: import("./modulators").Modulator[];
   /** Hoe het spoor automation leest of schrijft (Read, Touch, Latch, Write); zonder: Read. */
   autoMode?: AutoMode;
   /** Takes die je niet meer wilt zien maar niet weggooit (hun id's). */
@@ -219,6 +221,8 @@ export interface SongData {
     /** De effecten op de master, bijvoorbeeld een limiter. */
     masterInserts?: Effect[];
     /** Automation van de master: `volume` en de parameters van zijn effecten. */
+    /** Modulatoren op de master (modulators.ts). */
+    masterMods?: import("./modulators").Modulator[];
     masterAutomation?: Automation;
     masterAutoMode?: AutoMode;
   };

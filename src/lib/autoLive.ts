@@ -116,6 +116,8 @@ export function subscribe(id: string, fn: (v: number | null) => void): () => voi
 /** MIDI learn: een knop aanraken kiest hem (MidiControl.tsx). True: de aanraking is daarmee op. */
 let probe: ((id: string) => boolean) | null = null;
 export const setTouchProbe = (p: ((id: string) => boolean) | null) => void (probe = p);
+/** De probe van nu (om hem na een eigen keuze terug te zetten, zoals de modulatoren doen). */
+export const touchProbe = () => probe;
 
 /** Wie wil weten welke knop het laatst is aangeraakt (de automation-stand, autoFocus.ts). */
 const touchedBy = new Set<(id: string) => void>();

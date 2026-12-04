@@ -195,6 +195,21 @@ export function ParityRunner() {
         song.mix!.masterInserts = [mt];
         song.mix!.masterAutomation = { [fxKey(mt.id, "amount")]: [{ at: 1, v: 0 }, { at: 3, v: 100 }] };
       }
+      // ?mod=1: modulatoren (modulators.ts): een LFO op pan en een envelope op volume van het eerste spoor, een LFO op de
+      // frequentie van een EQ op het tweede (bovenop een lijn), en een LFO op het volume van de master.
+      if (params.get("mod") === "1") {
+        const [gtr, voc] = song.tracks!;
+        gtr.mods = [
+          { id: "m1", target: "pan", kind: "lfo", rate: 0.5, depth: 0.7, shape: "sine" },
+          { id: "m2", target: "volume", kind: "env", rate: 0.25, depth: -9, attack: 15, release: 250 },
+        ];
+        const eq = newEffect("eq");
+        eq.params = { ...eq.params, mid: 9, midFreq: 900 };
+        voc.inserts = [eq];
+        voc.automation = { [fxKey(eq.id, "midFreq")]: [{ at: 0, v: 600 }, { at: 4, v: 2400 }] };
+        voc.mods = [{ id: "m3", target: fxKey(eq.id, "midFreq"), kind: "lfo", rate: 1, depth: 400, shape: "triangle", phase: 0.1 }];
+        song.mix!.masterMods = [{ id: "m4", target: "volume", kind: "lfo", rate: 2, depth: 3, shape: "saw" }];
+      }
       // ?midi=1: twee MIDI-sporen met het eigen instrument (alleen in de motor). De
       // export van de browser laat ze niet horen; scripts/parity.mjs rekent ze er met een
       // eigen, losse rekensom bij (midiRef) en vergelijkt dan.

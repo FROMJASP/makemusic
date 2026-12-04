@@ -1,0 +1,16 @@
+/* Modulatoren (ModulatorWindow.tsx): een zwevend venster zoals de effectvensters. */
+.studio .modwin { position: fixed; z-index: 60; width: 420px; max-height: 70vh; overflow: auto; background: #1f1f21; border: 1px solid #0c0c0d; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.55); padding: 0 12px 12px; }
+.studio .modwin .wt { display: flex; align-items: center; justify-content: space-between; height: 32px; cursor: var(--cur-grab); font-weight: 600; }
+.studio .modwin .modadd { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; }
+.studio .modwin .modwait { font-size: 11px; color: var(--hl); }
+.studio .modwin .modempty { font-size: 11px; color: var(--ink3); margin: 4px 0; }
+.studio .modwin .modrow { border-top: 1px solid #2a2a2d; padding: 8px 0; }
+.studio .modwin .modrow.off { opacity: .5; }
+.studio .modwin .modhead { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.studio .modwin .modhead b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .modwin .modkind { font-size: 10px; color: var(--ink3); }
+.studio .modwin .modgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; padding-top: 6px; font-size: 11px; color: var(--ink3); }
+.studio .modwin .modgrid label { display: flex; align-items: center; gap: 6px; }
+.studio .modwin .modgrid label.wide { grid-column: span 2; }
+.studio .modwin .modgrid input[type="range"] { flex: 1; accent-color: var(--hl); }
+.studio .modwin .modgrid em { font-style: normal; color: var(--ink); min-width: 52px; text-align: right; }
