@@ -243,7 +243,7 @@ export const engine = {
   bounce: (spec: ArrangementSpec, from: number, frames: number, click: boolean) => call<ArrayBuffer>("engine_bounce", { spec, from, frames, click }),
   /** Het eigen venster van een plug-in openen of sluiten. */
   pluginEditor: (id: string, open: boolean, title: string) => call<void>("engine_plugin_editor", { id, open, title }),
-  /** Scrubben met snelheid (vanaf 0.129.0, engine/src/scrub.rs): een stuk mix klaarzetten, dan de leeskop sturen. */
+  /** Scrubben met snelheid (vanaf 0.131.0, engine/src/scrub.rs): een stuk mix klaarzetten, dan de leeskop sturen. */
   scrubPrepare: (spec: ArrangementSpec, from: number, frames: number) => call<void>("engine_scrub_prepare", { spec, from, frames }),
   scrub: (frame: number, active: boolean) => call<void>("engine_scrub", { frame, active }),
   playRange: (start: number, end: number | null, loop: [number, number] | null, countIn = 0) =>

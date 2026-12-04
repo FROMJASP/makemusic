@@ -4694,7 +4694,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ];
   }
 
-  // Scrubben (stap 9d van docs/regions-ux.md, scrub.ts). Vanaf app 0.129.0 een leeskop in de motor die de muis volgt
+  // Scrubben (stap 9d van docs/regions-ux.md, scrub.ts). Vanaf app 0.131.0 een leeskop in de motor die de muis volgt
   // (snelheid en achteruit, engine/src/scrub.rs): eerst een stuk mix rond de muis klaarzetten (`scrubWindow`), dan alleen
   // nog het doel sturen. Oudere apps: korte stukjes vooruit via engine_play_range. Alleen in stilstand.
   const scrubRun = useRef<{ sr: number; map: TimeMap; head: boolean; from: number; to: number; busy: boolean; spec: ArrangementSpec } | null>(null);
