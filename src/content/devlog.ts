@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.161.0",
+    title: "Rhythm under the tab",
+    items: [
+      "Tab only now shows the rhythm under the strings, like Guitar Pro: stems, beams, flags, dots, rests and triplets.",
+    ],
+    media: [{ src: "/devlog/tabrhythm.jpg", alt: "Tab only with eighths, sixteenths and a dotted eighth beamed under the strings" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.160.0",
     title: "Guitar Pro files",
     items: [

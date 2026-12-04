@@ -113,6 +113,13 @@ await pick("Capo", "0");
 await tabMenu();
 await pick("Tab", "Tab only");
 ok("alleen tab: geen koppen, vier getallen", (await p.locator(".proll.score .head").count()) === 0 && (await tabs()).length === 4);
+// Ritme eronder (stap 5): vier kwarten met een heel steeltje; rusten: tel 4 van maat 1, dan een kwart en een halve in maat 2.
+const rh = await p.evaluate(() => ({
+  stems: [...document.querySelectorAll(".proll.score .scstem[data-dur]")].map((s) => s.dataset.dur),
+  rests: [...document.querySelectorAll(".proll.score .rest[data-rest]")].map((s) => s.dataset.rest),
+}));
+ok("alleen tab: steeltjes van vier kwarten", JSON.stringify(rh.stems) === '["1","1","1","1"]', JSON.stringify(rh.stems));
+ok("alleen tab: rusten 1, 1, 2", JSON.stringify(rh.rests.slice(0, 3)) === '["1","1","2"]', JSON.stringify(rh.rests));
 
 // Herladen: alleen tab, eigen snaar en fret blijven.
 await p.waitForTimeout(1200);
@@ -129,6 +136,35 @@ ok("na herladen dezelfde tab", JSON.stringify(ts.map((t) => t.tab)) === '["2/1",
 await tabMenu();
 await pick("Tab", "Off");
 ok("tab uit", (await p.locator(".proll.score .tabn").count()) === 0 && (await p.locator(".proll.score .head").count()) === 4);
+
+// Beeld voor de devlog: alleen tab met een riff in achtsten en zestienden in maat 3.
+if (process.env.DEVLOG) {
+  await p.locator(".proll .dh button", { hasText: "Piano roll" }).click();
+  await settle();
+  const gg = await p.locator(".proll .prgrid").boundingBox();
+  const ry = (pitch) => gg.y + (127 - pitch) * 12 + 6;
+  const bx = (beat) => gg.x + beat * 40;
+  const put = async (beat, pitch, len) => {
+    await p.mouse.move(bx(beat) + 2, ry(pitch));
+    await p.mouse.down();
+    await p.mouse.move(bx(beat + len) - 1, ry(pitch), { steps: 4 });
+    await p.mouse.up();
+    await settle();
+  };
+  for (const [k, pitch] of [52, 55, 59, 55].entries()) await put(8 + k * 0.5, pitch, 0.5);
+  for (const [k, pitch] of [64, 62, 60, 59].entries()) await put(10 + k * 0.25, pitch, 0.25);
+  await put(11, 57, 0.75);
+  await put(11.75, 59, 0.25);
+  await p.locator(".proll .dh button", { hasText: "Score" }).click();
+  await settle();
+  await tabMenu();
+  await pick("Tab", "Tab only");
+  await p.mouse.click(10, 10);
+  await settle();
+  const box = await p.locator(".proll.score").boundingBox();
+  await p.screenshot({ path: "public/devlog/tabrhythm.jpg", quality: 82, clip: { x: box.x, y: box.y, width: Math.min(box.width, 1100), height: box.height } });
+  console.log("beeld: public/devlog/tabrhythm.jpg");
+}
 
 await b.close();
 console.log(fails ? `\n${fails} FOUT` : "\nalles klopt");

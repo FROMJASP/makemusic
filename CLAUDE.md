@@ -1238,6 +1238,9 @@ nooit een tweede.
   (`unspell`). Editor: klik op een getal en typ de fret (twee cijfers binnen 800 ms), Alt+Shift+pijl een andere snaar
   met hetzelfde geluid (`otherString`), klik op een lege snaar een open noot. Met tab en balk Auto de sleutel van het
   instrument (gitaar/bas 8vb). Testen: `scripts/verify-tab.ts` (in `verify:theory`), `.qa-out/site/tab.mjs` (`DEVLOG=1`).
+  Ritme onder "Tab only" (app 0.161.0, notatielijst 2 stap 1): `src/lib/notation/tabRhythm.ts` (`tabRhythm` per maat: steeltje
+  geen/kort/heel, vlaggetjes, punt, rusten, triolen; `beamSegments`, ook gebruikt door de notenbalk), getekend onder de
+  onderste snaar zoals Guitar Pro (`data-dur`, rusten `data-rest`). Een boog houdt zijn steeltje, zonder getal.
   **MusicXML** (app 0.158.0, stap 4): `src/lib/notation/musicxml.ts` (`writeMusicXml`, `readMusicXml`, `readMxl`; divisions
   48; schrijft wat `buildScore` tekent, tab als `technical` met stemming en capo in `staff-details`, fret vanaf de capo)
   en `songXml.ts` (`songToXml`: sporen met MIDI-blokken zonder drumkit, maten en tempo uit de kaart, geen ramps;

@@ -104,7 +104,10 @@ gespeelde noot die 7 ms te vroeg was, blijft 7 ms te vroeg tot je hem aanraakt o
   halve toon); klik op een getal en typ de fret (twee cijfers kort na elkaar is 12; de toonhoogte verandert dan wel);
   klik op een lege snaar zet daar een open noot. Klinkt een gekozen snaar en fret na een transpose niet meer, dan telt
   `tab` niet en rekent hij opnieuw; een andere toonhoogte in de notatie haalt hem weg. Een boog krijgt geen tweede
-  getal. Alleen tab toont nog geen ritme onder de getallen.
+  getal.
+- Alleen tab zet het ritme onder de onderste snaar, zoals Guitar Pro: een steeltje omlaag per stuk (een halve een
+  kort, een hele geen), waardestrepen per tel zoals op de notenbalk, vlaggetjes, punten, rusten in de tab en een 3
+  onder een triool. Het vervolg van een boog houdt zijn steeltje (het ritme blijft leesbaar) maar krijgt geen getal.
 - Controles met de hand: de hele hals van `TUNING` in caged.ts (al in verify:theory), een C-majeur-ladder in de
   eerste positie, een open E-akkoord, drop D, bas met vier en vijf snaren.
 
@@ -146,6 +149,9 @@ gespeelde noot die 7 ms te vroeg was, blijft 7 ms te vroeg tot je hem aanraakt o
 3. Tab (gebouwd, zie CLAUDE.md): snaar en fret per noot, kiezen en aanpassen, stemming en capo. Tests: `verify-tab.ts`,
    headless `tab.mjs`.
 4. MusicXML heen en terug (gebouwd); Guitar Pro via alphaTab (gebouwd).
-
-Nog niet: meer stemmen per balk (anders dan akkoorden), dynamiek en articulatietekens (de expression map van het
-spoor kan dat later leveren), liedtekst onder de noten (Notes-paneel), drumnotatie, afdrukken naar PDF.
+5. Ritme onder de tab bij Tab only (gebouwd). Tests: `verify-tab.ts`, headless `tab.mjs`.
+6. Meer stemmen per balk (stem 1 en 2, steeltjes omhoog en omlaag, rusten opzij).
+7. Dynamiek (p tot ff, crescendo en decrescendo uit de aanslag), articulaties uit de expression map, liedtekst per noot.
+8. Afdrukken en PDF: pagina met titel, partijen, systemen per pagina en marges, via de printfunctie van het systeem.
+9. Drums uit Guitar Pro en MusicXML (percussiebalk, GM-map) en drumnotatie in de editor.
+10. Waarschuwingsvoortekens en schuine waardestrepen.

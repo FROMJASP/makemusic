@@ -21,6 +21,7 @@ import { clipBars, keySigSteps, ledgers, pitchAtStep, type Clef, type StaffKind 
 import { buildScore, moveDiatonic, Q_CHOICES, scoreSettings, type StaffEvent, type TrackScore } from "@/lib/notation/score";
 import { spellPitch, spelledName, withLetter } from "@/lib/notation/spell";
 import { assignTab, defaultTuning, effectiveStaff, MAX_FRET, otherString, stringPitches } from "@/lib/notation/tab";
+import { beamSegments, tabRhythm } from "@/lib/notation/tabRhythm";
 import { TUNINGS } from "@/lib/tunings";
 import "./score.css";
 
@@ -165,7 +166,7 @@ export function ScoreEditor({
   const W = (layout.length ? layout[layout.length - 1].x + layout[layout.length - 1].w : 0) + SP * 2;
   const tabTop = TOP + noteStaves.length * GAP - (noteStaves.length ? 2 * SP : 0);
   const yStr = (k: number) => tabTop + (k - 1) * TSP;
-  const H = tabMode ? yStr(strings.length) + 5 * SP : TOP + staves.length * GAP;
+  const H = tabMode ? yStr(strings.length) + (tabMode === "only" ? 7.5 : 5) * SP : TOP + staves.length * GAP;
   const xOfQ = (q: number) => {
     for (let i = 0; i < bars.length; i++) {
       const b = bars[i];
@@ -489,6 +490,43 @@ export function ScoreEditor({
         }
       }),
     );
+    // Alleen tab: het ritme eronder, zoals Guitar Pro (steeltjes omlaag, strepen, punten, rusten, triolen).
+    if (tabMode === "only")
+      tabStaff.bars.forEach((evs, bi) => {
+        const r = tabRhythm(evs);
+        const L = layout[bi];
+        const b = bars[bi];
+        const top = y1 + 0.9 * SP;
+        const end = y1 + 3.6 * SP;
+        const xs = r.marks.map((m) => xOfQ(b.start + m.at) + HEAD / 2);
+        r.marks.forEach((m, k) => {
+          const x = xs[k];
+          const key = `tr${bi}:${k}`;
+          if (m.rest) {
+            const bv = m.dur;
+            const glyph = evs[k].bar ? REST[0][1] : (REST.find(([v]) => Math.abs(v - (isDotted(bv) ? (bv * 2) / 3 : bv)) < 1e-6) ?? REST[REST.length - 1])[1];
+            const rx = evs[k].bar ? L.x + L.pre + (b.len * ppq) / 2 - 0.7 * SP : x - 0.6 * SP;
+            // Een hele rust hangt aan de middelste lijn, een halve staat op de lijn eronder, de rest in het midden.
+            const mid = Math.ceil(strings.length / 2);
+            const bvb = isDotted(bv) ? (bv * 2) / 3 : bv;
+            const ry = evs[k].bar || bvb >= 4 - 1e-6 ? yStr(mid) : bvb >= 2 - 1e-6 ? yStr(mid + 1) : (y0 + y1) / 2;
+            drawn.push(<text key={key} className="scg rest" data-rest={m.dur} x={rx} y={ry}>{glyph}</text>);
+            return;
+          }
+          if (m.stem !== "none") drawn.push(<path key={key} className="scstem" data-dur={m.dur} d={`M${x} ${top}V${m.stem === "short" ? y1 + 2.3 * SP : end}`} />);
+          if (m.flags) drawn.push(<text key={`${key}f`} className="scg" x={x} y={end}>{FLAG_DOWN[m.flags]}</text>);
+          if (m.dot) drawn.push(<circle key={`${key}d`} className="scdot" cx={x + 0.6 * SP} cy={end - 0.5 * SP} r={0.2 * SP} />);
+        });
+        for (const s of r.beams) {
+          const y = end - (s.level - 1) * 0.75 * SP;
+          const xa = "at" in s ? xs[s.at] : xs[s.from];
+          const xb = "at" in s ? xa + s.side * SP : xs[s.to];
+          drawn.push(<path key={`tbm${bi}:${xa}:${xb}:${s.level}`} className="scbeam" d={`M${xa} ${y}L${xb} ${y}v${-0.5 * SP}L${xa} ${y - 0.5 * SP}Z`} />);
+        }
+        r.tuplets.forEach((t, k) =>
+          drawn.push(<text key={`ttp${bi}:${k}`} className="scg small" x={(xs[t.from] + xs[t.to]) / 2} y={end + 1.6 * SP} textAnchor="middle">{GLYPH.three}</text>),
+        );
+      });
   }
 
   function drawEvents(events: StaffEvent[], si: number, bi: number) {
@@ -524,20 +562,12 @@ export function ScoreEditor({
       for (const e of g) geo.get(e)!.end = end;
       // Balken: de eerste over de hele groep, de volgende tussen buren die er ook een hebben (anders een stompje).
       const dir = down ? -1 : 1;
-      for (let lv = 1; lv <= 3; lv++) {
-        const y = end + dir * (lv - 1) * 0.75 * SP;
-        for (let k = 0; k < g.length; k++) {
-          const a = g[k];
-          if (levels(a.dur) < lv) continue;
-          const nb = g[k + 1];
-          const xa = geo.get(a)!.stemX;
-          if (nb && levels(nb.dur) >= lv) {
-            drawn.push(<path key={`bm${si}:${bi}:${a.at}:${lv}`} className="scbeam" d={`M${xa} ${y}L${geo.get(nb)!.stemX} ${y}v${dir * 0.5 * SP}L${xa} ${y + dir * 0.5 * SP}Z`} />);
-          } else if (lv > 1 && !(k > 0 && levels(g[k - 1].dur) >= lv)) {
-            const x2 = nb || k === 0 ? xa + SP : xa - SP;
-            drawn.push(<path key={`bs${si}:${bi}:${a.at}:${lv}`} className="scbeam" d={`M${xa} ${y}L${x2} ${y}v${dir * 0.5 * SP}L${xa} ${y + dir * 0.5 * SP}Z`} />);
-          }
-        }
+      for (const sg of beamSegments(g.map((e) => levels(e.dur)))) {
+        const y = end + dir * (sg.level - 1) * 0.75 * SP;
+        const a = g["at" in sg ? sg.at : sg.from];
+        const xa = geo.get(a)!.stemX;
+        const x2 = "at" in sg ? xa + sg.side * SP : geo.get(g[sg.to])!.stemX;
+        drawn.push(<path key={`bm${si}:${bi}:${a.at}:${sg.level}:${x2}`} className="scbeam" d={`M${xa} ${y}L${x2} ${y}v${dir * 0.5 * SP}L${xa} ${y + dir * 0.5 * SP}Z`} />);
       }
     }
     // Triolen: een 3 boven de groep.

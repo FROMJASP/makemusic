@@ -17,7 +17,7 @@
 .studio .proll.score .scbar { stroke: #1b1b1d; stroke-width: 1.2; }
 .studio .proll.score .scbar.end { stroke-width: 3; }
 .studio .proll.score .scstem { stroke: #1b1b1d; stroke-width: 1.2; }
-.studio .proll.score .scbeam, .studio .proll.score .sctie { fill: #1b1b1d; }
+.studio .proll.score .scbeam, .studio .proll.score .sctie, .studio .proll.score .scdot { fill: #1b1b1d; }
 .studio .proll.score .schit { fill: transparent; cursor: crosshair; }
 .studio .proll.score .schead { stroke: var(--hl); stroke-width: 2; pointer-events: none; }
 .studio .proll.score svg * { pointer-events: none; }

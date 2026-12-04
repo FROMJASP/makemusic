@@ -3,6 +3,8 @@
 // hoogste (E4), snaar 6 de laagste (E2).
 
 import { assignTab, positions, stringPitches, type TabNote } from "../src/lib/notation/tab";
+import { barEvents } from "../src/lib/notation/rhythm";
+import { beamSegments, tabRhythm } from "../src/lib/notation/tabRhythm";
 
 let failures = 0;
 function check(name: string, actual: unknown, expected: unknown) {
@@ -57,6 +59,43 @@ check("eigen keuze die niet meer klinkt telt niet", tabs([n("x", 0, 62, { s: 3, 
 check("geen twee noten op een snaar", new Set(tabs([n("a", 0, 59), n("b", 0, 60)]).map((x) => x.split("/")[0])).size, 2);
 // Basgitaar: E1 A1 D2 G2 open, dan C2 op de A-snaar fret 3.
 check("bas: open snaren en C2", tabs([28, 33, 38, 43, 36].map((p, i) => n(`b${i}`, i, p)), stringPitches("bass4")), ["4/0", "3/0", "2/0", "1/0", "3/3"]);
+
+// Ritme onder de tab (stap 5): waardestrepen uit het aantal per stuk (achtste 1, zestiende 2).
+check("twee achtsten: één strook", beamSegments([1, 1]), [{ from: 0, to: 1, level: 1 }]);
+check("achtste en twee zestienden", beamSegments([1, 2, 2]), [{ from: 0, to: 1, level: 1 }, { from: 1, to: 2, level: 1 }, { from: 1, to: 2, level: 2 }]);
+// Zestiende, achtste, zestiende: de eerste een stompje naar rechts, de laatste naar links.
+check("zestiende achtste zestiende", beamSegments([2, 1, 2]), [{ from: 0, to: 1, level: 1 }, { from: 1, to: 2, level: 1 }, { at: 0, level: 2, side: 1 }, { at: 2, level: 2, side: -1 }]);
+check("gepunteerde achtste en zestiende", beamSegments([1, 2]), [{ from: 0, to: 1, level: 1 }, { at: 1, level: 2, side: -1 }]);
+
+const BAR = [{ start: 0, len: 4, num: 4, den: 4 }];
+const nt = (id: string, start: number, length: number) => ({ id, pitch: 60, start, length });
+const rhythm = (ns: ReturnType<typeof nt>[]) => tabRhythm(barEvents(ns, BAR)[0]);
+const brief = (r: ReturnType<typeof tabRhythm>) => r.marks.map((m) => `${m.at}:${m.dur}${m.rest ? "r" : ""}:${m.stem}:${m.flags}${m.dot ? "." : ""}`);
+
+// Kwart, twee achtsten, vier zestienden en een kwartrust.
+let r = rhythm([nt("a", 0, 1), nt("b", 1, 0.5), nt("c", 1.5, 0.5), nt("d", 2, 0.25), nt("e", 2.25, 0.25), nt("f", 2.5, 0.25), nt("g", 2.75, 0.25)]);
+check("kwart, achtsten, zestienden, rust", brief(r), ["0:1:full:0", "1:0.5:full:0", "1.5:0.5:full:0", "2:0.25:full:0", "2.25:0.25:full:0", "2.5:0.25:full:0", "2.75:0.25:full:0", "3:1r:none:0"]);
+check(
+  "strepen per tel",
+  r.beams,
+  [
+    { from: 1, to: 2, level: 1 },
+    { from: 3, to: 4, level: 1 }, { from: 4, to: 5, level: 1 }, { from: 5, to: 6, level: 1 },
+    { from: 3, to: 4, level: 2 }, { from: 4, to: 5, level: 2 }, { from: 5, to: 6, level: 2 },
+  ],
+);
+// Halve (kort steeltje), kwart, losse achtste met een vlaggetje, achtste rust.
+r = rhythm([nt("a", 0, 2), nt("b", 2, 1), nt("c", 3, 0.5)]);
+check("halve, kwart, losse achtste", brief(r), ["0:2:short:0", "2:1:full:0", "3:0.5:full:1", "3.5:0.5r:none:0"]);
+check("losse achtste: geen strepen", r.beams, []);
+// Hele noot zonder steeltje.
+check("hele noot", brief(rhythm([nt("a", 0, 4)])), ["0:4:none:0"]);
+// Gepunteerde kwart en een achtste, dan een halve.
+check("gepunteerde kwart", brief(rhythm([nt("a", 0, 1.5), nt("b", 1.5, 0.5), nt("c", 2, 2)])), ["0:1.5:full:0.", "1.5:0.5:full:1", "2:2:short:0"]);
+// Triool op tel 1: één groep met een 3, dan een kwartrust en een halve rust.
+r = rhythm([nt("a", 0, 1 / 3), nt("b", 1 / 3, 1 / 3), nt("c", 2 / 3, 1 / 3)]);
+check("triool", [r.tuplets, r.beams], [[{ from: 0, to: 2 }], [{ from: 0, to: 1, level: 1 }, { from: 1, to: 2, level: 1 }]]);
+check("rusten na de triool", brief(r).slice(3), ["1:1r:none:0", "2:2r:none:0"]);
 
 if (failures) {
   console.log(`\ntab: ${failures} FOUT`);
