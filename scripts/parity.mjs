@@ -57,6 +57,7 @@ if (variant === "stem") q.set("voice", "1");
 if (variant === "tune") q.set("tune", "1");
 if (variant === "mod") q.set("mod", "1");
 if (variant === "session") q.set("session", "1");
+if (variant === "sampler") q.set("sampler", "1");
 await page.goto(`${base}/dev/parity${q.size ? `?${q}` : ""}`, { waitUntil: "networkidle" });
 await page.waitForFunction(() => /klaar|fout/.test(document.querySelector("#parity")?.textContent ?? ""), null, { timeout: 120000 });
 const state = await page.textContent("#parity");
@@ -88,10 +89,13 @@ try {
 // MIDI-sporen klinken alleen in de motor: hier een losse rekensom van het eigen
 // instrument (dezelfde formule als engine/src/synth.rs, apart uitgeschreven) erbij.
 const ref = data.midiRef && !process.env.NOREF ? midiMix(data.midiRef, data.sampleRate, data.frames) : null;
+// De sampler (engine/src/sampler.rs) ook los nagerekend.
+const sref = data.samplerRef && !process.env.NOREF ? samplerMix(data.samplerRef, data.sampleRate, data.frames, data.samples) : null;
 let fail = freezeFail;
 for (const c of [0, 1]) {
   const web = stretch ? new Float32Array(fs.readFileSync(path.join(dir, `bounce-${c}.f32`)).buffer.slice(0)) : f32(data.mix[c]);
   if (ref && !stretch) for (let i = 0; i < web.length; i++) web[i] += ref[c][i];
+  if (sref) for (let i = 0; i < web.length; i++) web[i] += sref[c][i];
   const eng = new Float32Array(fs.readFileSync(path.join(dir, `engine-${c}.f32`)).buffer.slice(0));
   let sig = 0, err = 0, max = 0, at = 0;
   for (let i = 0; i < web.length; i++) {
@@ -186,7 +190,7 @@ function midiMix(m, sr, frames) {
 }
 
 let failed = false;
-for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain", "tempo", "drumoud", "stem", "tune", "mod", "session", "stretch", "warp"]) {
+for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain", "tempo", "drumoud", "stem", "tune", "mod", "session", "sampler", "stretch", "warp"]) {
   console.log(`Proefproject ${variant}:`);
   if (await run(variant)) failed = true;
 }
@@ -195,3 +199,108 @@ if (failed) {
   process.exit(1);
 }
 console.log("Motor en browser klinken gelijk.");
+
+// Losse rekensom van de sampler: dezelfde stappen als engine/src/sampler.rs (Hermite, lus, ADSR, RBJ-laagdoorlaat,
+// slices), apart uitgeschreven. Fader: mono gelijk vermogen, stereo zoals de StereoPannerNode (arrange.rs).
+function samplerMix(m, sr, frames, samples) {
+  const out = [new Float64Array(frames), new Float64Array(frames)];
+  const master = 10 ** ((m.masterDb ?? 0) / 20);
+  const MIN = 0.002;
+  for (const tr of m.tracks) {
+    const sp = tr.spec;
+    const src = samples.find((s) => s.id === sp.takeId);
+    const ch = src.channels.slice(0, 2).map((c) => new Float32Array(Buffer.from(c, "base64").buffer.slice(0)).subarray(0, Math.floor(600 * sr)));
+    const stereo = ch.length === 2;
+    const len0 = ch[0].length;
+    const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+    const start = Math.min(Math.max(sp.start, 0) * sr, len0);
+    const end = Math.max(sp.end > 0 ? Math.min(sp.end * sr, len0) : len0, start);
+    const ls = clamp(sp.loopStart * sr, start, end);
+    const le = sp.loopEnd > 0 ? clamp(sp.loopEnd * sr, ls, end) : end;
+    const loopOn = sp.loopOn && le - ls >= 4;
+    let edges = sp.slices.map((x) => clamp(x * sr, start, end)).filter((x) => x < end).sort((a, b) => a - b);
+    edges = edges.filter((x, i) => i === 0 || Math.abs(x - edges[i - 1]) >= 1);
+    if (!edges.length || edges[0] > start + 0.5) edges.unshift(start);
+    edges.push(end);
+    const A = Math.max(sp.attack, MIN), D = Math.max(sp.decay, 0), S = clamp(sp.sustain, 0, 1), R = Math.max(sp.release, MIN);
+    const gain = 10 ** (sp.gainDb / 20);
+    let f = null;
+    if (Number.isFinite(sp.cutoff) && sp.cutoff < 19999 && sp.cutoff < sr * 0.49) {
+      const w0 = (2 * Math.PI * Math.max(sp.cutoff, 10)) / sr;
+      const q = Math.SQRT1_2 + clamp(sp.res, 0, 1) * 9.3;
+      const sn = Math.sin(w0), cs = Math.cos(w0);
+      const al = sn / (2 * q), a0 = 1 + al;
+      f = [(1 - cs) / 2 / a0, (1 - cs) / a0, (1 - cs) / 2 / a0, (-2 * cs) / a0, (1 - al) / a0];
+    }
+    const region = (p) => {
+      if (sp.mode === "classic") return [start, end, 2 ** ((p - sp.root) / 12), true];
+      if (sp.mode === "oneshot") return [start, end, 1, false];
+      const k = Math.round(p) - 36;
+      return k < 0 || k + 1 >= edges.length ? null : [edges[k], edges[k + 1], 1, false];
+    };
+    const held = (t) => (t < A ? t / A : t < A + D && D > 0 ? 1 - ((1 - S) * (t - A)) / D : S);
+    const env = (t, len) => (t < len ? held(t) : Math.max(held(len) * (1 - (t - len) / R), 0));
+    const duration = (len, p) => {
+      const r = region(p);
+      if (!r) return 0;
+      const smp = (r[1] - r[0]) / r[2] / sr;
+      return r[3] ? (loopOn ? len + R : Math.min(len + R, smp)) : smp;
+    };
+    const herm = (s, x) => {
+      const i = Math.floor(x), fr = x - i;
+      const at = (k) => (k >= 0 && k < s.length ? s[k] : 0);
+      const y0 = at(i - 1), y1 = at(i), y2 = at(i + 1), y3 = at(i + 2);
+      const c = (y2 - y0) * 0.5;
+      return y1 + fr * (c + fr * (y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3 + fr * (1.5 * (y1 - y2) + 0.5 * (y3 - y0))));
+    };
+    const voice = (i, len, p, vel) => {
+      const r = region(p);
+      if (!r) return null;
+      const [b, stop, rate, gated] = r;
+      let pos = b + i * rate;
+      if (gated && loopOn && pos >= le) pos = ls + ((pos - ls) % (le - ls));
+      else if (pos >= stop) return null;
+      const t = i / sr;
+      let g = (gain * vel) / 127;
+      if (gated) g *= env(t, len);
+      else g *= Math.min(t / MIN, 1) * Math.min((stop - pos) / (MIN * sr * rate), 1);
+      const l = herm(ch[0], pos) * g;
+      return [l, stereo ? herm(ch[1], pos) * g : l];
+    };
+    const L = new Float64Array(frames), Rr = new Float64Array(frames), M = new Float64Array(frames);
+    for (const n of tr.notes) {
+      if (!(n.length > 0)) continue;
+      const d = duration(n.length, n.pitch);
+      if (d <= 0) continue;
+      const s0 = Math.round(n.start * sr);
+      const e0 = s0 + Math.ceil(d * sr) + 1;
+      const z = [[0, 0], [0, 0]];
+      for (let at = Math.max(s0, 0); at < Math.min(e0, frames); at++) {
+        const v = voice(at - s0, n.length, n.pitch, n.vel);
+        if (!v) break;
+        if (f) for (let c = 0; c < 2; c++) {
+          const x = v[c];
+          const y = f[0] * x + z[c][0];
+          z[c][0] = f[1] * x - f[3] * y + z[c][1];
+          z[c][1] = f[2] * x - f[4] * y;
+          v[c] = y;
+        }
+        if (stereo) { L[at] += Math.fround(v[0]); Rr[at] += Math.fround(v[1]); } else M[at] += Math.fround(v[0]);
+      }
+    }
+    const g = 10 ** (tr.volumeDb / 20) * master;
+    const p = Math.min(1, Math.max(-1, tr.pan));
+    for (let i = 0; i < frames; i++) {
+      if (stereo) {
+        const l = L[i] * g, r = Rr[i] * g;
+        if (p <= 0) { const a = ((p + 1) * Math.PI) / 2; out[0][i] += l + r * Math.cos(a); out[1][i] += r * Math.sin(a); }
+        else { const a = (p * Math.PI) / 2; out[0][i] += l * Math.cos(a); out[1][i] += r + l * Math.sin(a); }
+      } else {
+        const x = ((p + 1) * Math.PI) / 4;
+        out[0][i] += M[i] * g * Math.cos(x);
+        out[1][i] += M[i] * g * Math.sin(x);
+      }
+    }
+  }
+  return out;
+}

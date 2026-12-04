@@ -24,6 +24,7 @@ pub mod pitchedit;
 pub mod playback;
 pub mod pool;
 pub mod recfile;
+pub mod sampler;
 pub mod scrub;
 pub use ohmydaw_plugins::rt;
 pub mod synth;

@@ -81,6 +81,8 @@ pub struct LiveTarget {
     pub port: Option<u8>,
     /// Het eigen instrument met deze preset, of (None) een instrument-plug-in.
     pub synth: Option<Preset>,
+    /// De sampler (sampler.rs): plek in `LiveTargets::sounds`.
+    pub sampler: Option<u8>,
     /// MIDI-effecten tussen het keyboard en het instrument (midifx.rs).
     pub fx: Option<crate::midifx::Spec>,
     /// Een extern instrument (alleen met een effectketen; zonder gaat de doorvoer rechtstreeks, midictl.rs): de noten
@@ -92,6 +94,8 @@ pub struct LiveTarget {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Dest {
     Synth(Preset),
+    /// De sampler met dit geluid (plek in `LiveTargets::sounds`).
+    Sampler(u8),
     Plugin,
     External,
 }
@@ -100,6 +104,7 @@ impl LiveTarget {
     pub fn dest(&self) -> Dest {
         match (self.ext, self.synth) {
             (true, _) => Dest::External,
+            (false, _) if self.sampler.is_some() => Dest::Sampler(self.sampler.unwrap_or(0)),
             (false, Some(p)) => Dest::Synth(p),
             (false, None) => Dest::Plugin,
         }
@@ -119,6 +124,8 @@ pub struct ExtEv {
 #[derive(Default)]
 pub struct LiveTargets {
     pub list: Vec<LiveTarget>,
+    /// De geluiden van de samplers in `list` (een stem houdt er een kloon van, zonder allocatie).
+    pub sounds: Vec<Arc<crate::sampler::SamplerSound>>,
 }
 
 impl LiveTargets {
@@ -371,6 +378,9 @@ pub struct Live {
     ext_tx: rtrb::Producer<ExtEv>,
     sustain: Sustain,
     voices: [Voice; MAX_VOICES],
+    /// Per stem: het geluid van de sampler (None bij de synth) en de filtertoestand.
+    snd: [Option<Arc<crate::sampler::SamplerSound>>; MAX_VOICES],
+    vz: [[[f64; 2]; 2]; MAX_VOICES],
     clock: i64,
     sr: f64,
     scratch: Vec<f32>,
@@ -391,6 +401,8 @@ pub fn link(sample_rate: u32) -> (MidiSide, Live, LiveRender) {
     (
         MidiSide { tx: Arc::new(Mutex::new(tx)), rec_rx, ext_rx },
         Live { rx, plug_tx, idle_rx, rec_tx, ext_tx, sustain: Sustain::default(), voices: [SILENT; MAX_VOICES],
+            snd: std::array::from_fn(|_| None),
+            vz: [[[0.0; 2]; 2]; MAX_VOICES],
             clock: 0,
             sr: sample_rate as f64,
             scratch: vec![0.0; 8192],
@@ -448,7 +460,7 @@ impl Live {
                 continue;
             }
             let (rec_tx, clock, chains) = (&mut self.rec_tx, self.clock, &mut self.chains);
-            let mut out = Outs { voices: &mut self.voices, plug_tx: &mut self.plug_tx, ext_tx: &mut self.ext_tx, now, clock, sr: self.sr };
+            let mut out = Outs { voices: &mut self.voices, snd: &mut self.snd, vz: &mut self.vz, sounds: &targets.sounds, plug_tx: &mut self.plug_tx, ext_tx: &mut self.ext_tx, now, clock, sr: self.sr };
             self.sustain.apply(m.port, m.kind, |key, vel| {
                 if heard.record {
                     let _ = rec_tx.push(RecMsg { pos: heard.pos + k as f64 - heard.delay, lap: heard.lap, port: m.port, key, vel, rec: heard.rec, run: heard.run, ctl: 0, ch: m.ch });
@@ -468,7 +480,7 @@ impl Live {
             let t = targets.list.get(i).filter(|t| t.fx.is_some());
             let here = t.map(|t| (t.track, t.dest()));
             let chain = &mut self.chains[i];
-            let mut out = Outs { voices: &mut self.voices, plug_tx: &mut self.plug_tx, ext_tx: &mut self.ext_tx, now, clock: self.clock, sr: self.sr };
+            let mut out = Outs { voices: &mut self.voices, snd: &mut self.snd, vz: &mut self.vz, sounds: &targets.sounds, plug_tx: &mut self.plug_tx, ext_tx: &mut self.ext_tx, now, clock: self.clock, sr: self.sr };
             if self.chain_track[i] != here {
                 // Een ander spoor (of geen keten meer) op deze plek: wat de keten liet klinken gaat los.
                 if let Some((track, dest)) = self.chain_track[i] {
@@ -483,7 +495,7 @@ impl Live {
         }
         // Stemmen van een spoor dat geen doel meer is: loslaten.
         for v in self.voices.iter_mut().filter(|v| v.on && v.len.is_none()) {
-            if !targets.list.iter().any(|t| t.track == v.track && t.synth.is_some()) {
+            if !targets.list.iter().any(|t| t.track == v.track && (t.synth.is_some() || t.sampler.is_some())) {
                 v.len = Some((self.clock - v.t0).max(1));
             }
         }
@@ -526,8 +538,44 @@ impl Live {
             nd += 1;
             let buf = &mut self.scratch[..frames];
             buf.fill(0.0);
-            for v in self.voices.iter_mut().filter(|v| v.on && v.track == track) {
+            for vi in 0..MAX_VOICES {
+                let v = &mut self.voices[vi];
+                if !(v.on && v.track == track) {
+                    continue;
+                }
                 let len = v.len.map(|n| n as f64 / self.sr).unwrap_or(f64::INFINITY);
+                // De sampler (sampler.rs): de stem als mono-som, met zijn eigen filtertoestand.
+                if let Some(s) = self.snd[vi].as_deref() {
+                    let z = &mut self.vz[vi];
+                    let mut ended = false;
+                    for (j, out) in buf.iter_mut().enumerate() {
+                        let at = self.clock + j as i64 - v.t0;
+                        if at < 0 {
+                            continue;
+                        }
+                        let Some(mut x) = s.voice(at, len, v.key as f64, v.vel as f64) else {
+                            ended = true;
+                            break;
+                        };
+                        if let Some(f) = s.filter {
+                            for c in 0..2 {
+                                let y = f[0] * x[c] + z[c][0];
+                                z[c][0] = f[1] * x[c] - f[3] * y + z[c][1];
+                                z[c][1] = f[2] * x[c] - f[4] * y;
+                                x[c] = y;
+                            }
+                        }
+                        *out += ((x[0] + x[1]) * 0.5) as f32;
+                        if v.len.is_some() && at as f64 / self.sr > s.duration(len, v.key as f64) {
+                            ended = true;
+                            break;
+                        }
+                    }
+                    if ended {
+                        v.on = false;
+                    }
+                    continue;
+                }
                 let mut last = 0.0;
                 for (j, out) in buf.iter_mut().enumerate() {
                     let at = self.clock + j as i64 - v.t0;
@@ -567,6 +615,9 @@ impl Live {
 /// Waar `Outs::send` een noot kwijt kan.
 struct Outs<'a> {
     voices: &'a mut [Voice; MAX_VOICES],
+    snd: &'a mut [Option<Arc<crate::sampler::SamplerSound>>; MAX_VOICES],
+    vz: &'a mut [[[f64; 2]; 2]; MAX_VOICES],
+    sounds: &'a [Arc<crate::sampler::SamplerSound>],
     plug_tx: &'a mut rtrb::Producer<(u16, u32)>,
     ext_tx: &'a mut rtrb::Producer<ExtEv>,
     /// Het begin van deze buffer, als tijd en als monster van de klok van `Live`.
@@ -584,6 +635,14 @@ impl Outs<'_> {
                 let _ = self.ext_tx.push(ExtEv { track: track as u16, key, vel, at: self.now + after });
             }
             Dest::Synth(p) => send(self.voices, self.plug_tx, track, Some(p), key, vel, at),
+            Dest::Sampler(k) => {
+                let Some(sound) = self.sounds.get(k as usize) else { return };
+                if let Some(slot) = voice(self.voices, track, SILENT.preset, key, vel, at) {
+                    // Een kloon van de Arc: geen allocatie. De stem rekent met dit geluid tot hij klaar is.
+                    self.snd[slot] = Some(sound.clone());
+                    self.vz[slot] = [[0.0; 2]; 2];
+                }
+            }
             Dest::Plugin => send(self.voices, self.plug_tx, track, None, key, vel, at),
         }
     }
@@ -593,7 +652,9 @@ impl Outs<'_> {
 /// voor de instrument-plug-in (die krijgt hem aan het begin van zijn volgende buffer).
 fn send(voices: &mut [Voice; MAX_VOICES], plug_tx: &mut rtrb::Producer<(u16, u32)>, track: usize, synth: Option<Preset>, key: u8, vel: u8, at: i64) {
     match synth {
-        Some(preset) => voice(voices, track, preset, key, vel, at),
+        Some(preset) => {
+            voice(voices, track, preset, key, vel, at);
+        }
         None => {
             let e = if vel > 0 {
                 ohmydaw_plugins::shm::NoteEvent::On { frame: 0, key, vel }
@@ -606,12 +667,13 @@ fn send(voices: &mut [Voice; MAX_VOICES], plug_tx: &mut rtrb::Producer<(u16, u32
 }
 
 /// Een noot aan of los op een stem van het eigen instrument.
-fn voice(voices: &mut [Voice; MAX_VOICES], track: usize, preset: Preset, key: u8, vel: u8, at: i64) {
+/// Geeft de plek van een nieuwe stem (None bij loslaten).
+fn voice(voices: &mut [Voice; MAX_VOICES], track: usize, preset: Preset, key: u8, vel: u8, at: i64) -> Option<usize> {
     if vel == 0 {
         for v in voices.iter_mut().filter(|v| v.on && v.track == track && v.key == key && v.len.is_none()) {
             v.len = Some((at - v.t0).max(1));
         }
-        return;
+        return None;
     }
     // Opnieuw aangeslagen: de vorige stem van deze toets laat los.
     for v in voices.iter_mut().filter(|v| v.on && v.track == track && v.key == key && v.len.is_none()) {
@@ -628,6 +690,7 @@ fn voice(voices: &mut [Voice; MAX_VOICES], track: usize, preset: Preset, key: u8
         best
     });
     voices[slot] = Voice { on: true, track, key, vel, preset, t0: at, len: None };
+    Some(slot)
 }
 
 /// De MIDI-ingangen van deze computer, open zolang de motor draait. Een poort houdt zijn
@@ -816,7 +879,7 @@ mod tests {
     fn live_spelen_klinkt_en_houdt_op() {
         let sr = 48000;
         let (side, mut live, _render) = link(sr);
-        let targets = LiveTargets { list: vec![LiveTarget { track: 0, port: None, synth: Some(preset("keys")), fx: None, ext: false }] };
+        let targets = LiveTargets { list: vec![LiveTarget { track: 0, port: None, synth: Some(preset("keys")), fx: None, ext: false, sampler: None }], sounds: vec![] };
         let heard = Heard { playing: false, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
         let t = Instant::now();
         side.tx.lock().unwrap().push(LiveMsg { port: 0, ch: 0, kind: MsgKind::Note { key: 60, vel: 100 }, at: t }).unwrap();
@@ -853,10 +916,11 @@ mod tests {
         // Een plug-in-spoor krijgt ze, het eigen instrument niet, een spoor op een andere ingang ook niet.
         let targets = LiveTargets {
             list: vec![
-                LiveTarget { track: 2, port: None, synth: None, fx: None, ext: false },
-                LiveTarget { track: 0, port: None, synth: Some(preset("keys")), fx: None, ext: false },
-                LiveTarget { track: 3, port: Some(1), synth: None, fx: None, ext: false },
+                LiveTarget { track: 2, port: None, synth: None, fx: None, ext: false, sampler: None },
+                LiveTarget { track: 0, port: None, synth: Some(preset("keys")), fx: None, ext: false, sampler: None },
+                LiveTarget { track: 3, port: Some(1), synth: None, fx: None, ext: false, sampler: None },
             ],
+            sounds: vec![],
         };
         let heard = Heard { playing: false, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
         let t = Instant::now();
@@ -934,7 +998,8 @@ mod tests {
         let mut echo = Spec { bpm: 120.0, n: 1, ..Default::default() };
         echo.stages[0] = Stage { kind: Kind::Echo, p: [0.25, 1.0, 0.5, 0.0] };
         let targets = LiveTargets {
-            list: vec![LiveTarget { track: 0, port: None, synth: Some(preset("keys")), fx: Some(chord), ext: false }, LiveTarget { track: 1, port: None, synth: None, fx: Some(echo), ext: false }],
+            list: vec![LiveTarget { track: 0, port: None, synth: Some(preset("keys")), fx: Some(chord), ext: false, sampler: None }, LiveTarget { track: 1, port: None, synth: None, fx: Some(echo), ext: false, sampler: None }],
+            sounds: vec![],
         };
         let heard = Heard { playing: false, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
         let t = Instant::now();
@@ -973,7 +1038,7 @@ mod tests {
         // Een echo op een spoor met een extern instrument: de noot meteen, een kwart tel (0,125 s bij 120) later de echo.
         let mut echo = Spec { bpm: 120.0, n: 1, ..Default::default() };
         echo.stages[0] = Stage { kind: Kind::Echo, p: [0.25, 1.0, 0.5, 0.0] };
-        let targets = LiveTargets { list: vec![LiveTarget { track: 3, port: None, synth: None, fx: Some(echo), ext: true }] };
+        let targets = LiveTargets { list: vec![LiveTarget { track: 3, port: None, synth: None, fx: Some(echo), ext: true, sampler: None }], sounds: vec![] };
         // Een extern doel krijgt geen events voor plug-ins en ook niet de rekenthread.
         assert_eq!(targets.plugin_tracks().count(), 0);
         let heard = Heard { playing: false, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
@@ -1036,7 +1101,7 @@ mod tests {
     #[test]
     fn een_plug_in_doel_krijgt_events() {
         let (side, mut live, mut render) = link(1000);
-        let targets = LiveTargets { list: vec![LiveTarget { track: 4, port: Some(1), synth: None, fx: None, ext: false }] };
+        let targets = LiveTargets { list: vec![LiveTarget { track: 4, port: Some(1), synth: None, fx: None, ext: false, sampler: None }], sounds: vec![] };
         let heard = Heard { playing: true, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
         let t = Instant::now();
         side.tx.lock().unwrap().push(LiveMsg { port: 1, ch: 0, kind: MsgKind::Note { key: 40, vel: 50 }, at: t }).unwrap();

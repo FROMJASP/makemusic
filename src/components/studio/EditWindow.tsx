@@ -89,7 +89,7 @@ import { diff as songDiff, apply as songApply } from "@/lib/songPatch";
 import { clearUnsaved, stashUnsaved, unsavedFor } from "@/lib/saveRescue";
 import { engineBounce, engineOffline, enginePlugins, engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, runningSampleRate, watchEngine, setTrackOrder, trackOrderNow } from "@/lib/nativePlayback";
 import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
-import { buildSpec, canFreeze, frozenOf, takeSegments } from "@/lib/nativeSpec";
+import { buildSpec, canFreeze, frozenOf, specTakes, takeSegments } from "@/lib/nativeSpec";
 import { useLink, setLink, linkTempo, setTempoLive } from "@/lib/link";
 import { LINK } from "@/i18n/link";
 import { bounceTrack, consolidateRegions, editRegionAudio, FREEZE_TAIL, FREEZE_TRACK, freezeTrack, REGION_FX_TRACK, renderRegionFx, soundParts, STRIP_DEFAULT, type EditKind, type OfflineCtx } from "@/lib/offline";
@@ -3029,7 +3029,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const stems = await stemsFor(song, takes, sr, skip, audible, fx);
     const spec = buildSpec({ song: withLanes(song, passRef.current), takes, audible, skip, stems, fx });
     const stemIds = new Set(Object.values(stems).flatMap((x) => (x ? [x.sampleId] : [])));
-    await syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)).filter((id) => !stemIds.has(id)), sr);
+    await syncTakes(specTakes(spec).filter((id) => !stemIds.has(id)), sr);
     return spec;
   }
 

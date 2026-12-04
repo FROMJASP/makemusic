@@ -132,7 +132,8 @@ export interface ArrangementSpec {
     instrument?:
       | { type: "synth"; preset: string }
       | { type: "plugin"; plugin: { format: string; path: string; id: string; state?: string } }
-      | { type: "external"; port: string; channel: number };
+      | { type: "external"; port: string; channel: number }
+      | ReturnType<typeof import("./sampler").samplerSpec>;
     /** De sends naar de ingang van een ander spoor (docs/sends.md); `auto` is [seconden, dB]. */
     sends?: { to: string; db: number; pan: number; pre: boolean; auto?: [number, number][] }[];
   }[];

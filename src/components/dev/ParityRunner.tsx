@@ -13,7 +13,8 @@ import { renderMix, renderStem } from "@/lib/bounce";
 import { defaultKit, drumNotes } from "@/lib/drums";
 import { newEffect } from "@/lib/effects";
 import { fxKey } from "@/lib/automation";
-import { buildSpec, stemIsStereo, stemsNeeded, trimStem, type Stem } from "@/lib/nativeSpec";
+import { buildSpec, stemIsStereo, stemsNeeded, trackNotes, trimStem, type Stem } from "@/lib/nativeSpec";
+import { samplerSpec, type SamplerInstrument } from "@/lib/sampler";
 import { bars, type SongData } from "@/lib/song";
 import { putTake } from "@/lib/takeStore";
 import { encodeWav } from "@/lib/wav";
@@ -330,6 +331,28 @@ export function ParityRunner() {
         ];
         Object.assign(song, bakeLaunches(song, launches, 6, rt, timeMap(song), () => `sv${n++}`));
       }
+      // ?sampler=1: drie samplers (docs/sampler.md): classic met lus, ADSR en filter op de mono take, one-shot op een
+      // stuk van de stereo take, en slice met vier stukjes. Ze klinken alleen in de motor; parity.mjs rekent ze los na.
+      let samplerRef: unknown = null;
+      if (params.get("sampler") === "1") {
+        const n = (id: string, pitch: number, start: number, length: number, vel = 110) => ({ id, pitch, start, length, vel });
+        song.tracks!.push(
+          { id: "sm1", name: "Classic", channel: 0, armed: false, volumeDb: -2, pan: -0.3, instrument: { type: "sampler", take: "parity-t1", mode: "classic", root: 57, loop: { on: true, start: 0.5, end: 0.9 }, adsr: { a: 10, d: 150, s: 0.6, r: 200 }, filter: { cutoff: 2000, res: 0.3 }, gain: -3 } },
+          { id: "sm2", name: "One-shot", channel: 0, armed: false, pan: 0.4, instrument: { type: "sampler", take: "parity-t2", mode: "oneshot", start: 0.2, end: 1.0 } },
+          { id: "sm3", name: "Slices", channel: 0, armed: false, volumeDb: -4, instrument: { type: "sampler", take: "parity-t1", mode: "slice", slices: [0, 0.3, 0.7, 1.2] } },
+        );
+        song.midiClips = {
+          ...song.midiClips,
+          sm1: [{ id: "s1", start: 0, bars: 3, notes: [n("a", 57, 0, 3), n("b", 64, 2, 1.5, 90), n("c", 69, 4.5, 6, 127)] }],
+          sm2: [{ id: "s2", start: 1, bars: 2, notes: [n("d", 60, 0, 0.25), n("e", 72, 3, 0.1, 70)] }],
+          sm3: [{ id: "s3", start: 0.5, bars: 2, notes: [n("f", 36, 0, 1), n("g", 38, 1, 1), n("h", 37, 2.5, 0.5), n("i", 39, 4, 1), n("j", 40, 5, 1)] }],
+        };
+        const map = timeMap(song);
+        samplerRef = {
+          masterDb: song.mix!.masterDb,
+          tracks: song.tracks!.filter((t) => t.instrument?.type === "sampler").map((t) => ({ volumeDb: t.volumeDb ?? 0, pan: t.pan ?? 0, spec: samplerSpec(t.instrument as SamplerInstrument), notes: trackNotes(song, t, map) })),
+        };
+      }
       ["C", "Am", "F", "G"].forEach((c, i) => (song.sections[0].bars[i].chord = c));
       // Het drumspoor is er een van voor 0.55.0 (`kind: "drums"`); openen zet het om, zoals in de studio.
       if (params.get("raw") !== "1") adoptDrumKind(song);
@@ -360,6 +383,7 @@ export function ParityRunner() {
         spec,
         samples,
         midiRef,
+        samplerRef,
       };
       setState("klaar");
     })().catch((e) => setState(`fout: ${e instanceof Error ? e.message : String(e)}`));

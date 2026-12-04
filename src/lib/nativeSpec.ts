@@ -20,6 +20,7 @@
 //   geen effecten op de master.
 
 import { araInsert, araModel } from "./ara";
+import { samplerSpec } from "./sampler";
 import { withModulators } from "./modulators";
 import { gainKnots } from "./clipGain";
 import { isLinear } from "./fadeShape";
@@ -176,11 +177,17 @@ export function trackNotes(song: SongData, tr: TrackSpec, map: TimeMap) {
   return drums.length ? [...notes, ...drums].sort((a, b) => a.start - b.start || a.pitch - b.pitch) : notes;
 }
 
+/** Alle takes die de motor voor dit arrangement nodig heeft: van de regions en van de samplers. */
+export function specTakes(spec: ArrangementSpec): string[] {
+  return [...new Set(spec.tracks.flatMap((t) => [...t.regions.map((r) => r.takeId), ...(t.instrument?.type === "sampler" ? [t.instrument.takeId] : [])]))];
+}
+
 /** Het instrument van een spoor zoals de motor het krijgt (de drumkit niet: die gaat als stem). */
 export function instrumentSpec(i: Exclude<Instrument, { type: "drums" }>): NonNullable<ArrangementSpec["tracks"][number]["instrument"]> {
 
   if (i.type === "synth") return { type: "synth", preset: i.preset };
   if (i.type === "external") return { type: "external", port: i.port, channel: i.channel };
+  if (i.type === "sampler") return samplerSpec(i);
   return { type: "plugin", plugin: { format: i.plugin.format, path: i.plugin.path, id: i.plugin.id, ...(i.state ? { state: i.state } : {}) } };
 }
 

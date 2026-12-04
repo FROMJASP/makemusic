@@ -8,7 +8,7 @@
 
 import type { Take } from "@/db/schema";
 import { engine, type EditOp } from "@/lib/engine";
-import { buildSpec, freezeKey, tapSpec } from "@/lib/nativeSpec";
+import { buildSpec, freezeKey, specTakes, tapSpec } from "@/lib/nativeSpec";
 import { ensureEngine, stemsFor, syncTakes } from "@/lib/nativePlayback";
 import type { ProjectBackend } from "@/lib/projectStore";
 import { totalBars, tracksOf, type Freeze, type SongData } from "@/lib/song";
@@ -67,7 +67,7 @@ async function renderTrack(ctx: OfflineCtx, song: SongData, trackId: string, fro
   const stems = await stemsFor(song, ctx.takes, sr, new Set(), solo, true);
   const spec = tapSpec(buildSpec({ song, takes: ctx.takes, audible: solo, stems, fx: true }), trackId);
   const stemIds = new Set(Object.values(stems).flatMap((x) => (x ? [x.sampleId] : [])));
-  await syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)).filter((id) => !stemIds.has(id)), sr);
+  await syncTakes(specTakes(spec).filter((id) => !stemIds.has(id)), sr);
   const map = timeMap(song);
   await engine.setTempo(map.toEngine());
   const a = Math.round(map.sec(from) * sr);

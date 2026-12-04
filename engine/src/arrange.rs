@@ -240,6 +240,8 @@ pub enum InstrumentSpec {
     Synth { preset: String },
     /// Een instrument-plug-in van anderen (in het hostproces).
     Plugin { plugin: crate::fx::PluginRef },
+    /// De sampler (sampler.rs): een take als instrument.
+    Sampler(crate::sampler::SamplerSpec),
     /// Hardware buiten de computer: de noten gaan naar een MIDI-uitgang (midictl.rs), het
     /// spoor zelf klinkt niet (het geluid komt terug via een ingang).
     External { port: String, #[serde(default)] channel: u8 },
@@ -299,6 +301,8 @@ pub struct TrackPlan {
     pub fx: Vec<FxPlan>,
     /// Een MIDI-spoor met het eigen instrument: de noten.
     synth: Option<crate::synth::SynthPlan>,
+    /// Een spoor met de sampler: zijn geluid en de noten.
+    sampler: Option<crate::sampler::SamplerPlan>,
     /// Een spoor met een instrument-plug-in (het eerste vak van `fx`): de noten als events.
     pub inst: Option<crate::instrument::InstPlan>,
     /// Er staat een stereo-region op: de inserts rekenen dan altijd in stereo
@@ -796,6 +800,10 @@ impl Arrangement {
                     Some(InstrumentSpec::Synth { preset }) if !t.notes.is_empty() => Some(crate::synth::SynthPlan::new(crate::synth::preset(preset), &t.notes, sample_rate)),
                     _ => None,
                 },
+                sampler: match &t.instrument {
+                    Some(InstrumentSpec::Sampler(sp)) => crate::sampler::sound_for(sp, samples, sample_rate).map(|s| crate::sampler::SamplerPlan::new(s, &t.notes)),
+                    _ => None,
+                },
                 inst: match &t.instrument {
                     Some(InstrumentSpec::Plugin { .. }) => Some(crate::instrument::InstPlan::new(&t.notes, &t.ccs, sample_rate)),
                     _ => None,
@@ -991,6 +999,11 @@ impl Arrangement {
     /// Alle drie worden eerst leeggemaakt en zijn even lang. `entry` is waar het
     /// afspelen begon (of de lus opnieuw begon): een region die daar al klonk
     /// komt in een paar milliseconden op, net als in de browser, tegen een tik.
+    /// Het geluid van de sampler op spoor `track` (voor live spelen).
+    pub fn sampler_sound(&self, track: usize) -> Option<Arc<crate::sampler::SamplerSound>> {
+        self.tracks.get(track)?.sampler.as_ref().map(|p| p.sound.clone())
+    }
+
     pub fn render_track(&self, track: usize, from: u64, entry: u64, mono: &mut [f32], left: &mut [f32], right: &mut [f32]) -> (bool, bool) {
         mono.fill(0.0);
         left.fill(0.0);
@@ -1049,6 +1062,15 @@ impl Arrangement {
         if let Some(sy) = &t.synth {
             if sy.render(from, entry, self.edge, mono) {
                 has_mono = true;
+            }
+        }
+        if let Some(sp) = &t.sampler {
+            if sp.render(from as i64, entry as i64, self.edge, mono, left, right) {
+                if sp.stereo() {
+                    has_stereo = true;
+                } else {
+                    has_mono = true;
+                }
             }
         }
         (has_mono, has_stereo)
@@ -1437,7 +1459,7 @@ impl Mixdown {
                     let ahead = self.bus_adv[b];
                     ip.send(&t.fx, rack, from + ahead, entry + ahead, n, &self.live, ti);
                 }
-                if t.regions.is_empty() && t.synth.is_none() {
+                if t.regions.is_empty() && t.synth.is_none() && t.sampler.is_none() {
                     continue;
                 }
                 let ahead = self.bus_adv[b];

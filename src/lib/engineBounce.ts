@@ -7,7 +7,7 @@
 // worden er dezelfde bestanden van gemaakt als bij de gewone export.
 
 import { engine } from "@/lib/engine";
-import { buildSpec } from "@/lib/nativeSpec";
+import { buildSpec, specTakes } from "@/lib/nativeSpec";
 import { ensureEngine, stemsFor, syncTakes } from "@/lib/nativePlayback";
 import type { BounceOptions } from "@/lib/bounce";
 import { timeMap } from "@/lib/tempoMap";
@@ -47,7 +47,7 @@ export async function renderViaEngine(o: BounceOptions, audible: (id: string) =>
   const stems = await stemsFor(o.song, takes, sr, new Set(), audible, true);
   const spec = buildSpec({ song: o.song, takes, audible, stems, fx: true });
   const stemIds = new Set(Object.values(stems).flatMap((x) => (x ? [x.sampleId] : [])));
-  await syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)).filter((id) => !stemIds.has(id)), sr);
+  await syncTakes(specTakes(spec).filter((id) => !stemIds.has(id)), sr);
   const map = timeMap(o.song);
   // De klik van de export volgt de tempokaart van het project.
   await engine.setTempo(map.toEngine());
