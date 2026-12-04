@@ -78,7 +78,7 @@ dezelfde choke-regel. Slepen op een pad in de sequencer zet het sample; rechtskl
 Remove sample. MIDI-blokken spelen ze via de GM-map zoals nu. Test: `verify:parity` variant met sample-pads,
 `.qa-out/site/drumsamples.mjs`.
 
-### Gebouwd (app 0.160.0, Sample-pads)
+### Gebouwd (app 0.162.0, Sample-pads)
 
 Zoals hierboven, in `drumPlay.ts`: `loadKitSamples` zet de samples klaar (export, afspelen, voorluisteren), `padBuffer`
 kiest sample of gerekende klank, `applyDecay` laat een slag in `decay` ms rechtlijnig uitsterven, een choke-groep kapt de
