@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.112.0",
+    title: "Razor edits",
+    items: [
+      "Hold Alt+Shift and drag over your tracks to mark a razor area, like in REAPER. Drag up or down to cover more tracks; hold Cmd (Ctrl on Windows) as well to add another area somewhere else.",
+      "Delete clears only what is inside the areas, Cmd+E splits at their edges, Cmd+D duplicates them right after, Cmd+C and Cmd+V copy and paste them to the cursor on the selected track.",
+      "Click anywhere in the timeline or press Esc to drop the areas.",
+    ],
+    media: [{ src: "/devlog/razor.jpg", alt: "Razor areas over two tracks after duplicating a bar of audio and MIDI" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.111.0",
     title: "Per-note expression (MPE)",
     items: [

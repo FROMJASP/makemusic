@@ -102,6 +102,12 @@ Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templa
      `transposeUp`/`transposeDown` (halve toon) en `transposeOctUp`/`transposeOctDown` op de gekozen regions en
      MIDI-blokken. Een MIDI-blok heeft geen eigen transpositie (dat zou in `midi.ts` moeten, van de piano roll), dus
      daar schuiven de noten zelf, ook die van elke lusronde; een drumkit-spoor niet. Vergrendeld blijft staan.
+   - 9b gebouwd 0.112.0 (`razor.ts`, `RazorLayer.tsx`): Alt+Shift slepen in de sporen maakt een gebied (verticaal over
+     meer sporen, met Cmd/Ctrl erbij een extra gebied, op het raster). Delete wist alleen daarin (een gat, ook in Shuffle),
+     Mod+E knipt op de randen, Mod+C kopieert, Mod+V plakt op de cursor met het bovenste spoor op het gekozen spoor, Mod+D
+     dupliceert erachter en het gebied schuift mee. Een klik in de tijdlijn of Esc haalt de gebieden weg. Waarom Alt+Shift
+     en niet rechts slepen zoals REAPER: op de Mac komt het contextmenu al bij het indrukken van de rechterknop. Nog niet:
+     een gebied verslepen, gebieden op automation-banen, bewaren in het project.
 
 Hetzelfde geldt voor MIDI-blokken en drumblokken: fades vallen weg, de rest (kleur, slip, nudge, bewerkstanden,
 groepen, tijd invoegen) moet daar precies zo werken.

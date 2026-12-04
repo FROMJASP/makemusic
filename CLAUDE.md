@@ -655,6 +655,13 @@ nooit een tweede.
   hun noten en lusrondes. Commando's `transposeUp`/`transposeDown`/`transposeOctUp`/`transposeOctDown`: OhMyDAW en Logic
   Alt+Up/Down (Shift een octaaf), REAPER Num9/Num3 (Mod een octaaf), TEMPLATE_REV 20; macOS-menu Edit.
   Test: `.qa-out/site/transpose.mjs` (`DEVLOG=1`).
+  **9b, razor-gebieden** (app 0.112.0): `src/lib/razor.ts` (`RazorArea` {track, from, to} in maten; `razorClear`,
+  `razorSplit`, `razorCopy`/`razorPaste` met rijen vanaf het bovenste spoor, `razorDuplicate`; in `verify:theory` met
+  `scripts/verify-razor.ts`). `RazorLayer.tsx` vangt Alt+Shift slepen in `.lane.trk > .tl` op (capture op window, Mod erbij
+  voegt toe, snapt op het raster) en tekent `.razor`-vlakken in de banen zelf (`razor.css`); een klik in een `.tl` of Esc
+  wist ze. In EditWindow `razor` (niet bewaard) en `razorAct`: `clear`, `split`, `copy`, `paste`, `duplicate` gaan eerst
+  naar de gebieden (copy van akkoorden wist het razor-klembord). `update` rekent pas in setData: nieuwe gebieden vooraf
+  uitrekenen. Test: `.qa-out/site/razor.mjs` (`DEVLOG=1`).
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

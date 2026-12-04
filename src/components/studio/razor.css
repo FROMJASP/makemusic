@@ -1,0 +1,10 @@
+/* Razor-gebieden (RazorLayer.tsx): een vlak in de selectiekleur over de baan, klikken gaan erdoor. */
+.studio .lane > .tl > .razor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--sel, #5b8cff) 26%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sel, #5b8cff) 80%, transparent);
+}

@@ -147,6 +147,8 @@ import { MFX } from "@/i18n/midiFx";
 import { bakeMidiFx, hasMidiFx } from "@/lib/midiFx";
 import { timeMap, type TimeMap } from "@/lib/tempoMap";
 import { transposeClip } from "@/lib/transpose";
+import { razorClear, razorCopy, razorDuplicate, razorPaste, razorSplit, type RazorArea, type RazorClip } from "@/lib/razor";
+import { RazorLayer, razorOrder } from "./RazorLayer";
 import { insertTime, rangeAfterInsert, rangeAfterRemove, removeTime, wholeBars } from "@/lib/timeEdit";
 import { keyAtBar, keySegments } from "@/lib/keySnap";
 import { detectChordsInWorker } from "@/lib/chordWorker";
@@ -4506,6 +4508,42 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
   }
 
+  // Razor-gebieden (stap 9b van docs/regions-ux.md, razor.ts): Alt+Shift slepen; Delete, Mod+E, Mod+C/V en Mod+D gaan erover.
+  const [razor, setRazor] = useState<RazorArea[]>([]);
+  const razorClip = useRef<RazorClip | null>(null);
+  function razorAct(kind: "clear" | "split" | "copy" | "paste" | "dup"): boolean {
+    if (view !== "edit" || recordingRef.current) return false;
+    if (kind === "paste" ? !razorClip.current : !razor.length) return false;
+    const order = razorOrder();
+    if (kind === "copy") {
+      razorClip.current = razorCopy(dataRef.current, razor, order, rtimeOf(dataRef.current), tmap);
+      return true;
+    }
+    // `update` rekent pas later (in setData): de gebieden van daarna dus hier al uitrekenen.
+    const span = razor.length ? Math.max(...razor.map((a) => a.to)) - Math.min(...razor.map((a) => a.from)) : 0;
+    const top = Math.max(0, order.indexOf(selected ?? razor[0]?.track ?? order[0]));
+    const at = sel ? sel.from : cursor;
+    const clip = razorClip.current;
+    update((d) => {
+      const first = tracksOf(d)[0]?.id ?? firstTrackId;
+      for (const t of order) if (!d.regions?.[t]) {
+        const l = regionsOf(d, takesRef.current, t, first);
+        if (l.length) d.regions = { ...(d.regions ?? {}), [t]: l };
+      }
+      const rt = regionTime(d, takesRef.current);
+      const map = timeMap(d);
+      const id = () => crypto.randomUUID();
+      if (kind === "clear") razorClear(d, razor, rt, map, id);
+      else if (kind === "split") razorSplit(d, razor, rt, map, id);
+      else if (kind === "dup") razorDuplicate(d, razor, order, rt, map, id);
+      else if (clip) razorPaste(d, clip, at, order, top, rt, map, id);
+    }, { clear: "Razor delete", split: "Razor split", dup: "Razor duplicate", paste: "Razor paste" }[kind]);
+    if (kind === "clear") setRazor([]);
+    else if (kind === "dup") setRazor(razor.map((a) => ({ ...a, from: a.from + span, to: a.to + span })));
+    else if (kind === "paste" && clip) setRazor(clip.rows.flatMap((r) => (order[top + r.row] ? [{ track: order[top + r.row], from: at, to: at + clip.length }] : [])));
+    return true;
+  }
+
   /** De gekozen regions (hun `pitch`) en MIDI-blokken (de noten) `st` halve tonen op of neer; een drumkit niet. */
   function transposeBy(st: number) {
     const { regions, clips } = pickedPieces();
@@ -4817,7 +4855,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           for (const id of ids) await bounceTrackInPlace(id);
         })();
       },
-      duplicate: () => duplicateSelection(),
+      duplicate: () => void (razorAct("dup") || duplicateSelection()),
       click: () => setClick((v) => !v),
       countIn: () => toggleCountIn(),
       tapTempo: (e) => tap(e.timeStamp),
@@ -4863,15 +4901,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       redo: () => travel(false),
       copy: () => {
         if (view !== "edit" || recordingRef.current) return;
+        if (razorAct("copy")) return;
+        razorClip.current = null;
         const { from, to } = chordTarget();
         chordClip.current = bars.slice(from, to).map((b) => b.chord.trim());
       },
       paste: () => {
+        if (razorAct("paste")) return;
         if (view !== "edit" || recordingRef.current || !chordClip.current.length) return;
         const start = sel ? Math.floor(sel.from) : Math.min(total - 1, Math.floor(cursor));
         setChords(start, chordClip.current.slice(0, total - start));
       },
-      split: () => view === "edit" && !recordingRef.current && splitAtCursor(),
+      split: () => view === "edit" && !recordingRef.current && !razorAct("split") && splitAtCursor(),
       nudgeLeft: () => nudgeBy("move", -1),
       nudgeRight: () => nudgeBy("move", 1),
       nudgeContentLeft: () => nudgeBy("content", -1),
@@ -4913,7 +4954,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       videoWindow: () => video && setVideoWin((w) => (w === "off" ? "float" : "off")),
       missingAudio: () => setShowMissing(true),
       clear: () => {
-        if (recordingRef.current) return;
+        if (recordingRef.current || razorAct("clear")) return;
         // In de mixer: een geselecteerde strook (spoor) weg, terug te zetten met Ctrl+Z.
         if (view === "mix") {
           if (trackFocus) deleteTracks([...chosen]);
@@ -8550,6 +8591,7 @@ tb("grid") && (
           }}
         />
       )}
+      <RazorLayer areas={razor} barW={barW} snap={(b) => (grid ? tmap.snap(b, grid) : b)} onChange={setRazor} enabled={view === "edit"} />
       {undoOpen && <UndoHistory rows={historyRows(history.current, data)} onJump={travelTo} onClose={() => setUndoOpen(false)} />}
       {renameMany && (() => {
         const clips = renameMany.what === "clips";
