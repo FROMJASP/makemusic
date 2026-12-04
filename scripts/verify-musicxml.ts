@@ -437,6 +437,10 @@ read = readMusicXml(`<score-partwise><part-list><score-part id="P"><part-name>K<
 </measure></part></score-partwise>`);
 check("voortekens uit een ander programma", read.parts[0].notes.map((n) => n.accShow ?? ""), ["", "show", "hide", "paren"]);
 
+// Een boog naar een nieuwe toonsoort (3/4, C, vanaf maat 2 G): beide delen zijn A-flat 4.
+xml = writeMusicXml({ title: "T", bars: [0, 3].map((st) => ({ start: st, len: 3, num: 3, den: 4 })), keyAt: (x) => (x >= 3 ? G : C), tempos: [{ q: 0, bpm: 120 }], parts: [{ id: "p", name: "K", notes: [nt("a", 68, 2, 2)] }] });
+check("boog naar G houdt Ab", [...xml.matchAll(/<step>(\w)<\/step>(?:<alter>(-?\d)<\/alter>)?<octave>(\d)<\/octave>/g)].map((m) => m.slice(1).join("")), ["A-14", "A-14"]);
+
 if (failures) {
   console.log(`\nmusicxml: ${failures} FOUT`);
   process.exit(1);

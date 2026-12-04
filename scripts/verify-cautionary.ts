@@ -85,6 +85,16 @@ check(
   ]),
   [["a@1#", "b@1n", "g@2n", "h@3n()"], ["c1@5", "c2@5", "d@6"], ["f@1#()"], ["f2@1n", "f3@1"]],
 );
+// Een boog over de maatstreep naar een andere toonsoort (3/4, C en vanaf maat 4 G). Een losse G#/Ab zonder buren is in
+// C een Ab (verlaagde 6), in G een G# (verhoogde 1). Van tel 3 van maat 3 tot tel 1 van maat 4 blijft hij Ab4.
+const bars34: ScoreBar[] = [0, 3, 6, 9].map((s) => ({ start: s, len: 3, num: 3, den: 4 }));
+check(
+  "boog naar een nieuwe toonsoort houdt de spelling",
+  buildScore([n("a", 68, 8, 2)], bars34, (q) => K(q >= 9 ? "G" : "C"), "treble", set)[0].bars.map((b) =>
+    b.flatMap((e) => e.heads.map((h) => `${h.id}@${h.step}${h.acc ?? ""}${e.cont ? "~" : ""}`)),
+  ),
+  [[], [], ["a@3b"], ["a@3~"]],
+);
 check("forcedAcc: verbergen haalt ook een verplicht teken weg", forcedAcc(1, "#", false, "hide"), { acc: null, caut: false });
 check("forcedAcc: show haalt de haakjes weg", forcedAcc(0, "n", true, "show"), { acc: "n", caut: false });
 check("forcedAcc: zonder keuze blijft het", forcedAcc(-1, "b", false, undefined), { acc: "b", caut: false });

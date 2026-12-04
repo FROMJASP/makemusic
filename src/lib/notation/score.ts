@@ -195,10 +195,15 @@ function voiceEvents(mine: ScoreNoteIn[], bars: ScoreBar[], keyAt: (q: number) =
   const flat = evs.flatMap((b, bi) => b.map((e) => ({ e, bi })));
   const out: StaffEvent[][] = evs.map(() => []);
   let prevTie: BarEvent | null = null;
+  let prevHeads: Head[] = [];
   flat.forEach(({ e, bi }, k) => {
     const key = keyAt(bars[bi].start + e.at);
     let heads: Head[] = [];
-    if (clef === "perc") {
+    const cont = !!prevTie && prevTie.ids.join() === e.ids.join() && e.ids.length > 0;
+    if (cont && clef !== "perc") {
+      // Het vervolg van een boog is dezelfde noot: dezelfde spelling, ook in een nieuwe toonsoort (Ab blijft Ab).
+      heads = prevHeads.map((h) => ({ id: h.id, pitch: h.pitch, spelled: h.spelled, step: h.step, acc: null, side: false }));
+    } else if (clef === "perc") {
       // Geen toon maar een klank: de plek uit de GM-map, de letter alleen om te tekenen (geen voortekens).
       heads = e.ids.map((id, j) => {
         const drum = drumPlace(e.pitches[j]);
@@ -223,8 +228,8 @@ function voiceEvents(mine: ScoreNoteIn[], bars: ScoreBar[], keyAt: (q: number) =
     const slashed = heads.length > 0 && e.ids.every((id) => byId.get(id)?.slash);
     if (slashed) for (const h of heads) Object.assign(h, { step: 4, acc: null, side: false, slash: true });
     const down = slashed ? false : stemDown(heads.map((h) => h.step));
-    const cont = !!prevTie && prevTie.ids.join() === e.ids.join() && e.ids.length > 0;
     prevTie = e.tie ? e : null;
+    prevHeads = heads;
     out[bi].push({ ...e, heads, down, cont });
   });
   return out;

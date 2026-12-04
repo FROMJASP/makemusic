@@ -14,6 +14,14 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.175.0",
+    title: "Tied notes keep their spelling",
+    items: [
+      "A note tied over a bar line into a new key stays the same note: an A flat no longer turns into a G sharp after the bar line, on screen, in print and in MusicXML.",
+    ],
+  },
+  {
+    date: "2026-12-04",
     version: "0.174.0",
     title: "Accidentals your way",
     items: [

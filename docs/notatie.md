@@ -70,6 +70,9 @@ Bron is de toonsoort op die plek (`keySegments` en `keyAtBeat` in `keySnap.ts`) 
    schrijven zoals het getekend wordt (verborgen: geen `<accidental>`); lezen vergelijkt wat het bestand toont met wat
    onze regels zetten (`settleAccidentals`, buildScore over de maten van het bestand, ook `print-object="no"` en
    `bracket`): wat anders is wordt een eigen keuze. Tests: `verify-cautionary.ts`, `verify-musicxml.ts`, headless `accshow.mjs`.
+   **Boog en spelling** (fout gevonden met een rondgang van willekeurige stukken door MusicXML, 0.175.0): het vervolg van
+   een boog neemt de spelling van het begin over (`prevHeads` in `voiceEvents`). Daarvoor werd een losse Ab in C die over
+   de maatstreep naar G liep daar een G#, en las een ander programma twee verschillende noten.
 
 Elk geval komt eerst met de hand uitgeschreven in `scripts/verify-notation.ts` (alle 24 toonsoorten, de
 chromatische ladder op en neer in een kruis- en een moltoonsoort, de verhoogde 6 en 7 in mineur), daarna pas de code.
