@@ -1595,6 +1595,15 @@ nooit een tweede.
   `scripts/verify-commands.ts` (in `verify:native`, dus CI) weigert anders. `src/lib/hangWatch.ts`
   (in `HotkeysProvider`) meldt een commando boven 4 s als `SlowCommand` en een stilstaand scherm als
   `Freeze` (met wat er liep) in de client-error-log; een commando dat terecht lang duurt: in `SLOW_OK`.
+- **Foutmeldingen uit het scherm** (bugjacht 4-12-2026): `/api/client-error` schrijft ook in de tabel
+  `client_errors` (drizzle/0009; de containerlog is weg na elke deploy). Lezen op iam-main: `SELECT at, kind,
+  app, message FROM client_errors ORDER BY at DESC LIMIT 50`. `installErrorWatch` (hangWatch.ts) meldt elke
+  onafgevangen fout en promise zonder catch (`Uncaught`, `Unhandled`). `scripts/verify-invoke.ts` (verify:native)
+  weigert een `call("x_y")`/`invoke` naar een commando dat niet in `generate_handler!` staat. Rooktest over de
+  hele studio: `.qa-out/site/sweep.mjs` (elk menu-item in Edit en Mix, rechtsklik geeft een menu en een tweede
+  sluit het, Esc sluit elk venster, geen paginafouten; `ENGINE=webkit` voor het venster van de Mac-app).
+- **Stemapparaat in de app via de motor** (0.109.0): `engine/src/tap.rs` takt een ingang af, commando
+  `engine_input_tap`; buiten de app `getUserMedia`. Test: `.qa-out/site/tunerengine.mjs`.
 
 ## Voor je muziektheorie aanraakt
 
