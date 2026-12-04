@@ -39,6 +39,18 @@ const LIMIT_DB = -50; // verschil ten opzichte van het signaal, als RMS
 async function run(variant) {
 const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] });
 const page = await b.newPage();
+// De geluidscontext van de pagina op een vaste samplerate (CTX_SR; standaard die van het proefproject). Zonder geluidskaart
+// (CI) kiest Chromium 44,1 kHz: dan decodeert de export de takes eerst naar 44,1 en zet hij ze terug naar 48 kHz, en
+// krijgt de motor iets anders dan de export.
+await page.addInitScript((sr) => {
+  const O = window.AudioContext;
+  if (!O || !sr) return;
+  window.AudioContext = class extends O {
+    constructor(o = {}) {
+      super({ ...o, sampleRate: sr });
+    }
+  };
+}, Number(process.env.CTX_SR ?? 48000));
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const q = new URLSearchParams(only.slice(1));

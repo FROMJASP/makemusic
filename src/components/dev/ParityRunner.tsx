@@ -182,23 +182,20 @@ export function ParityRunner() {
         voc.inserts = [dn, fx("gate", { threshold: -20, range: 40, ratio: 20, attack: 0.5, release: 200 })];
         song.mix!.masterInserts = [fx("deesser", { freq: 2500, threshold: -40, range: 6 })];
       }
-      // ?tune=1: toonhoogtecorrectie (tune.rs en tuneFx.ts) op twee eigen sporen met een kale region (geen gain, fades,
-      // pan of automation vóór de Tune): zo krijgen motor en export bit voor bit dezelfde invoer. Tune beslist (toon of
-      // niet, welke periode); op een invoer die al iets afwijkt (de master, of na een GainNode van Chromium op CI) kan
-      // een beslissing anders vallen en dan wijkt het veel meer af dan de invoer. Eén in C majeur en snel, één in A
-      // mineur, langzamer en voor 80%; de rechterkant van de take staat 1% te hoog, dus er valt iets te corrigeren.
+      // ?tune=1: toonhoogtecorrectie (tune.rs en tuneFx.ts) op een spoor in C majeur, snel, en op de master chromatisch
+      // met een lijn op de sterkte.
       if (params.get("tune") === "1") {
+        const [gtr, voc] = song.tracks!;
         const fx = (type: Parameters<typeof newEffect>[0], p: Record<string, number>) => {
           const e = newEffect(type);
           e.params = { ...e.params, ...p };
           return e;
         };
-        song.tracks!.push(
-          { id: "tn1", name: "Tune 1", channel: 0, armed: false, inserts: [fx("tune", { key: 0, scale: 1, speed: 0, amount: 100 })] },
-          { id: "tn2", name: "Tune 2", channel: 0, armed: false, inserts: [fx("tune", { key: 9, scale: 2, speed: 80, amount: 80 })] },
-        );
-        song.regions!.tn1 = [{ id: "rt1", takeId: "parity-t2", start: 0, offset: 0, length: 4, fadeIn: 0, fadeOut: 0 }];
-        song.regions!.tn2 = [{ id: "rt2", takeId: "parity-t2", start: 1, offset: 1, length: 3, fadeIn: 0, fadeOut: 0 }];
+        gtr.inserts = [fx("tune", { key: 0, scale: 1, speed: 0, amount: 100 })];
+        const mt = fx("tune", { speed: 40, amount: 60 });
+        voc.inserts = [fx("tune", { key: 9, scale: 2, speed: 80, amount: 80 })];
+        song.mix!.masterInserts = [mt];
+        song.mix!.masterAutomation = { [fxKey(mt.id, "amount")]: [{ at: 1, v: 0 }, { at: 3, v: 100 }] };
       }
       // ?mod=1: modulatoren (modulators.ts): een LFO op pan en een envelope op volume van het eerste spoor, een LFO op de
       // frequentie van een EQ op het tweede (bovenop een lijn), en een LFO op het volume van de master.
