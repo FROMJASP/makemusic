@@ -5,6 +5,7 @@
 // het blok langer of korter, dubbelklik opent het patroon in de sequencer.
 
 import { mouseHolds } from "@/lib/mouseMods";
+import { slipPattern } from "@/lib/clipSlip";
 import type { TimeMap } from "@/lib/tempoMap";
 import { moveSnap } from "@/lib/editMode";
 import { inkOn } from "@/lib/ink";
@@ -51,7 +52,7 @@ export function DrumClipView({
   /** De baan tekent hem (LaneCanvas): alleen een klikvlak, behalve tijdens slepen. */
   canvas?: boolean;
 }) {
-  const [drag, setDrag] = useState<{ mode: "move" | "len" | "start"; x: number; orig: DrumClip; cur: DrumClip; moved: boolean } | null>(null);
+  const [drag, setDrag] = useState<{ mode: "move" | "len" | "start" | "slip"; x: number; orig: DrumClip; cur: DrumClip; moved: boolean } | null>(null);
   const laneDrag = useLaneDrag();
   const own = !cv || !!drag;
   const [hot, setHot] = useState(false);
@@ -76,7 +77,8 @@ export function DrumClipView({
     const z = clipZoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height);
     // Bovenste helft: een tijdselectie, de tijdlijn krijgt de klik.
     if (z === "select") return;
-    const mode = z;
+    // Met de slip-toetsen (standaard Alt+Cmd) in het midden: het patroon schuift binnen dezelfde randen.
+    const mode = z === "move" && mouseHolds(e, "slip") ? "slip" : z;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     setDrag({ mode, x: e.clientX, orig: clip, cur: clip, moved: false });
@@ -94,7 +96,9 @@ export function DrumClipView({
     const o = drag.orig;
     const end = o.start + o.bars;
     const cur =
-      drag.mode === "move"
+      drag.mode === "slip"
+        ? slipPattern(o, g ? Math.round(dx / g) * g : dx, len, map)
+        : drag.mode === "move"
         ? { ...o, start: Math.max(0, moveSnap(o.start, dx, g, map, gridRel)) }
         : drag.mode === "start"
           ? (() => {
@@ -120,7 +124,7 @@ export function DrumClipView({
   return (
     <div
       className={`clip dc ${own ? "" : "cv"} ${selected ? "selected" : ""} ${drag ? "dragging" : ""}`}
-      data-zone={drag ? drag.mode : zone}
+      data-zone={drag ? (drag.mode === "slip" ? "move" : drag.mode) : zone}
       style={{ left: c.start * barW, width: Math.max(4, c.bars * barW - 1), ...(own ? { background: `color-mix(in srgb, ${color} 55%, #262628)` } : {}), ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
       title={pattern?.name ?? ""}
       onPointerDown={down}

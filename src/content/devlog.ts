@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.134.0",
+    title: "Slip drum patterns",
+    items: [
+      "Hold Alt+Cmd (Alt+Ctrl on Windows) and drag in the middle of a drum clip to slide the pattern inside the clip, the way you slip audio in a region. The clip stays where it is.",
+    ],
+    media: [{ src: "/devlog/drumslip.jpg", alt: "A drum clip with its pattern slipped a quarter bar" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.132.0",
     title: "A/B on instrument plug-ins",
     items: [

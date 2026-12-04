@@ -613,7 +613,9 @@ nooit een tweede.
   het relatieve raster ook onderin het rastermenu. Commando's `editSlip`, `editShuffle`, `editRippleAll`, `gridRelative`
   (TEMPLATE_REV 15): OhMyDAW Mod+Alt+R en Mod+Alt+Shift+R, Pro Tools F1 Shuffle en F2 Slip, REAPER Alt+P en Alt+Shift+P;
   macOS-menu Edit met vinkjes. Undo-namen "Shuffle region/trim/clip/delete/clear". Test: `.qa-out/site/editmode.mjs`
-  (`DEVLOG=1`) en `editmode-audio.mjs`.
+  (`DEVLOG=1`) en `editmode-audio.mjs`. Slip slepen op drumblokken sinds 0.134.0: `slipPattern` in `src/lib/clipSlip.ts`
+  (offset rond binnen de patroonlengte; `verify-clipslip.ts`), modus `slip` in DrumClip.tsx via `mouseHolds(e, "slip")`.
+  Test: `.qa-out/site/drumslip.mjs`.
   **Stap 6, bewerkgroepen** (app 0.100.0): `TrackSpec.editTogether` op een groep (rechtsklik op de groepskop, "Edit
   together"). Rekenwerk in `src/lib/editGroups.ts` (`partnersOf`: stukken op de andere leden die in de tijd overlappen,
   `edgeFor`; in `verify:theory`, `scripts/verify-editgroups.ts`). Een klik op een region of blok van een lid kiest die
