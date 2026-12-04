@@ -1,7 +1,7 @@
 // Controles voor afdrukken: maten over systemen (src/lib/notation/pages.ts, stap 8 van
 // docs/notatie.md). Draait in `pnpm verify:theory`. Alles met de hand uitgerekend met sp = 10.
 
-import { barFixed, breakSystems, printPpq } from "../src/lib/notation/pages";
+import { barFixed, breakSystems, printPpq, paginate } from "../src/lib/notation/pages";
 
 let failures = 0;
 function check(name: string, actual: unknown, expected: unknown) {
@@ -42,6 +42,22 @@ check("te lange maat", breakSystems([{ len: 16, sig: 0, keyNew: true, meterNew: 
 
 // Ruimte per kwartnoot op papier: 22 gedeeld door de kortste noot, tussen 36 en 120.
 // Kwarten: 22 / 1 = 22, dus 36. Achtsten: 22 / 0,5 = 44. Zestienden: 88. 32sten: 176, dus 120.
+// Pagina's van 100 hoog.
+// Drie blokken van 40: twee passen (80), het derde niet (120): [0, 1] en [2].
+check("pagina's vullen", paginate([{ h: 40 }, { h: 40 }, { h: 40 }], 100), [[0, 1], [2]]);
+// Precies vol: 50 + 50 = 100 past.
+check("precies vol", paginate([{ h: 50 }, { h: 50 }], 100), [[0, 1]]);
+// Een nieuwe partij begint een nieuwe pagina, ook als er nog ruimte is; vooraan geeft dat geen lege pagina.
+check("nieuwe partij", paginate([{ h: 30, newPage: true }, { h: 30, newPage: true }, { h: 30 }], 100), [[0], [1, 2]]);
+// Een naam (20) die bij het systeem erna (30) hoort: 60 + 20 + 30 = 110 past niet, dus samen naar de volgende pagina.
+check("naam blijft bij zijn systeem", paginate([{ h: 60 }, { h: 20, keepNext: true }, { h: 30 }], 100), [[0], [1, 2]]);
+// Met 40 ervoor past het wel: 40 + 20 + 30 = 90.
+check("naam en systeem passen nog", paginate([{ h: 40 }, { h: 20, keepNext: true }, { h: 30 }], 100), [[0, 1, 2]]);
+// Een blok hoger dan een pagina (150) krijgt een eigen pagina; daarna gewoon verder.
+check("te hoog blok", paginate([{ h: 30 }, { h: 150 }, { h: 30 }], 100), [[0], [1], [2]]);
+// Titel en naam aan het eerste systeem, samen 10 + 10 + 90 = 110: kan niet anders dan samen (niet uit elkaar).
+check("ketting blijft heel", paginate([{ h: 10, keepNext: true }, { h: 10, keepNext: true }, { h: 90 }], 100), [[0, 1, 2]]);
+
 check("ruimte per kwartnoot", [1, 0.5, 0.25, 0.125].map((d) => printPpq(d, 10)), [36, 44, 88, 120]);
 
 if (failures) {

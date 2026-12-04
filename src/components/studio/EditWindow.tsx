@@ -7575,6 +7575,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       void askText(s.wsSaveAsk, { title: s.wsSaveTitle, ok: s.wsSave, cancel: s.askCancel }).then((name) => name && saveWorkspace(name, wsStudioNow(), captureNow()));
     handlers["file:template"] = () => void askSaveTemplate(dataRef.current, title, setNotice);
     handlers["file:dawproject"] = () => void exportDawprojectNow(title, dataRef.current, takesRef.current, setNotice);
+    handlers["file:printScore"] = () => void import("./ScorePrint").then((m) => m.printScore(dataRef.current, title, s));
     if (store.reveal) handlers["file:reveal"] = () => void store.reveal?.();
     if (native) handlers["view:capture"] = () => setCapture({ visible: !captureCfg.visible });
     handlers["view:mixWindow"] = () => void detachMix();

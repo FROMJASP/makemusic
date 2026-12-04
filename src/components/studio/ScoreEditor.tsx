@@ -125,7 +125,14 @@ export function ScoreEditor({
   /** De notities van het project (Notes-paneel): liedtekst daaruit op de noten zetten. */
   docs?: TextNote[];
   /** Afdrukken (ScorePrint.tsx): alleen maten `from` tot `to` als één systeem, met `ppq` per kwartnoot, zonder knoppen. */
-  print?: { from: number; to: number; ppq: number; scale: number };
+  print?: {
+    from: number;
+    to: number;
+    ppq: number;
+    scale: number;
+    /** In de partituur: maten even breed als die van de andere partijen (ook een drumbalk houdt ruimte voor de voortekening). */
+    align?: boolean;
+  };
 }) {
   const [ppq, setPpq] = useState(view.sppq ?? 64);
   const viewRef = useRef(view);
@@ -224,7 +231,7 @@ export function ScoreEditor({
       const prev = i > 0 ? keyOf(i - 1) : null;
       const keyNew = !prev || prev.tonic !== key.tonic || prev.mode !== key.mode;
       const meterNew = i === 0 || bars[i - 1].num !== b.num || bars[i - 1].den !== b.den;
-      const sig = keySigSteps(key, "treble").steps.length;
+      const sig = drums && !print?.align ? 0 : keySigSteps(key, "treble").steps.length;
       // Sleutel en voortekening aan het begin van elk systeem (op het scherm is er één); ruimte na de maatstreep, ook
       // voor een voorteken op de eerste tel (pages.ts).
       const start = i === r0;
@@ -233,7 +240,7 @@ export function ScoreEditor({
       out.push({ x, w: f.fixed + b.len * ppqUsed, pre: f.pre, key, keyNew: keyNew || start, meterNew, clefW: f.clefW, keyW: f.keyW });
     }
     return out;
-  }, [bars, keys, ppqUsed, r0, r1]);
+  }, [bars, keys, ppqUsed, r0, r1, drums, print?.align]);
   const lastL = layout[Math.min(r1, layout.length) - 1];
   const W = (lastL ? lastL.x + lastL.w : 0) + (print ? SP : SP * 2);
   const tabTop = TOP + noteStaves.length * gap - (noteStaves.length ? 2 * SP : 0);
@@ -966,8 +973,21 @@ export function ScoreEditor({
     // Eén systeem op papier: van net boven de hoogste hulplijnen tot onder de liedtekst of tab.
     const top = TOP - 4.5 * SP;
     const bottom = tabMode ? H : Math.min(H, Math.max(yOf(staves.length - 1, -6) + 2 * SP, hasLyr ? lyrY + SP : 0, hasDyn ? yOf(0, -6) + 2 * SP + dynDrop : 0));
+    // Bovenste en onderste lijn van deze partij (voor de accolade en de naam in de partituur), in pixels vanaf de bovenkant.
+    const stTop = noteStaves.length ? yOf(0, 8) : yStr(1);
+    const stBot = tabMode ? yStr(strings.length) : yOf(staves.length - 1, 0);
     return (
-      <svg className="scsys" width={W * print.scale} height={(bottom - top) * print.scale} viewBox={`0 ${top} ${W} ${bottom - top}`} data-from={print.from} data-to={print.to} style={{ ["--nc" as string]: "#1b1b1d" }}>
+      <svg
+        className="scsys"
+        width={W * print.scale}
+        height={(bottom - top) * print.scale}
+        viewBox={`0 ${top} ${W} ${bottom - top}`}
+        data-from={print.from}
+        data-to={print.to}
+        data-st={(stTop - top) * print.scale}
+        data-sb={(stBot - top) * print.scale}
+        style={{ ["--nc" as string]: "#1b1b1d" }}
+      >
         {drawn}
       </svg>
     );

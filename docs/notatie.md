@@ -155,11 +155,21 @@ notenbalk ruim 7 mm). De titel van het project boven de eerste partij, elke part
 Maten per regel (`breakSystems` in `src/lib/notation/pages.ts`): een maat is vaste ruimte (sleutel en voortekening aan
 het begin van elk systeem, de maatsoort waar hij verandert) plus lengte maal ruimte per kwartnoot (`printPpq`: 2,2
 ruimtes voor de kortste noot, tussen 36 en 120); een systeem neemt maten zolang ze passen en wordt uitgevuld, het laatste
-alleen als het driekwart vol is. Pagina's verdeelt de printfunctie (`@media print` in score.css: alleen `.scoreprint`,
-een systeem breekt niet, een partij begint op een nieuwe pagina). ScoreEditor tekent elk systeem met prop `print`
-(alleen die maten, eigen ruimte, geen knoppen). In de app opent het commando `print_window` (`WebviewWindow::print`) het
-printvenster van het systeem, met "Bewaar als PDF"; een oudere app of de browser `window.print`. Nog niet: een partituur
-met alle partijen onder elkaar in één systeem, paginanummers.
+alleen als het driekwart vol is. ScoreEditor tekent elk systeem met prop `print` (alleen die maten, eigen ruimte, geen
+knoppen). In de app opent het commando `print_window` (`WebviewWindow::print`) het printvenster van het systeem, met
+"Bewaar als PDF"; een oudere app of de browser `window.print`. Ook in het macOS-menu: File > Print score… (`file:printScore`).
+
+Met meer dan één partij komt eerst de **partituur**: per systeem alle partijen onder elkaar, dezelfde maten en ruimte per
+kwartnoot (de kortste noot van allemaal), links de namen (eerste systeem heel, daarna kort: tot vijf letters heel, anders
+drie en een punt) en een accolade met haakjes plus een streep aan het begin over alle balken. Een drumbalk houdt daar de
+ruimte van de voortekening (`print.align`), zodat de maatstrepen onder elkaar staan; los heeft hij die niet. Daarna elke
+partij los, met titel en naam.
+
+**Pagina's verdelen we zelf** (`paginate` in pages.ts): de printfunctie kende geen paginanummers die ook in de webweergave
+van de Mac-app werken (`@page`-randen). Eerst wordt alles verborgen getekend en lezen we per systeem de hoogte en de
+bovenste en onderste lijn (`data-st`, `data-sb` op `svg.scsys`); dan vakken van 1000 px (A4 min de marges, iets eronder)
+met onderaan het nummer, per deel geteld ("2", "Bass · 1"). Een blok breekt nooit, titel en naam blijven bij hun eerste
+systeem, een partij begint op een nieuwe pagina.
 
 ## Drums
 

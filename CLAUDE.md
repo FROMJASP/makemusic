@@ -1286,8 +1286,14 @@ nooit een tweede.
   printfunctie verdeelt de pagina's: `@media print` in score.css toont alleen `.scoreprint` (de selectors daar zijn
   `:is(.studio .proll.score, .scoreprint)`). In de app commando `print_window` (`src-tauri/src/print.rs`,
   `WebviewWindow::print`: printvenster van het systeem met "Bewaar als PDF"), anders `window.print`. Testen:
-  `verify-pages.ts`, `.qa-out/site/print.mjs` (`DEVLOG=1`; telt de pagina's van `page.pdf`). Nog niet: alle partijen in
-  één systeem, paginanummers, in het macOS-menu.
+  `verify-pages.ts`, `.qa-out/site/print.mjs` (`DEVLOG=1`; telt de pagina's van `page.pdf`).
+  Partituur, paginanummers en menu (app 0.171.0, notatielijst 3 stap 1): `printLayout` geeft de partijen en de systemen van
+  de partituur (`FullSystem`, eerste systeem met ruimte `NAME_W` voor de hele namen, daarna `SHORT_W` en `shortName`).
+  Pagina's zelf verdeeld: `paginate` in pages.ts (blokken met `h`, `newPage`, `keepNext`); ScorePages tekent eerst
+  verborgen, leest `height`, `data-st` en `data-sb` van elke `svg.scsys`, en zet dan vakken `.scpage` (`PAGE_H` 1000)
+  met `.scpageno` per deel geteld. Accolade en namen in `.scfull` (svg `.scbrace`). `print.align` laat een drumbalk de
+  ruimte van de voortekening houden (los niet, en `breakSystems` rekent dan zonder). macOS-menu File > Print score…
+  (`file:printScore`, handler in EditWindow).
   Drums (app 0.169.0, stap 5, uitleg in docs/notatie.md onder Drums): sleutel `perc` en balk `drums` (layout.ts; geen
   voortekening). `src/lib/notation/drums.ts`: `DRUM_PLACES` (GM-noot naar plek, kop x/circleX/diamond, open hihat,
   stem 2 voor de voeten), `drumAtStep` (plek naar klank, gelijk: de hogere), `drumStepMove`. `buildScore` zet op een

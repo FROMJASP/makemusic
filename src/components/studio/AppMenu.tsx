@@ -7,6 +7,7 @@
 // src/lib/appMenu.ts); hier alleen de indeling, de namen en de sneltoetsen uit jouw set.
 
 import { NOTES } from "@/i18n/notes";
+import { SC } from "@/i18n/score";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import type { StudioDict } from "@/i18n/studio";
@@ -135,6 +136,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         c("importVideo"),
         c("bounce", M.export),
         { id: "file:dawproject", text: DAWP.exportMenu },
+        { id: "file:printScore", text: SC.printScore },
         { sep: true },
         { id: "file:template", text: M.saveTemplate },
         { id: "file:reveal", text: M.reveal },

@@ -45,8 +45,16 @@
   body > *:not(.scoreprint) { display: none !important; }
   .scoreprint { display: block; color: #1b1b1d; }
 }
-.scoreprint .scpart + .scpart { break-before: page; }
-.scoreprint .sctitle { margin: 0 0 4mm; font: 600 22pt/1.2 Georgia, "Times New Roman", serif; text-align: center; }
-.scoreprint .scpartname { margin: 0 0 3mm; font: italic 11pt/1.2 Georgia, "Times New Roman", serif; }
-.scoreprint .scsysrow { break-inside: avoid; margin: 0 0 2mm; }
+.scoreprint .scpage { position: relative; overflow: hidden; break-after: page; box-sizing: border-box; }
+.scoreprint .scpage:last-child { break-after: auto; }
+.scoreprint .scpageno { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; justify-content: center; font: 9pt/1 Georgia, "Times New Roman", serif; }
+.scoreprint .sctitle { margin: 0; box-sizing: border-box; padding-bottom: 4mm; font: 600 22pt/1.2 Georgia, "Times New Roman", serif; text-align: center; overflow: hidden; }
+.scoreprint .scpartname { margin: 0; box-sizing: border-box; font: italic 11pt/1.2 Georgia, "Times New Roman", serif; overflow: hidden; }
+.scoreprint .scfull { position: relative; }
+.scoreprint .scfullpart { position: relative; }
+.scoreprint .scfullname { position: absolute; left: 0; transform: translateY(-50%); text-align: right; font: 9pt/1.1 Georgia, "Times New Roman", serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scoreprint .scbrace { position: absolute; overflow: visible; }
+.scoreprint .scbarall { stroke: #1b1b1d; stroke-width: 0.9; fill: none; }
+.scoreprint .scbracket { stroke: #1b1b1d; stroke-width: 3; fill: none; }
+.scoreprint .schook { stroke: #1b1b1d; stroke-width: 1.6; fill: none; }
 .scoreprint .scsys { display: block; overflow: hidden; }

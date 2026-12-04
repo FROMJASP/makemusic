@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.171.0",
+    title: "Full score and page numbers",
+    items: [
+      "Print score now starts with a full score: all parts together on every system, with a bracket and the part names on the left, followed by each part on its own pages.",
+      "Every page has a page number at the bottom.",
+      "Print score is also in the File menu on the Mac.",
+    ],
+    media: [{ src: "/devlog/print.jpg", alt: "The first page of a full score with guitar and bass joined by a bracket" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.170.0",
     title: "Courtesy accidentals and rhythm slashes",
     items: [

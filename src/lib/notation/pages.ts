@@ -77,3 +77,38 @@ export function breakSystems(bars: BarIn[], width: number, ppq: number, sp: numb
 export function printPpq(shortest: number, sp: number): number {
   return Math.max(36, Math.min(120, (2.2 * sp) / Math.max(shortest, 1 / 32)));
 }
+
+export interface PageItem {
+  /** Hoogte in CSS-pixels, met de ruimte eronder. */
+  h: number;
+  /** Begint een nieuwe pagina (een nieuwe partij). */
+  newPage?: boolean;
+  /** Blijft bij het volgende blok (een titel of partijnaam onderaan een pagina gaat mee naar de volgende). */
+  keepNext?: boolean;
+}
+
+/** Blokken over pagina's van hoogte `pageH`: per pagina de nummers van de blokken. Een blok breekt nooit; een blok dat
+ *  hoger is dan een pagina krijgt er een voor zich alleen. */
+export function paginate(items: PageItem[], pageH: number): number[][] {
+  const pages: number[][] = [];
+  let cur: number[] = [];
+  let used = 0;
+  const flush = () => {
+    if (cur.length) pages.push(cur);
+    cur = [];
+    used = 0;
+  };
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].newPage) flush();
+    // Vast aan het blok ervoor: daar is al besloten.
+    const held = i > 0 && items[i - 1].keepNext && !items[i].newPage;
+    // Wat samen moet blijven: dit blok en alles wat eraan vastzit.
+    let need = items[i].h;
+    for (let j = i; items[j]?.keepNext && j + 1 < items.length && !items[j + 1].newPage; j++) need += items[j + 1].h;
+    if (!held && cur.length && used + need > pageH + 1e-6) flush();
+    cur.push(i);
+    used += items[i].h;
+  }
+  flush();
+  return pages;
+}
