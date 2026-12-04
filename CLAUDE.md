@@ -661,7 +661,10 @@ nooit een tweede.
   voegt toe, snapt op het raster) en tekent `.razor`-vlakken in de banen zelf (`razor.css`); een klik in een `.tl` of Esc
   wist ze. In EditWindow `razor` (niet bewaard) en `razorAct`: `clear`, `split`, `copy`, `paste`, `duplicate` gaan eerst
   naar de gebieden (copy van akkoorden wist het razor-klembord). `update` rekent pas in setData: nieuwe gebieden vooraf
-  uitrekenen. Test: `.qa-out/site/razor.mjs` (`DEVLOG=1`).
+  uitrekenen. Sinds 0.127.0: verslepen (`razorMove`, `onMove` in RazorLayer; een gewone sleep binnen een gebied, met
+  razorAdd-toetsen een kopie; voorbeeld schuift alleen de vlakken) en automation-banen als rij `auto:<spoor>` met `key`
+  (`razorKey` = `autoKeyOf`, `.lane.autolane[data-auto]`; `clearPoints`, `cropPoints`, `pastePoints`). Test:
+  `.qa-out/site/razor.mjs` (`DEVLOG=1`).
   **9c, muis per handeling** (app 0.116.0): `src/lib/mouseMods.ts` (`MOUSE_ACTIONS` free, slip, stretch, razor,
   razorAdd; combinaties als "Alt+Mod" met Mod = Cmd op de Mac, Ctrl elders; `holds` = minstens die toetsen;
   `MOUSE_TEMPLATES` per DAW; per computer in `ohmydaw-mouse`; `mouseHolds(e, actie)` overal waar een sleep naar
@@ -671,7 +674,8 @@ nooit een tweede.
   `scripts/verify-mousemods.ts`. Test: `.qa-out/site/mousemods.mjs` (`DEVLOG=1`).
   **9d, scrubben** (app 0.118.0): `src/lib/scrub.ts` (`snippetSeconds`, `shouldPlay`, `snippetFrames`; in `verify:theory`
   met `scripts/verify-scrub.ts`), `ScrubLayer.tsx` (capture op window, actie `scrub` in mouseMods, standaard
-  Alt+Mod+Shift; `pickAction`: bij meer passende acties wint die met de meeste toetsen, dus scrub gaat voor razor). In
+  Mod+Shift sinds 0.127.0, eerder Alt+Mod+Shift en dat was razor plus "erbij"; `pickAction`: bij meer passende acties
+  wint die met de meeste toetsen, bij gelijk de eerste; `clashes` kent ook razor plus razorAdd tegen scrub). In
   EditWindow `scrubStart` (motor, tempo, klik uit, arrangement), `scrubAt` (`engine.playRange` met eind, playhead op de
   muis), `scrubEnd` (stop). Alleen in de app en in stilstand. Test met nagebootste motor: `.qa-out/site/scrub.mjs`.
   **9e, effecten per region** (app 0.123.0): `Region.fx` = `{ chain, take?, key? }` (`src/lib/regionFx.ts`: `regionFxKey`

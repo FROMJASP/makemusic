@@ -1,4 +1,4 @@
-// Regions stap 9d (docs/regions-ux.md): scrubben. Met een nagebootste motor: slepen met Alt+Cmd+Shift in een baan laat de
+// Regions stap 9d (docs/regions-ux.md): scrubben. Met een nagebootste motor: slepen met Cmd+Shift in een baan laat de
 // motor korte stukjes spelen vanaf de muis (engine_play_range met een eind), loslaten stopt; Alt+Shift blijft razor.
 // node .qa-out/site/scrub.mjs [basis-url]
 import { chromium } from "playwright";
@@ -46,7 +46,7 @@ await p.waitForTimeout(2000);
 const mod = process.platform === "darwin" ? "Meta" : "Control";
 const tl = await p.locator(".lane.trk[data-track]:not(.special) > .tl").first().boundingBox();
 await p.evaluate(() => (window.__calls.length = 0));
-for (const k of ["Alt", mod, "Shift"]) await p.keyboard.down(k);
+for (const k of [mod, "Shift"]) await p.keyboard.down(k);
 await p.mouse.move(tl.x + 100, tl.y + tl.height / 2);
 await p.mouse.down();
 for (let i = 1; i <= 12; i++) {
@@ -54,7 +54,7 @@ for (let i = 1; i <= 12; i++) {
   await p.waitForTimeout(50);
 }
 await p.mouse.up();
-for (const k of ["Shift", mod, "Alt"]) await p.keyboard.up(k);
+for (const k of ["Shift", mod]) await p.keyboard.up(k);
 await p.waitForTimeout(400);
 const calls = await p.evaluate(() => window.__calls);
 const ranges = calls.filter(([c]) => c === "engine_play_range").map(([, a]) => [a.start, a.end]);

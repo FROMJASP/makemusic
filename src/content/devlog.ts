@@ -33,6 +33,17 @@ export const DEVLOG: DevlogEntry[] = [
   },
   {
     date: "2026-12-04",
+    version: "0.127.0",
+    title: "Drag razor areas, razor on automation",
+    items: [
+      "Drag inside a razor area to move it with everything in it, also to other tracks. Hold Cmd (Ctrl on Windows) to drag a copy.",
+      "Razor areas now work on automation lanes too: delete, copy, paste, duplicate and drag a stretch of the line.",
+      "Scrubbing moved to Cmd+Shift, so adding a second razor area with Cmd works again.",
+    ],
+    media: [{ src: "/devlog/razor-auto.jpg", alt: "A razor area on a volume automation lane" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.124.0",
     title: "Record mod wheel, pitch bend and knobs",
     items: [
@@ -96,7 +107,7 @@ export const DEVLOG: DevlogEntry[] = [
     version: "0.118.0",
     title: "Scrub",
     items: [
-      "Hold Alt+Cmd+Shift (Alt+Ctrl+Shift on Windows) and drag over a track or a ruler to hear what is under the mouse, with all your effects and plug-ins. Drag faster for shorter snippets.",
+      "Hold Cmd+Shift (Ctrl+Shift on Windows) and drag over a track or a ruler to hear what is under the mouse, with all your effects and plug-ins. Drag faster for shorter snippets.",
       "Pick other keys in the Mouse section of the keyboard shortcuts window; the Pro Tools set scrubs with Control.",
     ],
     media: [{ src: "/devlog/scrub.jpg", alt: "The Mouse section with the keys for scrubbing" }],

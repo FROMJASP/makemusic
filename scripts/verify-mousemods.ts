@@ -24,10 +24,16 @@ check("houdt vast", holds(ev("as"), "Alt", true), true);
 check("niet genoeg", holds(ev("a"), "Alt+Shift", true), false);
 check("leeg is nooit", holds(ev(""), "", true), false);
 // Een vreemde instelling wordt de standaard, een goede blijft.
-check("opruimen", cleanMouse({ free: "Shift", slip: "Hyper", razor: 3 }), { free: "Shift", slip: "Alt+Mod", stretch: "Mod", razor: "Alt+Shift", razorAdd: "Mod", scrub: "Alt+Mod+Shift" });
+check("opruimen", cleanMouse({ free: "Shift", slip: "Hyper", razor: 3 }), { free: "Shift", slip: "Alt+Mod", stretch: "Mod", razor: "Alt+Shift", razorAdd: "Mod", scrub: "Mod+Shift" });
+// Een keuze uit de lijst blijft na opslaan en herladen staan, in welke volgorde ook geschreven.
+check("keuze blijft", cleanMouse({ razor: "Alt+Mod", scrub: "Shift+Mod+Alt", free: "Ctrl+Alt" }), { free: "Ctrl+Alt", slip: "Alt+Mod", stretch: "Mod", razor: "Alt+Mod", razorAdd: "Mod", scrub: "Alt+Mod+Shift" });
 check("botsing", clashes({ ...MOUSE_TEMPLATES.makemusic, slip: "Alt+Shift" }), [["slip", "razor"]]);
-// Alt+Cmd+Shift houdt ook Alt+Shift (razor) vast: de langste wint, dus scrub.
-check("langste wint", pickAction(ev("asmc"), ["razor", "scrub"], MOUSE_TEMPLATES.makemusic, false), "scrub");
+// Cmd+Shift is scrub; Alt+Shift+Cmd (razor plus een extra gebied) houdt beide vast: even lang, razor staat eerst.
+check("scrub", pickAction(ev("smc"), ["razor", "scrub"], MOUSE_TEMPLATES.makemusic, false), "scrub");
+check("extra razor-gebied is geen scrub", pickAction(ev("asmc"), ["razor", "scrub"], MOUSE_TEMPLATES.makemusic, false), "razor");
+// Langer wint: scrub op Alt+Cmd+Shift gaat voor razor op Alt+Shift, en botst dan met razor plus "erbij".
+check("langste wint", pickAction(ev("asmc"), ["razor", "scrub"], { ...MOUSE_TEMPLATES.makemusic, scrub: "Alt+Mod+Shift" }, false), "scrub");
+check("botsing met erbij", clashes({ ...MOUSE_TEMPLATES.makemusic, scrub: "Alt+Mod+Shift" }), [["scrub", "razorAdd"]]);
 check("alleen razor", pickAction(ev("as"), ["razor", "scrub"], MOUSE_TEMPLATES.makemusic, false), "razor");
 check("niets", pickAction(ev("s"), ["razor", "scrub"], MOUSE_TEMPLATES.makemusic, false), null);
 check("templates zonder botsing", Object.values(MOUSE_TEMPLATES).map((m) => clashes(m).length), [0, 0, 0, 0, 0, 0]);

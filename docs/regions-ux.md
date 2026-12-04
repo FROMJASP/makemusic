@@ -106,15 +106,19 @@ Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templa
      meer sporen, met Cmd/Ctrl erbij een extra gebied, op het raster). Delete wist alleen daarin (een gat, ook in Shuffle),
      Mod+E knipt op de randen, Mod+C kopieert, Mod+V plakt op de cursor met het bovenste spoor op het gekozen spoor, Mod+D
      dupliceert erachter en het gebied schuift mee. Een klik in de tijdlijn of Esc haalt de gebieden weg. Waarom Alt+Shift
-     en niet rechts slepen zoals REAPER: op de Mac komt het contextmenu al bij het indrukken van de rechterknop. Nog niet:
-     een gebied verslepen, gebieden op automation-banen, bewaren in het project.
+     en niet rechts slepen zoals REAPER: op de Mac komt het contextmenu al bij het indrukken van de rechterknop.
+     Sinds 0.127.0 (`razorMove`, `clearPoints`/`cropPoints`/`pastePoints`): een gewone sleep binnen een gebied versleept
+     het met zijn inhoud, ook naar andere banen (met Cmd/Ctrl erbij een kopie, één undo-stap), en gebieden kunnen op
+     automation-banen (`auto:<spoor>` met de lijn die de baan toont): wissen haalt de punten weg met de waarden op de
+     randen erbij, kopiëren, plakken, dupliceren en verslepen nemen het stuk lijn mee; punten landen alleen op een
+     automation-baan, stukken alleen op een spoor. Nog niet: bewaren in het project, de master-automation.
    - 9c gebouwd 0.116.0 (`mouseMods.ts`, `MouseMappings.tsx`): in het sneltoetsenvenster een sectie Mouse met per
      handeling de toetsen die je bij het slepen vasthoudt: los van het raster (Alt), inhoud schuiven (Alt+Cmd), uitrekken
      op de rand (Cmd), razor (Alt+Shift) en een extra razor-gebied (Cmd), plus een template per DAW (Logic, Ableton,
      REAPER; Pro Tools en Cubase zoals OhMyDAW). Per computer, net als de sneltoetsensets. Een handeling geldt als
      minstens die toetsen vastzitten; dezelfde toetsen als razor kleurt rood. Nog niet: klikken (alleen slepen), de
      MIDI-blokken (`MidiClip.tsx` is van de piano roll; daar blijft Alt los van het raster).
-   - 9d gebouwd 0.118.0 (`scrub.ts`, `ScrubLayer.tsx`): slepen met Alt+Cmd+Shift (instelbaar onder Mouse; Pro Tools:
+   - 9d gebouwd 0.118.0 (`scrub.ts`, `ScrubLayer.tsx`): slepen met Cmd+Shift (sinds 0.127.0; instelbaar onder Mouse; Pro Tools:
      Control) in een baan of op een liniaal laat horen wat onder de muis ligt. De motor speelt steeds een kort stukje
      (40 tot 120 ms, korter als je sneller sleept) vanaf de muis via `engine_play_range` met een eind, dus met effecten,
      plug-ins en automation; geen motorwijziging nodig. Alleen in stilstand en in de app (de browserstudio krijgt geen

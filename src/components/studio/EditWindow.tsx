@@ -150,7 +150,7 @@ import { aliasCount, makeAlias, makeUnique, syncAliases } from "@/lib/clipAlias"
 import { timeMap, type TimeMap } from "@/lib/tempoMap";
 import { transposeClip } from "@/lib/transpose";
 import { mouseHolds } from "@/lib/mouseMods";
-import { razorClear, razorCopy, razorDuplicate, razorPaste, razorSplit, type RazorArea, type RazorClip } from "@/lib/razor";
+import { autoTrack, razorClear, razorCopy, razorDuplicate, razorMove, razorPaste, razorSplit, type RazorArea, type RazorClip } from "@/lib/razor";
 import { RazorLayer, razorOrder } from "./RazorLayer";
 import { ScrubLayer } from "./ScrubLayer";
 import { liveChain, needsRender, REGION_FX_TYPES, regionFxKey } from "@/lib/regionFx";
@@ -4549,7 +4549,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Razor-gebieden (stap 9b van docs/regions-ux.md, razor.ts): Alt+Shift slepen; Delete, Mod+E, Mod+C/V en Mod+D gaan erover.
   const [razor, setRazor] = useState<RazorArea[]>([]);
   const razorClip = useRef<RazorClip | null>(null);
-  function razorAct(kind: "clear" | "split" | "copy" | "paste" | "dup"): boolean {
+  /** De lijn die een automation-baan nu toont (razor op automation). */
+  const razorKey = (row: string) => {
+    const t = autoTrack(row);
+    return t ? autoKeyOf(t) : undefined;
+  };
+  function razorAct(kind: "clear" | "split" | "copy" | "paste" | "dup" | "move", move?: { dBars: number; dRows: number; copy: boolean }): boolean {
     if (view !== "edit" || recordingRef.current) return false;
     if (kind === "paste" ? !razorClip.current : !razor.length) return false;
     const order = razorOrder();
@@ -4564,7 +4569,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const clip = razorClip.current;
     update((d) => {
       const first = tracksOf(d)[0]?.id ?? firstTrackId;
-      for (const t of order) if (!d.regions?.[t]) {
+      for (const t of order) if (!autoTrack(t) && !d.regions?.[t]) {
         const l = regionsOf(d, takesRef.current, t, first);
         if (l.length) d.regions = { ...(d.regions ?? {}), [t]: l };
       }
@@ -4573,12 +4578,22 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const id = () => crypto.randomUUID();
       if (kind === "clear") razorClear(d, razor, rt, map, id);
       else if (kind === "split") razorSplit(d, razor, rt, map, id);
-      else if (kind === "dup") razorDuplicate(d, razor, order, rt, map, id);
-      else if (clip) razorPaste(d, clip, at, order, top, rt, map, id);
-    }, { clear: "Razor delete", split: "Razor split", dup: "Razor duplicate", paste: "Razor paste" }[kind]);
-    if (kind === "clear") setRazor([]);
+      else if (kind === "dup") razorDuplicate(d, razor, order, rt, map, id, razorKey);
+      else if (kind === "move" && move) razorMove(d, razor, move.dBars, move.dRows, move.copy, order, rt, map, id, razorKey);
+      else if (clip) razorPaste(d, clip, at, order, top, rt, map, id, razorKey);
+    }, { clear: "Razor delete", split: "Razor split", dup: "Razor duplicate", paste: "Razor paste", move: move?.copy ? "Razor copy" : "Razor move" }[kind]);
+    if (kind === "move" && move) {
+      // De nieuwe gebieden zonder de bewerking af te wachten: dezelfde rekensom op een kopie.
+      const after = razorMove(structuredClone(dataRef.current), razor, move.dBars, move.dRows, true, order, rtimeOf(dataRef.current), tmap, () => "", razorKey);
+      setRazor(after);
+    } else if (kind === "clear") setRazor([]);
     else if (kind === "dup") setRazor(razor.map((a) => ({ ...a, from: a.from + span, to: a.to + span })));
-    else if (kind === "paste" && clip) setRazor(clip.rows.flatMap((r) => (order[top + r.row] ? [{ track: order[top + r.row], from: at, to: at + clip.length }] : [])));
+    else if (kind === "paste" && clip) setRazor(clip.rows.flatMap((r) => {
+      const t = order[top + r.row];
+      if (!t || !!autoTrack(t) !== !!r.points) return [];
+      const key = razorKey(t);
+      return [{ track: t, from: at, to: at + clip.length, ...(key ? { key } : {}) }];
+    }));
     return true;
   }
 
@@ -8772,7 +8787,7 @@ tb("grid") && (
         />
       )}
       <ScrubLayer barW={barW} enabled={view === "edit"} onStart={scrubStart} onAt={scrubAt} onEnd={scrubEnd} />
-      <RazorLayer areas={razor} barW={barW} snap={(b) => (grid ? tmap.snap(b, grid) : b)} onChange={setRazor} enabled={view === "edit"} />
+      <RazorLayer areas={razor} barW={barW} snap={(b) => (grid ? tmap.snap(b, grid) : b)} onChange={setRazor} onMove={(dBars, dRows, copy) => void razorAct("move", { dBars, dRows, copy })} keyOf={razorKey} enabled={view === "edit"} />
       {undoOpen && <UndoHistory rows={historyRows(history.current, data)} onJump={travelTo} onClose={() => setUndoOpen(false)} />}
       {renameMany && (() => {
         const clips = renameMany.what === "clips";

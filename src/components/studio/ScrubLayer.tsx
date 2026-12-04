@@ -1,6 +1,6 @@
 "use client";
 
-// Scrubben (stap 9d van docs/regions-ux.md): slepen met de scrub-toetsen (standaard Alt+Cmd+Shift, instelbaar in het
+// Scrubben (stap 9d van docs/regions-ux.md): slepen met de scrub-toetsen (standaard Cmd+Shift, instelbaar in het
 // sneltoetsenvenster) in de sporen of op een liniaal laat horen wat onder de muis ligt. De motor speelt steeds een kort
 // stukje (scrub.ts); EditWindow geeft hoe (`onStart`, `onAt`, `onEnd`).
 

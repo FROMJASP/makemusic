@@ -15,7 +15,7 @@ export type MouseMods = Record<MouseAction, string>;
 /** De keuzes per handeling; leeg is "nooit". */
 export const MOD_CHOICES = ["", "Alt", "Shift", "Mod", "Ctrl", "Alt+Shift", "Alt+Mod", "Mod+Shift", "Ctrl+Alt", "Ctrl+Shift", "Alt+Mod+Shift"] as const;
 
-const DEFAULT: MouseMods = { free: "Alt", slip: "Alt+Mod", stretch: "Mod", razor: "Alt+Shift", razorAdd: "Mod", scrub: "Alt+Mod+Shift" };
+const DEFAULT: MouseMods = { free: "Alt", slip: "Alt+Mod", stretch: "Mod", razor: "Alt+Shift", razorAdd: "Mod", scrub: "Mod+Shift" };
 
 /** Per DAW wat dat programma standaard doet, voor zover het die handeling kent; de rest zoals OhMyDAW. */
 export const MOUSE_TEMPLATES: Record<TemplateId, MouseMods> = {
@@ -68,7 +68,9 @@ export function cleanMouse(x: unknown): MouseMods {
     const v = o[a];
     if (typeof v !== "string") continue;
     const parts = v.split("+").filter(Boolean);
-    if (parts.every((p) => ORDER.includes(p)) && (MOD_CHOICES as readonly string[]).includes(normalizeMods(v))) out[a] = normalizeMods(v);
+    // Zoals in de keuzelijst geschreven (de volgorde maakt niet uit: Mod+Alt is Alt+Mod).
+    const choice = MOD_CHOICES.find((c) => normalizeMods(c) === normalizeMods(v));
+    if (parts.every((p) => ORDER.includes(p)) && choice !== undefined) out[a] = choice;
   }
   return out;
 }
@@ -77,7 +79,10 @@ export function cleanMouse(x: unknown): MouseMods {
 export function clashes(m: MouseMods): [MouseAction, MouseAction][] {
   // slip werkt op het midden van een region, stretch op de rand, razor overal in de baan.
   const pairs: [MouseAction, MouseAction][] = [["slip", "razor"], ["stretch", "razor"], ["scrub", "razor"], ["scrub", "slip"], ["scrub", "stretch"]];
-  return pairs.filter(([a, b]) => m[a] && m[a] === m[b]);
+  const out = pairs.filter(([a, b]) => m[a] && m[a] === m[b]);
+  // Een extra razor-gebied houdt de toetsen van razor én die van "erbij" vast: dat mag geen scrub zijn.
+  if (m.scrub && m.razor && m.razorAdd && normalizeMods(`${m.razor}+${m.razorAdd}`) === normalizeMods(m.scrub)) out.push(["scrub", "razorAdd"]);
+  return out;
 }
 
 // ---------------------------------------------------------------- per computer
@@ -109,8 +114,8 @@ export function onMouseMods(f: () => void): () => void {
 
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /**
- * Welke van `actions` dit slepen is: van wat vastzit wint de handeling met de meeste toetsen (Alt+Cmd+Shift voor scrub
- * gaat voor Alt+Shift van razor). Null als geen enkele.
+ * Welke van `actions` dit slepen is: van wat vastzit wint de handeling met de meeste toetsen (bij gelijk de eerste in
+ * `actions`). Null als geen enkele.
  */
 export function pickAction(e: ModEvent, actions: readonly MouseAction[], m: MouseMods, mac: boolean): MouseAction | null {
   let best: MouseAction | null = null;
