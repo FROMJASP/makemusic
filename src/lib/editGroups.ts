@@ -34,3 +34,16 @@ export function edgeFor(edge: "start" | "end", to: number, partner: { start: num
   if (edge === "start") return to < partner.end - EPS ? to : null;
   return to > partner.start + EPS ? to : null;
 }
+
+/**
+ * Een fade op een partner, fasevast (alles in seconden op de tijdlijn): een fade-in eindigt waar die van de bron eindigt
+ * (`edge` = begin plus fade-in van de bron), een fade-out begint waar die van de bron begint (`edge` = eind min fade-out).
+ * Geeft de lengte voor de partner, begrensd op zijn lengte; null als die plek niet in de partner valt.
+ */
+export function fadeFor(mode: "fadeIn" | "fadeOut", edge: number, partner: { start: number; end: number }): number | null {
+  const len = partner.end - partner.start;
+  if (len <= 0) return null;
+  const v = mode === "fadeIn" ? edge - partner.start : partner.end - edge;
+  if (v < -EPS || v > len + EPS) return null;
+  return Math.max(0, Math.min(len, v));
+}

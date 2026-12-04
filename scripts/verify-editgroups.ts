@@ -1,7 +1,7 @@
 // Controles voor bewerkgroepen (stap 6 van docs/regions-ux.md). Draait in `pnpm verify:theory`.
 // De verwachte waarden zijn met de hand uitgerekend, niet overgetypt uit de code.
 
-import { edgeFor, partnersOf, type Span } from "../src/lib/editGroups";
+import { edgeFor, partnersOf, type Span, fadeFor } from "../src/lib/editGroups";
 
 let failures = 0;
 function check(name: string, actual: unknown, expected: unknown) {
@@ -35,6 +35,15 @@ check("begin mee", edgeFor("start", 1, { start: 0, end: 4 }), 1);
 check("begin voorbij het eind niet", edgeFor("start", 1, { start: 0, end: 0.5 }), null);
 check("eind mee", edgeFor("end", 3, { start: 0, end: 4 }), 3);
 check("eind voor het begin niet", edgeFor("end", 3, { start: 3.5, end: 6 }), null);
+// Fades fasevast (seconden): de bron begint op 2 s met 0,5 s fade-in, dus die eindigt op 2,5 s.
+check("fade-in zelfde begin", fadeFor("fadeIn", 2.5, { start: 2, end: 6 }), 0.5);
+check("fade-in partner begint eerder", fadeFor("fadeIn", 2.5, { start: 1.5, end: 6 }), 1);
+check("fade-in partner begint later", fadeFor("fadeIn", 2.5, { start: 2.25, end: 6 }), 0.25);
+check("fade-in plek voor de partner", fadeFor("fadeIn", 2.5, { start: 3, end: 6 }), null);
+// Fade-out van de bron begint op 5 s: een partner tot 6 s krijgt 1 s, een die op 5 s stopt niets.
+check("fade-out", fadeFor("fadeOut", 5, { start: 2, end: 6 }), 1);
+check("fade-out plek na de partner", fadeFor("fadeOut", 5, { start: 2, end: 4.5 }), null);
+check("fade-out op het eind", fadeFor("fadeOut", 5, { start: 2, end: 5 }), 0);
 
 if (failures) {
   console.log(`\n${failures} controle(s) mislukt`);

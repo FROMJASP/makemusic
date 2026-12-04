@@ -619,7 +619,9 @@ nooit een tweede.
   `edgeFor`; in `verify:theory`, `scripts/verify-editgroups.ts`). Een klik op een region of blok van een lid kiest die
   partners mee in `multi` (`pickItem`, `editPartners`), dus verplaatsen, Delete en Mod+E (`splitAtCursor` knipt alles in
   `multi`) gaan op alle leden; bijsnijden van een stuk in `multi` zet dezelfde rand op de partners (`trimMulti`, undo
-  "Trim"). Quantize nam groepsleden al mee (`quantizeTargets`). Nog niet: fades op de partners. Test:
+  "Trim"). Quantize nam groepsleden al mee (`quantizeTargets`). Fades sinds 0.128.0: `fadeMulti(src, mode, srcKey)`
+  neemt `editPartners` mee, ook zonder klik, fasevast in seconden via `fadeFor` (editGroups.ts); test
+  `.qa-out/site/groupfades.mjs`. Test:
   `.qa-out/site/editgroups.mjs` (`DEVLOG=1`).
   **Stap 7, samenvoegen en bijsnijden** (app 0.104.0): rekenwerk in `src/lib/joinTrim.ts` (in `verify:theory`,
   `scripts/verify-jointrim.ts`). Commando `joinRegions` (OhMyDAW, Logic, Ableton Mod+J; Pro Tools Mod+H): per spoor de

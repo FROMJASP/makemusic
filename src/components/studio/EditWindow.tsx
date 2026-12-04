@@ -129,7 +129,7 @@ import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
 import { cleanEditMode, closeGaps, shiftAfter, type EditModeSet } from "@/lib/editMode";
-import { edgeFor, partnersOf, type Span } from "@/lib/editGroups";
+import { edgeFor, fadeFor, partnersOf, type Span } from "@/lib/editGroups";
 import { healRegions, joinMidiClips, nextTransient as nextHit, spanOf, trimClipTo, trimRegionTo } from "@/lib/joinTrim";
 import { captureRange, cleanTyping, lapClip, mpeExpr, mergeRecorded, mergeTarget, pickLap, recordedWithCc, type TypingState } from "@/lib/midiRecord";
 import { noteIn } from "@/lib/noteInput";
@@ -2001,16 +2001,32 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const followOf = (key: string) => (groupDrag && groupDrag.key !== key && inMulti(key) ? groupDrag.d : 0);
   /** Alles in de selectie `d` maten verschuiven, in één wijziging. */
   /** Een fade op alle gekozen regions: dezelfde lengte en vorm als die je net sleepte. */
-  function fadeMulti(src: Region, mode: "fadeIn" | "fadeOut") {
+  function fadeMulti(src: Region, mode: "fadeIn" | "fadeOut", srcKey?: string) {
     const shapeKey = mode === "fadeIn" ? "fadeInShape" : "fadeOutShape";
+    // Bewerkgroepen: de partners krijgen de fade op dezelfde plek in de tijd (fadeFor), de rest dezelfde lengte.
+    const partners = new Set(srcKey ? editPartners(srcKey) : []);
+    const keys = new Set([...multi, ...partners, ...(srcKey ? [srcKey] : [])]);
     update((dd) => {
-      for (const k of multi) {
+      const rtD = rtimeOf(dd);
+      const map = timeMap(dd);
+      const srcStart = map.sec(src.start);
+      const srcEnd = map.sec(regionEnd(src, rtD));
+      const edge = mode === "fadeIn" ? srcStart + src.fadeIn : srcEnd - src.fadeOut;
+      for (const k of keys) {
         const [kind, trackId, id] = k.split(":");
-        const list = kind === "r" ? dd.regions?.[trackId] : undefined;
-        if (!list) continue;
+        const list = kind === "r" ? regionsOf(dd, takesRef.current, trackId, firstTrackId) : undefined;
+        if (!list?.length) continue;
+        dd.regions = { ...(dd.regions ?? {}), [trackId]: list };
         dd.regions![trackId] = list.map((x) => {
           if (x.id !== id || x.locked) return x;
-          const y = mode === "fadeIn" ? setFades(x, src.fadeIn, x.fadeOut) : setFades(x, x.fadeIn, src.fadeOut);
+          if (k === srcKey) return src;
+          let len = mode === "fadeIn" ? src.fadeIn : src.fadeOut;
+          if (partners.has(k)) {
+            const f = fadeFor(mode, edge, { start: map.sec(x.start), end: map.sec(regionEnd(x, rtD)) });
+            if (f === null) return x;
+            len = f;
+          }
+          const y = mode === "fadeIn" ? setFades(x, len, x.fadeOut) : setFades(x, x.fadeIn, len);
           if (src[shapeKey]) y[shapeKey] = src[shapeKey];
           else delete y[shapeKey];
           return y;
@@ -8481,8 +8497,8 @@ tb("grid") && (
                                 ? placeWithXfade(l, next, rtimeOf(d), XFADE, sourceSeconds, xfadeKind)
                                 : place(l.filter((x) => x.id !== next.id), next, rtimeOf(d)),
                             );
-                          } else if ((mode === "fadeIn" || mode === "fadeOut") && inMulti(keyR(tr.id, r.id))) {
-                            fadeMulti(next, mode);
+                          } else if ((mode === "fadeIn" || mode === "fadeOut") && (inMulti(keyR(tr.id, r.id)) || editPartners(keyR(tr.id, r.id)).length)) {
+                            fadeMulti(next, mode, keyR(tr.id, r.id));
                           } else {
                             editRegions(tr.id, (l) => l.map((x) => (x.id === next.id ? next : x)));
                           }

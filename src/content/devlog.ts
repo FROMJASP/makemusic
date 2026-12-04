@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.128.0",
+    title: "Fades follow your edit groups",
+    items: [
+      "In a group with Edit together, dragging a fade on one track sets the same fade on the other tracks, at the same spot in time, so your drum mics stay in phase. One undo puts it back.",
+    ],
+    media: [{ src: "/devlog/groupfades.jpg", alt: "Two grouped tracks with the same fade-in" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.126.0",
     title: "Take the groove of a drum pattern",
     items: [
