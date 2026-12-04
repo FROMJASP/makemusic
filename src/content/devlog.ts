@@ -14,6 +14,20 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.93.0",
+    title: "Piano roll: zoom, fold, colors and ghost notes",
+    items: [
+      "Zoom the piano roll on both axes: Alt and the wheel makes rows taller, Ctrl or Cmd and the wheel zooms in time. Z zooms to the selected notes.",
+      "Fold the keyboard to only the rows with notes, or only the notes of the key, so a chord part fits on screen.",
+      "Color notes by track, by velocity or by pitch, and show the other clips of the track (or of every track) as ghost notes behind the one you edit.",
+      "The grid goes down to 1/64, with triplet and dotted buttons.",
+      "Select a few notes and the chord name shows in the toolbar. On a drum kit the rows show the names of the pads.",
+      "Everything you set here is saved with the project.",
+    ],
+    media: [{ src: "/devlog/pianoroll-view.jpg", alt: "The piano roll folded to the rows with notes, colored by velocity, with Am selected", caption: "Folded to the notes, colored by velocity, the chord name of the selection." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.92.0",
     title: "Fade shapes and better crossfades",
     items: [

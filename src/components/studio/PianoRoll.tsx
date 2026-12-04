@@ -23,6 +23,10 @@ import {
   type NoteClip,
 } from "@/lib/noteEdit";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
+import {
+  chordOfPitches, fitZoom, ghostNotes, gridStep, noteColor, rowsFor, PPB_DEFAULT, PPB_MAX, PPB_MIN, ROW_DEFAULT, ROW_MAX, ROW_MIN,
+  type RollView,
+} from "@/lib/rollView";
 import "./pianoroll.css";
 
 /** Het klembord van de piano roll, gedeeld tussen blokken (kopiëren in het ene, plakken in het andere). */
@@ -33,7 +37,7 @@ const keep = (c: NoteClip | null) => {
 
 type KeySeg = { from: number; to: number; key: Key };
 /** Een tegel van twaalf rijen (bovenste rij is toonhoogte 127, pitch class 7) met de toonsoort gemarkeerd. */
-function scaleBg(key: Key): string {
+function scaleBg(key: Key, ROW: number): string {
   const stops: string[] = [];
   for (let k = 0; k < 12; k++) {
     const pc = (7 - k + 12) % 12;
@@ -46,14 +50,13 @@ function scaleBg(key: Key): string {
 }
 const keyShort = (k: Key) => `${k.tonic}${k.mode === "minor" ? "m" : ""}`;
 
-const ROW = 12;
-const KEYW = 46;
 const VELH = 64;
 const GRIDS: { label: string; beats: number }[] = [
   { label: "1/4", beats: 1 },
   { label: "1/8", beats: 0.5 },
   { label: "1/16", beats: 0.25 },
   { label: "1/32", beats: 0.125 },
+  { label: "1/64", beats: 0.0625 },
 ];
 
 type Drag =
@@ -62,7 +65,7 @@ type Drag =
   | { mode: "vel"; orig: Note[] };
 
 export function PianoRoll({
-  track, clip, s, float, followRef, onFloat, onNotes, onClose, instrument, keys, keySnap, onKeySnap,
+  track, clip, s, float, followRef, onFloat, onNotes, onClose, instrument, keys, keySnap, onKeySnap, view, onView, others = [], rowNames,
 }: {
   track: TrackSpec;
   clip: MidiClip;
@@ -81,9 +84,31 @@ export function PianoRoll({
   /** Op de toonsoort: snappen, rijen markeren, noten erbuiten gedimd. */
   keySnap: boolean;
   onKeySnap(on: boolean): void;
+  /** Wat de piano roll laat zien (zoom, raster, kleur, vouwen, spoken); per project bewaard. */
+  view: RollView;
+  onView(v: RollView): void;
+  /** Andere MIDI-blokken (met hun spoorkleur en spoor) voor de spoken op de achtergrond. */
+  others?: { clip: MidiClip; color: string; trackId: string }[];
+  /** Namen per toonhoogte (de pads van een drumkit). */
+  rowNames?: Map<number, string>;
 }) {
-  const [ppb, setPpb] = useState(40);
-  const [step, setStep] = useState(0.25);
+  // Zoom en raster lokaal (vloeiend tijdens het wiel), na een korte pauze naar het project.
+  const [ppb, setPpb] = useState(view.ppb ?? PPB_DEFAULT);
+  const [ROW, setRow] = useState(view.row ?? ROW_DEFAULT);
+  const [base, setBase] = useState(view.grid ?? 0.25);
+  const [tuplet, setTuplet] = useState<RollView["tuplet"]>(view.tuplet);
+  const step = gridStep(base, tuplet);
+  const viewRef = useRef(view);
+  useLayoutEffect(() => {
+    viewRef.current = view;
+  });
+  useEffect(() => {
+    const v = viewRef.current;
+    if (v.ppb === ppb && v.row === ROW && (v.grid ?? 0.25) === base && v.tuplet === tuplet) return;
+    const t = setTimeout(() => onView({ ...viewRef.current, ppb, row: ROW, grid: base, tuplet }), 400);
+    return () => clearTimeout(t);
+  }, [ppb, ROW, base, tuplet, onView]);
+  const KEYW = rowNames?.size ? 88 : 46;
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [draft, setDraft] = useState<Note[] | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -99,7 +124,19 @@ export function PianoRoll({
   const noteEnd = notes.reduce((m, n) => Math.max(m, n.start + n.length), 0);
   const beats = Math.ceil((Math.max(winEnd, noteEnd) + BEATS_PER_BAR * 2) / BEATS_PER_BAR) * BEATS_PER_BAR;
   const W = beats * ppb;
-  const H = 128 * ROW;
+  // De rijen (toonhoogtes van boven naar beneden): alle 128, of gevouwen op de noten of de toonladder.
+  const keyHere = keyAtBeat(keys, offset);
+  const rows = rowsFor(view.fold, clip.notes, keyHere, draft ? draft.map((n) => n.pitch) : []);
+  const rowOf = new Map(rows.map((p, i) => [p, i]));
+  const yOf = (p: number) => (rowOf.get(p) ?? -1) * ROW;
+  const pitchAtY = (y: number) => rows[Math.max(0, Math.min(rows.length - 1, Math.floor(y / ROW)))];
+  /** De rij `d` rijen hoger (min is lager) dan toonhoogte `p`, binnen de rijen die er zijn. */
+  const rowsFrom = (p: number, d: number) => {
+    const i = rowOf.get(p);
+    if (i === undefined) return Math.max(0, Math.min(127, p + d));
+    return rows[Math.max(0, Math.min(rows.length - 1, i - d))];
+  };
+  const H = rows.length * ROW;
 
   const bodyRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -114,8 +151,9 @@ export function PianoRoll({
     if (!el || placed.current === clip.id) return;
     placed.current = clip.id;
     const ps = clip.notes.map((n) => n.pitch);
-    const mid = ps.length ? (Math.min(...ps) + Math.max(...ps)) / 2 : 60;
-    el.scrollTop = Math.max(0, (127 - mid) * ROW - el.clientHeight / 2);
+    const mid = ps.length ? Math.round((Math.min(...ps) + Math.max(...ps)) / 2) : 60;
+    const near = rows.reduce((a, b) => (Math.abs(b - mid) < Math.abs(a - mid) ? b : a), rows[0]);
+    el.scrollTop = Math.max(0, yOf(near) - el.clientHeight / 2);
     el.scrollLeft = Math.max(0, offset * ppb - 20);
   });
 
@@ -129,7 +167,15 @@ export function PianoRoll({
         return;
       }
       h.style.display = "";
-      h.style.transform = `translateX(${((bar - clip.start) * BEATS_PER_BAR + offset) * ppb}px)`;
+      const x = ((bar - clip.start) * BEATS_PER_BAR + offset) * ppb;
+      h.style.transform = `translateX(${x}px)`;
+      // Meeschuiven per bladzijde, zolang de playhead in beeld was en er rechts uit loopt.
+      const el = bodyRef.current;
+      if (el && !drag) {
+        const view = el.clientWidth - KEYW;
+        const rel = x - el.scrollLeft;
+        if (rel > view - 4 && rel < view + ppb * 2) el.scrollLeft = x - view * 0.1;
+      }
     };
     return () => {
       followRef.current = null;
@@ -139,7 +185,7 @@ export function PianoRoll({
   // ------------------------------------------------------------ rekenen
   const at = (e: { clientX: number; clientY: number }) => {
     const r = gridRef.current!.getBoundingClientRect();
-    return { beat: (e.clientX - r.left) / ppb, pitch: 127 - Math.floor((e.clientY - r.top) / ROW) };
+    return { beat: (e.clientX - r.left) / ppb, pitch: pitchAtY(e.clientY - r.top) };
   };
   const snap = (x: number, free: boolean) => (free ? x : Math.round(x / step) * step);
   const commit = (next: Note[]) => {
@@ -215,7 +261,7 @@ export function PianoRoll({
       setDrag(d);
       const [x0, x1] = [Math.min(d.x, d.cx), Math.max(d.x, d.cx)].map((v) => v / ppb);
       const [y0, y1] = [Math.min(d.y, d.cy), Math.max(d.y, d.cy)];
-      const hit = clip.notes.filter((n) => n.start < x1 && n.start + n.length > x0 && (127 - n.pitch) * ROW < y1 && (128 - n.pitch) * ROW > y0);
+      const hit = clip.notes.filter((n) => n.start < x1 && n.start + n.length > x0 && rowOf.has(n.pitch) && yOf(n.pitch) < y1 && yOf(n.pitch) + ROW > y0);
       setSel(new Set([...d.base, ...hit.map((n) => n.id)]));
       return;
     }
@@ -227,7 +273,9 @@ export function PianoRoll({
     if (drag.mode === "move") {
       // Het gegrepen begin landt op het raster; de rest schuift evenveel mee.
       const dBeat = snap(key.start + dx, e.altKey) - key.start;
-      const dPitch = -Math.round((e.clientY - drag.y) / ROW);
+      // Gevouwen: naar de volgende rij die er is; anders per halve toon.
+      const dRows = -Math.round((e.clientY - drag.y) / ROW);
+      const dPitch = view.fold ? rowsFrom(key.pitch, dRows) - key.pitch : dRows;
       const lo = Math.min(...drag.orig.filter((n) => drag.ids.has(n.id)).map((n) => n.start));
       const db = Math.max(dBeat, -lo);
       if (keySnap && !e.altKey) {
@@ -366,6 +414,8 @@ export function PianoRoll({
       edit(toggleMute);
     } else if (!mod && k === "q") {
       doQuantize();
+    } else if (!mod && k === "z") {
+      zoomToFit();
     } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       if (!chosen.length) return;
       const up = e.key === "ArrowUp" ? 1 : -1;
@@ -456,32 +506,72 @@ export function PianoRoll({
   const chosenNotes = notes.filter((n) => sel.has(n.id));
   const selVel = chosenNotes.length && chosenNotes.every((n) => n.vel === chosenNotes[0].vel) ? String(chosenNotes[0].vel) : "";
 
+  const chord = chosenNotes.length > 1 ? chordOfPitches(chosenNotes.map((n) => n.pitch), keyAtBeat(keys, Math.min(...chosenNotes.map((n) => n.start)))) : null;
+  const ghosts = view.ghosts ? ghostNotes(clip, others.filter((o) => view.ghosts === "all" || o.trackId === track.id)) : [];
+  const viewMenu = (e: React.MouseEvent) =>
+    menu.open(e, [
+      { kind: "choice", label: PR.color, options: [{ label: PR.byTrack, value: "track" }, { label: PR.byVel, value: "vel" }, { label: PR.byPitch, value: "pitch" }], value: view.color ?? "track", onPick: (v) => onView({ ...view, color: v === "track" ? undefined : (v as RollView["color"]) }) },
+      { kind: "choice", label: PR.fold, options: [{ label: PR.off, value: "" }, { label: PR.foldNotes, value: "notes" }, { label: PR.foldScale, value: "scale" }], value: view.fold ?? "", onPick: (v) => onView({ ...view, fold: (v || undefined) as RollView["fold"] }) },
+      { kind: "choice", label: PR.ghosts, options: [{ label: PR.off, value: "" }, { label: PR.ghostTrack, value: "track" }, { label: PR.ghostAll, value: "all" }], value: view.ghosts ?? "", onPick: (v) => onView({ ...view, ghosts: (v || undefined) as RollView["ghosts"] }) },
+      { kind: "sep" },
+      { label: PR.zoomFit, hint: "Z", disabled: !clip.notes.length, onClick: zoomToFit },
+    ]);
+
   const doQuantize = () => {
     const ids = sel.size ? sel : undefined;
     const q = quantize(clip.notes, step, ids);
     onNotes(keySnap ? fitToKey(q, keys, ids) : q);
   };
-  const keyHere = keyAtBeat(keys, offset);
+  /** Zoom naar de gekozen noten (of alle), beide assen, en daar naartoe scrollen. */
+  const zoomToFit = () => {
+    const el = bodyRef.current;
+    const list = chosenNotes.length ? chosenNotes : clip.notes;
+    if (!el || !list.length) return;
+    const [a, b] = spanOf(list);
+    const lo = Math.min(...list.map((n) => n.pitch));
+    const hi = Math.max(...list.map((n) => n.pitch));
+    const span = rows.filter((p) => p >= lo && p <= hi).length;
+    const z = fitZoom(b - a, span + 2, el.clientWidth - KEYW, el.clientHeight);
+    setPpb(z.ppb);
+    setRow(z.row);
+    requestAnimationFrame(() => {
+      el.scrollLeft = Math.max(0, a * z.ppb - (el.clientWidth - KEYW) * 0.05);
+      el.scrollTop = Math.max(0, (rowOf.get(hi) ?? 0) * z.row - z.row);
+    });
+  };
 
-  // Ctrl/Cmd + wiel zoomt rond de muis; anders gewoon scrollen.
+  // Ctrl/Cmd + wiel zoomt de tijd rond de muis, Alt + wiel de hoogte; anders gewoon scrollen.
   useEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
     const wheel = (e: WheelEvent) => {
+      const r = el.getBoundingClientRect();
+      const kw = KEYW;
+      if (e.altKey && !(e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        e.stopPropagation();
+        const y = e.clientY - r.top + el.scrollTop;
+        const d = e.deltaY || e.deltaX;
+        setRow((h) => {
+          const next = Math.max(ROW_MIN, Math.min(ROW_MAX, Math.round(h * Math.exp(-d * 0.0025))));
+          el.scrollTop = (y * next) / h - (e.clientY - r.top);
+          return next;
+        });
+        return;
+      }
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
       e.stopPropagation();
-      const r = el.getBoundingClientRect();
-      const x = e.clientX - r.left - KEYW + el.scrollLeft;
+      const x = e.clientX - r.left - kw + el.scrollLeft;
       setPpb((p) => {
-        const next = Math.max(8, Math.min(240, p * Math.exp(-e.deltaY * 0.002)));
-        el.scrollLeft = (x * next) / p - (e.clientX - r.left - KEYW);
+        const next = Math.max(PPB_MIN, Math.min(PPB_MAX, p * Math.exp(-e.deltaY * 0.002)));
+        el.scrollLeft = (x * next) / p - (e.clientX - r.left - kw);
         return next;
       });
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
-  }, []);
+  }, [KEYW]);
   const syncVel = () => {
     if (velRef.current && bodyRef.current) velRef.current.scrollLeft = bodyRef.current.scrollLeft;
   };
@@ -538,9 +628,14 @@ export function PianoRoll({
         <span className="sep" />
         <span className="seg" title={s.gridWord}>
           {GRIDS.map((g) => (
-            <button key={g.label} className={`b dark ${step === g.beats ? "on" : ""}`} onClick={() => setStep(g.beats)}>{g.label}</button>
+            <button key={g.label} className={`b dark ${base === g.beats ? "on" : ""}`} onClick={() => setBase(g.beats)}>{g.label}</button>
           ))}
+          <button className={`b dark ${tuplet === "t" ? "on" : ""}`} title={PR.triplet} aria-pressed={tuplet === "t"} onClick={() => setTuplet(tuplet === "t" ? undefined : "t")}>T</button>
+          <button className={`b dark ${tuplet === "d" ? "on" : ""}`} title={PR.dotted} aria-pressed={tuplet === "d"} onClick={() => setTuplet(tuplet === "d" ? undefined : "d")}>·</button>
         </span>
+        <button className={`b dark preye ${view.fold || view.ghosts || (view.color && view.color !== "track") ? "on" : ""}`} title={PR.view} onClick={viewMenu}>
+          <svg width="14" height="10" viewBox="0 0 14 10" aria-hidden><path d="M1 5c1.6-2.7 3.6-4 6-4s4.4 1.3 6 4c-1.6 2.7-3.6 4-6 4S2.6 7.7 1 5z" fill="none" stroke="currentColor" strokeWidth="1.3" /><circle cx="7" cy="5" r="1.8" fill="currentColor" /></svg>
+        </button>
         <button className="b dark" title={keySnap ? `${s.quantize} + ${KEYTOOLS.keySnap}` : s.quantize} onClick={doQuantize}>Q</button>
         <button className={`b dark prkeybtn ${keySnap ? "on" : ""}`} title={KEYTOOLS.keySnap} aria-pressed={keySnap} onClick={() => onKeySnap(!keySnap)}>
           <svg width="12" height="10" viewBox="0 0 12 10" aria-hidden><path d="M0 9.5h4v-3h4v-3h4" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
@@ -549,6 +644,7 @@ export function PianoRoll({
         {chosenNotes.length ? (
           <span className="prsel">
             {PR.notes(chosenNotes.length)}
+            {chord && <b className="prchord" title={PR.chord}>{chord}</b>}
             <label>
               {PR.vel}{" "}
               <input
@@ -577,13 +673,14 @@ export function PianoRoll({
         <button className="b dark" title={s.close} onClick={onClose}>×</button>
       </div>
       <div className="prbody" ref={bodyRef} onScroll={syncVel}>
-        <div className="prwrap" style={{ width: KEYW + W, height: H }}>
+        <div className="prwrap" style={{ width: KEYW + W, height: H, ["--row" as string]: `${ROW}px`, ["--keyw" as string]: `${KEYW}px` }}>
           <div className="prkeys" style={{ height: H }}>
-            {Array.from({ length: 128 }, (_, i) => {
-              const p = 127 - i;
+            {rows.map((p, i) => {
+              // Namen: een drumpad, of bij vouwen elke rij, anders alleen de C's.
+              const name = rowNames?.get(p) ?? (view.fold || p % 12 === 0 ? pitchName(p) : "");
               return (
-                <div key={p} className={`pk ${isBlackKey(p) ? "blk" : ""} ${keySnap && inKey(p, keyHere) ? "inkey" : ""} ${chosenNotes.some((n) => n.pitch === p) ? "picked" : ""}`} style={{ top: i * ROW, height: ROW }} onPointerDown={(e) => pickPitch(e, p)}>
-                  {p % 12 === 0 ? pitchName(p) : ""}
+                <div key={p} className={`pk ${isBlackKey(p) && !rowNames?.has(p) ? "blk" : ""} ${rowNames?.has(p) ? "drum" : ""} ${keySnap && inKey(p, keyHere) ? "inkey" : ""} ${chosenNotes.some((n) => n.pitch === p) ? "picked" : ""}`} style={{ top: i * ROW, height: ROW }} title={rowNames?.has(p) ? `${rowNames.get(p)} (${pitchName(p)})` : undefined} onPointerDown={(e) => pickPitch(e, p)}>
+                  {ROW >= 8 ? name : ""}
                 </div>
               );
             })}
@@ -601,24 +698,25 @@ export function PianoRoll({
             onPointerLeave={() => { if (!drag) lastBeat.current = null; }}
             onContextMenu={gridMenu}
           >
-            {Array.from({ length: 128 }, (_, i) =>
-              isBlackKey(127 - i) ? <div key={i} className="prrow blk" style={{ top: i * ROW, height: ROW }} /> : null,
-            )}
-            {keySnap && keys.map((k) => (
-              <div key={k.from} className="prscale" style={{ left: k.from * ppb, width: (Math.min(k.to, beats) - k.from) * ppb, backgroundImage: scaleBg(k.key) }} />
+            {rows.map((p, i) => (isBlackKey(p) ? <div key={p} className="prrow blk" style={{ top: i * ROW, height: ROW }} /> : null))}
+            {keySnap && !view.fold && keys.map((k) => (
+              <div key={k.from} className="prscale" style={{ left: k.from * ppb, width: (Math.min(k.to, beats) - k.from) * ppb, backgroundImage: scaleBg(k.key, ROW) }} />
             ))}
+            {ghosts.map((g, i) =>
+              rowOf.has(g.pitch) ? <div key={i} className="prghost" style={{ left: g.start * ppb, top: yOf(g.pitch), width: Math.max(2, g.length * ppb - 1), height: ROW - 1, ["--nc" as string]: g.color }} /> : null,
+            )}
             <div className="proutside" style={{ left: 0, width: offset * ppb }} />
             <div className="proutside" style={{ left: winEnd * ppb, right: 0 }} />
-            {notes.map((n) => (
+            {notes.map((n) => !rowOf.has(n.pitch) ? null : (
               <div
                 key={n.id}
                 className={`prn ${sel.has(n.id) ? "on" : ""} ${n.start < offset || n.start >= winEnd ? "out" : ""} ${keySnap && !inKey(n.pitch, keyAtBeat(keys, n.start)) ? "oos" : ""} ${n.mute ? "mute" : ""}`}
-                style={{ left: n.start * ppb, top: (127 - n.pitch) * ROW, width: Math.max(3, n.length * ppb - 1), height: ROW - 1, ["--nc" as string]: color, opacity: 0.55 + (n.vel / 127) * 0.45 }}
+                style={{ left: n.start * ppb, top: yOf(n.pitch), width: Math.max(3, n.length * ppb - 1), height: ROW - 1, ["--nc" as string]: noteColor(view.color, n, color), opacity: !view.color || view.color === "track" ? 0.55 + (n.vel / 127) * 0.45 : 1 }}
                 title={`${pitchName(n.pitch)}  ${n.vel}`}
                 onPointerDown={(e) => downNote(e, n)}
                 onContextMenu={(e) => noteMenu(e, n)}
               >
-                {n.length * ppb > 26 ? <span>{pitchName(n.pitch)}</span> : null}
+                {n.length * ppb > 26 && ROW >= 10 ? <span>{rowNames?.get(n.pitch) ?? pitchName(n.pitch)}</span> : null}
               </div>
             ))}
             {marquee && <div className="prmarq" style={marquee} />}
@@ -627,10 +725,10 @@ export function PianoRoll({
         </div>
       </div>
       <div className="prvel" ref={velRef} title={s.velocityWord} onPointerDown={downVel} onPointerMove={moveVel} onPointerUp={upVel}>
-        <div className="prvelin" style={{ width: KEYW + W, height: VELH }}>
+        <div className="prvelin" style={{ width: KEYW + W, height: VELH, ["--keyw" as string]: `${KEYW}px` }}>
           <span className="pvl">{s.velocityWord}</span>
           {notes.map((n) => (
-            <div key={n.id} className={`pv ${sel.has(n.id) ? "on" : ""} ${n.mute ? "mute" : ""}`} style={{ left: KEYW + n.start * ppb, height: Math.max(2, (n.vel / 127) * (VELH - 6)), ["--nc" as string]: color }} />
+            <div key={n.id} className={`pv ${sel.has(n.id) ? "on" : ""} ${n.mute ? "mute" : ""}`} style={{ left: KEYW + n.start * ppb, height: Math.max(2, (n.vel / 127) * (VELH - 6)), ["--nc" as string]: noteColor(view.color, n, color) }} />
           ))}
         </div>
       </div>

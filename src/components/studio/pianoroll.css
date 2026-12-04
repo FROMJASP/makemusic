@@ -12,3 +12,14 @@
 }
 .studio .proll .prsel input:focus { border-color: var(--hl); }
 .studio .proll .pv.mute { background: #6a6a6e; }
+
+/* Stap 2, zien: rijhoogte en klavierbreedte als variabelen (zoom en drumnamen), spoken, akkoordnaam. */
+.studio .proll.drumed .prgrid { background-size: calc(var(--ppb) * 4) 100%, var(--ppb) 100%, var(--stp) 100%, 100% var(--row, 12px); }
+.studio .proll.drumed .prscale { background-size: 100% calc(12 * var(--row, 12px)); }
+.studio .proll.drumed .prkeys { width: var(--keyw, 46px); }
+.studio .proll.drumed .pvl { width: var(--keyw, 46px); }
+.studio .proll.drumed .pk { overflow: hidden; white-space: nowrap; }
+.studio .proll.drumed .pk.drum { background: #f4f4f6; font-weight: 600; color: #222; }
+.studio .proll .prghost { position: absolute; box-sizing: border-box; border-radius: 2px; pointer-events: none; background: color-mix(in srgb, var(--nc) 30%, transparent); border: 1px solid color-mix(in srgb, var(--nc) 55%, transparent); }
+.studio .proll .prchord { font-weight: 600; color: var(--ink); padding: 0 6px; border-radius: 4px; background: #1d1d1f; }
+.studio .proll .preye.on { color: var(--hl); }

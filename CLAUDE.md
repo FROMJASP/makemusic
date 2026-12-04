@@ -860,6 +860,14 @@ nooit een tweede.
   laatste aanslag. Toetsen in de piano roll houden de studio-sneltoetsen tegen (`stopPropagation`). Dubbel rechts klikken
   werkt ook als het menu opzij schoof (`lastOpen` in ContextMenu.tsx). Nog niet: noot horen bij klikken. Test:
   `.qa-out/site/pianoroll1.mjs` (`DEVLOG=1` maakt het devlog-beeld).
+  **Stap 2, zien** (app 0.93.0): zuivere functies in `src/lib/rollView.ts` (`scripts/verify-rollview.ts`), bewaard als
+  `StudioState.rollView` (zoom `ppb`/`row`, raster met `tuplet` t/d, `color` track/vel/pitch, `fold` notes/scale, `ghosts`
+  track/all). Alt+wiel zoomt verticaal, Mod+wiel horizontaal, Z (of het oogmenu) zoomt op de selectie (`fitZoom`). Raster
+  1/4 tot 1/64 met knoppen T (triool) en · (gepunteerd), `gridStep`. Oogje `.preye`: kleur, vouwen (`rowsFor`: alleen rijen
+  met noten of de toonladder; pijltjes en slepen stappen dan per rij), spoken (`ghostNotes`, `.prghost`: andere blokken van
+  dit spoor of van alle sporen, prop `others`). Drumkit: pads als rijnamen (`drumRowNames`, prop `rowNames`). Akkoordnaam
+  van de selectie in de balk (`chordOfPitches`, slash bij een andere bas). De playhead volgt per pagina. Nog niet: meerdere
+  blokken tegelijk bewerken, adaptief raster, lus en markers van het blok. Test: `.qa-out/site/pianoroll2.mjs` (`DEVLOG=1`).
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

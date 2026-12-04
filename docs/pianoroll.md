@@ -34,15 +34,15 @@ drie van die zeven; wat maar één DAW heeft staat apart onder "Eigen".
 
 | Functie | Wie | Bij ons |
 |---|---|---|
-| Inzoomen op beide assen, Mod+wiel en Alt+wiel, zoom naar selectie | allemaal | nieuw |
-| Kleur per aanslag, per toonhoogte of per kanaal; naam in de noot bij inzoomen | Logic, Cubase, Bitwig, FL | nieuw |
-| Andere blokken en sporen als spook op de achtergrond, en meerdere blokken tegelijk bewerken | Logic, Cubase, Bitwig, Studio One, FL | nieuw |
+| Inzoomen op beide assen, Mod+wiel en Alt+wiel, zoom naar selectie | allemaal | gebouwd 0.93.0 |
+| Kleur per aanslag, per toonhoogte of per kanaal; naam in de noot bij inzoomen | Logic, Cubase, Bitwig, FL | gebouwd 0.93.0 (spoor, aanslag, toonhoogte) |
+| Andere blokken en sporen als spook op de achtergrond, en meerdere blokken tegelijk bewerken | Logic, Cubase, Bitwig, Studio One, FL | spoken gebouwd 0.93.0; meerdere blokken nog niet |
 | Toonsoort: noten buiten de toonsoort gemarkeerd, rijen van de toonladder licht | Ableton 12, Bitwig 6, FL, Logic | gebouwd 4-12-2026 (`keySnap.ts`, `docs/chords.md`) |
-| Vouwen: alleen rijen met noten (Fold) of alleen de toonladder | Ableton, Logic, Cubase | nieuw |
-| Drumnamen in de rijen (GM of de pads van de kit), vouwen op de kit | Cubase, Logic, Ableton, Studio One | nieuw (`GM_NOTE`, `Pad.note`) |
-| Raster: 1/1 tot 1/64, triolen, gepunteerd, adaptief met de zoom | allemaal | deels |
-| Volgen van de playhead, de lus van het blok, begin- en eindmarker van het blok | allemaal | nieuw |
-| Akkoordnaam van de selectie, de Chords-liniaal erboven | Logic, Cubase, Studio One | nieuw (`theory.ts`) |
+| Vouwen: alleen rijen met noten (Fold) of alleen de toonladder | Ableton, Logic, Cubase | gebouwd 0.93.0 |
+| Drumnamen in de rijen (GM of de pads van de kit), vouwen op de kit | Cubase, Logic, Ableton, Studio One | gebouwd 0.93.0 (`drumRowNames`) |
+| Raster: 1/1 tot 1/64, triolen, gepunteerd, adaptief met de zoom | allemaal | gebouwd 0.93.0; adaptief nog niet |
+| Volgen van de playhead, de lus van het blok, begin- en eindmarker van het blok | allemaal | volgen gebouwd 0.93.0; lus en markers nog niet |
+| Akkoordnaam van de selectie, de Chords-liniaal erboven | Logic, Cubase, Studio One | akkoordnaam gebouwd 0.93.0 (`chordOfPitches`) |
 
 ## 3. Aanslag en controllers
 

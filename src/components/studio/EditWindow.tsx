@@ -43,6 +43,7 @@ import { VerticalEdit } from "./VerticalEdit";
 import { ColorPicker } from "./ColorPicker";
 import { regionLookItems } from "./regionLook";
 import { fadeItems } from "./fadeMenu";
+import { drumRowNames, type RollView } from "@/lib/rollView";
 import { headSize, TakesChip, TrackHeadBody } from "./TrackHead";
 import { AutomationLane } from "./AutomationLane";
 import { autoModeItem, AUTO_MODE_LABEL } from "./autoModeMenu";
@@ -617,6 +618,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Automatische crossfade bij overlap, en de soort voor Mod+F (regions stap 2). */
   const [autoXfade, setAutoXfade] = useState(!!saved0.autoXfade);
   const [xfadeKind, setXfadeKind] = useState<"power" | "gain">(saved0.xfadeKind ?? "power");
+  /** Wat de piano roll laat zien (zoom, raster, kleur, vouwen, spoken). */
+  const [rollView, setRollView] = useState<RollView>(saved0.rollView ?? {});
   useEffect(() => {
     recModeRef.current = recMode;
   }, [recMode]);
@@ -4778,6 +4781,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ...(notesTab ? { notesTab } : {}),
     ...(autoXfade ? { autoXfade: true } : {}),
     ...(xfadeKind !== "power" ? { xfadeKind } : {}),
+    ...(Object.keys(rollView).length ? { rollView } : {}),
   });
   const firstStudio = useRef(studioState);
   useEffect(() => {
@@ -7869,6 +7873,10 @@ tb("grid") && (
             keys={keySegments(data, clip, timeMap(data))}
             keySnap={midiKeySnap}
             onKeySnap={setMidiKeySnap}
+            view={rollView}
+            onView={setRollView}
+            others={Object.entries(data.midiClips ?? {}).filter(([tid]) => tracks.some((t) => t.id === tid && !t.hidden)).flatMap(([tid, list]) => list.map((c) => ({ clip: c, trackId: tid, color: colorOfTrack(tid) })))}
+            rowNames={instrumentOf(tr, data)?.type === "drums" ? drumRowNames(tr.drums?.pads ?? defaultKit("").pads, s.drumNames) : undefined}
             onNotes={(notes: Note[]) =>
               editMidiClip(tr.id, clip.id, (c) => ({ ...c, notes, bars: Math.max(c.bars, barsFor(notes, c.offset ?? 0)) }))
             }
