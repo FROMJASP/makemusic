@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.120.0",
+    title: "Echoes ring out past the clip",
+    items: [
+      "A note echo near the end of a MIDI clip no longer stops at the clip edge: the repeats ring out, in playback and in your export.",
+      "Freeze to notes keeps the tail too: the clip grows to the bar where the last echo ends.",
+    ],
+    media: [{ src: "/devlog/echotail.jpg", alt: "A frozen MIDI clip with a note and its fading echoes, one bar longer" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.119.0",
     title: "Play live through MIDI effects",
     items: [

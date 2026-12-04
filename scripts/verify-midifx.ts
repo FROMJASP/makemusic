@@ -2,7 +2,7 @@
 // `pnpm verify:theory`. De verwachte waarden zijn met de hand uitgeschreven.
 
 import { bakeMidiFx, chance01, liveFxSpec, newMidiFx, param, playedClips, runMidiFx, type MidiFx, type MidiFxType } from "../src/lib/midiFx";
-import type { MidiClip, Note } from "../src/lib/midi";
+import { audibleNotes, notesInSeconds, type MidiClip, type Note } from "../src/lib/midi";
 import { inKey } from "../src/lib/keySnap";
 import { TimeMap } from "../src/lib/tempoMap";
 import type { Key } from "../src/lib/theory";
@@ -94,6 +94,17 @@ check("controllers schuiven mee", po.cc, { cc1: [{ at: 1, v: 20 }] });
 let k = 0;
 const baked = bakeMidiFx(song, { id: "t", midiFx: [fx("chord", { shape: 2 })] }, map, () => `z${++k}`);
 check("vastzetten: dezelfde noten met nieuwe id's", [baked[0].notes.map((n) => [n.id, n.pitch]), baked[0].id], [[["z1", 61], ["z2", 65], ["z3", 68], ["z4", 61], ["z5", 65], ["z6", 68]], "m"]);
+
+// Echostaart: een echo na het eind van het blok klinkt uit (tail), en vastzetten maakt het blok langer.
+const tailSong = { ...song, midiClips: { e: [{ id: "e", start: 0, bars: 1, notes: [N("a", 60, 3, 1)] }] as MidiClip[] } };
+const ec = playedClips(tailSong, { id: "e", midiFx: [fx("echo", { time: 1, repeats: 3, decay: 60 })] }, map)![0];
+// Noot op tel 3 (1 tel), echo's op 3,5 4 4,5: de laatste loopt tot 5,5, het blok is 4 tellen.
+check("echostaart: tail tot het eind van de laatste echo", ec.tail, 1.5);
+check("echostaart: de echo's klinken", audibleNotes(ec, map).map((n) => [n.start, n.vel]), [[3, 100], [3.5, 60], [4, 36], [4.5, 22]]);
+check("echostaart in seconden (de motor)", notesInSeconds([ec], map).length, 4);
+check("zonder staart geen tail", playedClips(tailSong, { id: "e", midiFx: [fx("velocity")] }, map)![0].tail, undefined);
+const eb = bakeMidiFx(tailSong, { id: "e", midiFx: [fx("echo", { time: 1, repeats: 3, decay: 60 })] }, map, () => "q")[0];
+check("vastzetten: geen tail, blok tot de maat waarin de staart ophoudt", [eb.tail, eb.bars, audibleNotes(eb, map).length], [undefined, 2, 4]);
 
 // Live: de keten voor de motor (engine/src/midifx.rs leest dezelfde volgorde van getallen).
 const live = liveFxSpec([fx("arp", { rate: 3, gate: 50 }), fx("echo", { time: 1, decay: 60 }), { ...fx("chord"), off: true }, fx("scale", { dir: 1 })], { tonic: "D", mode: "major" }, 96);

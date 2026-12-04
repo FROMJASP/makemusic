@@ -4,7 +4,7 @@
 // vastzetten (`bakeMidiFx`) geeft precies wat je hoorde. Deterministisch: de randomizer leidt zijn toeval af van
 // de noot zelf, niet van een klok. Zonder React; nagerekend in scripts/verify-midifx.ts.
 
-import { audibleNotes, type MidiClip, type Note } from "./midi";
+import { audibleNotes, clipWindow, type MidiClip, type Note } from "./midi";
 import { keyAtBeat, keySegments, snapPitch } from "./keySnap";
 import { arpOrder, stampChords, type ArpPattern } from "./noteTools";
 import { scalePitchClasses, type Key } from "./theory";
@@ -262,8 +262,9 @@ type FxSong = { key: Key; sections: { key?: Key | null; bars: unknown[] }[]; mid
 
 /**
  * De MIDI-blokken van een spoor zoals het instrument ze hoort: zonder keten de blokken zelf, anders per blok de
- * klinkende noten door de keten (venster en demp zijn dan verwerkt, dus geen offset). Wat na het eind van een blok
- * valt (een echo, een arpeggio) klinkt niet, net als een noot die over het eind loopt.
+ * klinkende noten door de keten (venster en demp zijn dan verwerkt, dus geen offset). Wat de keten na het eind van
+ * het blok laat klinken (de echostaart, de laatste arp-noot) klinkt uit: het blok krijgt `tail`. Een eigen noot die
+ * over het eind loopt is al ingekort voor de keten hem zag.
  */
 export function playedClips(song: FxSong, tr: { id: string; midiFx?: MidiFx[] }, map: TimeMap): MidiClip[] | undefined {
   const clips = song.midiClips?.[tr.id];
@@ -274,6 +275,9 @@ export function playedClips(song: FxSong, tr: { id: string; midiFx?: MidiFx[] },
     const notes = runMidiFx(audibleNotes(c, map) as Note[], tr.midiFx, (b) => keyAtBeat(segs, b + off));
     const out: MidiClip = { id: c.id, start: c.start, bars: c.bars, notes };
     if (c.cc) out.cc = shiftCc(c.cc, off);
+    const len = clipWindow(out, map)[1];
+    const tail = Math.max(0, ...notes.map((n) => n.start + n.length - len));
+    if (tail > EPS) out.tail = tail;
     return out;
   });
 }
@@ -286,5 +290,9 @@ function shiftCc(cc: NonNullable<MidiClip["cc"]>, off: number): MidiClip["cc"] {
 
 /** Vastzetten: de blokken met wat de keten ervan maakt als gewone noten (nieuwe id's per noot, controllers mee). */
 export function bakeMidiFx(song: FxSong, tr: { id: string; midiFx?: MidiFx[] }, map: TimeMap, newId: () => string): MidiClip[] {
-  return (playedClips(song, tr, map) ?? []).map((c) => ({ ...c, notes: c.notes.map((n) => ({ ...n, id: newId() })) }));
+  return (playedClips(song, tr, map) ?? []).map(({ tail, ...c }) => {
+    // Een echostaart wordt deel van het blok: het blok groeit tot de maat waarin hij ophoudt.
+    const bars = tail ? Math.max(c.bars, Math.ceil(map.barOfQ(map.qAt(c.start) + clipWindow(c, map)[1] + tail) - c.start - EPS)) : c.bars;
+    return { ...c, bars, notes: c.notes.map((n) => ({ ...n, id: newId() })) };
+  });
 }

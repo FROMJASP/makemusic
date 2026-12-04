@@ -56,6 +56,11 @@ export interface MidiClip {
   link?: string;
   /** Alleen tijdens een bewerking: een net gemaakte alias (`makeAlias`), weg na `syncAliases`. */
   fresh?: boolean;
+  /**
+   * Alleen op wat `playedClips` (midiFx.ts) teruggeeft, nooit bewaard: zoveel tellen na het eind klinkt nog wat de
+   * MIDI-effecten maakten (de echostaart). `audibleNotes` laat het venster zo lang doorlopen.
+   */
+  tail?: number;
 }
 
 /** De presets van het eigen instrument. */
@@ -153,7 +158,8 @@ export function clipWindow(c: MidiClip, map?: TimeMap): [number, number] {
 
 /** De noten die in een blok klinken, ingekort tot het venster, in tellen vanaf het begin van het blok. */
 export function audibleNotes(c: MidiClip, map?: TimeMap): { pitch: number; start: number; length: number; vel: number; id: string; rel?: number; expr?: NoteExpr }[] {
-  const [a, b] = clipWindow(c, map);
+  const [a, end] = clipWindow(c, map);
+  const b = end + (c.tail ?? 0);
   const out = [];
   for (const n of c.notes) {
     const s = Math.max(n.start, a);

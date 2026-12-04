@@ -1045,6 +1045,10 @@ nooit een tweede.
   midiFx.ts: vier getallen per effect al omgerekend, toonsoort als twaalf bits en het tempo op de cursor). Een plug-in
   krijgt de noten per buffer (frame 0), een extern instrument (doorvoer) gaat er niet doorheen. Testen: `cargo test -p
   ohmydaw-engine midifx` en `live_door_de_midi_effecten`, `verify-midifx.ts`, `.qa-out/site/midifxlive.mjs`.
+  **Echostaart** (app 0.120.0): wat de keten na het eind van een blok laat klinken (note echo, de laatste arp-noot) klinkt
+  uit. `playedClips` zet dan `MidiClip.tail` (tellen na het eind, alleen op dat resultaat, nooit bewaard) en
+  `audibleNotes` laat het venster zo lang doorlopen, dus motor, export, kit en freeze volgen vanzelf. "Freeze to notes"
+  maakt het blok tot de maat waarin de staart ophoudt (`bakeMidiFx`). Test: `verify-midifx.ts`, `.qa-out/site/echotail.mjs`.
   **Stap 7, MPE en note expression** (app 0.111.0): `Note.expr` (`bend` in halve tonen, `press` en `timbre` 0 tot 127, punten
   `{ at, v }` in tellen vanaf het begin van de noot, recht ertussen). Rekenwerk in `src/lib/mpe.ts` (in `verify:theory`,
   `scripts/verify-mpe.ts`): `mpeOut` geeft elke noot een eigen ledenkanaal (2 tot 16, het kanaal dat het langst vrij is),
