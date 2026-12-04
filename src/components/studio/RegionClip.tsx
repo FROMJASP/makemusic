@@ -9,6 +9,7 @@
 
 import { inkOn } from "@/lib/ink";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Take } from "@/db/schema";
 import { takeIsHere } from "@/lib/comp";
 import { rangePeaks } from "@/lib/wavePeaks";
@@ -18,6 +19,42 @@ import { dbToFader, faderToDb, formatDb } from "@/lib/mixer";
 import { waveHeight } from "@/lib/waveform";
 import { useLayout } from "./LayoutUI";
 import { cachedPeaks, useLaneDrag } from "./LaneCanvas";
+import "./regions.css";
+
+/** Een golfvorm op een canvas: een of twee banen, het volume van de region erin. */
+function paintPeaks(c: HTMLCanvasElement, lanes: Float32Array[], gainDb: number, scale: "db" | "linear") {
+  const dpr = window.devicePixelRatio || 1;
+  c.width = Math.max(1, Math.round(c.clientWidth * dpr));
+  c.height = Math.max(1, Math.round(c.clientHeight * dpr));
+  const ctx = c.getContext("2d");
+  if (!ctx) return;
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "rgba(0,0,0,.62)";
+  // Het volume van de region zie je terug in de golfvorm, zoals clip gain in Pro Tools.
+  const level = Math.min(2, Math.pow(10, gainDb / 20));
+  const rows = Math.min(2, lanes.length);
+  const rowH = c.height / rows;
+  for (let k = 0; k < rows; k++) {
+    const lane = lanes[k];
+    const n = lane.length;
+    const mid = rowH * k + rowH / 2;
+    for (let x = 0; x < c.width; x++) {
+      const v = lane[Math.min(n - 1, Math.floor((x / c.width) * n))] ?? 0;
+      const hh = Math.max(1, waveHeight(v * level, scale) * (rowH - 2));
+      ctx.fillRect(x, mid - hh / 2, 1, hh);
+    }
+    if (k > 0) ctx.fillRect(0, Math.round(rowH * k), c.width, 1);
+  }
+}
+
+/** Een plek als maat.tel (met ticks als hij niet op de tel valt). */
+function posLabel(rt: RegionTime, bar: number): string {
+  const p = rt.map.bbt(bar);
+  return p.tick ? `${p.bar}.${p.beat}.${String(p.tick).padStart(3, "0")}` : `${p.bar}.${p.beat}`;
+}
+const secLabel = (s: number) => (s < 10 ? `${s.toFixed(2)} s` : `${s.toFixed(1)} s`);
+/** Hoe ver het geluid buiten de rand mag tonen tijdens bijsnijden, in pixels per kant. */
+const GHOST_PX = 4000;
 
 export type Mode = "move" | "trimStart" | "trimEnd" | "stretchStart" | "stretchEnd" | "fadeIn" | "fadeOut" | "gain";
 /** Waar de muis op een region staat, zoals de Smart Tool van Pro Tools. */
@@ -76,7 +113,15 @@ export function RegionClip({
    */
   canvas?: boolean;
 }) {
-  const [drag, setDrag] = useState<{ mode: Mode; x: number; y: number; h: number; orig: Region; cur: Region; moved: boolean } | null>(null);
+  const [drag, setDrag] = useState<{
+    mode: Mode; x: number; y: number; h: number; orig: Region; cur: Region; moved: boolean;
+    /** De region en de baan in beeld, voor de snaplijn en het label tijdens slepen. */
+    el: HTMLElement;
+    guide?: { x: number; top: number; height: number; tagTop: number; text: string; line: boolean };
+  } | null>(null);
+  /** Tijdens bijsnijden: het hele bestand gedimd achter de region (in maten), met zijn golfvorm. */
+  const [ghost, setGhost] = useState<{ from: number; to: number } | null>(null);
+  const ghostCv = useRef<HTMLCanvasElement>(null);
   const r = drag?.cur ?? region;
   const end = regionEnd(r, rt);
   const left = r.start * barW;
@@ -115,33 +160,28 @@ export function RegionClip({
       }).catch(() => {});
     });
     function paint(c: HTMLCanvasElement, lanes: Float32Array[]) {
-        const dpr = window.devicePixelRatio || 1;
-        c.width = Math.max(1, Math.round(c.clientWidth * dpr));
-        c.height = Math.max(1, Math.round(c.clientHeight * dpr));
-        const ctx = c.getContext("2d");
-        if (!ctx) return;
-        ctx.clearRect(0, 0, c.width, c.height);
-        ctx.fillStyle = "rgba(0,0,0,.62)";
-        // Het volume van de region zie je terug in de golfvorm, zoals clip gain in Pro Tools.
-        const level = Math.min(2, Math.pow(10, (r.gainDb ?? 0) / 20));
-        const rows = Math.min(2, lanes.length);
-        const rowH = c.height / rows;
-        for (let k = 0; k < rows; k++) {
-          const lane = lanes[k];
-          const n = lane.length;
-          const mid = rowH * k + rowH / 2;
-          for (let x = 0; x < c.width; x++) {
-            const v = lane[Math.min(n - 1, Math.floor((x / c.width) * n))] ?? 0;
-            const hh = Math.max(1, waveHeight(v * level, scale) * (rowH - 2));
-            ctx.fillRect(x, mid - hh / 2, 1, hh);
-          }
-          if (k > 0) ctx.fillRect(0, Math.round(rowH * k), c.width, 1);
-        }
+      paintPeaks(c, lanes, r.gainDb ?? 0, scale);
     }
     return () => {
       alive = false;
     };
   }, [take, r.offset, r.length, r.gainDb, width, h, rev, scale, own]);
+
+  // De gedimde golfvorm van het hele bestand tijdens bijsnijden.
+  useEffect(() => {
+    if (!ghost || !take) return;
+    let alive = true;
+    const o = region;
+    const a = o.offset + fileSec(rt, o, o.start, ghost.from);
+    const b = o.offset + fileSec(rt, o, o.start, ghost.to);
+    const cols = Math.max(1, Math.min(20000, Math.round((ghost.to - ghost.from) * barW * (window.devicePixelRatio || 1))));
+    void rangePeaks(take, Math.max(0, a), b, cols).then((lanes) => {
+      if (alive && ghostCv.current && lanes.length) paintPeaks(ghostCv.current, lanes, o.gainDb ?? 0, scale);
+    }).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [ghost, take, region, rt, barW, scale]);
 
   function down(mode: Mode) {
     return (e: React.PointerEvent<HTMLElement>) => {
@@ -154,8 +194,17 @@ export function RegionClip({
       mode = zone;
       e.stopPropagation();
       e.currentTarget.setPointerCapture(e.pointerId);
-      const box = (e.currentTarget.closest(".rg") as HTMLElement).getBoundingClientRect();
-      setDrag({ mode, x: e.clientX, y: e.clientY, h: box.height - 12, orig: region, cur: region, moved: false });
+      const box = el.getBoundingClientRect();
+      setDrag({ mode, x: e.clientX, y: e.clientY, h: box.height - 12, orig: region, cur: region, moved: false, el });
+      if ((mode === "trimStart" || mode === "trimEnd") && take) {
+        // Waar het bestand begint en eindigt op de tijdlijn, hooguit GHOST_PX naast de region.
+        const o = region;
+        const total = takeSeconds(take);
+        const oEnd = regionEnd(o, rt);
+        const from = Math.max(barAfterFile(rt, o, o.start, -o.offset), o.start - GHOST_PX / barW);
+        const to = Math.min(barAfterFile(rt, o, o.start, total - o.offset), oEnd + GHOST_PX / barW);
+        if (to > from) setGhost({ from, to });
+      }
     };
   }
   function moveTo(e: React.PointerEvent<HTMLElement>) {
@@ -179,14 +228,40 @@ export function RegionClip({
       cur = setGain(o, faderToDb(Math.max(0, Math.min(1, p))));
     }
     const moved = drag.moved || Math.abs(e.clientX - drag.x) > 2 || Math.abs(e.clientY - drag.y) > 2;
-    setDrag({ ...drag, cur, moved });
+    setDrag({ ...drag, cur, moved, guide: moved ? guideFor(drag.mode, cur, drag.el) : undefined });
     if (drag.mode === "move" && moved) onDrag?.(cur.start - drag.orig.start);
+  }
+  /** De snaplijn over alle sporen en het label met plek en lengte (in schermpixels). */
+  function guideFor(mode: Mode, cur: Region, el: HTMLElement) {
+    const tl = el.parentElement;
+    const edit = el.closest(".edit");
+    if (!tl || !edit) return undefined;
+    const end = regionEnd(cur, rt);
+    const len = secLabel(rt.map.secBetween(cur.start, end));
+    const edge =
+      mode === "trimEnd" || mode === "stretchEnd" ? end
+      : mode === "fadeIn" ? barAfterFile(rt, cur, cur.start, cur.fadeIn)
+      : mode === "fadeOut" ? barAfterFile(rt, cur, end, -cur.fadeOut)
+      : cur.start;
+    const text =
+      mode === "move" ? posLabel(rt, cur.start)
+      : mode === "trimStart" || mode === "stretchStart" ? `${posLabel(rt, cur.start)}  ${len}`
+      : mode === "trimEnd" || mode === "stretchEnd" ? `${posLabel(rt, end)}  ${len}`
+      : mode === "fadeIn" ? `${Math.round(cur.fadeIn * 1000)} ms`
+      : mode === "fadeOut" ? `${Math.round(cur.fadeOut * 1000)} ms`
+      : "";
+    if (!text) return undefined;
+    const t = tl.getBoundingClientRect();
+    const b = edit.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return { x: t.left + edge * barW, top: b.top, height: b.height, tagTop: Math.max(b.top + 2, box.top - 18), text, line: mode !== "fadeIn" && mode !== "fadeOut" };
   }
   function up(e: React.PointerEvent<HTMLElement>) {
     e.stopPropagation();
     if (!drag) return;
     const { moved, cur, orig, mode } = drag;
     setDrag(null);
+    setGhost(null);
     if (mode === "move" && moved) onDrag?.(null);
     if (moved) onCommit(cur, mode);
     else {
@@ -213,7 +288,20 @@ export function RegionClip({
   // De volumelijn: bovenaan is +12 dB, zoals de fader.
   const gainY = 12 + (1 - dbToFader(r.gainDb ?? 0)) * Math.max(0, h - 4 - 12);
 
+  const guide = drag?.guide;
+  const root = drag?.el.closest(".studio");
   return (
+    <>
+    {ghost && <div className="rgghost" style={{ left: ghost.from * barW, width: (ghost.to - ghost.from) * barW }}><canvas ref={ghostCv} /></div>}
+    {guide && root && createPortal(
+      <>
+        {guide.line && <div className="rgsnap" style={{ left: Math.round(guide.x), top: guide.top, height: guide.height }} />}
+        <div className="rgtag" style={{ left: Math.round(guide.x), top: guide.tagTop }}>
+          {guide.text.split("  ").map((t, i) => <span key={i}>{t}</span>)}
+        </div>
+      </>,
+      root,
+    )}
     <div
       className={`clip rg ${own ? "" : "cv"} ${selected ? "selected" : ""} ${missing ? "away" : ""} ${drag ? "dragging" : ""}`}
       style={{ left, width, ...(own ? { background: `color-mix(in srgb, ${color} 62%, #262628)` } : {}), ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
@@ -250,6 +338,10 @@ export function RegionClip({
       {/* de zones zijn alleen beeld: de klik bepaalt zelf wat hij doet (zoneAt) */}
       {!bare && <span className={`edge l ${zone === "trimStart" ? "on" : zone === "stretchStart" ? "on tce" : ""}`} />}
       {!bare && <span className={`edge r ${zone === "trimEnd" ? "on" : zone === "stretchEnd" ? "on tce" : ""}`} />}
+      {/* grepen voor de fades, alleen bij aanwijzen: waar de fade eindigt */}
+      {!bare && !missing && width > 24 && <span className="fh l" style={{ left: Math.max(0, Math.min(width - 9, fi - 4)) }} {...handlers("fadeIn")} />}
+      {!bare && !missing && width > 24 && <span className="fh r" style={{ right: Math.max(0, Math.min(width - 9, fo - 4)) }} {...handlers("fadeOut")} />}
     </div>
+    </>
   );
 }

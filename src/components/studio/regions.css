@@ -1,0 +1,18 @@
+/* Regions, stap 1 van docs/regions-ux.md: grepen bij aanwijzen, gedimd geluid buiten de rand tijdens
+   bijsnijden, snaplijn over alle sporen en een label met plek en lengte tijdens slepen. */
+.studio .rgghost {
+  position: absolute; top: 2px; bottom: 2px; z-index: 1; border-radius: 3px; overflow: hidden; pointer-events: none;
+  background: rgba(255, 255, 255, .04); border: 1px dashed rgba(255, 255, 255, .22);
+}
+.studio .rgghost canvas { position: absolute; left: 0; top: 12px; width: 100%; height: calc(100% - 12px); opacity: .55; }
+.studio .clip.rg .fh { width: 8px; height: 8px; top: 2px; border-radius: 1px; }
+.studio .clip.rg .fh.l { cursor: var(--cur-fadein); }
+.studio .clip.rg .fh.r { cursor: var(--cur-fadeout); }
+.studio .clip.rg .fh.r { left: auto; }
+.studio .rgsnap { position: fixed; z-index: 60; width: 1px; pointer-events: none; background: var(--hl); opacity: .85; }
+.studio .rgtag {
+  position: fixed; z-index: 61; transform: translateX(-50%); padding: 1px 6px; border-radius: 3px; pointer-events: none;
+  background: #111; border: 1px solid #000; color: #e8e8ea; font-size: 10.5px; line-height: 15px; white-space: nowrap;
+  font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px rgba(0, 0, 0, .5);
+}
+.studio .rgtag span + span { margin-left: 8px; color: #9a9aa0; }

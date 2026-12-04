@@ -551,6 +551,12 @@ nooit een tweede.
   selecteren, linkerrand begin, rechterrand lengte); takebanen: de comp-stift. Mod+E knipt op de cursor, Delete gooit de geselecteerde
   region weg. Wat eronder ligt wordt bijgesneden (`place`). Afspelen via
   `playRegions` in `comp.ts`. Het rekenwerk staat in `verify:theory`.
+- **Regions rustig tekenen** (4-12-2026, app 0.87.0, stap 1 van `docs/regions-ux.md`, deel 1): in `RegionClip.tsx` met
+  `regions.css`. Fadegrepen (`.fh`) alleen bij aanwijzen, op het eind van de fade, zelf te slepen. Tijdens bijsnijden het
+  hele bestand gedimd achter de region (`.rgghost`, hooguit `GHOST_PX` per kant, golfvorm via `rangePeaks`). Tijdens slepen
+  een snaplijn over de hele tijdlijn (`.rgsnap`) en een label (`.rgtag`: maat.tel, lengte in s, fade in ms), beide via een
+  portal in `.studio` (`guideFor`). Nog niet: kleur, dempen en vergrendelen per region; hetzelfde voor MIDI- en drumblokken.
+  Test: `.qa-out/site/regions1.mjs` (`DEVLOG=1` maakt het devlog-beeld).
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

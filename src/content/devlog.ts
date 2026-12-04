@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.87.0",
+    title: "Calmer regions, clearer dragging",
+    items: [
+      "Regions stay calm until you point at them: then two small handles appear where the fades end. Drag one to make the fade longer or shorter.",
+      "Trimming a region shows the rest of the recording dimmed behind it, so you see exactly how much is left to pull back out.",
+      "While you move, trim or fade a region, a small label shows where it starts and how long it is (or the fade in ms), and a line runs down through all tracks at the spot it snaps to.",
+    ],
+    media: [{ src: "/devlog/regions-trim.jpg", alt: "A region being trimmed: the rest of the recording dimmed behind it, a green line through the tracks and a label with 3.1 and 5.22 s", caption: "Trimming: what is left of the recording, where it snaps, and how long it is." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.85.0",
     title: "Notes: lyrics and scripts next to your session, and emoji everywhere",
     items: [
