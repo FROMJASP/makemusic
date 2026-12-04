@@ -103,7 +103,7 @@ const song: SongData = {
       { id: "r1", takeId: "t1", start: 0, offset: 0.5, length: 3, fadeIn: 0.1, fadeOut: 0.25, gainDb: -3 },
       { id: "r2", takeId: "t3", start: 2, offset: 0, length: 2, fadeIn: 0, fadeOut: 0, elastic: { bpm: 100 } },
     ],
-    vox: [{ id: "r3", takeId: "t2", start: 1.5, offset: 0, length: 4, fadeIn: 0.05, fadeOut: 0.05 }],
+    vox: [{ id: "r3", takeId: "t2", start: 1.5, offset: 0, length: 4, fadeIn: 0.05, fadeOut: 0.05, color: "#e05a4f", mute: true, locked: true }],
   },
   midiClips: {
     keys: [{ id: "m1", start: 1, bars: 2, offset: 0.5, notes: [{ id: "n1", pitch: 60, start: 2, length: 1, vel: 100 }, { id: "n2", pitch: 64, start: 3.5, length: 0.5, vel: 64 }] }],
@@ -118,7 +118,7 @@ if (process.env.DAWP_OUT) writeFileSync(process.env.DAWP_OUT, out.bytes);
 const zipped = unzipSync(out.bytes);
 check("zip: bestanden", Object.keys(zipped).filter((n) => !n.startsWith("plugins/")).sort(), ["audio/Gitaar 1.wav", "audio/Loop.wav", "audio/Zang 1.wav", "metadata.xml", "project.xml"]);
 check("zip: plug-in-toestand", Object.keys(zipped).filter((n) => /\.(clap-preset|vstpreset)$/.test(n)).sort(), ["plugins/e-cl.clap-preset", "plugins/e-v3.vstpreset"]);
-check("export: notities", out.notes.sort(), ["Reverb kept as a note for other DAWs"]);
+check("export: notities", out.notes.sort(), ["Region lock not kept", "Reverb kept as a note for other DAWs"]);
 
 let n = 0;
 const back = readDawproject(out.bytes, { newId: () => `id${++n}`, findPlugin: (fmt, id) => (id === "org.surge-synth-team.surge-xt-fx" ? "/y/Surge.clap" : null) });
@@ -161,6 +161,9 @@ check("r2 elastisch", gtr[1].elastic, { bpm: 100 });
 const vox = d.regions![byName("Zang").id][0];
 near("r3 start", vox.start, 1.5);
 near("r3 lengte", vox.length, 4);
+// Kleur en dempen gaan mee (Clip color en enable="false"); vergrendelen kent DAWproject niet.
+check("r3 kleur, gedempt, niet vergrendeld", [vox.color, vox.mute, vox.locked], ["#e05a4f", true, undefined]);
+check("r1 zonder kleur en niet gedempt", [gtr[0].color, gtr[0].mute], [undefined, undefined]);
 check("takes: drie bestanden", back.takes.map((t) => [t.take.name, t.ext, t.take.mime, t.take.durationMs]), [
   ["Gitaar 1", "wav", "audio/wav", 6000],
   ["Loop", "wav", "audio/wav", 2000],

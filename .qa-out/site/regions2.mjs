@@ -87,6 +87,10 @@ ok("vergrendeld: wel gekozen", (await rgL.getAttribute("class")).includes("selec
 await p.keyboard.press("Delete");
 await p.waitForTimeout(400);
 ok("vergrendeld: Delete laat hem staan", (await p.locator(".clip.rg").count()) === 1);
+// Knippen (Mod+E) op de cursor midden in de region: blijft één stuk.
+await p.keyboard.press("ControlOrMeta+e");
+await p.waitForTimeout(400);
+ok("vergrendeld: Mod+E knipt niet", (await p.locator(".clip.rg").count()) === 1);
 await menu();
 ok("Delete in het menu grijs", await p.locator(".ctxmenu button", { hasText: /^Delete/ }).first().isDisabled());
 await p.screenshot({ path: ".qa-out/site/regions2.png" });

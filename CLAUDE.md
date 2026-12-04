@@ -563,7 +563,7 @@ nooit een tweede.
   Mute/Lock, op alle gekozen regions van dat spoor). **Elk geluidspad gebruikt `heardRegions`** (zonder gedempte): motor
   (`nativeSpec`), export en stems (`bounce.ts`), afspelen in de browser; een nieuw pad ook. Tekenen in `drawRegion`
   (eigen kleur, `globalAlpha` .38, slotje `drawLock`). Vergrendeld: slepen doet niets (klik kiest wel), Delete en
-  meeschuiven (`moveMulti`) slaan hem over. Het proefproject van `verify:parity` heeft een gedempte region (`r2m`),
+  meeschuiven (`moveMulti`) slaan hem over. Vanaf 0.91.0 ook knippen (`split`), erbovenop leggen (`place`: dan liggen ze over elkaar), `clearRegionsIn`, `keepParts` en `editTargets` (PROCESS, kwantiseren, bounce). DAWproject: kleur als `color`, dempen als `enable="false"`, heen en terug; vergrendelen niet (notitie). Het proefproject van `verify:parity` heeft een gedempte region (`r2m`),
   `verify:theory` draait `scripts/verify-regionlook.ts`. Nog niet: sneltoetsen, DAWproject, MIDI- en drumblokken,
   knippen en tijdselectie-bewerkingen op vergrendelde regions. Test: `.qa-out/site/regions2.mjs`.
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een

@@ -82,12 +82,12 @@ export function duplicateClips<C extends ClipBase>(list: C[], ids: readonly stri
   return { list: copies.reduce((l, c) => placeClip(l, c, map), list), ids: copies.map((c) => c.id) };
 }
 
-/** Alles tussen `from` en `to` weg; wat erover hangt wordt bijgesneden of in tweeën geknipt. */
+/** Alles tussen `from` en `to` weg; wat erover hangt wordt bijgesneden of in tweeën geknipt. Vergrendeld blijft heel. */
 export function clearRegionsIn(list: Region[], from: number, to: number, rt: RegionTime, newId: () => string): Region[] {
   const out: Region[] = [];
   for (const r of list) {
     const end = regionEnd(r, rt);
-    if (end <= from + EPS || r.start >= to - EPS) {
+    if (end <= from + EPS || r.start >= to - EPS || r.locked) {
       out.push(r);
       continue;
     }

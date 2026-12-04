@@ -258,6 +258,7 @@ export function regionsOf(song: SongData, takes: Take[], trackId: string, firstT
 /**
  * Een region neerleggen. Wat eronder lag wordt bijgesneden of in tweeën
  * geknipt, zoals in een DAW de nieuwste opname bovenop komt te liggen.
+ * Een vergrendelde region eronder blijft heel (dan liggen ze over elkaar).
  */
 export function place(list: Region[], r: Region, rt: RegionTime): Region[] {
   const a = r.start;
@@ -267,7 +268,7 @@ export function place(list: Region[], r: Region, rt: RegionTime): Region[] {
     if (x.id === r.id) continue;
     const xa = x.start;
     const xb = regionEnd(x, rt);
-    if (xb <= a + 1e-9 || xa >= b - 1e-9) {
+    if (xb <= a + 1e-9 || xa >= b - 1e-9 || x.locked) {
       out.push(x);
       continue;
     }
@@ -283,12 +284,12 @@ export function place(list: Region[], r: Region, rt: RegionTime): Region[] {
   return out.sort((p, q) => p.start - q.start);
 }
 
-/** Knippen op een plek. Buiten de region of precies op een rand: niets. */
+/** Knippen op een plek. Buiten de region, precies op een rand of vergrendeld: niets. */
 export function split(list: Region[], id: string, at: number, rt: RegionTime, newId: string): Region[] {
   const out: Region[] = [];
   for (const x of list) {
     const end = regionEnd(x, rt);
-    if (x.id !== id || at <= x.start + 1e-9 || at >= end - 1e-9) {
+    if (x.id !== id || x.locked || at <= x.start + 1e-9 || at >= end - 1e-9) {
       out.push(x);
       continue;
     }
@@ -309,6 +310,7 @@ export const STRIP_FADE = 0.005;
  * elders een korte (`STRIP_FADE`). Niets gevonden: een lege lijst.
  */
 export function keepParts(r: Region, parts: readonly [number, number][], rt: RegionTime, newId: (i: number) => string): Region[] {
+  if (r.locked) return [r];
   const a0 = r.offset;
   const b0 = r.offset + r.length;
   const out: Region[] = [];

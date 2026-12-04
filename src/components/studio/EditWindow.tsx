@@ -1331,7 +1331,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     for (const [tid, ids] of byTrack) {
       let list = regionsOf(data, takes, tid, firstTrackId);
       const cuts: { id: string; at: number; newId: string }[] = [];
-      let want = new Set(ids);
+      // Vergrendelde regions doen niet mee (PROCESS, strip silence, kwantiseren, bounce).
+      let want = new Set(ids.filter((id) => !list.find((x) => x.id === id)?.locked));
       if (sel) {
         // Alleen het stuk in de selectie: knippen op begin en eind, het middelste stuk telt.
         for (const at of [sel.from, sel.to]) {

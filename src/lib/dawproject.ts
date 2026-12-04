@@ -509,6 +509,7 @@ export function writeDawproject(inp: ExportInput): ExportResult {
     const rate = rt.rate(r);
     const warped = !!r.elastic || Math.abs(rate - 1) > 1e-9;
     if (r.pitch) notes.add("Transpose on regions not kept");
+    if (r.locked) notes.add("Region lock not kept");
     if (!r.elastic && warped) notes.add("Tape mode exported as warp markers");
     // Seconden van het bestand per tel: elastisch het eigen tempo, tape-stand het tempo op het begin maal de snelheid.
     const secPerQ = r.elastic ? 60 / r.elastic.bpm : (60 / map.bpmAt(r.start)) * rate;
@@ -522,6 +523,8 @@ export function writeDawproject(inp: ExportInput): ExportResult {
         time: t0,
         duration: t1 - t0,
         name: data.clipNames?.[r.takeId] ?? null,
+        color: r.color ?? null,
+        enable: r.mute ? false : null,
         contentTimeUnit: warped ? "beats" : "seconds",
         playStart: warped ? r.offset / secPerQ : r.offset,
         playStop: warped ? (r.offset + r.length) / secPerQ : r.offset + r.length,
@@ -940,8 +943,10 @@ export function readDawproject(zip: Uint8Array, opts: { newId?: () => string; fi
   };
 
   /** Een clip (of geneste clips) op een spoor zetten. `base` is de plek van de buitenste inhoud in tellen of seconden. */
-  const placeClip = (clip: El, unit: string, track: TrackSpec, shift: number, limit: [number, number] | null) => {
-    if (clip.a.enable === "false") return skip("disabled clip");
+  const placeClip = (clip: El, unit: string, track: TrackSpec, shift: number, limit: [number, number] | null, muted = false) => {
+    // Uitgezet (enable="false"): een audioclip wordt een gedempte region (Region.mute), al het andere valt weg.
+    const off = muted || clip.a.enable === "false";
+    const color = /^#[0-9a-f]{6}$/i.test(clip.a.color ?? "") ? clip.a.color.toLowerCase() : undefined;
     let time = f(clip.a.time, 0) + shift;
     let duration = f(clip.a.duration, NaN);
     if (clip.a.loopStart !== undefined || clip.a.loopEnd !== undefined) skip("looped clip (first pass kept)");
@@ -969,10 +974,11 @@ export function readDawproject(zip: Uint8Array, opts: { newId?: () => string; fi
     if (content.tag === "Clips") {
       // Clips in een clip: hun tijd telt vanaf het begin van de inhoud.
       const inner = content.a.timeUnit ?? cunit;
-      for (const c of kids(content, "Clip")) placeClip(c, inner, track, time - playStart, [time, Number.isFinite(duration) ? time + duration : Infinity]);
+      for (const c of kids(content, "Clip")) placeClip(c, inner, track, time - playStart, [time, Number.isFinite(duration) ? time + duration : Infinity], off);
       return;
     }
     if (content.tag === "Notes") {
+      if (off) return skip("disabled clip");
       if (cunit === "seconds") return skip("notes in seconds");
       const bars = Number.isFinite(endBar) ? endBar - startBar : NaN;
       const notes: Note[] = kids(content, "Note").map((n) => {
@@ -1023,6 +1029,8 @@ export function readDawproject(zip: Uint8Array, opts: { newId?: () => string; fi
     r.fadeIn = Math.max(0, fadeSec(f(clip.a.fadeInTime, 0)));
     r.fadeOut = Math.max(0, fadeSec(f(clip.a.fadeOutTime, 0)));
     if (Math.abs(gainDb) > 1e-6) r.gainDb = Math.round(gainDb * 1e6) / 1e6;
+    if (off) r.mute = true;
+    if (color) r.color = color;
     (regions[track.id] ??= []).push(r);
     maxBar = Math.max(maxBar, regionEnd(r, plainTime(map)));
   };

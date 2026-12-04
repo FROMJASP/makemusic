@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.91.0",
+    title: "A locked region stays whole",
+    items: [
+      "A locked region is now left alone by everything: splitting, clearing or duplicating a selection, Process, Strip silence and Quantize skip it, and a new take recorded over it no longer cuts it.",
+      "Region colors and muted regions now travel with DAWproject files, both ways (Bitwig, Cubase, Studio One).",
+    ],
+    media: [{ src: "/devlog/regions-look.jpg", alt: "A red region that is muted (see-through) and locked (a small lock at the end of its name bar)", caption: "Locked means locked." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.90.0",
     title: "Color, mute and lock a region",
     items: [
