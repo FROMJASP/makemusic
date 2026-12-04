@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.103.0",
+    title: "Capture MIDI and takes per loop",
+    items: [
+      "Played something good while you were not recording? Press Cmd+Shift+C (Shift+R in the Logic set) and what you played during the last playback becomes a clip on the selected instrument track.",
+      "Record MIDI in a loop with the new Takes mode and every lap stays in the clip. Right-click the clip to hear lap 1, 2 or all of them together; the clip shows which lap plays.",
+    ],
+    media: [{ src: "/devlog/pianoroll-capture.jpg", alt: "A MIDI clip recorded in takes mode with its lap choice in the clip menu" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.100.0",
     title: "Edit groups",
     items: [

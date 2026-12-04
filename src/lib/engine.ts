@@ -275,6 +275,8 @@ export const engine = {
   midiRecord: (on: boolean) => call<void>("engine_midi_record", { on }),
   /** Wat er sinds midiRecord(true) gespeeld is, als noten in monsters op de tijdbalk. */
   midiTake: () => call<MidiTake>("engine_midi_take"),
+  /** Capture MIDI (vanaf 0.103.0): wat er in de laatste afspeelronde gespeeld is, ook zonder opnemen. */
+  midiCapture: () => call<MidiTake>("engine_midi_capture"),
   midiInject: (bytes: number[], port: string | null = null) => call<boolean>("engine_midi_inject", { bytes, port }),
   midiActivity: () => call<number>("engine_midi_activity"),
   /** Bediening (vanaf 0.70.0): kanaalberichten, MMC, klok en MTC van alle ingangen sinds de vorige keer. */

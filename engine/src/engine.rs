@@ -243,6 +243,8 @@ struct Shared {
     loud_reset: AtomicU64,
     loud: [AtomicU32; 4 * (1 + crate::arrange::MAX_WATCH)],
     midi_rec: AtomicBool,
+    /// Capture MIDI: ook zonder opnemen bewaren wat je speelt zolang het transport loopt.
+    midi_capture: AtomicBool,
     midi_in: AtomicU64,
     midi_side: Mutex<Option<MidiSide>>,
     /// Ableton Link (link.rs): de uitgang zet per buffer neer wanneer zijn eerste monster
@@ -350,6 +352,7 @@ impl Shared {
             loud_reset: AtomicU64::new(0),
             loud: std::array::from_fn(|_| AtomicU32::new(crate::loudness::NONE.to_bits())),
             midi_rec: AtomicBool::new(false),
+            midi_capture: AtomicBool::new(true),
             midi_in: AtomicU64::new(0),
             midi_side: Mutex::new(None),
             link_seq: AtomicU64::new(0),
@@ -979,6 +982,10 @@ impl Engine {
         s.starts.fetch_add(1, Ordering::AcqRel);
         s.playing.store(true, Ordering::Release);
         self.wake();
+        // Wat alleen voor Capture MIDI bewaard werd en niet van de opname is: weg bij een nieuwe ronde.
+        self.drain_midi();
+        let run = s.starts.load(Ordering::Acquire);
+        self.midi.rec.lock().unwrap().retain(|m| m.rec || m.run >= run);
     }
 
     /// Stopt het afspelen, met een uitfade van een paar milliseconden. Loopt er
@@ -1151,9 +1158,43 @@ impl Engine {
             b => Some((s.loop_start.load(Ordering::Acquire) as f64, b as f64)),
         };
         let end = (s.frame.load(Ordering::Acquire) as f64, s.laps.load(Ordering::Acquire));
-        let notes = crate::midiin::assemble(&self.midi.rec.lock().unwrap(), looped, Some(end));
-        let ports = (0..crate::midiin::MAX_PORTS as u8).map_while(|i| self.midi.inputs.as_ref().and_then(|x| x.port_name(i))).collect();
-        MidiTake { notes, ports }
+        let rec: Vec<RecMsg> = self.midi.rec.lock().unwrap().iter().filter(|m| m.rec).copied().collect();
+        let notes = crate::midiin::assemble(&rec, looped, Some(end));
+        MidiTake { notes, ports: self.rec_port_names() }
+    }
+
+    fn rec_port_names(&self) -> Vec<String> {
+        (0..crate::midiin::MAX_PORTS as u8).map_while(|i| self.midi.inputs.as_ref().and_then(|x| x.port_name(i))).collect()
+    }
+
+    /// Capture MIDI aan of uit (standaard aan).
+    pub fn set_midi_capture(&self, on: bool) {
+        self.shared.midi_capture.store(on, Ordering::Release);
+    }
+
+    /// Capture MIDI: wat je speelde in de laatste afspeelronde (sinds de laatste start of sprong), ook zonder
+    /// opnemen, als noten zoals `midi_take`. Leeg als er niets gespeeld is.
+    pub fn midi_capture(&self) -> MidiTake {
+        self.drain_midi();
+        let s = &self.shared;
+        let all = self.midi.rec.lock().unwrap();
+        let Some(run) = all.iter().map(|m| m.run).max() else { return MidiTake { notes: vec![], ports: self.rec_port_names() } };
+        let msgs: Vec<RecMsg> = all.iter().filter(|m| m.run == run).copied().collect();
+        drop(all);
+        let looped = match s.loop_end.load(Ordering::Acquire) {
+            NONE => None,
+            b => Some((s.loop_start.load(Ordering::Acquire) as f64, b as f64)),
+        };
+        // Nog vastgehouden: houdt op bij de plek van nu als die ronde nog loopt, anders na de laatste plek.
+        let live = s.playing.load(Ordering::Acquire) && s.starts.load(Ordering::Acquire) == run;
+        let end = if live {
+            (s.frame.load(Ordering::Acquire) as f64, s.laps.load(Ordering::Acquire))
+        } else {
+            let last = msgs.iter().max_by(|a, b| a.lap.cmp(&b.lap).then(a.pos.total_cmp(&b.pos))).unwrap();
+            (last.pos, last.lap)
+        };
+        let notes = crate::midiin::assemble(&msgs, looped, Some(end));
+        MidiTake { notes, ports: self.rec_port_names() }
     }
 
     /// Een MIDI-bericht alsof het van ingang `port` kwam (proeven zonder keyboard).
@@ -2032,7 +2073,9 @@ where
                 let out_lat = shared.out_latency_ns.load(Ordering::Relaxed) as f64 * sample_rate as f64 / 1e9;
                 let heard = Heard {
                     playing,
-                    record: playing && rolling && shared.midi_rec.load(Ordering::Acquire),
+                    record: playing && rolling && (shared.midi_rec.load(Ordering::Acquire) || shared.midi_capture.load(Ordering::Acquire)),
+                    rec: shared.midi_rec.load(Ordering::Acquire),
+                    run: shared.starts.load(Ordering::Acquire),
                     pos: got.first.map(|m| m.pos as f64 - m.count as f64).unwrap_or(start as f64),
                     lap: lap0,
                     delay: frames as f64 + out_lat,

@@ -95,6 +95,10 @@ pub struct RecMsg {
     pub key: u8,
     /// 0: los.
     pub vel: u8,
+    /// Gespeeld terwijl er opgenomen werd; zonder: alleen meegenomen voor Capture MIDI.
+    pub rec: bool,
+    /// De afspeelronde (`starts` van de motor): Capture MIDI neemt de laatste.
+    pub run: u64,
 }
 
 /// Een opgenomen noot, in monsters op de tijdbalk.
@@ -302,8 +306,12 @@ pub fn link(sample_rate: u32) -> (MidiSide, Live, LiveRender) {
 /// Wat de uitgang per buffer over het afspelen weet.
 pub struct Heard {
     pub playing: bool,
-    /// Opnemen: transport loopt, de start is verwerkt en MIDI-opname staat aan.
+    /// Bewaren: transport loopt en de start is verwerkt (opnemen, of meenemen voor Capture MIDI).
     pub record: bool,
+    /// MIDI-opname staat aan (anders telt het bericht alleen voor Capture MIDI).
+    pub rec: bool,
+    /// De afspeelronde.
+    pub run: u64,
     /// De plek op de tijdbalk van het eerste monster van deze buffer (min wat er nog af te
     /// tellen is), en de lusronde aan het begin van de buffer.
     pub pos: f64,
@@ -333,7 +341,7 @@ impl Live {
             let (voices, plug_tx, rec_tx, clock) = (&mut self.voices, &mut self.plug_tx, &mut self.rec_tx, self.clock);
             self.sustain.apply(m.port, m.kind, |key, vel| {
                 if heard.record {
-                    let _ = rec_tx.push(RecMsg { pos: heard.pos + k as f64 - heard.delay, lap: heard.lap, port: m.port, key, vel });
+                    let _ = rec_tx.push(RecMsg { pos: heard.pos + k as f64 - heard.delay, lap: heard.lap, port: m.port, key, vel, rec: heard.rec, run: heard.run });
                 }
                 for t in targets.list.iter().filter(|t| t.port.is_none_or(|p| p == m.port)) {
                     match t.synth {
@@ -602,7 +610,7 @@ mod tests {
     }
 
     fn m(pos: f64, lap: u64, key: u8, vel: u8) -> RecMsg {
-        RecMsg { pos, lap, port: 0, key, vel }
+        RecMsg { pos, lap, port: 0, key, vel, rec: true, run: 0 }
     }
 
     #[test]
@@ -645,7 +653,7 @@ mod tests {
         let sr = 48000;
         let (side, mut live, _render) = link(sr);
         let targets = LiveTargets { list: vec![LiveTarget { track: 0, port: None, synth: Some(preset("keys")) }] };
-        let heard = Heard { playing: false, record: false, pos: 0.0, lap: 0, delay: 0.0 };
+        let heard = Heard { playing: false, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
         let t = Instant::now();
         side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: MsgKind::Note { key: 60, vel: 100 }, at: t }).unwrap();
         let (mut l, mut r) = (vec![0f32; 256], vec![0f32; 256]);
@@ -678,18 +686,32 @@ mod tests {
         let t = Instant::now();
         // Buffer van 100 monsters op plek 5000; de noot kwam net binnen (hoort op monster 99),
         // vertraging buffer plus uitgang = 130.
-        let heard = Heard { playing: true, record: true, pos: 5000.0, lap: 3, delay: 130.0 };
+        let heard = Heard { playing: true, record: true, rec: true, run: 7, pos: 5000.0, lap: 3, delay: 130.0 };
         side.tx.lock().unwrap().push(LiveMsg { port: 2, kind: MsgKind::Note { key: 67, vel: 101 }, at: t }).unwrap();
         let (mut l, mut r) = (vec![0f32; 100], vec![0f32; 100]);
         live.process(&targets, &heard, t, &G, &mut l, &mut r);
-        assert_eq!(rec.pop().unwrap(), RecMsg { pos: 5000.0 + 99.0 - 130.0, lap: 3, port: 2, key: 67, vel: 101 });
+        assert_eq!(rec.pop().unwrap(), RecMsg { pos: 5000.0 + 99.0 - 130.0, lap: 3, port: 2, key: 67, vel: 101, rec: true, run: 7 });
+    }
+
+    #[test]
+    fn zonder_opnemen_alleen_voor_capture() {
+        let (side, mut live, _render) = link(1000);
+        let mut rec = side.rec_rx;
+        let t = Instant::now();
+        let heard = Heard { playing: true, record: true, rec: false, run: 4, pos: 0.0, lap: 0, delay: 0.0 };
+        side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: MsgKind::Note { key: 60, vel: 90 }, at: t }).unwrap();
+        let (mut l, mut r) = (vec![0f32; 100], vec![0f32; 100]);
+        live.process(&LiveTargets::default(), &heard, t, &G, &mut l, &mut r);
+        let m = rec.pop().unwrap();
+        assert!(!m.rec);
+        assert_eq!(m.run, 4);
     }
 
     #[test]
     fn een_plug_in_doel_krijgt_events() {
         let (side, mut live, mut render) = link(1000);
         let targets = LiveTargets { list: vec![LiveTarget { track: 4, port: Some(1), synth: None }] };
-        let heard = Heard { playing: true, record: false, pos: 0.0, lap: 0, delay: 0.0 };
+        let heard = Heard { playing: true, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
         let t = Instant::now();
         side.tx.lock().unwrap().push(LiveMsg { port: 1, kind: MsgKind::Note { key: 40, vel: 50 }, at: t }).unwrap();
         // Andere poort: niet voor dit spoor.

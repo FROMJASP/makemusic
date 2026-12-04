@@ -45,3 +45,6 @@
 /* Bewerkstand (regions stap 5): Shuffle licht op zoals een knop die aan staat. */
 .studio .tools .b.editmode { padding: 0 6px; }
 .studio .tools .b.editmode.on { background: var(--tb-on); color: #fff; }
+
+/* Een MIDI-blok met takes per lusronde: welke ronde klinkt (stap 5b van docs/pianoroll.md). */
+.studio .mc .cn .mclap { font-style: normal; margin-left: 6px; padding: 0 4px; border-radius: 3px; background: rgba(0, 0, 0, 0.28); font-size: 10px; }

@@ -34,6 +34,10 @@ export interface MidiClip {
   notes: Note[];
   /** Controllers (CC, pitch bend, aftertouch, program change) als punten per baan, in tellen zoals noten (midiCc.ts). */
   cc?: import("./midiCc").CcLanes;
+  /** Opgenomen in een lus met de stand Takes: de noten van elke ronde (midiRecord.ts, `pickLap`). */
+  laps?: Note[][];
+  /** Welke ronde klinkt (index in `laps`), of -1: alle samen. */
+  lap?: number;
 }
 
 /** De presets van het eigen instrument. */

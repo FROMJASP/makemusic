@@ -2,7 +2,7 @@
 // (musical typing), stapinvoer in de piano roll en samenvoegen van een opname met het blok dat er al lag. Geen React;
 // het rekenwerk staat in scripts/verify-midirecord.ts.
 
-import { noteId, type MidiClip, type Note } from "./midi";
+import { noteId, recordedClip, type MidiClip, type Note, type RecordedNote } from "./midi";
 import type { TimeMap } from "./tempoMap";
 
 // ---------------------------------------------------------------- musical typing
@@ -112,4 +112,50 @@ export function mergeRecorded(target: MidiClip, rec: MidiClip, map: TimeMap): Mi
 /** Het MIDI-blok waarmee een opname samengaat: het eerste dat de opname raakt (patroonblokken niet). */
 export function mergeTarget<C extends { id: string; start: number; bars: number }>(list: C[], rec: MidiClip, isMidi: (c: C) => boolean): C | undefined {
   return list.find((c) => isMidi(c) && c.start < rec.start + rec.bars - 1e-9 && c.start + c.bars > rec.start + 1e-9);
+}
+
+// ---------------------------------------------------------------- takes per lusronde (stap 5b)
+
+/**
+ * Opnemen in een lus met de stand Takes: elke ronde blijft bewaard in het blok (`laps`), de laatste ronde met noten
+ * klinkt. Noten in maten op de tijdbalk met hun ronde (de motor legt ze al binnen de lus). Null zonder noten.
+ */
+export function lapClip(notes: (RecordedNote & { lap: number })[], from: number, to: number): MidiClip | null {
+  const rounds = [...new Set(notes.map((n) => n.lap))].sort((a, b) => a - b);
+  const laps: Note[][] = [];
+  for (const r of rounds) {
+    const c = recordedClip(notes.filter((n) => n.lap === r), from, to);
+    if (c?.notes.length) laps.push(c.notes);
+  }
+  if (!laps.length) return null;
+  const clip = recordedClip(notes, from, to)!;
+  const last = laps.length - 1;
+  return { ...clip, notes: laps[last].map((n) => ({ ...n })), ...(laps.length > 1 ? { laps, lap: last } : {}) };
+}
+
+/** Alle rondes samen (nieuwe id's). */
+function allLaps(laps: Note[][]): Note[] {
+  return laps.flat().map((n) => ({ ...n, id: noteId() })).sort((a, b) => a.start - b.start || a.pitch - b.pitch);
+}
+
+/**
+ * Een andere ronde laten klinken (`i`, of -1 voor alle samen). Wat je aan de klinkende ronde veranderde gaat eerst
+ * terug in zijn ronde; bij "alle samen" niet (dat is afgeleid).
+ */
+export function pickLap(c: MidiClip, i: number): MidiClip {
+  const laps = c.laps;
+  if (!laps || laps.length < 2 || i === (c.lap ?? laps.length - 1) || i < -1 || i >= laps.length) return c;
+  const cur = c.lap ?? laps.length - 1;
+  const kept = cur >= 0 ? laps.map((l, k) => (k === cur ? c.notes.map((n) => ({ ...n })) : l)) : laps;
+  return { ...c, laps: kept, lap: i, notes: i < 0 ? allLaps(kept) : kept[i].map((n) => ({ ...n, id: noteId() })) };
+}
+
+/**
+ * Waar een Capture MIDI-blok komt: in een lus de lus, anders van de maat van de eerste noot tot na de laatste.
+ * Null zonder noten.
+ */
+export function captureRange(notes: RecordedNote[], loop: { from: number; to: number } | null): { from: number; to: number | null } | null {
+  if (!notes.length) return null;
+  if (loop && loop.to > loop.from) return { from: loop.from, to: loop.to };
+  return { from: Math.max(0, Math.floor(Math.min(...notes.map((n) => n.start)) + 1e-9)), to: null };
 }

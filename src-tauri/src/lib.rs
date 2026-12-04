@@ -642,6 +642,12 @@ fn engine_midi_take(audio: State<Audio>) -> Result<ohmydaw_engine::engine::MidiT
     with(&audio, |e| Ok(e.midi_take()))
 }
 
+/// Capture MIDI: wat er in de laatste afspeelronde gespeeld is, ook zonder opnemen.
+#[tauri::command(async)]
+fn engine_midi_capture(audio: State<Audio>) -> Result<ohmydaw_engine::engine::MidiTake, String> {
+    with(&audio, |e| Ok(e.midi_capture()))
+}
+
 /// Een MIDI-bericht alsof het van een ingang kwam (toetsenbord op het scherm, proeven).
 #[tauri::command(async)]
 fn engine_midi_inject(audio: State<Audio>, port: Option<String>, bytes: Vec<u8>) -> Result<bool, String> {
@@ -797,6 +803,7 @@ pub fn run() {
             engine_midi_targets,
             engine_midi_record,
             engine_midi_take,
+            engine_midi_capture,
             engine_midi_inject,
             engine_midi_activity,
             engine_midi_poll,

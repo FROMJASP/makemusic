@@ -127,7 +127,7 @@ import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
 import { cleanEditMode, closeGaps, shiftAfter, type EditModeSet } from "@/lib/editMode";
 import { edgeFor, partnersOf, type Span } from "@/lib/editGroups";
-import { cleanTyping, mergeRecorded, mergeTarget, type TypingState } from "@/lib/midiRecord";
+import { captureRange, cleanTyping, lapClip, mergeRecorded, mergeTarget, pickLap, type TypingState } from "@/lib/midiRecord";
 import { noteIn } from "@/lib/noteInput";
 import { MusicalTyping } from "./MusicalTyping";
 import { clipStartTo, cleanNudge, clipEndTo, DEFAULT_FPS, DEFAULT_NUDGE, formatBars, formatPos, formatSec, nudgeAt, nudgeClip, nudgeClipContent, nudgeClipEdge, nudgeContent, nudgeEdge, nudgeLabel, nudgeRegion, NUDGE_CHOICES, parseDur, parseLengthEnd, parsePos, sameNudge, spotOffset, spotRegion, spotRegionEnd, type NudgeStep } from "@/lib/nudge";
@@ -636,7 +636,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Bewerkstand (regions stap 5): Slip of Shuffle (ripple, dit spoor of alle sporen) en het relatieve raster. */
   const [editMode, setEditMode] = useState<EditModeSet>(() => cleanEditMode(saved0.editMode));
   /** MIDI opnemen over een blok dat er al ligt: samenvoegen of (zonder) vervangen (piano roll stap 5). */
-  const [midiRecMode, setMidiRecMode] = useState<"merge" | undefined>(saved0.midiRecMode === "merge" ? "merge" : undefined);
+  const [midiRecMode, setMidiRecMode] = useState<"merge" | "takes" | undefined>(saved0.midiRecMode === "merge" || saved0.midiRecMode === "takes" ? saved0.midiRecMode : undefined);
   /** Het computertoetsenbord als keyboard: aan of uit, en octaaf en aanslag (per computer). */
   const [typingOn, setTypingOn] = useState(false);
   const [typing, setTypingState] = useState<TypingState>(() => {
@@ -3243,8 +3243,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       if (!tr) continue;
       const notes = take.notes
         .filter((n) => !tr.midiIn || take.ports[n.port] === tr.midiIn)
-        .map((n) => ({ start: at(n.start), length: at(n.start + n.length) - at(n.start), pitch: n.pitch, vel: n.vel }));
-      const clip = recordedClip(notes, info.from, info.looping ? info.to : null);
+        .map((n) => ({ start: at(n.start), length: at(n.start + n.length) - at(n.start), pitch: n.pitch, vel: n.vel, lap: n.lap }));
+      // Takes in een lus (stap 5b): elke ronde bewaard in het blok, de laatste klinkt.
+      const clip = midiRecMode === "takes" && info.looping ? lapClip(notes, info.from, info.to) : recordedClip(notes, info.from, info.looping ? info.to : null);
       // Kwantiseren tijdens opnemen (piano roll stap 4): op het raster en met de instellingen van de piano roll.
       const q = rollView.q;
       if (clip && q?.input) {
@@ -3262,6 +3263,40 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         else putClips(d, id, placeClip(clipsIn(d, id), clip, timeMap(d)));
       }
     });
+  }
+
+  /**
+   * Capture MIDI (stap 5b van docs/pianoroll.md): wat je in de laatste afspeelronde speelde, ook zonder op opnemen te
+   * drukken, als MIDI-blok op het gekozen spoor met een instrument. In een lus de lus (alle rondes samen, of met de
+   * stand Takes elke ronde apart), anders van de maat van de eerste noot. Merge en Replace zoals bij opnemen.
+   */
+  async function captureMidi() {
+    if (recordingRef.current) return;
+    if (!native) return setNotice(MIDI_IN.captureApp);
+    const tr = tracks.find((t) => t.id === selected);
+    if (!tr || !instrumentOf(tr, data)) return setNotice(MIDI_IN.captureTrack);
+    const take = await engine.midiCapture().catch(() => null);
+    if (!take) return setNotice(MIDI_IN.captureApp);
+    const sr = await runningSampleRate().catch(() => 0);
+    if (!sr) return setNotice(MIDI_IN.captureApp);
+    const at = (f: number) => tmap.bar(f / sr);
+    const notes = take.notes
+      .filter((n) => !tr.midiIn || take.ports[n.port] === tr.midiIn)
+      .map((n) => ({ start: at(n.start), length: at(n.start + n.length) - at(n.start), pitch: n.pitch, vel: n.vel, lap: n.lap }));
+    const range = captureRange(notes, loop && loopRange ? loopRange : null);
+    const clip = !range ? null : midiRecMode === "takes" && range.to !== null ? lapClip(notes, range.from, range.to) : recordedClip(notes, range.from, range.to);
+    if (!clip) return setNotice(MIDI_IN.captureNone);
+    const q = rollView.q;
+    if (q?.input) {
+      const st = gridStep(rollView.grid ?? 0.25, rollView.tuplet);
+      clip.notes = quantizeNotes(clip.notes, st, q, undefined, Math.round(tmap.qAt(clip.start) / st) * st);
+    }
+    update((d) => {
+      const into = midiRecMode === "merge" ? mergeTarget(clipsIn(d, tr.id), clip, (c) => !isDrumClip(c)) : undefined;
+      if (into) putClips(d, tr.id, placeClip(clipsIn(d, tr.id).filter((c) => c.id !== into.id), mergeRecorded(into as MidiClip, clip, timeMap(d)), timeMap(d)));
+      else putClips(d, tr.id, placeClip(clipsIn(d, tr.id), clip, timeMap(d)));
+    }, "Capture MIDI");
+    setSelClip({ trackId: tr.id, id: clip.id });
   }
 
   /**
@@ -4575,6 +4610,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       editRippleAll: () => setEditMode((m) => (m.shuffle && m.all ? { ...m, all: undefined } : { ...m, shuffle: true, all: true })),
       gridRelative: () => setEditMode((m) => ({ ...m, gridRel: m.gridRel ? undefined : true })),
       musicalTyping: () => setTypingOn((v) => !v),
+      captureMidi: () => void captureMidi(),
       spot: () => {
         if (view !== "edit") return;
         if (!inspector) setLayout(togglePanel(layoutNow(), "inspector"));
@@ -5038,7 +5074,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 { kind: "sep" },
                 { label: s.recModeTakes, checked: recMode === "takes", onClick: () => setRecMode("takes") },
                 { label: s.recModeReplace, checked: recMode === "replace", onClick: () => setRecMode("replace") },
-                { kind: "choice", label: MIDI_IN.recMidi, value: midiRecMode ?? "replace", onPick: (v: number | string) => setMidiRecMode(v === "merge" ? "merge" : undefined), options: [{ value: "merge", label: MIDI_IN.merge }, { value: "replace", label: MIDI_IN.replace }] },
+                { kind: "choice", label: MIDI_IN.recMidi, value: midiRecMode ?? "replace", onPick: (v: number | string) => setMidiRecMode(v === "merge" || v === "takes" ? v : undefined), options: [{ value: "merge", label: MIDI_IN.merge }, { value: "replace", label: MIDI_IN.replace }, { value: "takes", label: MIDI_IN.takes }] },
                 { kind: "sep" },
                 ...(native ? [preRollChoice, { label: VIDEO.beeps, checked: beeps, onClick: () => setBeeps((v) => !v) }] : []),
                 countInChoice,
@@ -7706,6 +7742,19 @@ tb("grid") && (
                                   },
                                 },
                                 { label: s.deleteBlock, hint: hot.label("clear"), onClick: () => editAnyClips(tr.id, (l) => l.filter((x) => x.id !== c.id)) },
+                                // Takes per lusronde (stap 5b): kiezen welke ronde klinkt, of alle samen.
+                                ...("notes" in c && c.laps && c.laps.length > 1
+                                  ? [
+                                      { kind: "sep" as const },
+                                      {
+                                        kind: "choice" as const,
+                                        label: MIDI_IN.laps,
+                                        value: c.lap ?? c.laps.length - 1,
+                                        onPick: (v: number | string) => editAnyClips(tr.id, (l) => l.map((x) => (x.id === c.id && "notes" in x ? pickLap(x, Number(v)) : x)), "Choose lap"),
+                                        options: [...c.laps.map((_, k) => ({ value: k, label: String(k + 1) })), { value: -1, label: MIDI_IN.allLaps }],
+                                      },
+                                    ]
+                                  : []),
                                 { kind: "sep" as const },
                                 { label: MIDI_IN.exportMid, onClick: () => saveFile(new Blob([writeSmf(c, tmap.bpmAt(c.start), tr.name) as Uint8Array<ArrayBuffer>], { type: "audio/midi" }), `${tr.name || "MIDI"}.mid`) },
                               ]);

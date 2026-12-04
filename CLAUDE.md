@@ -949,7 +949,18 @@ nooit een tweede.
   binnen `CHORD_MS` (60) is een akkoord op dezelfde stap; pijl rechts een rust, links terug, Backspace haalt de laatste stap
   weg, Esc stopt. Opnemen: Record-menu regel MIDI (Merge of Replace, `StudioState.midiRecMode`): Merge zet de noten in het
   MIDI-blok dat de opname raakt (`mergeTarget`, `mergeRecorded`: blok groeit, offset eerst opgemaakt, CC's mee). Test:
-  `.qa-out/site/pianoroll5.mjs` (`DEVLOG=1`). Nog niet (stap 5b): Capture MIDI en takebanen per lusronde.
+  `.qa-out/site/pianoroll5.mjs` (`DEVLOG=1`).
+  **Stap 5b, Capture MIDI en takes per ronde** (app 0.103.0): de motor bewaart wat je speelt zolang het transport loopt,
+  ook zonder opnemen (`midi_capture` aan, `RecMsg.rec`/`run` = `starts`; een nieuwe start of sprong gooit wat alleen voor
+  capture was weg); `engine_midi_capture` geeft de laatste ronde als `MidiTake`. Commando `captureMidi` (OhMyDAW en
+  Ableton Mod+Shift+C, Logic Shift+R; TEMPLATE_REV 17, macOS-menu Edit): blok op het gekozen spoor met een instrument,
+  in een lus de lus, anders vanaf de maat van de eerste noot (`captureRange`); Merge/Replace en kwantiseren bij opnemen
+  gelden ook; undo "Capture MIDI". Record-menu MIDI kent nu Takes (`midiRecMode: "takes"`): in een lus houdt het blok elke
+  ronde in `MidiClip.laps` (`lapClip`), `lap` is wat klinkt (-1 alle samen); blokmenu regel Lap (1, 2, ..., All,
+  `pickLap`: de klinkende ronde houdt je wijzigingen, "All" is afgeleid), badge `.mclap` op het blok. Rekenwerk in
+  `midiRecord.ts` (`verify-midirecord.ts`), motortest `zonder_opnemen_alleen_voor_capture`. Test:
+  `.qa-out/site/pianoroll5b.mjs` (nagebootste motor, `DEVLOG=1`). Keuze: rondes kiezen in het blokmenu, geen aparte
+  banen onder het spoor.
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

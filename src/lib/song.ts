@@ -284,7 +284,7 @@ export interface StudioState {
   /** Bewerkstand (stap 5 van docs/regions-ux.md, src/lib/editMode.ts): Shuffle, ripple op alle sporen, relatief raster. */
   editMode?: import("./editMode").EditModeSet;
   /** MIDI opnemen over een bestaand blok: samenvoegen (stap 5 van docs/pianoroll.md); zonder: vervangen. */
-  midiRecMode?: "merge";
+  midiRecMode?: "merge" | "takes";
   /** Wat de piano roll laat zien: zoom, raster, kleur, vouwen, spoken (src/lib/rollView.ts). */
   rollView?: import("./rollView").RollView;
   /** Het drumvenster los: plek en maat. */

@@ -102,7 +102,10 @@ export function MidiClipView({
       }}
       onContextMenu={onMenu}
     >
-      <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>{name}</span>
+      <span className="cn" style={{ background: color, color: inkOn(color), ["--tc" as string]: color }}>
+        {name}
+        {c.laps && c.laps.length > 1 ? <i className="mclap">{(c.lap ?? c.laps.length - 1) < 0 ? `${c.laps.length}+` : `${(c.lap ?? c.laps.length - 1) + 1}/${c.laps.length}`}</i> : null}
+      </span>
       <svg className="dots notes" viewBox={`0 0 ${beats} ${span}`} preserveAspectRatio="none">
         {notes.map((n) => (
           <rect key={n.id} x={n.start} y={span - 1 - (n.pitch - base)} width={Math.max(n.length, beats / 400)} height={0.8} opacity={0.45 + (n.vel / 127) * 0.55} />

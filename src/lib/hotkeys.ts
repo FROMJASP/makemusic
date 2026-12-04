@@ -82,6 +82,7 @@ export const COMMANDS = [
   { id: "editRippleAll", group: "edit" },
   { id: "gridRelative", group: "edit" },
   { id: "musicalTyping", group: "edit" },
+  { id: "captureMidi", group: "edit" },
   { id: "gridCycle", group: "edit" },
   { id: "groupTracks", group: "tracks" },
   { id: "importAudio", group: "tracks" },
@@ -274,6 +275,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       editShuffle: "Mod+Alt+R", editRippleAll: "Mod+Alt+Shift+R",
       // Het computertoetsenbord als keyboard.
       musicalTyping: "Mod+Shift+K",
+      // Capture MIDI: wat je net speelde zonder op opnemen te drukken (zoals Ableton).
+      captureMidi: "Mod+Shift+C",
     },
   },
   protools: {
@@ -309,6 +312,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       nudgeLeft: "Alt+Left", nudgeRight: "Alt+Right",
       // Cmd+K is Musical Typing in Logic; het toetsen-toewijzen gaat dan naar Alt+K (Key Commands in Logic).
       musicalTyping: "Mod+K", mapping: "Alt+K",
+      // Capture as Recording.
+      captureMidi: "Shift+R",
     },
   },
   ableton: {
@@ -321,6 +326,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       toggleBrowser: "Mod+Alt+B", inspector: "Mod+Alt+I", toggleTracks: "Mod+Alt+T",
       // M zet de Computer MIDI Keyboard aan, zoals in Live.
       musicalTyping: "M",
+      captureMidi: "Mod+Shift+C",
     },
   },
   cubase: {
@@ -358,7 +364,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 16;
+export const TEMPLATE_REV = 17;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

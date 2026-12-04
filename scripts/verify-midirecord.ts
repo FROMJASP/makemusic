@@ -2,7 +2,7 @@
 // De verwachte waarden zijn met de hand uitgerekend, niet overgetypt uit de code.
 
 import type { MidiClip, Note } from "../src/lib/midi";
-import { cleanTyping, mergeRecorded, mergeTarget, stepBack, stepInsert, typingControl, typingPitch, TYPING_DEFAULT } from "../src/lib/midiRecord";
+import { captureRange, cleanTyping, lapClip, mergeRecorded, pickLap, mergeTarget, stepBack, stepInsert, typingControl, typingPitch, TYPING_DEFAULT } from "../src/lib/midiRecord";
 import { timeMap } from "../src/lib/tempoMap";
 
 let failures = 0;
@@ -77,6 +77,24 @@ check("samen in 3/4", pos(mergeRecorded(target, rec, map34).notes), [[60, 1, 1],
 const list = [{ id: "a", start: 0, bars: 3, midi: true }, { id: "b", start: 3, bars: 2, midi: false }, { id: "c", start: 4, bars: 2, midi: true }];
 check("doel", mergeTarget(list, rec, (c) => c.midi)?.id, "c");
 check("geen doel", mergeTarget(list, { ...rec, start: 6, bars: 1 }, (c) => c.midi), undefined);
+
+// Takes per lusronde (stap 5b). Lus van maat 2 tot 3; ronde 0 een C op tel 0, ronde 1 een E op tel 2, ronde 2 niets.
+const R = (pitch: number, start: number, lap: number) => ({ start, length: 0.25, pitch, vel: 90, lap });
+const lc = lapClip([R(60, 2, 0), R(64, 2.5, 1)], 2, 3)!;
+check("rondes: per ronde", lc.laps!.map(pos), [[[60, 0, 1]], [[64, 2, 1]]]);
+check("rondes: de laatste klinkt", [pos(lc.notes), lc.lap, lc.start, lc.bars], [[[64, 2, 1]], 1, 2, 1]);
+check("één ronde: geen rondes", lapClip([R(60, 2, 0)], 2, 3)!.laps, undefined);
+check("geen noten", lapClip([], 2, 3), null);
+check("ronde 1 kiezen", pos(pickLap(lc, 0).notes), [[60, 0, 1]]);
+check("alle samen", pos(pickLap(lc, -1).notes), [[60, 0, 1], [64, 2, 1]]);
+// Een wijziging in de klinkende ronde blijft bewaard als je wisselt en terugkomt.
+const edited = { ...lc, notes: [N(65, 2)] };
+check("wijziging blijft", pos(pickLap(pickLap(edited, 0), 1).notes), [[65, 2, 1]]);
+check("zelfde ronde: niets", pickLap(lc, 1) === lc, true);
+// Capture MIDI: zonder lus van de maat van de eerste noot, met lus de lus.
+check("capture zonder lus", captureRange([R(60, 3.4, 0), R(62, 5.1, 0)], null), { from: 3, to: null });
+check("capture in een lus", captureRange([R(60, 1.5, 0)], { from: 1, to: 2 }), { from: 1, to: 2 });
+check("capture leeg", captureRange([], null), null);
 
 if (failures) {
   console.log(`\n${failures} controle(s) mislukt`);

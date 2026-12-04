@@ -168,6 +168,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         c("editRippleAll", undefined, true),
         c("gridRelative", undefined, true),
         c("musicalTyping", undefined, true),
+        c("captureMidi"),
         { sep: true },
         c("clear", M.delete),
         { sep: true },
