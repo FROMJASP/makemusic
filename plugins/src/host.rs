@@ -205,6 +205,11 @@ impl HostHandlers for Omd {
     }
 }
 
+/// Base64 lezen (ook voor ara::Bound).
+pub fn b64_decode(s: &str) -> Option<Vec<u8>> {
+    b64::decode(s)
+}
+
 fn host_info() -> HostInfo {
     HostInfo::new("OhMyDAW", "OhMyDAW", "https://ohmydaw.com", env!("CARGO_PKG_VERSION")).expect("host-info")
 }
@@ -308,16 +313,9 @@ struct Inst {
     /// De id van de plug-in (om de plek van zijn venster te onthouden).
     plugin_id: String,
     /// ARA (docs/ara.md): het document en de binding. Gaat na de instantie weg (zie Drop).
-    ara: Option<AraInst>,
+    ara: Option<crate::ara::Bound>,
     sample_rate: u32,
     max_frames: u32,
-}
-
-struct AraInst {
-    doc: crate::ara::Document,
-    ext: *const crate::ara::api::ARAPlugInExtensionInstance,
-    /// Hoe vaak de plug-in al zei dat iets veranderde (de motor hoort Dirty als dat getal oploopt).
-    seen: u32,
 }
 
 impl Drop for Inst {
@@ -325,7 +323,7 @@ impl Drop for Inst {
     /// volgorde: velden gaan weg in de volgorde waarin ze staan).
     fn drop(&mut self) {
         if let Some(a) = self.ara.as_mut() {
-            a.doc.detach(a.ext);
+            a.detach();
         }
     }
 }
@@ -676,10 +674,25 @@ impl App {
         }
     }
 
+    /// Het ARA-document van een vak (CLAP, VST3 of AU).
+    fn ara_of(&mut self, slot: usize) -> Option<&mut crate::ara::Bound> {
+        if let Some(i) = self.insts.get_mut(&slot) {
+            return i.ara.as_mut();
+        }
+        if let Some(v) = self.vsts.get_mut(&slot) {
+            return v.ara.as_mut();
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(a) = self.aus.get_mut(&slot) {
+            return a.ara.as_mut();
+        }
+        None
+    }
+
     /// ARA: een nieuw model. Regions wisselen mag alleen als de plug-in niet rendert, dus: het vak uit (de motor laat
     /// het geluid dan ongemoeid), de processor terug van de audiothread, uitzetten, bijwerken, weer aan.
     fn ara_update(&mut self, slot: usize, model: &crate::ara::Model) -> Result<(), String> {
-        if !self.insts.get(&slot).is_some_and(|i| i.ara.is_some()) {
+        if self.ara_of(slot).is_none() {
             return Err("no ARA plug-in in this slot".into());
         }
         self.shm.ready(slot).store(0, Ordering::Release);
@@ -694,15 +707,36 @@ impl App {
                 Err(_) => self.signal.post(),
             }
         };
-        let Some(Unit::Clap(u)) = unit else { return Err("the plug-in did not stop".into()) };
-        let inst = self.insts.get_mut(&slot).unwrap();
-        inst.instance.deactivate(u.proc.stop_processing());
-        let res = inst.ara.as_mut().unwrap().doc.update(model);
-        let unit = start_unit(&mut inst.instance, inst.sample_rate, inst.max_frames)?;
-        let latency = latency_of(&mut inst.instance);
-        self.shm.latency(slot).store(latency, Ordering::Release);
+        let res;
+        let unit = match unit {
+            Some(Unit::Clap(u)) => {
+                let inst = self.insts.get_mut(&slot).unwrap();
+                inst.instance.deactivate(u.proc.stop_processing());
+                res = inst.ara.as_mut().unwrap().doc.update(model);
+                let unit = start_unit(&mut inst.instance, inst.sample_rate, inst.max_frames)?;
+                let latency = latency_of(&mut inst.instance);
+                self.shm.latency(slot).store(latency, Ordering::Release);
+                Unit::Clap(unit)
+            }
+            Some(Unit::Vst3(p)) => {
+                let v = self.vsts.get_mut(&slot).unwrap();
+                v.set_rendering(false);
+                res = v.ara.as_mut().unwrap().doc.update(model);
+                v.set_rendering(true);
+                Unit::Vst3(p)
+            }
+            #[cfg(target_os = "macos")]
+            Some(Unit::Au(p)) => {
+                let a = self.aus.get_mut(&slot).unwrap();
+                a.set_rendering(false);
+                res = a.ara.as_mut().unwrap().doc.update(model);
+                a.set_rendering(true);
+                Unit::Au(p)
+            }
+            None => return Err("the plug-in did not stop".into()),
+        };
         self.shm.ready(slot).store(1, Ordering::Release);
-        let _ = self.to_audio.send(ToAudio::Put(slot, Unit::Clap(unit)));
+        let _ = self.to_audio.send(ToAudio::Put(slot, unit));
         self.signal.post();
         res
     }
@@ -718,12 +752,15 @@ impl App {
             self.retire(slot, u);
         }
         // ARA: de plug-in meldde een bewerking (een noot verschoven): de motor haalt het archief op.
-        for (slot, inst) in self.insts.iter_mut() {
-            if let Some(a) = inst.ara.as_mut() {
+        let mut slots: Vec<usize> = self.insts.keys().chain(self.vsts.keys()).copied().collect();
+        #[cfg(target_os = "macos")]
+        slots.extend(self.aus.keys().copied());
+        for slot in slots {
+            if let Some(a) = self.ara_of(slot) {
                 let (_, changed) = a.doc.counters();
                 if changed != a.seen {
                     a.seen = changed;
-                    send(&Reply::Dirty { slot: *slot as u32 });
+                    send(&Reply::Dirty { slot: slot as u32 });
                 }
             }
         }
@@ -841,10 +878,11 @@ impl App {
     }
 
     #[cfg(target_os = "macos")]
-    fn load_au(&mut self, req: u64, slot: usize, id: &str, sample_rate: u32, max_frames: u32, state: Option<&str>) {
+    fn load_au(&mut self, req: u64, slot: usize, id: &str, sample_rate: u32, max_frames: u32, state: Option<&str>, ara: Option<&crate::proto::AraLoad>) {
         let bytes = state.and_then(b64::decode);
-        match crate::auhost::Inst::load(id, sample_rate, max_frames, bytes.as_deref()) {
+        match crate::auhost::Inst::load(id, sample_rate, max_frames, bytes.as_deref(), ara) {
             Ok((inst, proc, name)) => {
+                let bound = inst.ara.is_some();
                 let (ins, outs, latency, sc) = (proc.in_ch as u32, proc.out_ch as u32, inst.latency(), proc.sc_ch as u32);
                 self.shm.latency(slot).store(latency, Ordering::Release);
                 self.shm.ready(slot).store(1, Ordering::Release);
@@ -852,14 +890,14 @@ impl App {
                 self.signal.post();
                 self.aus.insert(slot, inst);
                 self.vst_ids.insert(slot, id.to_string());
-                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency, sidechain: sc, ara: false });
+                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency, sidechain: sc, ara: bound });
             }
             Err(message) => send(&Reply::Error { req, message }),
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn load_vst3(&mut self, req: u64, slot: usize, path: &str, id: &str, sample_rate: u32, max_frames: u32, state: Option<&str>) {
+    fn load_vst3(&mut self, req: u64, slot: usize, path: &str, id: &str, sample_rate: u32, max_frames: u32, state: Option<&str>, ara: Option<&crate::proto::AraLoad>) {
         let module = match self.modules.get(path) {
             Some(m) => m.clone(),
             None => match vst3host::Module::load(Path::new(path)) {
@@ -872,8 +910,9 @@ impl App {
             },
         };
         let bytes = state.and_then(b64::decode);
-        match vst3host::Inst::load(module, id, sample_rate, max_frames, bytes.as_deref()) {
+        match vst3host::Inst::load(module, id, sample_rate, max_frames, bytes.as_deref(), ara) {
             Ok((inst, proc, name)) => {
+                let bound = inst.ara.is_some();
                 let (ins, outs, latency, sc) = (proc.in_ch as u32, proc.out_ch as u32, inst.latency(), proc.sc_ch as u32);
                 self.shm.latency(slot).store(latency, Ordering::Release);
                 self.shm.ready(slot).store(1, Ordering::Release);
@@ -881,7 +920,7 @@ impl App {
                 self.signal.post();
                 self.vsts.insert(slot, inst);
                 self.vst_ids.insert(slot, id.to_string());
-                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency, sidechain: sc, ara: false });
+                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency, sidechain: sc, ara: bound });
             }
             Err(message) => send(&Reply::Error { req, message }),
         }
@@ -927,10 +966,10 @@ impl App {
                 }
                 #[cfg(target_os = "macos")]
                 if format == "au" {
-                    return self.load_au(req, slot, &id, sample_rate, max_frames, state.as_deref());
+                    return self.load_au(req, slot, &id, sample_rate, max_frames, state.as_deref(), ara.as_ref());
                 }
                 if format == "vst3" {
-                    return self.load_vst3(req, slot, &path, &id, sample_rate, max_frames, state.as_deref());
+                    return self.load_vst3(req, slot, &path, &id, sample_rate, max_frames, state.as_deref(), ara.as_ref());
                 }
                 if format != "clap" {
                     return send(&Reply::Error { req, message: format!("{format} is not supported yet") });
@@ -980,13 +1019,13 @@ impl App {
                 Ok(()) => send(&Reply::Done { req }),
                 Err(message) => send(&Reply::Error { req, message }),
             },
-            Command::AraStore { req, slot } => match self.insts.get(&(slot as usize)).and_then(|i| i.ara.as_ref()).map(|a| a.doc.store()) {
+            Command::AraStore { req, slot } => match self.ara_of(slot as usize).map(|a| a.doc.store()) {
                 Some(Ok(bytes)) => send(&Reply::State { req, state: b64::encode(&bytes) }),
                 Some(Err(message)) => send(&Reply::Error { req, message }),
                 None => send(&Reply::Error { req, message: "no ARA plug-in in this slot".into() }),
             },
             Command::AraSelect { req, slot, region } => {
-                if let Some(a) = self.insts.get(&(slot as usize)).and_then(|i| i.ara.as_ref()) {
+                if let Some(a) = self.ara_of(slot as usize) {
                     a.doc.select(&region);
                 }
                 send(&Reply::Done { req });
@@ -1378,28 +1417,20 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
     0
 }
 
-type Loaded = (PluginInstance<Omd>, Box<AudioUnit>, String, Option<AraInst>);
+type Loaded = (PluginInstance<Omd>, Box<AudioUnit>, String, Option<crate::ara::Bound>);
 
 /// ARA: het document van het spoor maken en de instantie eraan binden (vóór activate), stereo vragen.
-fn bind_ara(entry: &PluginEntry, instance: &mut PluginInstance<Omd>, id: &str, a: &crate::proto::AraLoad) -> Result<AraInst, String> {
+fn bind_ara(entry: &PluginEntry, instance: &mut PluginInstance<Omd>, id: &str, a: &crate::proto::AraLoad) -> Result<crate::ara::Bound, String> {
     let gf = entry.raw_entry().get_factory.ok_or("no factory")?;
     // SAFETY: dezelfde functie, met de C-typen van ARACLAP.h.
     let gf: unsafe extern "C" fn(*const std::ffi::c_char) -> *const std::ffi::c_void = unsafe { std::mem::transmute(gf) };
     let factory = unsafe { crate::ara::clap_factory(gf, id) }.ok_or("this plug-in has no ARA")?;
-    let archive = a.archive.as_deref().and_then(b64::decode);
-    let mut doc = unsafe { crate::ara::Document::new(factory, &a.model, archive.as_deref()) }?;
     let raw = instance.raw_instance() as *const _ as *const std::ffi::c_void;
     let ge = instance.raw_instance().get_extension.ok_or("no extensions")?;
     let ge: unsafe extern "C" fn(*const std::ffi::c_void, *const std::ffi::c_char) -> *const std::ffi::c_void = unsafe { std::mem::transmute(ge) };
-    let ext = unsafe { crate::ara::bind_clap(raw, ge, &doc, crate::ara::api::ROLES_ALL) };
-    if ext.is_null() {
-        return Err("the plug-in did not bind to ARA".into());
-    }
-    unsafe {
-        doc.attach(ext);
-        crate::ara::clap_configure_ports(raw, ge, 2);
-    }
-    Ok(AraInst { doc, ext, seen: 0 })
+    let bound = unsafe { crate::ara::Bound::new(factory, a, |doc| crate::ara::bind_clap(raw, ge, doc, crate::ara::api::ROLES_ALL)) }?;
+    unsafe { crate::ara::clap_configure_ports(raw, ge, 2) };
+    Ok(bound)
 }
 
 /// Activeren en de processor klaarzetten (ook opnieuw na een ARA-modelwijziging).

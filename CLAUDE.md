@@ -984,7 +984,9 @@ nooit een tweede.
   Motor vult bronpaden in (`engine/src/ara.rs`). Scherm: `src/lib/ara.ts`, `PluginRef.ara`, `Effect.ara.archive`,
   regionmenu "Edit in", ARA-label in de kiezer. Test-plug-in bouwen: `sh plugins/ci/ara-testplugin.sh` (zonder Xcode).
   Testen: `verify-ara.ts`, `cargo run -p ohmydaw-engine --example ara`, `-p ohmydaw-plugins --example ara` en `ara_bridge`,
-  `.qa-out/site/ara.mjs`. Nog niet: VST3 en AU (Melodyne), één document per project.
+  `.qa-out/site/ara.mjs`. VST3 en AU sinds app 0.152.0 (`ara::Bound` voor alle drie; VST3 IMainFactory en
+  IPlugInEntryPoint2, AU properties AraF/AraE; `ara_bridge -- <.clap|.vst3|.component>`, AU via `OHMYDAW_AU_REGISTER`).
+  Wat Jasper met Melodyne moet testen staat in docs/ara.md. Nog niet: één document per project.
 - **Automation-stand** (3-12-2026, zoals Bitwig 6): commando `autoFocus` (OhMyDAW-set Alt+A, View > "Automation follows
   touch", ook in het macOS-menu). `src/lib/autoFocus.ts`: `focusOf` maakt van een lijn een parameter los van het spoor
   (volume, pan, send naar hetzelfde doel, de n-de compressor enz.), `focusLanes` geeft per spoor de lijn. In EditWindow

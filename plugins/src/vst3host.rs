@@ -182,6 +182,7 @@ pub fn describe(path: &Path) -> Result<Vec<PluginInfo>, String> {
     let factory_vendor = cstr(&finfo.vendor);
     let f2 = f.cast::<IPluginFactory2>();
     let n = unsafe { f.countClasses() };
+    let ara = has_ara(f);
     let mut out = vec![];
     for i in 0..n {
         let mut ci: PClassInfo = unsafe { std::mem::zeroed() };
@@ -206,6 +207,10 @@ pub fn describe(path: &Path) -> Result<Vec<PluginInfo>, String> {
         let mut features: Vec<String> = subs.split('|').filter(|s| !s.is_empty()).map(|s| s.to_lowercase()).collect();
         if !features.iter().any(|s| s == "instrument") {
             features.push("audio-effect".into());
+        }
+        // ARA (docs/ara.md): de module heeft een ARA-fabriek.
+        if ara && !features.iter().any(|s| s == "instrument") {
+            features.push("ara:supported".into());
         }
         out.push(PluginInfo { format: "vst3".into(), path: path.to_string_lossy().into_owned(), id: hex(&ci.cid), name: cstr(&ci.name), vendor, version, features });
     }
@@ -633,6 +638,8 @@ pub struct Inst {
     pub resize: Arc<Mutex<Option<(i32, i32)>>>,
     /// Bestanden en timers van zijn venster (Linux).
     pub run: Arc<RunLoop>,
+    /// ARA (docs/ara.md): het document en de binding. Staat achteraan: gaat pas weg na het component.
+    pub ara: Option<crate::ara::Bound>,
 }
 
 /// Wat de audiothread van een VST3 heeft.
@@ -687,7 +694,7 @@ fn midi_mapping(controller: Option<&ComPtr<IEditController>>) -> [Option<(ParamI
 const MAGIC: &[u8; 4] = b"OMV3";
 
 impl Inst {
-    pub fn load(module: Arc<Module>, id: &str, sample_rate: u32, max_frames: u32, state: Option<&[u8]>) -> Result<(Inst, Proc, String), String> {
+    pub fn load(module: Arc<Module>, id: &str, sample_rate: u32, max_frames: u32, state: Option<&[u8]>, ara: Option<&crate::proto::AraLoad>) -> Result<(Inst, Proc, String), String> {
         let cid = unhex(id).ok_or("no VST3 id")?;
         let f = module.factory()?;
         let mut name = String::new();
@@ -708,6 +715,15 @@ impl Inst {
         if unsafe { component.initialize(host_ptr) } != kResultOk {
             return Err("the component doesn't start".into());
         }
+        // ARA: binden direct na initialize, vóór de bussen en setActive (ARAVST3.h).
+        let ara = match ara {
+            Some(a) => {
+                let factory = ara_factory(&module, &name).ok_or("this plug-in has no ARA")?;
+                let comp = component.as_ptr() as *mut c_void;
+                Some(unsafe { crate::ara::Bound::new(factory, a, |doc| bind_ara(comp, doc)) }?)
+            }
+            None => None,
+        };
         let mut ctrl_cid: TUID = [0; 16];
         let controller = if unsafe { component.getControllerClassId(&mut ctrl_cid) } == kResultOk && ctrl_cid != [0; 16] && ctrl_cid != cid {
             let c = unsafe { ComPtr::<IEditController>::from_raw(create(&ctrl_cid, &iid(IEditController::IID)) as *mut IEditController) };
@@ -786,6 +802,7 @@ impl Inst {
             view: None,
             resize: Arc::new(Mutex::new(None)),
             run: Arc::new(RunLoop::default()),
+            ara,
         };
         if let Some(s) = state {
             inst.set_state(s);
@@ -928,6 +945,10 @@ impl Inst {
 
 impl Drop for Inst {
     fn drop(&mut self) {
+        // ARA: eerst de regions van de renderer af (het document gaat pas na het component weg).
+        if let Some(a) = self.ara.as_mut() {
+            a.detach();
+        }
         self.close_view();
         unsafe {
             self.processor.setProcessing(0);
@@ -944,6 +965,93 @@ impl Drop for Inst {
             self.component.terminate();
         }
     }
+}
+
+impl Inst {
+    /// ARA: renderen aan of uit (setProcessing en setActive); regions wisselen mag alleen als het uit staat.
+    pub fn set_rendering(&self, on: bool) {
+        unsafe {
+            if on {
+                self.component.setActive(1);
+                self.processor.setProcessing(1);
+            } else {
+                self.processor.setProcessing(0);
+                self.component.setActive(0);
+            }
+        }
+    }
+}
+
+// ARA in VST3 (ARAVST3.h): de fabriek is een eigen klasse in de module, de binding een interface op het component.
+const ARA_MAIN_FACTORY_CLASS: &str = "ARA Main Factory Class";
+const IMAIN_FACTORY: TUID = vst3::uid(0xDB2A1669, 0xFAFD42A5, 0xA82F864F, 0x7B6872EA);
+const IPLUGIN_ENTRY2: TUID = vst3::uid(0xCD9A5913, 0xC9EB46D7, 0x96CA53AD, 0xD1DB89F5);
+/// FUnknown plus één methode (IMainFactory::getFactory of IPlugInEntryPoint2::bindToDocumentControllerWithRoles).
+#[repr(C)]
+struct MainFactoryVtbl {
+    query: unsafe extern "system" fn(*mut c_void, *const c_char, *mut *mut c_void) -> tresult,
+    add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+    release: unsafe extern "system" fn(*mut c_void) -> u32,
+    get_factory: unsafe extern "system" fn(*mut c_void) -> *const crate::ara::api::ARAFactory,
+}
+#[repr(C)]
+struct Entry2Vtbl {
+    query: unsafe extern "system" fn(*mut c_void, *const c_char, *mut *mut c_void) -> tresult,
+    add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+    release: unsafe extern "system" fn(*mut c_void) -> u32,
+    bind: unsafe extern "system" fn(*mut c_void, crate::ara::api::Ref, i32, i32) -> *const crate::ara::api::ARAPlugInExtensionInstance,
+}
+
+/// Heeft deze module een ARA-fabriek? (Voor de scan: geen instantie nodig.)
+fn has_ara(f: &ComPtr<IPluginFactory>) -> bool {
+    (0..unsafe { f.countClasses() }).any(|i| {
+        let mut ci: PClassInfo = unsafe { std::mem::zeroed() };
+        (unsafe { f.getClassInfo(i, &mut ci) }) == kResultOk && cstr(&ci.category) == ARA_MAIN_FACTORY_CLASS
+    })
+}
+
+/// De ARA-fabriek van een module: die met de naam van de plug-in, anders de eerste.
+pub fn ara_factory(m: &Module, name: &str) -> Option<*const crate::ara::api::ARAFactory> {
+    let f = m.factory().ok()?;
+    let mut first = None;
+    for i in 0..unsafe { f.countClasses() } {
+        let mut ci: PClassInfo = unsafe { std::mem::zeroed() };
+        if unsafe { f.getClassInfo(i, &mut ci) } != kResultOk || cstr(&ci.category) != ARA_MAIN_FACTORY_CLASS {
+            continue;
+        }
+        let mut obj: *mut c_void = ptr::null_mut();
+        unsafe { f.createInstance(ci.cid.as_ptr(), IMAIN_FACTORY.as_ptr(), &mut obj) };
+        if obj.is_null() {
+            continue;
+        }
+        // SAFETY: een IMainFactory: FUnknown plus getFactory. De fabriek blijft geldig zolang de module geladen is.
+        let vt = unsafe { &**(obj as *const *const MainFactoryVtbl) };
+        let fac = unsafe { (vt.get_factory)(obj) };
+        unsafe { (vt.release)(obj) };
+        if fac.is_null() {
+            continue;
+        }
+        let pname = unsafe { std::ffi::CStr::from_ptr((*fac).plugInName) }.to_string_lossy().into_owned();
+        if pname == name {
+            return Some(fac);
+        }
+        first.get_or_insert(fac);
+    }
+    first
+}
+
+/// Het component aan het document binden (IPlugInEntryPoint2); null als het dat niet kan.
+fn bind_ara(component: *mut c_void, doc: &crate::ara::Document) -> *const crate::ara::api::ARAPlugInExtensionInstance {
+    let mut obj: *mut c_void = ptr::null_mut();
+    // SAFETY: elk VST3-object begint met de FUnknown-tabel.
+    let unk = unsafe { &**(component as *const *const Entry2Vtbl) };
+    if unsafe { (unk.query)(component, IPLUGIN_ENTRY2.as_ptr(), &mut obj) } != kResultOk || obj.is_null() {
+        return ptr::null();
+    }
+    let vt = unsafe { &**(obj as *const *const Entry2Vtbl) };
+    let ext = unsafe { (vt.bind)(obj, doc.controller(), crate::ara::api::ROLES_ALL, crate::ara::api::ROLES_ALL) };
+    unsafe { (vt.release)(obj) };
+    ext
 }
 
 impl Proc {

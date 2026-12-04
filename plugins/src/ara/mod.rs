@@ -6,6 +6,35 @@ pub mod doc;
 
 pub use doc::{bind_clap, clap_factory, Document, Model, RegionSpec, SourceSpec};
 
+/// Een plug-in-instantie gebonden aan zijn document (CLAP, VST3 of AU). Wie dit bewaart zet `detach` vóór de instantie
+/// weggaat, en laat het document pas daarna gaan (de spec eist die volgorde).
+pub struct Bound {
+    pub doc: Document,
+    pub ext: *const api::ARAPlugInExtensionInstance,
+    /// Hoe vaak de plug-in al zei dat iets veranderde (de motor hoort Dirty als dat getal oploopt).
+    pub seen: u32,
+}
+
+impl Bound {
+    /// Het document maken en `bind` laten binden (die geeft de extensie-instantie, of null).
+    ///
+    /// # Safety
+    /// `factory` is een geldige ARA-factory; `bind` bindt een instantie die nog niet rendert.
+    pub unsafe fn new(factory: *const api::ARAFactory, a: &crate::proto::AraLoad, bind: impl FnOnce(&Document) -> *const api::ARAPlugInExtensionInstance) -> Result<Bound, String> {
+        let archive = a.archive.as_deref().and_then(crate::host::b64_decode);
+        let mut doc = unsafe { Document::new(factory, &a.model, archive.as_deref()) }?;
+        let ext = bind(&doc);
+        if ext.is_null() {
+            return Err("the plug-in did not bind to ARA".into());
+        }
+        unsafe { doc.attach(ext) };
+        Ok(Bound { doc, ext, seen: 0 })
+    }
+    pub fn detach(&mut self) {
+        self.doc.detach(self.ext);
+    }
+}
+
 /// Het transport voor één buffer (CLAP): waar op de tijdlijn en of het loopt. Een ARA-renderer speelt zijn regions op
 /// deze plek; ook gewone plug-ins met tempo-sync gebruiken het.
 pub fn clap_transport(seconds: f64, quarters: f64, bpm: f64, sig: (u16, u16), playing: bool) -> clack_host::events::event_types::TransportEvent {

@@ -126,6 +126,29 @@ keten (inserts erna, fader, sends) blijft gewoon. Een ARA-plug-in die niet boven
    en na verplaatsen, binnen 1e-8 van de bron), `-p ohmydaw-plugins --example ara_bridge` (hostproces),
    `.qa-out/site/ara.mjs`. VST3 en AU (Melodyne) nog niet: stap 4.
 4. **VST3 en AU** (Melodyne): bindings, scan; proef met de test-plug-in als VST3 als de VST3-SDK te bouwen is, anders Jasper.
+   **Gebouwd** (app 0.152.0): VST3 (`vst3host.rs`): de klasse "ARA Main Factory Class" (`IMainFactory::getFactory`, de
+   fabriek met de naam van de plug-in), binden met `IPlugInEntryPoint2` op het component direct na `initialize`;
+   renderen uit en aan met `setProcessing`/`setActive` (`set_rendering`); de scan zet `ara:supported` als de module een
+   ARA-fabriek heeft. AU (`auhost.rs`): properties `AraF` (fabriek) en `AraE` (binding), vóór `AudioUnitInitialize`;
+   renderen uit en aan met `AudioUnitUninitialize`/`Initialize`; de scan opent alleen AU's van bekende ARA-makers even
+   (`ARA_MAKERS`, `has_ara`). Het document heet nu `ara::Bound` en is voor alle drie gelijk (`App::ara_of`). Testen: de
+   test-plug-in als CLAP, VST3 en AU door het echte hostproces (`ara_bridge -- <.clap|.vst3|.component>`), alle drie
+   monster voor monster gelijk; de AU via `OHMYDAW_AU_REGISTER` (het hostproces registreert de bundel bij zichzelf,
+   want de registrar op de Mini ziet AU's in de gebruikersmap niet). `plugins/ci/ara-testplugin.sh` bouwt nu alle drie.
+
+### Wat Jasper zelf moet testen (Melodyne staat niet op de Mini)
+
+Op de Mac met Melodyne (AU) en op Windows met Melodyne (VST3), elk met een opname van een paar maten zang:
+1. Setup > Plug-ins zoeken: Melodyne heeft het label ARA in de plug-in-kiezer.
+2. Rechtsklik op een region > "Edit in Melodyne": Melodyne staat als eerste insert, zijn venster opent op die region en
+   toont de noten (de analyse kan een paar seconden duren).
+3. Afspelen: je hoort de zang (via Melodyne), op de goede plek, ook na een sprong met de cursor en in een lus.
+4. Een noot verschuiven in Melodyne, afspelen: je hoort de verschoven noot.
+5. De region verschuiven in OhMyDAW: Melodyne volgt (de noten op de nieuwe plek).
+6. Project opslaan, de app sluiten en weer openen: de verschoven noot is er nog.
+7. Exporteren (Mix): de export klinkt zoals het afspelen.
+8. Daarna hetzelfde met RX Spectral Editing en VocAlign als die er zijn.
+Bij een fout graag een kort filmpje en de tekst onder Setup > Plug-ins (fouten per plug-in).
 
 ## Nog niet
 

@@ -126,15 +126,18 @@ mod imp {
         fn AudioUnitUninitialize(u: AudioUnit) -> OSStatus;
         fn AudioUnitSetProperty(u: AudioUnit, id: u32, scope: u32, elem: u32, data: *const c_void, size: u32) -> OSStatus;
         fn AudioUnitGetProperty(u: AudioUnit, id: u32, scope: u32, elem: u32, data: *mut c_void, size: *mut u32) -> OSStatus;
+        fn AudioUnitGetPropertyInfo(u: AudioUnit, id: u32, scope: u32, elem: u32, size: *mut u32, writable: *mut u8) -> OSStatus;
         fn AudioUnitRender(u: AudioUnit, flags: *mut u32, ts: *const TimeStamp, bus: u32, frames: u32, data: *mut BufferList) -> OSStatus;
         fn AudioUnitReset(u: AudioUnit, scope: u32, elem: u32) -> OSStatus;
         fn MusicDeviceMIDIEvent(u: AudioUnit, status: u32, data1: u32, data2: u32, offset: u32) -> OSStatus;
         fn AudioComponentInstantiate(c: AudioComponent, options: u32, handler: &block2::Block<dyn Fn(AudioUnit, OSStatus)>);
+        fn AudioComponentRegister(d: *const Desc, name: CFTypeRef, version: u32, factory: *const c_void) -> AudioComponent;
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
         fn CFRelease(x: CFTypeRef);
+        fn CFStringCreateWithCString(a: CFTypeRef, s: *const std::ffi::c_char, enc: u32) -> CFTypeRef;
         fn CFStringGetCString(s: CFTypeRef, buf: *mut u8, len: isize, enc: u32) -> bool;
         fn CFPropertyListCreateData(a: CFTypeRef, plist: CFTypeRef, format: isize, opts: usize, err: *mut CFTypeRef) -> CFTypeRef;
         fn CFPropertyListCreateWithData(a: CFTypeRef, data: CFTypeRef, opts: usize, format: *mut isize, err: *mut CFTypeRef) -> CFTypeRef;
@@ -213,7 +216,33 @@ mod imp {
     }
 
     /// Alle AU-effecten op deze Mac.
+    /// Alleen voor proeven (docs/ara.md): `OHMYDAW_AU_REGISTER=<bundel>|<factory>|<type>|<sub>|<maker>|<naam>` registreert
+    /// een AU-bundel bij dit proces zelf (`AudioComponentRegister`). Op een Mac zonder GUI-sessie ziet de registrar van het
+    /// systeem AU's in de gebruikersmap niet; zo is de ARA-testplug-in toch te laden. Zonder de variabele: niets.
+    fn register_from_env() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            let Ok(v) = std::env::var("OHMYDAW_AU_REGISTER") else { return };
+            let parts: Vec<&str> = v.split('|').collect();
+            let [bundle, symbol, kind, sub, maker, name] = parts[..] else { return };
+            let exe = std::path::Path::new(bundle).join("Contents/MacOS").join(std::path::Path::new(bundle).file_stem().unwrap_or_default());
+            // De bibliotheek blijft geladen zolang het proces leeft.
+            let Ok(lib) = (unsafe { libloading::Library::new(&exe) }) else { return };
+            let Ok(f) = (unsafe { lib.get::<*const c_void>(symbol.as_bytes()) }) else { return };
+            let factory = *f;
+            std::mem::forget(lib);
+            let (Some(k), Some(s), Some(m)) = (fourcc(kind), fourcc(sub), fourcc(maker)) else { return };
+            let d = Desc { kind: k, sub: s, maker: m, flags: 0, mask: 0 };
+            let cname = std::ffi::CString::new(name).unwrap_or_default();
+            unsafe {
+                let n = CFStringCreateWithCString(ptr::null(), cname.as_ptr(), 0x0800_0100);
+                AudioComponentRegister(&d, n, 0x0001_0000, factory);
+            }
+        });
+    }
+
     pub fn scan() -> Vec<PluginInfo> {
+        register_from_env();
         let mut out = vec![];
         for kind in ["aufx", "aumf", "aumu"] {
             let want = Desc { kind: fourcc(kind).unwrap(), ..Default::default() };
@@ -244,12 +273,37 @@ mod imp {
                     name: n,
                     vendor,
                     version: format!("{}.{}.{}", version >> 16, (version >> 8) & 0xff, version & 0xff),
-                    // aumu is een instrument (noten erin, geluid eruit).
-                    features: vec![if kind == "aumu" { "instrument" } else { "audio-effect" }.into()],
+                    // aumu is een instrument (noten erin, geluid eruit). ARA: zie `has_ara`.
+                    features: if kind == "aumu" {
+                        vec!["instrument".into()]
+                    } else if has_ara(c, &full) {
+                        vec!["audio-effect".into(), "ara:supported".into()]
+                    } else {
+                        vec!["audio-effect".into()]
+                    },
                 });
             }
         }
         out
+    }
+
+    /// Makers van ARA-plug-ins (Melodyne, RX, VocAlign, Auto-Tune, SpectraLayers ...). Alleen hun AU's openen we bij de
+    /// scan even om de ARA-property te vragen; honderden andere AU's openen zou de scan traag maken.
+    const ARA_MAKERS: &[&str] = &["Celemony", "iZotope", "Synchro Arts", "Antares", "Steinberg", "Hit'n'Mix", "Acon", "Sound Radix", "Zynaptiq", "Sonnox", "ARA SDK", "Mastering The Mix", "Sonible", "Waves"];
+
+    fn has_ara(c: AudioComponent, full: &str) -> bool {
+        if !ARA_MAKERS.iter().any(|m| full.starts_with(m)) {
+            return false;
+        }
+        let mut unit: AudioUnit = ptr::null_mut();
+        if unsafe { AudioComponentInstanceNew(c, &mut unit) } != 0 || unit.is_null() {
+            return false;
+        }
+        let mut size = 0u32;
+        let mut writable = 0u8;
+        let ok = unsafe { AudioUnitGetPropertyInfo(unit, PROP_ARA_FACTORY, GLOBAL, 0, &mut size, &mut writable) } == 0 && size as usize == std::mem::size_of::<AraFactoryProp>();
+        unsafe { AudioComponentInstanceDispose(unit) };
+        ok
     }
 
     /// Waar de render-callback zijn ingang vandaan haalt.
@@ -269,6 +323,8 @@ mod imp {
         v3: Option<Rc<RefCell<V3View>>>,
         /// Een AUv3 meldt pas later hoe groot zijn view is: de host past het venster aan.
         pub resize: Rc<RefCell<Option<(f64, f64)>>>,
+        /// ARA (docs/ara.md): het document en de binding. Achteraan: gaat pas weg na de AU.
+        pub ara: Option<crate::ara::Bound>,
     }
 
     /// Een AUv3-view die we aangevraagd hebben. `open` gaat uit bij sluiten: komt de view
@@ -392,7 +448,8 @@ mod imp {
     }
 
     impl Inst {
-        pub fn load(id: &str, sample_rate: u32, max_frames: u32, state: Option<&[u8]>) -> Result<(Inst, Proc, String), String> {
+        pub fn load(id: &str, sample_rate: u32, max_frames: u32, state: Option<&[u8]>, ara: Option<&crate::proto::AraLoad>) -> Result<(Inst, Proc, String), String> {
+            register_from_env();
             let parts: Vec<&str> = id.split(':').collect();
             let [k, s, m] = parts.as_slice() else { return Err("no AU id".into()) };
             let want = Desc { kind: fourcc(k).ok_or("id")?, sub: fourcc(s).ok_or("id")?, maker: fourcc(m).ok_or("id")?, ..Default::default() };
@@ -415,7 +472,35 @@ mod imp {
                 unit = instantiate_async(c)?;
             }
             let sr = sample_rate as f64;
-            let inst = Inst { unit, sr, view: None, v3: None, resize: Rc::new(RefCell::new(None)) };
+            // ARA (ARAAudioUnit.h): de fabriek en de binding zijn properties, vóór AudioUnitInitialize.
+            let ara = match ara {
+                Some(a) => {
+                    let mut fac = AraFactoryProp { magic: ARA_MAGIC, factory: ptr::null() };
+                    let mut size = std::mem::size_of::<AraFactoryProp>() as u32;
+                    let st = unsafe { AudioUnitGetProperty(unit, PROP_ARA_FACTORY, GLOBAL, 0, &mut fac as *mut _ as *mut c_void, &mut size) };
+                    if st != 0 || fac.factory.is_null() || fac.magic != ARA_MAGIC {
+                        unsafe { AudioComponentInstanceDispose(unit) };
+                        return Err("this plug-in has no ARA".into());
+                    }
+                    let bound = unsafe {
+                        crate::ara::Bound::new(fac.factory, a, |doc| {
+                            let mut b = AraBinding { magic: ARA_MAGIC, controller: doc.controller(), ext: ptr::null(), known: crate::ara::api::ROLES_ALL, assigned: crate::ara::api::ROLES_ALL };
+                            let mut size = std::mem::size_of::<AraBinding>() as u32;
+                            AudioUnitGetProperty(unit, PROP_ARA_BINDING, GLOBAL, 0, &mut b as *mut _ as *mut c_void, &mut size);
+                            b.ext
+                        })
+                    };
+                    match bound {
+                        Ok(b) => Some(b),
+                        Err(e) => {
+                            unsafe { AudioComponentInstanceDispose(unit) };
+                            return Err(e);
+                        }
+                    }
+                }
+                None => None,
+            };
+            let inst = Inst { unit, sr, view: None, v3: None, resize: Rc::new(RefCell::new(None)), ara };
             let mut proc_ = Proc { unit, input: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), side: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), clock: Box::new(Clock { t: std::cell::Cell::new(None), sr, was_playing: std::cell::Cell::new(false) }), sc_ch: 0, in_ch: 2, out_ch: 2, sample_time: 0.0, instrument: *k == "aumu", held: Default::default() };
             unsafe {
                 // Stereo, anders mono.
@@ -738,8 +823,44 @@ mod imp {
         *s.resize.borrow_mut() = Some((size.width, size.height));
     }
 
+    impl Inst {
+        /// ARA: renderen uit (AudioUnitUninitialize) en weer aan; regions wisselen mag alleen als het uit staat.
+        pub fn set_rendering(&self, on: bool) {
+            unsafe {
+                if on {
+                    AudioUnitInitialize(self.unit);
+                } else {
+                    AudioUnitUninitialize(self.unit);
+                }
+            }
+        }
+    }
+
+    /// ARAAudioUnit.h: `ARAAudioUnitFactory` en `ARAAudioUnitPlugInExtensionBinding` (gepakt zoals ARA: per byte op x86).
+    const ARA_MAGIC: u32 = u32::from_be_bytes(*b"Ara!");
+    const PROP_ARA_FACTORY: u32 = u32::from_be_bytes(*b"AraF");
+    const PROP_ARA_BINDING: u32 = u32::from_be_bytes(*b"AraE");
+    #[cfg_attr(target_arch = "x86_64", repr(C, packed))]
+    #[cfg_attr(not(target_arch = "x86_64"), repr(C))]
+    struct AraFactoryProp {
+        magic: u32,
+        factory: *const crate::ara::api::ARAFactory,
+    }
+    #[cfg_attr(target_arch = "x86_64", repr(C, packed))]
+    #[cfg_attr(not(target_arch = "x86_64"), repr(C))]
+    struct AraBinding {
+        magic: u32,
+        controller: crate::ara::api::Ref,
+        ext: *const crate::ara::api::ARAPlugInExtensionInstance,
+        known: i32,
+        assigned: i32,
+    }
+
     impl Drop for Inst {
         fn drop(&mut self) {
+            if let Some(a) = self.ara.as_mut() {
+                a.detach();
+            }
             self.close_view();
             unsafe {
                 AudioUnitUninitialize(self.unit);

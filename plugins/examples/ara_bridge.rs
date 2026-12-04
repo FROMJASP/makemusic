@@ -104,7 +104,6 @@ fn main() {
         signatures: vec![(4, 4, 0.0)],
     };
     let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("ohmydaw-plughost");
-    let b = Bridge::start(&exe, SR, BLOCK as u32).expect("host");
     let mut fails = 0;
     let mut check = |name: &str, ok: bool, extra: String| {
         if !ok {
@@ -112,15 +111,27 @@ fn main() {
         }
         println!("{} {name} {extra}", if ok { "OK  " } else { "FOUT" });
     };
-    let loaded = b
-        .load(LoadSpec { format: "clap".into(), path: path.to_string_lossy().into(), id: "org.ara-audio.examples.testplugin.clap".into(), state: None, ara: Some(AraLoad { model: model.clone(), archive: None }) })
-        .or_else(|_| {
-            // Een andere id in deze build: de eerste plug-in uit het bestand.
-            let (list, _) = ohmydaw_plugins::bridge::scan(&exe, &[path.parent().unwrap().to_string_lossy().into()]);
-            let p = list.into_iter().find(|p| p.path == path.to_string_lossy()).ok_or("niet gevonden".to_string())?;
-            b.load(LoadSpec { format: "clap".into(), path: p.path, id: p.id, state: None, ara: Some(AraLoad { model: model.clone(), archive: None }) })
-        })
-        .expect("laden");
+    // CLAP, VST3 of AU (uit de bestandsnaam); de id komt uit de scan, die ook het ARA-kenmerk moet zien. Een AU-bundel
+    // registreert het hostproces bij zichzelf (OHMYDAW_AU_REGISTER), want de registrar ziet hem op de Mini niet.
+    let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    let format = match ext.as_str() {
+        "vst3" => "vst3",
+        "component" => "au",
+        _ => "clap",
+    };
+    if format == "au" {
+        std::env::set_var("OHMYDAW_AU_REGISTER", format!("{}|TestAudioUnitFactory|aufx|AraT|ADeC|ARA SDK Examples: ARATestPlugIn", path.display()));
+    }
+    let b = Bridge::start(&exe, SR, BLOCK as u32).expect("host");
+    let (list, _) = ohmydaw_plugins::bridge::scan(&exe, &[path.parent().unwrap().to_string_lossy().into()]);
+    let want = std::fs::canonicalize(&path).unwrap_or(path.clone());
+    let p = list
+        .iter()
+        .find(|p| p.format == format && (format == "au" && p.id == "aufx:AraT:ADeC" || std::fs::canonicalize(&p.path).unwrap_or_else(|_| PathBuf::from(&p.path)) == want))
+        .cloned()
+        .unwrap_or_else(|| panic!("niet gevonden in de scan: {:?}", list.iter().map(|p| (&p.format, &p.path)).collect::<Vec<_>>()));
+    check("scan ziet ARA", p.features.iter().any(|f| f == "ara:supported"), format!("({format}: {})", p.features.join(",")));
+    let loaded = b.load(LoadSpec { format: format.into(), path: p.path, id: p.id, state: None, ara: Some(AraLoad { model: model.clone(), archive: None }) }).expect("laden");
     check("geladen als ARA", loaded.ara, format!("({}, {} in, {} uit)", loaded.name, loaded.inputs, loaded.outputs));
     let (w, e) = run(&b, loaded.slot, &model, 2.5);
     check("renderen via de host", w < 1e-6 && e > 1.0, format!("grootste afwijking {w:.2e}, signaal {e:.0}"));
