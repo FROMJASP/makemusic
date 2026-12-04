@@ -84,7 +84,8 @@ Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templa
    op de groepskop); fades nog niet.
 7. **Samenvoegen** (heal als het naadloos is, anders consolideren tot een nieuw bestand), **bijsnijden tot
    selectie of cursor**, **stilte strippen**, **tab to transient** en **snappen op nuldoorgang**. Transiënten
-   hebben we al (`src/lib/transients.ts`).
+   hebben we al (`src/lib/transients.ts`). Gebouwd 0.104.0 (`joinTrim.ts`: heal of consolideren, Join voor MIDI,
+   bijsnijden tot selectie en cursor, tab to transient); geen nuldoorgang (randen van 4 ms), stilte strippen zat al in PROCESS.
 8. **Tijd invoegen en weghalen** over het hele stuk, met tempo, markers en automation mee.
 9. Later: razor-gebieden zoals REAPER, effecten per region, transpose per region, muis per handeling instelbaar
    (past bij de sneltoetsen-templates), scrubben.

@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.104.0",
+    title: "Join, trim to selection, tab to transient",
+    items: [
+      "Select regions you split and press Cmd+J (Cmd+H in the Pro Tools set): they become one region again. Regions that do not line up are consolidated into a new audio file, and MIDI clips join into one clip.",
+      "Trim to selection (Alt+T, Cmd+T in the Pro Tools set) cuts every region and clip to your time selection. Alt+[ and Alt+] trim the start or end of a region to the cursor.",
+      "Press . or , to jump the cursor to the next or previous transient on the selected track (Tab in the Pro Tools and REAPER sets).",
+    ],
+    media: [{ src: "/devlog/regions-join.jpg", alt: "A region trimmed to the selection and two MIDI clips joined into one" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.103.0",
     title: "Capture MIDI and takes per loop",
     items: [

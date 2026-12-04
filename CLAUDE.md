@@ -621,6 +621,19 @@ nooit een tweede.
   `multi`) gaan op alle leden; bijsnijden van een stuk in `multi` zet dezelfde rand op de partners (`trimMulti`, undo
   "Trim"). Quantize nam groepsleden al mee (`quantizeTargets`). Nog niet: fades op de partners. Test:
   `.qa-out/site/editgroups.mjs` (`DEVLOG=1`).
+  **Stap 7, samenvoegen en bijsnijden** (app 0.104.0): rekenwerk in `src/lib/joinTrim.ts` (in `verify:theory`,
+  `scripts/verify-jointrim.ts`). Commando `joinRegions` (OhMyDAW, Logic, Ableton Mod+J; Pro Tools Mod+H): per spoor de
+  gekozen regions als één region als ze naadloos aansluiten (`healRegions`: zelfde take, aansluitend in tijd en bestand,
+  geen fade ertussen, zelfde volume, toon en elastic; undo "Heal"), anders consolideren via de motor
+  (`consolidateRegions` in offline.ts: droog, zonder inserts, fades en volume erin, nieuwe take "(consolidated)"); gekozen
+  MIDI-blokken als één blok (`joinMidiClips`, alleen wat in elk venster klonk). `trimToSelection` (OhMyDAW Alt+T, Pro Tools
+  Mod+T): regions en blokken op de sporen van de selectie tot de selectie (`trimRegionTo`, `trimClipTo`).
+  `trimStartToCursor`/`trimEndToCursor` (Alt+[ en Alt+], Logic ook, Pro Tools A en S): de gekozen stukken, of zonder keuze
+  het stuk onder de cursor op het gekozen spoor. `nextTransient`/`prevTransient` (OhMyDAW . en , ; Pro Tools Tab en
+  Alt+Tab; REAPER Tab en Shift+Tab): de cursor naar de volgende aanslag op het gekozen spoor (transiënten uit de motor,
+  plus het begin van MIDI-noten). TEMPLATE_REV 18, macOS-menu Edit, Join en Trim to selection ook in het regionmenu.
+  Keuze: geen snappen op nuldoorgang, want elke region heeft al randen van 4 ms (een knip klikt niet). Stilte strippen
+  zat al in PROCESS. Test: `.qa-out/site/regions7.mjs` (`DEVLOG=1`; consolideren zonder motor geeft de melding).
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

@@ -117,6 +117,23 @@ export async function bounceTrack(ctx: OfflineCtx, trackId: string, from: number
   return renderTrack(ctx, song, trackId, from, to, tail, { name, trackId }, tail > 0);
 }
 
+/**
+ * Consolideren (stap 7 van docs/regions-ux.md): de gekozen regions van maat `from` tot `to` als één nieuw bestand,
+ * droog (zonder inserts), met hun fades, volume en clip gain erin. Voor stukken die niet naadloos aansluiten.
+ */
+export async function consolidateRegions(ctx: OfflineCtx, trackId: string, from: number, to: number, regionIds: ReadonlySet<string>, name: string): Promise<{ take: Take; seconds: number; channels: number }> {
+  const base = unfrozen(ctx.song, trackId);
+  const keepIn = <T extends { id: string }>(list: T[] | undefined) => (list ?? []).filter((x) => regionIds.has(x.id));
+  const song: SongData = {
+    ...base,
+    tracks: tracksOf(base).map((t) => (t.id === trackId ? { ...t, inserts: [], instrument: undefined } : t)),
+    regions: { ...base.regions, [trackId]: keepIn(base.regions?.[trackId]) },
+    midiClips: { ...base.midiClips, [trackId]: [] },
+    drumClips: { ...base.drumClips, [trackId]: [] },
+  };
+  return renderTrack(ctx, song, trackId, from, to, 0, { name, trackId });
+}
+
 /** Wat een bewerking in de naam van de nieuwe take zet. */
 export type EditKind = "normalize" | "reverse" | "gain" | "fadeIn" | "fadeOut";
 

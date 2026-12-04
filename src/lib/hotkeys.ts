@@ -83,6 +83,12 @@ export const COMMANDS = [
   { id: "gridRelative", group: "edit" },
   { id: "musicalTyping", group: "edit" },
   { id: "captureMidi", group: "edit" },
+  { id: "joinRegions", group: "edit" },
+  { id: "trimToSelection", group: "edit" },
+  { id: "trimStartToCursor", group: "edit" },
+  { id: "trimEndToCursor", group: "edit" },
+  { id: "nextTransient", group: "edit" },
+  { id: "prevTransient", group: "edit" },
   { id: "gridCycle", group: "edit" },
   { id: "groupTracks", group: "tracks" },
   { id: "importAudio", group: "tracks" },
@@ -277,6 +283,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       musicalTyping: "Mod+Shift+K",
       // Capture MIDI: wat je net speelde zonder op opnemen te drukken (zoals Ableton).
       captureMidi: "Mod+Shift+C",
+      // Samenvoegen (heal of consolideren), bijsnijden tot selectie en cursor, naar de volgende of vorige aanslag.
+      joinRegions: "Mod+J", trimToSelection: "Alt+T", trimStartToCursor: "Alt+[", trimEndToCursor: "Alt+]", nextTransient: ".", prevTransient: ",",
     },
   },
   protools: {
@@ -298,6 +306,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       nudgeStartLeft: ["Alt+Num-", "Alt+,"], nudgeStartRight: ["Alt+Num+", "Alt+."], nudgeEndLeft: "Mod+Num-", nudgeEndRight: "Mod+Num+",
       // Shuffle F1, Slip F2, zoals de Edit Modes van Pro Tools.
       editShuffle: "F1", editSlip: "F2",
+      // Heal Separation, Trim to Selection, Trim Start/End to Insertion (A, S met Commands Keyboard Focus), Tab to Transient.
+      joinRegions: "Mod+H", trimToSelection: "Mod+T", trimStartToCursor: "A", trimEndToCursor: "S", nextTransient: "Tab", prevTransient: "Alt+Tab",
     },
   },
   logic: {
@@ -314,6 +324,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       musicalTyping: "Mod+K", mapping: "Alt+K",
       // Capture as Recording.
       captureMidi: "Shift+R",
+      // Join, Trim Region Start/End to Playhead.
+      joinRegions: "Mod+J", trimStartToCursor: "Alt+[", trimEndToCursor: "Alt+]",
     },
   },
   ableton: {
@@ -326,7 +338,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       toggleBrowser: "Mod+Alt+B", inspector: "Mod+Alt+I", toggleTracks: "Mod+Alt+T",
       // M zet de Computer MIDI Keyboard aan, zoals in Live.
       musicalTyping: "M",
-      captureMidi: "Mod+Shift+C",
+      captureMidi: "Mod+Shift+C", joinRegions: "Mod+J",
     },
   },
   cubase: {
@@ -346,6 +358,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       play: "Space", toStart: "Home", record: "Mod+R", loop: "R",
       toggleEditMix: "Mod+M", newMono: "Mod+T", split: "S", zoomIn: "=", zoomOut: "-", bounce: "Mod+Alt+R", duplicate: "Mod+D", toggleBrowser: "Mod+Alt+X",
       nudgeLeft: "Num4", nudgeRight: "Num6", editShuffle: "Alt+P", editRippleAll: "Alt+Shift+P",
+      // Move cursor to next/previous transient.
+      nextTransient: "Tab", prevTransient: "Shift+Tab",
     },
   },
 };
@@ -364,7 +378,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 17;
+export const TEMPLATE_REV = 18;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

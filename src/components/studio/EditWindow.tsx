@@ -91,7 +91,7 @@ import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
 import { buildSpec, canFreeze, frozenOf, takeSegments } from "@/lib/nativeSpec";
 import { useLink, setLink, linkTempo, setTempoLive } from "@/lib/link";
 import { LINK } from "@/i18n/link";
-import { bounceTrack, editRegionAudio, FREEZE_TAIL, FREEZE_TRACK, freezeTrack, soundParts, STRIP_DEFAULT, type EditKind, type OfflineCtx } from "@/lib/offline";
+import { bounceTrack, consolidateRegions, editRegionAudio, FREEZE_TAIL, FREEZE_TRACK, freezeTrack, soundParts, STRIP_DEFAULT, type EditKind, type OfflineCtx } from "@/lib/offline";
 import { OFFLINE } from "@/i18n/offline";
 import { FrozenMark } from "./FrozenMark";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
@@ -127,6 +127,7 @@ import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
 import { cleanEditMode, closeGaps, shiftAfter, type EditModeSet } from "@/lib/editMode";
 import { edgeFor, partnersOf, type Span } from "@/lib/editGroups";
+import { healRegions, joinMidiClips, nextTransient as nextHit, spanOf, trimClipTo, trimRegionTo } from "@/lib/joinTrim";
 import { captureRange, cleanTyping, lapClip, mergeRecorded, mergeTarget, pickLap, type TypingState } from "@/lib/midiRecord";
 import { noteIn } from "@/lib/noteInput";
 import { MusicalTyping } from "./MusicalTyping";
@@ -4307,6 +4308,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     return [
       { kind: "title", label: s.regionMenu },
       { label: s.cmds.split, disabled: !inside, hint: hot.label("split"), onClick: () => splitAtCursor() },
+      { label: s.appMenu.short.joinRegions, hint: hot.label("joinRegions"), onClick: () => void joinSelected() },
+      { label: s.appMenu.short.trimToSelection, disabled: !sel, hint: hot.label("trimToSelection"), onClick: () => trimToSelection() },
       {
         label: s.cmds.crossfade,
         disabled: !left,
@@ -4353,6 +4356,149 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * region wordt. Zonder selectie: de geselecteerde region op de cursor, of anders
    * elke region onder de cursor.
    */
+  // ---------------------------------------------------------------- samenvoegen en bijsnijden (regions stap 7)
+
+  /** De gekozen stukken per spoor: alles in `multi`, anders de gekozen region of het gekozen blok. */
+  function pickedPieces(): { regions: Map<string, string[]>; clips: Map<string, string[]> } {
+    const regions = new Map<string, string[]>();
+    const clips = new Map<string, string[]>();
+    const add = (m: Map<string, string[]>, t: string, id: string) => m.set(t, [...(m.get(t) ?? []), id]);
+    if (multi.size > 1) {
+      for (const k of multi) {
+        const [kind, tid, ...rest] = k.split(":");
+        if (kind === "r") add(regions, tid, rest.join(":"));
+        else add(clips, tid, rest.join(":"));
+      }
+    } else if (selRegion) add(regions, selRegion.trackId, selRegion.id);
+    else if (selClip) add(clips, selClip.trackId, selClip.id);
+    return { regions, clips };
+  }
+
+  /**
+   * Samenvoegen (Mod+J): per spoor de gekozen regions als één region als ze naadloos uit hetzelfde bestand komen
+   * (heal), anders als een nieuw bestand uit de motor (consolideren, droog, met fades en volume erin); gekozen
+   * MIDI-blokken als één blok.
+   */
+  async function joinSelected() {
+    const { regions, clips } = pickedPieces();
+    const d0 = dataRef.current;
+    const rt0 = regionTime(d0, takesRef.current);
+    const first = tracksOf(d0)[0]?.id ?? firstTrackId;
+    const healed: [string, string[], Region][] = [];
+    const joined: [string, string[], MidiClip][] = [];
+    const glue: { trackId: string; ids: Set<string>; from: number; to: number }[] = [];
+    for (const [tid, ids] of regions) {
+      const picked = regionsOf(d0, takesRef.current, tid, first).filter((x) => ids.includes(x.id) && !x.locked);
+      if (picked.length < 2) continue;
+      const h = healRegions(picked, rt0);
+      if (h) healed.push([tid, picked.map((x) => x.id), h]);
+      else glue.push({ trackId: tid, ids: new Set(picked.map((x) => x.id)), ...spanOf(picked, rt0) });
+    }
+    for (const [tid, ids] of clips) {
+      const picked = clipsIn(d0, tid).filter((c) => ids.includes(c.id) && !isDrumClip(c)) as MidiClip[];
+      const j = joinMidiClips(picked, timeMap(d0));
+      if (j) joined.push([tid, picked.map((c) => c.id), j]);
+    }
+    if (!healed.length && !joined.length && !glue.length) return setNotice(s.joinNeedTwo);
+    if (healed.length || joined.length) {
+      update((d) => {
+        for (const [tid, ids, h] of healed) {
+          const list = regionsOf(d, takesRef.current, tid, tracksOf(d)[0]?.id ?? first);
+          d.regions = { ...(d.regions ?? {}), [tid]: [...list.filter((x) => !ids.includes(x.id)), h].sort((a, b) => a.start - b.start) };
+        }
+        for (const [tid, ids, j] of joined) putClips(d, tid, [...clipsIn(d, tid).filter((c) => !ids.includes(c.id)), j].sort((a, b) => a.start - b.start));
+      }, healed.length ? "Heal" : "Join");
+      setMulti(new Set());
+      if (healed[0]) setSelRegion({ trackId: healed[0][0], id: healed[0][2].id });
+      else if (joined[0]) setSelClip({ trackId: joined[0][0], id: joined[0][2].id });
+    }
+    for (const g of glue) {
+      const tr = tracksOf(dataRef.current).find((t) => t.id === g.trackId);
+      const name = `${tr?.name ?? ""} ${s.consolidatedName}`.trim();
+      const got = await offlineRun(s.consolidating, () => consolidateRegions(offlineCtx(), g.trackId, g.from, g.to, g.ids, name));
+      if (!got) return;
+      const nid = crypto.randomUUID();
+      update((d) => {
+        const list = regionsOf(d, takesRef.current, g.trackId, tracksOf(d)[0]?.id ?? first);
+        d.regions = { ...(d.regions ?? {}), [g.trackId]: [...list.filter((x) => !g.ids.has(x.id)), { id: nid, takeId: got.take.id, start: g.from, offset: 0, length: got.seconds, fadeIn: 0, fadeOut: 0 }].sort((a, b) => a.start - b.start) };
+      }, "Consolidate");
+      setMulti(new Set());
+      setSelRegion({ trackId: g.trackId, id: nid });
+      await refreshTakes();
+    }
+  }
+
+  /** Bijsnijden tot de tijdselectie: regions en blokken op de sporen van de selectie die erover hangen. */
+  function trimToSelection() {
+    if (!sel) return setNotice(s.trimNeedSel);
+    const ids = rangeTracks.length ? rangeTracks.map((t) => t.id) : selected ? [selected] : [];
+    const { from, to } = sel;
+    update((d) => {
+      const rt = regionTime(d, takesRef.current);
+      const map = timeMap(d);
+      const first = tracksOf(d)[0]?.id ?? firstTrackId;
+      for (const tid of ids) {
+        const list = regionsOf(d, takesRef.current, tid, first);
+        if (list.length) d.regions = { ...(d.regions ?? {}), [tid]: list.map((x) => (x.locked ? x : (trimRegionTo(x, from, to, rt, sourceSeconds(x.takeId)) ?? x))) };
+        const cl = clipsIn(d, tid);
+        if (cl.length) putClips(d, tid, cl.map((c) => trimClipTo(c, from, to, map) ?? c));
+      }
+    }, "Trim to selection");
+  }
+
+  /** Begin of eind van de gekozen stukken (of het stuk onder de cursor op het gekozen spoor) tot de cursor. */
+  function trimToCursor(edge: "start" | "end") {
+    let { regions, clips } = pickedPieces();
+    const at = cursor;
+    if (!regions.size && !clips.size && selected) {
+      regions = new Map([[selected, regionsOf(data, takes, selected, firstTrackId).filter((x) => x.start < at && regionEnd(x, rtime) > at).map((x) => x.id)]]);
+      clips = new Map([[selected, clipsIn(data, selected).filter((c) => c.start < at && c.start + c.bars > at).map((c) => c.id)]]);
+    }
+    update((d) => {
+      const rt = regionTime(d, takesRef.current);
+      const map = timeMap(d);
+      const first = tracksOf(d)[0]?.id ?? firstTrackId;
+      for (const [tid, ids] of regions) {
+        const list = regionsOf(d, takesRef.current, tid, first);
+        d.regions = {
+          ...(d.regions ?? {}),
+          [tid]: list.map((x) => {
+            if (!ids.includes(x.id) || x.locked || !(x.start < at - 1e-6 && regionEnd(x, rt) > at + 1e-6)) return x;
+            return edge === "start" ? trimRegionStart(x, at, rt) : trimRegionEnd(x, at, rt, sourceSeconds(x.takeId));
+          }),
+        };
+      }
+      for (const [tid, ids] of clips) {
+        putClips(d, tid, clipsIn(d, tid).map((c) => {
+          if (!ids.includes(c.id) || !(c.start < at - 1e-6 && c.start + c.bars > at + 1e-6)) return c;
+          return edge === "start" ? clipStartTo(c, at, map) : clipEndTo(c, at);
+        }));
+      }
+    }, edge === "start" ? "Trim start" : "Trim end");
+  }
+
+  /** Tab to transient: de cursor naar de volgende (of vorige) aanslag op het gekozen spoor; MIDI-noten tellen ook. */
+  async function tabTransient(dir: 1 | -1) {
+    const tid = selRegion?.trackId ?? selClip?.trackId ?? selected;
+    if (!tid) return;
+    const times: number[] = [];
+    for (const c of clipsIn(data, tid)) if (!isDrumClip(c)) for (const n of audibleNotes(c, tmap)) times.push(tmap.barOfQ(tmap.qAt(c.start) + n.start));
+    if (native) {
+      for (const x of regionsOf(data, takes, tid, firstTrackId)) {
+        if (x.mute) continue;
+        const tv = await transientsOf(x.takeId);
+        if (!tv) continue;
+        for (let i = 0; i < tv.t.length; i++) {
+          const f = tv.t[i];
+          if (f < x.offset || f > x.offset + x.length || tv.s[i] < 0.1) continue;
+          times.push(barAfterFile(rtime, x, x.start, f - x.offset));
+        }
+      }
+    }
+    const to = nextHit(times, cursor, dir);
+    if (to !== null) setCursor(to);
+  }
+
   function splitAtCursor() {
     const cuts = sel ? [sel.from, sel.to] : [cursor];
     const audio = tracks.filter((t) => (t.kind ?? "audio") === "audio");
@@ -4611,6 +4757,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       gridRelative: () => setEditMode((m) => ({ ...m, gridRel: m.gridRel ? undefined : true })),
       musicalTyping: () => setTypingOn((v) => !v),
       captureMidi: () => void captureMidi(),
+      joinRegions: () => void joinSelected(),
+      trimToSelection: () => trimToSelection(),
+      trimStartToCursor: () => trimToCursor("start"),
+      trimEndToCursor: () => trimToCursor("end"),
+      nextTransient: () => void tabTransient(1),
+      prevTransient: () => void tabTransient(-1),
       spot: () => {
         if (view !== "edit") return;
         if (!inspector) setLayout(togglePanel(layoutNow(), "inspector"));
