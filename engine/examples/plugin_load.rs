@@ -47,7 +47,7 @@ fn main() {
         bypass: false,
         params: HashMap::new(),
         auto: HashMap::new(),
-        plugin: Some(PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None }),
+        plugin: Some(PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None, ara: None }),
         key: None,
         profile: None,
     };

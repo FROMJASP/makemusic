@@ -37,7 +37,7 @@ fn main() {
                 let (list, _) = scan_plugins(&[]);
                 let p = list.iter().find(|p| p.name.to_lowercase().contains(&w.to_lowercase()) && std::env::var("FORMAT").map(|f| f == p.format).unwrap_or(true)).expect("plug-in niet gevonden");
                 let state = std::env::var("STATE_IN").ok().and_then(|f| std::fs::read(f).ok()).map(|b| ohmydaw_plugins::proto::b64::encode(&b));
-                FxSpec { id: "p".into(), kind: "plugin".into(), bypass: false, params: HashMap::new(), auto: HashMap::new(), plugin: Some(PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state }), key: k , profile: None }
+                FxSpec { id: "p".into(), kind: "plugin".into(), bypass: false, params: HashMap::new(), auto: HashMap::new(), plugin: Some(PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state, ara: None }), key: k , profile: None }
             }
             None => FxSpec { id: "c".into(), kind: "comp".into(), bypass: false, params: HashMap::from([("threshold".into(), -30.0), ("ratio".into(), 12.0)]), auto: HashMap::new(), plugin: None, key: k , profile: None },
         }

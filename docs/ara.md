@@ -126,7 +126,7 @@ keten (inserts erna, fader, sends) blijft gewoon. Een ARA-plug-in die niet boven
    en na verplaatsen, binnen 1e-8 van de bron), `-p ohmydaw-plugins --example ara_bridge` (hostproces),
    `.qa-out/site/ara.mjs`. VST3 en AU (Melodyne) nog niet: stap 4.
 4. **VST3 en AU** (Melodyne): bindings, scan; proef met de test-plug-in als VST3 als de VST3-SDK te bouwen is, anders Jasper.
-   **Gebouwd** (app 0.152.0): VST3 (`vst3host.rs`): de klasse "ARA Main Factory Class" (`IMainFactory::getFactory`, de
+   **Gebouwd** (app 0.153.0; 0.151 en 0.152 hadden geen desktop-build): VST3 (`vst3host.rs`): de klasse "ARA Main Factory Class" (`IMainFactory::getFactory`, de
    fabriek met de naam van de plug-in), binden met `IPlugInEntryPoint2` op het component direct na `initialize`;
    renderen uit en aan met `setProcessing`/`setActive` (`set_rendering`); de scan zet `ara:supported` als de module een
    ARA-fabriek heeft. AU (`auhost.rs`): properties `AraF` (fabriek) en `AraE` (binding), vóór `AudioUnitInitialize`;

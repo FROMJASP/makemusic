@@ -14,7 +14,7 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
-    version: "0.152.0",
+    version: "0.153.0",
     title: "ARA in VST3 and Audio Unit",
     items: [
       "ARA plug-ins now work as VST3 and Audio Unit too, the formats Melodyne, RX and VocAlign come in. The plug-in browser marks them with ARA, and Edit in ... on a region opens them right on it.",

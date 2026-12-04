@@ -38,7 +38,7 @@ fn main() {
                 tracks: vec![TrackSpec {
                     notes,
                     ccs: if pedal { vec![(0.4, 0, 64, 127), (0.6, 0, 1, 100)] } else { vec![(0.6, 0, 1, 100)] },
-                    instrument: Some(InstrumentSpec::Plugin { plugin: PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None } }),
+                    instrument: Some(InstrumentSpec::Plugin { plugin: PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None, ara: None } }),
                     sends: vec![],
                     id: "a".into(),
                     volume_db: 0.0,

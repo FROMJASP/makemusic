@@ -33,7 +33,7 @@ fn main() {
     let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![tone])))]);
     let fx = |id: &str, kind: &str| FxSpec { id: id.into(), kind: kind.into(), bypass: false, params: HashMap::new(), auto: HashMap::new(), plugin: None, key: None , profile: None };
     let mut plug = fx("p", "plugin");
-    plug.plugin = Some(PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None });
+    plug.plugin = Some(PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None, ara: None });
     let spec = ArrangementSpec {
         tracks: vec![TrackSpec { notes: vec![], ccs: vec![], instrument: None, sends: vec![],
             id: "a".into(),
