@@ -32,6 +32,8 @@ export interface Note {
   voice?: number;
   /** Notatie: lettergreep onder de noot; eindigt op "-" als het woord doorloopt (notation/lyrics.ts). */
   lyric?: string;
+  /** Notatie: couplet 2 en verder onder elkaar (null: geen lettergreep in dat couplet). */
+  verses?: (string | null)[];
   /** Notatie: als schuine streep op de middelste lijn (ritme zonder toonhoogte, notation/score.ts). */
   slash?: boolean;
 }

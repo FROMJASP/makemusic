@@ -85,6 +85,7 @@ export function printLayout(d: SongData, title: string): { parts: PrintPart[]; f
         ...(n.voice ? { voice: n.voice } : {}),
         ...(n.art ? { art: n.art } : {}),
         ...(n.lyric ? { lyric: n.lyric } : {}),
+        ...(n.verses?.length ? { verses: n.verses } : {}),
         ...(n.slash ? { slash: true } : {}),
       }));
       const clip: MidiClip = { id: `print-${p.id}`, start: 0, bars: barCount, offset: 0, notes };

@@ -9,6 +9,13 @@ import * as at from "@coderline/alphatab";
 import { TUNINGS } from "../tunings";
 import { keyOfFifths, type XmlNote, type XmlOut } from "./musicxml";
 import type { TrackScore } from "./score";
+
+/** De regels liedtekst van een slag (alphaTab: een per couplet) als `lyric` en `verses`. */
+function lyricsOf(lines: (string | null | undefined)[]): { lyric?: string; verses?: (string | null)[] } {
+  const t = lines.map((l) => l?.trim() || null);
+  while (t.length && !t[t.length - 1]) t.pop();
+  return { ...(t[0] ? { lyric: t[0] } : {}), ...(t.length > 1 ? { verses: t.slice(1) } : {}) };
+}
 import { stringPitches } from "./tab";
 
 const TICKS = 960;
@@ -64,7 +71,9 @@ export function readGuitarPro(bytes: Uint8Array): XmlOut {
                 length: q6(len),
                 vel: VEL[dyn] ?? 90,
                 // Liedtekst per slag, op de bovenste noot van stem 1; "-" aan het eind laat het woord doorlopen.
-                ...(vi === 0 && staff === track.staves[0] && beat.lyrics?.[0]?.trim() && n.realValue === Math.max(...beat.notes.map((m) => m.realValue)) ? { lyric: beat.lyrics[0].trim() } : {}),
+                ...(vi === 0 && staff === track.staves[0] && beat.lyrics?.some((l) => l?.trim()) && n.realValue === Math.max(...beat.notes.map((m) => m.realValue))
+                  ? lyricsOf(beat.lyrics)
+                  : {}),
                 // Een slag als schuine streep (ritme).
                 ...(beat.slashed ? { slash: true } : {}),
                 // alphaTab telt snaar 1 als de laagste; wij de hoogste. De fret telt vanaf de capo.

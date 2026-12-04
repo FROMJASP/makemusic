@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.172.0",
+    title: "Verses and extender lines",
+    items: [
+      "Lyrics can have several verses under each other. While typing a lyric, the down and up arrows move to the same note in the next or previous verse.",
+      "Type _ after a syllable to hold it over the next note: an extender line runs under the melisma.",
+      "Lyrics from a note with headings like # Verse 1 and # Verse 2 put each verse on its own line.",
+      "Verses and extender lines go out and come back in MusicXML and Guitar Pro files.",
+    ],
+    media: [{ src: "/devlog/verses.jpg", alt: "Two numbered verses under a melody, the first with an extender line" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.171.0",
     title: "Full score and page numbers",
     items: [

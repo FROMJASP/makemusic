@@ -275,7 +275,31 @@ check(".mxl uitpakken", readMxl(zip), handXml);
 <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><lyric><syllabic>end</syllabic><text>one</text></lyric></note>
 <note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice></note>
 </measure></part></score-partwise>`);
-  check("lezen: begin, middle, end en een tweede couplet dat niet telt", mid.parts[0].notes.map((n) => n.lyric ?? null), ["ev-", "ery-", "one", null]);
+  check("lezen: begin, middle, end", mid.parts[0].notes.map((n) => n.lyric ?? null), ["ev-", "ery-", "one", null]);
+  // Het tweede couplet staat op D als verses[0]; de andere noten hebben geen tweede couplet.
+  check("lezen: het tweede couplet", mid.parts[0].notes.map((n) => n.verses ?? null), [null, ["x"], null, null]);
+
+  // Twee coupletten en een verlengstreep: couplet 1 "love_" op G (dan A en B zonder tekst) en "me" op C; couplet 2 "Oh"
+  // "my" op G en A. Couplet 2 op A is een losse lettergreep (single).
+  const two = writeMusicXml(
+    song([{ id: "p", name: "Voice", notes: [nt("a", 67, 0, 1, { lyric: "love_", verses: ["Oh"] }), nt("b", 69, 1, 1, { verses: ["my"] }), nt("c", 71, 2, 1), nt("d", 72, 3, 1, { lyric: "me" })] }]),
+  );
+  const lyrAll = [...two.matchAll(/<lyric number="(\d)">(.*?)<\/lyric>/g)].map(([, n, x]) => `${n}:${x}`);
+  check("twee coupletten geschreven", lyrAll, [
+    "1:<syllabic>single</syllabic><text>love</text><extend/>",
+    "2:<syllabic>single</syllabic><text>Oh</text>",
+    "2:<syllabic>single</syllabic><text>my</text>",
+    "1:<syllabic>single</syllabic><text>me</text>",
+  ]);
+  const back = readMusicXml(two).parts[0].notes;
+  check("twee coupletten terug", back.map((n) => [n.lyric ?? null, n.verses ?? null]), [["love_", ["Oh"]], [null, ["my"]], [null, null], ["me", null]]);
+  // Het einde van een verlengstreep (type="stop", zonder tekst) is geen lettergreep; een extend zonder type wel een streep.
+  const ext = readMusicXml(`<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>V</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><lyric number="1"><syllabic>single</syllabic><text>ah</text><extend type="start"/></lyric></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><lyric number="1"><extend type="stop"/></lyric></note>
+</measure></part></score-partwise>`);
+  check("verlengstreep lezen", ext.parts[0].notes.map((n) => n.lyric ?? null), ["ah_", null]);
 }
 
 // Drums (stap 9): hihat op elke tel (de laatste open), snare op 2 en 4, bassdrum een halve op 1; in G (de

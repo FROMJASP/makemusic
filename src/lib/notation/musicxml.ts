@@ -23,7 +23,7 @@ import { assignTab, defaultTuning, effectiveStaff, stringPitches, type TabPos } 
 import { parseXml, type El } from "../dawproject";
 import { artMark, artTexts, dynamicsOf, DYNS, DYN_VEL, type ArtMark, type Dyn } from "./dynamics";
 import type { ArtMap } from "../articulation";
-import { lyricText, syllabicOf } from "./lyrics";
+import { lyricText, setVerse, syllabicOf, verseCount, verseOf } from "./lyrics";
 import { drumAtStep, DRUM_NAMES } from "./drums";
 
 export const DIVISIONS = 48;
@@ -43,8 +43,10 @@ export interface XmlNote {
   voice?: number;
   /** Articulatie (id uit de expression map van het spoor). */
   art?: string;
-  /** Lettergreep; eindigt op "-" als het woord doorloopt (lyrics.ts). */
+  /** Lettergreep; eindigt op "-" als het woord doorloopt, op "_" met een verlengstreep (lyrics.ts). */
   lyric?: string;
+  /** Couplet 2 en verder. */
+  verses?: (string | null)[];
   /** Als schuine streep (`<notehead>slash</notehead>`, de toonhoogte blijft in het bestand). */
   slash?: boolean;
 }
@@ -152,9 +154,17 @@ export function writeMusicXml(inp: XmlIn): string {
     const texts = staves[0]
       ? artTexts(staves[0].bars.flatMap((evs, bi) => evs.filter((e) => e.heads.length && !e.cont && e.voice !== 2).map((e) => ({ q: inp.bars[bi].start + e.at, mark: markOf(e.heads[0].id) }))))
       : [];
-    // Liedtekst: de plaats in het woord volgt uit de lettergreep ervoor (op volgorde van tijd).
-    const sung = p.notes.filter((n) => n.lyric).sort((a, b) => a.start - b.start || b.pitch - a.pitch);
-    const lyricOf = new Map(sung.map((n, i) => [n.id, el("lyric", [el("syllabic", syllabicOf(sung[i - 1]?.lyric, n.lyric!)), el("text", esc(lyricText(n.lyric!)))], ' number="1"')]));
+    // Liedtekst per couplet: de plaats in het woord volgt uit de lettergreep ervoor (op volgorde van tijd); "_" is een
+    // verlengstreep.
+    const lyricOf = new Map<string, string>();
+    for (let v = 1; v <= verseCount(p.notes); v++) {
+      const sung = p.notes.filter((n) => verseOf(n, v)).sort((a, b) => a.start - b.start || b.pitch - a.pitch);
+      sung.forEach((n, i) => {
+        const l = verseOf(n, v)!;
+        const xml = el("lyric", [el("syllabic", syllabicOf(i ? verseOf(sung[i - 1], v) : undefined, l)), el("text", esc(lyricText(l))), l.endsWith("_") ? "<extend/>" : ""], ` number="${v}"`);
+        lyricOf.set(n.id, (lyricOf.get(n.id) ?? "") + xml);
+      });
+    }
     const all = tabStaff ? [...staves, tabStaff] : staves;
     const tabNo = staves.length + 1;
     const measures = inp.bars.map((b, bi) => {
@@ -509,10 +519,18 @@ export function readMusicXml(src: string): XmlOut {
           }
           const dyn = Number(c.a.dynamics);
           if (c.a.dynamics !== undefined) noteDyn = true;
-          // De eerste regel liedtekst; begin en middle lopen door naar de volgende lettergreep.
-          const ly = kids(c, "lyric").find((l) => !l.a.number || l.a.number === "1") ?? kid(c, "lyric");
-          const lyTxt = ly ? kids(ly, "text").map(text).join("").trim() : "";
-          const lySyl = ly ? text(kid(ly, "syllabic")) : "";
+          // Liedtekst per couplet (number, anders de volgorde); begin en middle lopen door naar de volgende lettergreep,
+          // een extend (niet het einde ervan) is een verlengstreep.
+          let sung: { lyric?: string; verses?: (string | null)[] } = {};
+          kids(c, "lyric").forEach((ly, li) => {
+            const v = Number.parseInt(ly.a.number ?? "", 10) > 0 ? Number.parseInt(ly.a.number!, 10) : li + 1;
+            const t = kids(ly, "text").map(text).join("").trim();
+            if (!t || v > 12) return;
+            const syl = text(kid(ly, "syllabic"));
+            const ext = kid(ly, "extend");
+            const tail = syl === "begin" || syl === "middle" ? "-" : ext && ext.a.type !== "stop" ? "_" : "";
+            sung = setVerse(sung, v, `${t}${tail}`);
+          });
           const n: XmlNote = {
             id: `x${pi}.${seq++}`,
             pitch,
@@ -522,7 +540,7 @@ export function readMusicXml(src: string): XmlOut {
             ...(p ? { spell: letter } : {}),
             ...(s > 0 && f >= 0 ? { tab: { s, f } } : {}),
             ...(second ? { voice: 2 } : {}),
-            ...(lyTxt ? { lyric: lySyl === "begin" || lySyl === "middle" ? `${lyTxt}-` : lyTxt } : {}),
+            ...sung,
             ...(text(kid(c, "notehead")) === "slash" ? { slash: true } : {}),
           };
           notes.push(n);
@@ -551,6 +569,7 @@ export function readMusicXml(src: string): XmlOut {
           const m = onStaff.find((n) => !n.tab && n.pitch === t.pitch && Math.abs(n.start - t.start) < 1e-6);
           if (m && t.tab) m.tab = t.tab;
           if (m && t.lyric && !m.lyric) m.lyric = t.lyric;
+          if (m && t.verses && !m.verses) m.verses = t.verses;
         }
         kept = onStaff;
       } else kept = onTab;

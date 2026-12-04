@@ -1294,6 +1294,12 @@ nooit een tweede.
   met `.scpageno` per deel geteld. Accolade en namen in `.scfull` (svg `.scbrace`). `print.align` laat een drumbalk de
   ruimte van de voortekening houden (los niet, en `breakSystems` rekent dan zonder). macOS-menu File > Print score…
   (`file:printScore`, handler in EditWindow).
+  Coupletten en verlengstrepen (app 0.172.0, notatielijst 3 stap 2): `Note.verses` (midi.ts, couplet 2 en verder; couplet 1
+  blijft `lyric`), `verseOf`/`setVerse`/`verseCount`/`versesFrom`/`extenders` in lyrics.ts. Een lettergreep op "_" houdt
+  aan tot het laatste begin zonder tekst erna. Editor: `lyr.v` is het couplet, pijl omlaag/omhoog wisselt, "_" slaat de
+  volgende noot over; regels `LYR_LINE` onder elkaar met "1." "2.". MusicXML `lyric number` per couplet plus `<extend/>`,
+  Guitar Pro `beat.lyrics`. Elke plek die noten kopieert neemt `verses` mee (songXml, partNotes, ScorePrint). Testen:
+  `verify-lyrics.ts`, `verify-musicxml.ts`, `verify-gp.ts`, `.qa-out/site/verses.mjs` (`DEVLOG=1`).
   Drums (app 0.169.0, stap 5, uitleg in docs/notatie.md onder Drums): sleutel `perc` en balk `drums` (layout.ts; geen
   voortekening). `src/lib/notation/drums.ts`: `DRUM_PLACES` (GM-noot naar plek, kop x/circleX/diamond, open hihat,
   stem 2 voor de voeten), `drumAtStep` (plek naar klank, gelijk: de hogere), `drumStepMove`. `buildScore` zet op een

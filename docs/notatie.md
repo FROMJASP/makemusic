@@ -142,9 +142,20 @@ streepje, met een streepje tussen de lettergrepen van één woord. Typen: L op e
 "-" naar de volgende binnen het woord, Shift+Tab terug, Backspace in een leeg veld wist en gaat terug, Enter klaar.
 Dubbelklik op een lettergreep bewerkt hem. "Lyrics from" in het notenmenu zet een notitie uit het Notes-paneel op de
 noten vanaf die noot: woorden op spaties, lettergrepen op "-", een losse "_" slaat een noot over (melisme), kopjes en
-regels tussen haken tellen niet (`src/lib/notation/lyrics.ts`). Eén couplet; meer regels en verlengstrepen nog niet.
+regels tussen haken tellen niet (`src/lib/notation/lyrics.ts`); een woord dat op "-" eindigt loopt door.
 
-MusicXML: `lyric number="1"` met `syllabic` (single, begin, middle, end) en `text`; lezen neemt het eerste couplet.
+**Verlengstrepen**: een lettergreep die op "_" eindigt houdt aan over de begins erna zonder lettergreep (`extenders`):
+een lijn van na de tekst tot het eind van de kop van de laatste zo'n noot. Typen: "_" zet hem en laat de volgende noot
+leeg, typen gaat verder op de noot daarna; "_" in een leeg veld houdt nog een noot langer aan. In een tekst: "Love _ me".
+
+**Coupletten**: couplet 1 is `Note.lyric`, 2 en verder `Note.verses` (null is geen lettergreep), elk een eigen regel
+onder de vorige met het nummer voor de eerste lettergreep ("1.", "2.") zodra er meer dan één is. Pijl omlaag en omhoog in
+het invoerveld gaan naar hetzelfde begin in het volgende of vorige couplet (tot 6). "Lyrics from" met kopjes "# Verse 1",
+"# Verse 2" (of Couplet, Vers, Strophe) zet elk couplet op zijn regel (`versesFrom`); andere kopjes tellen niet.
+
+MusicXML: `lyric number="n"` per couplet met `syllabic` (single, begin, middle, end), `text` en `<extend/>` voor een
+verlengstreep; lezen neemt elk couplet (zonder number de volgorde), een `extend type="stop"` zonder tekst is geen
+lettergreep. Guitar Pro: een regel per couplet (`beat.lyrics`).
 Guitar Pro (alphaTab) kent alleen de tekst per slag: het streepje gaat in de tekst mee ("Hap-"), zoals in Guitar Pro.
 
 ## Afdrukken en PDF

@@ -35,6 +35,7 @@
 :is(.studio .proll.score, .scoreprint) .sclyr { font: 15px/1 Georgia, "Times New Roman", serif; fill: #1b1b1d; cursor: var(--cur-text); }
 :is(.studio .proll.score, .scoreprint) svg .sclyr { pointer-events: auto; }
 :is(.studio .proll.score, .scoreprint) svg .sclyr.hy { pointer-events: none; }
+:is(.studio .proll.score, .scoreprint) .sclyrext { stroke: #1b1b1d; stroke-width: 1; fill: none; }
 :is(.studio .proll.score, .scoreprint) .sclyrin { position: absolute; width: 90px; height: 24px; padding: 0 4px; border: 1px solid var(--hl); border-radius: 4px; background: #fff; color: #1b1b1d; font: 15px Georgia, "Times New Roman", serif; text-align: center; outline: none; }
 
 /* Afdrukken (ScorePrint.tsx): alleen op papier te zien; titel, partijnaam, systemen die nooit breken. */
