@@ -16,6 +16,8 @@ export interface TrackScore extends Partial<ScoreSettings> {
   tuning?: string;
   /** Capo op deze fret (de tab telt vanaf de capo). */
   capo?: number;
+  /** Twee stemmen vanzelf scheiden (een noot die een langere andere noot overlapt); een eigen keuze per noot geldt altijd. */
+  voices?: boolean;
 }
 
 export const Q_CHOICES = [1, 0.5, 0.25, 0.125] as const;
@@ -46,6 +48,8 @@ export interface StaffEvent extends BarEvent {
   down: boolean;
   /** Vervolg van een boog: dezelfde noten als het vorige stuk. */
   cont: boolean;
+  /** Alleen in een maat met twee stemmen: 1 (steeltjes omhoog) of 2 (omlaag). */
+  voice?: 1 | 2;
 }
 
 export interface Staff {
@@ -55,65 +59,118 @@ export interface Staff {
 
 export interface ScoreNoteIn extends ScoreNote {
   spell?: number;
+  /** Eigen keuze van de stem (1 of 2). */
+  voice?: number;
+}
+
+/**
+ * De stem van elke noot (1 of 2). Een eigen keuze (`voice`) geldt altijd. Met `auto` scheidt hij lijnen die over
+ * elkaar heen liggen: begint een noot terwijl een eerder begonnen noot nog klinkt (allebei meer dan een halve
+ * rasterstap), dan gaat de lagere van de twee naar stem 2. Zo krijgt een gitaar met een doorklinkende bas, of een
+ * piano met een liggende bovenstem, twee stemmen; akkoorden (zelfde begin) blijven samen.
+ */
+export function splitVoices(notes: ScoreNoteIn[], auto: boolean, q = 0.25): Map<string, 1 | 2> {
+  const out = new Map<string, 1 | 2>();
+  for (const n of notes) out.set(n.id, n.voice === 2 ? 2 : 1);
+  if (!auto) return out;
+  const free = (n: ScoreNoteIn) => n.voice !== 1 && n.voice !== 2;
+  const sorted = [...notes].sort((a, b) => a.start - b.start || a.pitch - b.pitch);
+  const h = q / 2;
+  for (const n of sorted) {
+    const under = sorted.filter((m) => m.start < n.start - h && m.start + m.length > n.start + h);
+    if (!under.length) continue;
+    if (n.pitch > Math.max(...under.map((m) => m.pitch))) {
+      for (const m of under) if (free(m)) out.set(m.id, 2);
+    } else if (free(n)) out.set(n.id, 2);
+  }
+  return out;
+}
+
+/** Secunden in een akkoord: de ene kop naast de stok (stok omhoog de bovenste, omlaag de onderste). */
+function placeSides(heads: Head[], down: boolean) {
+  for (const x of heads) x.side = false;
+  const sorted = [...heads].sort((a, b) => a.step - b.step);
+  if (down) {
+    for (let j = sorted.length - 2; j >= 0; j--) if (sorted[j + 1].step - sorted[j].step === 1 && !sorted[j + 1].side) sorted[j].side = true;
+  } else {
+    for (let j = 1; j < sorted.length; j++) if (sorted[j].step - sorted[j - 1].step === 1 && !sorted[j - 1].side) sorted[j].side = true;
+  }
 }
 
 /**
  * De balken van een blok. `keyAt` geeft de toonsoort op een tel van de inhoud. Bij twee balken (piano) gaan de noten
  * vanaf de middelste C naar de bovenste.
  */
-export function buildScore(notes: ScoreNoteIn[], bars: ScoreBar[], keyAt: (q: number) => Key, kind: StaffKind | undefined, set: ScoreSettings): Staff[] {
+export function buildScore(
+  notes: ScoreNoteIn[],
+  bars: ScoreBar[],
+  keyAt: (q: number) => Key,
+  kind: StaffKind | undefined,
+  set: ScoreSettings,
+  opts: { voices?: boolean } = {},
+): Staff[] {
   const clefs = clefsFor(kind, notes.map((n) => n.pitch));
   const byId = new Map(notes.map((n) => [n.id, n]));
   return clefs.map((clef, i) => {
     const mine = clefs.length === 2 ? notes.filter((n) => (i === 0 ? n.pitch >= GRAND_SPLIT : n.pitch < GRAND_SPLIT)) : notes;
-    const evs = barEvents(mine, bars, set);
-    // De volgende andere toonhoogte voor de richting van een losse chromatische noot.
-    const flat = evs.flatMap((b, bi) => b.map((e) => ({ e, bi })));
-    const out: StaffEvent[][] = evs.map(() => []);
-    let prevTie: BarEvent | null = null;
-    flat.forEach(({ e, bi }, k) => {
-      const key = keyAt(bars[bi].start + e.at);
-      let heads: Head[] = [];
-      if (e.ids.length === 1) {
-        let next: number | undefined;
-        for (let j = k + 1; j < flat.length; j++) {
-          const p = flat[j].e.pitches[0];
-          if (p !== undefined && p !== e.pitches[0]) {
-            next = p;
-            break;
-          }
-        }
-        const sp = spellPitch(e.pitches[0], key, { next, spell: byId.get(e.ids[0])?.spell });
-        heads = [{ id: e.ids[0], pitch: e.pitches[0], spelled: sp, step: staffStep(sp, clef), acc: null, side: false }];
-      } else if (e.ids.length) {
-        const sps = spellChord(e.pitches, key, e.ids.map((id) => ({ spell: byId.get(id)?.spell })));
-        heads = e.ids.map((id, j) => ({ id, pitch: e.pitches[j], spelled: sps[j], step: staffStep(sps[j], clef), acc: null, side: false }));
-      }
-      const down = stemDown(heads.map((h) => h.step));
-      // Secunden in een akkoord: de ene kop naast de stok (stok omhoog de bovenste, omlaag de onderste).
-      const sorted = [...heads].sort((a, b) => a.step - b.step);
-      if (down) {
-        for (let j = sorted.length - 2; j >= 0; j--) if (sorted[j + 1].step - sorted[j].step === 1 && !sorted[j + 1].side) sorted[j].side = true;
-      } else {
-        for (let j = 1; j < sorted.length; j++) if (sorted[j].step - sorted[j - 1].step === 1 && !sorted[j - 1].side) sorted[j].side = true;
-      }
-      const cont = !!prevTie && prevTie.ids.join() === e.ids.join() && e.ids.length > 0;
-      prevTie = e.tie ? e : null;
-      out[bi].push({ ...e, heads, down, cont });
+    const vOf = splitVoices(mine, !!opts.voices, set.q);
+    const second = mine.filter((n) => vOf.get(n.id) === 2);
+    const lines = second.length ? [mine.filter((n) => vOf.get(n.id) !== 2), second] : [mine];
+    const perVoice = lines.map((list) => voiceEvents(list, bars, keyAt, clef, set, byId));
+    // Een maat met noten in stem 2: beide stemmen, steeltjes vast omhoog en omlaag. Anders alleen stem 1.
+    const out: StaffEvent[][] = bars.map((_, bi) => {
+      if (perVoice.length < 2 || !perVoice[1][bi].some((e) => e.heads.length)) return perVoice[0][bi];
+      const one = perVoice[0][bi].map((e) => ({ ...e, voice: 1 as const, down: false }));
+      const two = perVoice[1][bi].map((e) => ({ ...e, voice: 2 as const, down: true }));
+      return [...one, ...two].sort((a, b) => a.at - b.at || a.voice - b.voice);
     });
-    // Voortekens per maat; het vervolg van een boog krijgt er geen.
+    for (const bar of out) for (const e of bar) placeSides(e.heads, e.down);
+    // Voortekens per maat (beide stemmen in tijdsvolgorde); het vervolg van een boog krijgt er geen.
     out.forEach((bar, bi) => {
       const list = bar.flatMap((e) => e.heads);
       const accs = accidentalsInBar(list.map((h) => h.spelled), keyAt(bars[bi].start));
-      let i = 0;
+      let k = 0;
       for (const e of bar)
         for (const h of e.heads) {
-          h.acc = e.cont ? null : accs[i];
-          i++;
+          h.acc = e.cont ? null : accs[k];
+          k++;
         }
     });
     return { clef, bars: out };
   });
+}
+
+/** De stukken van één stem: spelling, plek op de balk, natuurlijke stokrichting en bogen. */
+function voiceEvents(mine: ScoreNoteIn[], bars: ScoreBar[], keyAt: (q: number) => Key, clef: Clef, set: ScoreSettings, byId: Map<string, ScoreNoteIn>): StaffEvent[][] {
+  const evs = barEvents(mine, bars, set);
+  // De volgende andere toonhoogte voor de richting van een losse chromatische noot.
+  const flat = evs.flatMap((b, bi) => b.map((e) => ({ e, bi })));
+  const out: StaffEvent[][] = evs.map(() => []);
+  let prevTie: BarEvent | null = null;
+  flat.forEach(({ e, bi }, k) => {
+    const key = keyAt(bars[bi].start + e.at);
+    let heads: Head[] = [];
+    if (e.ids.length === 1) {
+      let next: number | undefined;
+      for (let j = k + 1; j < flat.length; j++) {
+        const p = flat[j].e.pitches[0];
+        if (p !== undefined && p !== e.pitches[0]) {
+          next = p;
+          break;
+        }
+      }
+      const sp = spellPitch(e.pitches[0], key, { next, spell: byId.get(e.ids[0])?.spell });
+      heads = [{ id: e.ids[0], pitch: e.pitches[0], spelled: sp, step: staffStep(sp, clef), acc: null, side: false }];
+    } else if (e.ids.length) {
+      const sps = spellChord(e.pitches, key, e.ids.map((id) => ({ spell: byId.get(id)?.spell })));
+      heads = e.ids.map((id, j) => ({ id, pitch: e.pitches[j], spelled: sps[j], step: staffStep(sps[j], clef), acc: null, side: false }));
+    }
+    const down = stemDown(heads.map((h) => h.step));
+    const cont = !!prevTie && prevTie.ids.join() === e.ids.join() && e.ids.length > 0;
+    prevTie = e.tie ? e : null;
+    out[bi].push({ ...e, heads, down, cont });
+  });
+  return out;
 }
 
 const LETTER_PC = [0, 2, 4, 5, 7, 9, 11];

@@ -196,6 +196,31 @@ const zip = zipSync({
 });
 check(".mxl uitpakken", readMxl(zip), handXml);
 
+// Twee stemmen: E5 en D5 (halven) boven een hele C4; stem 1, terug naar het begin (backup 192), stem 2.
+{
+  const voices = (x: string) => [...x.matchAll(/<voice>(\d+)<\/voice>/g)].map((m) => m[1]);
+  let vx = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("e", 76, 0, 2), nt("d", 74, 2, 2), nt("c", 60, 0, 4)], score: { voices: true } }]));
+  check("twee stemmen: noten", summary(vx), ["E5 96 half", "D5 96 half", "C4 192 whole"]);
+  check("twee stemmen: voice 1, 1, 2", voices(vx), ["1", "1", "2"]);
+  check("twee stemmen: één backup van een maat", [...vx.matchAll(/<backup><duration>192<\/duration><\/backup>/g)].length, 1);
+  // Piano met een eigen stem 2 op de onderste balk: daar voice 5 (een rust van een maat) en voice 6.
+  vx = writeMusicXml(song([{ id: "p", name: "Piano", notes: [nt("h", 72, 0, 4), nt("l", 48, 0, 4, { voice: 2 })], score: { staff: "grand" } }]));
+  check("piano: stem 2 onder", summary(vx), ["C5 192 whole staff1", "rest 192 measure staff2", "C3 192 whole staff2"]);
+  check("piano: voice 1, 5, 6", voices(vx), ["1", "5", "6"]);
+  // Lezen: twee stemmen in een met de hand geschreven maat.
+  const two = readMusicXml(`<score-partwise><part-list><score-part id="P"><part-name>K</part-name></score-part></part-list><part id="P"><measure number="1">
+<attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+<note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice></note>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice></note>
+<backup><duration>8</duration></backup>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><voice>2</voice></note>
+</measure></part></score-partwise>`);
+  check("lezen: stem 2 op C4", two.parts[0].notes.map((n) => [n.pitch, n.start, n.length, n.voice ?? 1]), [[60, 0, 4, 2], [76, 0, 2, 1], [74, 2, 2, 1]]);
+  // Heen en terug.
+  const back = readMusicXml(writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("e", 76, 0, 2), nt("d", 74, 2, 2), nt("c", 60, 0, 4)], score: { voices: true } }])));
+  check("heen en terug met twee stemmen", back.parts[0].notes.map((n) => [n.pitch, n.voice ?? 1]), [[60, 2], [76, 1], [74, 1]]);
+}
+
 if (failures) {
   console.log(`\nmusicxml: ${failures} FOUT`);
   process.exit(1);

@@ -5,7 +5,7 @@ import { spellPitch, spellLine, spellChord, spelledName, accidentalsInBar, type 
 import type { Key } from "../src/lib/theory";
 import { staffStep, stepLetter, pitchAtStep, clefsFor, keySigSteps, stemDown, ledgers, clipBars } from "../src/lib/notation/layout";
 import { TimeMap } from "../src/lib/tempoMap";
-import { buildScore, moveDiatonic } from "../src/lib/notation/score";
+import { buildScore, moveDiatonic, splitVoices, type ScoreNoteIn } from "../src/lib/notation/score";
 import { barEvents, type ScoreBar, type ScoreSettings, type ScoreNote, type BarEvent } from "../src/lib/notation/rhythm";
 
 let failures = 0;
@@ -176,6 +176,40 @@ const heads = (st: ReturnType<typeof buildScore>[number]) => st.bars.flat().flat
 {
   const st = buildScore([sn(3, 2, 66, "a")], bars44(2), () => K("C"), "treble", S16);
   check("F# over de maatstreep: het vervolg zonder kruis", heads(st[0]), ["F#4@1#", "F#4@1"]);
+}
+
+// ---------------------------------------------------------------- twee stemmen
+
+{
+  const v = (ns: ScoreNoteIn[], auto = true) => {
+    const m = splitVoices(ns, auto);
+    return ns.map((n) => m.get(n.id));
+  };
+  // Gitaar met een doorklinkende bas: E3 heel, G4 B4 G4 B4 erboven; B4 begint terwijl E3 klinkt, dus de bas is stem 2.
+  const gtr = [sn(0, 4, 52, "bas"), sn(0, 1, 67, "a"), sn(1, 1, 71, "b"), sn(2, 1, 67, "c"), sn(3, 1, 71, "d")];
+  check("gitaar met bas: de bas wordt stem 2", v(gtr), [2, 1, 1, 1, 1]);
+  // Liggende bovenstem C5, daaronder E4 F4 G4: de binnenstem is stem 2.
+  check("liggende bovenstem", v([sn(0, 4, 72, "top"), sn(1, 1, 64, "a"), sn(2, 1, 65, "b"), sn(3, 1, 67, "c")]), [1, 2, 2, 2]);
+  // Een akkoord (zelfde begin) blijft samen in stem 1.
+  check("akkoord blijft één stem", v([sn(0, 4, 60, "a"), sn(0, 4, 64, "b"), sn(0, 4, 67, "c")]), [1, 1, 1]);
+  // Een eigen keuze geldt: de bas met stem 1 blijft stem 1; zonder vanzelf scheiden telt alleen stem 2 van een noot.
+  check("eigen keuze stem 1 blijft", v([{ ...sn(0, 4, 52, "bas"), voice: 1 }, sn(1, 1, 71, "b")]), [1, 1]);
+  check("zonder vanzelf: alleen eigen stem 2", v([sn(0, 4, 52, "bas"), { ...sn(1, 1, 71, "b"), voice: 2 }], false), [1, 2]);
+
+  type St = ReturnType<typeof buildScore>[number];
+  const brief = (st: St, bi: number) =>
+    st.bars[bi].map((e) => `${e.at}:${e.dur}:v${e.voice ?? "-"}:${e.down ? "d" : "u"}:${e.heads.length ? e.heads.map((h) => spelledName(h.spelled)).join("+") : "r"}`);
+  // E5 en D5 als halven boven een hele C4: stem 1 omhoog, stem 2 omlaag, op tijd gesorteerd.
+  let st = buildScore([sn(0, 2, 76, "e"), sn(2, 2, 74, "d"), sn(0, 4, 60, "c")], bars44(1), () => K("C"), "treble", S16, { voices: true });
+  check("twee stemmen in een maat", brief(st[0], 0), ["0:2:v1:u:E5", "0:4:v2:d:C4", "2:2:v1:u:D5"]);
+  // Maat 1 alleen C5 (gewone stok, omlaag), maat 2 alleen een eigen stem-2-noot A3: stem 1 krijgt daar een hele rust.
+  st = buildScore([sn(0, 4, 72, "c"), { ...sn(4, 2, 57, "a"), voice: 2 }], bars44(2), () => K("C"), "treble", S16);
+  check("maat zonder stem 2 blijft gewoon", brief(st[0], 0), ["0:4:v-:d:C5"]);
+  check("maat met alleen stem 2: rust voor stem 1", brief(st[0], 1), ["0:4:v1:u:r", "0:2:v2:d:A3", "2:2:v2:d:r"]);
+  // Secunde F4 G4 in stem 2: stok omlaag, dus de onderste kop (F4) naast de stok; los zou G4 naast de stok staan.
+  st = buildScore([sn(0, 4, 84, "top"), { ...sn(0, 4, 65, "f"), voice: 2 }, { ...sn(0, 4, 67, "g"), voice: 2 }], bars44(1), () => K("C"), "treble", S16);
+  const low = st[0].bars[0].find((e) => e.voice === 2)!;
+  check("secunde in stem 2: F4 naast de stok", low.heads.map((h) => `${spelledName(h.spelled)}:${h.side}`), ["F4:true", "G4:false"]);
 }
 
 check("over de balk: E4 een stap omhoog in C is F4", moveDiatonic(64, 1, K("C")), 65);

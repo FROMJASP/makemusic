@@ -41,7 +41,7 @@ export function readGuitarPro(bytes: Uint8Array): XmlOut {
       const strings = staff.isStringed && staff.showTablature ? staff.tuning : [];
       if (strings.length && !tabStaff) tabStaff = staff;
       for (const bar of staff.bars)
-        for (const voice of bar.voices)
+        bar.voices.forEach((voice, vi) => {
           for (const beat of voice.beats) {
             if (beat.isRest || Number(beat.graceType) !== 0) continue;
             const start = beat.absolutePlaybackStart / TICKS;
@@ -57,6 +57,7 @@ export function readGuitarPro(bytes: Uint8Array): XmlOut {
               }
               const dyn = Number(n.dynamics ?? beat.dynamics);
               const x: XmlNote = {
+                ...(vi > 0 ? { voice: 2 } : {}),
                 id: `g${seq++}`,
                 pitch: n.realValue,
                 start: q6(start),
@@ -69,6 +70,7 @@ export function readGuitarPro(bytes: Uint8Array): XmlOut {
               mine.set(n, x);
             }
           }
+        });
     }
     if (!notes.length) continue;
     const sc: TrackScore = {};

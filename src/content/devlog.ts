@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.164.0",
+    title: "Two voices on a staff",
+    items: [
+      "The score can show two voices on one staff: stems up for the top line, down for the bass or inner line, with their own rests.",
+      "Split voices separates a held bass under a moving melody by itself. Press V to move the selected notes to the other voice, or pick Voice in the note menu.",
+      "Voices go in and out of MusicXML and Guitar Pro files.",
+    ],
+    media: [{ src: "/devlog/voices.jpg", alt: "A guitar part with eighth notes above and a held bass note below in a second voice" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.163.0",
     title: "Turn audio into MIDI",
     items: [

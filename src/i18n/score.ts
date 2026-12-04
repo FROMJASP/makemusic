@@ -8,6 +8,9 @@ export const SC = {
   display: "Display quantize",
   triplets: "Triplets",
   clean: "Clean lengths",
+  voices: "Split voices",
+  voice: "Voice",
+  voiceAuto: "Auto",
   spellAs: (name: string) => `Spell as ${name}`,
   defaultSpelling: "Default spelling",
   remove: "Delete",
@@ -23,5 +26,5 @@ export const SC = {
   exportGp: "Export as Guitar Pro…",
   importFailed: "Could not read this score file.",
   imported: (n: number) => (n === 1 ? "Imported 1 part" : `Imported ${n} parts`),
-  hint: "Click to add a note. Drag to move. 2 to 7 set the length, . a dot, arrows move, Alt+arrow a half step.",
+  hint: "Click to add a note. Drag to move. 2 to 7 set the length, . a dot, arrows move, Alt+arrow a half step, V the other voice.",
 };

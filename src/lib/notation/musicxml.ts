@@ -32,6 +32,8 @@ export interface XmlNote {
   vel?: number;
   spell?: number;
   tab?: TabPos;
+  /** Stem 2 (steeltjes omlaag); zonder is het stem 1. */
+  voice?: number;
 }
 
 export interface XmlPartIn {
@@ -89,14 +91,14 @@ export function writeMusicXml(inp: XmlIn): string {
   const parts = inp.parts.map((p, pi) => {
     const set = scoreSettings(p.score);
     const kind = effectiveStaff(p.score);
-    const staves = buildScore(p.notes, inp.bars, inp.keyAt, kind, set);
+    const staves = buildScore(p.notes, inp.bars, inp.keyAt, kind, set, { voices: p.score?.voices });
     const byId = new Map(p.notes.map((n) => [n.id, n]));
     const tuning = p.score?.tuning ?? defaultTuning(p.score?.staff);
     const strings = stringPitches(tuning);
     const capo = p.score?.capo ?? 0;
     const tabOf = p.score?.tab ? assignTab(p.notes, strings, capo) : null;
     // De TAB-balk komt onder de notenbalken; zijn noten zijn die van één balk met alles erop.
-    const tabStaff = tabOf ? buildScore(p.notes, inp.bars, inp.keyAt, "treble", set)[0] : null;
+    const tabStaff = tabOf ? buildScore(p.notes, inp.bars, inp.keyAt, "treble", set, { voices: p.score?.voices })[0] : null;
     const all = tabStaff ? [...staves, tabStaff] : staves;
     const tabNo = staves.length + 1;
     const measures = inp.bars.map((b, bi) => {
@@ -143,46 +145,53 @@ export function writeMusicXml(inp: XmlIn): string {
       }
       all.forEach((st, si) => {
         if (si) out.push(el("backup", el("duration", dur(b.len))));
-        const voice = String(1 + 4 * si);
         const staffTag = all.length > 1 ? el("staff", String(si + 1)) : "";
         const isTab = st === tabStaff;
-        for (const e of st.bars[bi]) {
-          if (!e.heads.length) {
-            out.push(
-              el("note", [
-                el("rest", "", e.bar ? ' measure="yes"' : ""),
-                el("duration", dur(e.len)),
-                el("voice", voice),
-                e.bar ? "" : el("type", typeOf(e.dur)),
-                !e.bar && isDotted(e.dur) ? "<dot/>" : "",
-                e.tuplet !== undefined ? el("time-modification", [el("actual-notes", "3"), el("normal-notes", "2")]) : "",
-                staffTag,
-              ]),
-            );
-            continue;
+        // Stem 1, en als de maat een tweede stem heeft: terug naar het begin en stem 2 (voice 2, 6, ...).
+        const evs = st.bars[bi];
+        const second = evs.filter((e) => e.voice === 2);
+        const runs: [typeof evs, string][] = [[evs.filter((e) => e.voice !== 2), String(1 + 4 * si)]];
+        if (second.length) runs.push([second, String(2 + 4 * si)]);
+        runs.forEach(([list, voice], ri) => {
+          if (ri) out.push(el("backup", el("duration", dur(b.len))));
+          for (const e of list) {
+            if (!e.heads.length) {
+              out.push(
+                el("note", [
+                  el("rest", "", e.bar ? ' measure="yes"' : ""),
+                  el("duration", dur(e.len)),
+                  el("voice", voice),
+                  e.bar ? "" : el("type", typeOf(e.dur)),
+                  !e.bar && isDotted(e.dur) ? "<dot/>" : "",
+                  e.tuplet !== undefined ? el("time-modification", [el("actual-notes", "3"), el("normal-notes", "2")]) : "",
+                  staffTag,
+                ]),
+              );
+              continue;
+            }
+            e.heads.forEach((h, j) => {
+              const ties = [e.cont ? '<tie type="stop"/>' : "", e.tie ? '<tie type="start"/>' : ""].join("");
+              const tied = [e.cont ? '<tied type="stop"/>' : "", e.tie ? '<tied type="start"/>' : ""].join("");
+              const pos = isTab ? tabOf?.get(h.id) : undefined;
+              const n = byId.get(h.id);
+              out.push(
+                el("note", [
+                  j ? "<chord/>" : "",
+                  el("pitch", [el("step", LETTERS[h.spelled.letter]), h.spelled.alter ? el("alter", String(h.spelled.alter)) : "", el("octave", String(h.spelled.octave))]),
+                  el("duration", dur(e.len)),
+                  ties,
+                  el("voice", voice),
+                  el("type", typeOf(e.dur)),
+                  isDotted(e.dur) ? "<dot/>" : "",
+                  h.acc ? el("accidental", ACC[h.acc]) : "",
+                  e.tuplet !== undefined ? el("time-modification", [el("actual-notes", "3"), el("normal-notes", "2")]) : "",
+                  staffTag,
+                  tied || pos ? el("notations", [tied, pos ? el("technical", [el("string", String(pos.s)), el("fret", String(pos.f))]) : ""]) : "",
+                ], n?.vel && n.vel !== 90 && !e.cont ? ` dynamics="${Math.round((n.vel / 90) * 10000) / 100}"` : ""),
+              );
+            });
           }
-          e.heads.forEach((h, j) => {
-            const ties = [e.cont ? '<tie type="stop"/>' : "", e.tie ? '<tie type="start"/>' : ""].join("");
-            const tied = [e.cont ? '<tied type="stop"/>' : "", e.tie ? '<tied type="start"/>' : ""].join("");
-            const pos = isTab ? tabOf?.get(h.id) : undefined;
-            const n = byId.get(h.id);
-            out.push(
-              el("note", [
-                j ? "<chord/>" : "",
-                el("pitch", [el("step", LETTERS[h.spelled.letter]), h.spelled.alter ? el("alter", String(h.spelled.alter)) : "", el("octave", String(h.spelled.octave))]),
-                el("duration", dur(e.len)),
-                ties,
-                el("voice", voice),
-                el("type", typeOf(e.dur)),
-                isDotted(e.dur) ? "<dot/>" : "",
-                h.acc ? el("accidental", ACC[h.acc]) : "",
-                e.tuplet !== undefined ? el("time-modification", [el("actual-notes", "3"), el("normal-notes", "2")]) : "",
-                staffTag,
-                tied || pos ? el("notations", [tied, pos ? el("technical", [el("string", String(pos.s)), el("fret", String(pos.f))]) : ""]) : "",
-              ], n?.vel && n.vel !== 90 && !e.cont ? ` dynamics="${Math.round((n.vel / 90) * 10000) / 100}"` : ""),
-            );
-          });
-        }
+        });
       });
       return el("measure", out, ` number="${bi + 1}"`);
     });
@@ -305,6 +314,8 @@ export function readMusicXml(src: string): XmlOut {
     // Wachtende bogen per toonhoogte en stem.
     const open = new Map<string, XmlNote>();
     const staffOf = new Map<XmlNote, number>();
+    // De eerste stem die op een balk voorkomt is stem 1, elke andere stem 2.
+    const firstVoice = new Map<number, string>();
     kids(part, "measure").forEach((m, mi) => {
       let pos = mStart;
       let far = mStart;
@@ -365,6 +376,8 @@ export function readMusicXml(src: string): XmlOut {
           const pitch = (octave + 1) * 12 + LETTER_PC[letter] + alter;
           const voice = text(kid(c, "voice")) || "1";
           const staffNo = numOf(kid(c, "staff"), 1);
+          if (!firstVoice.has(staffNo)) firstVoice.set(staffNo, voice);
+          const second = firstVoice.get(staffNo) !== voice;
           const ties = kids(c, "tie").map((t) => t.a.type);
           const tech = kid(kid(c, "notations"), "technical");
           const s = numOf(kid(tech, "string"), 0);
@@ -386,6 +399,7 @@ export function readMusicXml(src: string): XmlOut {
             vel: Number.isFinite(dyn) && dyn > 0 ? Math.max(1, Math.min(127, Math.round((dyn / 100) * 90))) : 90,
             spell: letter,
             ...(s > 0 && f >= 0 ? { tab: { s, f } } : {}),
+            ...(second ? { voice: 2 } : {}),
           };
           notes.push(n);
           staffOf.set(n, staffNo);

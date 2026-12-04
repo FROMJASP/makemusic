@@ -89,6 +89,19 @@ gespeelde noot die 7 ms te vroeg was, blijft 7 ms te vroeg tot je hem aanraakt o
 - Maatstrepen en maatsoort uit de tempokaart (`SongData.meters`), voortekening uit de delen (`keySegments`).
 - Zelfde tijd als de tijdlijn: maat 1 van de partituur is maat 1 van het stuk, de playhead loopt mee.
 
+## Twee stemmen
+
+- Een balk kan twee stemmen hebben: stem 1 met steeltjes omhoog, stem 2 omlaag, elk met zijn eigen ritme, rusten en
+  bogen (zoals Dorico en MuseScore). Een maat zonder noten in stem 2 staat er gewoon, met steeltjes naar de plek.
+- Per noot een eigen keuze (`Note.voice`), of vanzelf (`TrackScore.voices`): begint een noot terwijl een eerder begonnen
+  noot nog klinkt (allebei meer dan een halve rasterstap), dan gaat de lagere van de twee naar stem 2. Zo staat een
+  doorklinkende bas onder een melodie en een liggende bovenstem boven een binnenstem; een akkoord blijft samen.
+- Rusten van stem 1 staan hoger, van stem 2 lager; liggen de stemmen een secunde of minder uit elkaar, dan schuift stem 1
+  een kop naar rechts. Een secunde in een akkoord volgt de vaste stokrichting.
+- MusicXML schrijft per balk voice 1 en 2 (op de tweede balk 5 en 6) met een backup ertussen; lezen neemt de eerste stem
+  van een balk als stem 1 en elke andere als stem 2. Guitar Pro via alphaTab net zo. Tab only toont het ritme van stem 1.
+- Nog niet: meer dan twee stemmen, een stem over twee balken van een piano.
+
 ## Tab
 
 - Aan in de kop met Tab: onder de notatie of alleen tab (`TrackSpec.score.tab`). Stemming per spoor
@@ -150,7 +163,7 @@ gespeelde noot die 7 ms te vroeg was, blijft 7 ms te vroeg tot je hem aanraakt o
    headless `tab.mjs`.
 4. MusicXML heen en terug (gebouwd); Guitar Pro via alphaTab (gebouwd).
 5. Ritme onder de tab bij Tab only (gebouwd). Tests: `verify-tab.ts`, headless `tab.mjs`.
-6. Meer stemmen per balk (stem 1 en 2, steeltjes omhoog en omlaag, rusten opzij).
+6. Twee stemmen per balk (gebouwd). Tests: `verify-notation.ts`, `verify-musicxml.ts`, `verify-gp.ts`, headless `voices.mjs`.
 7. Dynamiek (p tot ff, crescendo en decrescendo uit de aanslag), articulaties uit de expression map, liedtekst per noot.
 8. Afdrukken en PDF: pagina met titel, partijen, systemen per pagina en marges, via de printfunctie van het systeem.
 9. Drums uit Guitar Pro en MusicXML (percussiebalk, GM-map) en drumnotatie in de editor.

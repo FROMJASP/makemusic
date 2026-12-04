@@ -127,17 +127,17 @@ export function ScoreEditor({
   const to = bars.length ? bars[bars.length - 1].start + bars[bars.length - 1].len : 0;
   const shown = notes.filter((n) => n.start >= from - 1e-9 && n.start < to - 1e-9);
   const byId = new Map(notes.map((n) => [n.id, n]));
-  const scoreIn = shown.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, length: n.length, spell: n.spell }));
+  const scoreIn = shown.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, length: n.length, spell: n.spell, voice: n.voice }));
   // Tab (stap 3): snaar en fret per noot, onder de notatie of alleen.
   const tabMode = score.tab;
   const tuning = score.tuning ?? defaultTuning(score.staff);
   // Met tab en een balk op Auto: de sleutel van het instrument (gitaar en bas klinken een octaaf lager), zoals Guitar Pro.
   const staffKind = effectiveStaff(score);
-  const staves = buildScore(scoreIn, bars, keyAt, staffKind, set);
+  const staves = buildScore(scoreIn, bars, keyAt, staffKind, set, { voices: score.voices });
   const strings = stringPitches(tuning);
   const capo = score.capo ?? 0;
   const tabOf = tabMode ? assignTab(shown.map((n) => ({ id: n.id, start: n.start, pitch: n.pitch, tab: n.tab })), strings, capo) : null;
-  const tabStaff = tabMode ? buildScore(scoreIn, bars, keyAt, "treble", set)[0] : null;
+  const tabStaff = tabMode ? buildScore(scoreIn, bars, keyAt, "treble", set, { voices: score.voices })[0] : null;
   const noteStaves = tabMode === "only" ? [] : staves;
   const [tabFocus, setTabFocus] = useState<string | null>(null);
   const typed = useRef<{ id: string; text: string; t: number } | null>(null);
@@ -338,6 +338,10 @@ export function ScoreEditor({
       const dotted = (l: number) => isDotted(l);
       edit((n) => ({ ...n, length: dotted(n.length) ? (n.length * 2) / 3 : n.length * 1.5 }));
       lastLen.current = dotted(lastLen.current) ? (lastLen.current * 2) / 3 : lastLen.current * 1.5;
+    } else if (e.key.toLowerCase() === "v" && !mod && !e.altKey && sel.size) {
+      // V: de gekozen noten naar de andere stem.
+      const toTwo = clip.notes.some((n) => sel.has(n.id) && n.voice !== 2);
+      edit((n) => ({ ...n, voice: toTwo ? 2 : 1 }));
     } else if (e.key === "Escape") {
       setSel(new Set());
       setTabFocus(null);
@@ -367,6 +371,27 @@ export function ScoreEditor({
       });
     }
     if (n.spell !== undefined) items.push({ label: SC.defaultSpelling, onClick: () => commit(clip.notes.map((x) => (x.id === id ? dropSpell(x) : x))) });
+    const chosen = sel.has(id) ? sel : new Set([id]);
+    items.push({
+      kind: "choice",
+      label: SC.voice,
+      options: [
+        { label: SC.voiceAuto, value: 0 },
+        { label: "1", value: 1 },
+        { label: "2", value: 2 },
+      ],
+      value: n.voice === 1 || n.voice === 2 ? n.voice : 0,
+      onPick: (v) =>
+        commit(
+          clip.notes.map((x) => {
+            if (!chosen.has(x.id)) return x;
+            const out = { ...x };
+            if (v === 1 || v === 2) out.voice = v;
+            else delete out.voice;
+            return out;
+          }),
+        ),
+    });
     items.push({ kind: "sep" }, { label: SC.remove, onClick: () => commit(clip.notes.filter((x) => !(sel.has(x.id) || x.id === id))) });
     menu.open(e, items);
   };
@@ -492,7 +517,9 @@ export function ScoreEditor({
     );
     // Alleen tab: het ritme eronder, zoals Guitar Pro (steeltjes omlaag, strepen, punten, rusten, triolen).
     if (tabMode === "only")
-      tabStaff.bars.forEach((evs, bi) => {
+      tabStaff.bars.forEach((all, bi) => {
+        // Met twee stemmen het ritme van stem 1, zoals Guitar Pro.
+        const evs = all.filter((e) => e.voice !== 2);
         const r = tabRhythm(evs);
         const L = layout[bi];
         const b = bars[bi];
@@ -535,26 +562,38 @@ export function ScoreEditor({
     // Waardestrepen: per groep één richting en één hoogte.
     type Geo = { down: boolean; stemX: number; end: number; lo: number; hi: number };
     const geo = new Map<StaffEvent, Geo>();
+    // Twee stemmen een secunde of minder uit elkaar: stem 1 een kop naar rechts.
+    const shift = new Map<StaffEvent, number>();
+    for (const e of events) {
+      if (e.voice !== 1 || !e.heads.length) continue;
+      const o = events.find((x) => x.voice === 2 && x.heads.length && Math.abs(x.at - e.at) < 1e-6);
+      if (o && e.heads.some((h) => o.heads.some((k) => Math.abs(h.step - k.step) <= 1))) shift.set(e, HEAD);
+    }
+    const xAt = (e: StaffEvent) => xOfQ(b.start + e.at) + (shift.get(e) ?? 0);
     for (const e of events) {
       if (!e.heads.length) continue;
       const steps = e.heads.map((h) => h.step);
       const lo = Math.min(...steps);
       const hi = Math.max(...steps);
-      const x = xOfQ(b.start + e.at);
+      const x = xAt(e);
       let end = e.down ? yOf(si, lo) + STEM : yOf(si, hi) - STEM;
       if (e.down && end < yOf(si, 4)) end = yOf(si, 4);
       if (!e.down && end > yOf(si, 4)) end = yOf(si, 4);
       geo.set(e, { down: e.down, stemX: e.down ? x : x + HEAD, end, lo, hi });
     }
-    const groups = new Map<number, StaffEvent[]>();
-    for (const e of events) if (e.beam !== undefined && e.heads.length) (groups.get(e.beam) ?? groups.set(e.beam, []).get(e.beam)!).push(e);
+    const groups = new Map<string, StaffEvent[]>();
+    for (const e of events) {
+      if (e.beam === undefined || !e.heads.length) continue;
+      const k = `${e.voice ?? 0}:${e.beam}`;
+      (groups.get(k) ?? groups.set(k, []).get(k)!).push(e);
+    }
     for (const g of groups.values()) {
       const all = g.flatMap((e) => e.heads.map((h) => h.step));
-      const down = (Math.min(...all) + Math.max(...all)) / 2 >= 4;
+      const down = g[0].voice ? g[0].voice === 2 : (Math.min(...all) + Math.max(...all)) / 2 >= 4;
       let end = down ? -Infinity : Infinity;
       for (const e of g) {
         const G = geo.get(e)!;
-        const x = xOfQ(b.start + e.at);
+        const x = xAt(e);
         G.down = down;
         G.stemX = down ? x : x + HEAD;
         end = down ? Math.max(end, yOf(si, G.lo) + STEM) : Math.min(end, yOf(si, G.hi) - STEM);
@@ -571,24 +610,34 @@ export function ScoreEditor({
       }
     }
     // Triolen: een 3 boven de groep.
-    const trips = new Map<number, StaffEvent[]>();
-    for (const e of events) if (e.tuplet !== undefined) (trips.get(e.tuplet) ?? trips.set(e.tuplet, []).get(e.tuplet)!).push(e);
+    const trips = new Map<string, StaffEvent[]>();
+    for (const e of events) {
+      if (e.tuplet === undefined) continue;
+      const k = `${e.voice ?? 0}:${e.tuplet}`;
+      (trips.get(k) ?? trips.set(k, []).get(k)!).push(e);
+    }
     for (const [t, g] of trips) {
-      const xs = g.map((e) => xOfQ(b.start + e.at));
-      const tops = g.map((e) => (geo.get(e) ? Math.min(geo.get(e)!.end, yOf(si, geo.get(e)!.hi)) : yOf(si, 8)));
-      const y = Math.min(yOf(si, 8), ...tops) - 1.2 * SP;
+      const xs = g.map(xAt);
+      // Stem 2: de 3 onder de groep.
+      const below = g[0].voice === 2;
+      const ys = g.map((e) => (geo.get(e) ? (below ? Math.max(geo.get(e)!.end, yOf(si, geo.get(e)!.lo)) : Math.min(geo.get(e)!.end, yOf(si, geo.get(e)!.hi))) : yOf(si, below ? 0 : 8)));
+      const y = below ? Math.max(yOf(si, 0), ...ys) + 2.2 * SP : Math.min(yOf(si, 8), ...ys) - 1.2 * SP;
       drawn.push(<text key={`tp${si}:${bi}:${t}`} className="scg small" x={(Math.min(...xs) + Math.max(...xs) + HEAD) / 2} y={y} textAnchor="middle">{GLYPH.three}</text>);
     }
 
     events.forEach((e, k) => {
-      const x = xOfQ(b.start + e.at);
+      const x = xAt(e);
       const key = `${si}:${bi}:${k}`;
       if (!e.heads.length) {
         const bv = baseOf(e.dur);
         const glyph = e.bar ? REST[0][1] : (REST.find(([v]) => Math.abs(v - bv) < 1e-6) ?? REST[REST.length - 1])[1];
         const rx = e.bar ? L.x + L.pre + (b.len * ppq) / 2 - 0.7 * SP : x;
-        drawn.push(<text key={`r${key}`} className="scg rest" x={rx} y={yOf(si, e.bar || bv >= 4 ? 6 : 4)}>{glyph}</text>);
-        if (!e.bar && isDotted(e.dur)) drawn.push(<text key={`rd${key}`} className="scg" x={rx + 1.6 * SP} y={yOf(si, 5)}>{GLYPH.dot}</text>);
+        // Met twee stemmen: rusten van stem 1 hoger, van stem 2 lager.
+        const whole = e.bar || bv >= 4;
+        const half = !whole && bv >= 2;
+        const ry = e.voice === 1 ? (whole ? 8 : half ? 6 : 8) : e.voice === 2 ? (whole ? 2 : half ? 2 : 0) : whole ? 6 : 4;
+        drawn.push(<text key={`r${key}`} className="scg rest" data-voice={e.voice ?? ""} x={rx} y={yOf(si, ry)}>{glyph}</text>);
+        if (!e.bar && isDotted(e.dur)) drawn.push(<text key={`rd${key}`} className="scg" x={rx + 1.6 * SP} y={yOf(si, ry + 1)}>{GLYPH.dot}</text>);
         return;
       }
       const G = geo.get(e)!;
@@ -611,13 +660,24 @@ export function ScoreEditor({
             data-id={h.id}
             data-n={spelledName(h.spelled)}
             data-acc={h.acc ?? ""}
+            data-voice={e.voice ?? ""}
             x={hx}
             y={yOf(si, h.step)}
-            onPointerDown={(ev) => downHead(ev, h.id)}
-            onContextMenu={(ev) => headMenu(ev, h.id)}
           >
             {glyph}
           </text>,
+          // Klikvlak zo groot als de kop: het tekstvak van een glyph is veel hoger en ving klikken op andere koppen.
+          <rect
+            key={`hh${key}:${h.id}`}
+            className="hhit"
+            data-id={h.id}
+            x={hx - 0.15 * SP}
+            y={yOf(si, h.step) - 0.6 * SP}
+            width={hw + 0.3 * SP}
+            height={1.2 * SP}
+            onPointerDown={(ev) => downHead(ev, h.id)}
+            onContextMenu={(ev) => headMenu(ev, h.id)}
+          />,
         );
         if (isDotted(e.dur)) drawn.push(<text key={`d${key}:${h.id}`} className="scg" x={x + hw + 0.4 * SP} y={yOf(si, h.step % 2 === 0 ? h.step + 1 : h.step)}>{GLYPH.dot}</text>);
       }
@@ -630,8 +690,11 @@ export function ScoreEditor({
       }
       // Bogen naar het volgende stuk (ook over de maatstreep).
       if (e.tie) {
-        const next = events[k + 1] ?? staves[si].bars[bi + 1]?.[0];
-        const nb = events[k + 1] ? b : bars[bi + 1];
+        // Het volgende stuk van dezelfde stem, ook in de volgende maat.
+        const same = (o: StaffEvent) => (o.voice ?? 1) === (e.voice ?? 1);
+        const here = events.slice(k + 1).find(same);
+        const next = here ?? staves[si].bars[bi + 1]?.find(same);
+        const nb = here ? b : bars[bi + 1];
         if (next && nb) {
           const x2 = xOfQ(nb.start + next.at) - 0.2 * SP;
           for (const h of e.heads) {
@@ -691,6 +754,9 @@ export function ScoreEditor({
             <button key={q} className={`b dark ${set.q === q ? "on" : ""}`} onClick={() => onScore({ ...score, q })}>{Q_LABEL[q]}</button>
           ))}
           <button className={`b dark ${set.tuplets ? "on" : ""}`} title={SC.triplets} aria-pressed={set.tuplets} onClick={() => onScore({ ...score, tuplets: !set.tuplets })}>3</button>
+          <button className={`b dark scvoices ${score.voices ? "on" : ""}`} title={SC.voices} aria-pressed={!!score.voices} onClick={() => onScore({ ...score, voices: !score.voices || undefined })}>
+            <svg width="14" height="12" viewBox="0 0 14 12" aria-hidden><circle cx="4" cy="3" r="2.2" fill="currentColor" /><path d="M6.2 3V-1" stroke="currentColor" strokeWidth="1.2" /><circle cx="10" cy="9" r="2.2" fill="currentColor" /><path d="M7.8 9v4" stroke="currentColor" strokeWidth="1.2" /></svg>
+          </button>
         </span>
         <button
           className={`b dark ${tabMode ? "on" : ""}`}

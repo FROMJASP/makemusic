@@ -67,6 +67,15 @@ check("piano: beide handen, geen tab", [brief(read.parts[0].notes), read.parts[0
 // E3 = 52: de D-snaar fret 2.
 check("gitaar ernaast", brief(read.parts[1].notes), [[52, 0, 4, "4/2"]]);
 
+// 8. Gitaar met een doorklinkende bas (vanzelf twee stemmen): de lage E2 (snaar 6 open) komt terug als stem 2,
+// de B3's (snaar 2 open) als stem 1.
+read = readGuitarPro(gp([{ id: "g", name: "Guitar", notes: [nt("e", 40, 0, 4), nt("a", 59, 0, 1), nt("b", 59, 1, 1), nt("c", 59, 2, 1), nt("d", 59, 3, 1)], score: { tab: "with", voices: true } }]));
+check(
+  "twee stemmen terug",
+  read.parts[0].notes.map((n) => [n.pitch, n.start, n.length, n.tab ? `${n.tab.s}/${n.tab.f}` : null, n.voice ?? 1]),
+  [[40, 0, 4, "6/0", 2], [59, 0, 1, "2/0", 1], [59, 1, 1, "2/0", 1], [59, 2, 1, "2/0", 1], [59, 3, 1, "2/0", 1]],
+);
+
 if (failures) {
   console.log(`\ngp: ${failures} FOUT`);
   process.exit(1);

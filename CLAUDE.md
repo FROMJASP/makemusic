@@ -1249,6 +1249,15 @@ nooit een tweede.
   Ritme onder "Tab only" (app 0.161.0, notatielijst 2 stap 1): `src/lib/notation/tabRhythm.ts` (`tabRhythm` per maat: steeltje
   geen/kort/heel, vlaggetjes, punt, rusten, triolen; `beamSegments`, ook gebruikt door de notenbalk), getekend onder de
   onderste snaar zoals Guitar Pro (`data-dur`, rusten `data-rest`). Een boog houdt zijn steeltje, zonder getal.
+  Twee stemmen (app 0.164.0, stap 2): `Note.voice` (1 of 2, eigen keuze) en `TrackScore.voices` (knop `.scvoices`: vanzelf
+  scheiden met `splitVoices` in score.ts: begint een noot terwijl een eerder begonnen noot nog klinkt, dan gaat de lagere
+  naar stem 2). `buildScore(..., { voices })` rekent per stem en zet in een maat met stem 2 `StaffEvent.voice` en vaste
+  steeltjes (1 omhoog, 2 omlaag); een maat zonder stem 2 blijft gewoon. Editor: V zet de gekozen noten in de andere stem,
+  menu op een noot Voice Auto/1/2, rusten hoger en lager, stem 1 een kop opzij bij een secunde. Koppen hebben een eigen
+  klikvlak (`.hhit`): het tekstvak van een glyph ving klikken op andere koppen. MusicXML: per balk voice 1+4n en 2+4n
+  met een backup; lezen: de eerste stem van een balk is 1, elke andere 2. Guitar Pro: de tweede stem van alphaTab is
+  stem 2. Tab only toont het ritme van stem 1. Testen: `verify-notation.ts`, `verify-musicxml.ts`, `verify-gp.ts`,
+  `.qa-out/site/voices.mjs` (`DEVLOG=1`).
   **MusicXML** (app 0.158.0, stap 4): `src/lib/notation/musicxml.ts` (`writeMusicXml`, `readMusicXml`, `readMxl`; divisions
   48; schrijft wat `buildScore` tekent, tab als `technical` met stemming en capo in `staff-details`, fret vanaf de capo)
   en `songXml.ts` (`songToXml`: sporen met MIDI-blokken zonder drumkit, maten en tempo uit de kaart, geen ramps;

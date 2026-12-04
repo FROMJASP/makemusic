@@ -28,6 +28,8 @@ export interface Note {
   spell?: number;
   /** Tab: zelf gekozen snaar (1 is de hoogste) en fret vanaf de capo; telt alleen zolang hij de toonhoogte geeft (notation/tab.ts). */
   tab?: { s: number; f: number };
+  /** Notatie: zelf gekozen stem (1 steeltjes omhoog, 2 omlaag); zonder rekent de editor hem uit (notation/score.ts). */
+  voice?: number;
 }
 
 /** Een punt van een expressielijn: `at` in tellen vanaf het begin van de noot. */
