@@ -50,10 +50,29 @@ Major, Minor). In het insertmenu onder VOICE, in de browser bij de stemeffecten 
 variant `tune` -112 dB (motor tegen export), de motortests en `verify-tune.ts` corrigeren 30 cent te hoog naar binnen
 5 cent, half corrigeren geeft de helft. Niet gemeten met een echte stem.
 
+## Stap 2: grafisch per noot (plan)
+
+Zoals Melodyne, Flex Pitch in Logic en VariAudio in Cubase: de toonhoogte van een region als lijn, de noten als blokken
+erop, en per noot bijsturen. Regionmenu > **Edit pitch…** opent een venster over de region.
+
+- **Analyse** in de motor (`engine/src/pitchedit.rs`, commando `engine_take_pitch`): YIN zoals Tune, maar op een
+  versie op ongeveer 16 kHz (sneller, voor zang genoeg) met een stap van 8 ms: per stap de toon in Hz of 0 (geen toon).
+- **Noten** op het scherm (`src/lib/pitchEdit.ts`, zonder React, nagerekend in `scripts/verify-pitchedit.ts`): een
+  stuk met toon wordt een noot; een nieuwe noot begint als de toon minstens 4 stappen meer dan 0,75 halve toon van het
+  midden van de noot afwijkt. Te korte stukjes (minder dan 3 stappen) tellen niet.
+- **Bijsturen per noot**: slepen omhoog of omlaag verschuift (op halve tonen, Alt vrij), pijltjes ook; **Snap**
+  zet het midden van de noot op de dichtstbijzijnde toon; **Straighten** (0 tot 100%) trekt drift en vibrato naar het
+  midden. Gekozen noten, of alle als niets gekozen is.
+- **Vastzetten** zoals PROCESS (AudioSuite): **Apply** laat de motor de region opnieuw uitrekenen met een kromme van
+  verhoudingen per stap (`EditOp::PitchCurve`, dezelfde twee leeskoppen als Tune, pitch-synchroon), als nieuwe take; de
+  region speelt die, het origineel blijft, één undo-stap.
+
+Gebouwd 0.144.0 zoals hierboven. Gemeten: de motortests `pitchedit::` (een halve toon omhoog binnen 6 cent, niets
+veranderen laat het bestand bit voor bit gelijk, een tik blijft op zijn plek) en `verify-pitchedit.ts`; headless
+`.qa-out/site/pitchedit.mjs` met een nagebootste motor. Niet gemeten met een echte stem. Nog niet: noten knippen of
+samenvoegen, timing per noot, formant, de toonladder van het project als Snap-doel.
+
 ## Later
 
-- **Grafisch per noot** (stap 2): de gevonden toonhoogte als lijn in een eigen editor over de region, noten als blokken
-  (zoals Melodyne en VariAudio), per noot verschuiven en rechttrekken. Dat wordt offline (zoals REGION FX en freeze): de
-  motor rekent de region, met een eigen bestand met de lijn.
 - Humanize (lange noten minder), Flex-Tune (alleen dicht bij de toon), formant behouden, de toonsoort van het project
   volgen (per deel), MIDI als doel (een spoor met noten zegt welke toon).

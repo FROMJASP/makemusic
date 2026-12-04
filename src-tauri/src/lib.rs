@@ -493,6 +493,22 @@ async fn engine_take_sound_parts(audio: State<'_, Audio>, take: String, from: i6
     .map_err(|e| e.to_string())
 }
 
+/// Toonhoogte per noot (engine/src/pitchedit.rs): de toon van monster `from` tot `to` van een take, per stap. Antwoord:
+/// de stap in seconden (f32), dan per stap Hz (f32, 0 is geen toon).
+#[tauri::command]
+async fn engine_take_pitch(audio: State<'_, Audio>, take: String, from: i64, to: i64) -> Result<tauri::ipc::Response, String> {
+    let (sample, rate) = with(&audio, |e| Ok((e.sample(&take).ok_or_else(|| "the engine does not have that take".to_string())?, e.info().sample_rate)))?;
+    if to <= from || to - from > rate as i64 * 3600 {
+        return Err("that range is not valid".into());
+    }
+    let (hop, track) = tauri::async_runtime::spawn_blocking(move || ohmydaw_engine::pitchedit::pitch_track(&ohmydaw_engine::edit::read(&sample, from, to), rate))
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut bytes = (hop as f32).to_le_bytes().to_vec();
+    bytes.extend(track.iter().flat_map(|v| v.to_le_bytes()));
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Een opname weggooien als alle takes eruit zijn.
 #[tauri::command(async)]
 fn engine_discard_recording(app: tauri::AppHandle, path: String) -> Result<(), String> {
@@ -864,6 +880,7 @@ pub fn run() {
             engine_capture_audition,
             engine_capture_audition_stop,
             engine_scrub_prepare,
+            engine_take_pitch,
             engine_scrub,
             engine_take_from_recording,
             engine_take_to_project,

@@ -158,6 +158,9 @@ import { RazorLayer, razorOrder } from "./RazorLayer";
 import { ScrubLayer } from "./ScrubLayer";
 import { ArrangerRuler } from "./ArrangerRuler";
 import { PadTabs } from "./PadTabs";
+import { PitchEditor } from "./PitchEditor";
+import { PE } from "@/i18n/pitchEdit";
+import { readPitch, type PitchTrack } from "@/lib/pitchEdit";
 import { PADS } from "@/i18n/pads";
 import { activePad, copyToPad, createPad, deletePad, duplicatePad, nextPadName, padList, renamePad, SONG, switchPad } from "@/lib/scratchPads";
 import { ARR } from "@/i18n/arranger";
@@ -1580,6 +1583,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         },
       },
       ...(pitch ? [{ label: STRETCH.resetPitch, onClick: () => apply((x) => setPitch(x, 0)) }] : []),
+      { label: PE.menu, onClick: () => void openPitch(trackId, r) },
       // Audio kwantiseren (docs/quantize.md).
       { kind: "sep" },
       { label: QZ.menu, hint: hot.label("quantizeAudio"), onClick: () => void openQuantize(trackId, r) },
@@ -4802,6 +4806,35 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   async function arrangerRename(i: number) {
     const v = await askText(ARR.renameAsk, { title: ARR.rename.replace("…", ""), value: data.sections[i]?.name ?? "" });
     if (v) update((d) => void (d.sections[i] && (d.sections[i].name = v.slice(0, 40))), "Rename section");
+  }
+
+  // Toonhoogte per noot (stap 2 van docs/pitchcorrect.md, pitchEdit.ts): meten in de motor, bijsturen in PitchEditor,
+  // Apply rekent de region opnieuw uit als nieuwe take (zoals PROCESS), één undo-stap.
+  const [pitchWin, setPitchWin] = useState<{ trackId: string; region: Region; track: PitchTrack | null; error?: string | null; busy?: boolean } | null>(null);
+  async function openPitch(trackId: string, r: Region) {
+    if (!native) return setNotice(PE.appOnly);
+    setPitchWin({ trackId, region: r, track: null });
+    try {
+      const sr = (await ensureEngine(false)).sampleRate;
+      await syncTakes([r.takeId], sr);
+      const from = Math.round(r.offset * sr);
+      const to = from + Math.max(1, Math.round(r.length * sr));
+      const t = readPitch(await engine.takePitch(r.takeId, from, to));
+      setPitchWin((w) => (w && w.region.id === r.id ? { ...w, track: t } : w));
+    } catch (e) {
+      setPitchWin((w) => (w && w.region.id === r.id ? { ...w, error: `${PE.failed}: ${e instanceof Error ? e.message : String(e)}` } : w));
+    }
+  }
+  async function applyPitch(hop: number, ratios: number[]) {
+    const w = pitchWin;
+    if (!w) return;
+    setPitchWin({ ...w, busy: true });
+    const name = OFFLINE.editedName(takesRef.current.find((t) => t.id === w.region.takeId)?.name ?? "", PE.name);
+    const take = await offlineRun(OFFLINE.processing(PE.title), () => editRegionAudio(offlineCtx(), w.region, [{ type: "pitchCurve", hop, ratios }], name));
+    if (!take) return setPitchWin((x) => (x ? { ...x, busy: false } : x));
+    editRegions(w.trackId, (l) => l.map((x) => (x.id === w.region.id ? { ...x, takeId: take.id, offset: 0, gainLine: lineFrom(x.gainLine, x.offset, x.length) } : x)), [take], "Edit pitch");
+    await refreshTakes();
+    setPitchWin(null);
   }
 
   // Scratch Pads (docs/scratchpads.md, scratchPads.ts): wisselen ruilt wat de tijdlijn toont, een undo-stap.
@@ -9148,6 +9181,16 @@ tb("grid") && (
           />
         );
       })()}
+      {pitchWin && (
+        <PitchEditor
+          title={`${tracks.find((t) => t.id === pitchWin.trackId)?.name ?? ""}`}
+          track={pitchWin.track}
+          error={pitchWin.error}
+          busy={pitchWin.busy}
+          onApply={(hop, ratios) => void applyPitch(hop, ratios)}
+          onClose={() => setPitchWin(null)}
+        />
+      )}
       {openRegionFx && (() => {
         const r = regionsOf(data, takes, openRegionFx.trackId, firstTrackId).find((x) => x.id === openRegionFx.id);
         const e = r?.fx?.chain.find((x) => x.id === openRegionFx.fx);

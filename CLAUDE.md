@@ -885,7 +885,11 @@ nooit een tweede.
   pitch-synchroon (venster twee perioden, alleen veranderd als een kop stil is). Motor `engine/src/fx/tune.rs`
   (`Voice::Tune`, tests `fx::tune`), browser `src/lib/tuneFx.ts` (`TUNE_CORE` als tekst, gedeeld door de worklet en
   `tuneCore()` voor controles; afronden en rest zoals Rust). Een wijziging in de rekensom: in beide bestanden en
-  `verify:parity` (variant `tune`, haalt -112 dB) en `scripts/verify-tune.ts`. Later: grafisch per noot (offline).
+  `verify:parity` (variant `tune`, haalt -112 dB) en `scripts/verify-tune.ts`.
+  **Per noot** (app 0.144.0, stap 2): regionmenu > Edit pitch… (`openPitch` in EditWindow): de motor meet
+  (`engine/src/pitchedit.rs` `pitch_track`, op ~16 kHz, stap 8 ms; commando `engine_take_pitch`), `PitchEditor.tsx`
+  toont noten (`src/lib/pitchEdit.ts` `notesOf`, `ratiosFor`; `verify-pitchedit.ts`), slepen, Snap, Straighten; Apply is
+  `EditOp::PitchCurve` via `editRegionAudio` (nieuwe take zoals PROCESS, één undo). Test: `.qa-out/site/pitchedit.mjs`.
 - **Sidechain** (3-12-2026, app 0.49.0, alles in `docs/sidechain.md`): `Effect.sidechain` (`from`, `pre`) op een
   compressor of plug-in van anderen (`takesKey`). De sleutel is spoor `from` post fader (of pre), zonder pan, zoals
   een send van 0 dB (gedempt geeft niets; stil sleutelen via een aux met de fader dicht en pre). Een rand in de graaf

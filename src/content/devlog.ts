@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.144.0",
+    title: "Edit pitch note by note",
+    items: [
+      "Right-click a region and choose Edit pitch: you see the melody as a line, with every note as a block. Drag a note up or down (Alt for fine steps), press Snap to put it right on the note, or use Straighten to calm drift and vibrato.",
+      "Apply writes it into a new take for that region; the original stays, and one undo brings it back.",
+    ],
+    media: [{ src: "/devlog/pitchedit.jpg", alt: "The Edit pitch window with three notes, one straightened" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.143.0",
     title: "Tune: pitch correction for vocals",
     items: [

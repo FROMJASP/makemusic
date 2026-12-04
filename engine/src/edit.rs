@@ -22,6 +22,8 @@ pub enum EditOp {
     FadeIn { sec: f64 },
     /// Een rechte fade-out van `sec` seconden tot het eind.
     FadeOut { sec: f64 },
+    /// Toonhoogte per noot (pitchedit.rs): verhouding `ratios[i]` vanaf `i * hop` seconden.
+    PitchCurve { hop: f64, ratios: Vec<f32> },
 }
 
 /// Monster `from` tot `to` van een take (voor het begin of na het eind: stil), hoogstens twee kanalen.
@@ -85,6 +87,7 @@ pub fn apply(data: &mut [Vec<f32>], ops: &[EditOp], sample_rate: u32) {
                     }
                 }
             }
+            EditOp::PitchCurve { hop, ref ratios } => crate::pitchedit::shift_curve(data, sample_rate, hop, ratios),
         }
     }
 }

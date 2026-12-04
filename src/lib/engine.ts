@@ -246,6 +246,8 @@ export const engine = {
   /** Scrubben met snelheid (vanaf 0.131.0, engine/src/scrub.rs): een stuk mix klaarzetten, dan de leeskop sturen. */
   scrubPrepare: (spec: ArrangementSpec, from: number, frames: number) => call<void>("engine_scrub_prepare", { spec, from, frames }),
   scrub: (frame: number, active: boolean) => call<void>("engine_scrub", { frame, active }),
+  /** Toonhoogte van een stuk take per stap (vanaf 0.144.0): eerst de stap in seconden, dan Hz per stap (0 is geen toon). */
+  takePitch: (take: string, from: number, to: number) => call<ArrayBuffer>("engine_take_pitch", { take, from, to }),
   playRange: (start: number, end: number | null, loop: [number, number] | null, countIn = 0) =>
     call<void>("engine_play_range", { start, end, loopStart: loop?.[0] ?? null, loopEnd: loop?.[1] ?? null, countIn }),
   setInputGain: (channel: number, db: number) => call<void>("engine_set_input_gain", { channel, db }),
@@ -312,7 +314,9 @@ export type EditOp =
   | { type: "reverse" }
   | { type: "gain"; db: number }
   | { type: "fadeIn"; sec: number }
-  | { type: "fadeOut"; sec: number };
+  | { type: "fadeOut"; sec: number }
+  /** Toonhoogte per noot (engine/src/pitchedit.rs): verhouding per stap van `hop` seconden. */
+  | { type: "pitchCurve"; hop: number; ratios: number[] };
 
 export interface MidiPort {
   name: string;

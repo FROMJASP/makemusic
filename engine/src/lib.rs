@@ -19,6 +19,7 @@ pub mod midictl;
 pub mod midifx;
 pub mod midiin;
 pub mod monitor;
+pub mod pitchedit;
 pub mod playback;
 pub mod pool;
 pub mod recfile;
