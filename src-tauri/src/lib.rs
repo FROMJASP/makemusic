@@ -31,9 +31,23 @@ fn with<T>(audio: &State<Audio>, f: impl FnOnce(&Engine) -> Result<T, String>) -
     f(engine)
 }
 
+// Geluidskaarten en MIDI-poorten opvragen kan op de Mac seconden duren of blijven
+// hangen (een virtueel apparaat dat niet antwoordt). Een gewoon commando draait op de
+// hoofdthread en zet dan de hele app stil; deze lopen daarom op een eigen thread.
 #[tauri::command]
-fn engine_devices() -> Vec<DeviceInfo> {
-    devices::list()
+async fn engine_devices() -> Vec<DeviceInfo> {
+    tauri::async_runtime::spawn_blocking(devices::list).await.unwrap_or_default()
+}
+
+fn off_main<T: Send + 'static>(app: tauri::AppHandle, f: impl FnOnce(&Engine) -> Result<T, String> + Send + 'static) -> impl std::future::Future<Output = Result<T, String>> {
+    async move {
+        tauri::async_runtime::spawn_blocking(move || {
+            let audio = app.state::<Audio>();
+            with(&audio, f)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
 }
 
 #[tauri::command]
@@ -602,8 +616,8 @@ fn engine_capture_audition_stop(audio: State<Audio>) -> Result<(), String> {
 
 /// MIDI-invoer (stap 4 van docs/midi.md): de ingangen van nu.
 #[tauri::command]
-fn engine_midi_ports(audio: State<Audio>) -> Result<Vec<ohmydaw_engine::midiin::PortInfo>, String> {
-    with(&audio, |e| Ok(e.midi_ports()))
+async fn engine_midi_ports(app: tauri::AppHandle) -> Result<Vec<ohmydaw_engine::midiin::PortInfo>, String> {
+    off_main(app, |e| Ok(e.midi_ports())).await
 }
 
 /// Welke sporen live noten krijgen (scherp of meeluisteren, met een instrument).
@@ -642,8 +656,8 @@ fn engine_midi_poll(audio: State<Audio>) -> Result<ohmydaw_engine::engine::MidiP
 
 /// De MIDI-uitgangen van nu (nieuw aangesloten gaan open).
 #[tauri::command]
-fn engine_midi_outputs(audio: State<Audio>) -> Result<Vec<ohmydaw_engine::midictl::OutInfo>, String> {
-    with(&audio, |e| Ok(e.midi_outputs()))
+async fn engine_midi_outputs(app: tauri::AppHandle) -> Result<Vec<ohmydaw_engine::midictl::OutInfo>, String> {
+    off_main(app, |e| Ok(e.midi_outputs())).await
 }
 
 #[tauri::command]
