@@ -11,6 +11,9 @@ importers:
       '@breezystack/lamejs':
         specifier: 1.2.7
         version: 1.2.7
+      '@coderline/alphatab':
+        specifier: 1.9.0
+        version: 1.9.0
       '@tauri-apps/api':
         specifier: ^2.12.5
         version: 2.12.5
@@ -178,6 +181,18 @@ packages:
 
   '@breezystack/lamejs@1.2.7':
     resolution: {integrity: sha512-6wc7ck65ctA75Hq7FYHTtTvGnYs6msgdxiSUICQ+A01nVOWg6rqouZB8IdyteRlfpYYiFovkf67dIeOgWIUzTA==}
+
+  '@coderline/alphatab@1.9.0':
+    resolution: {integrity: sha512-pG/Um03DdiTW7i9KR+rPTRRnzIW5oJBWs67altBXtCkxGvUG1RuvkgRTZO3GIaOD2vATjcw+5OevMZl9I2/T+Q==}
+    engines: {node: '>=6.0.0'}
+    peerDependencies:
+      '@coderline/alphatab-vite': ^1.9.0
+      '@coderline/alphatab-webpack': ^1.9.0
+    peerDependenciesMeta:
+      '@coderline/alphatab-vite':
+        optional: true
+      '@coderline/alphatab-webpack':
+        optional: true
 
   '@drizzle-team/brocli@0.10.2':
     resolution: {integrity: sha512-z33Il7l5dKjUgGULTqBsQBQwckHh5AbIuxhdsIxDDiZAzBOrZO6q9ogcWC65kU382AfynTfgNumVcNIjuIua6w==}
@@ -3120,6 +3135,8 @@ snapshots:
       '@babel/helper-validator-identifier': 7.29.7
 
   '@breezystack/lamejs@1.2.7': {}
+
+  '@coderline/alphatab@1.9.0': {}
 
   '@drizzle-team/brocli@0.10.2': {}
 

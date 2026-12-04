@@ -11,6 +11,14 @@ effects (de-esser, gate, noise reduction: `engine/src/fx/voice.rs`,
 meter uses the published filter parameters of ITU-R BS.1770-4; the tests follow
 the test signals described in EBU Tech 3341. No code from other projects.
 
+## alphaTab (Guitar Pro files)
+
+Reading Guitar Pro files (GP3 to GP8) and writing GP7 (`src/lib/notation/gp.ts`, `docs/notatie.md`) uses alphaTab
+1.9.0 (`@coderline/alphatab`), Copyright (c) Daniel Kuschny and Contributors, under the Mozilla Public License 2.0
+(https://mozilla.org/MPL/2.0/). It is used unchanged, as a separate file loaded only when such a file is opened or
+saved; its source is at https://github.com/CoderLine/alphaTab. OhMyDAW uses only its file importer and exporter, not
+its renderer or player, so no score is drawn by alphaTab.
+
 ## Bravura (notation font)
 
 The score editor (`src/components/studio/ScoreEditor.tsx`, `docs/notatie.md`) draws its music symbols with

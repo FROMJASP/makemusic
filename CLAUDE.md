@@ -1245,6 +1245,14 @@ nooit een tweede.
   EditWindow), import door een .musicxml/.xml/.mxl op een spoor te slepen of via + New track (`importMusicXmlFile`,
   zoals `.mid`: eerste part op dit spoor, de rest op nieuwe sporen; spelling als `Note.spell`). Beide lui geladen.
   Testen: `scripts/verify-musicxml.ts` (in `verify:theory`, ook een rondgang en .mxl), `.qa-out/site/musicxml.mjs`.
+  Sinds 0.160.0 schrijft hij tab als een eigen TAB-balk (TAB-sleutel, `staff-lines`, dezelfde noten met snaar en fret) en
+  het MIDI-instrument; de lezer zet snaar en fret van een TAB-balk op de noot van de notenbalk.
+  **Guitar Pro** (app 0.160.0): `src/lib/notation/gp.ts` met alphaTab 1.9.0 (`@coderline/alphatab`, MPL-2.0, ongewijzigd, alleen
+  lezer en schrijver, lui geladen; in THIRD-PARTY-LICENSES.md). `readGuitarPro` (GP3 tot GP8 naar dezelfde `XmlOut` als
+  MusicXML; alphaTab telt snaar 1 als de laagste; tab alleen bij `showTablature`; drums niet) en `writeGuitarPro` (ons
+  MusicXML via alphaTab naar GP7, notenbalk plus TAB-balk wordt één balk). Importeren: .gp/.gpx/.gp3-5 slepen (zelfde
+  `importMusicXmlFile`); exporteren: titelmenu "Export as Guitar Pro…". Testen: `scripts/verify-gp.ts` (in
+  `verify:theory`), `.qa-out/site/guitarpro.mjs` (`DEVLOG=1`).
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

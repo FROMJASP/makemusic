@@ -53,7 +53,8 @@ check("C majeur: geen voortekens", [tag(xml, "fifths"), tag(xml, "mode")], ["0",
 check("maatsoort 4/4", [tag(xml, "beats"), tag(xml, "beat-type")], ["4", "4"]);
 check("G-sleutel op de tweede lijn", [tag(xml, "sign"), tag(xml, "line")], ["G", "2"]);
 check("tempo 120", [tag(xml, "per-minute"), xml.includes('<sound tempo="120"/>')], ["120", true]);
-check("naam van de part", xml.includes('<score-part id="P1"><part-name>Keys</part-name></score-part>'), true);
+check("naam van de part", xml.includes('<score-part id="P1"><part-name>Keys</part-name>'), true);
+check("instrument: vleugel (programma 1)", xml.includes('<midi-instrument id="P1-I1"><midi-program>1</midi-program></midi-instrument>'), true);
 
 // 2. G majeur: F# staat in de voortekening (geen teken), F krijgt een herstellingsteken; daarna een halve rust.
 xml = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("a", 66, 0, 1), nt("b", 65, 1, 1)] }], G));
@@ -76,17 +77,24 @@ check("akkoord", summary(xml), ["C4 192 whole", "+ E4 192 whole", "+ G4 192 whol
 xml = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("a", 60, 0, 1.5), nt("b", 62, 1.5, 0.5), nt("c", 64, 2, 2)] }]));
 check("gepunteerde kwart", summary(xml), ["C4 72 quarter dot", "D4 24 eighth", "E4 96 half"]);
 
-// 7. Tab: gitaar (sleutel G 8vb), C4 op de B-snaar fret 1, stemming van laag naar hoog, capo.
+// 7. Tab: gitaar (sleutel G 8vb) met een TAB-balk eronder zoals Guitar Pro het schrijft: dezelfde noot op balk 2 met
+// snaar en fret (C4 op de B-snaar fret 1), zes lijnen, stemming van laag naar hoog, capo.
 xml = writeMusicXml(song([{ id: "p", name: "Guitar", notes: [nt("a", 60, 0, 4)], score: { tab: "with" } }]));
-check("tab: snaar en fret", summary(xml), ["C4 192 whole tab2/1"]);
+check("tab: notenbalk en TAB-balk", summary(xml), ["C4 192 whole staff1", "C4 192 whole staff2 tab2/1"]);
 check("gitaarsleutel: G, een octaaf lager", [tag(xml, "sign"), tag(xml, "clef-octave-change")], ["G", "-1"]);
+check("instrument: staalsnarige gitaar (programma 26)", tag(xml, "midi-program"), "26");
+check(
+  "TAB-balk: twee balken, TAB-sleutel, zes lijnen, backup",
+  [tag(xml, "staves"), xml.includes('<clef number="2"><sign>TAB</sign><line>5</line></clef>'), xml.includes('<staff-details number="2"><staff-lines>6</staff-lines>'), xml.includes("<backup><duration>192</duration></backup>")],
+  ["2", true, true, true],
+);
 check(
   "stemming: lijn 1 is de lage E",
   [...xml.matchAll(/<staff-tuning line="(\d)"><tuning-step>(\w)<\/tuning-step><tuning-octave>(\d)<\/tuning-octave><\/staff-tuning>/g)].map((m) => `${m[1]}:${m[2]}${m[3]}`),
   ["1:E2", "2:A2", "3:D3", "4:G3", "5:B3", "6:E4"],
 );
 xml = writeMusicXml(song([{ id: "p", name: "Guitar", notes: [nt("a", 62, 0, 4)], score: { tab: "with", capo: 2 } }]));
-check("capo 2: D4 op de B-snaar fret 1 vanaf de capo", [summary(xml)[0], tag(xml, "capo")], ["D4 192 whole tab2/1", "2"]);
+check("capo 2: D4 op de B-snaar fret 1 vanaf de capo", [summary(xml)[1], tag(xml, "capo")], ["D4 192 whole staff2 tab2/1", "2"]);
 
 // 8. Piano: twee balken, de linkerhand na een backup van een hele maat.
 xml = writeMusicXml(song([{ id: "p", name: "Piano", notes: [nt("a", 72, 0, 4), nt("b", 48, 0, 4)], score: { staff: "grand" } }]));
@@ -150,6 +158,19 @@ read = readMusicXml(`<score-partwise><part-list><score-part id="G"><part-name>Gt
 </measure></part></score-partwise>`);
 // B3 = 59 = G-snaar (55) + capo 2 + fret 2.
 check("lezen: tab, stemming, capo", [brief(read.parts[0].notes), read.parts[0].score], [[[59, 0, 4, 6, "3/2"]], { staff: "guitar", tab: "with", tuning: "standard", capo: 2 }]);
+
+// 12b. Lezen zoals Guitar Pro en MuseScore schrijven: notenbalk plus TAB-balk; snaar en fret gaan naar de noot op de
+// notenbalk. En een bestand met alleen een TAB-balk: dan zijn dat de noten.
+const twoStaves = (withStaff: boolean) => `<score-partwise><part-list><score-part id="G"><part-name>Gtr</part-name></score-part></part-list><part id="G"><measure number="1">
+  <attributes><divisions>1</divisions>${withStaff ? "<staves>2</staves>" : ""}${withStaff ? '<clef number="1"><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef>' : ""}<clef number="${withStaff ? 2 : 1}"><sign>TAB</sign><line>5</line></clef></attributes>
+  ${withStaff ? "<note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><staff>1</staff></note><backup><duration>4</duration></backup>" : ""}
+  <note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><voice>5</voice><staff>${withStaff ? 2 : 1}</staff><notations><technical><string>2</string><fret>5</fret></technical></notations></note>
+</measure></part></score-partwise>`;
+read = readMusicXml(twoStaves(true));
+// E4 = 64: de B-snaar fret 5 (zelfde toon als de hoge E open).
+check("lezen: TAB-balk naast de notenbalk", [brief(read.parts[0].notes), read.parts[0].score], [[[64, 0, 4, 2, "2/5"]], { staff: "guitar", tab: "with" }]);
+read = readMusicXml(twoStaves(false));
+check("lezen: alleen een TAB-balk", [brief(read.parts[0].notes), read.parts[0].score], [[[64, 0, 4, 2, "2/5"]], { tab: "with" }]);
 
 // 13. Heen en terug: piano met akkoord en linkerhand, gitaar met een eigen spelling (Gb) en een eigen tab.
 const rt = song(

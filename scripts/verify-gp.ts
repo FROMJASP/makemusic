@@ -1,0 +1,74 @@
+// Controles voor Guitar Pro (src/lib/notation/gp.ts, stap 4 van docs/notatie.md). Draait in `pnpm verify:theory`.
+// Schrijven gaat via ons MusicXML en alphaTab naar GP7; lezen terug via alphaTab. Elke verwachting met de hand
+// uitgeschreven (standaardstemming E2 A2 D3 G3 B3 E4 = 40 45 50 55 59 64, snaar 1 is de hoogste).
+
+import { readGuitarPro, writeGuitarPro } from "../src/lib/notation/gp";
+import { writeMusicXml, type XmlIn, type XmlNote, type XmlPartIn } from "../src/lib/notation/musicxml";
+import type { Key } from "../src/lib/theory";
+
+let failures = 0;
+function check(name: string, actual: unknown, expected: unknown) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a !== e) {
+    failures++;
+    console.log(`FOUT  ${name}\n      verwacht: ${e}\n      gekregen: ${a}`);
+  }
+}
+
+const C: Key = { tonic: "C", mode: "major" };
+const bars = (n: number, num = 4, den = 4) => Array.from({ length: n }, (_, i) => ({ start: (i * num * 4) / den, len: (num * 4) / den, num, den }));
+const nt = (id: string, pitch: number, start: number, length: number): XmlNote => ({ id, pitch, start, length });
+const gp = (parts: XmlPartIn[], opts: Partial<XmlIn> = {}) =>
+  writeGuitarPro(writeMusicXml({ title: "Test", bars: bars(2), keyAt: () => C, tempos: [{ q: 0, bpm: 120 }], parts, ...opts }));
+const brief = (ns: XmlNote[]) => ns.map((n) => [n.pitch, n.start, n.length, n.tab ? `${n.tab.s}/${n.tab.f}` : null]);
+
+// 1. Gitaar: E2 open, C4 op de B-snaar fret 1, dan G3 en B3 samen als open snaren; een .gp is een zip (PK).
+let bytes = gp([{ id: "g", name: "Guitar", notes: [nt("a", 40, 0, 1), nt("b", 60, 1, 1), nt("c", 55, 2, 2), nt("d", 59, 2, 2)], score: { tab: "with" } }]);
+check("GP7 is een zip", [bytes[0], bytes[1]], [0x50, 0x4b]);
+let read = readGuitarPro(bytes);
+check("één spoor met zijn naam", read.parts.map((p) => p.name), ["Guitar"]);
+check("noten en tab terug", brief(read.parts[0].notes), [[40, 0, 1, "6/0"], [60, 1, 1, "2/1"], [55, 2, 2, "3/0"], [59, 2, 2, "2/0"]]);
+check("gitaarbalk met tab en standaardstemming", read.parts[0].score, { staff: "guitar", tab: "with", tuning: "standard" });
+check("tempo, maatsoort, toonsoort", [read.bpm, read.meters, read.keys], [120, [{ bar: 0, num: 4, den: 4 }], [{ bar: 0, key: { tonic: "C", mode: "major" } }]]);
+
+// 2. Een noot over de maatstreep (tel 3, twee tellen) komt terug als één noot.
+read = readGuitarPro(gp([{ id: "g", name: "Guitar", notes: [nt("a", 60, 3, 2)], score: { tab: "with" } }]));
+check("boog wordt één noot", brief(read.parts[0].notes), [[60, 3, 2, "2/1"]]);
+
+// 3. Triolen op de eerste tel.
+read = readGuitarPro(gp([{ id: "g", name: "Guitar", notes: [nt("a", 64, 0, 1 / 3), nt("b", 65, 1 / 3, 1 / 3), nt("c", 67, 2 / 3, 1 / 3)], score: { tab: "with" } }]));
+// E4 open op snaar 1, F4 fret 1, G4 fret 3.
+check("triolen", brief(read.parts[0].notes), [[64, 0, 0.333333, "1/0"], [65, 0.333333, 0.333333, "1/1"], [67, 0.666667, 0.333333, "1/3"]]);
+
+// 4. Basgitaar met vier snaren: E1 open en C2 op de A-snaar fret 3.
+read = readGuitarPro(gp([{ id: "b", name: "Bass", notes: [nt("a", 28, 0, 2), nt("b", 36, 2, 2)], score: { tab: "with", tuning: "bass4" } }]));
+check("bas: noten en tab", brief(read.parts[0].notes), [[28, 0, 2, "4/0"], [36, 2, 2, "3/3"]]);
+check("bas: balk en stemming", read.parts[0].score, { staff: "bassGuitar", tab: "with", tuning: "bass4" });
+
+// 5. Capo 2: D4 is de B-snaar fret 1 vanaf de capo; de capo komt mee terug.
+read = readGuitarPro(gp([{ id: "g", name: "Guitar", notes: [nt("a", 62, 0, 4)], score: { tab: "with", capo: 2 } }]));
+check("capo 2", [brief(read.parts[0].notes), read.parts[0].score.capo], [[[62, 0, 4, "2/1"]], 2]);
+
+// 6. G majeur in 3/4, tempo 90.
+read = readGuitarPro(gp([{ id: "g", name: "Guitar", notes: [nt("a", 67, 0, 3)], score: { tab: "with" } }], { bars: bars(1, 3, 4), keyAt: () => ({ tonic: "G", mode: "major" }), tempos: [{ q: 0, bpm: 90 }] }));
+check("G majeur, 3/4, 90", [read.bpm, read.meters, read.keys], [90, [{ bar: 0, num: 3, den: 4 }], [{ bar: 0, key: { tonic: "G", mode: "major" } }]]);
+check("G4 op de hoge E fret 3", brief(read.parts[0].notes), [[67, 0, 3, "1/3"]]);
+
+// 7. Piano zonder tab (twee balken) naast een gitaar: beide sporen, de piano zonder tab.
+read = readGuitarPro(
+  gp([
+    { id: "p", name: "Piano", notes: [nt("a", 72, 0, 4), nt("b", 48, 0, 4)], score: { staff: "grand" } },
+    { id: "g", name: "Guitar", notes: [nt("c", 52, 0, 4)], score: { tab: "with" } },
+  ]),
+);
+check("twee sporen", read.parts.map((p) => p.name), ["Piano", "Guitar"]);
+check("piano: beide handen, geen tab", [brief(read.parts[0].notes), read.parts[0].score], [[[48, 0, 4, null], [72, 0, 4, null]], { staff: "grand" }]);
+// E3 = 52: de D-snaar fret 2.
+check("gitaar ernaast", brief(read.parts[1].notes), [[52, 0, 4, "4/2"]]);
+
+if (failures) {
+  console.log(`\ngp: ${failures} FOUT`);
+  process.exit(1);
+}
+console.log("gp: alles klopt");

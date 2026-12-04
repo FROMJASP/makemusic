@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.160.0",
+    title: "Guitar Pro files",
+    items: [
+      "Drag a Guitar Pro file (.gp, .gpx, .gp5, .gp4 or .gp3) onto a track and every guitar, bass or keys part becomes a MIDI clip with its tab, tuning and capo.",
+      "Export as Guitar Pro from the project menu writes a .gp file with notation and tab on one staff, the way Guitar Pro shows it.",
+      "MusicXML now writes tab as its own TAB staff, so other programs read the tuning right.",
+    ],
+    media: [{ src: "/devlog/guitarpro.jpg", alt: "A drop D riff opened from a Guitar Pro file, with notation and tab" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.159.0",
     title: "Sampler: turn any sound into an instrument",
     items: [

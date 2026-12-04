@@ -3923,7 +3923,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     let sc;
     try {
       const buf = new Uint8Array(await file.arrayBuffer());
-      sc = readMusicXml(/\.mxl$/i.test(file.name) ? readMxl(buf) : new TextDecoder().decode(buf));
+      // Guitar Pro (GP3 tot GP8) via alphaTab, lui geladen; anders MusicXML.
+      sc = /\.(gpx?|gp[345])$/i.test(file.name)
+        ? (await import("@/lib/notation/gp")).readGuitarPro(buf)
+        : readMusicXml(/\.mxl$/i.test(file.name) ? readMxl(buf) : new TextDecoder().decode(buf));
     } catch {
       setNotice(SC.importFailed);
       return;
@@ -3961,6 +3964,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     saveFile(new Blob([writeMusicXml(inp)], { type: "application/vnd.recordare.musicxml+xml" }), `${title || "Score"}.musicxml`);
   }
 
+  async function exportGuitarPro() {
+    const [{ writeMusicXml }, { songToXml }, { writeGuitarPro }] = await Promise.all([import("@/lib/notation/musicxml"), import("@/lib/notation/songXml"), import("@/lib/notation/gp")]);
+    const inp = songToXml(dataRef.current, title);
+    if (!inp) return setNotice(SC.noNotes);
+    saveFile(new Blob([writeGuitarPro(writeMusicXml(inp)) as Uint8Array<ArrayBuffer>], { type: "application/octet-stream" }), `${title || "Score"}.gp`);
+  }
+
   async function importFiles(files: File[], trackId: string, at: number) {
     void keepStorage();
     // Een video wordt het videospoor (en zijn geluid een eigen spoor), niet een take op dit spoor.
@@ -3977,7 +3987,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         await importMidiFile(file, trackId, Math.floor(pos));
         continue;
       }
-      if (/\.(musicxml|mxl|xml)$/i.test(file.name)) {
+      if (/\.(musicxml|mxl|xml|gpx?|gp[345])$/i.test(file.name)) {
         await importMusicXmlFile(file, trackId, Math.floor(pos));
         continue;
       }
@@ -6499,7 +6509,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const device = readDevice(dt);
     const takeId = dt.getData(TAKE_DRAG) || undefined;
     const sample = dt.getData(SAMPLE_DRAG) || undefined;
-    const files = [...dt.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?|musicxml|mxl|xml)$/i.test(f.name));
+    const files = [...dt.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?|musicxml|mxl|xml|gpx?|gp[345])$/i.test(f.name));
     if (!device && !takeId && !sample && !files.length) return;
     if (device && !isInstrumentDevice(device)) return;
     const take = takeId ? takes.find((t) => t.id === takeId) : undefined;
@@ -6528,7 +6538,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (take) return placeTakeAt(take, id, cursor);
     const sample = dt.getData(SAMPLE_DRAG);
     if (sample) return void fileAt(sample).then((f) => f && importFiles([f], id, cursor));
-    const files = [...dt.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?|musicxml|mxl|xml)$/i.test(f.name));
+    const files = [...dt.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?|musicxml|mxl|xml|gpx?|gp[345])$/i.test(f.name));
     if (files.length) void importFiles(files, id, cursor);
   }
   /** Een plug-in uit de kiezer neerzetten: een effect in een insert, of het instrument van een spoor. */
@@ -8047,6 +8057,7 @@ tb("grid") && (
                 { label: TPL.saveAs, onClick: () => void askSaveTemplate(dataRef.current, title, setNotice) },
                 { label: DAWP.exportAs, onClick: () => void exportDawprojectNow(title, dataRef.current, takesRef.current, setNotice) },
                 { label: SC.exportXml, onClick: () => void exportMusicXml() },
+                { label: SC.exportGp, onClick: () => void exportGuitarPro() },
               ])
             }
           >
@@ -8782,7 +8793,7 @@ tb("grid") && (
                         void fileAt(sample).then((f) => f && importFiles([f], tr.id, at));
                         return;
                       }
-                      const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("audio/") || isVideoFile(f) || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?|musicxml|mxl|xml)$/i.test(f.name));
+                      const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("audio/") || isVideoFile(f) || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?|musicxml|mxl|xml|gpx?|gp[345])$/i.test(f.name));
                       if (!files.length) return;
                       const box = e.currentTarget.getBoundingClientRect();
                       setSelected(tr.id);
@@ -9459,7 +9470,7 @@ tb("grid") && (
       <input
         ref={fileInput}
         type="file"
-        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a,.mid,.midi,.musicxml,.mxl,.xml"
+        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a,.mid,.midi,.musicxml,.mxl,.xml,.gp,.gpx,.gp3,.gp4,.gp5"
         multiple
         hidden
         onChange={(e) => {
@@ -9472,7 +9483,7 @@ tb("grid") && (
       <input
         ref={relinkInput}
         type="file"
-        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a,.mid,.midi,.musicxml,.mxl,.xml"
+        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a,.mid,.midi,.musicxml,.mxl,.xml,.gp,.gpx,.gp3,.gp4,.gp5"
         hidden
         onChange={async (e) => {
           const file = e.target.files?.[0];

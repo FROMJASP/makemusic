@@ -1,0 +1,104 @@
+// Guitar Pro (stap 4 van docs/notatie.md): lezen en schrijven via alphaTab (MPL-2.0, ongewijzigd, lui geladen; staat in
+// THIRD-PARTY-LICENSES.md). Er is geen openbare specificatie van Guitar Pro; alphaTab leest GP3 tot GP5 (binair), GP6
+// (.gpx) en GP7/GP8 (.gp, een zip met score.gpif) en schrijft GP7. Lezen zet het model van alphaTab om naar dezelfde
+// parts als MusicXML (musicxml.ts), zodat het importeren één weg heeft. Schrijven gaat via ons eigen MusicXML: alphaTab
+// leest het en schrijft GP7; een notenbalk met een TAB-balk eronder wordt daarbij één gitaarbalk met beide weergaven,
+// zoals Guitar Pro hem zelf maakt. Controles: scripts/verify-gp.ts (in verify:theory), met de hand uitgeschreven.
+
+import * as at from "@coderline/alphatab";
+import { TUNINGS } from "../tunings";
+import { keyOfFifths, type XmlNote, type XmlOut } from "./musicxml";
+import type { TrackScore } from "./score";
+import { stringPitches } from "./tab";
+
+const TICKS = 960;
+/** Aanslag per dynamiek van alphaTab (PPP tot FFF; de rest valt terug op 90). */
+const VEL = [16, 33, 49, 64, 80, 96, 112, 127];
+const q6 = (x: number) => Math.round(x * 1e6) / 1e6;
+
+/** Een Guitar Pro-bestand als parts (noten in kwartnoten vanaf het begin, tab per noot, stemming en capo). */
+export function readGuitarPro(bytes: Uint8Array): XmlOut {
+  const settings = new at.Settings();
+  const score = at.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+  const out: XmlOut = { title: score.title || undefined, bpm: score.tempo || undefined, meters: [], keys: [], parts: [] };
+  score.masterBars.forEach((mb, i) => {
+    const prev = i ? score.masterBars[i - 1] : null;
+    if (!prev || prev.timeSignatureNumerator !== mb.timeSignatureNumerator || prev.timeSignatureDenominator !== mb.timeSignatureDenominator)
+      out.meters.push({ bar: i, num: mb.timeSignatureNumerator, den: mb.timeSignatureDenominator });
+    const key = keyOfFifths(Number(mb.keySignature), Number(mb.keySignatureType) === 1 ? "minor" : "major");
+    const last = out.keys[out.keys.length - 1];
+    if (!last || last.key.tonic !== key.tonic || last.key.mode !== key.mode) out.keys.push({ bar: i, key });
+  });
+  let seq = 0;
+  for (const track of score.tracks) {
+    // Drums lezen we (nog) niet: die hebben geen toonhoogte maar een klank per noot.
+    if (track.staves.some((s) => s.isPercussion)) continue;
+    const notes: XmlNote[] = [];
+    const mine = new Map<unknown, XmlNote>();
+    let tabStaff: (typeof track.staves)[number] | null = null;
+    for (const staff of track.staves) {
+      // Guitar Pro geeft elke balk een stemming (ook een piano); tab is het alleen als hij getoond wordt.
+      const strings = staff.isStringed && staff.showTablature ? staff.tuning : [];
+      if (strings.length && !tabStaff) tabStaff = staff;
+      for (const bar of staff.bars)
+        for (const voice of bar.voices)
+          for (const beat of voice.beats) {
+            if (beat.isRest || Number(beat.graceType) !== 0) continue;
+            const start = beat.absolutePlaybackStart / TICKS;
+            const len = beat.playbackDuration / TICKS;
+            for (const n of beat.notes) {
+              if (n.isDead) continue;
+              // Het vervolg van een boog maakt de eerste noot langer.
+              const origin = n.isTieDestination && n.tieOrigin ? mine.get(n.tieOrigin) : undefined;
+              if (origin) {
+                origin.length = q6(start + len - origin.start);
+                mine.set(n, origin);
+                continue;
+              }
+              const dyn = Number(n.dynamics ?? beat.dynamics);
+              const x: XmlNote = {
+                id: `g${seq++}`,
+                pitch: n.realValue,
+                start: q6(start),
+                length: q6(len),
+                vel: VEL[dyn] ?? 90,
+                // alphaTab telt snaar 1 als de laagste; wij de hoogste. De fret telt vanaf de capo.
+                ...(strings.length && n.string > 0 ? { tab: { s: strings.length - n.string + 1, f: n.fret } } : {}),
+              };
+              notes.push(x);
+              mine.set(n, x);
+            }
+          }
+    }
+    if (!notes.length) continue;
+    const sc: TrackScore = {};
+    if (tabStaff) {
+      const strings = tabStaff.tuning;
+      sc.staff = Math.min(...strings) < 36 ? "bassGuitar" : "guitar";
+      sc.tab = "with";
+      const match = TUNINGS.find((t) => JSON.stringify(stringPitches(t.id)) === JSON.stringify(strings));
+      if (match) sc.tuning = match.id;
+      if (tabStaff.capo) sc.capo = tabStaff.capo;
+    } else if (track.staves.length > 1) sc.staff = "grand";
+    out.parts.push({ name: track.name || `Track ${out.parts.length + 1}`, notes: notes.sort((a, b) => a.start - b.start || a.pitch - b.pitch), score: sc });
+  }
+  return out;
+}
+
+/** Ons MusicXML als Guitar Pro 7 (.gp). */
+export function writeGuitarPro(musicXml: string): Uint8Array {
+  const settings = new at.Settings();
+  const score = at.importer.ScoreLoader.loadScoreFromBytes(new TextEncoder().encode(musicXml), settings);
+  for (const t of score.tracks) {
+    // Notenbalk plus TAB-balk met dezelfde noten: in Guitar Pro is dat één balk die beide toont.
+    if (t.staves.length === 2 && !t.staves[0].isStringed && t.staves[1].isStringed) {
+      const tab = t.staves[1];
+      tab.showStandardNotation = true;
+      tab.showTablature = true;
+      t.staves.splice(0, 1);
+      tab.index = 0;
+    }
+  }
+  score.finish(settings);
+  return new at.exporter.Gp7Exporter().export(score, settings);
+}

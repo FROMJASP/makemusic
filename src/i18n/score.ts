@@ -20,7 +20,8 @@ export const SC = {
   tabHint: "Type a number to set the fret. Alt+Shift+arrow moves the note to another string.",
   exportXml: "Export as MusicXML…",
   noNotes: "No MIDI notes to export.",
-  importFailed: "Could not read this MusicXML file.",
+  exportGp: "Export as Guitar Pro…",
+  importFailed: "Could not read this score file.",
   imported: (n: number) => (n === 1 ? "Imported 1 part" : `Imported ${n} parts`),
   hint: "Click to add a note. Drag to move. 2 to 7 set the length, . a dot, arrows move, Alt+arrow a half step.",
 };
