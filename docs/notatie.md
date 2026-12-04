@@ -1,0 +1,131 @@
+# Notatie en tab
+
+Plan (4-12-2026) voor een notatie- en tabeditor op MIDI-blokken. `docs/architectuur.md` noemde het al als doel:
+een DAW, een notatieprogramma en een tabprogramma in één. De noten blijven `MidiClip.notes` (`src/lib/midi.ts`);
+notatie en tab zijn een andere weergave en een andere manier van invoeren, geen tweede bron.
+
+## Hoe anderen het doen
+
+| Programma | Bron | Weergave | Wat we overnemen |
+|---|---|---|---|
+| **Logic Score** | MIDI-regions | per region of spoor, "display quantize" en "interpretation" per staff style; de noten zelf blijven zoals gespeeld | weergave los van de noten; staff styles (piano met twee balken, gitaar 8vb, tab) |
+| **Cubase Score** | MIDI-parts | "Display Quantize" (noten en rusten apart, auto-triolen, "clean lengths", "no overlap"); spelling per noot overschrijven ("enharmonic shift") | instellingen per spoor; enharmonisch per noot, alleen als weergave |
+| **Dorico** | eigen partituur, de noten zijn muzikale objecten | spelling uit de toonsoort en de richting van een lijn; ritmes netjes gesplitst volgens de maatsoort; Bravura (SMuFL) als lettertype | spellingsregels, ritmeverdeling volgens de maatsoort, Bravura |
+| **Guitar Pro** | eigen partituur met snaar en fret per noot | notenbalk en tab onder elkaar; een noot kiest bij invoer een snaar, Alt+pijl zet hem op een andere snaar met hetzelfde geluid | snaar en fret per noot, verplaatsen naar een andere snaar zonder toonhoogte te veranderen |
+
+Les: Logic en Cubase houden de gespeelde noten heel en maken de partituur netjes bij het tekenen. Dat past bij ons:
+een blok blijft klinken zoals je het speelde, de notatie toont het leesbaar.
+
+## Weergave: eigen SVG met Bravura
+
+| Keuze | Licentie | Oordeel |
+|---|---|---|
+| VexFlow 5 | MIT | goede graveerregels, maar tekent een hele balk in één keer; slepen en klikken per noot moet je er zelf omheen bouwen, en de lay-out is moeilijk precies te sturen |
+| OpenSheetMusicDisplay 3 | BSD-3-Clause | leest alleen MusicXML en tekent het met VexFlow; geen bewerken |
+| alphaTab 1.9 | MPL-2.0 | notatie en tab, leest Guitar Pro 3 tot 8 en MusicXML; groot (een eigen model en speler), bewerken via zijn eigen model |
+| Verovio 6 | LGPL-3.0-only | MEI-gericht, WebAssembly, geen bewerken |
+| **Eigen SVG, glyphs uit Bravura** | Bravura: SIL OFL 1.1 | gekozen |
+
+Waarom eigen: de editor moet per noot klikken, slepen en tekenen, 60 keer per seconde de playhead tonen zonder React,
+en dezelfde regels volgen als de piano roll (raster, toonsoort, undo, sneltoetsen). Wat we nodig hebben is begrensd:
+één of twee balken per spoor, akkoorden, rusten, verbindingsbogen, waardestrepen (beams), triolen, voortekens,
+sleutels, voortekening, maatsoort. Glyphs komen uit Bravura (SMuFL-codepunten), dus het ziet eruit als echte
+notatie zonder dat we vormen tekenen. OFL mag in onze AGPL-app, het lettertype zelf blijft OFL (staat in
+`THIRD-PARTY-LICENSES.md`). alphaTab houden we voor het lezen van Guitar Pro (stap 4), lui geladen.
+
+Rekenwerk zonder React, in `verify:theory`:
+
+- `src/lib/notation/spell.ts`: spelling (letter, voorteken, octaaf) per noot.
+- `src/lib/notation/rhythm.ts`: weergave-kwantiseren, noten en rusten verdelen in de maat, triolen, waardestrepen.
+- `src/lib/notation/layout.ts`: balken, maten, x-posities, hoogte op de balk, stokken.
+- `src/lib/notation/tab.ts`: snaar en fret per noot.
+
+Scherm: `ScoreEditor.tsx` (notatie, tab of allebei), als paneel onderin of los, zoals de piano roll
+(`StudioState.midiFloat`); `score.css`.
+
+## Spelling
+
+Bron is de toonsoort op die plek (`keySegments` en `keyAtBeat` in `keySnap.ts`) en `scaleSpelling` in `theory.ts`.
+
+1. **Laddertonen** krijgen de spelling van de ladder: in F# majeur E#, in Eb mineur Cb.
+2. **Andere tonen** zijn een laddertoon met een kruis of een mol erbij. Welke van de twee:
+   - in mineur de verhoogde 6 en 7 altijd als kruis van die trap (A mineur: F# en G#, C mineur: A natuurlijk en B natuurlijk);
+   - in een lijn die stijgt naar de volgende noot een kruis, dalend een mol (C majeur: C C# D, maar D Db C);
+   - anders de kant van de voortekening (kruistoonsoorten kruis, moltoonsoorten mol, C majeur en A mineur kruis);
+   - nooit twee keer dezelfde letter in een akkoord als het anders kan.
+3. **Overschrijven per noot**: `Note.spell` (`1` = letter hoger, `-1` = letter lager, bijvoorbeeld F# naar Gb). Alleen
+   weergave en MusicXML; de toonhoogte verandert niet.
+4. **Voortekens in de maat**: een voorteken geldt tot de maatstreep en voor dezelfde letter in hetzelfde octaaf; een
+   herstellingsteken als de voortekening of een eerder voorteken iets anders zei. Na de maatstreep geen
+   waarschuwingsvoorteken (cautionary) in stap 2.
+
+Elk geval komt eerst met de hand uitgeschreven in `scripts/verify-notation.ts` (alle 24 toonsoorten, de
+chromatische ladder op en neer in een kruis- en een moltoonsoort, de verhoogde 6 en 7 in mineur), daarna pas de code.
+
+## Weergave-kwantiseren (de noten blijven zoals ze zijn)
+
+Zoals Display Quantize in Cubase en Logic: per spoor `TrackSpec.score` met `q` (kleinste waarde: 1/4 tot 1/32),
+`tuplets` (triolen herkennen aan of uit), `clean` (een noot loopt door tot de volgende als het gat kleiner is dan
+een stap, zoals "clean lengths"), `noOverlap` (een noot stopt waar de volgende begint, zodat er geen tweede stem
+nodig is). Het rekenwerk maakt uit de noten een lijst gebeurtenissen per maat (noot, akkoord of rust, met waarde en
+verbindingsboog), op de tellen van de maatsoort uit de tempokaart (`timeMap`, `meterAt`):
+
+- begin en eind naar het dichtstbijzijnde rasterpunt, triolen als drie gelijke stukken dichter bij het gespeelde
+  liggen dan het binaire raster;
+- noten over een maatstreep worden gesplitst met een boog; binnen de maat volgens de maatsoort (in 4/4 niet over
+  het midden van de maat behalve hele en gepunteerde waarden die op een tel beginnen; in 6/8 per drie achtsten);
+- rusten op dezelfde manier, zo groot mogelijk per tel;
+- waardestrepen per tel (in samengestelde maatsoorten per gepunteerde tel).
+
+Een sleep of klik in de editor werkt op de echte noot: wie een noot op tel 2 zet, zet `start` op die tel. Een
+gespeelde noot die 7 ms te vroeg was, blijft 7 ms te vroeg tot je hem aanraakt of Q gebruikt.
+
+## Balken en sleutels
+
+- Sleutel uit het bereik van het spoor: gemiddelde toonhoogte onder E3 een F-sleutel, anders een G-sleutel;
+  `TrackSpec.score.staff` kiest ook `grand` (piano: splitsing op C4, aan te passen), `guitar` (G-sleutel 8vb,
+  klinkt een octaaf lager dan genoteerd) en `bass` (F-sleutel 8vb).
+- Maatstrepen en maatsoort uit de tempokaart (`SongData.meters`), voortekening uit de delen (`keySegments`).
+- Zelfde tijd als de tijdlijn: maat 1 van de partituur is maat 1 van het stuk, de playhead loopt mee.
+
+## Tab
+
+- Stemming per spoor (`TrackSpec.score.tuning`, id uit `tunings.ts`; standaard gitaar of bas uit het instrument
+  of de spoornaam), `capo` erbij.
+- Per noot `Note.tab = { s, f }` (snaar 1 is de hoogste, zoals gitaristen tellen; omzetten op één plek, zoals
+  `stringRow` in caged.ts) als je het zelf kiest; anders rekent `tab.ts` een snaar uit:
+  - alleen snaren waarop de toon past (0 tot 24 frets);
+  - een akkoord een snaar per toon, binnen een span van vier frets (open snaren tellen niet mee);
+  - over de hele lijn zo weinig mogelijk verschuiven van de hand (kortste pad over posities, zoals Guitar Pro
+    en TuxGuitar dat doen), met een kleine voorkeur voor lage frets en open snaren.
+- In de editor: Alt+pijl op/neer zet een noot op een andere snaar met hetzelfde geluid; een getal typen zet de fret
+  (de toonhoogte verandert dan wel). Klinkt een gekozen snaar en fret na een transpose niet meer, dan valt `tab`
+  weg en rekent hij opnieuw.
+- Controles met de hand: de hele hals van `TUNING` in caged.ts (al in verify:theory), een C-majeur-ladder in de
+  eerste positie, een open E-akkoord, drop D, bas met vier en vijf snaren.
+
+## MusicXML en Guitar Pro
+
+- **MusicXML 4.0** (W3C Community Final Specification Agreement: vrij te implementeren). Eigen schrijver en lezer
+  (`src/lib/notation/musicxml.ts`, de XML-lezer van `dawproject.ts` hergebruiken). Export: een part per spoor met
+  MIDI-blokken, `divisions` uit de kleinste waarde, spelling, sleutel, voortekening, maatsoort, tempo, tab als
+  `<technical><string><fret>`. Import: een nieuw spoor per part met één MIDI-blok, spelling en tab per noot mee.
+  Ook `.mxl` (zip). Rondgang in `verify:theory`.
+- **Guitar Pro**: er is geen openbare specificatie. GP3 tot GP5 zijn binair, GP6 (`.gpx`) een eigen compressie,
+  GP7 en GP8 (`.gp`) een zip met `Content/score.gpif` (XML). alphaTab (MPL-2.0) leest ze allemaal en schrijft GP7.
+  MPL-2.0 is copyleft per bestand en mag naast AGPL; alleen gewijzigde alphaTab-bestanden zouden open moeten (dat
+  zijn ze toch). Plan: importeren via alphaTab, lui geladen, het alphaTab-model omzetten naar sporen en MIDI-blokken
+  met tab per noot; exporteren via de GP7-schrijver van alphaTab als de omzetting heen en terug klopt, anders
+  alleen import. Eerst nameten (stap 4).
+
+## Stappen
+
+1. Dit plan.
+2. Notatie-editor: tonen (spelling, sleutels, voortekening, maatsoort, ritmes, rusten, bogen, waardestrepen,
+   triolen), noten zetten, verslepen (tijd en toonhoogte op de ladder), weghalen, enharmonisch per noot; playhead.
+   Weergave-instellingen per spoor. Tests: `verify-notation.ts`, headless `score.mjs`.
+3. Tab: snaar en fret per noot, kiezen en aanpassen, stemming en capo. Tests: `verify-tab.ts`, headless `tab.mjs`.
+4. MusicXML heen en terug; daarna Guitar Pro via alphaTab als het klopt.
+
+Nog niet: meer stemmen per balk (anders dan akkoorden), dynamiek en articulatietekens (de expression map van het
+spoor kan dat later leveren), liedtekst onder de noten (Notes-paneel), drumnotatie, afdrukken naar PDF.
