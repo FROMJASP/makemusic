@@ -142,6 +142,10 @@ function fxInEngine(type: EffectType): boolean {
     // Saturatie (engine/src/fx/satfx.rs); een oudere motor slaat hem over.
     case "saturate":
       return true;
+    // Tremolo en auto filter (engine/src/fx/modfx.rs); een oudere motor slaat ze over.
+    case "tremolo":
+    case "autofilter":
+      return true;
     // Plug-ins van anderen: in het hostproces van de app (vanaf 0.25.0).
     case "plugin":
       return true;

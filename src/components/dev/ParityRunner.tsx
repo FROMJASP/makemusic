@@ -235,6 +235,24 @@ export function ParityRunner() {
         voc.inserts = [fx("saturate", { mode: 1, drive: 20, tone: 6000, output: -8, mix: 60 })];
         song.mix!.masterInserts = [fx("saturate", { mode: 2, drive: 6, output: -3 })];
       }
+      // ?trem=1: tremolo en auto filter (modfx.rs en modFx.ts): tremolo met driehoek en autopan op het eerste spoor met een
+      // lijn op de snelheid, hoogdoorlaat met spreiding op het tweede (mono, wordt stereo), banddoorlaat op de master met
+      // een lijn op de frequentie.
+      if (params.get("trem") === "1") {
+        const [gtr, voc] = song.tracks!;
+        const fx = (type: Parameters<typeof newEffect>[0], p: Record<string, number>) => {
+          const e = newEffect(type);
+          e.params = { ...e.params, ...p };
+          return e;
+        };
+        const tr = fx("tremolo", { rate: 5, depth: 80, shape: 1, spread: 180 });
+        gtr.inserts = [tr];
+        gtr.automation = { [fxKey(tr.id, "rate")]: [{ at: 1, v: 2 }, { at: 3, v: 12 }] };
+        voc.inserts = [fx("autofilter", { type: 1, freq: 600, depth: 1.5, rate: 0.7, q: 3, spread: 90, mix: 80 })];
+        const af = fx("autofilter", { type: 2, freq: 1200, depth: 1, rate: 0.3, q: 1.5, mix: 50 });
+        song.mix!.masterInserts = [af];
+        song.mix!.masterAutomation = { [fxKey(af.id, "freq")]: [{ at: 1, v: 400 }, { at: 3, v: 4000 }] };
+      }
       // ?mod=1: modulatoren (modulators.ts): een LFO op pan en een envelope op volume van het eerste spoor, een LFO op de
       // frequentie van een EQ op het tweede (bovenop een lijn), en een LFO op het volume van de master.
       if (params.get("mod") === "1") {

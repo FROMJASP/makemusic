@@ -30,6 +30,23 @@ Alles is te automatiseren behalve `stages`.
 - **Browser en export**: worklets `omd-chorus`, `omd-flanger`, `omd-phaser`, geladen met de stemeffecten
   (`VOICE_SOURCE` in voiceFx.ts); zonder worklet gaat het geluid erlangs. Geen nieuwe lijst per monster.
 
+## Tremolo en auto filter (stap 5, app 0.180.0)
+
+- **LFO** (`lfoWave`, `lfo_wave`): -1 tot 1 op fase p. Sinus; driehoek (0 op 0, 1 op een kwart, -1 op driekwart, recht
+  ertussen); blok als tanh(4 sin) / tanh(4), zodat hij niet tikt. `shape` wordt afgerond (half van nul af). Rechts loopt de
+  LFO `spread` graden voor; de fase loopt vanaf 0 bij het begin van het effect, net als bij chorus en phaser.
+- **Tremolo** (`ModTrem`; rate, depth, shape, spread): versterking 1 - depth (1 - u) met u = (1 + lfo) / 2. Met spread 180
+  en depth 100 is het autopan: links en rechts samen altijd 1.
+- **Auto filter** (`ModFilter`; type, freq, depth, rate, q, spread, mix): een TPT state-variable filter (Zavalishin,
+  Simper), stabiel als de frequentie per monster verandert. g = tan(pi f / sr), k = 1 / Q, laag v2, hoog x - k v1 - v2,
+  band k v1 (top 1). De frequentie is freq maal 2^(depth sin), dus `depth` in octaven, begrensd op 20 Hz en 0,45 sr. De LFO
+  van het filter is altijd een sinus.
+- Motor: `Voice::Trem` en `Voice::Filter` in `engine/src/fx/mod.rs`; browser: worklets `omd-tremolo` en `omd-autofilter`
+  in `MOD_SOURCE`. Units `lfoshape` en `filtertype` tonen de naam in FxWindow (`LFO_SHAPE_NAMES`, `FILTER_NAMES`).
+- Testen: `verify-modfx.ts` (driehoek en blok op vaste fasen, tremolo op fase 0 en na een kwart en driekwart periode,
+  autopan som 1, laag/hoog/band op fc gelijk aan Q, Q en 1, de bilineaire formule op 4 kHz en 250 Hz, de zwaai van een
+  octaaf), `cargo test -p ohmydaw-engine fx::modfx`, `verify:parity` variant `trem` (-118 dB), `.qa-out/site/tremolo.mjs`.
+
 ## Testen
 
 - `verify:theory` draait `scripts/verify-modfx.ts`: met de hand (een impuls op 10 monsters, half op 2 en 3 bij 2,5, links

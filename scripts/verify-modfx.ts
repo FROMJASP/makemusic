@@ -1,4 +1,4 @@
-// Chorus, flanger en phaser (docs/modfx.md): de rekensom van modFx.ts (dezelfde als engine/src/fx/modfx.rs) tegen
+// Chorus, flanger, phaser, tremolo en auto filter (docs/modfx.md): de rekensom van modFx.ts (dezelfde als engine/src/fx/modfx.rs) tegen
 // waarden die met de hand zijn uitgerekend. npx tsx scripts/verify-modfx.ts
 import { modCore } from "../src/lib/modFx";
 
@@ -14,7 +14,7 @@ function check(name: string, actual: unknown, expected: unknown) {
   console.log(`${ok ? "OK  " : "FOUT"} ${name}: ${JSON.stringify(actual)}${ok ? "" : ` (verwacht ${JSON.stringify(expected)})`}`);
 }
 const round = (v: number) => Math.round(v * 1e9) / 1e9;
-const { ModDelay, ModPhaser } = modCore();
+const { ModDelay, ModPhaser, ModTrem, ModFilter, lfoWave } = modCore();
 
 // Een impuls door een vertraging; per monster [links, rechts]. Parameters na l en r zoals tick ze wil.
 function run(fx: { tick(l: number, r: number, ...p: number[]): number[] }, n: number, p: number[], input = (i: number) => (i === 0 ? 1 : 0)) {
@@ -111,6 +111,82 @@ near("phaser: 100 Hz bij een notch op 1 kHz", amp(100, 1000, 2, 50), (1 - r * r)
   check("trappen 20 rekent als 8 (nog niets na 4)", one(20), [0, 0, 0, 0]);
   check("trappen 0 rekent als 2", one(0), [0, 0, 1, 0]);
 }
+
+// Tremolo (rate, depth, shape, spread). De LFO: sinus, driehoek (0 op 0, 1 op een kwart, -1 op driekwart, recht ertussen)
+// en een zachte blokgolf tanh(4 sin) / tanh(4) (1 op een kwart).
+check("driehoek op 0, 1/8, 1/4, 1/2, 3/4, 7/8", [0, 0.125, 0.25, 0.5, 0.75, 0.875].map((p) => round(lfoWave(p, 1))), [0, 0.5, 1, 0, -1, -0.5]);
+near("blok op een kwart: 1", lfoWave(0.25, 2), 1, 1e-12);
+near("blok op 1/12: tanh(2) / tanh(4)", lfoWave(1 / 12, 2), Math.tanh(2) / Math.tanh(4), 1e-12);
+check("vorm 1,6 rekent als blok (afgerond)", lfoWave(0.25, 1.6) === lfoWave(0.25, 2), true);
+// Fase 0, sinus: u = 0,5. Depth 100: 1 - 1 * 0,5 = 0,5; depth 50: 1 - 0,5 * 0,5 = 0,75. Rechts 90 graden voor: sin = 1, u = 1,
+// versterking 1.
+check("tremolo fase 0: links 0,5, rechts (90 graden) 1", new ModTrem(1000).tick(1, 1, 0, 100, 0, 90).map(round), [0.5, 1]);
+check("tremolo depth 50: 0,75", round(new ModTrem(1000).tick(1, 1, 0, 50, 0, 0)[0]), 0.75);
+// Na 250 monsters op 1 Hz bij 1000 Hz staat de fase op een kwart (u = 1, alles door), na 750 op driekwart (u = 0, stil).
+{
+  const t = new ModTrem(1000);
+  for (let i = 0; i < 250; i++) t.tick(0, 0, 1, 100, 0, 0);
+  const q = round(t.tick(1, 1, 0, 100, 0, 0)[0]);
+  const t2 = new ModTrem(1000);
+  for (let i = 0; i < 750; i++) t2.tick(0, 0, 1, 100, 0, 0);
+  check("tremolo na een kwart 1, na driekwart 0", [q, round(t2.tick(1, 1, 0, 100, 0, 0)[0])], [1, 0]);
+}
+// Spread 180 met sinus en depth 100 is autopan: links u, rechts 1 - u, samen altijd 1.
+{
+  const t = new ModTrem(48000);
+  let worst = 0;
+  for (let i = 0; i < 48000; i++) {
+    const [l, r] = t.tick(1, 1, 3, 100, 0, 180);
+    worst = Math.max(worst, Math.abs(l + r - 1));
+  }
+  near("autopan: links + rechts = 1", worst, 0, 1e-12);
+}
+
+// Auto filter (type, freq, depth, rate, q, spread, mix): een TPT state-variable filter, bilineair met voorvervorming. Met
+// W = tan(pi f / sr) / tan(pi fc / sr) en k = 1 / Q: |laag| = 1 / N, |hoog| = W^2 / N, |band| = k W / N, met
+// N = wortel((1 - W^2)^2 + (k W)^2). Op fc zelf (W = 1): laag en hoog Q, band 1.
+function filt(f: number, p: number[], sr = 48000) {
+  const fx = new ModFilter(sr);
+  let pl = 0, pr = 0;
+  for (let i = 0; i < sr; i++) {
+    const v = Math.sin((2 * Math.PI * f * i) / sr);
+    const o = fx.tick(v, v, ...p);
+    if (i > sr / 2) {
+      pl = Math.max(pl, Math.abs(o[0]));
+      pr = Math.max(pr, Math.abs(o[1]));
+    }
+  }
+  return [pl, pr];
+}
+const mag = (f: number, fc: number, q: number, sr = 48000) => {
+  const W = Math.tan((Math.PI * f) / sr) / Math.tan((Math.PI * fc) / sr);
+  const k = 1 / q;
+  const N = Math.sqrt((1 - W * W) ** 2 + (k * W) ** 2);
+  return { lp: 1 / N, hp: (W * W) / N, bp: (k * W) / N };
+};
+{
+  const fx = new ModFilter(48000);
+  let o: number[] = [0, 0];
+  for (let i = 0; i < 48000; i++) o = fx.tick(1, 1, 0, 1000, 0, 0, 0.7071, 0, 100);
+  near("laag: gelijkstroom komt door", o[0], 1, 1e-9);
+  const hp = new ModFilter(48000);
+  for (let i = 0; i < 48000; i++) o = hp.tick(1, 1, 1, 1000, 0, 0, 0.7071, 0, 100);
+  near("hoog: gelijkstroom weg", o[0], 0, 1e-9);
+}
+near("laag op fc met Q 2: 2", filt(1000, [0, 1000, 0, 0, 2, 0, 100])[0], 2, 2e-3);
+near("hoog op fc met Q 2: 2", filt(1000, [1, 1000, 0, 0, 2, 0, 100])[0], 2, 2e-3);
+near("band op fc: 1", filt(1000, [2, 1000, 0, 0, 2, 0, 100])[0], 1, 1e-3);
+near("laag 4 kHz bij fc 1 kHz (Q 0,7071) zoals de formule", filt(4000, [0, 1000, 0, 0, 0.7071, 0, 100])[0], mag(4000, 1000, 0.7071).lp, 1e-3);
+near("hoog 250 Hz bij fc 1 kHz zoals de formule", filt(250, [1, 1000, 0, 0, 0.7071, 0, 100])[0], mag(250, 1000, 0.7071).hp, 1e-3);
+// De zwaai: depth 1 octaaf, snelheid 0, fase 0. Links sin 0: fc = 1 kHz; rechts 90 graden voor, sin 1: fc = 2 kHz. Een
+// sinus van 2 kHz door de banddoorlaat: rechts op de top (1), links zoals de formule bij fc 1 kHz.
+{
+  const [l, r] = filt(2000, [2, 1000, 1, 0, 2, 90, 100]);
+  near("zwaai: rechts 2 kHz op de top", r, 1, 1e-3);
+  near("zwaai: links zoals de formule bij 1 kHz", l, mag(2000, 1000, 2).bp, 1e-3);
+}
+// Mix 0: precies het droge signaal.
+check("filter mix 0: droog", new ModFilter(48000).tick(0.3, -0.2, 0, 500, 2, 1, 4, 0, 0).map(round), [0.3, -0.2]);
 
 if (failures) {
   console.log(`\nModulatie-effecten: ${failures} fout(en)`);

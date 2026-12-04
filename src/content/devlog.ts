@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.180.0",
+    title: "Tremolo and Auto Filter",
+    items: [
+      "Tremolo pulses the volume with a sine, triangle or square wave. Turn up Spread to 180 and it becomes an auto-pan.",
+      "Auto Filter sweeps a low-pass, high-pass or band-pass filter with an LFO, set in octaves around the frequency you pick.",
+      "Both can be automated and sound the same in playback and in your exports.",
+    ],
+    media: [{ src: "/devlog/tremolo.jpg", alt: "The Auto Filter window with type, frequency, depth, rate, Q, spread and mix" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.179.0",
     title: "Saturation: tape, tube and hard clip",
     items: [

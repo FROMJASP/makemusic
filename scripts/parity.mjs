@@ -69,6 +69,7 @@ if (variant === "stem") q.set("voice", "1");
 if (variant === "tune") q.set("tune", "1");
 if (variant === "modfx") q.set("modfx", "1");
 if (variant === "sat") q.set("sat", "1");
+if (variant === "trem") q.set("trem", "1");
 if (variant === "mod") q.set("mod", "1");
 if (variant === "eq") q.set("eq", "1");
 if (variant === "session") q.set("session", "1");
@@ -206,7 +207,7 @@ function midiMix(m, sr, frames) {
 }
 
 let failed = false;
-for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain", "tempo", "drumoud", "stem", "tune", "modfx", "sat", "mod", "eq", "session", "sampler", "drumsamples", "stretch", "warp"]) {
+for (const variant of process.env.VARIANT ? process.env.VARIANT.split(",") : ["gewoon", "tape", "automation", "effecten", "oud", "midi", "sends", "sidechain", "tempo", "drumoud", "stem", "tune", "modfx", "sat", "trem", "mod", "eq", "session", "sampler", "drumsamples", "stretch", "warp"]) {
   console.log(`Proefproject ${variant}:`);
   if (await run(variant)) failed = true;
 }

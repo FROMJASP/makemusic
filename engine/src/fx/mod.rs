@@ -169,6 +169,9 @@ pub enum Kind {
     Chorus,
     Flanger,
     Phaser,
+    /// Tremolo en een filter met LFO (modfx.rs).
+    Tremolo,
+    AutoFilter,
     /// Saturatie en distortie met oversampling (satfx.rs).
     Saturate,
     /// Een plug-in van anderen (CLAP), in het hostproces.
@@ -190,6 +193,8 @@ impl Kind {
             "chorus" => Kind::Chorus,
             "flanger" => Kind::Flanger,
             "phaser" => Kind::Phaser,
+            "tremolo" => Kind::Tremolo,
+            "autofilter" => Kind::AutoFilter,
             "saturate" => Kind::Saturate,
             "plugin" => Kind::Plugin,
             _ => return None,
@@ -211,6 +216,8 @@ impl Kind {
             Kind::Chorus => &[("rate", 0.8), ("depth", 3.0), ("delay", 15.0), ("mix", 50.0)],
             Kind::Flanger => &[("rate", 0.25), ("depth", 2.0), ("delay", 1.0), ("feedback", 50.0), ("mix", 50.0)],
             Kind::Phaser => &[("rate", 0.4), ("depth", 70.0), ("freq", 800.0), ("feedback", 40.0), ("stages", 4.0), ("mix", 50.0)],
+            Kind::Tremolo => &[("rate", 4.0), ("depth", 50.0), ("shape", 0.0), ("spread", 0.0)],
+            Kind::AutoFilter => &[("type", 0.0), ("freq", 800.0), ("depth", 2.0), ("rate", 0.5), ("q", 2.0), ("spread", 0.0), ("mix", 100.0)],
             Kind::Saturate => &[("mode", 0.0), ("drive", 12.0), ("tone", 20000.0), ("output", 0.0), ("mix", 100.0)],
             Kind::Plugin => &[],
         }
@@ -419,6 +426,8 @@ enum Voice {
     Delay(modfx::ModDelay, bool),
     Phaser(modfx::ModPhaser),
     Sat(satfx::Saturate),
+    Trem(modfx::ModTrem),
+    Filter(modfx::ModFilter),
 }
 
 impl Voice {
@@ -432,6 +441,8 @@ impl Voice {
             Voice::Delay(d, _) => d.reset(),
             Voice::Phaser(ph) => ph.reset(),
             Voice::Sat(s) => s.reset(),
+            Voice::Trem(t) => t.reset(),
+            Voice::Filter(f) => f.reset(),
         }
     }
 
@@ -498,6 +509,22 @@ impl Voice {
                     r[i] = b as f32;
                 }
             }
+            Voice::Trem(t) => {
+                for i in 0..l.len() {
+                    let at = from + i as u64;
+                    let (a, b) = t.tick(l[i] as f64, r[i] as f64, p.at(0, at), p.at(1, at), p.at(2, at), p.at(3, at));
+                    l[i] = a as f32;
+                    r[i] = b as f32;
+                }
+            }
+            Voice::Filter(f) => {
+                for i in 0..l.len() {
+                    let at = from + i as u64;
+                    let (a, b) = f.tick(l[i] as f64, r[i] as f64, p.at(0, at), p.at(1, at), p.at(2, at), p.at(3, at), p.at(4, at), p.at(5, at), p.at(6, at));
+                    l[i] = a as f32;
+                    r[i] = b as f32;
+                }
+            }
         }
     }
 }
@@ -539,6 +566,8 @@ impl FxUnit {
             Kind::Chorus => (Body::Voice(Box::new(Voice::Delay(modfx::ModDelay::new(sample_rate), false))), u64::MAX),
             Kind::Flanger => (Body::Voice(Box::new(Voice::Delay(modfx::ModDelay::new(sample_rate), true))), u64::MAX),
             Kind::Phaser => (Body::Voice(Box::new(Voice::Phaser(modfx::ModPhaser::new(sample_rate)))), u64::MAX),
+            Kind::Tremolo => (Body::Voice(Box::new(Voice::Trem(modfx::ModTrem::new(sample_rate)))), u64::MAX),
+            Kind::AutoFilter => (Body::Voice(Box::new(Voice::Filter(modfx::ModFilter::new(sample_rate)))), u64::MAX),
             Kind::Saturate => (Body::Voice(Box::new(Voice::Sat(satfx::Saturate::new(sample_rate)))), u64::MAX),
             Kind::Eq => (Body::Eq(Box::new(eq::Eq::new(sr))), sample_rate as u64),
             Kind::Comp | Kind::Limiter => {
@@ -600,7 +629,7 @@ impl FxUnit {
 
     /// Of de uitgang twee kanalen is als de ingang `stereo` is.
     fn widens(&self) -> bool {
-        matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb | Kind::DeEss | Kind::Gate | Kind::Denoise | Kind::Tune | Kind::Chorus | Kind::Flanger | Kind::Phaser | Kind::Saturate)
+        matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb | Kind::DeEss | Kind::Gate | Kind::Denoise | Kind::Tune | Kind::Chorus | Kind::Flanger | Kind::Phaser | Kind::Tremolo | Kind::AutoFilter | Kind::Saturate)
     }
 
     /// `l` (en `r` bij stereo) in plaats doorrekenen; monster i ligt op `from + i`.

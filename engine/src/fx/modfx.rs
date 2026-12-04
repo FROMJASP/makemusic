@@ -1,4 +1,4 @@
-//! Chorus, flanger en phaser (docs/modfx.md, effectenlijst stap 3). Dezelfde rekensom staat in src/lib/modFx.ts
+//! Chorus, flanger en phaser (docs/modfx.md, effectenlijst stap 3), tremolo en auto filter (stap 5). Dezelfde rekensom staat in src/lib/modFx.ts
 //! (AudioWorklet voor de mixer en de export), regel voor regel in f64, zodat `verify:parity` (variant `modfx`) de motor
 //! en de export gelijk houdt. Altijd stereo: rechts loopt de LFO een kwart periode voor. Geen allocatie na `new`.
 
@@ -126,6 +126,109 @@ impl ModPhaser {
     }
 }
 
+/// De LFO van tremolo en auto filter, -1 tot 1 op fase `p` (zoals `lfoWave` in modFx.ts): 0 sinus, 1 driehoek, 2 een
+/// zachte blokgolf (tanh(4 sin) / tanh(4)).
+pub fn lfo_wave(p: f64, shape: f64) -> f64 {
+    let k = rnd(shape).max(0.0).min(2.0);
+    if k == 1.0 {
+        return if p < 0.25 {
+            4.0 * p
+        } else if p < 0.75 {
+            2.0 - 4.0 * p
+        } else {
+            4.0 * p - 4.0
+        };
+    }
+    let s = (TAU * p).sin();
+    if k == 2.0 {
+        (4.0 * s).tanh() / 4f64.tanh()
+    } else {
+        s
+    }
+}
+
+/// Tremolo: versterking 1 - depth (1 - u), u = (1 + lfo) / 2; rechts loopt `spread` graden voor (180 is autopan).
+pub struct ModTrem {
+    sr: f64,
+    phase: f64,
+}
+
+impl ModTrem {
+    pub fn new(sample_rate: u32) -> ModTrem {
+        ModTrem { sr: (sample_rate as f64).max(1.0), phase: 0.0 }
+    }
+
+    pub fn reset(&mut self) {
+        self.phase = 0.0;
+    }
+
+    pub fn tick(&mut self, l: f64, r: f64, rate: f64, depth: f64, shape: f64, spread: f64) -> (f64, f64) {
+        let d = (depth / 100.0).max(0.0).min(1.0);
+        let pr = self.phase + spread / 360.0;
+        let ul = 0.5 + 0.5 * lfo_wave(self.phase, shape);
+        let ur = 0.5 + 0.5 * lfo_wave(pr - pr.floor(), shape);
+        let a = l * (1.0 - d * (1.0 - ul));
+        let b = r * (1.0 - d * (1.0 - ur));
+        let next = self.phase + rate / self.sr;
+        self.phase = next - next.floor();
+        (a, b)
+    }
+}
+
+/// Auto filter: een TPT state-variable filter (Zavalishin, Simper), de frequentie zwaait `depth` octaven rond `freq`.
+pub struct ModFilter {
+    sr: f64,
+    ic: [f64; 4],
+    phase: f64,
+}
+
+impl ModFilter {
+    pub fn new(sample_rate: u32) -> ModFilter {
+        ModFilter { sr: (sample_rate as f64).max(1.0), ic: [0.0; 4], phase: 0.0 }
+    }
+
+    pub fn reset(&mut self) {
+        self.ic = [0.0; 4];
+        self.phase = 0.0;
+    }
+
+    fn ch(&mut self, c: usize, x: f64, kind: u8, f: f64, k: f64, m: f64) -> f64 {
+        let g = ((PI * f) / self.sr).tan();
+        let a1 = 1.0 / (1.0 + g * (g + k));
+        let a2 = g * a1;
+        let a3 = g * a2;
+        let ic1 = self.ic[2 * c];
+        let ic2 = self.ic[2 * c + 1];
+        let v3 = x - ic2;
+        let v1 = a1 * ic1 + a2 * v3;
+        let v2 = ic2 + a2 * ic1 + a3 * v3;
+        self.ic[2 * c] = 2.0 * v1 - ic1;
+        self.ic[2 * c + 1] = 2.0 * v2 - ic2;
+        let y = match kind {
+            1 => x - k * v1 - v2,
+            2 => k * v1,
+            _ => v2,
+        };
+        x * (1.0 - m) + y * m
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn tick(&mut self, l: f64, r: f64, kind: f64, freq: f64, depth: f64, rate: f64, q: f64, spread: f64, mix: f64) -> (f64, f64) {
+        let kd = rnd(kind).max(0.0).min(2.0) as u8;
+        let k = 1.0 / q.max(0.1).min(20.0);
+        let m = (mix / 100.0).max(0.0).min(1.0);
+        let top = 0.45 * self.sr;
+        let pr = self.phase + spread / 360.0;
+        let fl = (freq * 2f64.powf(depth * (TAU * self.phase).sin())).max(20.0).min(top);
+        let fr = (freq * 2f64.powf(depth * (TAU * (pr - pr.floor())).sin())).max(20.0).min(top);
+        let a = self.ch(0, l, kd, fl, k, m);
+        let b = self.ch(1, r, kd, fr, k, m);
+        let next = self.phase + rate / self.sr;
+        self.phase = next - next.floor();
+        (a, b)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,5 +284,31 @@ mod tests {
         let mut fx = ModPhaser::new(sr);
         let o: Vec<f64> = (0..4).map(|i| fx.tick(if i == 0 { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0, 12000.0, 0.0, 2.5, 100.0).0).collect();
         assert!((o[3] - 1.0).abs() < 1e-12 && o[0].abs() < 1e-12 && o[1].abs() < 1e-12 && o[2].abs() < 1e-12, "{o:?}");
+    }
+
+    #[test]
+    fn tremolo_vorm_en_spreiding() {
+        // Zoals verify-modfx.ts: fase 0 sinus u = 0,5, depth 100 geeft 0,5; driehoek op 0 ook 0,5; rechts 90 graden voor: 1.
+        let mut t = ModTrem::new(1000);
+        let (a, b) = t.tick(1.0, 1.0, 0.0, 100.0, 0.0, 90.0);
+        assert!((a - 0.5).abs() < 1e-12 && (b - 1.0).abs() < 1e-12, "{a} {b}");
+        assert_eq!(lfo_wave(0.25, 1.0), 1.0);
+        assert_eq!(lfo_wave(0.75, 1.0), -1.0);
+        assert!((lfo_wave(0.25, 2.0) - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn filter_laat_gelijkstroom_door() {
+        let mut f = ModFilter::new(48000);
+        let mut y = (0.0, 0.0);
+        for _ in 0..48000 {
+            y = f.tick(1.0, 1.0, 0.0, 1000.0, 0.0, 0.0, 0.7071, 0.0, 100.0);
+        }
+        assert!((y.0 - 1.0).abs() < 1e-9, "{y:?}");
+        let mut f = ModFilter::new(48000);
+        for _ in 0..48000 {
+            y = f.tick(1.0, 1.0, 1.0, 1000.0, 0.0, 0.0, 0.7071, 0.0, 100.0);
+        }
+        assert!(y.0.abs() < 1e-9, "{y:?}");
     }
 }

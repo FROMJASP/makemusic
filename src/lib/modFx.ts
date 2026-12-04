@@ -1,9 +1,12 @@
-// Chorus, flanger en phaser (docs/modfx.md, effectenlijst stap 3): dezelfde rekensom als engine/src/fx/modfx.rs, regel
+// Chorus, flanger en phaser (docs/modfx.md, effectenlijst stap 3), tremolo en auto filter (stap 5): dezelfde rekensom als engine/src/fx/modfx.rs, regel
 // voor regel in f64, als AudioWorklet voor de mixer en de export (geladen met de stemeffecten, voiceFx.ts). Altijd stereo:
 // rechts loopt de LFO een kwart periode voor, zodat ook een mono spoor breed wordt. Afronden zoals Rust (half van nul af).
 // Nagerekend in scripts/verify-modfx.ts; motor en export gelijk in verify:parity (variant modfx).
 
-export const MOD_NODES = { chorus: "omd-chorus", flanger: "omd-flanger", phaser: "omd-phaser" } as const;
+export const MOD_NODES = { chorus: "omd-chorus", flanger: "omd-flanger", phaser: "omd-phaser", tremolo: "omd-tremolo", autofilter: "omd-autofilter" } as const;
+/** Vormen van de LFO en soorten filter zoals het effectvenster ze toont. */
+export const LFO_SHAPE_NAMES = ["Sine", "Triangle", "Square"];
+export const FILTER_NAMES = ["Low-pass", "High-pass", "Band-pass"];
 
 /** De rekensom zelf, als tekst: de worklet en de controles gebruiken hem allebei. */
 export const MOD_CORE = `
@@ -85,6 +88,71 @@ class ModPhaser {
     return this.o;
   }
 }
+// De LFO van tremolo en auto filter: -1 tot 1 op fase p. 0 sinus, 1 driehoek (0 op 0, 1 op een kwart), 2 een zachte
+// blokgolf (tanh(4 sin) / tanh(4), zonder tikken).
+function lfoWave(p, shape) {
+  const k = Math.min(2, Math.max(0, mrnd(shape)));
+  if (k === 1) return p < 0.25 ? 4 * p : p < 0.75 ? 2 - 4 * p : 4 * p - 4;
+  const s = Math.sin(M_TAU * p);
+  return k === 2 ? Math.tanh(4 * s) / Math.tanh(4) : s;
+}
+// Tremolo: versterking 1 - depth * (1 - u), u = (1 + lfo) / 2. Rechts loopt de LFO spread graden voor (180: autopan).
+class ModTrem {
+  constructor(sr) {
+    this.sr = Math.max(sr, 1);
+    this.phase = 0;
+    this.o = [0, 0];
+  }
+  tick(l, r, rate, depth, shape, spread) {
+    const d = Math.min(1, Math.max(0, depth / 100));
+    const pr = this.phase + spread / 360;
+    const ul = 0.5 + 0.5 * lfoWave(this.phase, shape);
+    const ur = 0.5 + 0.5 * lfoWave(pr - Math.floor(pr), shape);
+    this.o[0] = l * (1 - d * (1 - ul));
+    this.o[1] = r * (1 - d * (1 - ur));
+    const next = this.phase + rate / this.sr;
+    this.phase = next - Math.floor(next);
+    return this.o;
+  }
+}
+// Auto filter: een TPT state-variable filter (Zavalishin, Simper; stabiel als de frequentie per monster verandert). De
+// frequentie zwaait depth octaven rond freq; laagdoorlaat, hoogdoorlaat of banddoorlaat (k maal de band, top 1).
+class ModFilter {
+  constructor(sr) {
+    this.sr = Math.max(sr, 1);
+    this.ic = new Float64Array(4);
+    this.phase = 0;
+    this.o = [0, 0];
+  }
+  ch(c, x, kind, f, k, m) {
+    const g = Math.tan((Math.PI * f) / this.sr);
+    const a1 = 1 / (1 + g * (g + k));
+    const a2 = g * a1;
+    const a3 = g * a2;
+    const ic1 = this.ic[2 * c], ic2 = this.ic[2 * c + 1];
+    const v3 = x - ic2;
+    const v1 = a1 * ic1 + a2 * v3;
+    const v2 = ic2 + a2 * ic1 + a3 * v3;
+    this.ic[2 * c] = 2 * v1 - ic1;
+    this.ic[2 * c + 1] = 2 * v2 - ic2;
+    const y = kind === 1 ? x - k * v1 - v2 : kind === 2 ? k * v1 : v2;
+    return x * (1 - m) + y * m;
+  }
+  tick(l, r, type, freq, depth, rate, q, spread, mix) {
+    const kind = Math.min(2, Math.max(0, mrnd(type)));
+    const k = 1 / Math.min(20, Math.max(0.1, q));
+    const m = Math.min(1, Math.max(0, mix / 100));
+    const top = 0.45 * this.sr;
+    const pr = this.phase + spread / 360;
+    const fl = Math.min(top, Math.max(20, freq * Math.pow(2, depth * Math.sin(M_TAU * this.phase))));
+    const fr = Math.min(top, Math.max(20, freq * Math.pow(2, depth * Math.sin(M_TAU * (pr - Math.floor(pr))))));
+    this.o[0] = this.ch(0, l, kind, fl, k, m);
+    this.o[1] = this.ch(1, r, kind, fr, k, m);
+    const next = this.phase + rate / this.sr;
+    this.phase = next - Math.floor(next);
+    return this.o;
+  }
+}
 `;
 
 const worklet = (name: string, node: string, core: string, params: [string, number, number, number][], call: string) => `
@@ -118,12 +186,14 @@ ${MOD_CORE}
 ${worklet("Chorus", MOD_NODES.chorus, "ModDelay", [["rate", 0.8, 0.05, 5], ["depth", 3, 0, 10], ["delay", 15, 5, 30], ["mix", 50, 0, 100]], "v(params.rate, i), v(params.depth, i), v(params.delay, i), 0, v(params.mix, i)")}
 ${worklet("Flanger", MOD_NODES.flanger, "ModDelay", [["rate", 0.25, 0.05, 5], ["depth", 2, 0, 5], ["delay", 1, 0.1, 10], ["feedback", 50, -95, 95], ["mix", 50, 0, 100]], "v(params.rate, i), v(params.depth, i), v(params.delay, i), v(params.feedback, i), v(params.mix, i)")}
 ${worklet("Phaser", MOD_NODES.phaser, "ModPhaser", [["rate", 0.4, 0.05, 5], ["depth", 70, 0, 100], ["freq", 800, 100, 4000], ["feedback", 40, 0, 90], ["stages", 4, 2, 8], ["mix", 50, 0, 100]], "v(params.rate, i), v(params.depth, i), v(params.freq, i), v(params.feedback, i), v(params.stages, i), v(params.mix, i)")}
+${worklet("Tremolo", MOD_NODES.tremolo, "ModTrem", [["rate", 4, 0.1, 20], ["depth", 50, 0, 100], ["shape", 0, 0, 2], ["spread", 0, 0, 180]], "v(params.rate, i), v(params.depth, i), v(params.shape, i), v(params.spread, i)")}
+${worklet("AutoFilter", MOD_NODES.autofilter, "ModFilter", [["type", 0, 0, 2], ["freq", 800, 50, 15000], ["depth", 2, 0, 4], ["rate", 0.5, 0.05, 10], ["q", 2, 0.5, 10], ["spread", 0, 0, 180], ["mix", 100, 0, 100]], "v(params.type, i), v(params.freq, i), v(params.depth, i), v(params.rate, i), v(params.q, i), v(params.spread, i), v(params.mix, i)")}
 `;
 
 type Tick = (l: number, r: number, ...p: number[]) => number[];
-let made: { ModDelay: new (sr: number) => { tick: Tick }; ModPhaser: new (sr: number) => { tick: Tick } } | null = null;
+let made: { ModDelay: new (sr: number) => { tick: Tick }; ModPhaser: new (sr: number) => { tick: Tick }; ModTrem: new (sr: number) => { tick: Tick }; ModFilter: new (sr: number) => { tick: Tick }; lfoWave: (p: number, shape: number) => number } | null = null;
 /** Dezelfde code buiten de worklet (controles). */
 export function modCore() {
-  made ??= new Function(`${MOD_CORE}; return { ModDelay, ModPhaser };`)() as typeof made;
+  made ??= new Function(`${MOD_CORE}; return { ModDelay, ModPhaser, ModTrem, ModFilter, lfoWave };`)() as typeof made;
   return made!;
 }

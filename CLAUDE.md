@@ -971,6 +971,11 @@ nooit een tweede.
   1), 48 monsters vertraging en het droge signaal even ver vertraagd. `src/lib/satFx.ts` (`SAT_CORE`, `satCore()`,
   `SAT_MODES` voor unit `satmode` in FxWindow) en regel voor regel `engine/src/fx/satfx.rs` (`Voice::Sat`). Controles
   `verify-satfx.ts`, `verify:parity` variant `sat` (-136,7 dB), `.qa-out/site/saturate.mjs` (`DEVLOG=1`).
+- **Tremolo en auto filter** (4-12-2026, app 0.180.0, in `docs/modfx.md`; effectenlijst stap 5): `tremolo` (rate, depth, shape
+  Sine/Triangle/Square, spread; spread 180 is autopan) en `autofilter` (type Low-pass/High-pass/Band-pass, freq, depth in
+  octaven, rate, q, spread, mix; TPT state-variable filter). In `modFx.ts` (`ModTrem`, `ModFilter`, `lfoWave`) en regel
+  voor regel `engine/src/fx/modfx.rs` (`Voice::Trem`, `Voice::Filter`); units `lfoshape`, `filtertype`, `°`, `oct`, `Q`.
+  Controles `verify-modfx.ts`, `verify:parity` variant `trem` (-118 dB), `.qa-out/site/tremolo.mjs` (`DEVLOG=1`).
 - **A/B per insert** (3-12-2026, app 0.72.0, zoals Ableton 12.3): `src/lib/abCompare.ts` (`abSwitch`, `abSelect`,
   `abCopy`), `Effect.ab` = `{ on, other: { params, state } }`; wat klinkt blijft in `params`/`state`, dus motor, export en
   automation merken niets (freeze: `noState` slaat `ab` over). Kleine A|B plus kopieerknop in de kop van `FxWindow`

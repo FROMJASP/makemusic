@@ -9,7 +9,7 @@ import { isVoice, VOICE_NODES } from "./voiceFx";
 import type { AbStore } from "./abCompare";
 import { eqParamSpecs, eqShape, eqStages } from "./eq";
 
-export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "deesser" | "gate" | "denoise" | "tune" | "chorus" | "flanger" | "phaser" | "saturate" | "plugin";
+export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "deesser" | "gate" | "denoise" | "tune" | "chorus" | "flanger" | "phaser" | "tremolo" | "autofilter" | "saturate" | "plugin";
 
 /** Een plug-in van anderen (CLAP; later VST3 en AU): draait in de app, in een eigen proces. */
 export interface PluginRef {
@@ -63,7 +63,7 @@ export interface ParamSpec {
   max: number;
   step: number;
   def: number;
-  unit: "dB" | "Hz" | "ms" | "%" | ":1" | "s" | "key" | "scale" | "stages" | "satmode";
+  unit: "dB" | "Hz" | "ms" | "%" | ":1" | "s" | "key" | "scale" | "stages" | "satmode" | "lfoshape" | "filtertype" | "°" | "oct" | "Q";
   /** Niet te automatiseren (de galm wordt dan opnieuw uitgerekend). */
   auto?: false;
 }
@@ -141,6 +141,22 @@ export const EFFECTS: Record<EffectType, ParamSpec[]> = {
     { key: "mix", min: 0, max: 100, step: 1, def: 50, unit: "%" },
   ],
   // Saturatie en distortie met 4x oversampling (satFx.ts en engine/src/fx/satfx.rs, docs/saturate.md).
+  // Tremolo en een filter met LFO (modFx.ts en engine/src/fx/modfx.rs, docs/modfx.md).
+  tremolo: [
+    { key: "rate", min: 0.1, max: 20, step: 0.1, def: 4, unit: "Hz" },
+    { key: "depth", min: 0, max: 100, step: 1, def: 50, unit: "%" },
+    { key: "shape", min: 0, max: 2, step: 1, def: 0, unit: "lfoshape", auto: false },
+    { key: "spread", min: 0, max: 180, step: 1, def: 0, unit: "°" },
+  ],
+  autofilter: [
+    { key: "type", min: 0, max: 2, step: 1, def: 0, unit: "filtertype", auto: false },
+    { key: "freq", min: 50, max: 15000, step: 10, def: 800, unit: "Hz" },
+    { key: "depth", min: 0, max: 4, step: 0.1, def: 2, unit: "oct" },
+    { key: "rate", min: 0.05, max: 10, step: 0.05, def: 0.5, unit: "Hz" },
+    { key: "q", min: 0.5, max: 10, step: 0.1, def: 2, unit: "Q" },
+    { key: "spread", min: 0, max: 180, step: 1, def: 0, unit: "°" },
+    { key: "mix", min: 0, max: 100, step: 1, def: 100, unit: "%" },
+  ],
   saturate: [
     { key: "mode", min: 0, max: 2, step: 1, def: 0, unit: "satmode", auto: false },
     { key: "drive", min: 0, max: 36, step: 0.5, def: 12, unit: "dB" },
