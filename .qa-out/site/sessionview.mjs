@@ -1,0 +1,103 @@
+// Session View (docs/sessionview.md). Met een nagebootste motor: een MIDI-blok naar de sessie sturen, het vak starten
+// (stil: afspelen vanaf de maat van de cursor, de clip herhaald in wat de motor krijgt), tijdens het spelen het spoor
+// stoppen (nieuw arrangement, de noten houden op na de volgende maat) en met ● bij Stop alles op de tijdlijn (één undo).
+// node .qa-out/site/sessionview.mjs [basis-url]   DEVLOG=1 maakt het devlog-beeld.
+import { chromium } from "playwright";
+const base = process.argv[2] ?? "http://localhost:4027";
+const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] });
+const ctx = await b.newContext({ viewport: { width: 1440, height: 860 } });
+await ctx.addInitScript(() => {
+  const SR = 48000;
+  window.__specs = [];
+  window.__calls = [];
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+  let playing = false;
+  window.__TAURI_INTERNALS__ = {
+    plugins: { event: { unregisterListener: () => {} } }, metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+    transformCallback: () => 0, unregisterListener: () => {}, unregisterCallback: () => {}, convertFileSrc: (x) => x,
+    invoke: async (cmd, args) => {
+      const info = { sampleRate: SR, bufferFrames: 256, inputChannels: 2, outputChannels: 2, inputName: "Fake", outputName: "Fake" };
+      if (cmd.startsWith("engine_play") || cmd === "engine_stop") window.__calls.push([cmd, args]);
+      if (cmd === "engine_set_arrangement") window.__specs.push(args.spec);
+      switch (cmd) {
+        case "plugin:app|version": return "0.14.0";
+        case "engine_start": case "engine_ensure": return info;
+        case "engine_play_range": playing = true; return null;
+        case "engine_stop": playing = false; return null;
+        case "engine_missing_samples": return [];
+        case "engine_status_bin": throw new Error("command not found");
+        case "engine_capture_peaks": return { sampleRate: SR, hop: 480, total: 0, oldest: 0, first: 0, peaks: [], channels: [], keepSeconds: 0 };
+        // Spelend staat de motor op 5 s: maat 2,5 bij 120 bpm.
+        case "engine_status": return { playing, frame: playing ? SR * 5 : 0, position: { bar: 0, beat: 0, fraction: 0 }, recording: false, peaks: [0, 0], trackPeaks: [], masterPeaks: [0, 0], outputLatencyMs: 0, inputLatencyMs: 0, dropouts: 0, bufferFrames: 256, laps: 0 };
+        case "engine_devices": return [{ id: "coreaudio:x", host: "CoreAudio", name: "Fake", inputChannels: 2, outputChannels: 2, sampleRates: [48000], bufferMin: 15, bufferMax: 4096, defaultInput: true, defaultOutput: true }];
+        default: return null;
+      }
+    },
+  };
+});
+const p = await ctx.newPage();
+const errors = [];
+p.on("pageerror", (e) => { errors.push(e.message); console.log("FOUT", e.message); });
+let fails = 0;
+const ok = (name, cond, extra = "") => { if (!cond) fails++; console.log(`${cond ? "OK  " : "FOUT"} ${name} ${extra}`); };
+await p.goto(`${base}/studio`, { waitUntil: "networkidle" });
+await p.getByRole("button", { name: /new project/i }).first().click().catch(() => {});
+await p.getByRole("button", { name: /create/i }).first().click();
+await p.waitForURL(/studio\/(local|project)/);
+await p.addStyleTag({ content: "nextjs-portal{display:none!important}" });
+await p.waitForTimeout(1500);
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+
+// Een MIDI-blok met een noot.
+const lane0 = await p.locator(".lane.trk[data-track] > .tl").first().boundingBox();
+await p.mouse.dblclick(lane0.x + 10, lane0.y + lane0.height - 8);
+await p.waitForTimeout(700);
+const g = await p.locator(".proll .prgrid").boundingBox();
+await p.mouse.click(g.x + 3, g.y + (127 - 60) * 12 + 6);
+await p.waitForTimeout(500);
+await p.keyboard.press("Escape");
+const clip = p.locator(".clip.mc").first();
+const cb = await clip.boundingBox();
+await p.mouse.click(cb.x + cb.width / 2, cb.y + 4, { button: "right" });
+await p.getByText("Send to session", { exact: true }).click();
+await p.waitForTimeout(500);
+ok("sessievenster open", (await p.locator(".sesswin").count()) === 1);
+ok("clip in het eerste vak", (await p.locator(".sessslot.full").count()) === 1);
+
+// Stil: een klik start het afspelen en de motor krijgt de clip herhaald.
+await p.evaluate(() => { window.__calls.length = 0; window.__specs.length = 0; });
+await p.locator(".sessslot.full").click();
+await p.waitForTimeout(1200);
+const calls = await p.evaluate(() => window.__calls);
+ok("afspelen gestart", calls.some(([c]) => c === "engine_play_range"), JSON.stringify(calls.map(([c]) => c)));
+const notesIn = (spec) => (spec?.tracks ?? []).reduce((n, t) => n + (t.notes?.length ?? 0), 0);
+const first = await p.evaluate(() => window.__specs.at(-1));
+ok("clip herhaald in de motor", notesIn(first) > 10, String(notesIn(first)));
+ok("vak speelt", (await p.locator(".sessslot.on").count()) === 1);
+
+// Spelend (5 s in): ■ stopt het spoor op de volgende maat, de motor krijgt meteen een nieuw arrangement.
+await p.evaluate(() => (window.__specs.length = 0));
+await p.locator(".sessstop").first().click();
+await p.waitForTimeout(800);
+const second = await p.evaluate(() => window.__specs.at(-1));
+ok("nieuw arrangement na stoppen", !!second);
+ok("noten houden op na de volgende maat", notesIn(second) > 0 && notesIn(second) <= 3, String(notesIn(second)));
+ok("tijdlijn nog onaangeroerd", (await p.locator(".clip.mc").count()) === 1);
+
+// ● aan en Stop: wat klonk (tot de maat van de stop) komt op de tijdlijn, één undo-stap.
+await p.locator(".sessbar .b", { hasText: "●" }).click();
+if (process.env.DEVLOG) {
+  await p.waitForTimeout(300);
+  await p.locator(".sesswin").screenshot({ path: "public/devlog/session.jpg", quality: 85 });
+}
+await p.keyboard.press("Space");
+await p.waitForTimeout(900);
+const after = await p.locator(".clip.mc").count();
+ok("opgenomen op de tijdlijn (een blok per herhaling)", after === notesIn(second), `${after} blokken, ${notesIn(second)} noten`);
+await p.keyboard.press(`${mod}+z`);
+await p.waitForTimeout(600);
+ok("één undo terug", (await p.locator(".clip.mc").count()) === 1);
+ok("geen fouten", errors.length === 0, errors.join(" | "));
+await b.close();
+console.log(fails ? `\n${fails} FOUT` : "\nalles OK");
+process.exit(fails ? 1 : 0);

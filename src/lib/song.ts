@@ -205,6 +205,8 @@ export interface SongData {
   notes?: Note[];
   /** Scratch Pads (scratchPads.ts): de inhoud die nu niet getoond wordt (de song als `song` zolang een pad open is). */
   pads?: import("./scratchPads").ScratchPad[];
+  /** Session View (sessionView.ts): scènes en clips in vakken. */
+  session?: import("./sessionView").Session;
   /** Welke pad de gewone velden nu tonen; zonder: de song. */
   padActive?: string;
   /** De naam van de getoonde pad, en de volgorde van de pads in de tabs. */

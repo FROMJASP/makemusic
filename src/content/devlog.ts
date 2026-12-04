@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.149.0",
+    title: "Session View: clips and scenes that start on the bar",
+    items: [
+      "Right-click a region or MIDI clip and choose Send to session: it lands in a slot of the Session window (View > Session, Cmd+Alt+J). Click a slot and it starts on the next bar and loops until you start something else. Play a whole row with its scene button, stop a track with the square, or go Back to arrangement.",
+      "Turn on Rec in the Session window and press Stop: everything you launched is written to the timeline, bar for bar, as one undo step. What you hear while launching is exactly what your export gives.",
+    ],
+    media: [{ src: "/devlog/session.jpg", alt: "The Session window with a MIDI clip in a slot" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.148.0",
     title: "See your modulators move",
     items: [

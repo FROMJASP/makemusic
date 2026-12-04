@@ -217,6 +217,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         { id: "view:browser", text: s.viewBrowser, accel: keyOf("toggleBrowser"), check: true },
         { id: "view:notes", text: NOTES.title, accel: keyOf("toggleNotes"), check: true },
         c("modulators"),
+        c("sessionView"),
         { id: "view:panel", text: s.viewPanel, accel: keyOf("togglePanel"), check: true },
         { id: "view:capture", text: s.captureShow, check: true },
         c("showHidden"),

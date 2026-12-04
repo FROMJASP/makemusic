@@ -22,6 +22,7 @@ import { auxEffect, sendKey } from "@/lib/sends";
 import { learnProfile } from "@/lib/voiceFx";
 import { quantize } from "@/lib/audioQuantize";
 import { regionTime } from "@/lib/regions";
+import { bakeLaunches, clipFromRegion } from "@/lib/sessionView";
 
 const SR = 48000;
 
@@ -304,6 +305,30 @@ export function ParityRunner() {
         song.regions!.voc = [linked.get("w3")!];
         song.tracks!.push({ id: "room", name: "Room", channel: 1, armed: false, volumeDb: -4, pan: -0.3 });
         song.regions!.room = [linked.get("w4")!];
+      }
+      // ?session=1: Session View (sessionView.ts): clips in vakken en starts op de maat, door bakeLaunches tot tijdlijn
+      // gemaakt, precies zoals de studio ze tijdens het spelen aan de motor geeft: een region in een lus op de gitaar,
+      // wisselen naar een tweede clip, de zang gestopt, de drums gestopt en weer terug naar hun tijdlijn.
+      if (params.get("session") === "1") {
+        const rt = regionTime(song, takes);
+        song.session = {
+          scenes: [{ id: "s1", name: "1" }, { id: "s2", name: "2" }],
+          slots: {
+            gtr: {
+              s1: clipFromRegion("k1", "Loop", { id: "x1", takeId: "parity-t1", start: 0, offset: 0.5, length: 1.6, fadeIn: 0.02, fadeOut: 0.05 }, rt),
+              s2: clipFromRegion("k2", "Two", { id: "x2", takeId: "parity-t1", start: 0, offset: 2, length: 0.7, fadeIn: 0, fadeOut: 0.1, gainDb: -4 }, rt),
+            },
+          },
+        };
+        let n = 0;
+        const launches = [
+          { track: "gtr", scene: "s1", at: 1 },
+          { track: "drm", scene: null, at: 2 },
+          { track: "voc", scene: null, at: 3 },
+          { track: "gtr", scene: "s2", at: 4 },
+          { track: "drm", scene: "arrangement", at: 4 },
+        ];
+        Object.assign(song, bakeLaunches(song, launches, 6, rt, timeMap(song), () => `sv${n++}`));
       }
       ["C", "Am", "F", "G"].forEach((c, i) => (song.sections[0].bars[i].chord = c));
       // Het drumspoor is er een van voor 0.55.0 (`kind: "drums"`); openen zet het om, zoals in de studio.

@@ -161,6 +161,9 @@ import { PadTabs } from "./PadTabs";
 import { PitchEditor } from "./PitchEditor";
 import { SttProgress } from "./SttProgress";
 import { ModulatorWindow } from "./ModulatorWindow";
+import { SessionWindow } from "./SessionWindow";
+import { SV } from "@/i18n/sessionView";
+import { ARRANGEMENT, bakeLaunches, clipFromMidi, clipFromRegion, emptySession, firstFree, nextBar, type Launch, type Session } from "@/lib/sessionView";
 import { withModulators } from "@/lib/modulators";
 import { STT } from "@/i18n/stt";
 import { TRANSCRIPT_ID, transcriptBlocks, transcriptInto, type SttProgress as SttProgressT } from "@/lib/stt";
@@ -2842,6 +2845,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   function stop() {
     const at = lastPos.current;
+    sessionStop(at);
     lastPos.current = null;
     transport.current?.stop();
     transport.current = null;
@@ -2976,8 +2980,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    */
   async function nativeSpec(sr: number, skip: ReadonlySet<string> = new Set()): Promise<ArrangementSpec> {
     const fx = engineFx();
-    const stems = await stemsFor(linked(data), takes, sr, skip, audible, fx);
-    const spec = buildSpec({ song: withLanes(linked(data), passRef.current), takes, audible, skip, stems, fx });
+    // Session View: de starts als tijdlijn (sessionView.ts), zodat de motor gewoon een tijdlijn speelt.
+    const song = withSession(linked(data));
+    const stems = await stemsFor(song, takes, sr, skip, audible, fx);
+    const spec = buildSpec({ song: withLanes(song, passRef.current), takes, audible, skip, stems, fx });
     const stemIds = new Set(Object.values(stems).flatMap((x) => (x ? [x.sampleId] : [])));
     await syncTakes(spec.tracks.flatMap((t) => t.regions.map((r) => r.takeId)).filter((id) => !stemIds.has(id)), sr);
     return spec;
@@ -3007,6 +3013,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         nativeRun.current = null;
         forgetNativeRun();
         setPlaying(false);
+        sessionStop(lastPos.current);
         lastPos.current = null;
         drumFollow.current?.(null);
           midiFollow.current?.(null);
@@ -4487,6 +4494,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: s.removeFades, disabled: !r.fadeIn && !r.fadeOut, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? setFades(x, 0, 0) : x))) },
       ...regionFxItems(trackId, r),
       ...padCopyItems(keyR(trackId, r.id)),
+      { label: SV.send, onClick: () => sendToSession(trackId, { region: r }) },
       { label: s.resetGain, disabled: !r.gainDb, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? regionGain(x, 0) : x))) },
       ...fadeItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), left: hasX ? left! : null, right: r, edit: (fn, label) => editRegions(trackId, fn, [], label), auto: autoXfade, setAuto: setAutoXfade, setKind: setXfadeKind, gainEdit: { on: gainEdit, toggle: () => setGainEdit((v) => !v), hint: hot.label("clipGain") } }),
       ...regionLookItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), edit: (fn, label) => editRegions(trackId, fn, [], label), close: ctx.close }),
@@ -4813,6 +4821,74 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   async function arrangerRename(i: number) {
     const v = await askText(ARR.renameAsk, { title: ARR.rename.replace("…", ""), value: data.sections[i]?.name ?? "" });
     if (v) update((d) => void (d.sections[i] && (d.sections[i].name = v.slice(0, 40))), "Rename section");
+  }
+
+  // Session View (docs/sessionview.md, sessionView.ts): starts op de maat, als tijdlijn naar de motor; ● legt ze vast bij Stop.
+  const [sessOpen, setSessOpen] = useState(false);
+  const [launches, setLaunches] = useState<Launch[]>([]);
+  const launchesRef = useRef<Launch[]>([]);
+  const [sessRec, setSessRec] = useState(false);
+  const sessRecRef = useRef(false);
+  sessRecRef.current = sessRec;
+  /** Hoe ver de sessie vooruit als tijdlijn klaarstaat (maten na het eind van het stuk). */
+  const SESSION_AHEAD = 256;
+  function withSession(d: SongData): SongData {
+    const l = launchesRef.current;
+    if (!l.length) return d;
+    let i = 0;
+    const until = Math.max(totalBars(d), Math.max(...l.map((x) => x.at)) + SESSION_AHEAD);
+    return bakeLaunches(d, l, until, regionTime(d, takesRef.current), timeMap(d), () => `sess${i++}`);
+  }
+  function setLaunchList(next: Launch[]) {
+    launchesRef.current = next;
+    setLaunches(next);
+  }
+  async function launch(items: { track: string; scene: string | null }[]) {
+    if (!native) return setNotice(SV.appOnly);
+    if (recordingRef.current) return;
+    const run = nativeRun.current;
+    const at = nextBar(run ? (lastPos.current ?? cursor) : cursor, !!run);
+    setLaunchList([...launchesRef.current, ...items.map((x) => ({ ...x, at }))]);
+    if (run) {
+      const sr = run.sr;
+      void nativeSpecRef.current(sr).then((spec) => (nativeRun.current === run ? setEngineArrangement(spec) : undefined)).catch(() => {});
+    } else {
+      // Stil: vanaf de maat van de cursor spelen, en door tot ver na het eind van het stuk (de sessie loopt door).
+      void runNative(at, at, Math.max(total, at + SESSION_AHEAD), false);
+    }
+  }
+  function sessionStop(at: number | null) {
+    const l = launchesRef.current;
+    if (!l.length) return;
+    setLaunchList([]);
+    if (!sessRecRef.current || at === null) return;
+    const until = Math.ceil(at - 1e-9);
+    // Arrangement record: wat klonk komt op de tijdlijn (dezelfde rekensom als tijdens het spelen), één undo-stap.
+    update((d) => {
+      withRegionLists(d);
+      const b = bakeLaunches(d, l.filter((x) => x.at < until), until, regionTime(d, takesRef.current), timeMap(d), () => crypto.randomUUID());
+      d.regions = b.regions;
+      d.midiClips = b.midiClips;
+      d.drumClips = b.drumClips;
+    }, "Session record");
+  }
+  function sessionEdit(fn: (s: Session) => void, label: string) {
+    update((d) => {
+      const s = structuredClone(d.session ?? emptySession());
+      fn(s);
+      d.session = s;
+    }, label);
+  }
+  /** Een region of MIDI-blok in het eerste lege vak van zijn spoor. */
+  function sendToSession(trackId: string, piece: { region?: Region; clip?: MidiClip }) {
+    const name = piece.region ? (takes.find((t) => t.id === piece.region!.takeId)?.name ?? "Audio") : "MIDI";
+    sessionEdit((s) => {
+      const sc = firstFree(s, trackId, () => ({ id: crypto.randomUUID(), name: String(s.scenes.length + 1) }));
+      const c = piece.region ? clipFromRegion(crypto.randomUUID(), name, piece.region, rtime) : clipFromMidi(crypto.randomUUID(), name, piece.clip!);
+      s.slots[trackId] = { ...(s.slots[trackId] ?? {}), [sc]: c };
+    }, "Send to session");
+    setSessOpen(true);
+    setNotice(SV.sent(tracks.find((t) => t.id === trackId)?.name ?? ""));
   }
 
   // Modulatoren (docs/modulators.md, modulators.ts): het venster; de modulatie zelf zit in buildSpec en de export.
@@ -5352,6 +5428,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       insertTime: () => void timeEdit("insert"),
       newScratchPad: () => view === "edit" && padNew(),
       modulators: () => setModOpen((v) => !v),
+      sessionView: () => setSessOpen((v) => !v),
       transposeUp: () => transposeBy(1),
       transposeDown: () => transposeBy(-1),
       transposeOctUp: () => transposeBy(12),
@@ -8593,6 +8670,7 @@ tb("grid") && (
                                 ...("notes" in c && new Set(c.notes.map((n) => n.pitch)).size > 1 ? [{ label: PR.splitPitch, onClick: () => splitClipByPitch(tr.id, c.id) }] : []),
                                 { label: MIDI_IN.exportMid, onClick: () => saveFile(new Blob([writeSmf(c, tmap.bpmAt(c.start), tr.name) as Uint8Array<ArrayBuffer>], { type: "audio/midi" }), `${tr.name || "MIDI"}.mid`) },
                                 ...padCopyItems(keyC(tr.id, c.id)),
+                                ...("notes" in c ? [{ label: SV.send, onClick: () => sendToSession(tr.id, { clip: c as MidiClip }) }] : []),
                               ]);
                             }}
                           />
@@ -9257,6 +9335,34 @@ tb("grid") && (
             }
             onCc={(k, pts) => editMidiClip(tr.id, clip.id, (c) => ({ ...c, cc: withLane(c.cc, k, pts) }))}
             onClose={() => setMidiEdit(null)}
+          />
+        );
+      })()}
+      {sessOpen && (() => {
+        const sess = data.session ?? emptySession();
+        const active: Record<string, string | null> = {};
+        const last = new Map<string, Launch>();
+        for (const l of launches) last.set(l.track, l);
+        for (const [t, l] of last) if (l.scene !== ARRANGEMENT) active[t] = l.scene;
+        const now = lastPos.current ?? cursor;
+        const queued = new Set([...last.values()].filter((l) => l.at > now + 1e-6).map((l) => l.track));
+        const cols = tracks.filter((t) => t.kind !== "group").map((t, i) => ({ id: t.id, name: t.name, color: t.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }));
+        return (
+          <SessionWindow
+            tracks={cols}
+            session={sess}
+            active={active}
+            queued={queued}
+            rec={sessRec}
+            onLaunch={(track, scene) => void launch([{ track, scene }])}
+            onScene={(scene) => void launch(cols.map((c) => ({ track: c.id, scene: sess.slots[c.id]?.[scene] ? scene : null })))}
+            onStopAll={() => void launch(cols.map((c) => ({ track: c.id, scene: null })))}
+            onBack={() => void launch(cols.map((c) => ({ track: c.id, scene: ARRANGEMENT })))}
+            onAddScene={() => sessionEdit((s) => void s.scenes.push({ id: crypto.randomUUID(), name: String(s.scenes.length + 1) }), "Add scene")}
+            onRec={() => setSessRec((v) => !v)}
+            openMenu={(e, items) => ctx.open(e, items)}
+            onRemove={(track, scene) => sessionEdit((s) => { if (s.slots[track]) delete s.slots[track][scene]; }, "Remove clip")}
+            onClose={() => setSessOpen(false)}
           />
         );
       })()}
