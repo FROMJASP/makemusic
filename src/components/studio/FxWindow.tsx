@@ -22,6 +22,7 @@ import { askConfirm, askText } from "./Dialog";
 import { applyPreset, deletePreset, presetsFor, pullPresets, renamePreset, savePreset, useOwnPresets } from "@/lib/presets";
 import { hasPresets } from "@/lib/presetClean";
 import { PRESETS } from "@/i18n/presets";
+import { HwPanel } from "./HwPanel";
 
 export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, plugin, auto, keys, onLearn, learnFromSel }: {
   effect: Effect;
@@ -110,9 +111,10 @@ export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, 
             {effect.profile && <span className="ok" aria-hidden>✓</span>}
           </div>
         )}
+        {effect.type === "hwinsert" && <HwPanel effect={effect} disabled={!!effect.bypass} onChange={onChange} />}
         {effect.type === "eq" ? (
           <EqEditor effect={effect} disabled={!!effect.bypass} auto={auto} onChange={onChange} />
-        ) : EFFECTS[effect.type].map((p) => (
+        ) : EFFECTS[effect.type].filter((p) => effect.type !== "hwinsert" || p.unit === "dB").map((p) => (
           <FxParam
             key={p.key}
             label={s.fxParams[p.key] ?? p.key}

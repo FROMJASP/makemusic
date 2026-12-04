@@ -990,7 +990,7 @@ impl Arrangement {
             }
         }
         for t in &mut tracks {
-            t.parallel = t.bus_slot.is_none() && t.to_cue.is_none() && t.sends.is_empty() && t.keys.is_empty() && t.fx.iter().all(|p| p.kind != crate::fx::Kind::Plugin && uses.get(&p.slot) == Some(&1));
+            t.parallel = t.bus_slot.is_none() && t.to_cue.is_none() && t.sends.is_empty() && t.keys.is_empty() && t.fx.iter().all(|p| p.kind != crate::fx::Kind::Plugin && p.kind != crate::fx::Kind::HwInsert && uses.get(&p.slot) == Some(&1));
         }
         Arrangement {
             tracks,

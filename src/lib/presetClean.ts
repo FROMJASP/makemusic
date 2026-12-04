@@ -38,7 +38,7 @@ const kept = (type: EffectType, key: string) => !!KEEP[type]?.includes(key);
 const specsOf = (type: EffectType) => (EFFECTS[type] ?? []).filter((s) => !kept(type, s.key));
 
 /** Effecten met presets: alle eigen effecten (een plug-in van anderen heeft zijn eigen). */
-export const hasPresets = (type: EffectType) => type !== "plugin" && EFFECTS[type]?.length > 0;
+export const hasPresets = (type: EffectType) => type !== "plugin" && type !== "hwinsert" && EFFECTS[type]?.length > 0;
 
 /** Alleen de parameters die het effect kent, als eindig getal, binnen zijn bereik. */
 export function cleanParams(type: EffectType, x: unknown): Record<string, number> {

@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.198.0",
+    title: "Hardware inserts",
+    items: [
+      "Put your outboard gear in an insert: pick the output and input of your interface, mono or stereo, and set the send and return levels.",
+      "Ping measures the round trip through the gear and the rest of the project is delayed to match, so the track stays in time.",
+    ],
+    media: [{ src: "/devlog/hwinsert.jpg", alt: "The hardware insert window with output and input, Ping and the measured latency" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.197.0",
     title: "Multisampled instruments in the sampler",
     items: [

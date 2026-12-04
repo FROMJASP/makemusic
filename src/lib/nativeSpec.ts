@@ -153,6 +153,9 @@ function fxInEngine(type: EffectType): boolean {
     case "tremolo":
     case "autofilter":
       return true;
+    // Hardware-insert (engine/src/hwinsert.rs, app 0.198.0); een oudere motor slaat hem over.
+    case "hwinsert":
+      return true;
     // Plug-ins van anderen: in het hostproces van de app (vanaf 0.25.0).
     case "plugin":
       return true;

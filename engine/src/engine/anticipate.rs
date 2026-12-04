@@ -40,6 +40,8 @@ pub struct Frame {
     cue: [f32; 2 * MAX_CUES],
     meta: Meta,
     tag: u32,
+    /// Volgnummer voor de hardware-insert (hwinsert.rs): loopt altijd door.
+    seq: u64,
 }
 
 /// Zo groot kan een blok of buffer worden.
@@ -98,6 +100,8 @@ pub struct Renderer {
     started_at: u64,
     gen: u64,
     q_next: f64,
+    /// Het volgnummer van het volgende monster in de ring (hwinsert.rs).
+    seq: u64,
 }
 
 impl Renderer {
@@ -126,6 +130,7 @@ impl Renderer {
             started_at: 0,
             gen: 0,
             q_next: f64::NAN,
+            seq: crate::hwinsert::fresh_base(),
         }
     }
 
@@ -286,10 +291,11 @@ impl Renderer {
                 let (a, b) = chunk.as_mut_slices();
                 for (i, d) in a.iter_mut().chain(b.iter_mut()).enumerate() {
                     let count = (left - i as u64).min(u32::MAX as u64) as u32;
-                    d.write(Frame { l: 0.0, r: 0.0, cue: [0.0; 2 * MAX_CUES], meta: Meta { pos, next: pos, count, flags: 0 }, tag });
+                    d.write(Frame { l: 0.0, r: 0.0, cue: [0.0; 2 * MAX_CUES], meta: Meta { pos, next: pos, count, flags: 0 }, tag, seq: self.seq + i as u64 });
                 }
                 unsafe { chunk.commit_all() };
             }
+            self.seq += n as u64;
             self.wait -= n as u64;
             self.k += n as u64;
             return;
@@ -354,6 +360,7 @@ impl Renderer {
             self.player.reset_loudness();
         }
         let arr = s.arrangement.load();
+        self.player.hw_seq = Some(self.seq);
         let o = self.player.render(&arr, &map, ctl, self.pos, l, r);
         let tracks = arr.tracks.len();
         let tag = self.served as u32;
@@ -365,10 +372,11 @@ impl Renderer {
                 for (k, c) in cue.iter_mut().enumerate().take(cues) {
                     *c = self.player.cue[k][i];
                 }
-                d.write(Frame { l: l[i], r: r[i], cue, meta: self.player.meta[i], tag });
+                d.write(Frame { l: l[i], r: r[i], cue, meta: self.player.meta[i], tag, seq: self.seq + i as u64 });
             }
             unsafe { chunk.commit_all() };
         }
+        self.seq += frames as u64;
         self.peaks(s, tracks);
         let (master, tr) = self.player.loudness();
         for (m, v) in std::iter::once(master).chain(tr).enumerate() {
@@ -440,6 +448,8 @@ pub struct Feed {
     /// Link: bij welke start de getelde monsters horen, en hoeveel daarvan er klonken.
     cur: u64,
     played: u64,
+    /// Per monster van de laatste buffer zijn volgnummer (hwinsert.rs), NO_SEQ als er niets speelde.
+    pub seqs: Vec<u64>,
 }
 
 /// Wat een buffer uit de ring kreeg.
@@ -456,7 +466,7 @@ pub struct Pulled {
 impl Feed {
     pub fn new(ring: rtrb::Consumer<Frame>, sample_rate: u32) -> Feed {
         // 4 ms, net als de speler.
-        Feed { ring, started: false, fade: 1.0, fade_step: 1.0 / (0.004 * sample_rate as f32), cur: u64::MAX, played: 0 }
+        Feed { ring, started: false, fade: 1.0, fade_step: 1.0 / (0.004 * sample_rate as f32), cur: u64::MAX, played: 0, seqs: vec![crate::hwinsert::NO_SEQ; MAX_BLOCK] }
     }
 
     /// Link: het eerste monster van deze buffer (`frames` lang) klinkt op `heard_us` (klok
@@ -491,6 +501,8 @@ impl Feed {
     /// Zoals `pull`, en de cue-mixen bij `cue` (per vak links en rechts, `2 * MAX_CUES` buffers).
     pub fn pull_cues(&mut self, s: &Shared, l: &mut [f32], r: &mut [f32], mut cue: Option<&mut [Vec<f32>]>) -> Pulled {
         let mut out = Pulled::default();
+        let n = l.len().min(self.seqs.len());
+        self.seqs[..n].fill(crate::hwinsert::NO_SEQ);
         let playing = s.playing.load(Ordering::Acquire);
         let served = s.served.load(Ordering::Acquire);
         // Een start of sprong die de rekenthread nog niet zag: wat er ligt is van vroeger.
@@ -529,6 +541,9 @@ impl Feed {
             };
             l[i] += f.l * self.fade;
             r[i] += f.r * self.fade;
+            if let Some(q) = self.seqs.get_mut(i) {
+                *q = f.seq;
+            }
             if let Some(c) = cue.as_deref_mut() {
                 for (k, v) in f.cue.iter().enumerate() {
                     c[k][i] += v * self.fade;

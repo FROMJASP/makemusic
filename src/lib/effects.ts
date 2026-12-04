@@ -9,7 +9,7 @@ import { isVoice, VOICE_NODES } from "./voiceFx";
 import type { AbStore } from "./abCompare";
 import { eqParamSpecs, eqShape, eqStages } from "./eq";
 
-export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "deesser" | "gate" | "denoise" | "tune" | "chorus" | "flanger" | "phaser" | "tremolo" | "autofilter" | "saturate" | "plugin";
+export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "deesser" | "gate" | "denoise" | "tune" | "chorus" | "flanger" | "phaser" | "tremolo" | "autofilter" | "saturate" | "hwinsert" | "plugin";
 
 /** Een plug-in van anderen (CLAP; later VST3 en AU): draait in de app, in een eigen proces. */
 export interface PluginRef {
@@ -63,7 +63,7 @@ export interface ParamSpec {
   max: number;
   step: number;
   def: number;
-  unit: "dB" | "Hz" | "ms" | "%" | ":1" | "s" | "key" | "scale" | "stages" | "satmode" | "lfoshape" | "filtertype" | "°" | "oct" | "Q";
+  unit: "dB" | "Hz" | "ms" | "%" | ":1" | "s" | "key" | "scale" | "stages" | "satmode" | "lfoshape" | "filtertype" | "°" | "oct" | "Q" | "ch" | "onoff";
   /** Niet te automatiseren (de galm wordt dan opnieuw uitgerekend). */
   auto?: false;
 }
@@ -163,6 +163,16 @@ export const EFFECTS: Record<EffectType, ParamSpec[]> = {
     { key: "tone", min: 1000, max: 20000, step: 100, def: 20000, unit: "Hz" },
     { key: "output", min: -24, max: 12, step: 0.5, def: 0, unit: "dB" },
     { key: "mix", min: 0, max: 100, step: 1, def: 100, unit: "%" },
+  ],
+  // Hardware-insert (docs/hwinsert.md, engine/src/hwinsert.rs): uitgang en ingang van de kaart (index vanaf 0, bij
+  // stereo het eerste kanaal van het paar), sturen en terug in dB, en de gemeten rondgang in ms (Ping).
+  hwinsert: [
+    { key: "out", min: 0, max: 255, step: 1, def: 2, unit: "ch", auto: false },
+    { key: "in", min: 0, max: 255, step: 1, def: 0, unit: "ch", auto: false },
+    { key: "stereo", min: 0, max: 1, step: 1, def: 1, unit: "onoff", auto: false },
+    { key: "send", min: -24, max: 24, step: 0.5, def: 0, unit: "dB" },
+    { key: "ret", min: -24, max: 24, step: 0.5, def: 0, unit: "dB" },
+    { key: "latency", min: 0, max: 1000, step: 0.01, def: 0, unit: "ms", auto: false },
   ],
   // Een plug-in heeft zijn eigen knoppen, in zijn eigen venster.
   plugin: [],
@@ -293,8 +303,8 @@ function bound(input: AudioNode, output: AudioNode, e: Effect, table: Record<str
 export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
   const input = ctx.createGain();
   const output = ctx.createGain();
-  if (e.type === "plugin") {
-    // Een plug-in van anderen klinkt alleen in de app (de motor); hier gaat het geluid erlangs.
+  if (e.type === "plugin" || e.type === "hwinsert") {
+    // Een plug-in van anderen en een hardware-insert klinken alleen in de app (de motor); hier gaat het geluid erlangs.
     input.connect(output);
     return { input, output, update: () => {}, targets: () => [] };
   }

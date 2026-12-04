@@ -1136,6 +1136,14 @@ nooit een tweede.
   kent de aanslag. Venster: kaart, tab per zone, + of slepen voegt zones toe (`addSamplerZones`). `specTakes` neemt de
   takes van de zones mee. Een verandering: ook in `samplerMix` van parity.mjs. Testen: `sampler::`, `verify-sampler.ts`,
   parity `sampler` (spoor sm4), `.qa-out/site/samplerzones.mjs`.
+- **Hardware-insert** (4-12-2026, app 0.198.0, alles in `docs/hwinsert.md`; zoals I/O in Logic): effectsoort `hwinsert`
+  (out, in vanaf 0, stereo, send, ret in dB, latency in ms), alleen in de app (insertmenu, `HwPanel.tsx`, regels in
+  `src/lib/hwInsert.ts`, teksten `src/i18n/hwInsert.ts`). Motor `engine/src/hwinsert.rs`: volgnummer per monster van de
+  rekenthread (`Renderer.seq`, `Feed.seqs`), de uitgang stuurt (`BANK.output`), de ingang zet het antwoord onder het
+  volgnummer van `o - rt` (`BANK.input`), de insert leest `delay_for` later en meldt dat als latentie (PDC). Ping:
+  `engine_hw_ping`/`engine_hw_ping_result`. Offline (export, freeze) ongemoeid en even ver vertraagd; geen REGION FX,
+  geen presets, in de browser erlangs; een spoor met een hardware-insert is niet `parallel`. Testen: `hwinsert::`,
+  `fx::tests::hardware_insert_live_en_offline`, `verify-hwinsert.ts`, `.qa-out/site/hwinsert.mjs`.
 - **Automation-stand** (3-12-2026, zoals Bitwig 6): commando `autoFocus` (OhMyDAW-set Alt+A, View > "Automation follows
   touch", ook in het macOS-menu). `src/lib/autoFocus.ts`: `focusOf` maakt van een lijn een parameter los van het spoor
   (volume, pan, send naar hetzelfde doel, de n-de compressor enz.), `focusLanes` geeft per spoor de lijn. In EditWindow

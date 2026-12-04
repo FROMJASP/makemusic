@@ -36,6 +36,7 @@ use crate::playback::{Controls, Player};
 
 mod anticipate;
 use anticipate::{Feed, Renderer};
+pub(crate) use anticipate::block_for;
 use crate::devices;
 use crate::tempo::{Position, TempoMap};
 
@@ -2122,6 +2123,7 @@ where
     let channels = config.channels as usize;
     let sample_rate = config.sample_rate;
     let mut mix: Vec<f32> = vec![0.0; 8192 * channels];
+    crate::hwinsert::BANK.set_device(sample_rate, 0);
     let mut left: Vec<f32> = vec![0.0; 8192];
     let mut right: Vec<f32> = vec![0.0; 8192];
     // Cue-mixen (docs/cue.md): per vak links en rechts, en een frame van het meeluisteren.
@@ -2293,6 +2295,9 @@ where
                 }
             }
 
+            // Hardware-inserts (hwinsert.rs): wat ze sturen op hun uitgang, en de tik van een meting.
+            let n = frames.min(feed.seqs.len());
+            crate::hwinsert::BANK.output(&feed.seqs[..n], &mut buf[..n * channels], channels, Some(ts.playback.as_nanos() as u64));
             for (d, s) in data.iter_mut().zip(buf.iter()) {
                 *d = T::from_sample(s.clamp(-1.0, 1.0));
             }
@@ -2335,6 +2340,8 @@ where
             if let Some(lat) = ts.callback.checked_duration_since(ts.capture) {
                 shared.in_latency_ns.store(lat.as_nanos() as u64, Ordering::Relaxed);
             }
+            // Hardware-inserts (hwinsert.rs): wat terugkwam, en de meting.
+            crate::hwinsert::BANK.input(buf, channels, Some(ts.capture.as_nanos() as u64));
 
             // Meters: hoogste uitslag per kanaal. Positieve floats sorteren als hun bits.
             for ch in 0..channels.min(MAX_CHANNELS) {

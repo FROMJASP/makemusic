@@ -134,6 +134,9 @@ export function useLowLatency(): [boolean, (on: boolean) => void, RunningInfo | 
   return [on, set, info];
 }
 
+/** Wat de motor bij de laatste start zei (kanalen, samplerate), of null. */
+export const useRunningInfo = () => useSyncExternalStore(subscribe, infoSnapshot, () => null);
+
 /** Telt op bij elke herstart van de motor; zet hem in de afhankelijkheden van wat de motor moet weten. */
 export const useEngineEpoch = () => useSyncExternalStore(subscribe, epochSnapshot, () => 0);
 

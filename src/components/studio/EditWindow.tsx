@@ -7342,6 +7342,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         // Eén klik: gate, EQ, de-esser, compressor en limiter achter wat er al zit.
         { label: VOICE.chain, onClick: () => editInserts(strip, (l) => withVoiceChain(l).slice(0, MAX_INSERTS)) },
         ...pluginMenu(strip),
+        // Hardware-insert (docs/hwinsert.md): een apparaat buiten de computer, alleen in de app.
+        ...(native
+          ? [{
+              label: s.fxNames.hwinsert,
+              onClick: () => {
+                const fx = newEffect("hwinsert");
+                editInserts(strip, (l) => [...l, fx].slice(0, MAX_INSERTS));
+                if (!fromRemote.current) setOpenFx({ strip, id: fx.id });
+              },
+            }]
+          : []),
   ];
   /**
    * A/B van een insert (abCompare.ts). Bij een plug-in eerst zijn toestand van nu uit de motor,

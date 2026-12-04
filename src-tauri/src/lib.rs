@@ -672,6 +672,30 @@ fn engine_input_tap(audio: State<Audio>, channel: i32, frames: u32) -> Result<ta
     Ok(tauri::ipc::Response::new(out))
 }
 
+/// Hardware-insert (engine/src/hwinsert.rs, app 0.198.0): de rondgang meten. Een tik op uitgang `out` (eerste kanaal,
+/// vanaf 0), luisteren op ingang `input`; de uitkomst met `engine_hw_ping_result`.
+#[tauri::command(async)]
+fn engine_hw_ping(audio: State<Audio>, out: u32, input: u32) -> Result<(), String> {
+    with(&audio, |_| Ok(()))?;
+    ohmydaw_engine::hwinsert::BANK.ping(out, input);
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HwPing {
+    frames: u64,
+    level: f32,
+    sample_rate: u32,
+}
+
+/// De uitkomst van de laatste meting (null: nog bezig).
+#[tauri::command(async)]
+fn engine_hw_ping_result(audio: State<Audio>) -> Result<Option<HwPing>, String> {
+    let sr = with(&audio, |e| Ok(e.info().sample_rate))?;
+    Ok(ohmydaw_engine::hwinsert::BANK.ping_result().map(|p| HwPing { frames: p.frames, level: p.level, sample_rate: sr }))
+}
+
 /// Spectrum en analyzer (engine/src/scope.rs, app 0.176.0): zet de aftakkingen op `targets` (0 uit, 1 de master,
 /// 2 + i spoor i van het arrangement; hooguit vier) en geef voorop de samplerate (u32), dan per doel een teller (u64,
 /// hoeveel monsters er ooit in kwamen) en de laatste `frames` monsters links en rechts (f32).
@@ -967,6 +991,8 @@ pub fn run() {
             engine_status,
             engine_status_bin,
             engine_input_tap,
+            engine_hw_ping,
+            engine_hw_ping_result,
             engine_scope,
             engine_play,
             engine_stop,

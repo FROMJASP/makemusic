@@ -18,7 +18,7 @@ export interface RegionFx {
 export const REGION_FX_TYPES: EffectType[] = ["eq", "comp", "reverb", "delay", "limiter", "chorus", "flanger", "phaser", "tremolo", "autofilter", "saturate", "deesser", "gate", "tune"];
 
 /** De effecten die klinken. */
-export const liveChain = (chain: readonly Effect[] | undefined) => (chain ?? []).filter((e) => !e.bypass && e.type !== "plugin");
+export const liveChain = (chain: readonly Effect[] | undefined) => (chain ?? []).filter((e) => !e.bypass && e.type !== "plugin" && e.type !== "hwinsert");
 
 /** Korte vaste hash (FNV-1a, 32 bit) als tekst. */
 function hash(s: string): string {

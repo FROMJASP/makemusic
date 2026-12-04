@@ -2220,6 +2220,16 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .fxwin .fxlearn .ok { color: var(--hl); font-weight: 700; }
 .studio .fxwin .fxkey .b { height: 22px; padding: 0 9px; }
 .studio .fxwin .fxkey .b.on { background: var(--hl); color: var(--hl-ink); }
+/* Hardware-insert (HwPanel.tsx): uit, in, stereo op een rij, Ping met de uitkomst eronder. */
+.studio .fxwin .fxhw { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
+.studio .fxwin .fxhw > label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.studio .fxwin .fxhw > label > span { color: var(--ink2); }
+.studio .fxwin .fxhw .b { height: 24px; padding: 0 9px; }
+.studio .fxwin .fxhw .b.on { background: var(--hl); color: var(--hl-ink); }
+.studio .fxwin .fxhwping { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }
+.studio .fxwin .fxhwping .b { min-width: 86px; }
+.studio .fxwin .fxhwping .err { color: var(--warn); }
+.studio .fxwin .fxhwping .ok { color: var(--hl); }
 
 /* Verhuizen van de opslag van het oude adres (CarryOver.tsx, app 0.32.0). */
 .studio.carrying { display: grid; place-items: center; }

@@ -176,6 +176,8 @@ pub enum Kind {
     Saturate,
     /// Een plug-in van anderen (CLAP), in het hostproces.
     Plugin,
+    /// Een apparaat buiten de computer via een uit- en ingang van de kaart (hwinsert.rs).
+    HwInsert,
 }
 
 impl Kind {
@@ -197,6 +199,7 @@ impl Kind {
             "autofilter" => Kind::AutoFilter,
             "saturate" => Kind::Saturate,
             "plugin" => Kind::Plugin,
+            "hwinsert" => Kind::HwInsert,
             _ => return None,
         })
     }
@@ -220,6 +223,8 @@ impl Kind {
             Kind::AutoFilter => &[("type", 0.0), ("freq", 800.0), ("depth", 2.0), ("rate", 0.5), ("q", 2.0), ("spread", 0.0), ("mix", 100.0)],
             Kind::Saturate => &[("mode", 0.0), ("drive", 12.0), ("tone", 20000.0), ("output", 0.0), ("mix", 100.0)],
             Kind::Plugin => &[],
+            // Uitgang en ingang (eerste kanaal, vanaf 0), stereo, sturen en terug in dB, de gemeten rondgang in ms.
+            Kind::HwInsert => &[("out", 2.0), ("in", 0.0), ("stereo", 1.0), ("send", 0.0), ("ret", 0.0), ("latency", 0.0)],
         }
     }
 }
@@ -538,6 +543,69 @@ enum Body {
     Rev(Box<Rev>),
     Echo(Box<Echo>),
     Plug(Box<Plug>),
+    Hw(Box<Hw>),
+}
+
+/// Een hardware-insert (hwinsert.rs). Live: sturen op het volgnummer, `delay` later terug lezen. Offline (export,
+/// freeze): het geluid ongemoeid, even ver vertraagd, zodat het op dezelfde plek blijft.
+struct Hw {
+    /// Het vak in de bank (live), of None (offline, of alle vakken bezet: dan ook ongemoeid).
+    slot: Option<usize>,
+    delay: u64,
+    line: Vec<[f32; 2]>,
+    at: usize,
+}
+
+impl Hw {
+    fn new(params: &[f64; MAX_PARAMS], sample_rate: u32, realtime: bool) -> Hw {
+        let rt = (params[5].max(0.0) * sample_rate as f64 / 1000.0).round() as u64;
+        let bank = &crate::hwinsert::BANK;
+        let delay = bank.delay_for(rt, crate::engine::block_for(sample_rate));
+        let slot = if realtime { bank.acquire(params[0].max(0.0) as u32, params[1].max(0.0) as u32, params[2] >= 0.5, rt) } else { None };
+        let line = if slot.is_none() { vec![[0.0; 2]; delay.max(1) as usize] } else { vec![] };
+        Hw { slot, delay, line, at: 0 }
+    }
+
+    fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool) {
+        let bank = &crate::hwinsert::BANK;
+        match (self.slot, crate::hwinsert::seq()) {
+            (Some(k), Some(s0)) => {
+                for i in 0..l.len() {
+                    let at = from + i as u64;
+                    let (sg, rg) = (db_gain(p.at(3, at)), db_gain(p.at(4, at)));
+                    let s = s0 + i as u64;
+                    let (a, b) = (l[i], if stereo { r[i] } else { l[i] });
+                    bank.send(k, s, a * sg, b * sg);
+                    let (x, y) = s.checked_sub(self.delay).and_then(|q| bank.returned(k, q)).unwrap_or((0.0, 0.0));
+                    l[i] = x * rg;
+                    r[i] = y * rg;
+                }
+            }
+            (Some(_), None) => {
+                // Live maar zonder volgnummer (rekenen in de uitgang zelf): stil, zoals een apparaat dat niets terugstuurt.
+                l.fill(0.0);
+                r.fill(0.0);
+            }
+            (None, _) => {
+                let n = self.line.len();
+                for i in 0..l.len() {
+                    let x = [l[i], if stereo { r[i] } else { l[i] }];
+                    let y = std::mem::replace(&mut self.line[self.at], x);
+                    self.at = (self.at + 1) % n;
+                    l[i] = y[0];
+                    r[i] = y[1];
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Hw {
+    fn drop(&mut self) {
+        if let Some(k) = self.slot {
+            crate::hwinsert::BANK.release(k);
+        }
+    }
 }
 
 /// Eén effect met zijn toestand. Gemaakt buiten de audiothread.
@@ -596,6 +664,7 @@ impl FxUnit {
                 0,
             ),
             Kind::Plugin => unreachable!("plug-ins maakt FxPass met de brug"),
+            Kind::HwInsert => (Body::Hw(Box::new(Hw::new(params, sample_rate, false))), u64::MAX),
         };
         FxUnit { kind, body, idle: 0, tail }
     }
@@ -618,6 +687,10 @@ impl FxUnit {
                 e.h = 0;
             }
             Body::Plug(p) => p.bridge.reset(p.slot),
+            Body::Hw(h) => {
+                h.line.iter_mut().for_each(|v| *v = [0.0; 2]);
+                h.at = 0;
+            }
         }
     }
 
@@ -625,13 +698,14 @@ impl FxUnit {
     pub fn latency(&self) -> u32 {
         match &self.body {
             Body::Plug(p) => p.bridge.latency(p.slot),
+            Body::Hw(h) => h.delay as u32,
             _ => 0,
         }
     }
 
     /// Of de uitgang twee kanalen is als de ingang `stereo` is.
     fn widens(&self) -> bool {
-        matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb | Kind::DeEss | Kind::Gate | Kind::Denoise | Kind::Tune | Kind::Chorus | Kind::Flanger | Kind::Phaser | Kind::Tremolo | Kind::AutoFilter | Kind::Saturate)
+        matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb | Kind::DeEss | Kind::Gate | Kind::Denoise | Kind::Tune | Kind::Chorus | Kind::Flanger | Kind::Phaser | Kind::Tremolo | Kind::AutoFilter | Kind::Saturate | Kind::HwInsert)
     }
 
     /// `l` (en `r` bij stereo) in plaats doorrekenen; monster i ligt op `from + i`.
@@ -685,6 +759,7 @@ impl FxUnit {
             Body::Voice(v) => v.process(p, from, l, r, stereo),
             Body::Rev(v) => v.process(p, from, l, r, stereo),
             Body::Echo(e) => e.process(p, from, l, r, stereo),
+            Body::Hw(h) => h.process(p, from, l, r, stereo),
             Body::Plug(_) => {}
         }
         out_stereo
@@ -1141,6 +1216,12 @@ impl FxPass<'_> {
                     Sig { kind, a: h.finish(), b: 0 }
                 }
                 (Kind::Plugin, None) => continue,
+                // Andere kanalen of een andere rondgang: een nieuwe insert (de vertraging verandert mee).
+                (Kind::HwInsert, _) => {
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    (vals[0].to_bits(), vals[1].to_bits(), vals[2].to_bits(), vals[5].to_bits()).hash(&mut h);
+                    Sig { kind, a: h.finish(), b: self.b.realtime as u64 }
+                }
                 // Een ander ruisprofiel is een nieuw effect.
                 (Kind::Denoise, _) => {
                     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -1176,6 +1257,7 @@ impl FxPass<'_> {
                     });
                     let unit = match (kind, &s.plugin) {
                         (Kind::Plugin, Some(r)) => self.b.make_plugin(&key, r),
+                        (Kind::HwInsert, _) => Some(FxUnit { kind, body: Body::Hw(Box::new(Hw::new(&vals, sr, self.b.realtime))), idle: 0, tail: u64::MAX }),
                         _ => Some(FxUnit::with_profile(kind, &vals, s.profile.as_deref(), sr)),
                     };
                     match (slot, unit) {
@@ -1307,5 +1389,85 @@ mod tests {
         let rms = |v: &[f32]| (v.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / v.len() as f64).sqrt();
         let ratio = rms(&l[n / 2..]) / rms(&x[n / 2..]);
         assert!((ratio - 1.0).abs() < 0.001, "{ratio}");
+    }
+
+    #[test]
+    fn hardware_insert_live_en_offline() {
+        use crate::hwinsert::{seq, set_seq, BANK, NO_SEQ};
+        // Uitgang 6 (kanaal 7), ingang 5, mono, -6 dB sturen, rondgang 2 ms = 96 monsters op 48 kHz.
+        let params: &[(&str, f64)] = &[("out", 6.0), ("in", 5.0), ("stereo", 0.0), ("send", -6.0), ("latency", 2.0)];
+        // Offline: ongemoeid, `delay` monsters later, en de vertraging telt voor de compensatie.
+        let mut b = FxBuilder::new(48000);
+        b.realtime = false;
+        let mut p = b.pass();
+        let plans = p.chain(&[spec("hw", "hwinsert", params)]);
+        let mut rack: Vec<Option<Box<FxUnit>>> = (0..4).map(|_| None).collect();
+        for (slot, u) in p.finish() {
+            rack[slot] = u;
+        }
+        let d = chain_latency(&plans, &rack) as usize;
+        assert_eq!(d as u64, BANK.delay_for(96, crate::engine::block_for(48000)));
+        let mut l: Vec<f32> = (0..4000).map(|i| (i as f32 * 0.01).sin()).collect();
+        let src = l.clone();
+        let mut r = vec![0f32; 4000];
+        let st = run_chain(&plans, &mut rack, 0, &mut l, &mut r, false, None);
+        assert!(st);
+        assert!(l[..d].iter().all(|v| *v == 0.0) && (d..4000).all(|i| l[i] == src[i - d] && r[i] == src[i - d]));
+
+        // Live: wat de insert stuurt staat op de uitgang op het moment dat zijn volgnummer klinkt; komt het via de
+        // ingang terug (hier: 96 monsters later, zoals gemeten), dan leest de insert het `delay` nummers later terug.
+        let mut b = FxBuilder::new(48000);
+        let mut p = b.pass();
+        let plans = p.chain(&[spec("hw", "hwinsert", params)]);
+        let mut rack: Vec<Option<Box<FxUnit>>> = (0..4).map(|_| None).collect();
+        for (slot, u) in p.finish() {
+            rack[slot] = u;
+        }
+        let ch = 8;
+        let base = crate::hwinsert::fresh_base();
+        let mut wire: Vec<f32> = vec![];
+        let mut out_all: Vec<f32> = vec![];
+        let (mut rendered, mut played) = (0u64, 0u64);
+        let sig = |s: u64| ((s as f32) * 0.013).sin() * 0.5;
+        for _ in 0..60 {
+            // De rekenthread is twee buffers vooruit.
+            while rendered < played + 3 * 256 {
+                let mut l: Vec<f32> = (0..128).map(|i| sig(rendered + i)).collect();
+                let mut r = l.clone();
+                set_seq(Some(base + rendered));
+                run_chain(&plans, &mut rack, rendered, &mut l, &mut r, false, None);
+                set_seq(None);
+                out_all.extend_from_slice(&l);
+                rendered += 128;
+            }
+            let seqs: Vec<u64> = (played..played + 256).map(|s| base + s).collect();
+            let mut buf = vec![0f32; 256 * ch];
+            BANK.output(&seqs, &mut buf, ch, None);
+            for f in buf.chunks(ch) {
+                wire.push(f[6]);
+            }
+            // Het apparaat: 96 monsters vertraging op ingang 5.
+            let mut inp = vec![0f32; 256 * ch];
+            for i in 0..256 {
+                let at = (played + i as u64) as i64 - 96;
+                if at >= 0 {
+                    inp[i * ch + 5] = wire[at as usize];
+                }
+            }
+            BANK.input(&inp, ch, None);
+            played += 256;
+        }
+        assert_eq!(seq(), None);
+        let half = 10f32.powf(-6.0 / 20.0);
+        // Vanaf `delay`: het signaal van `delay` monsters eerder, met de -6 dB van het sturen.
+        let mut n = 0;
+        for (i, v) in out_all.iter().enumerate().skip(d + 1024) {
+            let want = sig(i as u64 - d as u64) * half;
+            assert!((v - want).abs() < 1e-5, "monster {i}: {v} tegen {want}");
+            n += 1;
+        }
+        assert!(n > 5000);
+        assert_eq!(BANK.ping_result(), None);
+        let _ = NO_SEQ;
     }
 }

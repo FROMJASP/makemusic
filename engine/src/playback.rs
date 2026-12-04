@@ -54,6 +54,8 @@ pub const LAP: u16 = 1;
 pub const STOP: u16 = 2;
 
 pub struct Player {
+    /// Live: het volgnummer van het eerste monster van de volgende `render` (hwinsert.rs); None offline.
+    pub hw_seq: Option<u64>,
     click: ClickRenderer,
     /// De klik van het aftellen, op een eigen tijdbalk die bij nul begint.
     count_click: ClickRenderer,
@@ -94,6 +96,7 @@ impl Player {
 
     pub fn new(sample_rate: u32, max_frames: usize) -> Player {
         Player {
+            hw_seq: None,
             click: ClickRenderer::new(sample_rate),
             count_click: ClickRenderer::new(sample_rate),
             counting: 0,
@@ -381,7 +384,9 @@ impl Player {
             if ctl.click_on {
                 self.click.render(map, pos + master_lat, t, 1);
             }
+            crate::hwinsert::set_seq(self.hw_seq.map(|b| b + done as u64));
             self.mixdown.mix_fx(arr, pos, self.entry, &mut l[done..done + seg], &mut r[done..done + seg], &mut self.rack);
+            crate::hwinsert::set_seq(None);
             for c in 0..cues {
                 let (a, b) = self.mixdown.cue(c, seg);
                 self.cue[2 * c][done..done + seg].copy_from_slice(a);

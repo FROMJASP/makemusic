@@ -760,7 +760,7 @@ const en = {
   usePattern: (n: string) => `Use ${n}`,
   duplicateBlock: "Duplicate after",
   deleteBlock: "Delete block",
-  fxNames: { eq: "EQ", comp: "Compressor", reverb: "Reverb", delay: "Delay", limiter: "Limiter", deesser: "De-esser", gate: "Gate", denoise: "Noise reduction", tune: "Tune", chorus: "Chorus", flanger: "Flanger", phaser: "Phaser", tremolo: "Tremolo", autofilter: "Auto Filter", saturate: "Saturation" } as Record<string, string>,
+  fxNames: { eq: "EQ", comp: "Compressor", reverb: "Reverb", delay: "Delay", limiter: "Limiter", deesser: "De-esser", gate: "Gate", denoise: "Noise reduction", tune: "Tune", chorus: "Chorus", flanger: "Flanger", phaser: "Phaser", tremolo: "Tremolo", autofilter: "Auto Filter", saturate: "Saturation", hwinsert: "Hardware insert" } as Record<string, string>,
   fxParams: {
     out: "Output",
     threshold: "Threshold", ratio: "Ratio", attack: "Attack", release: "Release", makeup: "Makeup",
@@ -770,6 +770,7 @@ const en = {
     rate: "Rate", depth: "Depth", delay: "Delay", stages: "Stages",
     mode: "Type", drive: "Drive", output: "Output",
     shape: "Shape", spread: "Spread", type: "Type", q: "Q",
+    send: "Send", ret: "Return",
   } as Record<string, string>,
   fxAdd: "Add an effect",
   fxPlugins: "Plugins",

@@ -25,6 +25,7 @@ pub mod playback;
 pub mod pool;
 pub mod recfile;
 pub mod sampler;
+pub mod hwinsert;
 pub mod scope;
 pub mod scrub;
 pub use ohmydaw_plugins::rt;
