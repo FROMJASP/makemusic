@@ -1541,6 +1541,11 @@ nooit een tweede.
   geeft de status als vaste bytes, `readStatus` in `src/lib/statusBin.ts` leest hem in de poll van `watchEngine`
   en valt bij een oude app (commando onbekend) terug op `engine_status`. Een veld erbij: in beide bestanden, de
   Rust-test en `scripts/verify-statusbin.ts` (draait in `verify:native`). Test: `.qa-out/site/statusbin.mjs`.
+- **Banen gememoïseerd** (4-12-2026, app 0.168.0, `docs/lanes-memo.md`): elke baan is `TrackLane` (memo) om `renderLane`
+  in EditWindow; hij rendert opnieuw bij `laneGen` (verandert bij alle state behalve `selected`, `selTracks`, `trackFocus`)
+  of als zijn spoor gekozen wordt. **Nieuwe state die een baan leest: in de lijst van `laneGen` zetten**, en een nieuwe
+  functie die een baan aanroept in `laneLatest` (via `laneFwd`, `src/lib/latest.ts`). `LaneCanvas` tekent niet opnieuw
+  bij gelijke stukken (`sameLook`). Meten: `.qa-out/site/heavyregions.mjs` (selecteren 95% 16,7 ms bij 150 sporen).
 - **Tijdlijn op canvas** (3-12-2026, 0.38.0, stap 8 van `docs/zware-sessies.md`): `LaneCanvas.tsx` tekent per
   baan regions, golfvormen, fades, drumblokken en het groepsoverzicht op één canvas zo breed als het beeld
   (`.lanecv`, sticky), alleen voor banen in beeld. RegionClip en DrumClipView krijgen `canvas`: alleen een
