@@ -145,6 +145,30 @@ pub fn project_write(p: State<Projects>, file: String, json: String, stamp: Stri
     project::write(&f, &json, &stamp)
 }
 
+/// De eerdere versies van een project (docs/versions.md), nieuwste eerst.
+#[tauri::command(async)]
+pub fn project_versions(p: State<Projects>, file: String) -> Result<Vec<project::Version>, String> {
+    let f = PathBuf::from(file);
+    p.check(&f)?;
+    project::versions(&f)
+}
+
+/// Een eerdere versie lezen (de json); `name` uit `project_versions`.
+#[tauri::command(async)]
+pub fn project_version_read(p: State<Projects>, file: String, name: String) -> Result<String, String> {
+    let f = PathBuf::from(file);
+    p.check(&f)?;
+    project::read_version(&f, &name)
+}
+
+/// Meteen een versie van wat er nu staat, vlak voor een oude teruggezet wordt.
+#[tauri::command(async)]
+pub fn project_backup_now(p: State<Projects>, file: String, stamp: String) -> Result<(), String> {
+    let f = PathBuf::from(file);
+    p.check(&f)?;
+    project::backup_now(&f, &stamp)
+}
+
 /// Het project opslaan als ruwe bytes (vanaf 0.45.0): pad en tijd in headers (`x-file`,
 /// `x-stamp`). Scheelt bij een groot project het inpakken van de json als string in json
 /// (aanhalingstekens escapen en weer terug). Zelfde atomische regel als `project_write`.

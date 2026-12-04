@@ -239,6 +239,9 @@ import { historyRows, jump, newHistory, remember, step as historyStep, type Hist
 import { pinFirst, pinOffsets, togglePins } from "@/lib/trackPin";
 import { ED } from "@/i18n/edits";
 import { UndoHistory } from "./UndoHistory";
+import { VersionsWindow } from "./VersionsWindow";
+import { VER } from "@/i18n/versions";
+import { restoreData } from "@/lib/versions";
 import { RenameMany } from "./RenameMany";
 import { PinMark } from "./PinMark";
 import { usePinOffsets } from "./usePinOffsets";
@@ -2810,6 +2813,25 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   usePinOffsets(editRef, ".lane.trk.pinned", "y", { selector: ".rulers", prop: "--rulers-h" });
   usePinOffsets(editRef, ".vcol-h.pinned|.vlane.pinned", "x");
   const [undoOpen, setUndoOpen] = useState(false);
+  // Versies van het project (docs/versions.md): alleen een projectmap.
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const versionsLoad = useCallback(() => store.versions?.() ?? Promise.resolve([]), [store]);
+  const versionsRead = useCallback((name: string) => store.readVersion?.(name) ?? Promise.reject(new Error("no versions")), [store]);
+  /** Een oude versie terug: eerst wat er nu staat als versie, dan alles behalve het venster in één undo-stap. */
+  async function restoreVersion(old: SongData, label: string) {
+    try {
+      await store.backupNow?.();
+    } catch {
+      // Geen versie van nu: terugzetten kan nog steeds met undo terug.
+    }
+    update((d) => {
+      const next = restoreData(d, structuredClone(old));
+      for (const k of Object.keys(d) as (keyof SongData)[]) delete d[k];
+      Object.assign(d, next);
+    }, `Restore ${label}`);
+    setVersionsOpen(false);
+    setNotice(VER.restored(label));
+  }
   const [markerListOpen, setMarkerListOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   /** Sporen samen hernoemen, één stap voor ongedaan maken. */
@@ -9601,6 +9623,7 @@ tb("grid") && (
                 { kind: "title", label: s.projectWord.toUpperCase() },
                 { label: `${s.renameProject}…`, onClick: () => setMeta("title") },
                 ...(store.reveal ? [{ label: s.revealProject, onClick: () => void store.reveal?.() }] : []),
+                ...(store.versions && !follower ? [{ label: VER.menu, onClick: () => setVersionsOpen(true) }] : []),
                 { kind: "sep" },
                 { label: TPL.saveAs, onClick: () => void askSaveTemplate(dataRef.current, title, setNotice) },
                 { label: DAWP.exportAs, onClick: () => void exportDawprojectNow(title, dataRef.current, takesRef.current, setNotice) },
@@ -10169,6 +10192,9 @@ tb("grid") && (
         />
       )}
       {undoOpen && <UndoHistory rows={historyRows(history.current, data)} onJump={travelTo} onClose={() => setUndoOpen(false)} />}
+      {versionsOpen && store.versions && store.readVersion && (
+        <VersionsWindow load={versionsLoad} read={versionsRead} onRestore={restoreVersion} onClose={() => setVersionsOpen(false)} />
+      )}
       {renameMany && (() => {
         const clips = renameMany.what === "clips";
         const ids = renameMany.ids.filter((id) => (clips ? allTakes.some((t) => t.id === id) : tracks.some((t) => t.id === id)));

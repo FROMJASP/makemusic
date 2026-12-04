@@ -901,6 +901,11 @@ nooit een tweede.
   naadloos aansluitend stuk van dezelfde take smelt samen, op naden met een andere take `crossfade` van `COMP_XFADE`
   (10 ms) in `xfadeKind`. Oplichten per stuk (`litSpans`, `Clip` prop `lit`). Test: `verify-compswipe.ts`,
   `.qa-out/site/comping.mjs`.
+- **Versies van het project** (4-12-2026, app 0.195.0, alles in `docs/versions.md`): titelmenu > Versions… (alleen een
+  projectmap, hoofdvenster). `VersionsWindow.tsx` toont `Session File Backups` (`project_versions`, nieuwste eerst),
+  Restore doet eerst `project_backup_now` en zet dan alles behalve `studio` terug in één undo-stap (`restoreData` in
+  `src/lib/versions.ts`). `read_version` leest alleen een kale naam in die map. Test: `versies_lijst_lezen_en_nu_bewaren`,
+  `verify-versions.ts`, `.qa-out/site/versions.mjs`.
 - **Stem: luidheid, stemeffecten, stemketen** (3-12-2026, app 0.57.0, alles in `docs/voice.md`; voor de cursisten van
   Stemacteren). **Meter** (EBU R128): `engine/src/loudness.rs` (K-weging, momentary/short-term, integrated met
   histogram van 0,05 LU, true peak 4x met 16 tikken per fase, geen allocatie na `new`); master in `Player.loud`, tot 4
@@ -2090,6 +2095,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/vca.md` | VCA-faders: volume van leden zonder bus, lijnen optellen in dB, demp en solo |
 | `docs/tempodetect.md` | tempo uit audio: tellen en maatstrepen uit een opname, tempokaart zetten of de region laten volgen |
 | `docs/comping.md` | comping per stuk: vegen over takes los van maatgrenzen, crossfades op de naden, samensmelten |
+| `docs/versions.md` | versies van een projectmap in het scherm: lijst, terugzetten met undo, wat wel en niet meegaat |
 | `docs/strippresets.md` | strook-presets: wat erin zit, sends en sidechains op naam, opslag naast de effectpresets |
 | `docs/markers.md` | markers: nummers, liniaal, lijst, sneltoetsen per set, mee met tijd en arranger, DAWproject |
 | `docs/punch.md` | punch in/out: balk, auto en quick punch, pre- en post-roll, monster-exact knippen |

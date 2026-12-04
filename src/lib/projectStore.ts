@@ -61,6 +61,12 @@ export interface ProjectBackend {
   reveal?(): Promise<void>;
   /** Alleen een projectmap: een export in `Bounces` zetten en die map tonen. Geeft de naam binnen het project. */
   saveBounce?(file: Blob, name: string, reveal?: boolean): Promise<string>;
+  /** Alleen een projectmap: de eerdere versies (docs/versions.md), nieuwste eerst. */
+  versions?(): Promise<import("./versions").ProjectVersion[]>;
+  /** Alleen een projectmap: een eerdere versie lezen. */
+  readVersion?(name: string): Promise<{ title: string; data: SongData }>;
+  /** Alleen een projectmap: wat er nu staat meteen als versie bewaren (na de lopende opslag). */
+  backupNow?(): Promise<void>;
 }
 
 const browserAudio = {

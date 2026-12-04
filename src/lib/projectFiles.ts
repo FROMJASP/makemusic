@@ -9,6 +9,7 @@ import type { InvokeArgs } from "@tauri-apps/api/core";
 import type { SongData } from "@/lib/song";
 import type { Take } from "@/db/schema";
 import { hasEngine } from "@/lib/engine";
+import type { ProjectVersion } from "@/lib/versions";
 
 /** Vanaf deze versie van de app bestaan de commando's. */
 export const FOLDERS_MIN_VERSION = "0.15.0";
@@ -117,6 +118,10 @@ export const projectFiles = {
   lock: (dir: string) => call<void>("project_lock", { dir }),
   unlock: (dir: string) => call<void>("project_unlock", { dir }),
   reveal: (path: string) => call<void>("project_reveal", { path }),
+  /** Eerdere versies (docs/versions.md), nieuwste eerst; vanaf app 0.195.0. */
+  versions: (file: string) => call<ProjectVersion[]>("project_versions", { file }),
+  readVersion: async (file: string, name: string) => JSON.parse(await call<string>("project_version_read", { file, name })) as ProjectFile,
+  backupNow: (file: string) => call<void>("project_backup_now", { file, stamp: localStamp() }),
   /** Venster: een map voor een export (vanaf 0.66.0). Die map mag daarna. */
   exportPickFolder: (title: string, from: string | null) => call<string | null>("export_pick_folder", { title, from }),
   /** Een exportbestand in een gekozen map (eventueel in submap `sub`); geeft het volledige pad. */

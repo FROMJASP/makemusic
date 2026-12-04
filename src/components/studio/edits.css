@@ -50,3 +50,11 @@
 .studio .vlane.pinned { background: #1c1c1e; }
 .studio .mixer .strip.pinned { position: sticky; z-index: 5; left: var(--pin-at, 0px); }
 .studio .mixer .strip.pinned.pinlast { box-shadow: 3px 0 8px rgba(0,0,0,.45); }
+
+/* Versies van het project (VersionsWindow.tsx, docs/versions.md) */
+.studio .ver .uh-row .uh-l { flex: 1; }
+.studio .ver .uh-row .ver-s { flex: none; color: #77777c; font-size: 10.5px; }
+.studio .ver .uh-row.cur .ver-s { color: rgba(255,255,255,.75); }
+.studio .ver .uh-row.now { color: #a9a9ae; cursor: default; }
+.studio .ver .uh-row.now:hover { background: none; }
+.studio .ver-sum { min-height: 16px; color: #a9a9ae; font-size: 11.5px; padding: 0 4px; }

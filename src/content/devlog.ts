@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.195.0",
+    title: "Project versions",
+    items: [
+      "A project folder keeps a version every five minutes. Click the project name and choose Versions… to see them, newest first.",
+      "Pick one to see how many tracks and regions it has, then Restore. What you had is saved as a version first, and Undo takes you back.",
+    ],
+    media: [{ src: "/devlog/versions.jpg", alt: "The Versions window with today's and yesterday's versions" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.194.0",
     title: "Swipe comping",
     items: [

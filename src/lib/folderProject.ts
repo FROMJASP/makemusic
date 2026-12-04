@@ -144,6 +144,12 @@ export class FolderProject {
 
   readonly backend: ProjectBackend = {
     reveal: () => projectFiles.reveal(this.file),
+    versions: () => projectFiles.versions(this.file),
+    readVersion: (name) => projectFiles.readVersion(this.file, name),
+    backupNow: async () => {
+      if (this.writing) await this.writing.catch(() => {});
+      await projectFiles.backupNow(this.file);
+    },
     local: true,
     save: async (_id, challengeId, title, data) => {
       this.proj = { ...this.proj, challengeId, title: title.slice(0, 120), data };

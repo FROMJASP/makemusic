@@ -176,11 +176,24 @@ pub fn write(file: &Path, json: &str, stamp: &str) -> Result<()> {
 /// Een versie in `Session File Backups` als de laatste ouder is dan `BACKUP_EVERY`,
 /// en daarna alleen de nieuwste `KEEP_BACKUPS` bewaren.
 pub fn backup(file: &Path, stamp: &str, now: SystemTime) -> Result<()> {
+    backup_if(file, stamp, now, false)
+}
+
+/// Meteen een versie, ook binnen `BACKUP_EVERY`: vlak voor een oude versie teruggezet wordt (docs/versions.md),
+/// zodat wat er nu staat ook in de lijst komt.
+pub fn backup_now(file: &Path, stamp: &str) -> Result<()> {
+    if file.extension().is_none_or(|x| x != EXT) || !file.is_file() {
+        return Err("not a project file".into());
+    }
+    backup_if(file, stamp, SystemTime::now(), true)
+}
+
+fn backup_if(file: &Path, stamp: &str, now: SystemTime, force: bool) -> Result<()> {
     let dir = file.parent().ok_or("no folder")?.join(BACKUPS);
     fs::create_dir_all(&dir).map_err(err)?;
     let mut list = backups(&dir);
     let newest = list.last().and_then(|p| p.metadata().ok()).and_then(|m| m.modified().ok());
-    let due = newest.is_none_or(|t| now.duration_since(t).unwrap_or_default() >= BACKUP_EVERY);
+    let due = force || newest.is_none_or(|t| now.duration_since(t).unwrap_or_default() >= BACKUP_EVERY);
     if due {
         let stem = file.file_stem().ok_or("no name")?.to_string_lossy();
         let stamp: String = stamp.chars().filter(|c| c.is_ascii_digit() || *c == '-' || *c == ' ').take(20).collect();
@@ -192,6 +205,48 @@ pub fn backup(file: &Path, stamp: &str, now: SystemTime) -> Result<()> {
         let _ = fs::remove_file(list.remove(0));
     }
     Ok(())
+}
+
+/// Een eerdere versie van het project, voor de lijst in het scherm (docs/versions.md).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Version {
+    /// De bestandsnaam in `Session File Backups`.
+    pub name: String,
+    /// Wanneer hij gemaakt is, in milliseconden sinds 1970.
+    pub modified: u64,
+    pub bytes: u64,
+}
+
+/// De versies van een project, nieuwste eerst.
+pub fn versions(file: &Path) -> Result<Vec<Version>> {
+    if file.extension().is_none_or(|x| x != EXT) {
+        return Err("not a project file".into());
+    }
+    let dir = file.parent().ok_or("no folder")?.join(BACKUPS);
+    let mut out: Vec<Version> = backups(&dir)
+        .into_iter()
+        .filter_map(|p| {
+            let m = p.metadata().ok()?;
+            let at = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
+            Some(Version { name: p.file_name()?.to_string_lossy().into_owned(), modified: at, bytes: m.len() })
+        })
+        .collect();
+    out.reverse();
+    Ok(out)
+}
+
+/// Een versie lezen. `name` moet een kale bestandsnaam in `Session File Backups` zijn: geen map, geen `..`.
+pub fn read_version(file: &Path, name: &str) -> Result<String> {
+    if file.extension().is_none_or(|x| x != EXT) {
+        return Err("not a project file".into());
+    }
+    let p = Path::new(name);
+    let plain = p.components().count() == 1 && matches!(p.components().next(), Some(Component::Normal(_)));
+    if !plain || p.extension().is_none_or(|x| x != EXT) {
+        return Err("not a version".into());
+    }
+    let f = file.parent().ok_or("no folder")?.join(BACKUPS).join(p);
+    fs::read_to_string(f).map_err(err)
 }
 
 /// De versies, oudste eerst.
@@ -493,6 +548,33 @@ mod tests {
         assert!(write(&PathBuf::from(&p.dir).join("x.json"), "{}", "x").is_err());
         assert!(read(&PathBuf::from(&p.dir).join("x.json")).is_err());
         fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn versies_lijst_lezen_en_nu_bewaren() {
+        let d = tmp("versions");
+        let f = d.join("Song.ohmydaw");
+        fs::write(&f, r#"{"v":1}"#).unwrap();
+        let now = SystemTime::now();
+        backup(&f, "2026-12-04 1500", now).unwrap();
+        // Binnen vijf minuten maakt `backup` niets, `backup_now` wel.
+        fs::write(&f, r#"{"v":2}"#).unwrap();
+        backup(&f, "2026-12-04 1501", now).unwrap();
+        assert_eq!(versions(&f).unwrap().len(), 1);
+        std::thread::sleep(Duration::from_millis(20));
+        backup_now(&f, "2026-12-04 1502").unwrap();
+        let list = versions(&f).unwrap();
+        assert_eq!(list.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["Song 2026-12-04 1502.ohmydaw", "Song 2026-12-04 1500.ohmydaw"], "nieuwste eerst");
+        assert!(list[0].modified >= list[1].modified);
+        assert_eq!(list[0].bytes, 7);
+        assert_eq!(read_version(&f, &list[0].name).unwrap(), r#"{"v":2}"#);
+        assert_eq!(read_version(&f, &list[1].name).unwrap(), r#"{"v":1}"#);
+        // Nooit buiten de map.
+        for bad in ["../Song.ohmydaw", "/etc/passwd", "x/Song.ohmydaw", "Song 2026-12-04 1500.txt", ".."] {
+            assert!(read_version(&f, bad).is_err(), "{bad}");
+        }
+        assert!(backup_now(&d.join("weg.ohmydaw"), "x").is_err());
+        assert!(versions(&d.join("x.txt")).is_err());
     }
 
     #[test]
