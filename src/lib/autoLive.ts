@@ -49,11 +49,30 @@ function laneOf(id: string): AutoPoint[] | null {
   return out;
 }
 
-/** Wat een knop nu toont: zijn eigen beweging, de lijn, of niets (dan zijn eigen waarde). */
+// Modulatoren (modulators.ts): de lijnen met de modulatie erin, alleen om te tonen. Een knop beweegt dan mee, maar
+// slepen zet gewoon zijn eigen stand (`consumes` kijkt alleen naar de echte lijnen).
+let modLanes: Record<string, Automation | undefined> = {};
+const modCache = new Map<string, AutoPoint[] | null>();
+export function setModLanes(next: Record<string, Automation | undefined>) {
+  if (next === modLanes) return;
+  modLanes = next;
+  modCache.clear();
+  emitAll();
+}
+function modLaneOf(id: string): AutoPoint[] | null {
+  if (modCache.has(id)) return modCache.get(id)!;
+  const [owner, key] = splitId(id);
+  const pts = modLanes[owner]?.[key];
+  const out = isActive(pts) ? sorted(pts) : null;
+  modCache.set(id, out);
+  return out;
+}
+
+/** Wat een knop nu toont: zijn eigen beweging, de lijn (met modulatie), of niets (dan zijn eigen waarde). */
 export function displayOf(id: string): number | null {
   const t = touched.get(id);
   if (t !== undefined && t !== null) return t;
-  const pts = laneOf(id);
+  const pts = modLaneOf(id) ?? laneOf(id);
   return pts ? valueAt(pts, bar) : null;
 }
 

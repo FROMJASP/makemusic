@@ -33,7 +33,12 @@ gelijk (verify:parity), dus de modulatie ook: variant `mod` in `verify:parity` (
 een EQ-frequentie bovenop een lijn, LFO op de master). Stem- en freeze-afdrukken kennen de modulatoren. Geen
 motorwijziging.
 
-Nog niet: in de knop zien hoe hij beweegt, een envelope op noten of op het geluid van een spoor (follower), modulatoren
+In de knop zien hoe hij beweegt kan sinds 0.148.0: `setModLanes` in autoLive.ts krijgt de lijnen met de modulatie erin
+(alleen om te tonen, `modDisplay` in EditWindow, opnieuw alleen als het project verandert); `displayOf` neemt die voor de
+echte lijn, `consumes` kijkt alleen naar de echte lijnen, dus slepen zet nog steeds de eigen stand van de knop. Niet in
+het losse Mix-venster (dat krijgt de lijnen van het hoofdvenster).
+
+Nog niet: een envelope op noten of op het geluid van een spoor (follower), modulatoren
 op instrument-plug-ins van anderen, het afspelen in de browser zonder app (de browserstudio krijgt geen nieuwe
 geluidsfuncties).
 

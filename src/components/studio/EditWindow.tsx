@@ -49,7 +49,7 @@ import { quantizeNotes } from "@/lib/midiTiming";
 import { headSize, TakesChip, TrackHeadBody } from "./TrackHead";
 import { AutomationLane } from "./AutomationLane";
 import { autoModeItem, AUTO_MODE_LABEL } from "./autoModeMenu";
-import { autoBar, autoId, autoPlaying, onTouched, setAutoBar, setAutoLanes as setLiveLanes, setAutoPlaying, setTouchSink, touchEnd, touchMove, touchStart, splitId } from "@/lib/autoLive";
+import { autoBar, autoId, autoPlaying, onTouched, setAutoBar, setModLanes, setAutoLanes as setLiveLanes, setAutoPlaying, setTouchSink, touchEnd, touchMove, touchStart, splitId } from "@/lib/autoLive";
 import { focusLanes, focusOf, sameFocus, type FocusParam } from "@/lib/autoFocus";
 import { abApply, abInstrument, abSide, type AbOp } from "@/lib/abCompare";
 import { AB } from "@/i18n/ab";
@@ -161,6 +161,7 @@ import { PadTabs } from "./PadTabs";
 import { PitchEditor } from "./PitchEditor";
 import { SttProgress } from "./SttProgress";
 import { ModulatorWindow } from "./ModulatorWindow";
+import { withModulators } from "@/lib/modulators";
 import { STT } from "@/i18n/stt";
 import { TRANSCRIPT_ID, transcriptBlocks, transcriptInto, type SttProgress as SttProgressT } from "@/lib/stt";
 import type { PMNode } from "@/lib/notes";
@@ -6884,8 +6885,22 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         }),
     };
   });
+  // Modulatoren: de lijnen met de modulatie erin, alleen voor de knoppen die gemoduleerd worden (alleen bij een wijziging).
+  const modDisplay = useMemo(() => {
+    const m = withModulators(data);
+    if (m === data) return {};
+    const out: Record<string, Automation | undefined> = {};
+    for (const t of tracksOf(m)) {
+      const keys = new Set((tracksOf(data).find((x) => x.id === t.id)?.mods ?? []).filter((x) => !x.bypass).map((x) => x.target));
+      if (keys.size) out[t.id] = Object.fromEntries([...keys].map((k) => [k, t.automation?.[k] ?? []]));
+    }
+    const mk = new Set((data.mix?.masterMods ?? []).filter((x) => !x.bypass).map((x) => x.target));
+    if (mk.size) out.__master = Object.fromEntries([...mk].map((k) => [k, m.mix?.masterAutomation?.[k] ?? []]));
+    return out;
+  }, [data]);
   /** De knoppen in dit venster: lijnen (met de pas erin) en de modus per spoor. */
   function feedAutoLive() {
+    setModLanes(modDisplay);
     const d = dataRef.current;
     const pass = passRef.current;
     const list = tracksOf(d);

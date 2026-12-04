@@ -76,6 +76,21 @@ await win.locator('input[type="range"]').first().fill("-0.8");
 await settle();
 m = await modsOf();
 ok("diepte", Math.abs(m[0]?.depth + 0.8) < 1e-6, JSON.stringify(m[0]));
+// De knop laat de modulatie zien: met de cursor op een kwart maat staat hij op -0,8 (links), op driekwart op +0,8.
+const rb = await p.locator(".rulers.bottom").first().boundingBox();
+const angle = async () => Number(/rotate\((-?[\d.]+)/.exec((await knob.locator("line").first().getAttribute("transform")) ?? "")?.[1] ?? NaN);
+await p.keyboard.down("Alt");
+await p.mouse.click(L.x + barW * 0.25, rb.y + rb.height / 2);
+await p.keyboard.up("Alt");
+await settle();
+const a1 = await angle();
+if (process.env.DEVLOG) await p.screenshot({ path: "public/devlog/modknob.jpg", quality: 85, clip: { x: 0, y: 0, width: 1440, height: 420 } });
+await p.keyboard.down("Alt");
+await p.mouse.click(L.x + barW * 0.75, rb.y + rb.height / 2);
+await p.keyboard.up("Alt");
+await settle();
+const a2 = await angle();
+ok("knop beweegt mee", Math.abs(a1 + 108) < 3 && Math.abs(a2 - 108) < 3, `${a1} ${a2}`);
 // Een envelope op het volume: de fader aanraken.
 await win.locator("button", { hasText: "+ Envelope" }).click();
 const fader = p.locator(".lane.trk[data-track]:not(.special) .mfader").first();

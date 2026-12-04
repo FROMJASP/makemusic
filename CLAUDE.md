@@ -957,7 +957,8 @@ nooit een tweede.
   (`src/lib/modulators.ts`) maakt er automation-punten van; aangeroepen in `buildSpec`, `render` en `renderStem`, dus
   motor en export gelijk (`verify:parity` variant `mod`, -94 dB). Stem- en freeze-afdrukken nemen `tr.mods` mee (alleen
   als er modulatoren zijn). Een nieuwe plek die automation leest: daar ook `withModulators`. Test:
-  `scripts/verify-modulators.ts`, `.qa-out/site/modulators.mjs`. TEMPLATE_REV 21.
+  `scripts/verify-modulators.ts`, `.qa-out/site/modulators.mjs`. TEMPLATE_REV 21. Knoppen bewegen mee sinds 0.148.0:
+  `setModLanes` (autoLive.ts, alleen tonen; `consumes` negeert ze), gevoed met `modDisplay` (useMemo op data) in `feedAutoLive`.
 - **Automation-stand** (3-12-2026, zoals Bitwig 6): commando `autoFocus` (OhMyDAW-set Alt+A, View > "Automation follows
   touch", ook in het macOS-menu). `src/lib/autoFocus.ts`: `focusOf` maakt van een lijn een parameter los van het spoor
   (volume, pan, send naar hetzelfde doel, de n-de compressor enz.), `focusLanes` geeft per spoor de lijn. In EditWindow

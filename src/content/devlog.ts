@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.148.0",
+    title: "See your modulators move",
+    items: [
+      "A fader, pan knob, send or effect control with an LFO or envelope now moves with it while you play, and shows its modulated value at the cursor. You can still drag it to set where the modulation swings around.",
+    ],
+    media: [{ src: "/devlog/modknob.jpg", alt: "A pan knob turned by its LFO" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.147.0",
     title: "Modulators: LFO and envelope on any control",
     items: [
