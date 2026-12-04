@@ -581,6 +581,20 @@ fn engine_loudness(audio: State<Audio>, tracks: Vec<usize>, reset: bool) -> Resu
     with(&audio, |e| Ok(e.loudness(&tracks, reset)))
 }
 
+/// Het stemapparaat in de app (engine/src/tap.rs): voorop de samplerate (u32), dan de laatste
+/// `frames` monsters van ingang `channel` (f32, na elkaar; geen monsters als die ingang er niet is).
+/// `channel` onder 0 zet de aftakking uit. Vanaf app 0.109.0.
+#[tauri::command(async)]
+fn engine_input_tap(audio: State<Audio>, channel: i32, frames: u32) -> Result<tauri::ipc::Response, String> {
+    let (sr, data) = with(&audio, |e| Ok((e.info().sample_rate, e.input_tap(usize::try_from(channel).ok(), frames as usize))))?;
+    let mut out = Vec::with_capacity(4 + data.len() * 4);
+    out.extend_from_slice(&sr.to_le_bytes());
+    for v in data {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    Ok(tauri::ipc::Response::new(out))
+}
+
 #[tauri::command(async)]
 fn engine_capture_peaks(audio: State<Audio>, since: u64) -> Result<ohmydaw_engine::capture::CapturePeaks, String> {
     with(&audio, |e| Ok(e.capture_peaks(since)))
@@ -838,6 +852,7 @@ pub fn run() {
             engine_shutdown,
             engine_status,
             engine_status_bin,
+            engine_input_tap,
             engine_play,
             engine_stop,
             engine_seek,

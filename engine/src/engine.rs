@@ -180,6 +180,8 @@ struct Shared {
     tempo: ArcSwap<TempoMap>,
     clock: OutputClock,
     peaks: Vec<AtomicU32>,
+    /// Eén ingang voor het stemapparaat (tap.rs).
+    tap: crate::tap::InputTap,
     recording: AtomicBool,
     record_start: AtomicU64, // f64 als bits, NONE = nog niet bepaald
     /// Hetzelfde begin, maar uit de positie van de afspeelkop (f64 als bits).
@@ -312,6 +314,7 @@ impl Shared {
             tempo: ArcSwap::from_pointee(TempoMap::new(120.0, 4, 4)),
             clock: OutputClock::default(),
             peaks: (0..MAX_CHANNELS).map(|_| AtomicU32::new(0)).collect(),
+            tap: crate::tap::InputTap::new(),
             recording: AtomicBool::new(false),
             record_start: AtomicU64::new(NONE),
             record_start_pos: AtomicU64::new(NONE),
@@ -1514,6 +1517,17 @@ impl Engine {
         Ok(on)
     }
 
+    /// Stemapparaat (tap.rs): tak ingang `channel` af (`None`: uit) en geef de laatste `frames`
+    /// monsters ervan. Leeg als die ingang er niet is.
+    pub fn input_tap(&self, channel: Option<usize>, frames: usize) -> Vec<f32> {
+        let ch = channel.filter(|&c| c < self.info.input_channels as usize);
+        self.shared.tap.set(ch);
+        if ch.is_none() {
+            return Vec::new();
+        }
+        self.shared.tap.last(frames)
+    }
+
     /// Luidheid (loudness.rs): zet welke sporen (index in het arrangement) gemeten worden,
     /// begin met `reset` opnieuw, en geef wat de meters zeggen: eerst de master, dan per
     /// gevraagd spoor. Wat de rekenthread het laatst uitrekende (een blok vooruit).
@@ -2172,6 +2186,7 @@ where
                 }
                 shared.peaks[ch].fetch_max(peak.to_bits(), Ordering::Relaxed);
             }
+            shared.tap.feed(buf, channels);
 
             if shared.monitors.active() {
                 for frame in buf.chunks_exact(channels) {

@@ -23,6 +23,7 @@ pub mod pool;
 pub mod recfile;
 pub use ohmydaw_plugins::rt;
 pub mod synth;
+pub mod tap;
 pub mod tempo;
 pub mod stretch;
 pub mod transients;

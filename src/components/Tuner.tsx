@@ -12,6 +12,7 @@ import { PRACTICE } from "@/i18n/practice";
 import { audioContext, playReference } from "@/lib/audio";
 import { useAudioSettings } from "@/lib/audioSettings";
 import { detectPitch } from "@/lib/pitch";
+import { engine, hasEngine } from "@/lib/engine";
 import {
   Instrument,
   TUNINGS,
@@ -33,6 +34,102 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 
 function midiName(midi: number, flats: boolean): string {
   return (flats ? FLATS : SHARPS)[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1);
+}
+
+/** Monsters per meting (het venster van detectPitch). */
+const FFT = 8192;
+
+/** Waar het stemapparaat zijn geluid vandaan haalt: `fill` geeft de samplerate (0: nog niets). */
+interface TunerSource {
+  fill(buf: Float32Array): number;
+  stop(): void;
+}
+
+/** Via de motor (de app): elke 40 ms de laatste monsters van de ingang. Null als de motor geen ingang heeft. */
+async function engineSource(channel: number): Promise<TunerSource | null> {
+  if (!hasEngine()) return null;
+  const get = async () => {
+    const raw = await engine.inputTap(channel, FFT);
+    const rate = new DataView(raw).getUint32(0, true);
+    return { rate, data: new Float32Array(raw.slice(4)) };
+  };
+  let first;
+  try {
+    // De motor aan met ingang (hij start pas bij afspelen of scherpstellen).
+    const { ensureEngine } = await import("@/lib/nativePlayback");
+    await ensureEngine(true);
+    first = await get();
+  } catch {
+    return null; // geen motor, of een app van voor 0.109.0
+  }
+  if (!first.rate || first.data.length === 0) return null;
+  let latest = first;
+  let busy = false;
+  let stopped = false;
+  const timer = setInterval(() => {
+    if (busy || stopped) return;
+    busy = true;
+    get()
+      .then((x) => void (latest = x))
+      .catch(() => {})
+      .finally(() => void (busy = false));
+  }, 40);
+  return {
+    fill(buf) {
+      if (latest.data.length < buf.length) return 0;
+      buf.set(latest.data.subarray(latest.data.length - buf.length));
+      return latest.rate;
+    },
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+      void engine.inputTap(-1, 0).catch(() => {});
+    },
+  };
+}
+
+/** Via de browser (getUserMedia en een AnalyserNode). Null als de microfoon niet mag. */
+async function browserSource(deviceId: string | undefined, channel: number): Promise<TunerSource | null> {
+  let media: MediaStream;
+  try {
+    media = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: { ideal: Math.max(2, channel + 1) },
+      },
+    });
+  } catch {
+    return null;
+  }
+  const c = await audioContext();
+  const src = c.createMediaStreamSource(media);
+  const analyser = c.createAnalyser();
+  analyser.fftSize = FFT;
+  // Het kanaal uit de instellingen; een geluidskaart heeft er vaak meer.
+  const channels = src.channelCount;
+  let splitter: ChannelSplitterNode | null = null;
+  if (channel > 0 && channels > channel) {
+    splitter = c.createChannelSplitter(channels);
+    src.connect(splitter);
+    splitter.connect(analyser, channel);
+  } else {
+    src.connect(analyser);
+  }
+  // Bewust niet naar de uitgang: geen pad, dus ook geen rondzingen.
+  return {
+    fill(buf) {
+      analyser.getFloatTimeDomainData(buf as Float32Array<ArrayBuffer>);
+      return c.sampleRate;
+    },
+    stop() {
+      src.disconnect();
+      splitter?.disconnect();
+      media.getTracks().forEach((t) => t.stop());
+    },
+  };
 }
 
 export function Tuner() {
@@ -116,38 +213,23 @@ export function Tuner() {
 
   const start = useCallback(async () => {
     setError(null);
-    let media: MediaStream;
-    try {
-      media = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          deviceId: settings.inputDeviceId ? { exact: settings.inputDeviceId } : undefined,
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-          channelCount: { ideal: Math.max(2, settings.inputChannel + 1) },
-        },
-      });
-    } catch {
+    // In de app luistert het stemapparaat via de motor (dezelfde kaart als opnemen). In het
+    // venster van de Mac-app bestaat navigator.mediaDevices niet eens.
+    let src = await engineSource(settings.inputChannel);
+    if (!src) {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setError(hasEngine() ? p.noEngineInput : p.micDenied);
+        return;
+      }
+      src = await browserSource(settings.inputDeviceId, settings.inputChannel);
+    }
+    if (!src) {
       setError(p.micDenied);
       return;
     }
-    const c = await audioContext();
-    const src = c.createMediaStreamSource(media);
-    const analyser = c.createAnalyser();
-    analyser.fftSize = 8192;
-    // Het kanaal uit de instellingen; een geluidskaart heeft er vaak meer.
-    const channels = src.channelCount;
-    let splitter: ChannelSplitterNode | null = null;
-    if (settings.inputChannel > 0 && channels > settings.inputChannel) {
-      splitter = c.createChannelSplitter(channels);
-      src.connect(splitter);
-      splitter.connect(analyser, settings.inputChannel);
-    } else {
-      src.connect(analyser);
-    }
-    // Bewust niet naar de uitgang: geen pad, dus ook geen rondzingen.
+    const source = src;
 
-    const buf = new Float32Array(analyser.fftSize);
+    const buf = new Float32Array(FFT);
     const history: number[] = [];
     let lastHeard: number | null = null;
     let raf = 0;
@@ -161,10 +243,11 @@ export function Tuner() {
       const { midis, a4, locked, flats, p } = live.current;
       const lowest = Math.min(...midis);
       const minHz = Math.max(25, midiToFreq(lowest - 3, a4) * 0.9);
-      analyser.getFloatTimeDomainData(buf);
+      const rate = source.fill(buf);
+      if (!rate) return;
       // Voor gitaar is een half venster genoeg en dat reageert sneller.
       const view = minHz < 50 ? buf : buf.subarray(buf.length - 4096);
-      const res = detectPitch(view, c.sampleRate, minHz, 1500);
+      const res = detectPitch(view, rate, minHz, 1500);
 
       if (!res || res.clarity < 0.85) {
         history.length = 0;
@@ -222,9 +305,7 @@ export function Tuner() {
 
     stopListening.current = () => {
       cancelAnimationFrame(raf);
-      src.disconnect();
-      splitter?.disconnect();
-      media.getTracks().forEach((t) => t.stop());
+      source.stop();
       setHeard(null);
       dialEl.current?.setAttribute("data-state", "idle");
     };

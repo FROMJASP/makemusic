@@ -261,6 +261,8 @@ export const engine = {
   /** Altijd meeopnemen (vanaf 0.17.0): deze ingangen, zoveel seconden terug; 0 is uit. */
   captureSet: (channels: number[], seconds: number) => call<boolean>("engine_capture_set", { channels, seconds }),
   capturePeaks: (since: number) => call<CapturePeaks>("engine_capture_peaks", { since }),
+  /** Stemapparaat (vanaf app 0.109.0): samplerate (u32) en de laatste `frames` monsters van een ingang; -1 zet uit. */
+  inputTap: (channel: number, frames: number) => call<ArrayBuffer>("engine_input_tap", { channel, frames }),
   /** Luidheid: de master en de gegeven sporen (index in het arrangement), vanaf 0.57.0. */
   loudness: (tracks: number[], reset: boolean) => call<LoudnessReading[]>("engine_loudness", { tracks, reset }),
   /** Een stuk van wat er meeliep als opname in de map van de app; daarna als elke opname naar een take. */
