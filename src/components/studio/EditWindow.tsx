@@ -142,6 +142,9 @@ import { QZ } from "@/i18n/quantize";
 import { clearMarkers, hasMarkers, quantize as quantizeAudio, transientsIn } from "@/lib/audioQuantize";
 import { setTransientView, transientsOf, type Transients } from "@/lib/transients";
 import { QuantizeWindow, lastQuantize, type QuantizeSettings } from "./QuantizeWindow";
+import { MidiFxWindow } from "./MidiFxWindow";
+import { MFX } from "@/i18n/midiFx";
+import { bakeMidiFx, hasMidiFx } from "@/lib/midiFx";
 import { timeMap, type TimeMap } from "@/lib/tempoMap";
 import { keyAtBar, keySegments } from "@/lib/keySnap";
 import { detectChordsInWorker } from "@/lib/chordWorker";
@@ -1595,6 +1598,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
     return picked;
   }
+  // MIDI-effecten van een spoor (stap 6b van docs/pianoroll.md): het spoor waarvan het venster open is.
+  const [midiFxWin, setMidiFxWin] = useState<string | null>(null);
   const [qz, setQz] = useState<null | { targets: ReturnType<typeof editTargets>; tr: Map<string, Transients>; base: SongData }>(null);
   async function openQuantize(trackId: string, r: Region | null) {
     const picked = quantizeTargets(trackId, r);
@@ -1833,6 +1838,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...midiStatusNow().outputs.map((o) => ({ label: o.name, checked: cur.type === "external" && cur.port === o.name, onClick: () => setInstrument(tr.id, { type: "external", port: o.name, channel: cur.type === "external" ? cur.channel : 0 }) })),
       ...(cur.type === "external" ? [{ kind: "choice" as const, label: MIDI_CTL.channel, options: Array.from({ length: 16 }, (_, i) => ({ label: String(i + 1), value: i })), value: cur.channel, onPick: (v: number | string) => setInstrument(tr.id, { ...cur, channel: Number(v) }) }] : []),
       ]),
+      { kind: "sep" as const },
+      { label: MFX.menu, hint: tr.midiFx?.length ? String(tr.midiFx.length) : undefined, onClick: () => setMidiFxWin(tr.id) },
       ...(tr.instrument ? [{ kind: "sep" as const }, { label: s.removeInstrument, onClick: () => updateTrack(tr.id, (x) => void delete x.instrument) }] : []),
     ] as MenuItem[]);
   }
@@ -1864,8 +1871,24 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         onClick={(e) => (tr.instrument?.type === "plugin" && native && enginePlugins() ? (e.stopPropagation(), openInsert(tr.id, `inst:${tr.id}`)) : openInstrumentMenu(e, tr))} onContextMenu={(e) => { e.preventDefault(); openInstrumentMenu(e, tr); }}>
         <svg className="ico" viewBox="0 0 12 12" width="11" height="11"><rect x="0.5" y="2" width="11" height="8" rx="1" fill="none" stroke="currentColor" /><path d="M3.5 2v5M6 2v5M8.5 2v5" stroke="currentColor" strokeWidth="1.4" /></svg>
         {instrumentName(instrumentOf(tr, data) ?? undefined)}
+        {hasMidiFx(tr.midiFx) && <span className="mfxmark" title={MFX.title}>FX</span>}
       </button>
     );
+  }
+  /** De MIDI-effecten in de blokken schrijven (wat je hoorde wordt noten) en de keten leegmaken: één undo-stap. */
+  function bakeFx(trackId: string) {
+    update((d) => {
+      const tr = tracksOf(d).find((t) => t.id === trackId);
+      if (!tr || !d.midiClips?.[trackId]?.length) return;
+      d.midiClips = { ...d.midiClips, [trackId]: bakeMidiFx(d, tr, tmap, noteId) };
+      d.tracks = tracksOf(d).map((t) => {
+        if (t.id !== trackId) return t;
+        const c = { ...t };
+        delete c.midiFx;
+        return c;
+      });
+    }, MFX.bake);
+    setNotice(MFX.baked);
   }
   function openAddMenu(e: React.MouseEvent) {
     e.preventDefault();
@@ -8451,6 +8474,15 @@ tb("grid") && (
           <RenameMany key={ids.join()} what={renameMany.what} names={ids.map(nameOf)} max={clips ? 120 : 40}
             onApply={(names) => (clips ? renameClips(ids, names) : renameTracks(ids, names))} onClose={() => setRenameMany(null)} />
         ) : null;
+      })()}
+      {midiFxWin && (() => {
+        const tr = tracks.find((t) => t.id === midiFxWin);
+        if (!tr) return null;
+        return (
+          <MidiFxWindow trackName={tr.name} chain={tr.midiFx ?? []} canBake={hasMidiFx(tr.midiFx) && !!data.midiClips?.[tr.id]?.length}
+            onChange={(c) => updateTrack(tr.id, (x) => { if (c.length) x.midiFx = c; else delete x.midiFx; }, MFX.title)}
+            onBake={() => bakeFx(tr.id)} onClose={() => setMidiFxWin(null)} />
+        );
       })()}
       {tbCustom && <ToolbarCustomizer s={s} onClose={() => setTbCustom(false)} />}
       {qz && (

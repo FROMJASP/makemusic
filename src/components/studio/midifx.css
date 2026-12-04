@@ -1,0 +1,19 @@
+/* MIDI-effecten (MidiFxWindow.tsx): een keten van kaartjes onder elkaar. */
+.mfxwin .fxb { display: flex; flex-direction: column; gap: 8px; max-height: min(70vh, 640px); overflow: auto; }
+.mfxwin .mfx { border: 1px solid var(--line, #333); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
+.mfxwin .mfx.off { opacity: 0.5; }
+.mfxwin .mfx-h { display: flex; align-items: center; gap: 6px; }
+.mfxwin .mfx-h b { flex: 1; font-weight: 600; font-size: 12px; }
+.mfxwin .mfx-h .b { min-width: 22px; padding: 0 5px; }
+.mfxwin .mfx-p { display: grid; grid-template-columns: 64px 1fr 40px; align-items: center; gap: 6px; font-size: 11px; }
+.mfxwin .mfx-p .seg { display: flex; flex-wrap: wrap; gap: 2px; grid-column: 2 / 4; }
+.mfxwin .mfx-p .seg .b { padding: 0 6px; }
+.mfxwin .mfx-p input[type="range"] { width: 100%; accent-color: var(--hl); }
+.mfxwin .mfx-p em { font-style: normal; text-align: right; opacity: 0.8; }
+.mfxwin .mfx-add { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.mfxwin .mfx-add > span { font-size: 11px; opacity: 0.7; margin-right: 2px; }
+.mfxwin .mfx-f { display: flex; justify-content: flex-end; }
+.mfxwin .pow { width: 18px; height: 18px; border-radius: 50%; padding: 0; display: grid; place-items: center; }
+.mfxwin .pow::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.35; }
+.mfxwin .pow.on::after { background: var(--hl); opacity: 1; }
+.instbtn .mfxmark { margin-left: 4px; font-size: 9px; padding: 0 3px; border-radius: 3px; background: var(--hl); color: var(--hl-ink); }

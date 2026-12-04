@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.106.0",
+    title: "MIDI effects: arpeggiator, chord, scale, velocity, echo, randomizer",
+    items: [
+      "Open the instrument menu of a track and choose MIDI effects: a chain that changes your notes before the instrument plays them. Arpeggiator, Chord, Scale, Velocity, Note echo and Randomizer, each with its own controls, on or off, in any order.",
+      "What you hear is what you export and freeze. The randomizer gives the same result every time you play.",
+      "Freeze to notes writes the result into your clips as plain notes and empties the chain, so you can edit every note in the piano roll.",
+    ],
+    media: [{ src: "/devlog/midifx.jpg", alt: "The MIDI effects window with a chord and an arpeggiator" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.105.0",
     title: "Strum, arpeggio, flam and chord stamp in the piano roll",
     items: [

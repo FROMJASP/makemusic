@@ -85,6 +85,8 @@ export interface TrackSpec {
    * het eigen instrument (`instrumentOf`).
    */
   instrument?: Instrument;
+  /** MIDI-effecten vóór het instrument, in volgorde (`midiFx.ts`, stap 6b van docs/pianoroll.md). */
+  midiFx?: import("./midiFx").MidiFx[];
   /** Met een instrument: de MIDI-ingang (naam) waar dit spoor naar luistert; zonder: alle ingangen. */
   midiIn?: string;
   /** Het id van de groep waar dit spoor in speelt (in plaats van de master). */

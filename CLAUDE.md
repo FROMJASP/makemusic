@@ -982,8 +982,22 @@ nooit een tweede.
   en octaaf). Strum en Arpeggio staan er alleen bij meer dan één gekozen noot. In het blokmenu "Split by pitch to tracks"
   (`splitByPitch`, `splitClipByPitch` in EditWindow): per toon een nieuw spoor onder het origineel met diens instellingen
   (effecten en sends met nieuwe id's, zonder automation en freeze), bij een kit genoemd naar de klank; het blok gaat van
-  het origineel af, één undo-stap. Test: `.qa-out/site/pianoroll6a.mjs` (`DEVLOG=1`). Nog niet: MIDI-effecten in de
-  motor en vastzetten (stap 6b), logische editor.
+  het origineel af, één undo-stap. Test: `.qa-out/site/pianoroll6a.mjs` (`DEVLOG=1`). Nog niet: logische editor.
+  **Stap 6b, MIDI-effecten** (app 0.106.0): `TrackSpec.midiFx` (keten van `MidiFx`: `id`, `type`, `off`, `p` met
+  getallen), rekenwerk in `src/lib/midiFx.ts` (in `verify:theory`, `scripts/verify-midifx.ts`): Arpeggiator (rate,
+  ↑↓↕ of willekeurig, octaven, gate; tikken vanaf tel 0 van het blok, terug naar het begin na een stilte), Chord (uit de
+  toonsoort of vaste vormen), Scale (naar de toonsoort op de plek), Velocity (schalen, verschuiven, toeval), Note echo
+  (tijd, herhalingen, verval, toonhoogte) en Randomizer (kans, bereik, op de toonsoort). Deterministisch: toeval komt uit
+  `chance01` van de noot zelf. **Alles wat klinkt gaat door `playedClips(song, tr, map)`**: `trackNotes` (motor, export,
+  freeze, bounce), de kit in bounce.ts (`scheduleDrums`) en de afdrukken (`stemKey` van de kit, `freezeKey`, alleen met
+  een keten erbij, dus oude afdrukken blijven gelijk). Een nieuwe plek die MIDI-blokken laat klinken: ook via
+  `playedClips`. Per blok rekent de keten op de klinkende noten (venster en demp verwerkt); wat na het eind van een blok
+  valt klinkt niet. Scherm: `MidiFxWindow.tsx` (`midifx.css`, teksten `src/i18n/midiFx.ts`), te openen via de regel
+  "MIDI effects…" in het instrumentmenu (Edit, Mix, los Mix-venster); FX-merkje op de instrumentknop. "Freeze to notes"
+  (`bakeMidiFx`, `bakeFx` in EditWindow) schrijft het resultaat in de blokken en maakt de keten leeg, één undo-stap.
+  Keuze: de keten rekent in TypeScript op de notenlijst, niet in de motor, zodat afspelen, export en vastzetten zeker
+  gelijk zijn; live spelen via een MIDI-ingang en musical typing gaan er nog niet doorheen. Test:
+  `.qa-out/site/pianoroll6b.mjs` (`DEVLOG=1`).
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

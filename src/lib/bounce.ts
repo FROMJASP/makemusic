@@ -12,6 +12,7 @@ import { decodedTake, scheduleRegion } from "./comp";
 import { guideBar } from "./audio";
 import { scheduleDrums } from "./drumPlay";
 import { playsKit } from "./midi";
+import { playedClips } from "./midiFx";
 import { connectChain, keyInputs, type Effect } from "./effects";
 import { loadKeyComp } from "./keyComp";
 import { automateChannel, isActive, VOLUME, type Automation, type AutoWindow } from "./automation";
@@ -301,7 +302,7 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
     const ch = strips.get(tr.id)!.input;
     // De eigen drumkit: patroonblokken en MIDI-blokken (GM-map); de regions van het spoor klinken erbij.
     if (playsKit(tr, o.song) && tr.drums) {
-      scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, map, now: 0, notes: o.song.midiClips?.[tr.id] }, ch);
+      scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, map, now: 0, notes: playedClips(o.song, tr, map) }, ch);
     }
     for (const r of heardRegions(o.song, o.takes, tr.id, first)) {
       const rate = speed(r);
@@ -446,7 +447,7 @@ export async function renderStem(song: SongData, takes: Take[], id: string, samp
     for (const m of tracks.filter((t) => members.includes(t.id))) {
       const min = channelIn(ctx, { db: m.volumeDb, pan: m.pan, inserts: m.inserts, invert: !!m.phase, lanes: m.automation }, input, win);
       if (playsKit(m, song) && m.drums) {
-        scheduleDrums(ctx, m.drums, song.drumClips?.[m.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0, notes: song.midiClips?.[m.id] }, min);
+        scheduleDrums(ctx, m.drums, song.drumClips?.[m.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0, notes: playedClips(song, m, map) }, min);
       }
       for (const r of heardRegions(song, takes, m.id, tracks[0].id)) {
         const buffer = await decodedTake(r.takeId);
@@ -459,7 +460,7 @@ export async function renderStem(song: SongData, takes: Take[], id: string, samp
   // anders (een oudere app, het hele spoor als stem) ook de regions.
   const kit = playsKit(tr, song) && !!tr.drums;
   if (kit) {
-    scheduleDrums(ctx, tr.drums!, song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0, notes: song.midiClips?.[tr.id] }, input);
+    scheduleDrums(ctx, tr.drums!, song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0, notes: playedClips(song, tr, map) }, input);
   }
   if (!kit || !dry) {
     for (const r of heardRegions(song, takes, tr.id, tracks[0].id)) {

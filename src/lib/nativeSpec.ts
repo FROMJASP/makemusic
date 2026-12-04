@@ -31,6 +31,7 @@ import { EFFECTS, takesKey, type Effect, type EffectType } from "@/lib/effects";
 import type { FxSpec } from "@/lib/engine";
 import { isAux, liveSends, routedInserts, sendKey } from "@/lib/sends";
 import { engineInstrument, instrumentOf, notesInSeconds, playsKit, type Instrument } from "@/lib/midi";
+import { hasMidiFx, playedClips } from "@/lib/midiFx";
 import { drumNotes } from "@/lib/drums";
 import { ccInSeconds, sustainNotes } from "@/lib/midiCc";
 
@@ -162,7 +163,8 @@ export function insertSpecs(inserts: Effect[] | undefined, lanes: Automation | u
 
 /** Alle noten die het instrument van een spoor speelt, in seconden: MIDI-blokken en patroonblokken (GM-drummap). */
 export function trackNotes(song: SongData, tr: TrackSpec, map: TimeMap) {
-  const notes = notesInSeconds(song.midiClips?.[tr.id], map);
+  // Door de MIDI-effecten van het spoor (midiFx.ts), zoals de kit en de export ze ook horen.
+  const notes = notesInSeconds(playedClips(song, tr, map), map);
   const drums = tr.drums ? drumNotes(tr.drums, song.drumClips?.[tr.id], map) : [];
   return drums.length ? [...notes, ...drums].sort((a, b) => a.start - b.start || a.pitch - b.pitch) : notes;
 }
@@ -199,7 +201,8 @@ export function stemKey(song: SongData, takes: Take[], id: string, members: stri
   }
   // De kit: zijn pads en patronen, de blokken en de MIDI-noten die hij speelt. Een droge stem (`dry`, de
   // motor rekent inserts en regions zelf) heeft alleen de drums; anders ook de regions.
-  const kit = playsKit(tr, song) ? [tr.drums ?? null, song.drumClips?.[tr.id] ?? [], song.midiClips?.[tr.id] ?? []] : null;
+  // MIDI-effecten tellen alleen mee als ze er zijn: zonder blijft de afdruk zoals vroeger.
+  const kit = playsKit(tr, song) ? [tr.drums ?? null, song.drumClips?.[tr.id] ?? [], song.midiClips?.[tr.id] ?? [], ...(hasMidiFx(tr.midiFx) ? [tr.midiFx] : [])] : null;
   const audio = [heardRegions(song, takes, tr.id, tracks[0].id), takes.filter((t) => t.trackId === tr.id || !t.trackId).map((t) => t.id)];
   // Zonder MIDI en regions precies als vroeger: [kit, blokken].
   const notes = song.midiClips?.[tr.id]?.length ?? 0;
@@ -252,7 +255,7 @@ const noState = <T extends object>(x: T | undefined) => (x ? JSON.parse(JSON.str
  */
 export function freezeKey(song: SongData, tr: TrackSpec): string {
   const tracks = tracksOf(song);
-  const sound = [tr.drums ?? null, song.drumClips?.[tr.id] ?? [], song.regions?.[tr.id] ?? null, song.compByTrack?.[tr.id] ?? null, song.midiClips?.[tr.id] ?? []];
+  const sound = [tr.drums ?? null, song.drumClips?.[tr.id] ?? [], song.regions?.[tr.id] ?? null, song.compByTrack?.[tr.id] ?? null, song.midiClips?.[tr.id] ?? [], ...(hasMidiFx(tr.midiFx) ? [tr.midiFx] : [])];
   return hash(
     JSON.stringify([
       "freeze",
