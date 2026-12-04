@@ -1,0 +1,11 @@
+/* Scratch Pads (PadTabs.tsx): tabs boven de linialen; een open pad licht op in de accentkleur, zodat je ziet dat de
+   tijdlijn (en dus afspelen en exporteren) een pad is en niet de song. */
+.studio .padtabs { display: flex; gap: 2px; padding: 3px 6px; background: #1b1b1d; border-bottom: 1px solid #111; position: sticky; left: 0; width: max-content; }
+.studio .padtab {
+  all: unset; height: 18px; padding: 0 9px; border-radius: 4px; font-size: 11px; color: var(--ink3); cursor: var(--cur-pointer);
+  background: transparent; transition: background-color 0.12s, color 0.12s;
+}
+.studio .padtab:hover { color: var(--ink); background: #2a2a2d; }
+.studio .padtab.on { color: var(--ink); background: #333336; }
+.studio .padtab.pad.on { background: color-mix(in srgb, var(--hl) 35%, #232325); box-shadow: inset 0 0 0 1px var(--hl); }
+.studio .padtab.add { font-weight: 700; }

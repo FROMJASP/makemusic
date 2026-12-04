@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.141.0",
+    title: "Scratch pads",
+    items: [
+      "Right-click a ruler and choose New scratch pad: a second timeline on the same tracks, to try an idea without touching your song. Tabs at the top switch between Song and your pads; each switch is one undo step.",
+      "Right-click a region or MIDI clip and choose Copy to, to bring it to a pad or back to the song at the same bar.",
+    ],
+    media: [{ src: "/devlog/scratchpads.jpg", alt: "The Song and Pad 1 tabs with a MIDI clip in the pad" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.139.0",
     title: "Arranger track",
     items: [

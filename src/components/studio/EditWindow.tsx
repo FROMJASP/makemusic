@@ -157,6 +157,9 @@ import { autoTrack, razorClear, razorCopy, razorDuplicate, razorMove, razorPaste
 import { RazorLayer, razorOrder } from "./RazorLayer";
 import { ScrubLayer } from "./ScrubLayer";
 import { ArrangerRuler } from "./ArrangerRuler";
+import { PadTabs } from "./PadTabs";
+import { PADS } from "@/i18n/pads";
+import { activePad, copyToPad, createPad, deletePad, duplicatePad, nextPadName, padList, renamePad, SONG, switchPad } from "@/lib/scratchPads";
 import { ARR } from "@/i18n/arranger";
 import { deleteSection, moveSection, splitSection } from "@/lib/arranger";
 import { liveChain, needsRender, REGION_FX_TYPES, regionFxKey } from "@/lib/regionFx";
@@ -4472,6 +4475,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...(hasX ? [{ label: s.removeCrossfade, onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, 0, rtimeOf(d), sourceSeconds)) }] : []),
       { label: s.removeFades, disabled: !r.fadeIn && !r.fadeOut, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? setFades(x, 0, 0) : x))) },
       ...regionFxItems(trackId, r),
+      ...padCopyItems(keyR(trackId, r.id)),
       { label: s.resetGain, disabled: !r.gainDb, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? regionGain(x, 0) : x))) },
       ...fadeItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), left: hasX ? left! : null, right: r, edit: (fn, label) => editRegions(trackId, fn, [], label), auto: autoXfade, setAuto: setAutoXfade, setKind: setXfadeKind, gainEdit: { on: gainEdit, toggle: () => setGainEdit((v) => !v), hint: hot.label("clipGain") } }),
       ...regionLookItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), edit: (fn, label) => editRegions(trackId, fn, [], label), close: ctx.close }),
@@ -4798,6 +4802,70 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   async function arrangerRename(i: number) {
     const v = await askText(ARR.renameAsk, { title: ARR.rename.replace("…", ""), value: data.sections[i]?.name ?? "" });
     if (v) update((d) => void (d.sections[i] && (d.sections[i].name = v.slice(0, 40))), "Rename section");
+  }
+
+  // Scratch Pads (docs/scratchpads.md, scratchPads.ts): wisselen ruilt wat de tijdlijn toont, een undo-stap.
+  function padSwitch(id: string) {
+    if (recordingRef.current) return;
+    if (playing) stop();
+    const name = padList(dataRef.current).find((p) => p.id === id)?.name ?? id;
+    update((d) => {
+      withRegionLists(d);
+      switchPad(d, id, tracksOf(d).map((t) => t.id));
+    }, `Switch to ${name}`);
+    setMulti(new Set());
+    setSelRegion(null);
+    setSelClip(null);
+    setRazor([]);
+  }
+  function padNew() {
+    if (recordingRef.current) return;
+    if (playing) stop();
+    const pid = crypto.randomUUID();
+    update((d) => {
+      withRegionLists(d);
+      createPad(d, pid, nextPadName(d));
+      switchPad(d, pid, tracksOf(d).map((t) => t.id));
+    }, PADS.newPad);
+    setMulti(new Set());
+    setSelRegion(null);
+    setSelClip(null);
+    setRazor([]);
+  }
+  function padMenu(e: React.MouseEvent, id: string) {
+    const p = padList(data).find((x) => x.id === id);
+    if (!p) return;
+    ctx.open(e, [
+      { kind: "title", label: p.name },
+      { label: PADS.rename, disabled: id === SONG, onClick: async () => {
+        const v = await askText(PADS.renameAsk, { title: PADS.rename.replace("…", ""), value: p.name });
+        if (v) update((d) => renamePad(d, id, v.slice(0, 40)), "Rename pad");
+      } },
+      { label: PADS.duplicate, onClick: () => update((d) => {
+        withRegionLists(d);
+        duplicatePad(d, id, crypto.randomUUID(), `${p.name} 2`, () => crypto.randomUUID());
+      }, "Duplicate pad") },
+      { label: PADS.remove, disabled: id === SONG || id === activePad(data), onClick: async () => {
+        if (await askConfirm(PADS.removeAsk(p.name), { danger: true, ok: s.askDelete, cancel: s.askCancel })) update((d) => void deletePad(d, id), "Delete pad");
+      } },
+    ]);
+  }
+  /** Regels "Copy to ..." voor het region- en blokmenu: de gekozen stukken (of dit stuk) naar de andere plekken. */
+  function padCopyItems(key: string): MenuItem[] {
+    const others = padList(data).filter((p) => p.id !== activePad(data));
+    if (!others.length || others.length === padList(data).length) return [];
+    const keys = pickedKeys().includes(key) ? pickedKeys() : [key];
+    return [
+      { kind: "sep" },
+      ...others.map((p) => ({ label: PADS.copyTo(p.name), onClick: () => {
+        let n = 0;
+        update((d) => {
+          const rt = rtimeOf(d);
+          n = copyToPad(d, keys, p.id, () => crypto.randomUUID(), (x) => ("length" in x && "takeId" in x ? regionEnd(x as Region, rt) : (x as { start: number; bars: number }).start + (x as { bars: number }).bars));
+        }, "Copy to pad");
+        setNotice(PADS.copied(keys.length || n, p.name));
+      } })),
+    ];
   }
 
   /** De gekozen regions (hun `pitch`) en MIDI-blokken (de noten) `st` halve tonen op of neer; een drumkit niet. */
@@ -5186,6 +5254,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       joinRegions: () => void joinSelected(),
       trimToSelection: () => trimToSelection(),
       insertTime: () => void timeEdit("insert"),
+      newScratchPad: () => view === "edit" && padNew(),
       transposeUp: () => transposeBy(1),
       transposeDown: () => transposeBy(-1),
       transposeOctUp: () => transposeBy(12),
@@ -5558,6 +5627,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       })),
       { kind: "sep" },
       { label: s.timeRulerBottom, checked: timeBottom, onClick: () => setLayout({ ...layoutNow(), timeBottom: !timeBottom }) },
+      { label: PADS.newPad, hint: hot.label("newScratchPad"), onClick: () => padNew() },
     ];
   const rulerMenu = (e: React.MouseEvent) => ctx.open(e, rulerItems());
   /** Wat de tempo- en maatsoortliniaal nodig hebben (TempoRulers.tsx). */
@@ -7843,6 +7913,7 @@ tb("grid") && (
           <div style={{ position: "relative", minWidth: "max-content", minHeight: "100%", display: "flex", flexDirection: "column" }}>
             {/* De linialen blijven bovenaan staan als je door de sporen scrolt, zoals in elke DAW. */}
             <div className="rulers">
+            {(data.pads?.length ?? 0) > 0 && <PadTabs pads={padList(data)} active={activePad(data)} onSwitch={padSwitch} onNew={padNew} onMenu={padMenu} />}
             {hdPad > 0 && <div className="lane ruler hdpad"><div className="hd" /><div className="tl" style={{ width, height: hdPad - 1 }} {...tlProps} /></div>}
             {rulers.bars && <div className={`lane ruler ${firstRuler === "bars" ? "first" : ""}`}>
               <div className="hd" onContextMenu={rulerMenu} title={s.rulerHint}>{firstRuler === "bars" && hdTools}</div>
@@ -8409,6 +8480,7 @@ tb("grid") && (
                                   : []),
                                 ...("notes" in c && new Set(c.notes.map((n) => n.pitch)).size > 1 ? [{ label: PR.splitPitch, onClick: () => splitClipByPitch(tr.id, c.id) }] : []),
                                 { label: MIDI_IN.exportMid, onClick: () => saveFile(new Blob([writeSmf(c, tmap.bpmAt(c.start), tr.name) as Uint8Array<ArrayBuffer>], { type: "audio/midi" }), `${tr.name || "MIDI"}.mid`) },
+                                ...padCopyItems(keyC(tr.id, c.id)),
                               ]);
                             }}
                           />

@@ -708,6 +708,13 @@ nooit een tweede.
   `src/lib/arranger.ts` (`sliceOf`, `pasteSlice`, `moveSection`, `deleteSection`, `splitSection`; `insertTime` met
   `{ bars: false }` maakt lege tijd zonder maten in een deel), in `verify:theory` met `scripts/verify-arranger.ts`.
   In EditWindow `arrangerMove`/`arrangerDelete`/`arrangerRename`, eerst `withRegionLists`. Test: `.qa-out/site/arranger.mjs`.
+- **Scratch Pads** (4-12-2026, app 0.141.0, alles in `docs/scratchpads.md`; zoals Studio One): een pad is eigen inhoud
+  (regions, MIDI- en drumblokken, delen) op dezelfde sporen. Wat getoond wordt staat in de gewone velden; de rest in
+  `SongData.pads` (de song als `song` zolang een pad open is), `padActive`, `padName`, `padOrder`. `switchPad` ruilt die
+  vier velden om (undo-stap), dus motor, export en opslaan werken ongewijzigd; elk spoor krijgt een lijst regions (anders
+  valt een oud project terug op zijn comp). `src/lib/scratchPads.ts` (`createPad`, `copyToPad`, `duplicatePad`,
+  `deletePad`, `renamePad`, `padList`; `verify-scratchpads.ts`). `PadTabs.tsx` bovenin `.rulers`, alleen met pads;
+  "Copy to ..." in region- en MIDI-blokmenu (`padCopyItems`), commando `newScratchPad`. Test: `.qa-out/site/scratchpads.mjs`.
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

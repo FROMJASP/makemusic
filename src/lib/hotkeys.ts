@@ -87,6 +87,7 @@ export const COMMANDS = [
   { id: "trimToSelection", group: "edit" },
   { id: "insertTime", group: "edit" },
   { id: "removeTime", group: "edit" },
+  { id: "newScratchPad", group: "edit" },
   { id: "transposeUp", group: "edit" },
   { id: "transposeDown", group: "edit" },
   { id: "transposeOctUp", group: "edit" },

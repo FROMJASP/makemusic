@@ -201,6 +201,13 @@ export interface SongData {
   video?: VideoRef | null;
   /** Notities bij het project (lyrics, script; src/lib/notes.ts, docs/notes.md). */
   notes?: Note[];
+  /** Scratch Pads (scratchPads.ts): de inhoud die nu niet getoond wordt (de song als `song` zolang een pad open is). */
+  pads?: import("./scratchPads").ScratchPad[];
+  /** Welke pad de gewone velden nu tonen; zonder: de song. */
+  padActive?: string;
+  /** De naam van de getoonde pad, en de volgorde van de pads in de tabs. */
+  padName?: string;
+  padOrder?: string[];
   /**
    * Het mengpaneel buiten de sporen om: klik, akkoordbegeleiding en de master.
    * De sporen dragen hun eigen fader en pan (`volumeDb`, `pan`).

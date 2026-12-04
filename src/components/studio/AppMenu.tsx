@@ -176,6 +176,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         c("trimEndToCursor"),
         c("insertTime"),
         c("removeTime"),
+        c("newScratchPad"),
         c("transposeUp"),
         c("transposeDown"),
         c("nextTransient"),
