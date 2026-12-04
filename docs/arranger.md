@@ -43,7 +43,7 @@ tweede waarheid naast de tijdlijn. Studio One en Logic veranderen de tijdlijn ze
 Video blijft staan (beeld volgt de klok, niet de delen). Tempo-ramps die over de rand van een deel lopen worden op de
 rand afgebroken.
 
-## Gebouwd (0.138.0)
+## Gebouwd (0.139.0)
 
 Zoals hierboven, plus **Split here** (rechtsklik op een blok): een nieuw project heeft één deel van 16 maten, dus de
 arranger moet ook delen kunnen maken; `splitSection` knipt het deel op die maat, het nieuwe deel krijgt de eerste vrije

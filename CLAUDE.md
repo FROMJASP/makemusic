@@ -701,7 +701,7 @@ nooit een tweede.
   bleef); een effect zonder deps plant wat nog gerekend moet (na undo of openen), mislukte sleutels niet opnieuw.
   Regionmenu REGION FX (`regionFxItems`), venster `openRegionFx` (FxWindow). Naam op de region krijgt "FX". Test met
   nagebootste motor: `.qa-out/site/regionfx.mjs` (`DEVLOG=1`).
-- **Arranger-spoor** (4-12-2026, app 0.138.0, alles in `docs/arranger.md`; zoals Studio One en Logic): liniaal Arranger
+- **Arranger-spoor** (4-12-2026, app 0.139.0, alles in `docs/arranger.md`; zoals Studio One en Logic): liniaal Arranger
   (`StudioState.rulers.arranger`, rechtsklik op een liniaal), `ArrangerRuler.tsx` (klasse van de baan `arrlane`, niet
   `arranger`: die is van het vlak erin). Een deel slepen verhuist het met alles erin, Cmd/Ctrl kopieert, menu: Split here,
   Rename, Duplicate, Delete section (Delete-toets op een gekozen blok ook), dubbelklik hernoemt. Rekenwerk
