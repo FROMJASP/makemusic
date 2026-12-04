@@ -2323,6 +2323,9 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .mixer .sec.io { height: 74px; }
 .studio .mixer .slot.automode { all: unset; box-sizing: border-box; height: 19px; line-height: 17px; font-size: 11px; padding: 0 6px; border-radius: 3px; border: 1px solid #111; background: #1d1d1f; color: var(--ink2); text-align: center; cursor: var(--cur-pointer); }
 .studio .mixer .slot.automode:hover { background: #2a2a2d; color: var(--ink); }
+/* Cue-mixen (docs/cue.md): het uitgangsvak kiest master of een uitgangspaar. */
+.studio .mixer .slot.outsel { all: unset; box-sizing: border-box; height: 19px; line-height: 17px; font-size: 11px; padding: 0 6px; border-radius: 3px; border: 1px solid #111; background: #1d1d1f; color: var(--ink2); text-align: center; cursor: var(--cur-pointer); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .mixer .slot.outsel:hover { background: #2a2a2d; color: var(--ink); }
 .studio .mixer .slot.automode.am-touch, .studio .mixer .slot.automode.am-latch { color: var(--hl); border-color: color-mix(in srgb, var(--hl) 45%, #111); }
 .studio .mixer .slot.automode.am-write { color: var(--red); border-color: #6a2020; }
 /* In de automationbaan: dezelfde modus naast de naam. */

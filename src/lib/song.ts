@@ -62,6 +62,11 @@ export interface TrackSpec {
   /** De sends onder de inserts: naar een ander spoor (een aux of groep), zie sends.ts. */
   sends?: Send[];
   /**
+   * Cue-mix (docs/cue.md): het eerste kanaal (vanaf nul, minstens 2) van het uitgangspaar waar dit spoor in speelt in
+   * plaats van de master. Een lid van een groep speelt in zijn groep. Niet in de export.
+   */
+  output?: number;
+  /**
    * Automation: per parameter (`volume`, `pan`, `fx:<effect>:<parameter>`) punten
    * in maten. Een lijn met punten gaat voor de fader of knop (zie automation.ts).
    */

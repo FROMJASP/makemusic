@@ -26,6 +26,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use super::Shared;
+use crate::arrange::MAX_CUES;
 use crate::fx::{FxMsg, FxUnit};
 use crate::midiin::{LiveRender, IDLE_RING, MAX_TARGETS};
 use crate::playback::{Controls, Meta, Player, LAP, NONE, STOP};
@@ -35,6 +36,8 @@ use crate::playback::{Controls, Meta, Player, LAP, NONE, STOP};
 pub struct Frame {
     l: f32,
     r: f32,
+    /// Cue-mixen (docs/cue.md): per vak links en rechts.
+    cue: [f32; 2 * MAX_CUES],
     meta: Meta,
     tag: u32,
 }
@@ -283,7 +286,7 @@ impl Renderer {
                 let (a, b) = chunk.as_mut_slices();
                 for (i, d) in a.iter_mut().chain(b.iter_mut()).enumerate() {
                     let count = (left - i as u64).min(u32::MAX as u64) as u32;
-                    d.write(Frame { l: 0.0, r: 0.0, meta: Meta { pos, next: pos, count, flags: 0 }, tag });
+                    d.write(Frame { l: 0.0, r: 0.0, cue: [0.0; 2 * MAX_CUES], meta: Meta { pos, next: pos, count, flags: 0 }, tag });
                 }
                 unsafe { chunk.commit_all() };
             }
@@ -354,10 +357,15 @@ impl Renderer {
         let o = self.player.render(&arr, &map, ctl, self.pos, l, r);
         let tracks = arr.tracks.len();
         let tag = self.served as u32;
+        let cues = 2 * arr.cues.len().min(MAX_CUES);
         if let Ok(mut chunk) = self.ring.write_chunk_uninit(frames) {
             let (a, b) = chunk.as_mut_slices();
             for (i, d) in a.iter_mut().chain(b.iter_mut()).enumerate() {
-                d.write(Frame { l: l[i], r: r[i], meta: self.player.meta[i], tag });
+                let mut cue = [0.0; 2 * MAX_CUES];
+                for (k, c) in cue.iter_mut().enumerate().take(cues) {
+                    *c = self.player.cue[k][i];
+                }
+                d.write(Frame { l: l[i], r: r[i], cue, meta: self.player.meta[i], tag });
             }
             unsafe { chunk.commit_all() };
         }
@@ -477,6 +485,11 @@ impl Feed {
 
     /// Telt de monsters van de lopende start op bij `l` en `r` (vanaf het begin).
     pub fn pull(&mut self, s: &Shared, l: &mut [f32], r: &mut [f32]) -> Pulled {
+        self.pull_cues(s, l, r, None)
+    }
+
+    /// Zoals `pull`, en de cue-mixen bij `cue` (per vak links en rechts, `2 * MAX_CUES` buffers).
+    pub fn pull_cues(&mut self, s: &Shared, l: &mut [f32], r: &mut [f32], mut cue: Option<&mut [Vec<f32>]>) -> Pulled {
         let mut out = Pulled::default();
         let playing = s.playing.load(Ordering::Acquire);
         let served = s.served.load(Ordering::Acquire);
@@ -516,6 +529,11 @@ impl Feed {
             };
             l[i] += f.l * self.fade;
             r[i] += f.r * self.fade;
+            if let Some(c) = cue.as_deref_mut() {
+                for (k, v) in f.cue.iter().enumerate() {
+                    c[k][i] += v * self.fade;
+                }
+            }
             self.played += 1;
             if out.first.is_none() {
                 out.first = Some(f.meta);
@@ -585,7 +603,7 @@ mod tests {
     fn arrangement() -> Arrangement {
         let samples = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![(0..20_000).map(|i| (i as f32 * 0.37).sin()).collect()])))]);
         let spec = ArrangementSpec {
-            tracks: vec![TrackSpec { notes: vec![], ccs: vec![], instrument: None, sends: vec![], id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![(1.0, 0.0), (6.0, -12.0)], pan_auto: vec![], inserts: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.2, offset: 0.1, length: 15.0, fade_in: 0.05, fade_out: 0.1, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 0.0, raw: false, rate: None, elastic: None }] }],
+            tracks: vec![TrackSpec { out: None, notes: vec![], ccs: vec![], instrument: None, sends: vec![], id: "a".into(), volume_db: -3.0, pan: -0.3, audible: true, invert: false, is_bus: false, bus: None, volume_auto: vec![(1.0, 0.0), (6.0, -12.0)], pan_auto: vec![], inserts: vec![], regions: vec![RegionSpec { take_id: "t".into(), start: 0.2, offset: 0.1, length: 15.0, fade_in: 0.05, fade_out: 0.1, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 0.0, raw: false, rate: None, elastic: None }] }],
             master_db: -1.0,
             master_auto: vec![],
             master_inserts: vec![],

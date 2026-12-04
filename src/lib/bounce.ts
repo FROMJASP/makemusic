@@ -4,6 +4,7 @@
 // klik gaan alleen mee als je dat kiest. Daarna een WAV, of een zip met de mix
 // en elk spoor apart (stems).
 
+import { trackCue } from "./cue";
 import { withModulators } from "./modulators";
 import type { Take } from "@/db/schema";
 import { flatBars, tracksOf, type SongData } from "./song";
@@ -281,7 +282,9 @@ async function render(input: BounceOptions, only?: string): Promise<AudioBuffer>
   }
   for (const [id, st] of strips) {
     const g = groupOfTrack(id);
-    const dest = g ? strips.get(g)?.input : masterIn;
+    // Een spoor dat in een cue-mix speelt (docs/cue.md) zit niet in de export, net als in de motor.
+    const cue = trackCue(tracks.find((t) => t.id === id)!, !!g) !== null;
+    const dest = g ? strips.get(g)?.input : cue ? undefined : masterIn;
     if (sideOnly(id)) {
       // Alleen voor een sleutel: naar zijn groep of sends als die ook alleen sleutel zijn.
       if (g && sideOnly(g)) st.out.connect(strips.get(g)!.input);

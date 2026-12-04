@@ -1514,6 +1514,8 @@ impl Engine {
                 pan: 0.0,
                 audible: gain > 0.0,
                 invert: false,
+                main: true,
+                cues: vec![],
             })
             .into_iter()
             .collect();
@@ -2026,7 +2028,8 @@ fn open_at(
     let mut chosen: Option<(u16, rtrb::Consumer<f32>, rtrb::Consumer<f32>, rtrb::Consumer<f32>)> = None;
     let mut in_err = String::new();
     for c in &in_cfgs {
-        let (mon_tx, mon_rx) = rtrb::RingBuffer::<f32>::new(sample_rate as usize / 2);
+        // Per frame `monitor::STRIDE` getallen (master en cue-mixen), een kwart seconde.
+        let (mon_tx, mon_rx) = rtrb::RingBuffer::<f32>::new(sample_rate as usize * crate::monitor::STRIDE / 4);
         let (rec_tx, rec_rx) = rtrb::RingBuffer::<f32>::new((sample_rate as usize * c.channels().max(1) as usize * 4).max(1));
         let (cap_tx, cap_rx) = rtrb::RingBuffer::<f32>::new((sample_rate as usize * c.channels().max(1) as usize * 4).max(1));
         let in_config = cpal::StreamConfig { channels: c.channels(), sample_rate, buffer_size: buffer };
@@ -2114,6 +2117,9 @@ where
     let mut mix: Vec<f32> = vec![0.0; 8192 * channels];
     let mut left: Vec<f32> = vec![0.0; 8192];
     let mut right: Vec<f32> = vec![0.0; 8192];
+    // Cue-mixen (docs/cue.md): per vak links en rechts, en een frame van het meeluisteren.
+    let mut cue: Vec<Vec<f32>> = vec![vec![0.0; 8192]; 2 * crate::arrange::MAX_CUES];
+    let mut mon = [0f32; crate::monitor::STRIDE];
     let mut scrub_head = ScrubHead::new();
     dev.build_output_stream::<T, _, _>(
         *config,
@@ -2134,6 +2140,12 @@ where
             let (l, r) = (&mut left[..frames], &mut right[..frames]);
             l.fill(0.0);
             r.fill(0.0);
+            for c in cue.iter_mut() {
+                if c.len() < frames {
+                    c.resize(frames, 0.0);
+                }
+                c[..frames].fill(0.0);
+            }
 
             let ts = info.timestamp();
             if let Some(lat) = ts.playback.checked_duration_since(ts.callback) {
@@ -2148,7 +2160,7 @@ where
                 rd.sync(&shared, frames);
             }
             // Wat er klaarstaat ophalen (stap 7): met per monster zijn plek op de tijdbalk.
-            let got = feed.pull(&shared, l, r);
+            let got = feed.pull_cues(&shared, l, r, Some(&mut cue[..]));
             let playing = shared.playing.load(Ordering::Acquire);
             let (start, counting) = match got.first {
                 Some(m) => (m.pos, m.count as u64),
@@ -2226,27 +2238,50 @@ where
                     buf[i * channels + 1] = r[i];
                 }
             }
+            // Cue-mixen naar hun uitgangspaar (een paar dat de kaart niet heeft valt weg).
+            {
+                let arr = shared.arrangement.load();
+                for (c, &ch) in arr.cues.iter().enumerate().take(crate::arrange::MAX_CUES) {
+                    let ch = ch as usize;
+                    if ch + 1 >= channels {
+                        continue;
+                    }
+                    let (cl, cr) = (&cue[2 * c][..frames], &cue[2 * c + 1][..frames]);
+                    for i in 0..frames {
+                        buf[i * channels + ch] += cl[i];
+                        buf[i * channels + ch + 1] += cr[i];
+                    }
+                }
+            }
 
             // Meeluisteren: wat er ligt, maar nooit meer dan twee buffers achter
-            // (Low Latency Mode: één buffer, zie `monitor_backlog`).
-            let mut avail = monitor.slots();
-            let backlog = monitor_backlog(frames, low_latency);
-            while avail > backlog {
-                let _ = monitor.pop();
-                let _ = monitor.pop();
-                avail -= 2;
+            // (Low Latency Mode: één buffer, zie `monitor_backlog`). Per frame STRIDE getallen.
+            const ST: usize = crate::monitor::STRIDE;
+            let mut avail = monitor.slots() / ST;
+            let backlog = monitor_backlog(frames, low_latency) / 2;
+            if avail > backlog {
+                if let Ok(c) = monitor.read_chunk((avail - backlog) * ST) {
+                    c.commit_all();
+                }
+                avail = backlog;
             }
-            // Steeds een paar: links en rechts.
-            avail -= avail % 2;
             if shared.monitors.active() {
-                for i in 0..frames.min(avail / 2) {
-                    let vl = monitor.pop().unwrap_or(0.0);
-                    let vr = monitor.pop().unwrap_or(0.0);
+                let cues: [Option<usize>; crate::arrange::MAX_CUES] = std::array::from_fn(|i| shared.monitors.cue_channel(i).filter(|ch| ch + 1 < channels));
+                for i in 0..frames.min(avail) {
+                    for v in mon.iter_mut() {
+                        *v = monitor.pop().unwrap_or(0.0);
+                    }
                     if channels == 1 {
-                        buf[i] += (vl + vr) * 0.5;
+                        buf[i] += (mon[0] + mon[1]) * 0.5;
                     } else {
-                        buf[i * channels] += vl;
-                        buf[i * channels + 1] += vr;
+                        buf[i * channels] += mon[0];
+                        buf[i * channels + 1] += mon[1];
+                        for (ci, ch) in cues.iter().enumerate() {
+                            if let Some(ch) = ch {
+                                buf[i * channels + ch] += mon[2 + 2 * ci];
+                                buf[i * channels + ch + 1] += mon[3 + 2 * ci];
+                            }
+                        }
                     }
                 }
             }
@@ -2305,13 +2340,15 @@ where
             shared.tap.feed(buf, channels);
 
             if shared.monitors.active() {
+                let mut out = [0f32; crate::monitor::STRIDE];
                 for frame in buf.chunks_exact(channels) {
-                    if monitor.slots() < 2 {
+                    if monitor.slots() < crate::monitor::STRIDE {
                         break;
                     }
-                    let (l, r) = shared.monitors.mix(frame);
-                    let _ = monitor.push(l);
-                    let _ = monitor.push(r);
+                    shared.monitors.mix_all(frame, &mut out);
+                    for v in out {
+                        let _ = monitor.push(v);
+                    }
                 }
             }
 

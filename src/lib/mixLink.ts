@@ -16,6 +16,8 @@ export interface RemoteStrip {
   pan: number | null;
   kind: "click" | "chords" | "track" | "group" | "master";
   output: string;
+  /** Cue-mixen: het uitgangsvak kiest de master of een uitgangspaar (menu `out`). */
+  outputs?: boolean;
   input?: string;
   /** De effecten met hun instellingen, zodat het losse venster zelf een effectvenster kan tonen. */
   inserts?: import("./effects").Effect[];
@@ -57,8 +59,8 @@ export type MixAction =
   | { kind: "send"; id: string; op: import("@/components/studio/sendMenu").SendOp }
   | { kind: "cmd"; cmd: string }
   /** Een insertmenu vragen (add: een effect erbij; fx: het menu van een effect) en een regel kiezen. */
-  | { kind: "menu"; id: string; which: "add" | "fx" | "track" | "inst"; fx?: string; req: number }
-  | { kind: "pick"; id: string; which: "add" | "fx" | "track" | "inst"; fx?: string; index: number }
+  | { kind: "menu"; id: string; which: "add" | "fx" | "track" | "inst" | "out"; fx?: string; req: number }
+  | { kind: "pick"; id: string; which: "add" | "fx" | "track" | "inst" | "out"; fx?: string; index: number }
   /** Een effect bijwerken (null: weghalen) vanuit het effectvenster in het losse venster. */
   | { kind: "fxSet"; id: string; fx: string; effect: import("./effects").Effect | null };
 

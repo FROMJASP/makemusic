@@ -33,6 +33,7 @@ import { fxKey, fxLanes, inSeconds, PAN, parseFx, VOLUME, type Automation } from
 import { EFFECTS, takesKey, type Effect, type EffectType } from "@/lib/effects";
 import type { FxSpec } from "@/lib/engine";
 import { isAux, liveSends, routedInserts, sendKey } from "@/lib/sends";
+import { cueSends, trackCue } from "@/lib/cue";
 import { engineInstrument, instrumentOf, notesInSeconds, playsKit, type Instrument } from "@/lib/midi";
 import { hasMidiFx, playedClips } from "@/lib/midiFx";
 import { mpeOut, usesMpe } from "@/lib/mpe";
@@ -332,7 +333,7 @@ export function canFreeze(song: SongData, tr: TrackSpec): boolean {
 export function tapSpec(spec: ArrangementSpec, trackId: string): ArrangementSpec {
   const t = spec.tracks.find((x) => x.id === trackId);
   return {
-    tracks: t ? [{ ...t, volumeDb: 0, pan: 0, audible: true, invert: false, bus: undefined, sends: undefined, volumeAuto: undefined, panAuto: undefined }] : [],
+    tracks: t ? [{ ...t, volumeDb: 0, pan: 0, audible: true, invert: false, bus: undefined, sends: undefined, out: undefined, volumeAuto: undefined, panAuto: undefined }] : [],
     masterDb: 0,
     clickDb: -100,
     clickPan: 0,
@@ -415,11 +416,13 @@ export function buildSpec({ song: raw, takes, audible, skip = new Set(), stems, 
     ...spec,
     tracks: spec.tracks.map((t) => {
       const tr = tracks.find((x) => x.id === t.id);
-      const list = (sends.get(t.id) ?? []).map((x) => {
+      // Cue-mixen (docs/cue.md): sends naar een uitgangspaar, en een spoor dat in een uitgangspaar speelt.
+      const list = [...(sends.get(t.id) ?? []), ...(tr ? cueSends(tr) : [])].map((x) => {
         const auto = inSeconds(tr?.automation?.[sendKey(x.id)], map);
         return { to: x.to, db: x.db ?? 0, pan: x.pan ?? 0, pre: !!x.pre, ...(auto ? { auto } : {}) };
       });
-      return list.length ? { ...t, sends: list } : t;
+      const out = tr ? trackCue(tr, !!t.bus) : null;
+      return { ...t, ...(list.length ? { sends: list } : {}), ...(out !== null ? { out } : {}) };
     }),
   });
   return withSends({

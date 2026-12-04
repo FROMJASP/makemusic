@@ -35,7 +35,7 @@ export function RemoteMix({ lang }: { lang: Lang }) {
   const [state, setState] = useState<{ title: string; strips: RemoteStrip[]; recording: boolean } | null>(null);
   const meters = useRef<Record<string, number[]>>({});
   const link = useRef<MixLink | null>(null);
-  const menuReq = useRef<{ req: number; x: number; y: number; id: string; which: "add" | "fx" | "track" | "inst"; fx?: string; anchor: Element | null } | null>(null);
+  const menuReq = useRef<{ req: number; x: number; y: number; id: string; which: "add" | "fx" | "track" | "inst" | "out"; fx?: string; anchor: Element | null } | null>(null);
   const menuReplyRef = useRef<(req: number, items: RemoteItem[]) => void>(() => {});
   const reqSeq = useRef(0);
 
@@ -97,7 +97,7 @@ export function RemoteMix({ lang }: { lang: Lang }) {
 
   // Insertmenu's komen van het hoofdvenster (daar staan de plug-ins en de handelingen);
   // hier tekenen we ze op de plek van de klik en sturen de gekozen regel terug.
-  const askMenu = (e: React.MouseEvent, id: string, which: "add" | "fx" | "track" | "inst", fx?: string) => {
+  const askMenu = (e: React.MouseEvent, id: string, which: "add" | "fx" | "track" | "inst" | "out", fx?: string) => {
     e.preventDefault();
     e.stopPropagation();
     const req = ++reqSeq.current;
@@ -175,6 +175,7 @@ export function RemoteMix({ lang }: { lang: Lang }) {
     pan: st.pan,
     master: st.kind === "master",
     output: st.output,
+    onOutput: st.outputs ? (e) => askMenu(e, st.id, "out") : undefined,
     onDb: (value) => act({ kind: "db", id: st.id, value }),
     onPan: st.pan === null ? undefined : (value) => act({ kind: "pan", id: st.id, value }),
     onRename: st.kind === "track" || st.kind === "group" ? (value) => act({ kind: "rename", id: st.id, value }) : undefined,

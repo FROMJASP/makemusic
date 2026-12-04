@@ -854,6 +854,13 @@ nooit een tweede.
   in MixWindow, menu's in `sendMenu.ts` (gedeeld met RemoteMix, actie `send`), teksten `src/i18n/sends.ts`. Testen:
   `verify:parity` variant `sends` (-101 dB), motortests `sends_naar_een_aux`, `de_graaf_...`, `.qa-out/site/sends.mjs`.
   Nog niet: send op de ingang bij meeluisteren.
+- **Cue-mixen** (4-12-2026, app 0.187.0, alles in `docs/cue.md`; koptelefoonmix op een eigen uitgangspaar): `TrackSpec.output`
+  (eerste kanaal vanaf nul, 2 = Out 3-4; vak `.slot.outsel` in de strook, rechtsklik kop OUTPUT; niet voor groepsleden)
+  en sends met `to: "out:<kanaal>"` (sendmenu, nieuw pre fader). `src/lib/cue.ts` (`outputPairs`, `trackCue`,
+  `cueSends`, `monitorCues`), hooguit 4 paren (`MAX_CUES`). Motor: `TrackSpec.out`, `Arrangement.cues`, buffers per cue
+  in `Mixdown` (geen masterketen), `Frame.cue`, `pull_cues`; meeluisteren via `MonitorSpec.cues`/`main` (`STRIDE`). Niet
+  in de export. Test: `verify-cue.ts`, motortests `cue_mix_naar_een_uitgangspaar`, `meeluisteren_in_een_cue_mix`,
+  `.qa-out/site/cue.mjs`.
 - **Stem: luidheid, stemeffecten, stemketen** (3-12-2026, app 0.57.0, alles in `docs/voice.md`; voor de cursisten van
   Stemacteren). **Meter** (EBU R128): `engine/src/loudness.rs` (K-weging, momentary/short-term, integrated met
   histogram van 0,05 LU, true peak 4x met 16 tikken per fase, geen allocatie na `new`); master in `Player.loud`, tot 4
@@ -2037,6 +2044,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/saturate.md` | saturatie en distortie: soorten, oversampling (Kaiser-FIR, polyfase), vertraging, testen |
 | `docs/presets.md` | presets voor effecten: wat erin zit, KEEP, herkennen, opslag en samenvoegen, testen |
 | `docs/automation-modes.md` | automation Trim (verschil bovenop de lijn), Off (lijn bewaard, niet gelezen) en parameters van plug-ins van anderen |
+| `docs/cue.md` | cue-mixen: een spoor of send naar een uitgangspaar van de kaart, meeluisteren, wat niet in de export gaat |
 | `docs/strippresets.md` | strook-presets: wat erin zit, sends en sidechains op naam, opslag naast de effectpresets |
 | `docs/markers.md` | markers: nummers, liniaal, lijst, sneltoetsen per set, mee met tijd en arranger, DAWproject |
 | `docs/punch.md` | punch in/out: balk, auto en quick punch, pre- en post-roll, monster-exact knippen |

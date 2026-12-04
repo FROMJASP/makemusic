@@ -129,6 +129,8 @@ import { useTouch } from "./useTouch";
 import { groupPlugins, isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
+import { cueChannel, cueTo, monitorCues, outLabel, outputPairs, trackCue } from "@/lib/cue";
+import { CUE, CUE_COLOR } from "@/i18n/cue";
 import { forgetPluginParams, isPluginParam, pluginParamsOf, pluginParamsVersion, setPluginParams, setPluginParamValue, subscribePluginParams } from "@/lib/pluginParams";
 import { cleanEditMode, closeGaps, shiftAfter, type EditModeSet } from "@/lib/editMode";
 import { edgeFor, fadeFor, partnersOf, type Span } from "@/lib/editGroups";
@@ -2258,6 +2260,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const nativeRec = useRef<{ path: string; union: number[]; midi: string[]; from: number; to: number; looping: boolean; sr: number; map: TimeMap; punch?: PunchRange } | null>(null);
   /** Hoeveel ingangen de motor heeft, voor de keuze per spoor. */
   const [engineInputs, setEngineInputs] = useState(0);
+  /** Uitgangen van de kaart (cue-mixen, docs/cue.md); 0 zolang de motor niets meldde. */
+  const [engineOutputs, setEngineOutputs] = useState(0);
 
   // Automation opnemen (autoWrite.ts): één schrijver per venster; wat hij nodig heeft
   // van het project staat in `autoEnv` (elke render bijgewerkt, zie het blok automation).
@@ -2516,6 +2520,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       .then((info) => {
         if (!live) return;
         setEngineInputs(info.inputChannels);
+        setEngineOutputs(info.outputChannels);
         unwatch = watchEngine();
       })
       .catch((e) => live && setNotice(`${s.nativeFailed}: ${e instanceof Error ? e.message : String(e)}`));
@@ -2524,6 +2529,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       unwatch();
     };
   }, [engineInputKey, s.nativeFailed, engineEpoch]);
+  // De uitgangen van de kaart (cue-mixen, docs/cue.md): ook zonder scherp spoor, dus zonder de ingang open te zetten.
+  useEffect(() => {
+    if (!native) return;
+    void engineEpoch;
+    let live = true;
+    void ensureEngine(false)
+      .then((info) => live && setEngineOutputs(info.outputChannels))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [native, engineEpoch]);
 
   const gainKey = tracks.filter((tr) => (tr.kind ?? "audio") === "audio").map((tr) => `${tr.channel}:${tr.gainDb ?? 0}`).join(",");
   const setGain = rec.setGain;
@@ -2553,17 +2570,23 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         data.mix?.masterDb ?? 0,
         tracks
           .filter((tr) => monitoring.has(tr.id) && !instrumentOf(tr, data))
-          .map((tr) => ({
-            channel: tr.channel,
-            right: tr.stereo ? tr.channel + 1 : null,
+          .map((tr) => {
+            const grp = tracks.find((g) => g.id === tr.group && g.kind === "group");
             // Door de fader van zijn groep, en stil als die groep gedempt is.
-            volumeDb: (tr.volumeDb ?? 0) + (tracks.find((g) => g.id === tr.group && g.kind === "group")?.volumeDb ?? 0),
-            pan: tr.pan ?? 0,
-            audible:
-              (monAnySolo ? !!solo[tr.id] || (!!data.soloSafe?.includes(tr.id) && !mute[tr.id]) : !mute[tr.id]) &&
-              !(tr.group && tracks.some((g) => g.id === tr.group && g.kind === "group") && !monAnySolo && mute[tr.group]),
-            invert: !!tr.phase,
-          })),
+            const volumeDb = (tr.volumeDb ?? 0) + (grp?.volumeDb ?? 0);
+            return {
+              channel: tr.channel,
+              right: tr.stereo ? tr.channel + 1 : null,
+              volumeDb,
+              // Cue-mixen (docs/cue.md): ook naar de uitgangsparen van zijn sends, of alleen naar zijn eigen paar.
+              ...monitorCues(tr, !!grp, volumeDb),
+              pan: tr.pan ?? 0,
+              audible:
+                (monAnySolo ? !!solo[tr.id] || (!!data.soloSafe?.includes(tr.id) && !mute[tr.id]) : !mute[tr.id]) &&
+                !(tr.group && tracks.some((g) => g.id === tr.group && g.kind === "group") && !monAnySolo && mute[tr.group]),
+              invert: !!tr.phase,
+            };
+          }),
       ])
     : "";
   useEffect(() => {
@@ -2642,8 +2665,33 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Waar een spoor heen gaat: zijn groep, of de master. */
   const outputName = (tr: TrackSpec) => {
     const g = groupIdOf(tr.id);
-    return g ? (tracks.find((t) => t.id === g)?.name ?? s.master) : s.master;
+    const cue = trackCue(tr, !!g);
+    return g ? (tracks.find((t) => t.id === g)?.name ?? s.master) : cue !== null ? outLabel(cue) : s.master;
   };
+  /** Cue-mixen (docs/cue.md): de uitgangsparen naast de master, alleen met de motor. */
+  const cuePairs = native ? outputPairs(engineOutputs) : [];
+  /** Waar een spoor in speelt: de master of een uitgangspaar (niet voor een lid van een groep). */
+  const outputItems = (id: string): MenuItem[] => {
+    const tr = tracks.find((t) => t.id === id);
+    if (!tr || groupIdOf(id)) return [];
+    const cur = trackCue(tr, false);
+    const pairs = cur !== null && !cuePairs.includes(cur) ? [...cuePairs, cur] : cuePairs;
+    if (!pairs.length) return [];
+    const set = (ch: number | null) =>
+      updateTrack(id, (x) => {
+        if (ch === null) delete x.output;
+        else x.output = ch;
+      });
+    return [
+      { kind: "title", label: CUE.output },
+      { label: s.master, checked: cur === null, onClick: () => set(null) },
+      ...pairs.map((ch) => ({ label: outLabel(ch), checked: cur === ch, onClick: () => set(ch) })),
+    ];
+  };
+  const outputItemsRef = useRef(outputItems);
+  useEffect(() => {
+    outputItemsRef.current = outputItems;
+  });
   /** De sporen zoals het scherm ze toont: een groep met zijn leden eronder (ingeklapt: verborgen). */
   const ordered = orderOf(tracks);
   /** Verborgen: het spoor zelf, of de groep waar het in zit. */
@@ -7257,18 +7305,25 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // ---------------------------------------------------------------- sends
   const sendViews = (tr: TrackSpec): SendView[] =>
     (tr.sends ?? [])
-      .filter((x) => tracks.some((t) => t.id === x.to))
-      .map((x) => ({ id: x.id, to: x.to, name: tracks.find((t) => t.id === x.to)!.name, color: colorOfTrack(x.to), db: x.db ?? 0, pan: x.pan ?? 0, pre: x.pre, off: x.off }));
-  /** Waar een spoor naartoe mag sturen: alles behalve zichzelf en wat een kring maakt. */
+      .filter((x) => tracks.some((t) => t.id === x.to) || cueChannel(x.to) !== null)
+      .map((x) => {
+        const ch = cueChannel(x.to);
+        const name = ch !== null ? outLabel(ch) : tracks.find((t) => t.id === x.to)!.name;
+        return { id: x.id, to: x.to, name, color: ch !== null ? CUE_COLOR : colorOfTrack(x.to), db: x.db ?? 0, pan: x.pan ?? 0, pre: x.pre, off: x.off };
+      });
+  /** Waar een spoor naartoe mag sturen: alles behalve zichzelf en wat een kring maakt, en de uitgangsparen (cue). */
   const sendTargets = (id: string) => {
     const ok = sendTargetSet(data, id);
-    return tracks.filter((t) => ok.has(t.id)).map((t) => ({ id: t.id, name: t.name }));
+    return [...tracks.filter((t) => ok.has(t.id)).map((t) => ({ id: t.id, name: t.name })), ...cuePairs.map((ch) => ({ id: cueTo(ch), name: outLabel(ch) }))];
   };
+  const sendOk = (id: string, to: string) => cueChannel(to) !== null || canSend(data, id, to);
   /** Een handeling op de sends van een spoor (ook vanuit het losse Mix-venster). */
   function runSendOp(id: string, op: SendOp) {
     if ("add" in op) {
-      if (!canSend(data, id, op.add)) return;
-      updateTrack(id, (x) => void (x.sends = [...(x.sends ?? []), { id: crypto.randomUUID(), to: op.add, ...(x.pan ? { pan: x.pan } : {}) }].slice(0, MAX_SENDS)));
+      if (!sendOk(id, op.add)) return;
+      // Een cue-send begint pre fader op 0 dB: de koptelefoonmix los van de fader.
+      const cue = cueChannel(op.add) !== null;
+      updateTrack(id, (x) => void (x.sends = [...(x.sends ?? []), { id: crypto.randomUUID(), to: op.add, ...(x.pan ? { pan: x.pan } : {}), ...(cue ? { pre: true } : {}) }].slice(0, MAX_SENDS)));
     } else if ("aux" in op) {
       // Met meer sporen gekozen sturen ze allemaal naar dezelfde nieuwe aux.
       const from = chosen.has(id) ? tracks.filter((t) => chosen.has(t.id)).map((t) => t.id) : [id];
@@ -7278,7 +7333,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const aux = crypto.randomUUID();
       update((d) => void (d.tracks = withNewAux(tracksOf(d), from, op.aux, { aux, effect: crypto.randomUUID(), send: () => crypto.randomUUID() }, name)));
     } else if ("set" in op) {
-      if (op.patch.to && !canSend(data, id, op.patch.to)) return;
+      if (op.patch.to && !sendOk(id, op.patch.to)) return;
       updateTrack(id, (x) => void (x.sends = (x.sends ?? []).map((v) => {
         if (v.id !== op.set) return v;
         const n: Send = { ...v, ...op.patch };
@@ -7303,7 +7358,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Het menu van een strook (rechtsklik op het naambordje): freeze en bounce in place. */
   const stripMenuItems = (id: string): MenuItem[] => {
     const tr = tracks.find((t) => t.id === id);
-    return tr ? [{ kind: "title", label: tr.name.toUpperCase() }, pinItem(tr.id), ...renameItem(tr.id), ...(tr.kind === "group" ? [] : [{ kind: "sep" } as MenuItem, ...freezeItems(tr), ...chordItems(tr.id)]), { kind: "sep" }, ...stripPresetItems(tr.id)] : [];
+    const outs = outputItems(id);
+    return tr ? [{ kind: "title", label: tr.name.toUpperCase() }, pinItem(tr.id), ...renameItem(tr.id), ...(tr.kind === "group" ? [] : [{ kind: "sep" } as MenuItem, ...freezeItems(tr), ...chordItems(tr.id)]), ...(outs.length ? [{ kind: "sep" } as MenuItem, ...outs] : []), { kind: "sep" }, ...stripPresetItems(tr.id)] : [];
   };
   /** Strook-presets (stripPreset.ts, docs/strippresets.md): bewaren, op dit spoor (of alle gekozen) zetten, weggooien. */
   function stripPresetItems(id: string): MenuItem[] {
@@ -7396,6 +7452,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     },
     ...mixOrder.filter(({ tr }) => !hiddenIds.has(tr.id)).map(({ tr, i }): StripSpec => ({
       id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], output: outputName(tr),
+      ...(outputItems(tr.id).length ? { onOutput: (e: React.MouseEvent) => ctx.open(e, outputItems(tr.id)) } : {}),
       db: tr.volumeDb ?? 0, pan: tr.pan ?? 0,
       onDb: (db) => updateTrack(tr.id, (x) => void (x.volumeDb = db)),
       onPan: (pan) => updateTrack(tr.id, (x) => void (x.pan = pan)),
@@ -7445,14 +7502,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const autoOwner = (owner: string) => {
     if (owner === "__master") return { inserts: data.mix?.masterInserts ?? [], lanes: lanesNow("__master"), pan: false, db: data.mix?.masterDb ?? 0, panV: 0, sends: [] as Send[] };
     const tr = tracks.find((t) => t.id === owner);
-    return { inserts: tr?.inserts ?? [], lanes: lanesNow(owner), pan: true, db: tr?.volumeDb ?? 0, panV: tr?.pan ?? 0, sends: (tr?.sends ?? []).filter((x) => tracks.some((t) => t.id === x.to)) };
+    return { inserts: tr?.inserts ?? [], lanes: lanesNow(owner), pan: true, db: tr?.volumeDb ?? 0, panV: tr?.pan ?? 0, sends: (tr?.sends ?? []).filter((x) => tracks.some((t) => t.id === x.to) || cueChannel(x.to) !== null) };
   };
   const autoLabel = (owner: string, key: string): string => {
     if (key === "volume") return s.autoVolume;
     if (key === "pan") return s.autoPan;
     if (key.startsWith("send:")) {
       const x = autoOwner(owner).sends.find((v) => sendKey(v.id) === key);
-      return SENDS.autoLabel(tracks.find((t) => t.id === x?.to)?.name ?? "");
+      const ch = x ? cueChannel(x.to) : null;
+      return SENDS.autoLabel(ch !== null ? outLabel(ch) : (tracks.find((t) => t.id === x?.to)?.name ?? ""));
     }
     const fx = parseFx(key);
     const list = autoOwner(owner).inserts;
@@ -7779,6 +7837,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ...mixOrder.map(({ tr, i }): RemoteStrip => ({
       id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], db: tr.volumeDb ?? 0, pan: tr.pan ?? 0,
       kind: tr.kind === "group" ? "group" : "track", output: outputName(tr),
+      ...(outputItems(tr.id).length ? { outputs: true } : {}),
       input: (tr.kind ?? "audio") === "audio" ? (instrumentOf(tr, data) ? "MIDI" : s.input(tr.channel + 1, !!tr.stereo)) : undefined,
       ...(instrumentOf(tr, data) && (tr.kind ?? "audio") === "audio" ? { instrument: { name: instrumentName(instrumentOf(tr, data) ?? undefined), auto: !tr.instrument, opens: instrumentOpens(tr) } } : {}),
       inserts: insertsOf(tr.id),
@@ -7838,7 +7897,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           return !!t && !!frozenOf(dataRef.current, t);
         })();
         const instTrack = a.which === "inst" ? tracksOf(dataRef.current).find((x) => x.id === a.id) : undefined;
-        const items = a.which === "inst" ? (instTrack ? instrumentItemsRef.current(instTrack) : []) : a.which === "track" || frozenHere ? stripMenuRef.current(a.id) : a.which === "add" ? addInsertItemsRef.current(a.id) : insertItemsRef.current(a.id, a.fx ?? "");
+        const items = a.which === "inst" ? (instTrack ? instrumentItemsRef.current(instTrack) : []) : a.which === "out" ? outputItemsRef.current(a.id) : a.which === "track" || frozenHere ? stripMenuRef.current(a.id) : a.which === "add" ? addInsertItemsRef.current(a.id) : insertItemsRef.current(a.id, a.fx ?? "");
         if (a.kind === "pick") {
           const it = items[a.index];
           fromRemote.current = true;

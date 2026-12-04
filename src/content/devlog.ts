@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.187.0",
+    title: "Headphone mixes on your interface outputs",
+    items: [
+      "Send any track straight to another output pair of your interface (Out 3-4, Out 5-6, ...) for a cue mix. New cue sends start pre-fader, so the musician's mix stays put while you mix.",
+      "Or route a whole track, like an aux full of sends, to an output pair with the new output slot under the input in the mixer.",
+      "Input monitoring follows: what you hear live goes to the same cue mix. Cue mixes stay out of your exports.",
+    ],
+    media: [{ src: "/devlog/cue.jpg", alt: "A mixer strip with a send to Out 3-4 and its output set to Out 5-6" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.186.0",
     title: "Automate any plug-in",
     items: [

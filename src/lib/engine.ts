@@ -62,7 +62,17 @@ export interface EngineStatus {
 
 /** Wat de motor afspeelt: alles in seconden op de tijdbalk (zie engine/src/arrange.rs). */
 /** Een spoor waarnaar je meeluistert: ingang (vanaf 0), rechts voor stereo, fader, pan. */
-export type MonitorSpec = { channel: number; right: number | null; volumeDb: number; pan: number; audible: boolean; invert?: boolean };
+export type MonitorSpec = {
+  channel: number;
+  right: number | null;
+  volumeDb: number;
+  pan: number;
+  audible: boolean;
+  invert?: boolean;
+  /** Cue-mixen (vanaf 0.187.0, docs/cue.md): vals als het spoor in een cue speelt in plaats van de master. */
+  main?: boolean;
+  cues?: { ch: number; volumeDb: number; pan: number }[];
+};
 
 /** Een ingebouwd effect zoals de motor hem krijgt: alle parameters, en de lijnen in seconden. */
 export interface FxSpec {
@@ -139,6 +149,8 @@ export interface ArrangementSpec {
       | ReturnType<typeof import("./sampler").samplerSpec>;
     /** De sends naar de ingang van een ander spoor (docs/sends.md); `auto` is [seconden, dB]. */
     sends?: { to: string; db: number; pan: number; pre: boolean; auto?: [number, number][] }[];
+    /** Cue-mix (vanaf 0.187.0): het uitgangspaar vanaf dit kanaal in plaats van de master. */
+    out?: number;
   }[];
   masterDb: number;
   /** Automation van het mastervolume: [seconden, dB]. */

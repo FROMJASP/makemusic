@@ -47,7 +47,7 @@ fn music(seconds: f64, seed: u32) -> Vec<Vec<f32>> {
 }
 
 fn track(i: usize, elastic: Option<Elastic>, secs: f64) -> TrackSpec {
-    TrackSpec {
+    TrackSpec { out: None,
         notes: vec![],
         ccs: vec![],
         instrument: None,

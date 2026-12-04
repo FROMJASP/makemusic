@@ -36,6 +36,8 @@ export interface StripSpec {
   /** Een rij met de ingang (alleen echte sporen). */
   input?: React.ReactNode;
   output: string;
+  /** Cue-mixen (docs/cue.md): het uitgangsvak opent de keuze master of uitgangspaar. */
+  onOutput?: (e: React.MouseEvent) => void;
   buttons?: React.ReactNode;
   master?: boolean;
   /** Het instrument, het eerste in de signaalweg: een vak boven de inserts (`auto`: vanzelf het eigen instrument). */
@@ -309,7 +311,13 @@ function Strip({ st, s, rows, inst = false, dx = 0, dropOver = false, onPlateDow
       </div>
       <div className="sec io">
         {st.input ?? <span className="slot" />}
-        <span className="slot">{st.output}</span>
+        {st.onOutput ? (
+          <button className="slot outsel" onClick={(e) => st.onOutput?.(e)} onContextMenu={(e) => st.onOutput?.(e)}>
+            {st.output}
+          </button>
+        ) : (
+          <span className="slot">{st.output}</span>
+        )}
         {st.autoMode ? (
           <button className={`slot automode am-${st.autoMode}`} onClick={(e) => st.onAutoMode?.(e)} onContextMenu={(e) => st.onAutoMode?.(e)}>
             {AUTO_MODE_LABEL[st.autoMode]}
