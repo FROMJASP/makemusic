@@ -22,7 +22,7 @@
 import { timeMap, type TimeMap } from "./tempoMap";
 import type { Take } from "@/db/schema";
 import type { ArrangementSpec } from "@/lib/engine";
-import { elasticWarp, isElastic, rateOf, regionTime, regionsOf } from "@/lib/regions";
+import { elasticWarp, heardRegions, isElastic, rateOf, regionTime } from "@/lib/regions";
 import { tracksOf, type Freeze, type SongData, type TrackSpec } from "@/lib/song";
 import { fxKey, fxLanes, inSeconds, PAN, VOLUME, type Automation } from "@/lib/automation";
 import { EFFECTS, takesKey, type Effect, type EffectType } from "@/lib/effects";
@@ -197,7 +197,7 @@ export function stemKey(song: SongData, takes: Take[], id: string, members: stri
   // De kit: zijn pads en patronen, de blokken en de MIDI-noten die hij speelt. Een droge stem (`dry`, de
   // motor rekent inserts en regions zelf) heeft alleen de drums; anders ook de regions.
   const kit = playsKit(tr, song) ? [tr.drums ?? null, song.drumClips?.[tr.id] ?? [], song.midiClips?.[tr.id] ?? []] : null;
-  const audio = [regionsOf(song, takes, tr.id, tracks[0].id), takes.filter((t) => t.trackId === tr.id || !t.trackId).map((t) => t.id)];
+  const audio = [heardRegions(song, takes, tr.id, tracks[0].id), takes.filter((t) => t.trackId === tr.id || !t.trackId).map((t) => t.id)];
   // Zonder MIDI en regions precies als vroeger: [kit, blokken].
   const notes = song.midiClips?.[tr.id]?.length ?? 0;
   const sound = kit ? (dry || !(audio[0] as unknown[]).length ? (notes ? kit : kit.slice(0, 2)) : [kit, audio]) : audio;
@@ -318,7 +318,7 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
   };
   // De regions van een spoor zoals de motor ze afspeelt.
   const regionSpecs = (tr: TrackSpec) =>
-    regionsOf(song, takes, tr.id, tracks[0].id).map((r) => ({
+    heardRegions(song, takes, tr.id, tracks[0].id).map((r) => ({
       takeId: r.takeId,
       start: map.sec(r.start),
       offset: r.offset,

@@ -53,6 +53,12 @@ export interface Region {
   };
   /** Transponeren in halve tonen (cents als breuk), -24 tot 24. */
   pitch?: number;
+  /** Eigen kleur (anders die van het spoor). */
+  color?: string;
+  /** Gedempt: blijft liggen, klinkt nergens (afspelen, motor, export). */
+  mute?: boolean;
+  /** Vergrendeld: niet te verplaatsen, bij te snijden of te wissen. */
+  locked?: boolean;
 }
 
 /** Hoe ver een elastische region mag uitrekken of krimpen ten opzichte van zijn eigen snelheid. */
@@ -213,6 +219,11 @@ function fit(r: Region): Region {
  * elk aaneengesloten stuk uit dezelfde take wordt één region, precies zoals het
  * daarvoor klonk.
  */
+/** Wat er van een spoor klinkt: zijn regions zonder de gedempte. Elk geluidspad gebruikt deze. */
+export function heardRegions(song: SongData, takes: Take[], trackId: string, firstTrackId: string): Region[] {
+  return regionsOf(song, takes, trackId, firstTrackId).filter((r) => !r.mute);
+}
+
 export function regionsOf(song: SongData, takes: Take[], trackId: string, firstTrackId: string): Region[] {
   const own = song.regions?.[trackId];
   if (own) return own;

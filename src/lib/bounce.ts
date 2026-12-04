@@ -6,7 +6,7 @@
 
 import type { Take } from "@/db/schema";
 import { flatBars, tracksOf, type SongData } from "./song";
-import { rateOf, regionsOf } from "./regions";
+import { heardRegions, rateOf } from "./regions";
 import { timeMap } from "./tempoMap";
 import { decodedTake, scheduleRegion } from "./comp";
 import { guideBar } from "./audio";
@@ -303,7 +303,7 @@ async function render(o: BounceOptions, only?: string): Promise<AudioBuffer> {
     if (playsKit(tr, o.song) && tr.drums) {
       scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, map, now: 0, notes: o.song.midiClips?.[tr.id] }, ch);
     }
-    for (const r of regionsOf(o.song, o.takes, tr.id, first)) {
+    for (const r of heardRegions(o.song, o.takes, tr.id, first)) {
       const rate = speed(r);
       if (r.start >= o.to || map.barAfter(r.start, r.length / rate) <= o.from) continue;
       const buffer = await decodedTake(r.takeId);
@@ -383,7 +383,7 @@ export function stemParts(o: Pick<BounceOptions, "song" | "takes" | "from" | "to
           ? tracks.some((m) => m.group === t.id && m.kind !== "group" && hasSound(m))
           : (playsKit(t, o.song) && [...(o.song.drumClips?.[t.id] ?? []), ...(o.song.midiClips?.[t.id] ?? [])].some((c) => c.start < o.to && c.start + c.bars > o.from)) ||
             ([...(o.song.midiClips?.[t.id] ?? [])].some((c) => c.notes.length > 0 && c.start < o.to && c.start + c.bars > o.from) && !!t.instrument) ||
-            regionsOf(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && map.barAfter(r.start, r.length / speed(r)) > o.from))
+            heardRegions(o.song, o.takes, t.id, tracks[0].id).some((r) => r.start < o.to && map.barAfter(r.start, r.length / speed(r)) > o.from))
       );
     } finally {
       seen.delete(t.id);
@@ -448,7 +448,7 @@ export async function renderStem(song: SongData, takes: Take[], id: string, samp
       if (playsKit(m, song) && m.drums) {
         scheduleDrums(ctx, m.drums, song.drumClips?.[m.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0, notes: song.midiClips?.[m.id] }, min);
       }
-      for (const r of regionsOf(song, takes, m.id, tracks[0].id)) {
+      for (const r of heardRegions(song, takes, m.id, tracks[0].id)) {
         const buffer = await decodedTake(r.takeId);
         if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: 0, map, from: 0, to: total, now: 0, rate: speed(r) }, min);
       }
@@ -462,7 +462,7 @@ export async function renderStem(song: SongData, takes: Take[], id: string, samp
     scheduleDrums(ctx, tr.drums!, song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0, notes: song.midiClips?.[tr.id] }, input);
   }
   if (!kit || !dry) {
-    for (const r of regionsOf(song, takes, tr.id, tracks[0].id)) {
+    for (const r of heardRegions(song, takes, tr.id, tracks[0].id)) {
       const buffer = await decodedTake(r.takeId);
       if (buffer) scheduleRegion(ctx, buffer, r, { startAt: 0, originBar: 0, map, from: 0, to: total, now: 0, rate: speed(r) }, input);
     }

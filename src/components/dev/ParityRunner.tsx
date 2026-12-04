@@ -83,7 +83,8 @@ export function ParityRunner() {
         ],
         regions: {
           gtr: [{ id: "r1", takeId: "parity-t1", start: 0.5, offset: 0.25, length: 3, fadeIn: 0.1, fadeOut: 0.2, gainDb: -2 }],
-          voc: [{ id: "r2", takeId: "parity-t2", start: 2, offset: 0, length: 4, fadeIn: 0, fadeOut: 0.5 }],
+          // r2m is gedempt (Region.mute): klinkt in geen van beide; vergeet een pad hem, dan wijkt het af.
+          voc: [{ id: "r2", takeId: "parity-t2", start: 2, offset: 0, length: 4, fadeIn: 0, fadeOut: 0.5 }, { id: "r2m", takeId: "parity-t1", start: 6.5, offset: 0, length: 2, fadeIn: 0, fadeOut: 0, mute: true }],
         },
         drumClips: { drm: [{ id: "c1", patternId: kit.patterns[0].id, start: 0, bars: 4 }] },
         mix: { masterDb: -1, chords: { volumeDb: -8, pan: -0.1 } },

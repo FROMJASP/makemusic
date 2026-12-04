@@ -358,7 +358,9 @@ function border(d: DrawCtx, left: number, width: number) {
   ctx.restore();
 }
 
-function drawRegion(d: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
+function drawRegion(d0: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
+  // Een eigen kleur wint van die van het spoor (Region.color).
+  const d = it.region.color ? { ...d0, color: it.region.color } : d0;
   const { ctx, barW, h } = d;
   const r = it.region;
   const rt = it.rt;
@@ -369,6 +371,9 @@ function drawRegion(d: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
   const warp = (rt.map.changes || hasMarkers(r)) && r.length > 0 ? (f: number) => Math.max(0, Math.min(1, fileSec(rt, r, r.start, r.start + f * (end - r.start)) / r.length)) : (f: number) => f;
   if (left - d.x0 > d.w || left + width - d.x0 < 0) return;
   const away = !it.take || !hereOf(it.take, d.rev);
+  // Gedempt: alles doorschijnend, zoals een gedempte region in Logic en Pro Tools.
+  ctx.save();
+  if (r.mute) ctx.globalAlpha = 0.38;
   body(d, left, width, mix(d.color, 0.62), it.selected, regionName(it.take?.name ?? "", r), away);
   // De golfvorm onder de naambalk, alleen het stuk in beeld.
   const inX = left - d.x0 + 1;
@@ -458,6 +463,23 @@ function drawRegion(d: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
     ctx.restore();
   }
   border(d, left, width);
+  ctx.restore();
+  if (r.locked && width > 22) drawLock(ctx, left - d.x0 + width - 12, 4);
+}
+
+/** Een klein slotje in de naambalk van een vergrendelde region. */
+function drawLock(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.save();
+  ctx.fillStyle = "rgba(0,0,0,.7)";
+  ctx.fillRect(x - 2, y - 1, 11, 11);
+  ctx.strokeStyle = "#e8e8ea";
+  ctx.fillStyle = "#e8e8ea";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(x + 3.5, y + 3.5, 2.2, Math.PI, 0);
+  ctx.stroke();
+  ctx.fillRect(x + 0.5, y + 3.5, 6, 4.5);
+  ctx.restore();
 }
 
 function drawDrum(d: DrawCtx, it: Extract<LaneItem, { kind: "drum" }>) {

@@ -41,6 +41,7 @@ import { formatDb, formatPan, getMixer, mixerNow } from "@/lib/mixer";
 import { AutoNum, Inspector, Knob, MixWindow, StripSpec } from "./MixWindow";
 import { VerticalEdit } from "./VerticalEdit";
 import { ColorPicker } from "./ColorPicker";
+import { regionLookItems } from "./regionLook";
 import { headSize, TakesChip, TrackHeadBody } from "./TrackHead";
 import { AutomationLane } from "./AutomationLane";
 import { autoModeItem, AUTO_MODE_LABEL } from "./autoModeMenu";
@@ -119,7 +120,7 @@ import { useTouch } from "./useTouch";
 import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
-import { growToFit, crossfade, keepParts, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, type RegionTime } from "@/lib/regions";
+import { growToFit, crossfade, keepParts, heardRegions, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, type RegionTime } from "@/lib/regions";
 import { parseSemitones, pitchLabel, STRETCH } from "@/i18n/stretch";
 import { QZ } from "@/i18n/quantize";
 import { clearMarkers, hasMarkers, quantize as quantizeAudio, transientsIn } from "@/lib/audioQuantize";
@@ -1827,7 +1828,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         const [kind, trackId, id] = k.split(":");
         if (kind === "r") {
           const list = dd.regions?.[trackId];
-          if (list) dd.regions![trackId] = list.map((x) => (x.id === id ? { ...x, start: Math.max(0, x.start + d) } : x));
+          if (list) dd.regions![trackId] = list.map((x) => (x.id === id && !x.locked ? { ...x, start: Math.max(0, x.start + d) } : x));
         } else {
           const list = clipsIn(dd, trackId);
           if (list.length) putClips(dd, trackId, list.map((x) => (x.id === id ? { ...x, start: Math.max(0, x.start + d) } : x)));
@@ -2708,7 +2709,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             comps.current.push({ stop: () => srcs.forEach((x) => { try { x.stop(); } catch { /* al klaar */ } }) });
           });
         }
-        const list = regionsOf(data, takes, tr.id, firstTrackId);
+        const list = heardRegions(data, takes, tr.id, firstTrackId);
         if (!list.length) continue;
         void playRegions(list, { startAt: at, originBar: a, map, from: a, to: b, out: mixer.input(tr.id), rateOf: rateOf(data, takes) }).then(
           (c) => c && comps.current.push(c),
@@ -3884,6 +3885,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...(hasX ? [{ label: s.removeCrossfade, onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, 0, rtimeOf(d), sourceSeconds)) }] : []),
       { label: s.removeFades, disabled: !r.fadeIn && !r.fadeOut, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? setFades(x, 0, 0) : x))) },
       { label: s.resetGain, disabled: !r.gainDb, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? regionGain(x, 0) : x))) },
+      ...regionLookItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), edit: (fn, label) => editRegions(trackId, fn, [], label), close: ctx.close }),
       {
         label: s.duplicateItem,
         hint: hot.label("duplicate"),
@@ -3903,6 +3905,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       {
         label: s.deleteRegion,
         hint: hot.label("clear"),
+        disabled: !!r.locked,
         onClick: () => {
           editRegions(trackId, (l) => l.filter((x) => x.id !== r.id));
           setSelRegion(null);
@@ -4183,7 +4186,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           update((dd) => {
             for (const k of multi) {
               const [kind, trackId, id] = k.split(":");
-              if (kind === "r" && dd.regions?.[trackId]) dd.regions[trackId] = dd.regions[trackId].filter((x) => x.id !== id);
+              if (kind === "r" && dd.regions?.[trackId]) dd.regions[trackId] = dd.regions[trackId].filter((x) => x.id !== id || x.locked);
               if (kind === "c" && clipsIn(dd, trackId).length) putClips(dd, trackId, clipsIn(dd, trackId).filter((x) => x.id !== id));
             }
           });
@@ -4199,7 +4202,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           return;
         }
         if (selRegion) {
-          editRegions(selRegion.trackId, (l) => l.filter((r) => r.id !== selRegion.id));
+          editRegions(selRegion.trackId, (l) => l.filter((r) => r.id !== selRegion.id || r.locked));
           setSelRegion(null);
           return;
         }

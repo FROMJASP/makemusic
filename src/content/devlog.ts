@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.90.0",
+    title: "Color, mute and lock a region",
+    items: [
+      "Right-click a region to give it its own color, so the chorus take or the keeper stands out on the track. The striped square goes back to the track color.",
+      "Mute region keeps it where it is but you no longer hear it, in playback and in every export. It turns see-through, so you still see what is there.",
+      "Lock region keeps it in place: it can't be dragged, trimmed or deleted by accident until you unlock it. A small lock shows in its name bar.",
+      "Select several regions on a track and right-click: color, mute and lock work on all of them at once.",
+    ],
+    media: [{ src: "/devlog/regions-look.jpg", alt: "A red region that is muted (see-through) and locked (a small lock at the end of its name bar)", caption: "Its own color, muted and locked." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.87.0",
     title: "Calmer regions, clearer dragging",
     items: [

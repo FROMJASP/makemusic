@@ -16,3 +16,13 @@
   font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px rgba(0, 0, 0, .5);
 }
 .studio .rgtag span + span { margin-left: 8px; color: #9a9aa0; }
+/* Stap 1 deel 2: gedempt en vergrendeld (in LaneCanvas getekend; dit is voor de region die zichzelf tekent tijdens slepen). */
+.studio .clip.rg.muted:not(.cv) { opacity: .38; }
+.studio .clip.rg.locked[data-zone="move"] { cursor: var(--cur-default); }
+/* Kleurvakjes in het regionmenu. */
+.studio .ctxmenu .rgcolors { display: grid; grid-template-columns: repeat(8, 18px); gap: 4px; padding: 4px 12px 6px; }
+.studio .ctxmenu .rgcolors button {
+  all: unset; width: 18px; height: 14px; border-radius: 3px; cursor: var(--cur-pointer); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45);
+}
+.studio .ctxmenu .rgcolors button:hover, .studio .ctxmenu .rgcolors button.on { box-shadow: 0 0 0 2px #fff; }
+.studio .ctxmenu .rgcolors button.none { background: repeating-linear-gradient(135deg, #555 0 3px, #333 3px 6px); }

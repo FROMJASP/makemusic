@@ -557,8 +557,15 @@ nooit een tweede.
   `regions.css`. Fadegrepen (`.fh`) alleen bij aanwijzen, op het eind van de fade, zelf te slepen. Tijdens bijsnijden het
   hele bestand gedimd achter de region (`.rgghost`, hooguit `GHOST_PX` per kant, golfvorm via `rangePeaks`). Tijdens slepen
   een snaplijn over de hele tijdlijn (`.rgsnap`) en een label (`.rgtag`: maat.tel, lengte in s, fade in ms), beide via een
-  portal in `.studio` (`guideFor`). Nog niet: kleur, dempen en vergrendelen per region; hetzelfde voor MIDI- en drumblokken.
-  Test: `.qa-out/site/regions1.mjs` (`DEVLOG=1` maakt het devlog-beeld).
+  portal in `.studio` (`guideFor`). `regions.css` komt via de twee studio-layouts, niet via RegionClip (verify:theory
+  laadt RegionClip). Test: `.qa-out/site/regions1.mjs` (`DEVLOG=1` maakt het devlog-beeld).
+  **Deel 2** (app 0.90.0): `Region.color`, `mute`, `locked`; regels in het regionmenu uit `regionLook.tsx` (kleurvakjes,
+  Mute/Lock, op alle gekozen regions van dat spoor). **Elk geluidspad gebruikt `heardRegions`** (zonder gedempte): motor
+  (`nativeSpec`), export en stems (`bounce.ts`), afspelen in de browser; een nieuw pad ook. Tekenen in `drawRegion`
+  (eigen kleur, `globalAlpha` .38, slotje `drawLock`). Vergrendeld: slepen doet niets (klik kiest wel), Delete en
+  meeschuiven (`moveMulti`) slaan hem over. Het proefproject van `verify:parity` heeft een gedempte region (`r2m`),
+  `verify:theory` draait `scripts/verify-regionlook.ts`. Nog niet: sneltoetsen, DAWproject, MIDI- en drumblokken,
+  knippen en tijdselectie-bewerkingen op vergrendelde regions. Test: `.qa-out/site/regions2.mjs`.
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

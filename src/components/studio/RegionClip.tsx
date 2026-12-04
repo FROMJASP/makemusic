@@ -80,7 +80,7 @@ export function withStretch(z: Zone, e: { metaKey: boolean; ctrlKey: boolean }):
 }
 
 export function RegionClip({
-  region, take, color, barW, rt, h, grid, selected, rev, hint, missingLabel, locateLabel,
+  region, take, color: trackColor, barW, rt, h, grid, selected, rev, hint, missingLabel, locateLabel,
   onSelect, onCommit, onLocate, onMenu, onDrag, follow = 0, canvas: cv = false,
 }: {
   region: Region;
@@ -122,6 +122,8 @@ export function RegionClip({
   const [ghost, setGhost] = useState<{ from: number; to: number } | null>(null);
   const ghostCv = useRef<HTMLCanvasElement>(null);
   const r = drag?.cur ?? region;
+  const color = region.color ?? trackColor;
+  const locked = !!region.locked;
   const end = regionEnd(r, rt);
   const left = r.start * barW;
   const width = Math.max(3, (end - r.start) * barW);
@@ -195,7 +197,7 @@ export function RegionClip({
       e.currentTarget.setPointerCapture(e.pointerId);
       const box = el.getBoundingClientRect();
       setDrag({ mode, x: e.clientX, y: e.clientY, h: box.height - 12, orig: region, cur: region, moved: false, el });
-      if ((mode === "trimStart" || mode === "trimEnd") && take) {
+      if ((mode === "trimStart" || mode === "trimEnd") && take && !region.locked) {
         // Waar het bestand begint en eindigt op de tijdlijn, hooguit GHOST_PX naast de region.
         const o = region;
         const total = takeSeconds(take);
@@ -207,7 +209,8 @@ export function RegionClip({
     };
   }
   function moveTo(e: React.PointerEvent<HTMLElement>) {
-    if (!drag) return;
+    // Vergrendeld: een klik kiest hem nog, slepen doet niets.
+    if (!drag || drag.orig.locked) return;
     const dx = (e.clientX - drag.x) / barW;
     const g = e.altKey ? 0 : grid;
     const o = drag.orig;
@@ -278,7 +281,8 @@ export function RegionClip({
   const hover = (e: React.PointerEvent<HTMLElement>) => {
     if (drag) return;
     const b = e.currentTarget.getBoundingClientRect();
-    const z = withStretch(zoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height), e);
+    const z0 = withStretch(zoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height), e);
+    const z = locked && z0 !== "select" ? "move" : z0;
     if (z !== zone) setZone(z);
   };
   // Op het canvas: randjes en volumelijn alleen als de muis erop staat (minder HTML).
@@ -302,7 +306,7 @@ export function RegionClip({
       root,
     )}
     <div
-      className={`clip rg ${own ? "" : "cv"} ${selected ? "selected" : ""} ${missing ? "away" : ""} ${drag ? "dragging" : ""}`}
+      className={`clip rg ${own ? "" : "cv"} ${selected ? "selected" : ""} ${missing ? "away" : ""} ${drag ? "dragging" : ""} ${region.mute ? "muted" : ""} ${locked ? "locked" : ""}`}
       style={{ left, width, ...(own ? { background: `color-mix(in srgb, ${color} 62%, #262628)` } : {}), ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
       title={missing ? `${take?.name ?? ""}: ${missingLabel}` : (take?.name ?? "")}
       data-zone={drag ? drag.mode : zone}
@@ -328,18 +332,18 @@ export function RegionClip({
           {locateLabel}
         </button>
       ) : null}
-      {!missing && !bare && (
+      {!missing && !bare && !locked && (
         <span className={`gain ${drag?.mode === "gain" || zone === "gain" ? "on" : ""}`} style={{ top: gainY - 3 }}>
           <i />
           {(drag?.mode === "gain" || (r.gainDb ?? 0) !== 0) && <b className="num">{formatDb(r.gainDb ?? 0)} dB</b>}
         </span>
       )}
       {/* de zones zijn alleen beeld: de klik bepaalt zelf wat hij doet (zoneAt) */}
-      {!bare && <span className={`edge l ${zone === "trimStart" ? "on" : zone === "stretchStart" ? "on tce" : ""}`} />}
-      {!bare && <span className={`edge r ${zone === "trimEnd" ? "on" : zone === "stretchEnd" ? "on tce" : ""}`} />}
+      {!bare && !locked && <span className={`edge l ${zone === "trimStart" ? "on" : zone === "stretchStart" ? "on tce" : ""}`} />}
+      {!bare && !locked && <span className={`edge r ${zone === "trimEnd" ? "on" : zone === "stretchEnd" ? "on tce" : ""}`} />}
       {/* grepen voor de fades, alleen bij aanwijzen: waar de fade eindigt */}
-      {!bare && !missing && width > 24 && <span className="fh l" style={{ left: Math.max(0, Math.min(width - 9, fi - 4)) }} {...handlers("fadeIn")} />}
-      {!bare && !missing && width > 24 && <span className="fh r" style={{ right: Math.max(0, Math.min(width - 9, fo - 4)) }} {...handlers("fadeOut")} />}
+      {!bare && !missing && !locked && width > 24 && <span className="fh l" style={{ left: Math.max(0, Math.min(width - 9, fi - 4)) }} {...handlers("fadeIn")} />}
+      {!bare && !missing && !locked && width > 24 && <span className="fh r" style={{ right: Math.max(0, Math.min(width - 9, fo - 4)) }} {...handlers("fadeOut")} />}
     </div>
     </>
   );
