@@ -2461,3 +2461,8 @@ html.native-menu .studio .appbar .menus { display: none; }
 .studio .tools .cisplit.on > .b.cichev { background: var(--tb-on); color: #fff; }
 .studio .tools .row .b.llbtn { min-width: 30px; padding: 0 8px; justify-content: center; }
 .studio .tools.vert .cisplit > .b.cibtn { flex: 1; }
+
+/* Hoogtegreep onderaan een spoorkop: de kop heeft overflow hidden, dus een greep die half eronder
+   hing (bottom -3px) was maar 2 px te pakken (bugjacht 4-12-2026). Binnen de kop, in de 4 px onder de
+   knoppen, zodat hij geen knop afdekt. */
+.studio .trk .hd.th > .resize:not(.top) { bottom: 0; height: 4px; }
