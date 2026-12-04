@@ -1006,7 +1006,10 @@ nooit een tweede.
   (`grooveSources` in EditWindow: andere MIDI-blokken en, met de motor, de aanslagen van audio-regions via `transientsOf`;
   `grooveFrom` gemiddelde afwijking per rasterstap in een maat, `applyGroove` met de sterkte en half de aanslag). Tijdens
   opnemen: `saveMidiTakes` kwantiseert het opgenomen blok met het raster en de instellingen van de piano roll. Test:
-  `.qa-out/site/pianoroll4.mjs` (`DEVLOG=1`). Nog niet: groove van een drumblok, eigen groove-sjablonen bewaren.
+  `.qa-out/site/pianoroll4.mjs` (`DEVLOG=1`). Groove van een drumpatroonblok (app 0.126.0): `drumGrooveHits` in drums.ts (de
+  slagen via `drumNotes`, dus met swing, accenten en padvolume, gedempte pads niet; hooguit 8 maten) staat in
+  `grooveSources` als "<spoor> <maat> · <patroon>". Test: `verify-miditiming.ts`, `.qa-out/site/drumgroove.mjs`.
+  Nog niet: eigen groove-sjablonen bewaren.
   **Stap 5a, invoeren** (app 0.99.0): rekenwerk in `src/lib/midiRecord.ts` (in `verify:theory`,
   `scripts/verify-midirecord.ts`). Musical typing: commando `musicalTyping` (OhMyDAW Mod+Shift+K, Logic Mod+K en dan het
   toetsen-toewijzen op Alt+K, Ableton M; TEMPLATE_REV 16), venster `MusicalTyping.tsx` onderin (stijl in pianoroll.css):

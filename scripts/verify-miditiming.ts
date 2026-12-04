@@ -2,6 +2,8 @@
 // De verwachte waarden zijn met de hand uitgerekend, niet overgetypt uit de code.
 
 import { quantize, type Note } from "../src/lib/midi";
+import { drumGrooveHits, type DrumKit } from "../src/lib/drums";
+import { timeMap } from "../src/lib/tempoMap";
 import { applyGroove, cleanQuantize, grooveFrom, humanizeNotes, nearestSlot, quantizeNotes, slotAt } from "../src/lib/midiTiming";
 
 let failures = 0;
@@ -71,6 +73,19 @@ check("groove met aanslag", applyGroove([N("a", 0.5, 0.5, 100)], g, 0, undefined
 // Een aanslag op 0,3 ligt het dichtst bij stap 1 (0,5): afwijking -0,2. Zonder aanslagen geen groove.
 check("aanslag voor de stap", grooveFrom([{ q: 0.3 }], 0.5)!.offs.map((x) => (x === null ? null : r6(x))), [null, -0.2, null, null, null, null, null, null]);
 check("zonder aanslagen geen groove", grooveFrom([], 0.5), null);
+
+// Groove uit een drumpatroonblok (MIDI-lijst 2, punt 4). Hi-hat op de eerste vier zestienden, sterk-zacht-sterk-zacht,
+// swing 0,6 op zestienden. Het blok begint op maat 2, dus tel 8. Een zestiende is 0,25 tel; swing 0,6 schuift elke
+// tweede zestiende (0,6 - 0,5) * 2 * 0,25 = 0,05 tel naar achteren. Aanslag: 1 is 127, 0,5 is 63,5 dus 64.
+const kit: DrumKit = {
+  pads: [{ id: "h", sound: "hatClosed" }, { id: "k", sound: "kick", mute: true }],
+  patterns: [{ id: "p", name: "Hats", steps: 16, swing: 0.6, swingOn: 16, hits: { h: [1, 0.5, 1, 0.5], k: [1] } }],
+};
+const dh = drumGrooveHits(kit, { id: "c", patternId: "p", start: 2, bars: 1 }, timeMap({ bpm: 120 }));
+check("drumblok: slagen met swing, gedempte pad niet", dh.map((h) => [r6(h.q), h.v]), [[8, 127], [8.3, 64], [8.5, 127], [8.8, 64]]);
+check("drumblok als groove: de swing op de tweede zestiende", grooveFrom(dh, 0.25)!.offs.slice(0, 4).map((x) => (x === null ? null : r6(x))), [0, 0.05, 0, 0.05]);
+// Een lang blok telt alleen de eerste acht maten.
+check("drumblok: hooguit acht maten", drumGrooveHits(kit, { id: "c", patternId: "p", start: 0, bars: 100 }, timeMap({ bpm: 120 })).length, 32);
 
 if (failures) {
   console.log(`\n${failures} controle(s) mislukt`);

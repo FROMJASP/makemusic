@@ -120,7 +120,7 @@ import { PR } from "@/i18n/pianoroll";
 import { audibleNotes, adoptDrumKind, playsKit, DRUM_KIT, adoptMidiKind, barsFor, midiClipId, noteId, pitchName, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
 import { withLane } from "@/lib/midiCc";
 import { DrumClipView } from "./DrumClip";
-import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from "@/lib/drums";
+import { defaultKit, type DrumClip, drumGrooveHits, type DrumKit, patternBars, splitClip } from "@/lib/drums";
 import { clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplicateRegions, duplicateRegionsIn, overlaps, placeClip } from "@/lib/rangeEdit";
 import { scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
@@ -3295,6 +3295,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       for (const c of list) {
         if (c.id === skip || !c.notes.length || out.length >= 30) continue;
         out.push({ id: c.id, label: `${nameOf(tid)} ${at(c.start)}`, get: async () => audibleNotes(c, tmap).map((n) => ({ q: tmap.qAt(c.start) + n.start, v: n.vel })) });
+      }
+    }
+    // Patroonblokken van de drumsequencer: hun slagen met de swing en de accenten van het patroon.
+    let drums = 0;
+    for (const [tid, list] of Object.entries(data.drumClips ?? {})) {
+      const kit = tracks.find((t) => t.id === tid)?.drums;
+      if (!kit) continue;
+      for (const c of list) {
+        if (c.id === skip || drums >= 30) continue;
+        const p = kit.patterns.find((x) => x.id === c.patternId);
+        if (!p || !Object.values(p.hits).some((row) => row.some((v) => v > 0))) continue;
+        drums++;
+        out.push({ id: c.id, label: `${nameOf(tid)} ${at(c.start)} · ${p.name}`, get: async () => drumGrooveHits(kit, c, tmap) });
       }
     }
     if (!native) return out;

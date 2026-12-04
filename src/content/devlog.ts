@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.126.0",
+    title: "Take the groove of a drum pattern",
+    items: [
+      "Groove from in the piano roll now lists the pattern clips of the drum sequencer: pick one and your notes take its swing and accents.",
+    ],
+    media: [{ src: "/devlog/drum-groove.jpg", alt: "The Groove from menu in the piano roll with a drum pattern as source" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.125.0",
     title: "Record from an MPE keyboard",
     items: [

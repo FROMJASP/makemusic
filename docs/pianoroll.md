@@ -62,7 +62,7 @@ drie van die zeven; wat maar één DAW heeft staat apart onder "Eigen".
 | Quantize met sterkte, swing, alleen begin of ook eind, drempel (wat dichtbij is laten staan) | allemaal | gebouwd 0.97.0 (`midiTiming.ts`) |
 | Quantize bij opnemen (input quantize) | Logic, Cubase, Ableton, FL | gebouwd 0.97.0 |
 | Humanize: willekeur op tijd, aanslag en lengte | allemaal | gebouwd 0.97.0 |
-| Groove: de timing van een ander blok of een audiospoor overnemen | Logic, Cubase, Ableton, Studio One | gebouwd 0.97.0 (MIDI-blokken en audio-regions) |
+| Groove: de timing van een ander blok of een audiospoor overnemen | Logic, Cubase, Ableton, Studio One | gebouwd 0.97.0 (MIDI-blokken en audio-regions), drumpatroonblokken 0.126.0 |
 
 ## 5. Opnemen en invoeren
 

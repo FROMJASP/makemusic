@@ -282,6 +282,15 @@ export function drumNotes(kit: DrumKit, clips: DrumClip[] | undefined, map: Time
 }
 
 /**
+ * De slagen van één patroonblok als aanslagen voor een groove (piano roll, "Groove from"): tel van het stuk en
+ * aanslag 1 tot 127, met de swing van het patroon. Hooguit de eerste `maxBars` maten; gedempte pads tellen niet.
+ */
+export function drumGrooveHits(kit: DrumKit, clip: DrumClip, map: TimeMap, maxBars = 8): { q: number; v: number }[] {
+  const c = { ...clip, bars: Math.min(clip.bars, maxBars) };
+  return drumNotes(kit, [c], map).map((n) => ({ q: map.qOfSec(n.start), v: n.vel }));
+}
+
+/**
  * MIDI-noten op een spoor met de eigen kit als slagen, zoals `hitsInRange` ze geeft: tussen maat `from`
  * en `to`, in seconden vanaf maat `origin`. Een noot zonder pad (geen klank in de kit) klinkt niet.
  */
