@@ -999,6 +999,13 @@ nooit een tweede.
   eigen presets in `ohmydaw-presets`/`ohmydaw-presets-deleted` en met een account in `users.prefs.presets`
   (`/api/prefs`, `mergePresets` zoals templates). Een nieuwe effectsoort: drie presets in `BUILT` erbij (verify-presets
   eist het). Test: `scripts/verify-presets.ts`, `.qa-out/site/presets.mjs` (`DEVLOG=1`).
+- **Strook-presets** (4-12-2026, app 0.184.0, alles in `docs/strippresets.md`; lijst uit `docs/gaten.md` stap 3): een hele strook
+  (inserts met plug-in-toestand, sends, fader, pan, fase) bewaren en terugzetten. `src/lib/stripPreset.ts` (`stripFrom`
+  bewaart ook de naam van send- en sidechaindoelen, `applyStrip` zoekt op id en dan op naam, nieuwe id's, lijnen van oude
+  inserts weg, `cleanStrips`). Opslag naast de effectpresets: `PresetSync.strips`, lokaal `ohmydaw-strip-presets`, met een
+  account `users.prefs.presets` (zelfde `mergePresets` en weggegooide lijst; hoogstens 100, elk tot 2 MB). Blok STRIP PRESET
+  in het menu van de spoorkop en het naambordje in de Mix (`stripPresetItems` in EditWindow). Test:
+  `scripts/verify-strippresets.ts`, `.qa-out/site/strippresets.mjs` (`DEVLOG=1`).
 - **A/B per insert** (3-12-2026, app 0.72.0, zoals Ableton 12.3): `src/lib/abCompare.ts` (`abSwitch`, `abSelect`,
   `abCopy`), `Effect.ab` = `{ on, other: { params, state } }`; wat klinkt blijft in `params`/`state`, dus motor, export en
   automation merken niets (freeze: `noState` slaat `ab` over). Kleine A|B plus kopieerknop in de kop van `FxWindow`
@@ -2018,6 +2025,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
 | `docs/saturate.md` | saturatie en distortie: soorten, oversampling (Kaiser-FIR, polyfase), vertraging, testen |
 | `docs/presets.md` | presets voor effecten: wat erin zit, KEEP, herkennen, opslag en samenvoegen, testen |
+| `docs/strippresets.md` | strook-presets: wat erin zit, sends en sidechains op naam, opslag naast de effectpresets |
 | `docs/markers.md` | markers: nummers, liniaal, lijst, sneltoetsen per set, mee met tijd en arranger, DAWproject |
 | `docs/punch.md` | punch in/out: balk, auto en quick punch, pre- en post-roll, monster-exact knippen |
 | `docs/modfx.md` | chorus, flanger en phaser: parameters, de rekensom (LFO, vertraging, allpass), testen |

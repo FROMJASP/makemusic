@@ -4,6 +4,7 @@
 // de server (/api/prefs) dezelfde regels gebruikt als het scherm (src/lib/presets.ts), net als templateClean.ts.
 
 import { EFFECTS, type Effect, type EffectType } from "./effects";
+import { cleanStrips, MAX_STRIPS, type StripPreset } from "./stripPreset";
 
 /** Zoveel eigen presets hoogstens (alle effecten samen). */
 export const MAX_PRESETS = 500;
@@ -20,6 +21,8 @@ export interface FxPreset {
 
 export interface PresetSync {
   own: FxPreset[];
+  /** Strook-presets (stripPreset.ts): op dezelfde opslag, dezelfde lijst weggegooide id's. */
+  strips?: StripPreset[];
   /** Id's die op een computer zijn weggegooid; die komen nergens meer terug. */
   deleted: string[];
 }
@@ -91,7 +94,8 @@ export function cleanPresets(x: unknown): FxPreset[] {
 export function cleanPresetSync(x: unknown): PresetSync {
   const o = obj(x) ? x : {};
   const deleted = Array.isArray(o.deleted) ? (o.deleted as unknown[]).filter((d): d is string => typeof d === "string").map((d) => d.slice(0, 40)).slice(-MAX_DELETED) : [];
-  return { own: cleanPresets(o.own), deleted };
+  const strips = cleanStrips(o.strips);
+  return { own: cleanPresets(o.own), ...(strips.length ? { strips } : {}), deleted };
 }
 
 /** Samenvoegen zonder iets kwijt te raken; bij hetzelfde id wint `b`, weggooien telt overal. */
@@ -100,5 +104,7 @@ export function mergePresets(a: PresetSync, b: PresetSync): PresetSync {
   const gone = new Set(deleted);
   const byId = new Map<string, FxPreset>();
   for (const p of [...a.own, ...b.own]) if (!gone.has(p.id)) byId.set(p.id, p);
-  return { own: [...byId.values()].slice(0, MAX_PRESETS), deleted };
+  const strips = new Map<string, StripPreset>();
+  for (const p of [...(a.strips ?? []), ...(b.strips ?? [])]) if (!gone.has(p.id)) strips.set(p.id, p);
+  return { own: [...byId.values()].slice(0, MAX_PRESETS), ...(strips.size ? { strips: [...strips.values()].slice(0, MAX_STRIPS) } : {}), deleted };
 }

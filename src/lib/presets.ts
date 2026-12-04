@@ -10,6 +10,7 @@ import type { Effect, EffectType } from "./effects";
 import { cleanPresetSync, fullParams, matchPreset, mergePresets, type FxPreset, type PresetSync } from "./presetClean";
 
 import { notePrefsResponse, prefsAllowed } from "./prefsAccount";
+import { cleanStrips, type StripData, type StripPreset } from "./stripPreset";
 
 export type { FxPreset } from "./presetClean";
 
@@ -110,13 +111,15 @@ export const BUILT_IN_PRESETS: FxPreset[] = Object.entries(BUILT).flatMap(([type
 
 const OWN = "ohmydaw-presets";
 const DELETED = "ohmydaw-presets-deleted";
+/** Strook-presets (stripPreset.ts): naast de effectpresets, met dezelfde lijst weggegooide id's. */
+const STRIPS = "ohmydaw-strip-presets";
 const listeners = new Set<() => void>();
 let snap: PresetSync | null = null;
 
 function read(): PresetSync {
   if (snap) return snap;
   try {
-    snap = cleanPresetSync({ own: JSON.parse(localStorage.getItem(OWN) ?? "[]"), deleted: JSON.parse(localStorage.getItem(DELETED) ?? "[]") });
+    snap = cleanPresetSync({ own: JSON.parse(localStorage.getItem(OWN) ?? "[]"), strips: JSON.parse(localStorage.getItem(STRIPS) ?? "[]"), deleted: JSON.parse(localStorage.getItem(DELETED) ?? "[]") });
   } catch {
     snap = { own: [], deleted: [] };
   }
@@ -132,6 +135,7 @@ function write(next: PresetSync, opts: { fromServer?: boolean } = {}): boolean {
   try {
     localStorage.setItem(OWN, JSON.stringify(next.own));
     localStorage.setItem(DELETED, JSON.stringify(next.deleted));
+    localStorage.setItem(STRIPS, JSON.stringify(next.strips ?? []));
   } catch {
     ok = false;
   }
@@ -217,3 +221,36 @@ export function presetsFor(effect: Effect, own: FxPreset[]) {
 }
 
 export { applyPreset } from "./presetClean";
+
+// ---------------------------------------------------------------- strook-presets
+
+const NO_STRIPS: StripPreset[] = [];
+export function useStripPresets(): StripPreset[] {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => void listeners.delete(l);
+    },
+    () => read().strips ?? NO_STRIPS,
+    () => NO_STRIPS,
+  );
+}
+/** Alleen lezen, buiten React (menu's). */
+export const stripPresets = () => read().strips ?? NO_STRIPS;
+
+/** De strook van een spoor als preset. Null als hij te groot is of deze computer vol is. */
+export function saveStripPreset(name: string, strip: StripData): StripPreset | null {
+  const p: StripPreset = { id: newPresetId(), name: name.trim().slice(0, 60), strip };
+  if (!cleanStrips([p]).length) return null;
+  const cur = read();
+  if (!write({ ...cur, strips: [...(cur.strips ?? []), p] })) {
+    write(cur);
+    return null;
+  }
+  return p;
+}
+
+export function deleteStripPreset(id: string) {
+  const cur = read();
+  write({ ...cur, strips: (cur.strips ?? []).filter((p) => p.id !== id), deleted: [...cur.deleted.filter((d) => d !== id), id] });
+}

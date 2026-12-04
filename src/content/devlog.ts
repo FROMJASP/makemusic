@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.184.0",
+    title: "Channel strip presets",
+    items: [
+      "Save a whole channel strip as a preset: every insert with its settings (third-party plug-ins included), the sends, fader, pan and phase.",
+      "Load it on any track, or on all selected tracks at once, from the track header or the mixer strip. Sends find their aux again by name, also in another project.",
+      "Strip presets are stored next to your effect presets and follow your account to every computer.",
+    ],
+    media: [{ src: "/devlog/strippresets.jpg", alt: "The track menu with the Strip preset section: save, a saved Lead vocal preset and delete" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.183.0",
     title: "Markers",
     items: [

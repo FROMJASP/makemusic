@@ -164,6 +164,9 @@ import { PunchBar } from "./PunchBar";
 import { MarkerRuler } from "./MarkerRuler";
 import { MarkerList } from "./MarkerList";
 import { MK } from "@/i18n/markers";
+import { SP } from "@/i18n/strips";
+import { applyStrip, stripFrom } from "@/lib/stripPreset";
+import { deleteStripPreset, saveStripPreset, stripPresets } from "@/lib/presets";
 import { addMarker as addMarkerTo, markerByNum, MARKER_PALETTE, nextMarker as markerAfter, numberByPosition, prevMarker as markerBefore, renumber, sortMarkers, type Marker } from "@/lib/markers";
 import { cleanPunch, punchRun, punchSegment, quickPairs, QUICK_HANDLE_SEC, type PunchRange } from "@/lib/punch";
 import { PUNCH } from "@/i18n/punch";
@@ -7252,8 +7255,48 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Het menu van een strook (rechtsklik op het naambordje): freeze en bounce in place. */
   const stripMenuItems = (id: string): MenuItem[] => {
     const tr = tracks.find((t) => t.id === id);
-    return tr ? [{ kind: "title", label: tr.name.toUpperCase() }, pinItem(tr.id), ...renameItem(tr.id), ...(tr.kind === "group" ? [] : [{ kind: "sep" } as MenuItem, ...freezeItems(tr), ...chordItems(tr.id)])] : [];
+    return tr ? [{ kind: "title", label: tr.name.toUpperCase() }, pinItem(tr.id), ...renameItem(tr.id), ...(tr.kind === "group" ? [] : [{ kind: "sep" } as MenuItem, ...freezeItems(tr), ...chordItems(tr.id)]), { kind: "sep" }, ...stripPresetItems(tr.id)] : [];
   };
+  /** Strook-presets (stripPreset.ts, docs/strippresets.md): bewaren, op dit spoor (of alle gekozen) zetten, weggooien. */
+  function stripPresetItems(id: string): MenuItem[] {
+    const list = stripPresets();
+    const ids = chosen.has(id) ? [...chosen] : [id];
+    return [
+      { kind: "title", label: SP.title },
+      { label: SP.save, onClick: () => void saveStripOf(id) },
+      ...list.map((p) => ({ label: p.name, onClick: () => applyStripTo(ids, p.strip, p.name) })),
+      ...(list.length ? [{ label: SP.remove, onClick: () => removeStripPreset() }] : []),
+    ];
+  }
+  async function saveStripOf(id: string) {
+    const tr = tracksOf(dataRef.current).find((t) => t.id === id);
+    if (!tr) return;
+    const name = await askText(SP.saveAsk, { value: tr.name });
+    if (!name?.trim()) return;
+    const p = saveStripPreset(name, stripFrom(tr, tracksOf(dataRef.current)));
+    setNotice(p ? SP.saved(p.name) : SP.tooBig);
+  }
+  function applyStripTo(ids: string[], strip: import("@/lib/stripPreset").StripData, name: string) {
+    update((d) => {
+      const all = tracksOf(d);
+      d.tracks = all.map((t) => (ids.includes(t.id) ? applyStrip(t, strip, all, () => crypto.randomUUID()) : t));
+    }, `${SP.apply}: ${name}`);
+  }
+  /** Waar de muis het laatst drukte: daar opent het tweede menu (weggooien) na een klik in het eerste. */
+  const lastPress = useRef({ x: 0, y: 0 });
+  useEffect(() => {
+    const down = (e: PointerEvent) => void (lastPress.current = { x: e.clientX, y: e.clientY });
+    window.addEventListener("pointerdown", down, true);
+    return () => window.removeEventListener("pointerdown", down, true);
+  }, []);
+  function removeStripPreset() {
+    const at = { ...lastPress.current, type: "click", timeStamp: performance.now(), currentTarget: null, preventDefault() {}, stopPropagation() {} };
+    const items: MenuItem[] = [{ kind: "title", label: SP.title }, ...stripPresets().map((p) => ({
+      label: p.name,
+      onClick: () => void askConfirm(SP.removeAsk(p.name), { ok: SP.removeOk, danger: true }).then((yes) => yes && deleteStripPreset(p.id)),
+    }))];
+    setTimeout(() => ctx.open(at as unknown as React.MouseEvent, items), 0);
+  }
   const instrumentItemsRef = useRef(instrumentItems);
   const instrumentClickRef = useRef((tr: TrackSpec) => instrumentClick(tr));
   useEffect(() => {
@@ -8511,6 +8554,8 @@ tb("grid") && (
                           const ids = chosen.has(tr.id) ? [...chosen] : [tr.id];
                           return { label: s.duplicateWithRegions, onClick: () => duplicateTracks(ids, true) };
                         })()]),
+                        { kind: "sep" },
+                        ...stripPresetItems(tr.id),
                         { kind: "sep" },
                         (() => {
                           const ids = chosen.has(tr.id) ? [...chosen] : [tr.id];
