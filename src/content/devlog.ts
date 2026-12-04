@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.116.0",
+    title: "Choose your mouse modifiers",
+    items: [
+      "The keyboard shortcuts window has a new Mouse section: pick which keys you hold while dragging to ignore the grid, slip the audio inside a region, stretch at a region edge, or draw a razor area.",
+      "Start from the habits of Logic, Ableton or REAPER, then change what you like. A choice that clashes with the razor area turns red.",
+    ],
+    media: [{ src: "/devlog/mousemods.jpg", alt: "The Mouse section with a modifier per drag action" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.115.0",
     title: "Clip aliases",
     items: [

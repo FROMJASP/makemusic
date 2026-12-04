@@ -148,6 +148,7 @@ import { bakeMidiFx, hasMidiFx } from "@/lib/midiFx";
 import { aliasCount, makeAlias, makeUnique, syncAliases } from "@/lib/clipAlias";
 import { timeMap, type TimeMap } from "@/lib/tempoMap";
 import { transposeClip } from "@/lib/transpose";
+import { mouseHolds } from "@/lib/mouseMods";
 import { razorClear, razorCopy, razorDuplicate, razorPaste, razorSplit, type RazorArea, type RazorClip } from "@/lib/razor";
 import { RazorLayer, razorOrder } from "./RazorLayer";
 import { insertTime, rangeAfterInsert, rangeAfterRemove, removeTime, wholeBars } from "@/lib/timeEdit";
@@ -5094,14 +5095,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     // Shift-klik: alles tussen de cursor (of de vorige selectie) en hier selecteren,
     // zoals in elke DAW. De sporen ertussen kiest de klik op de baan (selectTrack).
     if (e.shiftKey && !playing) {
-      const at = Math.min(total, snap(raw, e.altKey ? 0 : grid, tmap));
+      const at = Math.min(total, snap(raw, mouseHolds(e, "free") ? 0 : grid, tmap));
       const anchor = sel ? (Math.abs(at - sel.from) < Math.abs(at - sel.to) ? sel.to : sel.from) : cursor;
       if (Math.abs(at - anchor) > 1e-6) setSel({ from: Math.min(anchor, at), to: Math.max(anchor, at) });
       return;
     }
     // Klikken terwijl het speelt stopt het geluid niet: springen, of alleen de cursor zetten.
     if (playing) {
-      const at = Math.min(total, snap(raw, e.altKey ? 0 : grid, tmap));
+      const at = Math.min(total, snap(raw, mouseHolds(e, "free") ? 0 : grid, tmap));
       setSel(null);
       setSelRegion(null);
       setSelClip(null);
@@ -5130,16 +5131,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setSelTracks(new Set([lane]));
     }
     spanned.current = false;
-    drag.current = { start: Math.min(total, snap(raw, e.altKey ? 0 : grid, tmap)), moved: false, track: lane };
+    drag.current = { start: Math.min(total, snap(raw, mouseHolds(e, "free") ? 0 : grid, tmap)), moved: false, track: lane };
     // De cursor op het raster (of vrij met Alt), zodat je ook midden in een maat kunt knippen.
-    setCursor(Math.min(total, snap(raw, e.altKey ? 0 : grid, tmap)));
+    setCursor(Math.min(total, snap(raw, mouseHolds(e, "free") ? 0 : grid, tmap)));
     setSel(null);
     setSelRegion(null);
     setSelClip(null);
   };
   const onMove = (e: React.PointerEvent<HTMLElement>) => {
     if (!drag.current) return;
-    const b = Math.min(total, snap(barAt(e), e.altKey ? 0 : grid, tmap));
+    const b = Math.min(total, snap(barAt(e), mouseHolds(e, "free") ? 0 : grid, tmap));
     const a = drag.current.start;
     // Omhoog of omlaag over andere banen: die sporen horen er dan ook bij.
     const from = drag.current.track;
@@ -5182,13 +5183,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       if (recordingRef.current) return;
       e.currentTarget.setPointerCapture(e.pointerId);
-      const b = loopSnap(barAt(e), e.altKey);
+      const b = loopSnap(barAt(e), mouseHolds(e, "free"));
       setLoopDrag({ start: b, to: b, moved: false });
       onDown(e);
     },
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       if (!loopDrag) return;
-      const b = loopSnap(barAt(e), e.altKey);
+      const b = loopSnap(barAt(e), mouseHolds(e, "free"));
       if (b !== loopDrag.to || loopDrag.moved) setLoopDrag({ ...loopDrag, to: b, moved: loopDrag.moved || Math.abs(b - loopDrag.start) > 1e-6 });
     },
     onPointerUp: () => {
@@ -5264,13 +5265,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           const d = (e.clientX - loopEdit.x0) / barW;
           if (!loopEdit.moved && Math.abs(e.clientX - loopEdit.x0) < 3) return;
           const { from, to } = loopEdit.r0;
-          const min = grid > 0 && !e.altKey ? grid : 1 / 16;
+          const min = grid > 0 && !mouseHolds(e, "free") ? grid : 1 / 16;
           let next = { from, to };
           if (loopEdit.mode === "move") {
-            const f = Math.max(0, Math.min(total - (to - from), snap(from + d, e.altKey ? 0 : grid, tmap)));
+            const f = Math.max(0, Math.min(total - (to - from), snap(from + d, mouseHolds(e, "free") ? 0 : grid, tmap)));
             next = { from: f, to: f + (to - from) };
-          } else if (loopEdit.mode === "start") next = { from: Math.min(to - min, loopSnap(from + d, e.altKey)), to };
-          else next = { from, to: Math.max(from + min, loopSnap(to + d, e.altKey)) };
+          } else if (loopEdit.mode === "start") next = { from: Math.min(to - min, loopSnap(from + d, mouseHolds(e, "free"))), to };
+          else next = { from, to: Math.max(from + min, loopSnap(to + d, mouseHolds(e, "free"))) };
           if (!loopEdit.moved) setLoopEdit({ ...loopEdit, moved: true });
           if (next.from !== loopRange?.from || next.to !== loopRange?.to) setLoopRange(next);
         }}
@@ -7973,7 +7974,7 @@ tb("grid") && (
                       if (!hasRegions(tr) || recording) return;
                       const box = e.currentTarget.getBoundingClientRect();
                       const raw = Math.max(0, (e.clientX - box.left) / barW);
-                      const at = e.altKey ? raw : snap(raw, grid, tmap);
+                      const at = mouseHolds(e, "free") ? raw : snap(raw, grid, tmap);
                       ctx.open(e, [
                         { kind: "title", label: tr.name.toUpperCase() },
                         { label: s.importAudioMenu, onClick: () => askImport(tr.id, at) },
@@ -7994,7 +7995,7 @@ tb("grid") && (
                       // De lijn staat waar het geluid komt (op het raster, Alt vrij); een instrument of effect geldt het hele spoor.
                       const box = e.currentTarget.getBoundingClientRect();
                       const raw = Math.max(0, (e.clientX - box.left) / barW);
-                      setDropBar(e.dataTransfer.types.includes(DEVICE_DRAG) ? null : e.altKey ? raw : snap(raw, grid, tmap));
+                      setDropBar(e.dataTransfer.types.includes(DEVICE_DRAG) ? null : mouseHolds(e, "free") ? raw : snap(raw, grid, tmap));
                     }}
                     onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && (setDropLane(null), setDropBar(null))}
                     onDrop={(e) => {

@@ -662,6 +662,13 @@ nooit een tweede.
   wist ze. In EditWindow `razor` (niet bewaard) en `razorAct`: `clear`, `split`, `copy`, `paste`, `duplicate` gaan eerst
   naar de gebieden (copy van akkoorden wist het razor-klembord). `update` rekent pas in setData: nieuwe gebieden vooraf
   uitrekenen. Test: `.qa-out/site/razor.mjs` (`DEVLOG=1`).
+  **9c, muis per handeling** (app 0.116.0): `src/lib/mouseMods.ts` (`MOUSE_ACTIONS` free, slip, stretch, razor,
+  razorAdd; combinaties als "Alt+Mod" met Mod = Cmd op de Mac, Ctrl elders; `holds` = minstens die toetsen;
+  `MOUSE_TEMPLATES` per DAW; per computer in `ohmydaw-mouse`; `mouseHolds(e, actie)` overal waar een sleep naar
+  toetsen kijkt: `withStretch` in RegionClip, raster in RegionClip, DrumClip en de tijdlijn/lus/drop in EditWindow,
+  RazorLayer). Een nieuwe sleep met een modifier: een actie in `MOUSE_ACTIONS` en `mouseHolds`, geen kale `e.altKey`.
+  Sectie Mouse onderaan het sneltoetsenvenster (`MouseMappings.tsx`). In `verify:theory` met
+  `scripts/verify-mousemods.ts`. Test: `.qa-out/site/mousemods.mjs` (`DEVLOG=1`).
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

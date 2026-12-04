@@ -4,6 +4,7 @@
 // over de lengte van het blok. Slepen verplaatst, de rechterrand slepen maakt
 // het blok langer of korter, dubbelklik opent het patroon in de sequencer.
 
+import { mouseHolds } from "@/lib/mouseMods";
 import type { TimeMap } from "@/lib/tempoMap";
 import { moveSnap } from "@/lib/editMode";
 import { inkOn } from "@/lib/ink";
@@ -89,7 +90,7 @@ export function DrumClipView({
     }
     const dx = (e.clientX - drag.x) / barW;
     // Drumblokken liggen standaard op hele maten; een fijner raster mag ook, Alt is vrij.
-    const g = e.altKey ? 0 : grid || 1;
+    const g = mouseHolds(e, "free") ? 0 : grid || 1;
     const o = drag.orig;
     const end = o.start + o.bars;
     const cur =

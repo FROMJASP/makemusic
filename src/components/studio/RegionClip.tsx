@@ -7,6 +7,7 @@
 // stap om terug te draaien). Alt houdt hem los van het raster. Cmd/Ctrl op een rand
 // rekt hem uit in plaats van bijsnijden (TCE, docs/stretch.md): dan wordt hij elastisch.
 
+import { mouseHolds, type ModEvent } from "@/lib/mouseMods";
 import { bendBy, cleanShape, fadeLine } from "@/lib/fadeShape";
 import { moveSnap } from "@/lib/editMode";
 import { inkOn } from "@/lib/ink";
@@ -96,10 +97,13 @@ export function zoneAt(x: number, y: number, w: number, h: number): Zone {
   return y < top + (h - top) / 2 ? "select" : "move";
 }
 
-/** Met Cmd/Ctrl wordt bijsnijden uitrekken (TCE); met Alt+Cmd/Ctrl op het midden schuift het geluid binnen de randen (slip). */
-export function withStretch(z: Zone, e: { metaKey: boolean; ctrlKey: boolean; altKey?: boolean }): Zone {
-  if (!(e.metaKey || e.ctrlKey)) return z;
-  if (e.altKey && (z === "move" || z === "select")) return "slip";
+/**
+ * Met de toetsen van "stretch" (standaard Cmd/Ctrl) wordt bijsnijden uitrekken (TCE); met die van "slip" (standaard
+ * Alt+Cmd/Ctrl) op het midden schuift het geluid binnen de randen. Welke toetsen: instelbaar (mouseMods.ts).
+ */
+export function withStretch(z: Zone, e: ModEvent): Zone {
+  if ((z === "move" || z === "select") && mouseHolds(e, "slip")) return "slip";
+  if (!mouseHolds(e, "stretch")) return z;
   return z === "trimStart" ? "stretchStart" : z === "trimEnd" ? "stretchEnd" : z;
 }
 
@@ -258,7 +262,7 @@ export function RegionClip({
     // Vergrendeld: een klik kiest hem nog, slepen doet niets.
     if (!drag || drag.orig.locked) return;
     const dx = (e.clientX - drag.x) / barW;
-    const g = e.altKey ? 0 : grid;
+    const g = mouseHolds(e, "free") ? 0 : grid;
     const o = drag.orig;
     let cur = o;
     const oEnd = regionEnd(o, rt);

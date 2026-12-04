@@ -108,6 +108,12 @@ Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templa
      dupliceert erachter en het gebied schuift mee. Een klik in de tijdlijn of Esc haalt de gebieden weg. Waarom Alt+Shift
      en niet rechts slepen zoals REAPER: op de Mac komt het contextmenu al bij het indrukken van de rechterknop. Nog niet:
      een gebied verslepen, gebieden op automation-banen, bewaren in het project.
+   - 9c gebouwd 0.116.0 (`mouseMods.ts`, `MouseMappings.tsx`): in het sneltoetsenvenster een sectie Mouse met per
+     handeling de toetsen die je bij het slepen vasthoudt: los van het raster (Alt), inhoud schuiven (Alt+Cmd), uitrekken
+     op de rand (Cmd), razor (Alt+Shift) en een extra razor-gebied (Cmd), plus een template per DAW (Logic, Ableton,
+     REAPER; Pro Tools en Cubase zoals OhMyDAW). Per computer, net als de sneltoetsensets. Een handeling geldt als
+     minstens die toetsen vastzitten; dezelfde toetsen als razor kleurt rood. Nog niet: klikken (alleen slepen), de
+     MIDI-blokken (`MidiClip.tsx` is van de piano roll; daar blijft Alt los van het raster).
 
 Hetzelfde geldt voor MIDI-blokken en drumblokken: fades vallen weg, de rest (kleur, slip, nudge, bewerkstanden,
 groepen, tijd invoegen) moet daar precies zo werken.

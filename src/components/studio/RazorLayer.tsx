@@ -1,12 +1,13 @@
 "use client";
 
-// Razor-gebieden (stap 9b van docs/regions-ux.md), zoals REAPER: Alt+Shift slepen in de sporen maakt een gebied op de
+// Razor-gebieden (stap 9b van docs/regions-ux.md), zoals REAPER: Alt+Shift slepen (instelbaar, mouseMods.ts) in de sporen maakt een gebied op de
 // sporen waar je overheen gaat (los van de tijdselectie), met Cmd/Ctrl erbij komt er een gebied bij. Een gewone klik in
 // de sporen of Esc haalt ze weg. Delete, knippen, kopiëren, plakken en dupliceren gaan dan over de gebieden (EditWindow).
 // Deze laag tekent de gebieden als vlakken in de banen zelf (geen React in de banen) en vangt het slepen op.
 
 import { useEffect, useRef } from "react";
 import { tracksBetween, withArea, type RazorArea } from "@/lib/razor";
+import { mouseHolds } from "@/lib/mouseMods";
 import "./razor.css";
 
 const LANES = ".lane.trk[data-track]:not(.special):not(.autolane):not(.masterlane)";
@@ -43,14 +44,14 @@ export function RazorLayer({ areas, barW, snap, onChange, enabled }: {
       const t = e.target as HTMLElement | null;
       if (!t?.closest(".tl")) return;
       const lane = t.closest<HTMLElement>(LANES);
-      if (!lane || !(e.altKey && e.shiftKey)) {
+      if (!lane || !mouseHolds(e, "razor")) {
         // Een gewone klik in de tijdlijn (sporen of linialen): de gebieden weg (de klik zelf gaat gewoon door).
         if (L.areas.length) L.onChange([]);
         return;
       }
       e.preventDefault();
       e.stopPropagation();
-      const add = e.metaKey || e.ctrlKey;
+      const add = mouseHolds(e, "razorAdd");
       const base = add ? L.areas : [];
       const first = lane.dataset.track!;
       const from = L.snap(barAt(lane, e.clientX));

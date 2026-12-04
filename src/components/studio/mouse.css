@@ -1,0 +1,2 @@
+/* Muis per handeling (MouseMappings.tsx): een handeling met dezelfde toetsen als een andere is rood. */
+.mousemods .row.clash > span { color: var(--warn, #e5534b); }
