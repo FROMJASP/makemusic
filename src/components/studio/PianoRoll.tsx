@@ -12,7 +12,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import type { TrackSpec } from "@/lib/song";
-import { BEATS_PER_BAR, isBlackKey, noteId, pitchName, quantize, type MidiClip, type Note } from "@/lib/midi";
+import { BEATS_PER_BAR, isBlackKey, noteId, pitchName, type MidiClip, type Note } from "@/lib/midi";
+import { applyGroove, cleanQuantize, grooveFrom, HUMANIZE, humanizeNotes, quantizeNotes, SAFES, STRENGTHS, SWINGS, type QuantizeSet } from "@/lib/midiTiming";
 import type { FloatBox } from "./DrumEditor";
 import { inKey, keyAtBeat, fitToKey, scaleSteps, snapPitch, stepInKey } from "@/lib/keySnap";
 import { parseNote, type Key } from "@/lib/theory";
@@ -70,7 +71,7 @@ type Drag =
   | { mode: "vel"; orig: Note[]; field: "vel" | "rel" };
 
 export function PianoRoll({
-  track, clip, s, float, followRef, onFloat, onNotes, onCc, onClose, instrument, keys, keySnap, onKeySnap, view, onView, others = [], rowNames,
+  track, clip, s, float, followRef, onFloat, onNotes, onCc, onClose, instrument, keys, keySnap, onKeySnap, view, onView, others = [], rowNames, clipQ = 0, grooves = [],
 }: {
   track: TrackSpec;
   clip: MidiClip;
@@ -98,6 +99,10 @@ export function PianoRoll({
   others?: { clip: MidiClip; color: string; trackId: string }[];
   /** Namen per toonhoogte (de pads van een drumkit). */
   rowNames?: Map<number, string>;
+  /** De tel (kwartnoot) van het stuk waar tel nul van het blok valt: swing en groove volgen de tellen van het stuk. */
+  clipQ?: number;
+  /** Blokken en audiosporen om de groove van over te nemen: aanslagen in tellen van het stuk. */
+  grooves?: { id: string; label: string; get(): Promise<{ q: number; v?: number }[] | null> }[];
 }) {
   // Zoom en raster lokaal (vloeiend tijdens het wiel), na een korte pauze naar het project.
   const [ppb, setPpb] = useState(view.ppb ?? PPB_DEFAULT);
@@ -459,7 +464,8 @@ export function PianoRoll({
       if (!chosen.length) return;
       edit(toggleMute);
     } else if (!mod && k === "q") {
-      doQuantize();
+      // Alt+Q: alleen het begin (zoals Quick quantize start times in FL Studio).
+      doQuantize(e.altKey);
     } else if (!mod && k === "z") {
       zoomToFit();
     } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
@@ -563,11 +569,38 @@ export function PianoRoll({
       { label: PR.zoomFit, hint: "Z", disabled: !clip.notes.length, onClick: zoomToFit },
     ]);
 
-  const doQuantize = () => {
+  // Timing (stap 4): kwantiseren met de instellingen van het project, humanize en groove.
+  const qs: QuantizeSet = view.q ?? {};
+  const setQ = (p: Partial<QuantizeSet>) => onView({ ...view, q: cleanQuantize({ ...qs, ...p }) });
+  /** Tel nul van het blok, op het raster gelegd: zo blijft het raster dat van het blok en valt swing op de tellen van het stuk. */
+  const qBase = Math.round(clipQ / step) * step;
+  const doQuantize = (startOnly = false) => {
     const ids = sel.size ? sel : undefined;
-    const q = quantize(clip.notes, step, ids);
+    const q = quantizeNotes(clip.notes, step, startOnly ? { ...qs, ends: "start" } : qs, ids, qBase);
     onNotes(keySnap ? fitToKey(q, keys, ids) : q);
   };
+  const doHumanize = (k: keyof typeof HUMANIZE) => onNotes(humanizeNotes(clip.notes, HUMANIZE[k], sel.size ? sel : undefined));
+  const doGroove = (g: (typeof grooves)[number]) => {
+    const ids = sel.size ? sel : undefined;
+    void g.get().then((hits) => {
+      const gr = hits?.length ? grooveFrom(hits, step) : null;
+      if (gr) onNotes(applyGroove(clip.notes, gr, clipQ, ids, qs.strength ?? 100, 50));
+    });
+  };
+  const qMenu = (e: React.MouseEvent) =>
+    menu.open(e, [
+      { label: s.quantize, hint: "Q", disabled: !clip.notes.length, onClick: () => doQuantize() },
+      { label: PR.qStartOnly, hint: "Alt+Q", disabled: !clip.notes.length, onClick: () => doQuantize(true) },
+      { kind: "sep" },
+      { kind: "choice", label: PR.strength, options: STRENGTHS.map((v) => ({ label: `${v}%`, value: v })), value: qs.strength ?? 100, onPick: (v) => setQ({ strength: Number(v) }) },
+      { kind: "choice", label: PR.swing, options: SWINGS.map((v) => ({ label: v ? `${v}%` : PR.off, value: v })), value: qs.swing ?? 0, onPick: (v) => setQ({ swing: Number(v) }) },
+      { kind: "choice", label: PR.qEnds, options: [{ label: PR.qStart, value: "start" }, { label: PR.qBoth, value: "both" }], value: qs.ends ?? "both", onPick: (v) => setQ({ ends: v === "start" ? "start" : undefined }) },
+      { kind: "choice", label: PR.qSafe, title: PR.qSafeHint, options: SAFES.map((v) => ({ label: v ? `${v}%` : PR.off, value: v })), value: qs.safe ?? 0, onPick: (v) => setQ({ safe: Number(v) }) },
+      { label: PR.qInput, checked: !!qs.input, onClick: () => setQ({ input: !qs.input }) },
+      { kind: "sep" },
+      { kind: "choice", label: PR.humanizeNotes, options: [{ label: PR.light, value: "light" }, { label: PR.medium, value: "medium" }, { label: PR.strong, value: "strong" }], value: null, onPick: (v) => doHumanize(v as keyof typeof HUMANIZE) },
+      { label: `${PR.grooveFrom}…`, disabled: !grooves.length || !clip.notes.length, onClick: () => setTimeout(() => menu.open(e, [{ kind: "title", label: PR.grooveFrom }, ...grooves.map((g) => ({ label: g.label, onClick: () => doGroove(g) }))]), 0) },
+    ]);
   /** Zoom naar de gekozen noten (of alle), beide assen, en daar naartoe scrollen. */
   const zoomToFit = () => {
     const el = bodyRef.current;
@@ -682,7 +715,12 @@ export function PianoRoll({
         <button className={`b dark preye ${view.fold || view.ghosts || (view.color && view.color !== "track") ? "on" : ""}`} title={PR.view} onClick={viewMenu}>
           <svg width="14" height="10" viewBox="0 0 14 10" aria-hidden><path d="M1 5c1.6-2.7 3.6-4 6-4s4.4 1.3 6 4c-1.6 2.7-3.6 4-6 4S2.6 7.7 1 5z" fill="none" stroke="currentColor" strokeWidth="1.3" /><circle cx="7" cy="5" r="1.8" fill="currentColor" /></svg>
         </button>
-        <button className="b dark" title={keySnap ? `${s.quantize} + ${KEYTOOLS.keySnap}` : s.quantize} onClick={doQuantize}>Q</button>
+        <span className={`prq ${view.q && Object.keys(view.q).length ? "set" : ""}`}>
+          <button className="b dark" title={keySnap ? `${s.quantize} + ${KEYTOOLS.keySnap}` : s.quantize} onClick={() => doQuantize()}>Q</button>
+          <button className="b dark prqchev" title={PR.qSettings} onClick={qMenu} onContextMenu={qMenu}>
+            <svg viewBox="0 0 8 5" width="8" height="5" aria-hidden><path d="M0.5 0.5 4 4 7.5 0.5" fill="none" stroke="currentColor" /></svg>
+          </button>
+        </span>
         <button className={`b dark prkeybtn ${keySnap ? "on" : ""}`} title={KEYTOOLS.keySnap} aria-pressed={keySnap} onClick={() => onKeySnap(!keySnap)}>
           <svg width="12" height="10" viewBox="0 0 12 10" aria-hidden><path d="M0 9.5h4v-3h4v-3h4" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
           {keyShort(keyHere)}

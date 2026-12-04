@@ -21,6 +21,8 @@ export interface RollView {
   ghosts?: "track" | "all";
   /** De baan onderin: aanslag (zonder), release velocity ("rel") of een controller ("cc1", "bend", ...). */
   lane?: string;
+  /** Kwantiseren: sterkte, swing, begin of ook eind, drempel, tijdens opnemen (stap 4, midiTiming.ts). */
+  q?: import("./midiTiming").QuantizeSet;
 }
 
 export const ROW_MIN = 6;

@@ -14,6 +14,19 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.97.0",
+    title: "Piano roll: swing, humanize and groove",
+    items: [
+      "The little arrow next to Q in the piano roll has the quantize settings: strength, swing (all the way to a triplet shuffle), move only the start or the end too, and keep notes that are already close to the grid.",
+      "Alt+Q quantizes only the start of the notes and keeps their length.",
+      "Turn on Quantize while recording and every MIDI take lands on the grid with those settings.",
+      "Humanize loosens up timing, velocity and length a little, a bit more, or a lot.",
+      "Groove from takes the feel of another MIDI clip, or of an audio region's hits, and puts it on your notes.",
+    ],
+    media: [{ src: "/devlog/pianoroll-timing.jpg", alt: "The quantize menu of the piano roll with strength, swing, move, keep close, quantize while recording, humanize and groove from", caption: "Quantize, swing, humanize and groove in one menu." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.96.0",
     title: "Slip, nudge and Spot",
     items: [

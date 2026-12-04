@@ -907,6 +907,16 @@ nooit een tweede.
   release velocity mee, heen en terug. Nog niet: CC's van een keyboard live naar plug-ins (alleen sustain), opgenomen CC's
   als data, meer banen tegelijk open, CC's in het blok op de tijdlijn. Testen: `cargo test -p ohmydaw-engine instrument::
   midictl`, `--example instrument` (ook met het pedaal: CLAP, VST3, AU met `-- dls`), `.qa-out/site/pianoroll3.mjs`.
+  **Stap 4, timing** (app 0.97.0): rekenwerk in `src/lib/midiTiming.ts` (in `verify:theory`, `scripts/verify-miditiming.ts`).
+  `quantizeNotes` met `RollView.q` (`QuantizeSet`: sterkte, swing 0 tot 100 waar 100 een triool is, `ends` "start" of
+  allebei, drempel `safe` in procent van een stap, `input`); zonder instellingen precies het oude Q. Swing en groove volgen
+  de tellen van het stuk via `clipQ` (EditWindow: `qAt(clip.start) - offset * 4`), het raster blijft dat van het blok
+  (`qBase`). Pijltje naast Q (`.prq`, `qMenu`): Quantize, alleen begin (ook Alt+Q, zoals FL), sterkte, swing, Move,
+  Keep close, Quantize while recording, Humanize (licht, middel, sterk: tijd, aanslag en lengte, `HUMANIZE`), Groove from
+  (`grooveSources` in EditWindow: andere MIDI-blokken en, met de motor, de aanslagen van audio-regions via `transientsOf`;
+  `grooveFrom` gemiddelde afwijking per rasterstap in een maat, `applyGroove` met de sterkte en half de aanslag). Tijdens
+  opnemen: `saveMidiTakes` kwantiseert het opgenomen blok met het raster en de instellingen van de piano roll. Test:
+  `.qa-out/site/pianoroll4.mjs` (`DEVLOG=1`). Nog niet: groove van een drumblok, eigen groove-sjablonen bewaren.
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

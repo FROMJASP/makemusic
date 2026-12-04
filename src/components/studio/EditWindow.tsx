@@ -44,7 +44,8 @@ import { ColorPicker } from "./ColorPicker";
 import { regionLookItems } from "./regionLook";
 import { fadeItems } from "./fadeMenu";
 import { lineFrom, reverseLine } from "@/lib/clipGain";
-import { drumRowNames, type RollView } from "@/lib/rollView";
+import { drumRowNames, gridStep, type RollView } from "@/lib/rollView";
+import { quantizeNotes } from "@/lib/midiTiming";
 import { headSize, TakesChip, TrackHeadBody } from "./TrackHead";
 import { AutomationLane } from "./AutomationLane";
 import { autoModeItem, AUTO_MODE_LABEL } from "./autoModeMenu";
@@ -113,7 +114,7 @@ import { effectName, MAX_INSERTS, newEffect, newPluginEffect, withVoiceChain, ty
 import { MidiClipView } from "./MidiClip";
 import { PianoRoll } from "./PianoRoll";
 import { readSmf, writeSmf } from "@/lib/smf";
-import { adoptDrumKind, playsKit, DRUM_KIT, adoptMidiKind, barsFor, recordedClip, midiClipId, noteId, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
+import { audibleNotes, adoptDrumKind, playsKit, DRUM_KIT, adoptMidiKind, barsFor, recordedClip, midiClipId, noteId, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
 import { withLane } from "@/lib/midiCc";
 import { DrumClipView } from "./DrumClip";
 import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from "@/lib/drums";
@@ -127,7 +128,7 @@ import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, typ
 import { cleanNudge, clipEndTo, DEFAULT_FPS, DEFAULT_NUDGE, formatBars, formatPos, formatSec, nudgeAt, nudgeClip, nudgeClipContent, nudgeClipEdge, nudgeContent, nudgeEdge, nudgeLabel, nudgeRegion, NUDGE_CHOICES, parseDur, parseLengthEnd, parsePos, sameNudge, spotOffset, spotRegion, spotRegionEnd, type NudgeStep } from "@/lib/nudge";
 import { SPOT } from "@/i18n/spot";
 import { SpotPanel, type SpotRow } from "./SpotPanel";
-import { growToFit, crossfade, placeWithXfade, keepParts, heardRegions, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, type RegionTime } from "@/lib/regions";
+import { barAfterFile, growToFit, crossfade, placeWithXfade, keepParts, heardRegions, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, type RegionTime } from "@/lib/regions";
 import { parseSemitones, pitchLabel, STRETCH } from "@/i18n/stretch";
 import { QZ } from "@/i18n/quantize";
 import { clearMarkers, hasMarkers, quantize as quantizeAudio, transientsIn } from "@/lib/audioQuantize";
@@ -3115,6 +3116,47 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * ingang luistert). Zonder lus van het opnamebegin tot na de laatste noot; in een lus de lus, met alle
    * rondes samen in één blok (zie `recordedClip`). Wat eronder lag wordt bijgesneden, zoals bij audio.
    */
+  /**
+   * Waar de piano roll een groove van kan overnemen (stap 4): andere MIDI-blokken en audio-regions (hun aanslagen,
+   * alleen met de motor). De aanslagen in tellen van het stuk; hooguit 30 van elk.
+   */
+  function grooveSources(skip: string): { id: string; label: string; get(): Promise<{ q: number; v?: number }[] | null> }[] {
+    const out: { id: string; label: string; get(): Promise<{ q: number; v?: number }[] | null> }[] = [];
+    const nameOf = (id: string) => tracks.find((t) => t.id === id)?.name ?? "";
+    const at = (bar: number) => tmap.bbt(bar).bar;
+    for (const [tid, list] of Object.entries(data.midiClips ?? {})) {
+      if (!tracks.some((t) => t.id === tid)) continue;
+      for (const c of list) {
+        if (c.id === skip || !c.notes.length || out.length >= 30) continue;
+        out.push({ id: c.id, label: `${nameOf(tid)} ${at(c.start)}`, get: async () => audibleNotes(c, tmap).map((n) => ({ q: tmap.qAt(c.start) + n.start, v: n.vel })) });
+      }
+    }
+    if (!native) return out;
+    let audio = 0;
+    for (const tr of tracks) {
+      if (tr.kind === "group") continue;
+      for (const r of regionsOf(data, takes, tr.id, firstTrackId)) {
+        if (r.mute || audio >= 30) continue;
+        audio++;
+        out.push({
+          id: r.id,
+          label: `${tr.name} ${at(r.start)} · audio`,
+          get: async () => {
+            const tv = await transientsOf(r.takeId);
+            if (!tv) return null;
+            const hits: { q: number; v?: number }[] = [];
+            for (let i = 0; i < tv.t.length; i++) {
+              const f = tv.t[i];
+              if (f < r.offset || f > r.offset + r.length || tv.s[i] < 0.1) continue;
+              hits.push({ q: tmap.qAt(barAfterFile(rtime, r, r.start, f - r.offset)), v: Math.round(30 + tv.s[i] * 97) });
+            }
+            return hits;
+          },
+        });
+      }
+    }
+    return out;
+  }
   function saveMidiTakes(info: NonNullable<typeof nativeRec.current>, take: MidiTake) {
     const { sr, map } = info;
     if (!sr || !info.midi.length) return;
@@ -3128,6 +3170,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         .filter((n) => !tr.midiIn || take.ports[n.port] === tr.midiIn)
         .map((n) => ({ start: at(n.start), length: at(n.start + n.length) - at(n.start), pitch: n.pitch, vel: n.vel }));
       const clip = recordedClip(notes, info.from, info.looping ? info.to : null);
+      // Kwantiseren tijdens opnemen (piano roll stap 4): op het raster en met de instellingen van de piano roll.
+      const q = rollView.q;
+      if (clip && q?.input) {
+        const st = gridStep(rollView.grid ?? 0.25, rollView.tuplet);
+        clip.notes = quantizeNotes(clip.notes, st, q, undefined, Math.round(map.qAt(clip.start) / st) * st);
+      }
       if (clip) made.push([id, clip]);
     }
     if (!made.length) return setNotice(MIDI_IN.noNotes);
@@ -8062,6 +8110,8 @@ tb("grid") && (
             onView={setRollView}
             others={Object.entries(data.midiClips ?? {}).filter(([tid]) => tracks.some((t) => t.id === tid && !t.hidden)).flatMap(([tid, list]) => list.map((c) => ({ clip: c, trackId: tid, color: colorOfTrack(tid) })))}
             rowNames={instrumentOf(tr, data)?.type === "drums" ? drumRowNames(tr.drums?.pads ?? defaultKit("").pads, s.drumNames) : undefined}
+            clipQ={tmap.qAt(clip.start) - (clip.offset ?? 0) * 4}
+            grooves={grooveSources(clip.id)}
             onNotes={(notes: Note[]) =>
               editMidiClip(tr.id, clip.id, (c) => ({ ...c, notes, bars: Math.max(c.bars, barsFor(notes, c.offset ?? 0)) }))
             }
