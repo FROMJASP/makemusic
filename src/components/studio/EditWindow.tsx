@@ -191,7 +191,7 @@ import { PinMark } from "./PinMark";
 import { usePinOffsets } from "./usePinOffsets";
 import { checkAll, type Constraint } from "@/lib/constraints";
 import { DICTS } from "@/i18n/dict";
-import { audibleOf, canKey, canSend, isAux, liveSends, MAX_SENDS, routedInserts, sendKey, withNewAux, type Send } from "@/lib/sends";
+import { audibleOf, canKey, canSend, isAux, liveSends, MAX_SENDS, routedInserts, sendKey, sendTargetSet, withNewAux, type Send } from "@/lib/sends";
 import { SENDS } from "@/i18n/sends";
 import { MIDI_IN } from "@/i18n/midiIn";
 import { TPL } from "@/i18n/templates";
@@ -6363,7 +6363,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       .filter((x) => tracks.some((t) => t.id === x.to))
       .map((x) => ({ id: x.id, to: x.to, name: tracks.find((t) => t.id === x.to)!.name, color: colorOfTrack(x.to), db: x.db ?? 0, pan: x.pan ?? 0, pre: x.pre, off: x.off }));
   /** Waar een spoor naartoe mag sturen: alles behalve zichzelf en wat een kring maakt. */
-  const sendTargets = (id: string) => tracks.filter((t) => canSend(data, id, t.id)).map((t) => ({ id: t.id, name: t.name }));
+  const sendTargets = (id: string) => {
+    const ok = sendTargetSet(data, id);
+    return tracks.filter((t) => ok.has(t.id)).map((t) => ({ id: t.id, name: t.name }));
+  };
   /** Een handeling op de sends van een spoor (ook vanuit het losse Mix-venster). */
   function runSendOp(id: string, op: SendOp) {
     if ("add" in op) {

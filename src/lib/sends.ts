@@ -147,12 +147,84 @@ export function liveSends(tracks: TrackSpec[]): Map<string, Send[]> {
   return r;
 }
 
+/**
+ * Wat de graaf bepaalt, één keer per vorm uitgerekend (bugjacht 4-12-2026): het scherm vroeg bij elke
+ * render voor elke strook `canSend` naar elk ander spoor (N² volledige routings, bij 150 sporen een
+ * halve seconde per klik) en `isAux` een paar keer per spoor. De handtekening bevat alles waar `routing`
+ * naar kijkt, dus data die ter plekke verandert geeft gewoon een nieuwe uitkomst.
+ */
+let shape: { sig: string; targets: Map<string, Set<string>>; receivers: Set<string> } | null = null;
+function shapeOf(tracks: TrackSpec[]) {
+  const sig = tracks.map((t) => `${t.id}\u0001${t.kind ?? ""}\u0001${t.group ?? ""}\u0001${(t.sends ?? []).map((x) => x.to).join("\u0002")}\u0001${keysAsked(t).join("\u0002")}`).join("\u0003");
+  if (shape?.sig !== sig) {
+    const receivers = new Set<string>();
+    for (const list of routing(tracks).sends.values()) for (const x of list) receivers.add(x.to);
+    shape = { sig, targets: sendTargetsOf(tracks), receivers };
+  }
+  return shape;
+}
+
+/**
+ * Per spoor de sporen waar een nieuwe send naartoe mag: precies wat `routing` met een send achteraan de
+ * eigen lijst zou doen. Die send wordt bekeken nadat de sporen ervoor en de eigen sends gerout zijn; hij
+ * telt als het doel dan nog geen weg terug naar dit spoor heeft. Dus: na de sends van elk spoor één keer
+ * terugzoeken wie dat spoor bereikt.
+ */
+export function sendTargetsOf(tracks: TrackSpec[]): Map<string, Set<string>> {
+  const ids = new Set(tracks.map((t) => t.id));
+  const groups = new Set(tracks.filter((t) => t.kind === "group").map((t) => t.id));
+  const into = new Map<string, string[]>(tracks.map((t) => [t.id, []]));
+  const out = new Map<string, string[]>(tracks.map((t) => [t.id, []]));
+  const edge = (a: string, b: string) => {
+    out.get(a)!.push(b);
+    into.get(b)!.push(a);
+  };
+  const reaches = (from: string, to: string) => {
+    const seen = new Set<string>();
+    const stack = [from];
+    while (stack.length) {
+      const x = stack.pop()!;
+      if (x === to) return true;
+      if (seen.has(x)) continue;
+      seen.add(x);
+      for (const y of out.get(x) ?? []) stack.push(y);
+    }
+    return false;
+  };
+  for (const t of tracks) if (t.group && t.kind !== "group" && groups.has(t.group)) edge(t.id, t.group);
+  for (const t of tracks) {
+    const list: string[] = [];
+    for (const from of keysAsked(t)) {
+      if (list.includes(from) || !ids.has(from) || from === t.id || reaches(t.id, from)) continue;
+      edge(from, t.id);
+      list.push(from);
+    }
+  }
+  const res = new Map<string, Set<string>>();
+  for (const t of tracks) {
+    for (const x of t.sends ?? []) {
+      if (!ids.has(x.to) || x.to === t.id || reaches(x.to, t.id)) continue;
+      edge(t.id, x.to);
+    }
+    // Wie bereikt dit spoor nu? Daarheen mag geen send.
+    const back = new Set<string>([t.id]);
+    const stack = [t.id];
+    while (stack.length) for (const y of into.get(stack.pop()!) ?? []) if (!back.has(y)) (back.add(y), stack.push(y));
+    res.set(t.id, new Set([...ids].filter((id) => !back.has(id))));
+  }
+  return res;
+}
+
+/** Alle sporen waar `from` een nieuwe send naartoe mag (één vraag per strook in plaats van per paar). */
+export function sendTargetSet(song: SongData, from: string): ReadonlySet<string> {
+  return shapeOf(tracksOf(song)).targets.get(from) ?? new Set();
+}
+
 /** Mag spoor `from` een send naar `to` krijgen? Niet naar zichzelf, niet in een kring. */
 export function canSend(song: SongData, from: string, to: string): boolean {
   const tracks = tracksOf(song);
-  if (from === to || !tracks.some((t) => t.id === to) || !tracks.some((t) => t.id === from)) return false;
-  const probe = tracks.map((t) => (t.id === from ? { ...t, sends: [...(t.sends ?? []), { id: "__probe", to }] } : t));
-  return !!routedSends(probe).get(from)?.some((s) => s.id === "__probe");
+  if (from === to) return false;
+  return !!shapeOf(tracks).targets.get(from)?.has(to);
 }
 
 /** Wie er naar elk spoor stuurt (alleen sends die klinken). */
@@ -185,9 +257,7 @@ function hasOwnSound(song: SongData, tr: TrackSpec): boolean {
  */
 export function isAux(song: SongData, tr: TrackSpec): boolean {
   if ((tr.kind ?? "audio") !== "audio" || hasOwnSound(song, tr)) return false;
-  const tracks = tracksOf(song);
-  for (const list of routedSends(tracks).values()) if (list.some((s) => s.to === tr.id)) return true;
-  return false;
+  return shapeOf(tracksOf(song)).receivers.has(tr.id);
 }
 
 /**
