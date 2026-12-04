@@ -81,6 +81,7 @@ export const COMMANDS = [
   { id: "editShuffle", group: "edit" },
   { id: "editRippleAll", group: "edit" },
   { id: "gridRelative", group: "edit" },
+  { id: "musicalTyping", group: "edit" },
   { id: "gridCycle", group: "edit" },
   { id: "groupTracks", group: "tracks" },
   { id: "importAudio", group: "tracks" },
@@ -271,6 +272,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       spot: "Mod+Alt+S",
       // Bewerkstanden: R van ripple.
       editShuffle: "Mod+Alt+R", editRippleAll: "Mod+Alt+Shift+R",
+      // Het computertoetsenbord als keyboard.
+      musicalTyping: "Mod+Shift+K",
     },
   },
   protools: {
@@ -304,6 +307,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       zoomIn: "Mod+Right", zoomOut: "Mod+Left", split: "Mod+T", importAudio: "Mod+Shift+I", bounce: "Mod+B",
       duplicate: "Mod+R", loopSelection: "Mod+U", undoHistory: "Alt+Z", toggleNotes: "Mod+Alt+P",
       nudgeLeft: "Alt+Left", nudgeRight: "Alt+Right",
+      // Cmd+K is Musical Typing in Logic; het toetsen-toewijzen gaat dan naar Alt+K (Key Commands in Logic).
+      musicalTyping: "Mod+K", mapping: "Alt+K",
     },
   },
   ableton: {
@@ -314,6 +319,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       toggleEditMix: "Tab", newMono: "Mod+T", renameTrack: "Mod+R",
       taller: "Alt+=", shorter: "Alt+-", zoomIn: "=", zoomOut: "-", split: "Mod+E", bounce: "Mod+Shift+R",
       toggleBrowser: "Mod+Alt+B", inspector: "Mod+Alt+I", toggleTracks: "Mod+Alt+T",
+      // M zet de Computer MIDI Keyboard aan, zoals in Live.
+      musicalTyping: "M",
     },
   },
   cubase: {
@@ -351,7 +358,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 15;
+export const TEMPLATE_REV = 16;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

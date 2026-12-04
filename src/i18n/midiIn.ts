@@ -10,4 +10,11 @@ export const MIDI_IN = {
   exportMid: "Export as .mid",
   importFailed: "Could not read this MIDI file",
   imported: (n: number) => `${n} MIDI ${n === 1 ? "block" : "blocks"} imported`,
+  recMidi: "MIDI",
+  merge: "Merge",
+  replace: "Replace",
+  typing: "Musical typing",
+  typingPort: "Computer keyboard",
+  octave: "Octave (Z, X)",
+  velocity: "Velocity (C, V)",
 };

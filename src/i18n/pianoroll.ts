@@ -78,4 +78,5 @@ export const PR = {
   medium: "Medium",
   strong: "Strong",
   grooveFrom: "Groove from",
+  stepInput: "Step input: play a note to place it and move one step (right arrow: rest, Backspace: back)",
 };

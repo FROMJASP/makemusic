@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.99.0",
+    title: "Musical typing and step input",
+    items: [
+      "Play notes with your computer keyboard: A to ' are the white keys, the row above the black ones, Z and X change the octave and C and V the velocity. Turn it on with Cmd+Shift+K (Cmd+K in the Logic set, M in the Ableton set). You can click the keys on screen too.",
+      "Step input in the piano roll: turn it on, play a note or a chord on your keyboard (or the computer keyboard) and it lands on the grid and moves one step on. Right arrow leaves a rest, Backspace takes the last step back.",
+      "When you record MIDI over a clip that is already there, the Record menu now lets you choose to merge the new notes into it or replace it.",
+    ],
+    media: [{ src: "/devlog/pianoroll-step.jpg", alt: "The piano roll in step input with a chord entered, and the musical typing keyboard at the bottom" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.98.0",
     title: "Shuffle and relative grid",
     items: [

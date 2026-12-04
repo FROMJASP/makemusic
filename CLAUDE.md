@@ -930,6 +930,19 @@ nooit een tweede.
   `grooveFrom` gemiddelde afwijking per rasterstap in een maat, `applyGroove` met de sterkte en half de aanslag). Tijdens
   opnemen: `saveMidiTakes` kwantiseert het opgenomen blok met het raster en de instellingen van de piano roll. Test:
   `.qa-out/site/pianoroll4.mjs` (`DEVLOG=1`). Nog niet: groove van een drumblok, eigen groove-sjablonen bewaren.
+  **Stap 5a, invoeren** (app 0.99.0): rekenwerk in `src/lib/midiRecord.ts` (in `verify:theory`,
+  `scripts/verify-midirecord.ts`). Musical typing: commando `musicalTyping` (OhMyDAW Mod+Shift+K, Logic Mod+K en dan het
+  toetsen-toewijzen op Alt+K, Ableton M; TEMPLATE_REV 16), venster `MusicalTyping.tsx` onderin (stijl in pianoroll.css):
+  `KeyboardEvent.code` A tot ' wit, W E T Y U O P zwart (`TYPING_KEYS`), Z/X octaaf, C/V aanslag (stappen van 20), alleen
+  zonder Cmd/Ctrl/Alt/Shift en niet in een tekstveld (vangende keydown op window, voor de sneltoetsen); klikken op de
+  toetsen speelt ook. Octaaf en aanslag per computer in `ohmydaw-typing`. Geluid via `engine.midiInject` op poort
+  "Computer keyboard"; zolang het venster open is krijgt het gekozen spoor met een instrument de noten live
+  (`midiTargetKey`), ook zonder scherp of I. Stapinvoer: knop `.prstep` in de piano roll (lijn `.prstepline`), elke aanslag
+  (keyboard via `noteInput.ts`, dat MidiControl voedt, of musical typing) zet een noot van een rasterstap en schuift op;
+  binnen `CHORD_MS` (60) is een akkoord op dezelfde stap; pijl rechts een rust, links terug, Backspace haalt de laatste stap
+  weg, Esc stopt. Opnemen: Record-menu regel MIDI (Merge of Replace, `StudioState.midiRecMode`): Merge zet de noten in het
+  MIDI-blok dat de opname raakt (`mergeTarget`, `mergeRecorded`: blok groeit, offset eerst opgemaakt, CC's mee). Test:
+  `.qa-out/site/pianoroll5.mjs` (`DEVLOG=1`). Nog niet (stap 5b): Capture MIDI en takebanen per lusronde.
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

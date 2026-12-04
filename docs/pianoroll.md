@@ -69,9 +69,9 @@ drie van die zeven; wat maar één DAW heeft staat apart onder "Eigen".
 | Functie | Wie | Bij ons |
 |---|---|---|
 | Altijd meeopnemen van MIDI, ook zonder op opnemen te drukken (Capture MIDI, Capture Recording) | Ableton, Logic, Cubase, Bitwig | nieuw, past bij Always recording |
-| Opnamestanden: samenvoegen, vervangen, takes (een baan per lusronde om uit te kiezen) | allemaal | nieuw (`docs/midi.md` noemt takebanen als "nog niet") |
-| Stapinvoer: een toets op het keyboard zet een noot en schuift een stap op | Logic, Cubase, Ableton, Studio One, REAPER | nieuw |
-| Het toetsenbord van de computer als keyboard (musical typing), schermtoetsenbord | Logic, Ableton, Bitwig, FL | nieuw |
+| Opnamestanden: samenvoegen, vervangen, takes (een baan per lusronde om uit te kiezen) | allemaal | samenvoegen en vervangen gebouwd 0.99.0 (`midiRecord.ts`); takebanen nog niet (stap 5b) |
+| Stapinvoer: een toets op het keyboard zet een noot en schuift een stap op | Logic, Cubase, Ableton, Studio One, REAPER | gebouwd 0.99.0 (akkoorden, rust, terug) |
+| Het toetsenbord van de computer als keyboard (musical typing), schermtoetsenbord | Logic, Ableton, Bitwig, FL | gebouwd 0.99.0 (`MusicalTyping.tsx`) |
 | Note repeat en een akkoordknop op één toets | Logic, Ableton, FL | later |
 
 ## 6. MIDI-effecten en gereedschap

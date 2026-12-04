@@ -15,6 +15,8 @@ import type { TrackSpec } from "@/lib/song";
 import { BEATS_PER_BAR, isBlackKey, noteId, pitchName, type MidiClip, type Note } from "@/lib/midi";
 import { applyGroove, cleanQuantize, grooveFrom, HUMANIZE, humanizeNotes, quantizeNotes, SAFES, STRENGTHS, SWINGS, type QuantizeSet } from "@/lib/midiTiming";
 import type { FloatBox } from "./DrumEditor";
+import { CHORD_MS, stepBack, stepInsert } from "@/lib/midiRecord";
+import { onNoteIn } from "@/lib/noteInput";
 import { inKey, keyAtBeat, fitToKey, scaleSteps, snapPitch, stepInKey } from "@/lib/keySnap";
 import { parseNote, type Key } from "@/lib/theory";
 import { KEYTOOLS } from "@/i18n/keytools";
@@ -122,6 +124,8 @@ export function PianoRoll({
   }, [ppb, ROW, base, tuplet, onView]);
   const KEYW = rowNames?.size ? 88 : 46;
   const [sel, setSel] = useState<Set<string>>(new Set());
+  /** Stapinvoer (stap 5): waar de volgende noot komt, in tellen; null is uit. */
+  const [stepAt, setStepAt] = useState<number | null>(null);
   const [draft, setDraft] = useState<Note[] | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const lastLen = useRef(1);
@@ -132,6 +136,37 @@ export function PianoRoll({
   const notes = draft ?? clip.notes;
 
   const offset = (clip.offset ?? 0) * BEATS_PER_BAR;
+  // Stapinvoer: de noten en de plek van nu, ook tussen twee renders in (een akkoord komt binnen een paar ms).
+  const stepLive = useRef({ notes: clip.notes, at: 0, last: -1e9, step, onNotes });
+  useEffect(() => {
+    const r = stepLive.current;
+    r.notes = clip.notes;
+    r.step = step;
+    r.onNotes = onNotes;
+    if (stepAt !== null) r.at = stepAt;
+  });
+  const stepOn = stepAt !== null;
+  useEffect(() => {
+    if (!stepOn) return;
+    return onNoteIn((n) => {
+      const r = stepLive.current;
+      const chord = n.at - r.last < CHORD_MS;
+      r.last = n.at;
+      const out = stepInsert(r.notes, r.at, r.step, n.pitch, n.vel, chord);
+      r.notes = out.notes;
+      r.at = out.at;
+      r.onNotes(out.notes);
+      setStepAt(out.at);
+      setSel(new Set([out.id]));
+    });
+  }, [stepOn]);
+  /** Stapinvoer aan (achter de gekozen noten, anders aan het begin van het blok) of uit. */
+  const toggleStep = () => {
+    if (stepOn) return setStepAt(null);
+    const ch = clip.notes.filter((n) => sel.has(n.id));
+    setStepAt(ch.length ? Math.max(...ch.map((n) => n.start + n.length)) : offset);
+    requestAnimationFrame(() => (document.querySelector(".proll .prgrid") as HTMLElement | null)?.focus());
+  };
   const winEnd = offset + clip.bars * BEATS_PER_BAR;
   const noteEnd = notes.reduce((m, n) => Math.max(m, n.start + n.length), 0);
   const beats = Math.ceil((Math.max(winEnd, noteEnd) + BEATS_PER_BAR * 2) / BEATS_PER_BAR) * BEATS_PER_BAR;
@@ -436,6 +471,23 @@ export function PianoRoll({
   const onKey = (e: React.KeyboardEvent) => {
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
+    // Stapinvoer: pijl rechts is een rust, links een stap terug, Backspace haalt de laatste stap weg.
+    if (stepAt !== null && !mod && (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Backspace" || e.key === "Escape")) {
+      e.preventDefault();
+      e.stopPropagation();
+      const r = stepLive.current;
+      if (e.key === "Escape") return setStepAt(null);
+      if (e.key === "ArrowRight") r.at = r.at + step;
+      else if (e.key === "ArrowLeft") r.at = Math.max(offset, r.at - step);
+      else {
+        const out = stepBack(r.notes, r.at, step);
+        r.at = Math.max(offset, out.at);
+        r.notes = out.notes;
+        onNotes(out.notes);
+      }
+      setStepAt(r.at);
+      return;
+    }
     const chosen = clip.notes.filter((n) => sel.has(n.id));
     const shift = (fn: (n: Note) => Note) => onNotes(clip.notes.map((n) => (sel.has(n.id) ? fn(n) : n)));
     if (e.key === "Delete" || e.key === "Backspace") {
@@ -721,6 +773,9 @@ export function PianoRoll({
             <svg viewBox="0 0 8 5" width="8" height="5" aria-hidden><path d="M0.5 0.5 4 4 7.5 0.5" fill="none" stroke="currentColor" /></svg>
           </button>
         </span>
+        <button className={`b dark prstep ${stepOn ? "on" : ""}`} title={PR.stepInput} aria-pressed={stepOn} onClick={toggleStep}>
+          <svg width="15" height="10" viewBox="0 0 15 10" aria-hidden><ellipse cx="3.3" cy="7.6" rx="2.4" ry="1.7" fill="currentColor" /><path d="M5.3 7.4V1" stroke="currentColor" strokeWidth="1.2" /><path d="M8 5h6M12 3l2 2-2 2" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
+        </button>
         <button className={`b dark prkeybtn ${keySnap ? "on" : ""}`} title={KEYTOOLS.keySnap} aria-pressed={keySnap} onClick={() => onKeySnap(!keySnap)}>
           <svg width="12" height="10" viewBox="0 0 12 10" aria-hidden><path d="M0 9.5h4v-3h4v-3h4" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
           {keyShort(keyHere)}
@@ -791,6 +846,7 @@ export function PianoRoll({
             )}
             <div className="proutside" style={{ left: 0, width: offset * ppb }} />
             <div className="proutside" style={{ left: winEnd * ppb, right: 0 }} />
+            {stepAt !== null && <div className="prstepline" style={{ left: stepAt * ppb }} />}
             {notes.map((n) => !rowOf.has(n.pitch) ? null : (
               <div
                 key={n.id}

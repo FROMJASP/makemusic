@@ -52,3 +52,22 @@
 .studio .proll .prq > .b:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .studio .proll .prq .prqchev { width: 16px; padding: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid #111; display: grid; place-items: center; color: var(--ink3); }
 .studio .proll .prq.set > .b:first-child { box-shadow: inset 0 -2px 0 var(--hl); }
+
+/* Stapinvoer (stap 5): de plek waar de volgende noot komt. */
+.proll .prstep.on { background: var(--tb-on, linear-gradient(180deg, #505055, #424246)); color: #fff; }
+.proll .prstepline { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--hl); box-shadow: 0 0 6px var(--hl); pointer-events: none; z-index: 3; }
+
+/* Het computertoetsenbord als keyboard: een klein venster onderin. */
+.mtyping { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 60; padding: 8px 10px 10px; border-radius: 10px;
+  background: rgba(30, 30, 32, .94); border: 1px solid #3a3a3e; box-shadow: 0 10px 30px rgba(0,0,0,.5); backdrop-filter: blur(10px); user-select: none; }
+.mtyping .mthead { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; font-size: 11px; color: var(--ink2); }
+.mtyping .mtttl { flex: 1; text-transform: uppercase; letter-spacing: .06em; font-size: 10px; }
+.mtyping .mtval { display: inline-flex; align-items: center; gap: 4px; }
+.mtyping .mtval b { min-width: 30px; text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; }
+.mtyping .mtval .b, .mtyping .mtx { height: 20px; min-width: 20px; padding: 0 4px; font-size: 10px; }
+.mtyping .mtkeys { position: relative; height: 86px; }
+.mtyping .mtk { position: absolute; top: 0; border-radius: 0 0 4px 4px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 5px;
+  font-size: 10px; font-weight: 600; cursor: var(--cur-pointer, pointer); }
+.mtyping .mtk.wht { height: 86px; background: linear-gradient(180deg, #e9e9ec, #cfcfd4); color: #555; z-index: 1; }
+.mtyping .mtk.blk { height: 52px; background: linear-gradient(180deg, #2a2a2d, #111); color: #aaa; z-index: 2; border: 1px solid #000; }
+.mtyping .mtk.on { background: var(--hl); color: var(--hl-ink, #000); }

@@ -126,6 +126,9 @@ import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
 import { cleanEditMode, closeGaps, shiftAfter, type EditModeSet } from "@/lib/editMode";
+import { cleanTyping, mergeRecorded, mergeTarget, type TypingState } from "@/lib/midiRecord";
+import { noteIn } from "@/lib/noteInput";
+import { MusicalTyping } from "./MusicalTyping";
 import { cleanNudge, clipEndTo, DEFAULT_FPS, DEFAULT_NUDGE, formatBars, formatPos, formatSec, nudgeAt, nudgeClip, nudgeClipContent, nudgeClipEdge, nudgeContent, nudgeEdge, nudgeLabel, nudgeRegion, NUDGE_CHOICES, parseDur, parseLengthEnd, parsePos, sameNudge, spotOffset, spotRegion, spotRegionEnd, type NudgeStep } from "@/lib/nudge";
 import { SPOT } from "@/i18n/spot";
 import { SpotPanel, type SpotRow } from "./SpotPanel";
@@ -631,6 +634,23 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [nudge, setNudge] = useState<NudgeStep>(() => cleanNudge(saved0.nudge));
   /** Bewerkstand (regions stap 5): Slip of Shuffle (ripple, dit spoor of alle sporen) en het relatieve raster. */
   const [editMode, setEditMode] = useState<EditModeSet>(() => cleanEditMode(saved0.editMode));
+  /** MIDI opnemen over een blok dat er al ligt: samenvoegen of (zonder) vervangen (piano roll stap 5). */
+  const [midiRecMode, setMidiRecMode] = useState<"merge" | undefined>(saved0.midiRecMode === "merge" ? "merge" : undefined);
+  /** Het computertoetsenbord als keyboard: aan of uit, en octaaf en aanslag (per computer). */
+  const [typingOn, setTypingOn] = useState(false);
+  const [typing, setTypingState] = useState<TypingState>(() => {
+    try {
+      return cleanTyping(JSON.parse(localStorage.getItem("ohmydaw-typing") ?? "null"));
+    } catch {
+      return cleanTyping(null);
+    }
+  });
+  const setTyping = (t: TypingState) => {
+    setTypingState(t);
+    try {
+      localStorage.setItem("ohmydaw-typing", JSON.stringify(t));
+    } catch {}
+  };
   /** Wat de piano roll laat zien (zoom, raster, kleur, vouwen, spoken). */
   const [rollView, setRollView] = useState<RollView>(saved0.rollView ?? {});
   useEffect(() => {
@@ -2250,7 +2270,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // MIDI-invoer (stap 4 van docs/midi.md): een spoor met een instrument dat scherp staat of meeluistert
   // krijgt de noten van het keyboard live, ook bij stilstand. De motor moet dan het arrangement kennen.
   const midiTargetKey = native
-    ? JSON.stringify(tracks.filter((tr) => instrumentOf(tr, data) && (tr.armed || monitoring.has(tr.id))).map((tr) => ({ track: tr.id, port: tr.midiIn ?? null })))
+    ? JSON.stringify(tracks.filter((tr) => instrumentOf(tr, data) && (tr.armed || monitoring.has(tr.id) || (typingOn && tr.id === selected))).map((tr) => ({ track: tr.id, port: tr.midiIn ?? null })))
     : "[]";
   const midiInstKey = midiTargetKey === "[]" ? "" : JSON.stringify(tracks.map((tr) => [tr.id, instrumentOf(tr, data), tr.volumeDb ?? 0, tr.pan ?? 0, !!mute[tr.id], !!solo[tr.id]]));
   const [midiPorts, setMidiPorts] = useState<MidiPort[]>([]);
@@ -3185,7 +3205,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
     if (!made.length) return setNotice(MIDI_IN.noNotes);
     update((d) => {
-      for (const [id, clip] of made) putClips(d, id, placeClip(clipsIn(d, id), clip, timeMap(d)));
+      for (const [id, clip] of made) {
+        // Samenvoegen: de noten in het MIDI-blok dat er al lag; anders een nieuw blok dat eronder vervangt.
+        const into = midiRecMode === "merge" ? mergeTarget(clipsIn(d, id), clip, (c) => !isDrumClip(c)) : undefined;
+        if (into) putClips(d, id, placeClip(clipsIn(d, id).filter((c) => c.id !== into.id), mergeRecorded(into as MidiClip, clip, timeMap(d)), timeMap(d)));
+        else putClips(d, id, placeClip(clipsIn(d, id), clip, timeMap(d)));
+      }
     });
   }
 
@@ -4496,6 +4521,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       editShuffle: () => setEditMode((m) => ({ ...m, shuffle: m.shuffle ? undefined : true })),
       editRippleAll: () => setEditMode((m) => (m.shuffle && m.all ? { ...m, all: undefined } : { ...m, shuffle: true, all: true })),
       gridRelative: () => setEditMode((m) => ({ ...m, gridRel: m.gridRel ? undefined : true })),
+      musicalTyping: () => setTypingOn((v) => !v),
       spot: () => {
         if (view !== "edit") return;
         if (!inspector) setLayout(togglePanel(layoutNow(), "inspector"));
@@ -4959,6 +4985,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 { kind: "sep" },
                 { label: s.recModeTakes, checked: recMode === "takes", onClick: () => setRecMode("takes") },
                 { label: s.recModeReplace, checked: recMode === "replace", onClick: () => setRecMode("replace") },
+                { kind: "choice", label: MIDI_IN.recMidi, value: midiRecMode ?? "replace", onPick: (v: number | string) => setMidiRecMode(v === "merge" ? "merge" : undefined), options: [{ value: "merge", label: MIDI_IN.merge }, { value: "replace", label: MIDI_IN.replace }] },
                 { kind: "sep" },
                 ...(native ? [preRollChoice, { label: VIDEO.beeps, checked: beeps, onClick: () => setBeeps((v) => !v) }] : []),
                 countInChoice,
@@ -5106,6 +5133,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ...(gainEdit ? { gainEdit } : {}),
     ...(!sameNudge(nudge, DEFAULT_NUDGE) ? { nudge } : {}),
     ...(Object.keys(cleanEditMode(editMode)).length ? { editMode: cleanEditMode(editMode) } : {}),
+    ...(midiRecMode ? { midiRecMode } : {}),
     ...(Object.keys(rollView).length ? { rollView } : {}),
   });
   const firstStudio = useRef(studioState);
@@ -6291,6 +6319,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       "cmd:editShuffle": !!editMode.shuffle && !editMode.all,
       "cmd:editRippleAll": !!editMode.shuffle && !!editMode.all,
       "cmd:gridRelative": !!editMode.gridRel,
+      "cmd:musicalTyping": typingOn,
       "rec:armFollows": armFollows,
       "view:capture": captureCfg.visible,
       "view:mixWindow": detached,
@@ -8094,6 +8123,18 @@ tb("grid") && (
       {toolbarDrag}
       {/* Vensters uit het View-menu en de balk: buiten Edit en Mix, zodat ze in beide verschijnen. */}
       {headCustom && <HeaderCustomizer s={s} onClose={() => setHeadCustom(false)} />}
+      {typingOn && (
+        <MusicalTyping
+          state={typing}
+          onState={setTyping}
+          closeTitle={s.cmds.musicalTyping}
+          onClose={() => setTypingOn(false)}
+          onNote={(p, v) => {
+            if (native) void engine.midiInject(v ? [0x90, p, v] : [0x80, p, 0], MIDI_IN.typingPort).catch(() => {});
+            if (v) noteIn(p, v, "keys");
+          }}
+        />
+      )}
       {undoOpen && <UndoHistory rows={historyRows(history.current, data)} onJump={travelTo} onClose={() => setUndoOpen(false)} />}
       {renameMany && (() => {
         const clips = renameMany.what === "clips";

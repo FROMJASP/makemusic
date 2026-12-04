@@ -28,6 +28,7 @@ import {
   type Pickup,
 } from "@/lib/midiLearn";
 import { normOf, valueOf } from "@/lib/midiParams";
+import { hasNoteListeners, noteIn } from "@/lib/noteInput";
 import { activeSet, addBinding, readMidiMap, subscribeMidiMap, updateBinding, type MidiSet } from "@/lib/midiMap";
 import { bbtText, HUI_PING, huiState, surfaceIn, surfaceOut, type HuiState, type SurfaceIn, type SurfaceView } from "@/lib/surface";
 import type { CommandId } from "@/lib/hotkeys";
@@ -443,6 +444,8 @@ export function MidiControl() {
     };
 
     const handle = (port: string, bytes: number[], ms: number, set: MidiSet) => {
+      // Een aanslag voor de stapinvoer in de piano roll (noteInput.ts).
+      if ((bytes[0] & 0xf0) === 0x90 && bytes[2] > 0 && hasNoteListeners()) noteIn(bytes[1], bytes[2], "midi");
       // Een bedieningspaneel: eerst het protocol.
       const sf = set.surfaces.find((x) => x.input === port);
       if (sf) {
