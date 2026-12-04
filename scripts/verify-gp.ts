@@ -24,7 +24,7 @@ const gp = (parts: XmlPartIn[], opts: Partial<XmlIn> = {}) =>
 const brief = (ns: XmlNote[]) => ns.map((n) => [n.pitch, n.start, n.length, n.tab ? `${n.tab.s}/${n.tab.f}` : null]);
 
 // 1. Gitaar: E2 open, C4 op de B-snaar fret 1, dan G3 en B3 samen als open snaren; een .gp is een zip (PK).
-let bytes = gp([{ id: "g", name: "Guitar", notes: [nt("a", 40, 0, 1), nt("b", 60, 1, 1), nt("c", 55, 2, 2), nt("d", 59, 2, 2)], score: { tab: "with" } }]);
+const bytes = gp([{ id: "g", name: "Guitar", notes: [nt("a", 40, 0, 1), nt("b", 60, 1, 1), nt("c", 55, 2, 2), nt("d", 59, 2, 2)], score: { tab: "with" } }]);
 check("GP7 is een zip", [bytes[0], bytes[1]], [0x50, 0x4b]);
 let read = readGuitarPro(bytes);
 check("één spoor met zijn naam", read.parts.map((p) => p.name), ["Guitar"]);
