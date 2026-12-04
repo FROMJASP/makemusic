@@ -67,3 +67,50 @@ export async function done(ctx, errors) {
   console.log(fails ? `\n${ENGINE}: ${fails} FOUT` : `\n${ENGINE}: alles goed`);
   process.exit(fails ? 1 : 0);
 }
+
+/**
+ * De app nagebootst, zoals Tauri hem in het venster zet: __TAURI_INTERNALS__ en de event-internals
+ * zijn alleen-lezen en bevroren. Code die invoke of iets anders daarop overschrijft, gooit dan net als
+ * in WKWebView (0.142.0: hangWatch liet zo elk scherm in de Mac-app vastlopen). Voor `ctx.addInitScript`.
+ * Geeft de motor een A van 440 Hz op elke ingang (stemapparaat) en verder lege, geldige antwoorden.
+ */
+export function appInit() {
+  const SR = 48000;
+  const t0 = performance.now();
+  window.__calls = [];
+  try { Object.defineProperty(navigator, "mediaDevices", { value: undefined, configurable: true }); } catch {}
+  const info = { sampleRate: SR, bufferFrames: 256, inputChannels: 2, outputChannels: 2, inputName: "Fake", outputName: "Fake" };
+  const invoke = async (cmd, args) => {
+    window.__calls.push(cmd);
+    switch (cmd) {
+      case "plugin:app|version": return "0.14.0";
+      case "engine_start": case "engine_ensure": return info;
+      case "engine_missing_samples": return [];
+      case "engine_devices": return [{ id: "coreaudio:x", host: "CoreAudio", name: "Fake", inputChannels: 2, outputChannels: 2, sampleRates: [48000], bufferMin: 15, bufferMax: 4096, defaultInput: true, defaultOutput: true }];
+      case "engine_midi_ports": case "engine_midi_outputs": return [];
+      case "engine_capture_peaks": return { sampleRate: SR, hop: 480, total: 0, oldest: 0, first: 0, peaks: [], channels: [], keepSeconds: 0 };
+      case "engine_status": return { playing: false, frame: 0, position: { bar: 0, beat: 0, fraction: 0 }, recording: false, peaks: [0, 0], trackPeaks: [], masterPeaks: [0, 0], outputLatencyMs: 6, inputLatencyMs: 6, dropouts: 0, bufferFrames: 256, laps: 0 };
+      case "engine_input_tap": {
+        if (args.channel < 0) return new ArrayBuffer(4);
+        const n = args.frames, out = new ArrayBuffer(4 + n * 4);
+        new DataView(out).setUint32(0, SR, true);
+        const f = new Float32Array(out, 4);
+        const end = Math.floor(((performance.now() - t0) / 1000) * SR);
+        for (let i = 0; i < n; i++) f[i] = 0.5 * Math.sin((2 * Math.PI * 440 * (end - n + i)) / SR);
+        return out;
+      }
+      default: return null;
+    }
+  };
+  const internals = Object.freeze({
+    plugins: Object.freeze({ event: Object.freeze({ unregisterListener: () => {} }) }),
+    metadata: Object.freeze({ currentWindow: Object.freeze({ label: "main" }), currentWebview: Object.freeze({ label: "main", windowLabel: "main" }) }),
+    transformCallback: () => 0, unregisterListener: () => {}, unregisterCallback: () => {}, convertFileSrc: (x) => x,
+    invoke,
+  });
+  Object.defineProperty(window, "__TAURI_INTERNALS__", { value: internals, writable: false, configurable: false, enumerable: true });
+  Object.defineProperty(window, "__TAURI_EVENT_PLUGIN_INTERNALS__", { value: Object.freeze({ unregisterListener() {} }), writable: false, configurable: false });
+}
+
+/** Staat het foutscherm van de studio in beeld? */
+export const snag = (p) => p.getByText("This screen hit a snag").count();

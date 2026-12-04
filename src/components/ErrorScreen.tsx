@@ -4,8 +4,9 @@
 // zegt wat er misging, stuurt dat naar de server (/api/client-error) en laat je
 // de details kopiëren. Gebruikt door app/global-error.tsx en (studio)/error.tsx.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/api";
+import { canUpdate, updateNow, type UpdateStatus } from "@/lib/appUpdate";
 
 async function appVersion(): Promise<string> {
   try {
@@ -17,10 +18,14 @@ async function appVersion(): Promise<string> {
   }
 }
 
+const noop = () => () => {};
+
 export function ErrorScreen({ error, retry }: { error: Error & { digest?: string }; retry?: () => void }) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
   const [app, setApp] = useState("");
+  const [upd, setUpd] = useState<UpdateStatus | null>(null);
+  const inApp = useSyncExternalStore(noop, canUpdate, () => false);
   const details = `${error.name}: ${error.message}${error.digest ? `\ndigest ${error.digest}` : ""}\n${typeof location !== "undefined" ? location.href : ""}\n${app}\n\n${error.stack ?? ""}`;
 
   useEffect(() => {
@@ -47,7 +52,24 @@ export function ErrorScreen({ error, retry }: { error: Error & { digest?: string
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
           <button style={{ ...btn, background: "#e8e8e8", color: "#111", borderColor: "#e8e8e8" }} onClick={() => location.reload()}>Reload</button>
           <button style={btn} onClick={() => location.replace(location.origin + "/studio")}>Back to Projects</button>
+          {/* Een kapotte versie moet zichzelf kunnen vervangen: de updater werkt ook als de studio niet laadt. */}
+          {inApp && (
+            <button style={btn} disabled={!!upd && upd.at !== "none" && upd.at !== "failed"} onClick={() => void updateNow(setUpd)}>
+              {!upd
+                ? "Check for updates"
+                : upd.at === "checking"
+                  ? "Checking…"
+                  : upd.at === "none"
+                    ? "No update yet. Check again"
+                    : upd.at === "downloading"
+                      ? `Updating to ${upd.version}${upd.pct === null ? "…" : ` ${upd.pct}%`}`
+                      : upd.at === "restarting"
+                        ? "Restarting…"
+                        : "Update failed. Try again"}
+            </button>
+          )}
         </div>
+        {upd?.at === "failed" && <p style={{ margin: 0, color: "#a8a8ad", fontSize: 12 }}>{upd.message}</p>}
         <button
           style={{ all: "unset", justifySelf: "start", marginTop: 8, color: "#77777d", fontSize: 12, textDecoration: "underline", cursor: "var(--cur-pointer, pointer)" }}
           onClick={() => setOpen((v) => !v)}

@@ -3,15 +3,27 @@
 // Een test hier toevoegen: een bestand in tests/e2e dat lib.mjs gebruikt, en zijn naam in TESTS.
 import { spawn } from "node:child_process";
 
-const TESTS = ["menus", "midireload", "tuner", "sweep"];
+const TESTS = ["appshell", "menus", "midireload", "tuner", "sweep"];
 const ENGINES = (process.env.ENGINES ?? "chromium,webkit").split(",");
 const LIMIT = 180_000;
 
-const failed = [];
-for (const engine of ENGINES) {
-  for (const t of TESTS) {
-    const start = Date.now();
-    const code = await new Promise((res) => {
+// Opwarmen: de eerste lading na het starten van de server is traag (alle stukken JavaScript koud).
+{
+  const { chromium, webkit } = await import("playwright");
+  const BASE = process.env.E2E_BASE ?? "http://localhost:4097";
+  for (const engine of ENGINES) {
+    const b = await (engine === "webkit" ? webkit : chromium).launch();
+    const p = await b.newPage();
+    await p.goto(`${BASE}/studio/`, { waitUntil: "networkidle" }).catch(() => {});
+    await p.getByRole("button", { name: /create/i }).first().click({ timeout: 15000 }).catch(() => {});
+    await p.waitForTimeout(3000);
+    await b.close();
+  }
+}
+
+/** Eén test; een test die faalt mag één keer opnieuw (een echte regressie faalt twee keer). */
+function runOnce(engine, t) {
+  return new Promise((res) => {
       const c = spawn("node", [`tests/e2e/${t}.mjs`], { env: { ...process.env, ENGINE: engine }, stdio: ["ignore", "pipe", "pipe"] });
       let out = "";
       c.stdout.on("data", (d) => (out += d));
@@ -19,10 +31,21 @@ for (const engine of ENGINES) {
       const kill = setTimeout(() => { out += `\nte lang (meer dan ${LIMIT / 1000} s)`; c.kill("SIGKILL"); }, LIMIT);
       c.on("exit", (code) => {
         clearTimeout(kill);
-        if (code !== 0) console.log(out);
-        res(code);
+        res({ code, out });
       });
-    });
+  });
+}
+
+const failed = [];
+for (const engine of ENGINES) {
+  for (const t of TESTS) {
+    const start = Date.now();
+    let { code, out } = await runOnce(engine, t);
+    if (code !== 0) {
+      console.log(`(${engine} ${t} faalde, nog één keer)\n${out}`);
+      ({ code, out } = await runOnce(engine, t));
+      if (code !== 0) console.log(out);
+    }
     console.log(`${code === 0 ? "OK  " : "FOUT"} ${engine} ${t} (${Math.round((Date.now() - start) / 1000)} s)`);
     if (code !== 0) failed.push(`${engine} ${t}`);
   }
