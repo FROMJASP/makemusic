@@ -99,7 +99,7 @@ export function installHangWatch(): () => void {
   installed = true;
 
   const orig = internals.invoke;
-  internals.invoke = function (this: unknown, ...args: unknown[]) {
+  const timed = function (this: unknown, ...args: unknown[]) {
     const cmd = String(args[0]);
     const id = ++seq;
     const t = performance.now();
@@ -113,6 +113,16 @@ export function installHangWatch(): () => void {
     p.then(done, done);
     return p;
   };
+  // In de Mac-app (WKWebView) is __TAURI_INTERNALS__.invoke alleen-lezen: toewijzen gooit daar
+  // "Attempted to assign to readonly property" en dat liet elk scherm vastlopen (0.102.0 tot 0.140.0).
+  // Lukt het niet, dan zonder tijdmeting per commando; de hartslag hieronder werkt altijd.
+  let patched = false;
+  try {
+    internals.invoke = timed;
+    patched = internals.invoke === timed;
+  } catch {
+    patched = false;
+  }
 
   // Hartslag: een gat tussen twee tikken terwijl het venster zichtbaar bleef.
   let last = performance.now();
@@ -131,7 +141,11 @@ export function installHangWatch(): () => void {
 
   return () => {
     clearInterval(tick);
-    internals.invoke = orig;
+    if (patched) {
+      try {
+        internals.invoke = orig;
+      } catch {}
+    }
     installed = false;
   };
 }
