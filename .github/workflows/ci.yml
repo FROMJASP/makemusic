@@ -87,13 +87,17 @@ jobs:
     # Headless tests die een eerder gerepareerde bug vasthouden (tests/e2e), tegen de statische studio,
     # in Chromium en WebKit (zoals het venster van de Mac-app). Een reparatie die bij het samenvoegen
     # wegvalt, faalt hier meteen (zo ging 334e2ee verloren in 4fba341).
-    name: Studio in ${{ matrix.engine }} (headless)
+    name: Studio in ${{ matrix.engine }} (${{ matrix.set.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 14
     strategy:
       fail-fast: false
       matrix:
         engine: [chromium, webkit]
+        # Twee sets naast elkaar, zodat elke job rond de vijf minuten blijft.
+        set:
+          - { name: basis, tests: "appshell,menus,midireload,tuner,sweep" }
+          - { name: elke handeling, tests: "commands" }
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -111,6 +115,7 @@ jobs:
       - name: Headless tests
         env:
           ENGINES: ${{ matrix.engine }}
+          E2E_TESTS: ${{ matrix.set.tests }}
           E2E_BASE: http://localhost:4097
         run: pnpm test:e2e
 

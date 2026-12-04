@@ -108,3 +108,8 @@ export function accelOf(combo: string | undefined): string | null {
   const k = key === "Up" || key === "Down" || key === "Left" || key === "Right" ? `Arrow${key}` : key;
   return [...mods, k].join("+");
 }
+
+/** Alle ids met een handler (voor de headless tests, testHook.ts). */
+export function menuIds(): string[] {
+  return [...owners.values()].flatMap((o) => Object.keys(o.handlers)).filter((k) => !k.endsWith(":"));
+}

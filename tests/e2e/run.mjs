@@ -3,7 +3,7 @@
 // Een test hier toevoegen: een bestand in tests/e2e dat lib.mjs gebruikt, en zijn naam in TESTS.
 import { spawn } from "node:child_process";
 
-const TESTS = ["appshell", "menus", "midireload", "tuner", "sweep"];
+const TESTS = (process.env.E2E_TESTS ?? "appshell,menus,midireload,tuner,sweep,commands").split(",");
 const ENGINES = (process.env.ENGINES ?? "chromium,webkit").split(",");
 const LIMIT = 180_000;
 

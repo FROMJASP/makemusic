@@ -2467,3 +2467,9 @@ html.native-menu .studio .appbar .menus { display: none; }
    hing (bottom -3px) was maar 2 px te pakken (bugjacht 4-12-2026). Binnen de kop, in de 4 px onder de
    knoppen, zodat hij geen knop afdekt. */
 .studio .trk .hd.th > .resize:not(.top) { bottom: 0; height: 4px; }
+
+/* Een melding rechtsboven blokkeert nooit wat eronder ligt: alleen haar knoppen (×, Undo, Locate)
+   zijn te klikken. Een effectvenster dat rechtsboven opende was anders niet te sluiten zolang
+   "Region FX play in the desktop app" over zijn × lag (bugjacht 4-12-2026). */
+.studio .toast { pointer-events: none; }
+.studio .toast button, .studio .toast a, .studio .toast input { pointer-events: auto; }

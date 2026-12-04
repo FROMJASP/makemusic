@@ -92,6 +92,8 @@ export function appInit() {
       case "engine_missing_samples": return [];
       case "engine_devices": return [{ id: "coreaudio:x", host: "CoreAudio", name: "Fake", inputChannels: 2, outputChannels: 2, sampleRates: [48000], bufferMin: 15, bufferMax: 4096, defaultInput: true, defaultOutput: true }];
       case "engine_midi_ports": case "engine_midi_outputs": return [];
+      // Lijsten die de echte app altijd geeft (nooit null).
+      case "samples_roots": case "plugins_list": case "recordings_list": return [];
       case "engine_capture_peaks": return { sampleRate: SR, hop: 480, total: 0, oldest: 0, first: 0, peaks: [], channels: [], keepSeconds: 0 };
       case "engine_status": return { playing: false, frame: 0, position: { bar: 0, beat: 0, fraction: 0 }, recording: false, peaks: [0, 0], trackPeaks: [], masterPeaks: [0, 0], outputLatencyMs: 6, inputLatencyMs: 6, dropouts: 0, bufferFrames: 256, laps: 0 };
       case "engine_input_tap": {
