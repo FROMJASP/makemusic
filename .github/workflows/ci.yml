@@ -83,6 +83,37 @@ jobs:
       # Signalsmith Stretch (C++) moet ook met MSVC bouwen en hetzelfde rekenen.
       - run: cargo test -p ohmydaw-stretch
 
+  e2e:
+    # Headless tests die een eerder gerepareerde bug vasthouden (tests/e2e), tegen de statische studio,
+    # in Chromium en WebKit (zoals het venster van de Mac-app). Een reparatie die bij het samenvoegen
+    # wegvalt, faalt hier meteen (zo ging 334e2ee verloren in 4fba341).
+    name: Studio in ${{ matrix.engine }} (headless)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps ${{ matrix.engine }}
+      - name: Static studio
+        run: |
+          pnpm build:studio
+          node scripts/serve-studio.mjs 4097 > serve.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:4097/studio/ >/dev/null && break; sleep 1; done
+      - name: Headless tests
+        env:
+          ENGINES: ${{ matrix.engine }}
+          E2E_BASE: http://localhost:4097
+        run: pnpm test:e2e
+
   parity:
     name: Native engine sounds the same as the browser
     # Vast op 24.04: Playwright ondersteunt Chromium nog niet op nieuwere Ubuntu.
