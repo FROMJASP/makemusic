@@ -38,4 +38,28 @@ export const PR = {
   ghostAll: "All tracks",
   zoomFit: "Zoom to selection",
   chord: "Chord of the selected notes",
+  // Stap 3: aanslag en controllers.
+  lane: "Lane",
+  velocity: "Velocity",
+  release: "Release velocity",
+  otherCc: "Other CC...",
+  ccNumber: "CC number (0 to 119)",
+  laneName: (k: string) =>
+    ({ cc1: "Mod wheel", cc2: "Breath", cc7: "Volume", cc10: "Pan", cc11: "Expression", cc64: "Sustain", cc66: "Sostenuto", cc67: "Soft pedal", bend: "Pitch bend", pressure: "Aftertouch", program: "Program" } as Record<string, string>)[k] ??
+    `CC ${k.slice(2)}`,
+  laneShort: (k: string) =>
+    ({ cc1: "Mod", cc7: "Vol", cc10: "Pan", cc11: "Expr", cc64: "Sus", bend: "Bend", pressure: "AT", program: "Prog" } as Record<string, string>)[k] ?? `CC${k.slice(2)}`,
+  ccHint: "Click to add, drag a point to move, Alt-click removes. Shift-drag draws, Ctrl/Cmd-drag draws a line.",
+  ramp: "Glide from previous",
+  delPoint: "Delete point",
+  clearLane: "Clear lane",
+  thin: "Thin out points",
+  velTools: "Velocity",
+  scale: "Scale",
+  add: "Add",
+  rampVel: "Ramp",
+  compress: "Compress",
+  humanize: "Humanize",
+  up: "Up",
+  down: "Down",
 };

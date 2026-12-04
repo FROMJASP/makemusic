@@ -269,12 +269,20 @@ impl AudioUnit {
         // Een instrument: de noten van deze buffer, op het monster (gesorteerd door de motor).
         let ev = &mut self.ev_in;
         shm.events_for(slot, frames, &mut self.held, |e| {
-            use clack_host::events::event_types::{NoteOffEvent, NoteOnEvent};
+            use clack_host::events::event_types::{MidiEvent, NoteOffEvent, NoteOnEvent};
             use clack_host::events::Match;
             match e {
                 crate::shm::NoteEvent::On { frame, key, vel } => ev.push(&NoteOnEvent::new(frame, Pckn::new(0u16, 0u16, key as u16, Match::All), vel as f64 / 127.0)),
-                crate::shm::NoteEvent::Off { frame, key } => ev.push(&NoteOffEvent::new(frame, Pckn::new(0u16, 0u16, key as u16, Match::All), 0.0)),
+                // Release velocity: 0 is niet gezet, dan de helft zoals MIDI 1.0 (64) het bedoelt.
+                crate::shm::NoteEvent::Off { frame, key, vel } => {
+                    ev.push(&NoteOffEvent::new(frame, Pckn::new(0u16, 0u16, key as u16, Match::All), if vel == 0 { 0.5 } else { vel as f64 / 127.0 }))
+                }
                 crate::shm::NoteEvent::AllOff { .. } => {}
+                // Controllers als MIDI 1.0 op de eerste note-poort.
+                c @ crate::shm::NoteEvent::Ctl { frame, .. } => {
+                    let (data, _) = c.midi(0);
+                    ev.push(&MidiEvent::new(frame, 0, data));
+                }
             }
         });
         let ok = self

@@ -111,6 +111,23 @@ een offset; de scanner neemt AU `aumu` mee. De plug-in is het eerste vak van de 
 `inst:<spoor>`), zo werken bundels, PDC, export, vensters en toestand zoals bij effecten. Getest met
 `--example instrument`: Surge XT als CLAP en VST3, Apple DLSMusicDevice als AU.
 
+## Controllers (0.95.0, stap 3 van docs/pianoroll.md)
+
+Een MIDI-blok heeft controllerbanen (`MidiClip.cc`) en noten een release velocity (`Note.rel`). De motor krijgt ze per
+spoor als `ccs`: (seconde, soort, nummer, waarde), soort 0 CC, 1 pitch bend (0 tot 16383), 2 aftertouch, 3 program change.
+`shm.rs` is VERSION 6: naast aan, uit (nu met release velocity in de bits 22 tot 28) en alles uit is er `NoteEvent::Ctl`
+(bits 13 en 14 allebei aan, soort in de bits 29 tot 31, twee getallen van 7 bits; bend als laag en hoog deel).
+`InstPlan` legt controllers op het monster, vóór de noten van datzelfde monster, en geeft na "alles uit" (start, sprong,
+lusronde) elke controller van het spoor de waarde die daar geldt: het laatste punt ervoor, anders zijn beginwaarde
+(`default_of`: bend 8192, CC7 100, CC10 64, CC11 127, de rest 0; program change niet, dan blijft de klank in de plug-in).
+CLAP krijgt ze als MIDI-event op note-poort 0. VST3 kent geen CC-events: bij het laden vraagt de host `IMidiMapping` per
+controller (0 tot 127, 128 aftertouch, 129 pitch bend, 130 program change) welke parameter erbij hoort en zet die als
+parameterwijziging aan het begin van de buffer (program change gedeeld door het aantal stappen van die parameter). AU
+krijgt `MusicDeviceMIDIEvent` met een offset. Een extern instrument krijgt ze via de uitgaande thread (`OutTrack.ccs`,
+`Out::Short` voor berichten van twee bytes), met dezelfde regel bij een sprong. Het eigen instrument kent alleen sustain:
+nativeSpec maakt de noten langer (`sustainNotes`). Getest met `--example instrument`: zonder en met sustainpedaal (het
+eind moet dan nog klinken) voor Surge XT als CLAP en VST3 en Apple DLSMusicDevice als AU (`-- dls`).
+
 ## Stap 4: hoe het werkt (0.47.0)
 
 Code in `engine/src/midiin.rs`; scherm in `EditWindow.tsx` (zoek `midiTargetKey`, `saveMidiTakes`).

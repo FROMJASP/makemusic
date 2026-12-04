@@ -114,6 +114,7 @@ import { MidiClipView } from "./MidiClip";
 import { PianoRoll } from "./PianoRoll";
 import { readSmf, writeSmf } from "@/lib/smf";
 import { adoptDrumKind, playsKit, DRUM_KIT, adoptMidiKind, barsFor, recordedClip, midiClipId, noteId, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
+import { withLane } from "@/lib/midiCc";
 import { DrumClipView } from "./DrumClip";
 import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from "@/lib/drums";
 import { clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplicateRegions, duplicateRegionsIn, overlaps, placeClip } from "@/lib/rangeEdit";
@@ -3523,8 +3524,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           d.tracks = [...list.slice(0, at2), fresh, ...list.slice(at2)];
           target = fresh;
         }
-        const notes = part.notes.map((n) => ({ id: noteId(), pitch: n.pitch, start: n.start, length: n.length, vel: n.vel }));
-        const clip: MidiClip = { id: midiClipId(), start: at, bars: barsFor(notes), notes };
+        const notes = part.notes.map((n) => ({ id: noteId(), pitch: n.pitch, start: n.start, length: n.length, vel: n.vel, ...(n.rel ? { rel: n.rel } : {}) }));
+        const clip: MidiClip = { id: midiClipId(), start: at, bars: barsFor(notes), notes, ...(part.cc ? { cc: part.cc } : {}) };
         putClips(d, target!.id, placeClip(clipsIn(d, target!.id), clip, timeMap(d)));
       });
     });
@@ -7889,6 +7890,7 @@ tb("grid") && (
             onNotes={(notes: Note[]) =>
               editMidiClip(tr.id, clip.id, (c) => ({ ...c, notes, bars: Math.max(c.bars, barsFor(notes, c.offset ?? 0)) }))
             }
+            onCc={(k, pts) => editMidiClip(tr.id, clip.id, (c) => ({ ...c, cc: withLane(c.cc, k, pts) }))}
             onClose={() => setMidiEdit(null)}
           />
         );

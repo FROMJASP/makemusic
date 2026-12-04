@@ -4,10 +4,14 @@
 //! eerste vak in de keten (zie `Arrangement::build_fx`), dus bundels, PDC en
 //! exporteren gaan zoals bij effecten.
 //!
+//! Controllers (CC, pitch bend, aftertouch, program change; docs/pianoroll.md stap 3) gaan
+//! mee als `NoteEvent::Ctl`, vóór de noten op hetzelfde monster. Bij een start of sprong
+//! krijgt elke controller die het spoor gebruikt eerst de waarde die daar geldt.
+//!
 //! Geen allocatie in de audiothread: de noten staan vooraf gesorteerd, de events
 //! gaan via een vaste rij op de stack.
 
-use ohmydaw_plugins::shm::{NoteEvent, MAX_EVENTS};
+use ohmydaw_plugins::shm::{NoteEvent, CTL_BEND, CTL_CC, CTL_PROGRAM, MAX_EVENTS};
 
 use crate::fx::{instrument_slot, FxPlan, Rack};
 use crate::synth::NoteSpec;
@@ -16,14 +20,20 @@ use crate::synth::NoteSpec;
 pub struct InstPlan {
     /// (begin, einde, toets, velocity), op volgorde van begin.
     ons: Vec<(i64, i64, u8, u8)>,
-    /// (einde, toets), op volgorde van einde.
-    offs: Vec<(i64, u8)>,
+    /// (einde, toets, release velocity), op volgorde van einde.
+    offs: Vec<(i64, u8, u8)>,
+    /// (monster, soort, nummer, waarde), op volgorde van monster.
+    ctls: Vec<(i64, u8, u8, u16)>,
+    /// Per controller (soort, nummer, beginwaarde): zijn waarden (monster, waarde) op volgorde.
+    lanes: Vec<(u8, u8, Option<u16>, Vec<(i64, u16)>)>,
     /// De langste noot, in monsters: zo ver terug zoeken naar noten die nog klinken.
     span: i64,
 }
 
 impl InstPlan {
-    pub fn new(notes: &[NoteSpec], sample_rate: u32) -> InstPlan {
+    /// `ccs`: (seconde, soort, nummer, waarde) zoals `ccInSeconds` in src/lib/midiCc.ts ze geeft
+    /// (soort 0 CC, 1 pitch bend 0..16383, 2 aftertouch, 3 program change).
+    pub fn new(notes: &[NoteSpec], ccs: &[(f64, u8, u8, u16)], sample_rate: u32) -> InstPlan {
         let sr = sample_rate as f64;
         let mut ons: Vec<(i64, i64, u8, u8)> = notes
             .iter()
@@ -34,11 +44,33 @@ impl InstPlan {
                 (a, b.max(a + 1), n.pitch.clamp(0.0, 127.0) as u8, n.vel.clamp(1.0, 127.0) as u8)
             })
             .collect();
+        let rels: Vec<(i64, u8, u8)> = notes
+            .iter()
+            .filter(|n| n.length > 0.0 && n.start.is_finite())
+            .map(|n| {
+                let a = (n.start * sr).round() as i64;
+                let b = ((n.start + n.length) * sr).round() as i64;
+                (b.max(a + 1), n.pitch.clamp(0.0, 127.0) as u8, n.rel.clamp(0.0, 127.0) as u8)
+            })
+            .collect();
         ons.sort_by_key(|x| (x.0, x.2));
-        let mut offs: Vec<(i64, u8)> = ons.iter().map(|x| (x.1, x.2)).collect();
-        offs.sort_by_key(|x| x.0);
+        let mut offs = rels;
+        offs.sort_by_key(|x| (x.0, x.1));
         let span = ons.iter().map(|x| x.1 - x.0).max().unwrap_or(0);
-        InstPlan { ons, offs, span }
+        let mut ctls: Vec<(i64, u8, u8, u16)> = ccs
+            .iter()
+            .filter(|c| c.0.is_finite() && c.1 <= 3)
+            .map(|&(t, kind, num, v)| ((t * sr).round() as i64, kind, if kind == CTL_CC { num.min(127) } else { 0 }, v.min(if kind == CTL_BEND { 16383 } else { 127 })))
+            .collect();
+        ctls.sort_by_key(|c| c.0);
+        let mut lanes: Vec<(u8, u8, Option<u16>, Vec<(i64, u16)>)> = vec![];
+        for &(t, kind, num, v) in &ctls {
+            match lanes.iter_mut().find(|l| l.0 == kind && l.1 == num) {
+                Some(l) => l.3.push((t, v)),
+                None => lanes.push((kind, num, default_of(kind, num), vec![(t, v)])),
+            }
+        }
+        InstPlan { ons, offs, ctls, lanes, span }
     }
 
     /// De events van de buffer `from..from + frames` in `out`, op volgorde van monster (uit
@@ -55,6 +87,14 @@ impl InstPlan {
         };
         if from == entry {
             push(NoteEvent::AllOff { frame: 0 }, &mut n);
+            // Elke controller op de waarde die hier geldt (de laatste ervoor, anders zijn beginwaarde).
+            for (kind, num, dflt, pts) in &self.lanes {
+                let i = pts.partition_point(|p| p.0 < from);
+                let v = if i > 0 { Some(pts[i - 1].1) } else { *dflt };
+                if let Some(v) = v {
+                    push(ctl(0, *kind, *num, v), &mut n);
+                }
+            }
             let first = self.ons.partition_point(|x| x.0 < from - self.span);
             for &(a, b, key, vel) in &self.ons[first..] {
                 if a >= from {
@@ -67,14 +107,21 @@ impl InstPlan {
         }
         // Einden in deze buffer (een noot die precies op `from` eindigt ook, behalve na alles uit).
         let lo = self.offs.partition_point(|x| x.0 < from);
-        for &(b, key) in &self.offs[lo..] {
+        for &(b, key, vel) in &self.offs[lo..] {
             if b >= end {
                 break;
             }
             if b == from && from == entry {
                 continue;
             }
-            push(NoteEvent::Off { frame: (b - from) as u32, key }, &mut n);
+            push(NoteEvent::Off { frame: (b - from) as u32, key, vel }, &mut n);
+        }
+        let lo = self.ctls.partition_point(|x| x.0 < from);
+        for &(t, kind, num, v) in &self.ctls[lo..] {
+            if t >= end {
+                break;
+            }
+            push(ctl((t - from) as u32, kind, num, v), &mut n);
         }
         let lo = self.ons.partition_point(|x| x.0 < from);
         for &(a, _, key, vel) in &self.ons[lo..] {
@@ -88,8 +135,9 @@ impl InstPlan {
             let e = NoteEvent::unpack(v);
             let k = match e {
                 NoteEvent::AllOff { .. } => 0,
-                NoteEvent::Off { .. } => 1,
-                NoteEvent::On { .. } => 2,
+                NoteEvent::Ctl { .. } => 1,
+                NoteEvent::Off { .. } => 2,
+                NoteEvent::On { .. } => 3,
             };
             (e.frame(), k)
         };
@@ -120,17 +168,39 @@ impl InstPlan {
     }
 }
 
+/// Waar een controller staat als het spoor er (nog) niets voor zegt, zoals `laneDefault` in midiCc.ts.
+/// Program change heeft er geen: dan blijft de klank die in de plug-in gekozen is.
+pub(crate) fn default_of(kind: u8, num: u8) -> Option<u16> {
+    match (kind, num) {
+        (CTL_PROGRAM, _) => None,
+        (CTL_BEND, _) => Some(8192),
+        (CTL_CC, 7) => Some(100),
+        (CTL_CC, 10) => Some(64),
+        (CTL_CC, 11) => Some(127),
+        _ => Some(0),
+    }
+}
+
+/// Een controller als event; pitch bend in twee helften van 7 bits.
+fn ctl(frame: u32, kind: u8, num: u8, v: u16) -> NoteEvent {
+    match kind {
+        CTL_CC => NoteEvent::Ctl { frame, kind, a: num, b: (v & 127) as u8 },
+        CTL_BEND => NoteEvent::Ctl { frame, kind, a: (v & 127) as u8, b: (v >> 7 & 127) as u8 },
+        _ => NoteEvent::Ctl { frame, kind, a: (v & 127) as u8, b: 0 },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn plan() -> InstPlan {
         let notes = [
-            NoteSpec { start: 0.0, length: 1.0, pitch: 60.0, vel: 100.0 },
-            NoteSpec { start: 0.5, length: 1.0, pitch: 64.0, vel: 80.0 },
-            NoteSpec { start: 1.0, length: 0.25, pitch: 60.0, vel: 90.0 },
+            NoteSpec { start: 0.0, length: 1.0, pitch: 60.0, vel: 100.0, rel: 0.0 },
+            NoteSpec { start: 0.5, length: 1.0, pitch: 64.0, vel: 80.0, rel: 0.0 },
+            NoteSpec { start: 1.0, length: 0.25, pitch: 60.0, vel: 90.0, rel: 0.0 },
         ];
-        InstPlan::new(&notes, 100)
+        InstPlan::new(&notes, &[], 100)
     }
     fn evs(p: &InstPlan, from: i64, entry: i64, frames: usize) -> Vec<NoteEvent> {
         let mut out = [0u32; 64];
@@ -145,9 +215,9 @@ mod tests {
         assert_eq!(evs(&p, 0, 0, 10), vec![NoteEvent::AllOff { frame: 0 }, NoteEvent::On { frame: 0, key: 60, vel: 100 }]);
         assert_eq!(evs(&p, 40, 0, 20), vec![NoteEvent::On { frame: 10, key: 64, vel: 80 }]);
         // Op 100 houdt C op en begint dezelfde C opnieuw: eerst uit, dan aan.
-        assert_eq!(evs(&p, 95, 0, 10), vec![NoteEvent::Off { frame: 5, key: 60 }, NoteEvent::On { frame: 5, key: 60, vel: 90 }]);
-        assert_eq!(evs(&p, 120, 0, 10), vec![NoteEvent::Off { frame: 5, key: 60 }]);
-        assert_eq!(evs(&p, 145, 0, 10), vec![NoteEvent::Off { frame: 5, key: 64 }]);
+        assert_eq!(evs(&p, 95, 0, 10), vec![NoteEvent::Off { frame: 5, key: 60, vel: 0 }, NoteEvent::On { frame: 5, key: 60, vel: 90 }]);
+        assert_eq!(evs(&p, 120, 0, 10), vec![NoteEvent::Off { frame: 5, key: 60, vel: 0 }]);
+        assert_eq!(evs(&p, 145, 0, 10), vec![NoteEvent::Off { frame: 5, key: 64, vel: 0 }]);
     }
 
     #[test]
@@ -175,5 +245,38 @@ mod tests {
         }
         assert_eq!(all.iter().filter(|e| matches!(e, NoteEvent::On { .. })).count(), 3);
         assert_eq!(all.iter().filter(|e| matches!(e, NoteEvent::Off { .. })).count(), 3);
+    }
+
+    #[test]
+    fn controllers_en_release_velocity() {
+        use ohmydaw_plugins::shm::CTL_PRESSURE;
+        let notes = [NoteSpec { start: 0.5, length: 0.5, pitch: 60.0, vel: 100.0, rel: 40.0 }];
+        // Sustain aan op 0,2 s, uit op 1,2; bend omhoog op 0,5; program 5 op 0,1; aftertouch 30 op 0,5.
+        let ccs = [(0.2, 0, 64, 127), (1.2, 0, 64, 0), (0.5, 1, 0, 12000), (0.1, 3, 0, 5), (0.5, 2, 0, 30)];
+        let p = InstPlan::new(&notes, &ccs, 100);
+        assert_eq!(evs(&p, 10, 0, 5), vec![NoteEvent::Ctl { frame: 0, kind: CTL_PROGRAM, a: 5, b: 0 }]);
+        // Op hetzelfde monster eerst de controllers, dan de noot.
+        assert_eq!(
+            evs(&p, 48, 0, 5),
+            vec![
+                NoteEvent::Ctl { frame: 2, kind: CTL_BEND, a: (12000 & 127) as u8, b: (12000 >> 7) as u8 },
+                NoteEvent::Ctl { frame: 2, kind: CTL_PRESSURE, a: 30, b: 0 },
+                NoteEvent::On { frame: 2, key: 60, vel: 100 },
+            ]
+        );
+        assert_eq!(evs(&p, 98, 0, 5), vec![NoteEvent::Off { frame: 2, key: 60, vel: 40 }]);
+        // Springen naar 0,3 s: alles uit, dan program 5, sustain aan, bend in het midden en aftertouch 0, geen noot.
+        assert_eq!(
+            evs(&p, 30, 30, 5),
+            vec![
+                NoteEvent::AllOff { frame: 0 },
+                NoteEvent::Ctl { frame: 0, kind: CTL_PROGRAM, a: 5, b: 0 },
+                NoteEvent::Ctl { frame: 0, kind: CTL_CC, a: 64, b: 127 },
+                NoteEvent::Ctl { frame: 0, kind: CTL_BEND, a: 0, b: 64 },
+                NoteEvent::Ctl { frame: 0, kind: CTL_PRESSURE, a: 0, b: 0 },
+            ]
+        );
+        // Vanaf het begin: program heeft geen beginwaarde.
+        assert!(!evs(&p, 0, 0, 5).iter().any(|e| matches!(e, NoteEvent::Ctl { kind: CTL_PROGRAM, .. })));
     }
 }

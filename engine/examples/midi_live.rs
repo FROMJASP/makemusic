@@ -21,6 +21,7 @@ fn spec(instrument: InstrumentSpec) -> ArrangementSpec {
     ArrangementSpec {
         tracks: vec![TrackSpec {
             notes: vec![],
+            ccs: vec![],
             instrument: Some(instrument),
             sends: vec![],
             id: "keys".into(),

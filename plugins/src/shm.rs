@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use memmap2::MmapMut;
 
 pub const MAGIC: u32 = 0x4f4d_4450; // "OMDP"
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 /// Zoveel plug-ins tegelijk.
 pub const MAX_SLOTS: usize = 256;
 /// Zoveel monsters per verzoek; een grotere buffer gaat in stukken.
@@ -39,36 +39,57 @@ pub const SIZE: usize = EVENTS_OFFSET + MAX_SLOTS * MAX_EVENTS * 4;
 /// In het vakveld van een verzoek: dit is een bundel, de rest is het aantal ketens.
 pub const BATCH: u16 = 0x8000;
 
-/// Een note-event in één getal: monster binnen de buffer, aan of uit, toonhoogte, velocity.
-/// `ALL_OFF` (met monster) zet alle klinkende noten uit (springen, lusronde, stoppen).
+/// Een note-event in één getal: monster binnen de buffer (13 bits), soort, en twee getallen van 7 bits.
+/// `AllOff` (met monster) zet alle klinkende noten uit (springen, lusronde, stoppen). `Off` draagt de
+/// release velocity (0 is niet gezet). `Ctl` is een controller (VERSION 6, docs/pianoroll.md stap 3):
+/// `kind` 0 CC (`a` nummer, `b` waarde), 1 pitch bend (`a` laag, `b` hoog: 14 bits, 8192 is het midden),
+/// 2 kanaal-aftertouch (`a`), 3 program change (`a`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoteEvent {
     On { frame: u32, key: u8, vel: u8 },
-    Off { frame: u32, key: u8 },
+    Off { frame: u32, key: u8, vel: u8 },
     AllOff { frame: u32 },
+    Ctl { frame: u32, kind: u8, a: u8, b: u8 },
 }
+
+pub const CTL_CC: u8 = 0;
+pub const CTL_BEND: u8 = 1;
+pub const CTL_PRESSURE: u8 = 2;
+pub const CTL_PROGRAM: u8 = 3;
 
 impl NoteEvent {
     pub fn pack(self) -> u32 {
         match self {
             NoteEvent::On { frame, key, vel } => (frame & 0x1fff) | 1 << 13 | (key as u32 & 127) << 15 | (vel as u32 & 127) << 22,
-            NoteEvent::Off { frame, key } => (frame & 0x1fff) | (key as u32 & 127) << 15,
+            NoteEvent::Off { frame, key, vel } => (frame & 0x1fff) | (key as u32 & 127) << 15 | (vel as u32 & 127) << 22,
             NoteEvent::AllOff { frame } => (frame & 0x1fff) | 1 << 14,
+            NoteEvent::Ctl { frame, kind, a, b } => (frame & 0x1fff) | 3 << 13 | (a as u32 & 127) << 15 | (b as u32 & 127) << 22 | (kind as u32 & 7) << 29,
         }
     }
     pub fn unpack(v: u32) -> NoteEvent {
         let frame = v & 0x1fff;
-        if v & 1 << 14 != 0 {
-            NoteEvent::AllOff { frame }
-        } else if v & 1 << 13 != 0 {
-            NoteEvent::On { frame, key: (v >> 15 & 127) as u8, vel: (v >> 22 & 127) as u8 }
-        } else {
-            NoteEvent::Off { frame, key: (v >> 15 & 127) as u8 }
+        let (a, b) = ((v >> 15 & 127) as u8, (v >> 22 & 127) as u8);
+        match v >> 13 & 3 {
+            3 => NoteEvent::Ctl { frame, kind: (v >> 29 & 7) as u8, a, b },
+            2 => NoteEvent::AllOff { frame },
+            1 => NoteEvent::On { frame, key: a, vel: b },
+            _ => NoteEvent::Off { frame, key: a, vel: b },
         }
     }
     pub fn frame(self) -> u32 {
         match self {
-            NoteEvent::On { frame, .. } | NoteEvent::Off { frame, .. } | NoteEvent::AllOff { frame } => frame,
+            NoteEvent::On { frame, .. } | NoteEvent::Off { frame, .. } | NoteEvent::AllOff { frame } | NoteEvent::Ctl { frame, .. } => frame,
+        }
+    }
+    /// Een controller als MIDI-bericht op kanaal `ch`: (bytes, lengte). Geen controller: lengte 0.
+    pub fn midi(self, ch: u8) -> ([u8; 3], usize) {
+        let ch = ch & 15;
+        match self {
+            NoteEvent::Ctl { kind: CTL_CC, a, b, .. } => ([0xB0 | ch, a & 127, b & 127], 3),
+            NoteEvent::Ctl { kind: CTL_BEND, a, b, .. } => ([0xE0 | ch, a & 127, b & 127], 3),
+            NoteEvent::Ctl { kind: CTL_PRESSURE, a, .. } => ([0xD0 | ch, a & 127, 0], 2),
+            NoteEvent::Ctl { kind: CTL_PROGRAM, a, .. } => ([0xC0 | ch, a & 127, 0], 2),
+            _ => ([0; 3], 0),
         }
     }
 }
@@ -219,15 +240,16 @@ impl Shm {
                     held.set(key, true);
                     f(NoteEvent::On { frame: fr, key, vel });
                 }
-                NoteEvent::Off { key, .. } => {
+                NoteEvent::Off { key, vel, .. } => {
                     held.set(key, false);
-                    f(NoteEvent::Off { frame: fr, key });
+                    f(NoteEvent::Off { frame: fr, key, vel });
                 }
+                NoteEvent::Ctl { kind, a, b, .. } => f(NoteEvent::Ctl { frame: fr, kind, a, b }),
                 NoteEvent::AllOff { .. } => {
                     for key in 0..128u8 {
                         if held.get(key) {
                             held.set(key, false);
-                            f(NoteEvent::Off { frame: fr, key });
+                            f(NoteEvent::Off { frame: fr, key, vel: 0 });
                         }
                     }
                 }
@@ -278,7 +300,16 @@ mod tests {
 
     #[test]
     fn note_events_heen_en_terug() {
-        for e in [NoteEvent::On { frame: 4095, key: 127, vel: 1 }, NoteEvent::Off { frame: 0, key: 60 }, NoteEvent::AllOff { frame: 17 }, NoteEvent::On { frame: 8000, key: 0, vel: 127 }] {
+        for e in [
+            NoteEvent::On { frame: 4095, key: 127, vel: 1 },
+            NoteEvent::Off { frame: 0, key: 60, vel: 0 },
+            NoteEvent::Off { frame: 9, key: 61, vel: 127 },
+            NoteEvent::AllOff { frame: 17 },
+            NoteEvent::On { frame: 8000, key: 0, vel: 127 },
+            NoteEvent::Ctl { frame: 8191, kind: CTL_CC, a: 64, b: 127 },
+            NoteEvent::Ctl { frame: 3, kind: CTL_BEND, a: 127, b: 0 },
+            NoteEvent::Ctl { frame: 0, kind: CTL_PROGRAM, a: 5, b: 0 },
+        ] {
             assert_eq!(NoteEvent::unpack(e.pack()), e);
         }
     }

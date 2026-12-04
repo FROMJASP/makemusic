@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use vst3::Steinberg::Vst::*;
 use vst3::Steinberg::Vst::BusDirections_::{kInput, kOutput};
+use vst3::Steinberg::Vst::ControllerNumbers_::{kAfterTouch, kCtrlProgramChange, kPitchBend};
 use vst3::Steinberg::Vst::MediaTypes_::kAudio;
 use vst3::Steinberg::Vst::ProcessModes_::kRealtime;
 use vst3::Steinberg::Vst::RestartFlags_::kLatencyChanged;
@@ -648,10 +649,39 @@ pub struct Proc {
     /// Een instrument: de noten van deze buffer, en welke toetsen nu klinken.
     events: ComWrapper<Events>,
     held: crate::shm::Held,
+    /// Controllers van de piano roll (IMidiMapping, kanaal 0): per controllernummer (0..127, 128
+    /// aftertouch, 129 pitch bend, 130 program change) de parameter en zijn aantal stappen.
+    midi_map: Box<[Option<(ParamID, i32)>; 131]>,
 }
 
 // De processor mag volgens VST3 vanaf een andere thread rekenen dan waar hij gemaakt is.
 unsafe impl Send for Proc {}
+
+/// De parameters die een plug-in aan MIDI-controllers hangt (kanaal 0, bus 0), met het aantal
+/// stappen van elk (voor program change). Eén keer bij het laden, op de hoofdthread.
+fn midi_mapping(controller: Option<&ComPtr<IEditController>>) -> [Option<(ParamID, i32)>; 131] {
+    let mut out = [None; 131];
+    let Some(c) = controller else { return out };
+    let Some(m) = c.cast::<IMidiMapping>() else { return out };
+    let count = unsafe { c.getParameterCount() };
+    for (num, slot) in out.iter_mut().enumerate() {
+        let mut id: ParamID = 0;
+        if unsafe { m.getMidiControllerAssignment(0, 0, num as CtrlNumber, &mut id) } != kResultOk {
+            continue;
+        }
+        let mut steps = 0;
+        for i in 0..count {
+            // SAFETY: ParameterInfo is een C-struct; nul is een geldige waarde.
+            let mut info: ParameterInfo = unsafe { std::mem::zeroed() };
+            if unsafe { c.getParameterInfo(i, &mut info) } == kResultOk && info.id == id {
+                steps = info.stepCount;
+                break;
+            }
+        }
+        *slot = Some((id, steps));
+    }
+    out
+}
 
 const MAGIC: &[u8; 4] = b"OMV3";
 
@@ -778,7 +808,8 @@ impl Inst {
         context.tempo = 120.0;
         context.timeSigNumerator = 4;
         context.timeSigDenominator = 4;
-        let proc = Proc { processor, in_ch, out_ch, sc_ch, edits, input: ComWrapper::new(Changes::new()), output: ComWrapper::new(Changes::new()), events: ComWrapper::new(Events::new()), held: Default::default(), context: UnsafeCell::new(context), sample_rate: sample_rate as f64 };
+        let midi_map = Box::new(midi_mapping(inst.controller.as_ref()));
+        let proc = Proc { processor, in_ch, out_ch, sc_ch, edits, input: ComWrapper::new(Changes::new()), output: ComWrapper::new(Changes::new()), events: ComWrapper::new(Events::new()), held: Default::default(), context: UnsafeCell::new(context), sample_rate: sample_rate as f64, midi_map };
         Ok((inst, proc, name))
     }
 
@@ -960,6 +991,7 @@ impl Proc {
         // Een instrument: de noten van deze buffer.
         self.events.count.set(0);
         let evs = &self.events;
+        let (map, input) = (&self.midi_map, &self.input);
         shm.events_for(slot, frames, &mut self.held, |e| {
             // SAFETY: Event is een C-struct; nul is een geldige waarde.
             let mut ev: Event = unsafe { std::mem::zeroed() };
@@ -969,12 +1001,27 @@ impl Proc {
                     ev.r#type = Event_::EventTypes_::kNoteOnEvent as uint16;
                     ev.__field0.noteOn = NoteOnEvent { channel: 0, pitch: key as int16, tuning: 0.0, velocity: vel as f32 / 127.0, length: 0, noteId: -1 };
                 }
-                crate::shm::NoteEvent::Off { frame, key } => {
+                crate::shm::NoteEvent::Off { frame, key, vel } => {
                     ev.sampleOffset = frame as int32;
                     ev.r#type = Event_::EventTypes_::kNoteOffEvent as uint16;
-                    ev.__field0.noteOff = NoteOffEvent { channel: 0, pitch: key as int16, velocity: 0.0, noteId: -1, tuning: 0.0 };
+                    ev.__field0.noteOff = NoteOffEvent { channel: 0, pitch: key as int16, velocity: vel as f32 / 127.0, noteId: -1, tuning: 0.0 };
                 }
                 crate::shm::NoteEvent::AllOff { .. } => return,
+                // VST3 kent geen MIDI-controllers als events: via IMidiMapping naar een parameter
+                // (aan het begin van de buffer, zoals de knoppen uit het venster).
+                crate::shm::NoteEvent::Ctl { kind, a, b, .. } => {
+                    let (num, v) = match kind {
+                        crate::shm::CTL_CC => (a as usize, b as f64 / 127.0),
+                        crate::shm::CTL_BEND => (kPitchBend as usize, ((b as u32) << 7 | a as u32) as f64 / 16383.0),
+                        crate::shm::CTL_PRESSURE => (kAfterTouch as usize, a as f64 / 127.0),
+                        _ => (kCtrlProgramChange as usize, a as f64),
+                    };
+                    if let Some(Some((id, steps))) = map.get(num) {
+                        let v = if num == kCtrlProgramChange as usize { if *steps > 0 { (v / *steps as f64).min(1.0) } else { 0.0 } } else { v };
+                        input.set(*id, v);
+                    }
+                    return;
+                }
             }
             evs.push(ev);
         });

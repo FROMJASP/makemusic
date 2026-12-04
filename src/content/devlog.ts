@@ -14,6 +14,19 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.95.0",
+    title: "Piano roll: controllers and velocity tools",
+    items: [
+      "Click the name of the lane under the piano roll to switch it: velocity, release velocity, mod wheel, expression, sustain, pitch bend, aftertouch, program change, or any other CC.",
+      "In a controller lane, click to add a point and drag it. Shift and drag to draw by hand, Ctrl or Cmd and drag to draw a straight line. Right-click a point to make it glide from the one before.",
+      "Your plug-in instruments receive it all, in CLAP, VST3 and AU, and so does an external MIDI instrument. Jump anywhere and every controller is set to the value it has there.",
+      "Right-click the velocity lane for velocity tools: scale, add, ramp up or down, compress and humanize, on the selected notes or all of them.",
+      "MIDI files keep their controllers and release velocity when you import or export them.",
+    ],
+    media: [{ src: "/devlog/pianoroll-cc.jpg", alt: "The piano roll with a mod wheel lane under the notes, drawn as rising and falling lines", caption: "A mod wheel lane under the notes." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.94.0",
     title: "Clip gain lines",
     items: [

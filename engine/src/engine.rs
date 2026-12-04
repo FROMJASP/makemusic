@@ -1064,7 +1064,9 @@ impl Engine {
                         .map(|n| (n.start, n.start + n.length, n.pitch.round().clamp(0.0, 127.0) as u8, n.vel.round().clamp(1.0, 127.0) as u8))
                         .collect();
                     notes.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    Some(crate::midictl::OutTrack { port: port.clone(), channel: *channel, notes })
+                    let mut ccs: Vec<(f64, u8, u8, u16)> = t.ccs.iter().copied().filter(|c| c.0.is_finite() && c.1 <= 3).collect();
+                    ccs.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    Some(crate::midictl::OutTrack { port: port.clone(), channel: *channel, notes, ccs })
                 }
                 _ => None,
             })

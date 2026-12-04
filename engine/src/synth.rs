@@ -17,6 +17,9 @@ pub struct NoteSpec {
     pub length: f64,
     pub pitch: f64,
     pub vel: f64,
+    /// Release velocity (1 tot 127); 0 is niet gezet. Alleen voor plug-ins en extern.
+    #[serde(default)]
+    pub rel: f64,
 }
 
 /// De klank van een preset.
@@ -167,9 +170,9 @@ mod tests {
 
     fn plan() -> SynthPlan {
         let notes = [
-            NoteSpec { start: 0.0, length: 0.5, pitch: 60.0, vel: 100.0 },
-            NoteSpec { start: 0.25, length: 1.0, pitch: 64.0, vel: 80.0 },
-            NoteSpec { start: 0.25, length: 1.0, pitch: 67.0, vel: 127.0 },
+            NoteSpec { start: 0.0, length: 0.5, pitch: 60.0, vel: 100.0, rel: 0.0 },
+            NoteSpec { start: 0.25, length: 1.0, pitch: 64.0, vel: 80.0, rel: 0.0 },
+            NoteSpec { start: 0.25, length: 1.0, pitch: 67.0, vel: 127.0, rel: 0.0 },
         ];
         SynthPlan::new(preset("pad"), &notes, 48000)
     }
@@ -201,7 +204,7 @@ mod tests {
     #[test]
     fn een_akkoord_blijft_onder_nul() {
         for name in ["keys", "bass", "pluck", "pad", "lead"] {
-            let notes: Vec<NoteSpec> = [48.0, 60.0, 64.0, 67.0].iter().map(|&p| NoteSpec { start: 0.0, length: 2.0, pitch: p, vel: 127.0 }).collect();
+            let notes: Vec<NoteSpec> = [48.0, 60.0, 64.0, 67.0].iter().map(|&p| NoteSpec { start: 0.0, length: 2.0, pitch: p, vel: 127.0, rel: 0.0 }).collect();
             let p = SynthPlan::new(preset(name), &notes, 48000);
             let mut out = vec![0f32; 48000 * 3];
             p.render(0, 0, 0.0, &mut out);

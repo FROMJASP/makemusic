@@ -23,3 +23,26 @@
 .studio .proll .prghost { position: absolute; box-sizing: border-box; border-radius: 2px; pointer-events: none; background: color-mix(in srgb, var(--nc) 30%, transparent); border: 1px solid color-mix(in srgb, var(--nc) 55%, transparent); }
 .studio .proll .prchord { font-weight: 600; color: var(--ink); padding: 0 6px; border-radius: 4px; background: #1d1d1f; }
 .studio .proll .preye.on { color: var(--hl); }
+
+/* Stap 3, aanslag en controllers: de baan onderin heeft een kiezer (zijn naam), release velocity, controllerbanen. */
+.studio .proll .prvel { position: relative; }
+.studio .proll .pvl {
+  all: unset; box-sizing: border-box; position: sticky; left: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 4px;
+  width: var(--keyw, 46px); height: 100%; font-size: 9.5px; color: var(--ink2); background: #2a2a2c; border-right: 1px solid #111; cursor: var(--cur-pointer);
+}
+.studio .proll .pvl:hover { color: var(--ink); background: #323235; }
+.studio .proll .pv.unset { background: color-mix(in srgb, var(--nc) 25%, transparent); }
+.studio .proll .prvel.cc { cursor: var(--cur-default); }
+.studio .proll .prcc { position: absolute; top: 0; cursor: crosshair; touch-action: none; }
+.studio .proll .prcc svg { display: block; overflow: visible; }
+.studio .proll .prcc .area { fill: color-mix(in srgb, var(--nc) 18%, transparent); }
+.studio .proll .prcc .ln { fill: none; stroke: color-mix(in srgb, var(--nc) 80%, #fff); stroke-width: 1.5; }
+.studio .proll .prcc .dflt { stroke: color-mix(in srgb, var(--nc) 50%, transparent); stroke-width: 1; stroke-dasharray: 3 3; }
+.studio .proll .prcc .mid { stroke: #3a3a3e; stroke-width: 1; }
+.studio .proll .prcc .pre { fill: none; stroke: #fff; stroke-width: 1.5; stroke-dasharray: 4 2; }
+.studio .proll .prcc circle { fill: #1d1d1f; stroke: color-mix(in srgb, var(--nc) 85%, #fff); stroke-width: 1.5; cursor: var(--cur-grab); }
+.studio .proll .prcc circle.on { fill: #fff; }
+.studio .proll .prcc .ccnum {
+  position: absolute; transform: translateX(-50%); padding: 1px 5px; border-radius: 4px; background: #111; color: var(--ink);
+  font-size: 10px; pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums;
+}

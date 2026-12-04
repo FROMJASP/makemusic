@@ -48,11 +48,11 @@ drie van die zeven; wat maar één DAW heeft staat apart onder "Eigen".
 
 | Functie | Wie | Bij ons |
 |---|---|---|
-| Aanslag tekenen als lijn, ramp, verhogen of verlagen in procenten, comprimeren of uitrekken, willekeur | allemaal | alleen per noot slepen |
-| Release velocity | Logic, Cubase, Bitwig, FL | nieuw (data, naar plug-ins) |
-| CC-banen: modwiel (1), expressie (11), sustain (64), pitch bend, aftertouch, program change; meerdere banen open | allemaal | **nieuw, ook in de motor** (`docs/midi.md`: CC's gaan nu niet naar plug-ins) |
-| Punten tekenen, lijnen en curves, uitdunnen, raster aan/uit | allemaal | nieuw (dezelfde bediening als `AutomationLane.tsx`) |
-| Opgenomen CC's blijven als data (nu wordt sustain omgezet in lange noten) | allemaal | nieuw |
+| Aanslag tekenen als lijn, ramp, verhogen of verlagen in procenten, comprimeren of uitrekken, willekeur | allemaal | gebouwd 0.95.0 (rechtsklik in de baan: schalen, erbij, ramp, comprimeren, humanize) |
+| Release velocity | Logic, Cubase, Bitwig, FL | gebouwd 0.95.0 (eigen baan, naar plug-ins en .mid) |
+| CC-banen: modwiel (1), expressie (11), sustain (64), pitch bend, aftertouch, program change; meerdere banen open | allemaal | gebouwd 0.95.0, ook in de motor (CLAP, VST3, AU, extern); één baan tegelijk |
+| Punten tekenen, lijnen en curves, uitdunnen, raster aan/uit | allemaal | gebouwd 0.95.0 (klik, Shift vrije hand, Cmd/Ctrl lijn, glijden per punt, Alt los van het raster) |
+| Opgenomen CC's blijven als data (nu wordt sustain omgezet in lange noten) | allemaal | nog niet (stap 5, opnemen) |
 | MPE en note expression: per noot toonhoogte, druk, timbre | Bitwig, Cubase, Logic, Pro Tools 2026.11 | later (stap 6) |
 
 ## 4. Timing
@@ -111,4 +111,5 @@ iemand die overstapt de toetsen kent; alles bewaard in het project; headless tes
 
 - Andere sessies werken tegelijk in `PianoRoll.tsx` en `midi.ts` (snap op toonsoort, MIDI learn). Begin pas als
   hun werk gecommit is, en houd het rekenwerk in `midi.ts` (zuivere functies) zodat het in `verify:theory` past.
-- CC's naar plug-ins raken `shm.rs` (versie omhoog) en alle drie de hosts (CLAP, VST3, AU).
+- CC's naar plug-ins raken `shm.rs` (versie omhoog) en alle drie de hosts (CLAP, VST3, AU). Gedaan in 0.95.0 (VERSION 6,
+  zie `docs/midi.md`, "Controllers").

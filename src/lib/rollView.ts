@@ -19,6 +19,8 @@ export interface RollView {
   fold?: "notes" | "scale";
   /** Andere blokken op de achtergrond: van dit spoor of van alle sporen. */
   ghosts?: "track" | "all";
+  /** De baan onderin: aanslag (zonder), release velocity ("rel") of een controller ("cc1", "bend", ...). */
+  lane?: string;
 }
 
 export const ROW_MIN = 6;

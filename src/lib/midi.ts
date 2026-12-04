@@ -18,6 +18,8 @@ export interface Note {
   vel: number;
   /** Gedempt: blijft staan, klinkt niet (piano roll, toets M). */
   mute?: boolean;
+  /** Release velocity (loslaten), 1 tot 127; zonder: 64. Gaat naar plug-ins (midiCc.ts). */
+  rel?: number;
 }
 
 /** Een blok op de tijdlijn van een MIDI-spoor. */
@@ -30,6 +32,8 @@ export interface MidiClip {
   /** Waar in de inhoud het blok begint, in maten (na knippen of links bijsnijden), zoals bij drumblokken. */
   offset?: number;
   notes: Note[];
+  /** Controllers (CC, pitch bend, aftertouch, program change) als punten per baan, in tellen zoals noten (midiCc.ts). */
+  cc?: import("./midiCc").CcLanes;
 }
 
 /** De presets van het eigen instrument. */
@@ -126,7 +130,7 @@ export function clipWindow(c: MidiClip, map?: TimeMap): [number, number] {
 }
 
 /** De noten die in een blok klinken, ingekort tot het venster, in tellen vanaf het begin van het blok. */
-export function audibleNotes(c: MidiClip, map?: TimeMap): { pitch: number; start: number; length: number; vel: number; id: string }[] {
+export function audibleNotes(c: MidiClip, map?: TimeMap): { pitch: number; start: number; length: number; vel: number; id: string; rel?: number }[] {
   const [a, b] = clipWindow(c, map);
   const out = [];
   for (const n of c.notes) {
@@ -134,21 +138,22 @@ export function audibleNotes(c: MidiClip, map?: TimeMap): { pitch: number; start
     const e = Math.min(n.start + n.length, b);
     // Een noot die voor het venster begon klinkt niet (zoals in elke DAW): alleen noten die erin beginnen.
     if (n.mute || n.start < a - 1e-9 || e - s <= 1e-9) continue;
-    out.push({ id: n.id, pitch: n.pitch, vel: n.vel, start: s - a, length: e - s });
+    out.push({ id: n.id, pitch: n.pitch, vel: n.vel, start: s - a, length: e - s, ...(n.rel ? { rel: n.rel } : {}) });
   }
   return out.sort((x, y) => x.start - y.start || x.pitch - y.pitch);
 }
 
 /** Alle noten van een spoor in seconden op de tijdbalk, voor de motor. */
-export function notesInSeconds(clips: MidiClip[] | undefined, map: TimeMap): { start: number; length: number; pitch: number; vel: number }[] {
-  const out: { start: number; length: number; pitch: number; vel: number }[] = [];
+export function notesInSeconds(clips: MidiClip[] | undefined, map: TimeMap): { start: number; length: number; pitch: number; vel: number; rel?: number }[] {
+  const out: { start: number; length: number; pitch: number; vel: number; rel?: number }[] = [];
   for (const c of clips ?? []) {
     const at = map.sec(c.start);
     const beat = map.barSeconds(0) / BEATS_PER_BAR;
     for (const n of audibleNotes(c, map)) {
       // Zonder wisselingen precies zoals vroeger; anders via de kwartnoten van de kaart.
-      if (map.constant) out.push({ start: at + n.start * beat, length: n.length * beat, pitch: n.pitch, vel: n.vel });
-      else out.push({ start: at + map.secOfQuarters(c.start, 0, n.start), length: map.secOfQuarters(c.start, n.start, n.start + n.length), pitch: n.pitch, vel: n.vel });
+      const rel = n.rel ? { rel: n.rel } : {};
+      if (map.constant) out.push({ start: at + n.start * beat, length: n.length * beat, pitch: n.pitch, vel: n.vel, ...rel });
+      else out.push({ start: at + map.secOfQuarters(c.start, 0, n.start), length: map.secOfQuarters(c.start, n.start, n.start + n.length), pitch: n.pitch, vel: n.vel, ...rel });
     }
   }
   return out.sort((x, y) => x.start - y.start || x.pitch - y.pitch);

@@ -879,6 +879,21 @@ nooit een tweede.
   dit spoor of van alle sporen, prop `others`). Drumkit: pads als rijnamen (`drumRowNames`, prop `rowNames`). Akkoordnaam
   van de selectie in de balk (`chordOfPitches`, slash bij een andere bas). De playhead volgt per pagina. Nog niet: meerdere
   blokken tegelijk bewerken, adaptief raster, lus en markers van het blok. Test: `.qa-out/site/pianoroll2.mjs` (`DEVLOG=1`).
+  **Stap 3, aanslag en controllers** (app 0.95.0): `MidiClip.cc` (banen `cc<n>` 0 tot 119, `bend` 0 tot 16383, `pressure`,
+  `program`; punten `{ at, v, ramp }` in tellen van de inhoud, `ramp` glijdt vanaf het vorige punt) en `Note.rel` (release
+  velocity). Rekenwerk in `src/lib/midiCc.ts` (`scripts/verify-midicc.ts`): `clipCcBeats` (alleen het venster, de waarde
+  aan het begin meegenomen, glijden wordt stapjes), `ccInSeconds` voor de motor, `drawCc`/`thinCc`/`withLane`, `velTool`
+  (schalen, erbij, ramp, comprimeren, willekeur met zaad). Scherm: de baan onderin kiest met zijn naam (`.pvl`, bewaard als
+  `rollView.lane`): Velocity, Release velocity of een controller (`CcLane.tsx`: klik zet, slepen, Alt-klik wist,
+  Shift-slepen vrije hand, Cmd/Ctrl-slepen een lijn, rechtsklik glijden/uitdunnen/wissen). Rechtsklik in de aanslagbaan:
+  het gereedschap. Motor: `TrackSpec.ccs` (seconde, soort, nummer, waarde) en `NoteSpec.rel`; `shm.rs` VERSION 6 met
+  `NoteEvent::Ctl` en `Off.vel`; `InstPlan` zet controllers vóór de noten en geeft bij start of sprong elke controller zijn
+  waarde van daar (`default_of`, program niet). CLAP als MIDI-event, VST3 via `IMidiMapping` (tabel bij laden, als parameter
+  aan het begin van de buffer), AU met `MusicDeviceMIDIEvent`; extern instrument via `OutTrack.ccs` (`Out::Short` voor twee
+  bytes). Het eigen instrument kent alleen sustain: langere noten (`sustainNotes` in nativeSpec). `.mid` neemt CC's en
+  release velocity mee, heen en terug. Nog niet: CC's van een keyboard live naar plug-ins (alleen sustain), opgenomen CC's
+  als data, meer banen tegelijk open, CC's in het blok op de tijdlijn. Testen: `cargo test -p ohmydaw-engine instrument::
+  midictl`, `--example instrument` (ook met het pedaal: CLAP, VST3, AU met `-- dls`), `.qa-out/site/pianoroll3.mjs`.
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

@@ -32,6 +32,7 @@ import type { FxSpec } from "@/lib/engine";
 import { isAux, liveSends, routedInserts, sendKey } from "@/lib/sends";
 import { engineInstrument, instrumentOf, notesInSeconds, playsKit, type Instrument } from "@/lib/midi";
 import { drumNotes } from "@/lib/drums";
+import { ccInSeconds, sustainNotes } from "@/lib/midiCc";
 
 /** Een vooraf uitgerekend spoor zoals de motor het kent. */
 export interface Stem {
@@ -403,7 +404,16 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
                 // als noten volgens de GM-drummap (een drum-plug-in, of de eigen synth).
                 ...(() => {
                   const inst = engineInstrument(tr, song);
-                  return inst ? { notes: trackNotes(song, tr, map), instrument: instrumentSpec(inst) } : {};
+                  if (!inst) return {};
+                  // Controllers gaan naar een plug-in of extern instrument; het eigen instrument kent alleen
+                  // het sustainpedaal, en dat wordt langere noten.
+                  const ccs = ccInSeconds(song.midiClips?.[tr.id], map);
+                  const notes = trackNotes(song, tr, map);
+                  if (inst.type === "synth") {
+                    const pedal = ccs.filter((c) => c[1] === 0 && c[2] === 64).map((c) => [c[0], c[3]] as [number, number]);
+                    return { notes: sustainNotes(notes, pedal), instrument: instrumentSpec(inst) };
+                  }
+                  return { notes, ...(ccs.length ? { ccs } : {}), instrument: instrumentSpec(inst) };
                 })(),
               },
         ),

@@ -342,7 +342,7 @@ impl Live {
                             let e = if vel > 0 {
                                 ohmydaw_plugins::shm::NoteEvent::On { frame: 0, key, vel }
                             } else {
-                                ohmydaw_plugins::shm::NoteEvent::Off { frame: 0, key }
+                                ohmydaw_plugins::shm::NoteEvent::Off { frame: 0, key, vel: 0 }
                             };
                             let _ = plug_tx.push((t.track as u16, e.pack()));
                         }

@@ -4,8 +4,9 @@
 // de drumsequencer). Klik op een lege plek zet een noot (slepen maakt hem langer),
 // een noot slepen verplaatst hem (tijd op het raster, toonhoogte per halve toon),
 // de rechterrand maakt hem langer of korter, rechtsklik wist. Ctrl/Cmd-slepen op een
-// lege plek selecteert, Shift-klik voegt toe. Onderaan de velocitybaan: slepen zet
-// hoe hard. Alt is los van het raster. Tijdens slepen tekent het venster zelf; pas
+// lege plek selecteert, Shift-klik voegt toe. Onderaan een baan naar keuze (klik op
+// zijn naam): de aanslag of release velocity (slepen zet hoe hard, rechtsklik de
+// gereedschappen), of een controller van het blok (CcLane.tsx). Alt is los van het raster. Tijdens slepen tekent het venster zelf; pas
 // bij loslaten gaat er één wijziging naar het project (één stap voor undo).
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -27,6 +28,9 @@ import {
   chordOfPitches, fitZoom, ghostNotes, gridStep, noteColor, rowsFor, PPB_DEFAULT, PPB_MAX, PPB_MIN, ROW_DEFAULT, ROW_MAX, ROW_MIN,
   type RollView,
 } from "@/lib/rollView";
+import { COMMON_LANES, isLane, velTool, type CcLane, type CcPoint, type VelTool } from "@/lib/midiCc";
+import { CcLaneView } from "./CcLane";
+import { askText } from "./Dialog";
 import "./pianoroll.css";
 
 /** Het klembord van de piano roll, gedeeld tussen blokken (kopiëren in het ene, plakken in het andere). */
@@ -51,6 +55,7 @@ function scaleBg(key: Key, ROW: number): string {
 const keyShort = (k: Key) => `${k.tonic}${k.mode === "minor" ? "m" : ""}`;
 
 const VELH = 64;
+const CCH = 84;
 const GRIDS: { label: string; beats: number }[] = [
   { label: "1/4", beats: 1 },
   { label: "1/8", beats: 0.5 },
@@ -62,10 +67,10 @@ const GRIDS: { label: string; beats: number }[] = [
 type Drag =
   | { mode: "move" | "len" | "start"; x: number; y: number; orig: Note[]; ids: Set<string>; key: string; moved: boolean; fresh?: boolean; copyOf?: Set<string> }
   | { mode: "marquee"; x: number; y: number; cx: number; cy: number; base: Set<string> }
-  | { mode: "vel"; orig: Note[] };
+  | { mode: "vel"; orig: Note[]; field: "vel" | "rel" };
 
 export function PianoRoll({
-  track, clip, s, float, followRef, onFloat, onNotes, onClose, instrument, keys, keySnap, onKeySnap, view, onView, others = [], rowNames,
+  track, clip, s, float, followRef, onFloat, onNotes, onCc, onClose, instrument, keys, keySnap, onKeySnap, view, onView, others = [], rowNames,
 }: {
   track: TrackSpec;
   clip: MidiClip;
@@ -76,6 +81,8 @@ export function PianoRoll({
   onFloat(box: FloatBox | null): void;
   /** Eén wijziging van de noten (na loslaten). */
   onNotes(notes: Note[]): void;
+  /** Eén wijziging van een controllerbaan van het blok (leeg: de baan weg). */
+  onCc?(lane: CcLane, pts: CcPoint[] | undefined): void;
   onClose(): void;
   /** De instrumentkeuze, naast de titel. */
   instrument?: React.ReactNode;
@@ -314,25 +321,64 @@ export function PianoRoll({
   };
 
   // ------------------------------------------------------------ velocity
-  const velAt = (e: React.PointerEvent, list: Note[]) => {
+  const lane = view.lane === "rel" || (view.lane && isLane(view.lane)) ? view.lane : "vel";
+  const ccLane = lane !== "vel" && lane !== "rel" ? (lane as CcLane) : null;
+  const field: "vel" | "rel" = lane === "rel" ? "rel" : "vel";
+  const laneH = ccLane ? CCH : VELH;
+  const velAt = (e: React.PointerEvent, list: Note[], f: "vel" | "rel") => {
     const r = velRef.current!.getBoundingClientRect();
     const beat = (e.clientX - r.left - KEYW + velRef.current!.scrollLeft) / ppb;
-    const v = Math.max(1, Math.min(127, Math.round(((r.bottom - e.clientY) / (VELH - 6)) * 127)));
+    const v = Math.max(f === "rel" ? 0 : 1, Math.min(127, Math.round(((r.bottom - e.clientY) / (VELH - 6)) * 127)));
     // De noot onder de muis (het dichtstbijzijnde begin binnen een halve tel); geselecteerde gaan voor.
     const near = list.filter((n) => Math.abs(n.start - beat) < Math.max(0.5, 6 / ppb) || (beat >= n.start && beat < n.start + Math.min(n.length, 0.5)));
     const pick = near.filter((n) => sel.size === 0 || sel.has(n.id));
     const hits = new Set((pick.length ? pick : near).map((n) => n.id));
-    return list.map((n) => (hits.has(n.id) ? { ...n, vel: v } : n));
+    return list.map((n) => (hits.has(n.id) ? (f === "rel" ? { ...n, rel: v || undefined } : { ...n, vel: v }) : n));
   };
   const downVel = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || ccLane) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDrag({ mode: "vel", orig: clip.notes });
-    setDraft(velAt(e, clip.notes));
+    setDrag({ mode: "vel", orig: clip.notes, field });
+    setDraft(velAt(e, clip.notes, field));
   };
   const moveVel = (e: React.PointerEvent) => {
     if (drag?.mode !== "vel" || !draft) return;
-    setDraft(velAt(e, draft));
+    setDraft(velAt(e, draft, drag.field));
+  };
+  /** Gereedschap voor de aanslag (of release velocity) van de gekozen noten, anders van alle. */
+  const velMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (ccLane || drag) return;
+    const tool = (t: VelTool) => onNotes(velTool(clip.notes, sel, t, field));
+    menu.open(e, [
+      { kind: "title", label: lane === "rel" ? PR.release : PR.velTools },
+      { kind: "choice", label: PR.scale, options: [{ label: "90%", value: 90 }, { label: "110%", value: 110 }], value: null, onPick: (v) => tool({ kind: "scale", pct: Number(v) }) },
+      { kind: "choice", label: PR.add, options: [{ label: "-10", value: -10 }, { label: "+10", value: 10 }], value: null, onPick: (v) => tool({ kind: "add", d: Number(v) }) },
+      { kind: "choice", label: PR.rampVel, options: [{ label: PR.up, value: 1 }, { label: PR.down, value: -1 }], value: null, onPick: (v) => tool(Number(v) > 0 ? { kind: "ramp", from: 50, to: 120 } : { kind: "ramp", from: 120, to: 50 }) },
+      { kind: "choice", label: PR.compress, options: [{ label: "50%", value: 50 }, { label: "0%", value: 0 }], value: null, onPick: (v) => tool({ kind: "compress", pct: Number(v) }) },
+      { kind: "choice", label: PR.humanize, options: [{ label: "±5", value: 5 }, { label: "±12", value: 12 }], value: null, onPick: (v) => tool({ kind: "random", amount: Number(v), seed: (Date.now() & 0xffffff) | 1 }) },
+    ]);
+  };
+  /** De baan onderin kiezen: aanslag, release velocity of een controller (met punten: een stip). */
+  const laneMenu = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const has = (k: string) => !!clip.cc?.[k as CcLane]?.length;
+    const used = Object.keys(clip.cc ?? {}).filter((k) => isLane(k) && has(k) && !COMMON_LANES.includes(k as CcLane));
+    const pick = (k: string) => () => onView({ ...view, lane: k === "vel" ? undefined : k });
+    menu.open(e, [
+      { label: PR.velocity, checked: lane === "vel", onClick: pick("vel") },
+      { label: PR.release, checked: lane === "rel", hint: clip.notes.some((n) => n.rel) ? "•" : undefined, onClick: pick("rel") },
+      { kind: "sep" },
+      ...[...COMMON_LANES, ...(used as CcLane[])].map((k) => ({ label: PR.laneName(k), checked: lane === k, hint: has(k) ? "•" : undefined, onClick: pick(k) })),
+      {
+        label: PR.otherCc,
+        onClick: () =>
+          void askText(PR.ccNumber, { title: PR.lane, value: ccLane?.startsWith("cc") ? ccLane.slice(2) : "" }).then((t) => {
+            const n = Number(t?.trim());
+            if (t !== null && Number.isInteger(n) && isLane(`cc${n}`)) pick(`cc${n}`)();
+          }),
+      },
+    ]);
   };
   const upVel = () => {
     if (drag?.mode !== "vel") return;
@@ -724,12 +770,32 @@ export function PianoRoll({
           </div>
         </div>
       </div>
-      <div className="prvel" ref={velRef} title={s.velocityWord} onPointerDown={downVel} onPointerMove={moveVel} onPointerUp={upVel}>
-        <div className="prvelin" style={{ width: KEYW + W, height: VELH, ["--keyw" as string]: `${KEYW}px` }}>
-          <span className="pvl">{s.velocityWord}</span>
-          {notes.map((n) => (
-            <div key={n.id} className={`pv ${sel.has(n.id) ? "on" : ""} ${n.mute ? "mute" : ""}`} style={{ left: KEYW + n.start * ppb, height: Math.max(2, (n.vel / 127) * (VELH - 6)), ["--nc" as string]: noteColor(view.color, n, color) }} />
-          ))}
+      <div className={`prvel ${ccLane ? "cc" : ""}`} ref={velRef} title={ccLane ? PR.ccHint : lane === "rel" ? PR.release : s.velocityWord} style={{ height: laneH }} onPointerDown={downVel} onPointerMove={moveVel} onPointerUp={upVel} onContextMenu={velMenu}>
+        <div className="prvelin" style={{ width: KEYW + W, height: laneH, ["--keyw" as string]: `${KEYW}px` }}>
+          <button className="pvl" title={PR.lane} onPointerDown={(e) => e.stopPropagation()} onClick={laneMenu} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
+            {ccLane ? PR.laneShort(ccLane) : lane === "rel" ? "Rel" : PR.vel}
+            <svg width="7" height="5" viewBox="0 0 7 5" aria-hidden><path d="M0.5 0.8 3.5 4 6.5 0.8" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
+          </button>
+          {ccLane ? (
+            <CcLaneView
+              lane={ccLane}
+              pts={clip.cc?.[ccLane]}
+              ppb={ppb}
+              keyw={KEYW}
+              width={W}
+              height={laneH}
+              step={step}
+              color={color}
+              laneRef={velRef}
+              onChange={(pts) => onCc?.(ccLane, pts)}
+              openMenu={(e, items) => menu.open(e, items)}
+            />
+          ) : (
+            notes.map((n) => {
+              const v = field === "rel" ? (n.rel ?? 0) : n.vel;
+              return <div key={n.id} className={`pv ${sel.has(n.id) ? "on" : ""} ${n.mute ? "mute" : ""} ${field === "rel" && !n.rel ? "unset" : ""}`} style={{ left: KEYW + n.start * ppb, height: Math.max(2, (v / 127) * (VELH - 6)), ["--nc" as string]: noteColor(view.color, n, color) }} />;
+            })
+          )}
         </div>
       </div>
       <ContextMenu menu={menu.menu} onClose={menu.close} />

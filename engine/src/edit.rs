@@ -282,6 +282,7 @@ mod tests {
         let mut samples: HashMap<String, Arc<Sample>> = HashMap::from([("t".to_string(), Arc::new(Sample::mem(vec![saw])))]);
         let fx = |id: &str, kind: &str, p: &[(&str, f64)]| FxSpec { id: id.into(), kind: kind.into(), bypass: false, params: p.iter().map(|(k, v)| (k.to_string(), *v)).collect(), auto: Default::default(), plugin: None, key: None , profile: None };
         let track = |id: &str, inserts: Vec<FxSpec>, regions: Vec<RegionSpec>, synth: bool, sends: Vec<SendSpec>| TrackSpec {
+            ccs: vec![],
             id: id.into(),
             volume_db: -3.0,
             pan: 0.4,
@@ -293,7 +294,7 @@ mod tests {
             pan_auto: vec![],
             inserts,
             regions,
-            notes: if synth { vec![crate::synth::NoteSpec { start: 0.1, length: 0.5, pitch: 60.0, vel: 0.8 }] } else { vec![] },
+            notes: if synth { vec![crate::synth::NoteSpec { start: 0.1, length: 0.5, pitch: 60.0, vel: 0.8, rel: 0.0 }] } else { vec![] },
             instrument: if synth { Some(InstrumentSpec::Synth { preset: "keys".into() }) } else { None },
             sends,
         };

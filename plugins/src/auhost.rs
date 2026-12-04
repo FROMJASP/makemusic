@@ -473,8 +473,12 @@ mod imp {
                 shm.events_for(slot, frames, &mut self.held, |e| unsafe {
                     match e {
                         crate::shm::NoteEvent::On { frame, key, vel } => MusicDeviceMIDIEvent(unit, 0x90, key as u32, vel.max(1) as u32, frame),
-                        crate::shm::NoteEvent::Off { frame, key } => MusicDeviceMIDIEvent(unit, 0x80, key as u32, 0, frame),
+                        crate::shm::NoteEvent::Off { frame, key, vel } => MusicDeviceMIDIEvent(unit, 0x80, key as u32, if vel == 0 { 64 } else { vel as u32 }, frame),
                         crate::shm::NoteEvent::AllOff { .. } => 0,
+                        c @ crate::shm::NoteEvent::Ctl { frame, .. } => {
+                            let (d, _) = c.midi(0);
+                            MusicDeviceMIDIEvent(unit, d[0] as u32, d[1] as u32, d[2] as u32, frame)
+                        }
                     };
                 });
             }
