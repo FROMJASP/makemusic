@@ -91,17 +91,20 @@ gespeelde noot die 7 ms te vroeg was, blijft 7 ms te vroeg tot je hem aanraakt o
 
 ## Tab
 
-- Stemming per spoor (`TrackSpec.score.tuning`, id uit `tunings.ts`; standaard gitaar of bas uit het instrument
-  of de spoornaam), `capo` erbij.
+- Aan in de kop met Tab: onder de notatie of alleen tab (`TrackSpec.score.tab`). Stemming per spoor
+  (`TrackSpec.score.tuning`, id uit `tunings.ts`; standaard gitaar, bas bij de balk Bass guitar), `capo` erbij. Met tab
+  en de balk op Auto staat de notatie in de sleutel van het instrument (gitaar of bas 8vb), zoals Guitar Pro.
 - Per noot `Note.tab = { s, f }` (snaar 1 is de hoogste, zoals gitaristen tellen; omzetten op één plek, zoals
   `stringRow` in caged.ts) als je het zelf kiest; anders rekent `tab.ts` een snaar uit:
   - alleen snaren waarop de toon past (0 tot 24 frets);
   - een akkoord een snaar per toon, binnen een span van vier frets (open snaren tellen niet mee);
   - over de hele lijn zo weinig mogelijk verschuiven van de hand (kortste pad over posities, zoals Guitar Pro
     en TuxGuitar dat doen), met een kleine voorkeur voor lage frets en open snaren.
-- In de editor: Alt+pijl op/neer zet een noot op een andere snaar met hetzelfde geluid; een getal typen zet de fret
-  (de toonhoogte verandert dan wel). Klinkt een gekozen snaar en fret na een transpose niet meer, dan valt `tab`
-  weg en rekent hij opnieuw.
+- In de editor: Alt+Shift+pijl op/neer zet een noot op een andere snaar met hetzelfde geluid (Alt+pijl is al de
+  halve toon); klik op een getal en typ de fret (twee cijfers kort na elkaar is 12; de toonhoogte verandert dan wel);
+  klik op een lege snaar zet daar een open noot. Klinkt een gekozen snaar en fret na een transpose niet meer, dan telt
+  `tab` niet en rekent hij opnieuw; een andere toonhoogte in de notatie haalt hem weg. Een boog krijgt geen tweede
+  getal. Alleen tab toont nog geen ritme onder de getallen.
 - Controles met de hand: de hele hals van `TUNING` in caged.ts (al in verify:theory), een C-majeur-ladder in de
   eerste positie, een open E-akkoord, drop D, bas met vier en vijf snaren.
 
@@ -125,7 +128,8 @@ gespeelde noot die 7 ms te vroeg was, blijft 7 ms te vroeg tot je hem aanraakt o
 2. Notatie-editor (gebouwd, zie CLAUDE.md): tonen (spelling, sleutels, voortekening, maatsoort, ritmes, rusten, bogen, waardestrepen,
    triolen), noten zetten, verslepen (tijd en toonhoogte op de ladder), weghalen, enharmonisch per noot; playhead.
    Weergave-instellingen per spoor. Tests: `verify-notation.ts`, headless `score.mjs`.
-3. Tab: snaar en fret per noot, kiezen en aanpassen, stemming en capo. Tests: `verify-tab.ts`, headless `tab.mjs`.
+3. Tab (gebouwd, zie CLAUDE.md): snaar en fret per noot, kiezen en aanpassen, stemming en capo. Tests: `verify-tab.ts`,
+   headless `tab.mjs`.
 4. MusicXML heen en terug; daarna Guitar Pro via alphaTab als het klopt.
 
 Nog niet: meer stemmen per balk (anders dan akkoorden), dynamiek en articulatietekens (de expression map van het

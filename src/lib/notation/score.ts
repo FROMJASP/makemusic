@@ -10,6 +10,12 @@ import { clefsFor, GRAND_SPLIT, staffStep, stemDown, type Clef, type StaffKind }
 /** Notatie per spoor (`TrackSpec.score`). */
 export interface TrackScore extends Partial<ScoreSettings> {
   staff?: StaffKind;
+  /** Tab onder de notatie (`with`) of alleen tab (`only`); zonder: geen tab. */
+  tab?: "with" | "only";
+  /** Stemming (id uit tunings.ts); zonder: gitaar, of bas bij de balk Bass guitar. */
+  tuning?: string;
+  /** Capo op deze fret (de tab telt vanaf de capo). */
+  capo?: number;
 }
 
 export const Q_CHOICES = [1, 0.5, 0.25, 0.125] as const;

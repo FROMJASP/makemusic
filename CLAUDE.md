@@ -1222,6 +1222,14 @@ nooit een tweede.
   laatste), slepen over de toonladder (Alt vrij in de tijd), pijlen een stap (Alt halve toon, Mod octaaf), cijfers 7 tot
   2 hele tot 32ste (zoals Dorico), punt, menu "Spell as", Delete. Testen: `verify:theory` (`scripts/verify-notation.ts`,
   alles met de hand uitgeschreven), `.qa-out/site/score.mjs` (`DEVLOG=1`).
+  **Tab** (app 0.157.0, stap 3): knop Tab in de kop (Off, With notation, Tab only; Capo; stemming uit `TUNINGS`), in
+  `TrackScore.tab`/`tuning`/`capo`. `src/lib/notation/tab.ts`: snaar 1 is de hoogste, fret vanaf de capo
+  (`stringPitches`, `positions`); `assignTab` is een kortste pad over grepen (elke toon een andere snaar, span hooguit 4
+  frets zonder open snaren, kosten: verschuiven van de hand plus 0,1 per fret plus 0,3 per span). `Note.tab` {s, f} is
+  een eigen keuze en telt alleen zolang hij de toonhoogte geeft; een andere toonhoogte in de notatie haalt hem weg
+  (`unspell`). Editor: klik op een getal en typ de fret (twee cijfers binnen 800 ms), Alt+Shift+pijl een andere snaar
+  met hetzelfde geluid (`otherString`), klik op een lege snaar een open noot. Met tab en balk Auto de sleutel van het
+  instrument (gitaar/bas 8vb). Testen: `scripts/verify-tab.ts` (in `verify:theory`), `.qa-out/site/tab.mjs` (`DEVLOG=1`).
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

@@ -22,3 +22,10 @@
 .studio .proll.score .schead { stroke: var(--hl); stroke-width: 2; pointer-events: none; }
 .studio .proll.score svg * { pointer-events: none; }
 .studio .proll.score svg .schit, .studio .proll.score svg .head { pointer-events: auto; }
+.studio .proll.score svg .tabn { pointer-events: auto; cursor: var(--cur-grab); }
+.studio .proll.score .tabn rect { fill: #e9e8e4; }
+.studio .proll.score .tabn text { font: 600 12px var(--font-sans, system-ui); fill: #1b1b1d; }
+.studio .proll.score .tabn.on text { fill: color-mix(in srgb, var(--hl) 85%, #000); }
+.studio .proll.score .tabn.mute text { fill: #9a9994; }
+.studio .proll.score .tabn.focus rect { stroke: var(--hl); stroke-width: 1.5; }
+.studio .proll.score svg .tabn * { pointer-events: auto; }

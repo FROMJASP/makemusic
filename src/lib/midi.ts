@@ -26,6 +26,8 @@ export interface Note {
   art?: string;
   /** Notatie: de letter die de noot krijgt (0 C tot 6 B, F# als Gb is 4); alleen weergave (notation/spell.ts). */
   spell?: number;
+  /** Tab: zelf gekozen snaar (1 is de hoogste) en fret vanaf de capo; telt alleen zolang hij de toonhoogte geeft (notation/tab.ts). */
+  tab?: { s: number; f: number };
 }
 
 /** Een punt van een expressielijn: `at` in tellen vanaf het begin van de noot. */

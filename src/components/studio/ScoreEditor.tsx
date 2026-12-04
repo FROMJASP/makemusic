@@ -20,6 +20,8 @@ import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { clipBars, keySigSteps, ledgers, pitchAtStep, type Clef, type StaffKind } from "@/lib/notation/layout";
 import { buildScore, moveDiatonic, Q_CHOICES, scoreSettings, type StaffEvent, type TrackScore } from "@/lib/notation/score";
 import { spellPitch, spelledName, withLetter } from "@/lib/notation/spell";
+import { assignTab, defaultTuning, MAX_FRET, otherString, stringPitches } from "@/lib/notation/tab";
+import { TUNINGS, tuningById } from "@/lib/tunings";
 import "./score.css";
 
 type KeySeg = { from: number; to: number; key: Key };
@@ -60,14 +62,23 @@ const clefStep = (c: Clef) => (c === "bass" || c === "bass8vb" ? 6 : 2);
 /** Lengte per cijfertoets, zoals Dorico: 7 hele, 6 halve, 5 kwart, 4 achtste, 3 zestiende, 2 32ste. */
 const LEN_KEYS: Record<string, number> = { "7": 4, "6": 2, "5": 1, "4": 0.5, "3": 0.25, "2": 0.125 };
 
-/** Een noot zonder eigen spelling (na een andere toonhoogte telt de spelling uit de toonsoort weer). */
-function unspell(n: Note): Note {
+/** Een noot zonder eigen spelling. */
+function dropSpell(n: Note): Note {
   const out = { ...n };
   delete out.spell;
   return out;
 }
+/** Na een andere toonhoogte: spelling en tab komen weer uit de toonsoort en de hals. */
+function unspell(n: Note): Note {
+  const out = dropSpell(n);
+  delete out.tab;
+  return out;
+}
 
-type Drag = { x: number; y: number; ids: Set<string>; orig: Note[]; moved: boolean };
+const TSP = 1.5 * SP; // ruimte tussen twee snaren in de tab
+const TAB_CLEF = { 6: "\ue06d", 4: "\ue06e" } as Record<number, string>;
+
+type Drag = { x: number; y: number; ids: Set<string>; orig: Note[]; moved: boolean; timeOnly?: boolean };
 
 export function ScoreEditor({
   track, clip, s, float, followRef, onFloat, onNotes, onScore, onClose, instrument, keys, map, view, onView,
@@ -115,13 +126,21 @@ export function ScoreEditor({
   const to = bars.length ? bars[bars.length - 1].start + bars[bars.length - 1].len : 0;
   const shown = notes.filter((n) => n.start >= from - 1e-9 && n.start < to - 1e-9);
   const byId = new Map(notes.map((n) => [n.id, n]));
-  const staves = buildScore(
-    shown.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, length: n.length, spell: n.spell })),
-    bars,
-    keyAt,
-    score.staff,
-    set,
-  );
+  const scoreIn = shown.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, length: n.length, spell: n.spell }));
+  // Tab (stap 3): snaar en fret per noot, onder de notatie of alleen.
+  const tabMode = score.tab;
+  const tuning = score.tuning ?? defaultTuning(score.staff);
+  // Met tab en een balk op Auto: de sleutel van het instrument (gitaar en bas klinken een octaaf lager), zoals Guitar Pro.
+  const inst = tuningById(tuning).instrument;
+  const staffKind = score.staff ?? (tabMode ? (inst === "bass" ? "bassGuitar" : inst === "guitar" ? "guitar" : "treble") : undefined);
+  const staves = buildScore(scoreIn, bars, keyAt, staffKind, set);
+  const strings = stringPitches(tuning);
+  const capo = score.capo ?? 0;
+  const tabOf = tabMode ? assignTab(shown.map((n) => ({ id: n.id, start: n.start, pitch: n.pitch, tab: n.tab })), strings, capo) : null;
+  const tabStaff = tabMode ? buildScore(scoreIn, bars, keyAt, "treble", set)[0] : null;
+  const noteStaves = tabMode === "only" ? [] : staves;
+  const [tabFocus, setTabFocus] = useState<string | null>(null);
+  const typed = useRef<{ id: string; text: string; t: number } | null>(null);
 
   // ------------------------------------------------------------ maten naast elkaar
   const layout = useMemo(() => {
@@ -145,7 +164,9 @@ export function ScoreEditor({
     return out;
   }, [bars, keys, ppq]);
   const W = (layout.length ? layout[layout.length - 1].x + layout[layout.length - 1].w : 0) + SP * 2;
-  const H = TOP + staves.length * GAP;
+  const tabTop = TOP + noteStaves.length * GAP - (noteStaves.length ? 2 * SP : 0);
+  const yStr = (k: number) => tabTop + (k - 1) * TSP;
+  const H = tabMode ? yStr(strings.length) + 5 * SP : TOP + staves.length * GAP;
   const xOfQ = (q: number) => {
     for (let i = 0; i < bars.length; i++) {
       const b = bars[i];
@@ -202,9 +223,10 @@ export function ScoreEditor({
   };
   const snapQ = (q: number) => Math.round(q / set.q) * set.q;
 
-  const downHead = (e: React.PointerEvent, id: string) => {
+  const downHead = (e: React.PointerEvent, id: string, timeOnly = false) => {
     e.stopPropagation();
     if (e.button !== 0) return;
+    setTabFocus(timeOnly ? id : null);
     bodyRef.current?.focus();
     let ids = sel;
     if (e.shiftKey) {
@@ -220,7 +242,20 @@ export function ScoreEditor({
     const n = byId.get(id);
     if (n) lastLen.current = n.length;
     (e.currentTarget as SVGElement).ownerSVGElement?.setPointerCapture(e.pointerId);
-    setDrag({ x: e.clientX, y: e.clientY, ids, orig: clip.notes, moved: false });
+    setDrag({ x: e.clientX, y: e.clientY, ids, orig: clip.notes, moved: false, timeOnly });
+  };
+  // Een lege plek op een snaar: een nieuwe noot op die snaar, open; daarna een getal typen zet de fret.
+  const downTab = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    bodyRef.current?.focus();
+    const p = svgPoint(e);
+    const k = Math.max(1, Math.min(strings.length, Math.round((p.y - tabTop) / TSP) + 1));
+    const q = Math.max(from, Math.floor(qOfX(p.x) / set.q + 1e-6) * set.q);
+    const n: Note = { id: noteId(), pitch: strings[k - 1] + capo, start: q, length: lastLen.current, vel: 100, tab: { s: k, f: 0 } };
+    setSel(new Set([n.id]));
+    setTabFocus(n.id);
+    typed.current = null;
+    commit([...clip.notes, n]);
   };
   const downStaff = (e: React.PointerEvent, staff: number, clef: Clef) => {
     if (e.button !== 0) return;
@@ -239,15 +274,13 @@ export function ScoreEditor({
     const moved = drag.moved || Math.abs(dx) > 3 || Math.abs(dy) > 3;
     if (!moved) return;
     const dq = e.altKey ? dx / ppq : snapQ(dx / ppq);
-    const steps = Math.round(-dy / (SP / 2));
+    const steps = drag.timeOnly ? 0 : Math.round(-dy / (SP / 2));
     setDraft(
       drag.orig.map((n) => {
         if (!drag.ids.has(n.id)) return n;
         const start = Math.max(0, n.start + dq);
         const pitch = steps ? moveDiatonic(n.pitch, steps, keyAt(n.start), keyAt(start), n.spell) : n.pitch;
-        const out = { ...n, start, pitch };
-        if (pitch !== n.pitch) delete out.spell;
-        return out;
+        return pitch !== n.pitch ? { ...unspell(n), start, pitch } : { ...n, start };
       }),
     );
     if (!drag.moved) setDrag({ ...drag, moved: true });
@@ -264,7 +297,27 @@ export function ScoreEditor({
   const onKey = (e: React.KeyboardEvent) => {
     const mod = e.metaKey || e.ctrlKey;
     let done = true;
-    if (e.key === "Delete" || e.key === "Backspace") {
+    const focusTab = tabFocus && sel.has(tabFocus) ? tabFocus : null;
+    if (focusTab && /^[0-9]$/.test(e.key) && !mod && !e.altKey) {
+      // Een getal typen zet de fret op de snaar van de noot (twee cijfers kort na elkaar: 12).
+      const t = e.timeStamp;
+      const prev = typed.current;
+      let text = prev && prev.id === focusTab && t - prev.t < 800 && prev.text.length < 2 ? prev.text + e.key : e.key;
+      if (Number(text) > MAX_FRET - capo) text = e.key;
+      typed.current = { id: focusTab, text, t };
+      const cur = tabOf?.get(focusTab);
+      if (cur) {
+        const f = Number(text);
+        commit(clip.notes.map((n) => (n.id === focusTab ? { ...dropSpell(n), pitch: strings[cur.s - 1] + capo + f, tab: { s: cur.s, f } } : n)));
+      }
+    } else if (tabOf && e.altKey && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      // Naar een andere snaar met hetzelfde geluid (omhoog is een hogere snaar).
+      edit((n) => {
+        const cur = tabOf.get(n.id);
+        const next = cur ? otherString(n.pitch, cur, e.key === "ArrowUp" ? -1 : 1, strings, capo) : null;
+        return next ? { ...n, tab: next } : n;
+      });
+    } else if (e.key === "Delete" || e.key === "Backspace") {
       if (sel.size) commit(clip.notes.filter((n) => !sel.has(n.id)));
       setSel(new Set());
     } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
@@ -285,7 +338,10 @@ export function ScoreEditor({
       const dotted = (l: number) => isDotted(l);
       edit((n) => ({ ...n, length: dotted(n.length) ? (n.length * 2) / 3 : n.length * 1.5 }));
       lastLen.current = dotted(lastLen.current) ? (lastLen.current * 2) / 3 : lastLen.current * 1.5;
-    } else if (e.key === "Escape") setSel(new Set());
+    } else if (e.key === "Escape") {
+      setSel(new Set());
+      setTabFocus(null);
+    }
     else if (mod && e.key.toLowerCase() === "a") setSel(new Set(shown.map((n) => n.id)));
     else done = false;
     if (done) {
@@ -307,10 +363,10 @@ export function ScoreEditor({
       const spell = alt.letter === plain.letter ? undefined : alt.letter;
       items.push({
         label: SC.spellAs(spelledName(alt).replace(/-?\d+$/, "")),
-        onClick: () => commit(clip.notes.map((x) => (x.id !== id ? x : spell !== undefined ? { ...unspell(x), spell } : unspell(x)))),
+        onClick: () => commit(clip.notes.map((x) => (x.id !== id ? x : spell !== undefined ? { ...dropSpell(x), spell } : dropSpell(x)))),
       });
     }
-    if (n.spell !== undefined) items.push({ label: SC.defaultSpelling, onClick: () => commit(clip.notes.map((x) => (x.id === id ? unspell(x) : x))) });
+    if (n.spell !== undefined) items.push({ label: SC.defaultSpelling, onClick: () => commit(clip.notes.map((x) => (x.id === id ? dropSpell(x) : x))) });
     items.push({ kind: "sep" }, { label: SC.remove, onClick: () => commit(clip.notes.filter((x) => !(sel.has(x.id) || x.id === id))) });
     menu.open(e, items);
   };
@@ -360,7 +416,7 @@ export function ScoreEditor({
   // ------------------------------------------------------------ tekenen
   const ink = (id: string) => (sel.has(id) ? "on" : byId.get(id)?.mute ? "mute" : "");
   const drawn: React.ReactNode[] = [];
-  staves.forEach((st, si) => {
+  noteStaves.forEach((st, si) => {
     const yTop = yOf(si, 8);
     const yBot = yOf(si, 0);
     // Lijnen en een vlak om in te klikken.
@@ -393,10 +449,47 @@ export function ScoreEditor({
       drawEvents(st.bars[bi], si, bi);
     });
   });
-  if (staves.length === 2) {
+  if (noteStaves.length === 2) {
     // Piano: één streep over beide balken voor elke maat.
     layout.forEach((L, bi) => drawn.push(<path key={`gb${bi}`} className="scbar" d={`M${L.x + L.w} ${yOf(0, 0)}V${yOf(1, 8)}`} />));
     drawn.push(<path key="gbs" className="scbar" d={`M${SP} ${yOf(0, 8)}V${yOf(1, 0)}`} />);
+  }
+
+  if (tabMode && tabOf && tabStaff) {
+    const y0 = yStr(1);
+    const y1 = yStr(strings.length);
+    drawn.push(
+      <rect key="tabhit" className="schit" x={0} y={y0 - TSP / 2} width={W} height={y1 - y0 + TSP} onPointerDown={downTab} />,
+      <path key="tabln" className="scline" d={strings.map((_, k) => `M${SP} ${yStr(k + 1)}H${W - SP}`).join("")} />,
+      <text key="tabcl" className="scg" x={layout[0] ? layout[0].x + 0.6 * SP : SP} y={(y0 + y1) / 2}>{TAB_CLEF[strings.length >= 6 ? 6 : 4]}</text>,
+    );
+    layout.forEach((L, bi) => drawn.push(<path key={`tb${bi}`} className={`scbar ${bi === bars.length - 1 ? "end" : ""}`} d={`M${L.x + L.w} ${y0}V${y1}`} />));
+    tabStaff.bars.forEach((evs, bi) =>
+      evs.forEach((e) => {
+        // Het vervolg van een boog krijgt geen getal (zoals Guitar Pro).
+        if (e.cont) return;
+        const x = xOfQ(bars[bi].start + e.at) + HEAD / 2;
+        for (const h of e.heads) {
+          const pos = tabOf.get(h.id);
+          if (!pos) continue;
+          const y = yStr(pos.s);
+          const w = String(pos.f).length * 0.75 * SP + 0.5 * SP;
+          drawn.push(
+            <g
+              key={`tn${h.id}`}
+              className={`tabn ${ink(h.id)} ${tabFocus === h.id ? "focus" : ""}`}
+              data-id={h.id}
+              data-tab={`${pos.s}/${pos.f}`}
+              onPointerDown={(ev) => downHead(ev, h.id, true)}
+              onContextMenu={(ev) => headMenu(ev, h.id)}
+            >
+              <rect x={x - w / 2} y={y - 0.75 * SP} width={w} height={1.5 * SP} rx={2} />
+              <text x={x} y={y} textAnchor="middle" dominantBaseline="central">{pos.f}</text>
+            </g>,
+          );
+        }
+      }),
+    );
   }
 
   function drawEvents(events: StaffEvent[], si: number, bi: number) {
@@ -570,6 +663,30 @@ export function ScoreEditor({
           ))}
           <button className={`b dark ${set.tuplets ? "on" : ""}`} title={SC.triplets} aria-pressed={set.tuplets} onClick={() => onScore({ ...score, tuplets: !set.tuplets })}>3</button>
         </span>
+        <button
+          className={`b dark ${tabMode ? "on" : ""}`}
+          title={SC.tab}
+          onClick={(e) =>
+            menu.open(e, [
+              {
+                kind: "choice",
+                label: SC.tab,
+                options: [
+                  { label: SC.tabOff, value: "" },
+                  { label: SC.tabWith, value: "with" },
+                  { label: SC.tabOnly, value: "only" },
+                ],
+                value: tabMode ?? "",
+                onPick: (v) => onScore({ ...score, tab: v ? (v as "with" | "only") : undefined }),
+              },
+              { kind: "choice", label: SC.capo, options: [0, 1, 2, 3, 4, 5, 7].map((c) => ({ label: String(c), value: c })), value: capo, onPick: (v) => onScore({ ...score, capo: Number(v) || undefined }) },
+              { kind: "title", label: SC.tuning },
+              ...TUNINGS.map((t) => ({ label: t.name.en, checked: t.id === tuning, onClick: () => onScore({ ...score, tuning: t.id }) })),
+            ])
+          }
+        >
+          {SC.tab}
+        </button>
         <button className={`b dark ${set.clean ? "on" : ""}`} title={SC.clean} aria-pressed={set.clean} onClick={() => onScore({ ...score, clean: !set.clean })}>
           <svg width="14" height="10" viewBox="0 0 14 10" aria-hidden><path d="M1 3h5M8 3h5M1 7h12" stroke="currentColor" strokeWidth="1.4" /></svg>
         </button>
@@ -578,7 +695,7 @@ export function ScoreEditor({
         <button className="b dark" title={float ? s.dockBottom : s.popOut} onClick={() => (float ? onFloat(null) : popOut())}>{float ? "▁" : "⧉"}</button>
         <button className="b dark" title={s.close} onClick={onClose}>×</button>
       </div>
-      <div className="scbody" ref={bodyRef} tabIndex={0} title={SC.hint} onKeyDown={onKey}>
+      <div className="scbody" ref={bodyRef} tabIndex={0} title={tabMode ? SC.tabHint : SC.hint} onKeyDown={onKey}>
         <svg width={W} height={H} onPointerMove={move} onPointerUp={up} style={{ ["--nc" as string]: track.color ?? "var(--hl)" }}>
           {drawn}
           <line ref={headRef} className="schead" x1={0} x2={0} y1={TOP - 5 * SP} y2={H - 2 * SP} style={{ display: "none" }} />

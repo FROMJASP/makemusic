@@ -11,5 +11,12 @@ export const SC = {
   spellAs: (name: string) => `Spell as ${name}`,
   defaultSpelling: "Default spelling",
   remove: "Delete",
+  tab: "Tab",
+  tabOff: "Off",
+  tabWith: "With notation",
+  tabOnly: "Tab only",
+  tuning: "Tuning",
+  capo: "Capo",
+  tabHint: "Type a number to set the fret. Alt+Shift+arrow moves the note to another string.",
   hint: "Click to add a note. Drag to move. 2 to 7 set the length, . a dot, arrows move, Alt+arrow a half step.",
 };

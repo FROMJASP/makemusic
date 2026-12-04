@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.157.0",
+    title: "Tab for guitar and bass",
+    items: [
+      "Turn on Tab in the score and every note gets a string and a fret, under the notation or on its own. Chords stay in one hand and lines stay in position, like a guitarist would play them.",
+      "Pick a tuning (drop D, DADGAD, open G, bass with four or five strings, ukulele) and a capo, and the tab follows.",
+      "Click a number and type a fret, move a note to another string with Alt+Shift+arrow, or click an empty string to write straight into the tab.",
+    ],
+    media: [{ src: "/devlog/tab.jpg", alt: "A guitar part with notation in the guitar clef and tab numbers below it" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.156.0",
     title: "See and edit MIDI as a score",
     items: [
