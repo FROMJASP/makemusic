@@ -126,13 +126,14 @@ import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
 import { cleanEditMode, closeGaps, shiftAfter, type EditModeSet } from "@/lib/editMode";
+import { edgeFor, partnersOf, type Span } from "@/lib/editGroups";
 import { cleanTyping, mergeRecorded, mergeTarget, type TypingState } from "@/lib/midiRecord";
 import { noteIn } from "@/lib/noteInput";
 import { MusicalTyping } from "./MusicalTyping";
-import { cleanNudge, clipEndTo, DEFAULT_FPS, DEFAULT_NUDGE, formatBars, formatPos, formatSec, nudgeAt, nudgeClip, nudgeClipContent, nudgeClipEdge, nudgeContent, nudgeEdge, nudgeLabel, nudgeRegion, NUDGE_CHOICES, parseDur, parseLengthEnd, parsePos, sameNudge, spotOffset, spotRegion, spotRegionEnd, type NudgeStep } from "@/lib/nudge";
+import { clipStartTo, cleanNudge, clipEndTo, DEFAULT_FPS, DEFAULT_NUDGE, formatBars, formatPos, formatSec, nudgeAt, nudgeClip, nudgeClipContent, nudgeClipEdge, nudgeContent, nudgeEdge, nudgeLabel, nudgeRegion, NUDGE_CHOICES, parseDur, parseLengthEnd, parsePos, sameNudge, spotOffset, spotRegion, spotRegionEnd, type NudgeStep } from "@/lib/nudge";
 import { SPOT } from "@/i18n/spot";
 import { SpotPanel, type SpotRow } from "./SpotPanel";
-import { barAfterFile, growToFit, crossfade, placeWithXfade, keepParts, heardRegions, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, type RegionTime } from "@/lib/regions";
+import { barAfterFile, growToFit, crossfade, placeWithXfade, keepParts, heardRegions, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, trimEnd as trimRegionEnd, trimStart as trimRegionStart, type RegionTime } from "@/lib/regions";
 import { parseSemitones, pitchLabel, STRETCH } from "@/i18n/stretch";
 import { QZ } from "@/i18n/quantize";
 import { clearMarkers, hasMarkers, quantize as quantizeAudio, transientsIn } from "@/lib/audioQuantize";
@@ -1850,7 +1851,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const keyC = (trackId: string, id: string) => `c:${trackId}:${id}`;
   /** Een stuk aangeklikt: met Shift/Ctrl/Cmd erbij of eraf, anders alleen dit. */
   function pickItem(key: string) {
-    if (!addMods.current) return setMulti(new Set());
+    if (!addMods.current) {
+      // Een lid van een groep met "samen bewerken": de stukken op de andere leden in dezelfde tijd gaan mee.
+      const p = editPartners(key);
+      return setMulti(p.length ? new Set([key, ...p]) : new Set());
+    }
     setMulti((m) => {
       const n = new Set(m);
       const cur = selRegion ? keyR(selRegion.trackId, selRegion.id) : selClip ? keyC(selClip.trackId, selClip.id) : null;
@@ -1861,6 +1866,51 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
   }
   const inMulti = (key: string) => multi.size > 1 && multi.has(key);
+  /** Bewerkgroepen (regions stap 6): de stukken op de andere leden van de groep die met `key` meegaan. */
+  function editPartners(key: string): string[] {
+    const groupOf = (tid: string) => {
+      const g = groupIdOf(tid);
+      return g && tracks.find((t) => t.id === g)?.editTogether ? g : null;
+    };
+    const spans: Span[] = [];
+    for (const t of tracks) {
+      if (!groupOf(t.id)) continue;
+      for (const r of regionsOf(data, takes, t.id, firstTrackId)) spans.push({ key: keyR(t.id, r.id), track: t.id, start: r.start, end: regionEnd(r, rtime) });
+      for (const c of clipsIn(data, t.id)) spans.push({ key: keyC(t.id, c.id), track: t.id, start: c.start, end: c.start + c.bars });
+    }
+    const item = spans.find((x) => x.key === key);
+    return item ? partnersOf(item, spans, groupOf) : [];
+  }
+  /** Een rand verzet op een stuk uit de selectie: de andere gekozen stukken krijgen dezelfde rand (bewerkgroepen). */
+  function trimMulti(srcKey: string, edge: "start" | "end", to: number, nextR: Region | null, nextC: AnyClip | null) {
+    update((dd) => {
+      const rtD = rtimeOf(dd);
+      for (const k of multi) {
+        const [kind, tid, id] = k.split(":");
+        if (kind === "r") {
+          const list = regionsOf(dd, takesRef.current, tid, firstTrackId);
+          dd.regions = {
+            ...(dd.regions ?? {}),
+            [tid]: list.map((x) => {
+              if (x.id !== id || x.locked) return x;
+              if (k === srcKey && nextR) return nextR;
+              const e = edgeFor(edge, to, { start: x.start, end: regionEnd(x, rtD) });
+              if (e === null) return x;
+              return edge === "start" ? trimRegionStart(x, e, rtD) : trimRegionEnd(x, e, rtD, sourceSeconds(x.takeId));
+            }),
+          };
+        } else {
+          putClips(dd, tid, clipsIn(dd, tid).map((c) => {
+            if (c.id !== id) return c;
+            if (k === srcKey && nextC) return nextC;
+            const e = edgeFor(edge, to, { start: c.start, end: c.start + c.bars });
+            if (e === null) return c;
+            return edge === "start" ? clipStartTo(c, e, timeMap(dd)) : clipEndTo(c, e);
+          }));
+        }
+      }
+    }, "Trim");
+  }
   /** Hoe ver een geselecteerd stuk meeschuift terwijl een ander gesleept wordt. */
   const followOf = (key: string) => (groupDrag && groupDrag.key !== key && inMulti(key) ? groupDrag.d : 0);
   /** Alles in de selectie `d` maten verschuiven, in één wijziging. */
@@ -4271,14 +4321,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   function splitAtCursor() {
     const cuts = sel ? [sel.from, sel.to] : [cursor];
     const audio = tracks.filter((t) => (t.kind ?? "audio") === "audio");
-    const targets = !sel && selRegion ? audio.filter((t) => t.id === selRegion.trackId) : !sel && selClip ? [] : audio;
+    // Meer stukken gekozen (een bewerkgroep of Shift-klik): die allemaal op de cursor.
+    const only = !sel && multi.size > 1 ? multi : null;
+    const has = (kind: string, tid: string) => !!only && [...only].some((k) => k.startsWith(`${kind}:${tid}:`));
+    const targets = only ? audio.filter((t) => has("r", t.id)) : !sel && selRegion ? audio.filter((t) => t.id === selRegion.trackId) : !sel && selClip ? [] : audio;
     let middle: { trackId: string; id: string } | null = null;
     for (const tr of targets) {
       let list = regionsOf(data, takes, tr.id, firstTrackId);
       let changed = false;
       for (const at of cuts) {
         const hit = list.find((r) =>
-          (!sel && selRegion ? r.id === selRegion.id : true) && at > r.start + 1e-9 && at < regionEnd(r, rtime) - 1e-9,
+          (only ? only.has(keyR(tr.id, r.id)) : !sel && selRegion ? r.id === selRegion.id : true) && at > r.start + 1e-9 && at < regionEnd(r, rtime) - 1e-9,
         );
         if (!hit) continue;
         const newId = crypto.randomUUID();
@@ -4294,12 +4347,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
     // Drumblokken knippen op dezelfde plekken; het rechterdeel speelt het patroon verder.
     let midClip: { trackId: string; id: string } | null = null;
-    const drumTargets = tracks.filter((t) => isClipTrack(t) && (sel || (selClip ? selClip.trackId === t.id : !selRegion)));
+    const drumTargets = tracks.filter((t) => isClipTrack(t) && (only ? has("c", t.id) : sel || (selClip ? selClip.trackId === t.id : !selRegion)));
     for (const tr of drumTargets) {
       let list = [...clipsIn(data, tr.id)];
       let changed = false;
       for (const at of cuts) {
-        const hit = list.find((c) => (!sel && selClip ? c.id === selClip.id : true) && at > c.start + 1e-9 && at < c.start + c.bars - 1e-9);
+        const hit = list.find((c) => (only ? only.has(keyC(tr.id, c.id)) : !sel && selClip ? c.id === selClip.id : true) && at > c.start + 1e-9 && at < c.start + c.bars - 1e-9);
         const parts = hit && splitClip(hit, at, crypto.randomUUID(), tmap);
         if (!parts) continue;
         list = [...list.filter((c) => c.id !== hit.id), ...parts].sort((p, q) => p.start - q.start);
@@ -7335,6 +7388,7 @@ tb("grid") && (
                         ...(isGroup
                           ? ([
                               { kind: "sep" },
+                              { label: s.editTogether, checked: !!tr.editTogether, hint: s.editTogetherHint, onClick: () => updateTrack(tr.id, (x) => void (x.editTogether ? delete x.editTogether : (x.editTogether = true))) },
                               { label: s.ungroup, hint: s.ungroupHint, onClick: () => ungroup(tr.id) },
                             ] as MenuItem[])
                           : ([
@@ -7616,6 +7670,7 @@ tb("grid") && (
                                 setGroupDrag(null);
                                 return;
                               }
+                              if (inMulti(keyC(tr.id, c.id)) && (next.start !== c.start || next.bars !== c.bars)) return trimMulti(keyC(tr.id, c.id), next.start !== c.start ? "start" : "end", next.start !== c.start ? next.start : next.start + next.bars, null, next);
                               if (editMode.shuffle && (next.start !== c.start || next.bars !== c.bars)) return shuffleClip(tr.id, c, next);
                               setSelClip({ trackId: tr.id, id: next.id });
                               editAnyClips(tr.id, (l) => placeClip(l.filter((x) => x.id !== next.id), next, tmap));
@@ -7733,6 +7788,7 @@ tb("grid") && (
                             setGroupDrag(null);
                             return;
                           }
+                          if (inMulti(keyC(tr.id, c.id)) && (next.start !== c.start || next.bars !== c.bars)) return trimMulti(keyC(tr.id, c.id), next.start !== c.start ? "start" : "end", next.start !== c.start ? next.start : next.start + next.bars, null, next);
                           if (editMode.shuffle && (next.start !== c.start || next.bars !== c.bars)) return shuffleClip(tr.id, c, next);
                           setSelClip({ trackId: tr.id, id: next.id });
                           editClips(tr.id, (l) => placeClip(l.filter((x) => x.id !== next.id), next, tmap));
@@ -7815,6 +7871,10 @@ tb("grid") && (
                           if (mode === "move" && inMulti(keyR(tr.id, r.id))) {
                             moveMulti(next.start - r.start);
                             setGroupDrag(null);
+                            return;
+                          }
+                          if ((mode === "trimStart" || mode === "trimEnd") && inMulti(keyR(tr.id, r.id))) {
+                            trimMulti(keyR(tr.id, r.id), mode === "trimStart" ? "start" : "end", mode === "trimStart" ? next.start : regionEnd(next, rtime), next, null);
                             return;
                           }
                           if (editMode.shuffle && (mode === "move" || mode === "trimStart" || mode === "trimEnd" || mode === "stretchStart" || mode === "stretchEnd")) {

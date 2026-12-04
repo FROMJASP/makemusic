@@ -11,7 +11,7 @@ en push die claim meteen (alleen dit bestand). Haal je regel weg als je klaar be
 | Chat MacBook | telefoon en tablet (`docs/remote.md`) | `remote/`, `src/app/(remote)`, `RemoteHost.tsx`, `src-tauri/src/remote.rs` | vul in | 4-12 |
 | Chat MacBook | audio kwantiseren en transiënten (`docs/quantize.md`) | `transients.*`, LaneCanvas (markers), regions.ts | vul in | 3-12 |
 | Chat MacBook | ARA 2 | | | |
-| Chat Mini | regions (`docs/regions-ux.md`) stap 1 tot 3 klaar (0.87.0, 0.90.0, 0.91.0, 0.92.0, 0.94.0); regions stap 4 en 5 klaar (0.96.0, 0.98.0); piano roll stap 2 tot 4 en 5a klaar (0.93.0, 0.95.0, 0.97.0, 0.99.0); nu regions stap 6 (bewerkgroepen), daarna piano roll stap 5b | RegionClip.tsx, regionLook.tsx, regions.css, regions.ts, LaneCanvas (regions), regionmenu en inspector in EditWindow; PianoRoll.tsx, CcLane.tsx, midiCc.ts, noteEdit.ts, midi.ts, MidiClip.tsx | 0.99.0 | 4-12 |
+| Chat Mini | regions (`docs/regions-ux.md`) stap 1 tot 3 klaar (0.87.0, 0.90.0, 0.91.0, 0.92.0, 0.94.0); regions stap 4 en 5 klaar (0.96.0, 0.98.0); regions stap 6 klaar (0.100.0); piano roll stap 2 tot 4 en 5a klaar (0.93.0, 0.95.0, 0.97.0, 0.99.0); nu piano roll stap 5b (Capture MIDI, takebanen) | RegionClip.tsx, regionLook.tsx, regions.css, regions.ts, LaneCanvas (regions), regionmenu en inspector in EditWindow; PianoRoll.tsx, CcLane.tsx, midiCc.ts, noteEdit.ts, midi.ts, MidiClip.tsx | 0.100.0 | 4-12 |
 
 Klopt een regel niet meer, pas hem dan aan. Weet je het niet zeker, vraag het Jasper.
 

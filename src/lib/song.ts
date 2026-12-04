@@ -89,6 +89,8 @@ export interface TrackSpec {
   midiIn?: string;
   /** Het id van de groep waar dit spoor in speelt (in plaats van de master). */
   group?: string;
+  /** Bij een groep: de leden samen bewerken (stap 6 van docs/regions-ux.md, src/lib/editGroups.ts). */
+  editTogether?: boolean;
   /** Bij een groep: de leden ingeklapt in het Edit-venster. */
   collapsed?: boolean;
   /** De drumsequencer van dit spoor: de pads (met hun GM-noot) en de patronen van de patroonblokken. */

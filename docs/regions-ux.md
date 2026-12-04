@@ -80,7 +80,8 @@ Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templa
 5. **Bewerkstanden**: Slip (zoals nu), Shuffle/ripple (per spoor of alle sporen), Grid relatief; een knop in de
    gereedschapsbalk. Gebouwd 0.98.0 (`editMode.ts`, knop naast het raster).
 6. **Bewerkgroepen**: een groep (we hebben ze al als bus) kan ook "samen bewerken": knippen, verschuiven,
-   bijsnijden, fades en quantize gaan op alle leden tegelijk, fasevast.
+   bijsnijden, fades en quantize gaan op alle leden tegelijk, fasevast. Gebouwd 0.100.0 (`editGroups.ts`, "Edit together"
+   op de groepskop); fades nog niet.
 7. **Samenvoegen** (heal als het naadloos is, anders consolideren tot een nieuw bestand), **bijsnijden tot
    selectie of cursor**, **stilte strippen**, **tab to transient** en **snappen op nuldoorgang**. Transiënten
    hebben we al (`src/lib/transients.ts`).

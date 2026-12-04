@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.100.0",
+    title: "Edit groups",
+    items: [
+      "Right-click a group and turn on Edit together: click a region or clip on one member and the pieces on the other members at the same time are selected with it.",
+      "Moving, trimming, splitting and deleting then happen on all of them at once, so a multi-miked drum kit or a doubled guitar stays in phase.",
+    ],
+    media: [{ src: "/devlog/editgroups.jpg", alt: "Two tracks in a group with Edit together on, their clips selected together" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.99.0",
     title: "Musical typing and step input",
     items: [

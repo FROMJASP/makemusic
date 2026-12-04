@@ -614,6 +614,13 @@ nooit een tweede.
   (TEMPLATE_REV 15): OhMyDAW Mod+Alt+R en Mod+Alt+Shift+R, Pro Tools F1 Shuffle en F2 Slip, REAPER Alt+P en Alt+Shift+P;
   macOS-menu Edit met vinkjes. Undo-namen "Shuffle region/trim/clip/delete/clear". Test: `.qa-out/site/editmode.mjs`
   (`DEVLOG=1`) en `editmode-audio.mjs`.
+  **Stap 6, bewerkgroepen** (app 0.100.0): `TrackSpec.editTogether` op een groep (rechtsklik op de groepskop, "Edit
+  together"). Rekenwerk in `src/lib/editGroups.ts` (`partnersOf`: stukken op de andere leden die in de tijd overlappen,
+  `edgeFor`; in `verify:theory`, `scripts/verify-editgroups.ts`). Een klik op een region of blok van een lid kiest die
+  partners mee in `multi` (`pickItem`, `editPartners`), dus verplaatsen, Delete en Mod+E (`splitAtCursor` knipt alles in
+  `multi`) gaan op alle leden; bijsnijden van een stuk in `multi` zet dezelfde rand op de partners (`trimMulti`, undo
+  "Trim"). Quantize nam groepsleden al mee (`quantizeTargets`). Nog niet: fades op de partners. Test:
+  `.qa-out/site/editgroups.mjs` (`DEVLOG=1`).
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte
