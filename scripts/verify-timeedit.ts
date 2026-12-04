@@ -8,7 +8,7 @@ import type { SongData } from "../src/lib/song";
 import { timeMap, TimeMap, type TempoPoint } from "../src/lib/tempoMap";
 import {
   insertBars, insertClips, insertMeters, insertPoints, insertRegions, insertTempos, insertTime, mapInsert, mapRemove, RAMP_GAP,
-  rangeAfterRemove, removeBars, removeClips, removeMeters, removePoints, removeRegions, removeTempos, removeTime, wholeBars,
+  rangeAfterRemove, removeBars, removeClips, removeMeters, removePoints, removeRegions, removeTempos, removeTime, rippleMarksClose, rippleMarksShift, wholeBars,
 } from "../src/lib/timeEdit";
 
 let failures = 0;
@@ -187,6 +187,45 @@ d.tempos = [{ bar: 1, bpm: 90 }];
 removeTime(d, 0, 2, { rt, newId: () => "z" });
 check("weg vanaf 0: bpm", d.bpm, 90);
 check("weg vanaf 0: punten", d.tempos, []);
+
+// ---------------------------------------------------------------- Shuffle: markeringen mee
+const shuf = (): SongData => {
+  const d = song();
+  d.bpm = 120;
+  d.tempos = [{ bar: 3, bpm: 100 }];
+  d.tracks = [
+    { id: "a", name: "A", channel: 0, armed: false, automation: { volume: [P(0, 0), P(4, -8)] } },
+    { id: "b", name: "B", channel: 1, armed: false, automation: { volume: [P(2, 5)] } },
+  ];
+  d.notes = [{ id: "ly", name: "Lyrics", doc: { type: "doc", content: [{ type: "paragraph", attrs: { at: 3 } }] } }];
+  return d;
+};
+// Op dit spoor (a) een halve maat later vanaf 1: alleen de lijn van a, geen tempo, delen of notities.
+let sd = shuf();
+rippleMarksShift(sd, 1, 0.5, false, ["a"]);
+check("shuffle spoor: lijn a", sd.tracks![0].automation!.volume, [P(0, 0), P(1, -2), P(1.5, -2), P(4.5, -8)]);
+check("shuffle spoor: lijn b blijft", sd.tracks![1].automation!.volume, [P(2, 5)]);
+check("shuffle spoor: tempo blijft", sd.tempos, [{ bar: 3, bpm: 100 }]);
+// Op alle sporen een halve maat: tempo en notities mee, delen niet (geen hele maat).
+sd = shuf();
+rippleMarksShift(sd, 1, 0.5, true, ["a"]);
+check("shuffle alles: tempo", sd.tempos, [{ bar: 3.5, bpm: 100 }]);
+check("shuffle alles: notitie", sd.notes![0].doc.content![0].attrs!.at, 3.5);
+check("shuffle alles: lijn b", sd.tracks![1].automation!.volume, [P(2.5, 5)]);
+check("shuffle alles: delen blijven", shape(sd), ["A:C,F", "B:G,Am"]);
+// Op alle sporen een hele maat eraf vanaf 2 (een region een maat naar links of korter): delen ook.
+sd = shuf();
+rippleMarksShift(sd, 3, -1, true, ["a"]);
+check("shuffle terug: tempo", sd.tempos, [{ bar: 2, bpm: 100 }]);
+check("shuffle terug: delen", shape(sd), ["A:C,F", "B:Am"]);
+// Gaten dicht (weghalen in Shuffle), twee gaten op alle sporen: 1-2 en 2,5-3.
+sd = shuf();
+rippleMarksClose(sd, [{ from: 2.5, to: 3 }, { from: 1, to: 2 }], true, ["a"]);
+check("gaten: tempo", sd.tempos, [{ bar: 1.5, bpm: 100 }]);
+check("gaten: notitie", sd.notes![0].doc.content![0].attrs!.at, 1.5);
+check("gaten: een hele maat weg uit de delen, de halve niet", shape(sd), ["A:C", "B:G,Am"]);
+// Lijn van a na de gaten: wat op 4 stond (-8) staat nu op 2,5.
+check("gaten: lijn a op het eind", valueAt(sd.tracks![0].automation!.volume, 2.5), -8);
 
 if (failures) {
   console.log(`\n${failures} controle(s) mislukt (tijd invoegen en weghalen).`);

@@ -606,8 +606,10 @@ nooit een tweede.
   Shuffle (ripple): verplaatsen en bijsnijden van een region of blok schuift alles wat op of na zijn oude eind begint even ver
   mee (`shuffleRegion`, `shuffleClip`; bijsnijden aan het begin houdt het begin vast, zoals Pro Tools), weghalen en Delete met
   een tijdselectie schuiven de gaten dicht (`shuffleDelete`, `clearRange`; op alle sporen telt een gat op dezelfde plek één
-  keer). Op dit spoor of op alle sporen met regions of blokken (`rippleIds`); markers, tempo en automation schuiven nog niet
-  mee (dat is stap 8). Vergrendelde regions schuiven gewoon mee. Relatief raster: verplaatsen in hele rasterstappen vanaf
+  keer). Op dit spoor of op alle sporen met regions of blokken (`rippleIds`). Sinds 0.137.0 roepen `rippleShift` en
+  `rippleClose` ook `rippleMarksShift`/`rippleMarksClose` (timeEdit.ts) aan: automation van de sporen, met alle sporen ook
+  master-automation, tempo, notities, video en lus, delen en maatsoort alleen bij hele maten (test
+  `.qa-out/site/shufflemarks.mjs`). Vergrendelde regions schuiven gewoon mee. Relatief raster: verplaatsen in hele rasterstappen vanaf
   waar het stuk lag (`gridRel` op RegionClip, MidiClipView, DrumClipView). Knop `.editmode` in het rasterblok van de balk
   (klik: menu Slip, Shuffle, Shuffle all tracks, Relative grid; rechtsklik wisselt Slip en Shuffle; licht op in Shuffle);
   het relatieve raster ook onderin het rastermenu. Commando's `editSlip`, `editShuffle`, `editRippleAll`, `gridRelative`

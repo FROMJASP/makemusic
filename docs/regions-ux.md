@@ -82,7 +82,9 @@ Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templa
    maat.tel.tick, m:ss.mmm of uu:mm:ss:ff (framerate van het project of de video, zonder drop frame, de omkering van wat
    typen leest), per project bewaard (`StudioState.spotView`). Gebouwd 0.96.0 (`nudge.ts`, `SpotPanel.tsx`).
 5. **Bewerkstanden**: Slip (zoals nu), Shuffle/ripple (per spoor of alle sporen), Grid relatief; een knop in de
-   gereedschapsbalk. Gebouwd 0.98.0 (`editMode.ts`, knop naast het raster).
+   gereedschapsbalk. Sinds 0.137.0 schuiven markeringen mee (`rippleMarksShift`, `rippleMarksClose` in timeEdit.ts):
+   Shuffle op een spoor neemt de automation van dat spoor mee; Shuffle op alle sporen ook de master-automation, tempo,
+   notities met een plek, video en lus, en delen en maatsoorten als het stuk tijd uit hele maten bestaat. Gebouwd 0.98.0 (`editMode.ts`, knop naast het raster).
 6. **Bewerkgroepen**: een groep (we hebben ze al als bus) kan ook "samen bewerken": knippen, verschuiven,
    bijsnijden, fades en quantize gaan op alle leden tegelijk, fasevast. Fades sinds 0.128.0 (`fadeFor`): een fade slepen
    op een lid zet hem ook op de andere leden, op dezelfde plek in de tijd (een fade-in eindigt waar die van het gesleepte

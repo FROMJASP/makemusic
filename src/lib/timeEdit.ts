@@ -355,3 +355,77 @@ export function wholeBars(from: number, to: number): { from: number; to: number 
   const a = Math.max(0, Math.round(from));
   return { from: a, to: Math.max(a + 1, Math.round(to)) };
 }
+
+// ---------------------------------------------------------------- Shuffle: markeringen mee (lijst punt 6)
+//
+// De bewerkstand Shuffle (editMode.ts) schuift regions en blokken al. Deze twee doen de rest, op dezelfde plekken:
+// de automation van de betrokken sporen, en met Shuffle op alle sporen ook de master-automation, tempo, notities met
+// een plek, de video en de oude lus. Delen (markers met akkoorden) en maatsoorten liggen in hele maten: die gaan alleen
+// mee als het stuk tijd uit hele maten bestaat. Plekken mogen hier een deel van een maat zijn.
+
+const whole = (x: number) => Math.abs(x - Math.round(x)) < 1e-6;
+
+function marksInsert(d: SongData, at: number, n: number, all: boolean, tracks: readonly string[]): void {
+  if (n <= 1e-9) return;
+  const on = new Set(tracks);
+  if (d.tracks) d.tracks = d.tracks.map((t) => ((all || on.has(t.id)) && t.automation ? { ...t, automation: mapAutomation(t.automation, (p) => insertPoints(p, at, n)) } : t));
+  if (!all) return;
+  const map = timeMap(d);
+  if (d.mix?.masterAutomation) d.mix = { ...d.mix, masterAutomation: mapAutomation(d.mix.masterAutomation, (p) => insertPoints(p, at, n)) };
+  if (map.tempos.length) d.tempos = insertTempos(map, at, n);
+  if (whole(at) && whole(n)) {
+    if (map.meters.length) d.meters = insertMeters(map, Math.round(at), Math.round(n));
+    insertBars(d, Math.round(at), Math.round(n));
+  }
+  if (d.notes) d.notes = d.notes.map((x) => ({ ...x, doc: mapNoteDoc(x.doc, (p) => mapInsert(p, at, n, true)) }));
+  if (d.loop) d.loop = rangeAfterInsert(d.loop, at, n);
+  if (d.video) {
+    const vb = map.bar(d.video.start);
+    const nb = mapInsert(vb, at, n);
+    if (nb !== vb) d.video = { ...d.video, start: timeMap(d).sec(nb) };
+  }
+}
+
+function marksRemove(d: SongData, from: number, to: number, all: boolean, tracks: readonly string[]): void {
+  from = Math.max(0, from);
+  if (to - from <= 1e-9) return;
+  const on = new Set(tracks);
+  if (d.tracks) d.tracks = d.tracks.map((t) => ((all || on.has(t.id)) && t.automation ? { ...t, automation: mapAutomation(t.automation, (p) => removePoints(p, from, to)) } : t));
+  if (!all) return;
+  const map = timeMap(d);
+  if (d.mix?.masterAutomation) d.mix = { ...d.mix, masterAutomation: mapAutomation(d.mix.masterAutomation, (p) => removePoints(p, from, to)) };
+  if (map.tempos.length || from <= 0) {
+    const bpm = bpmAfterRemove(map, from, to);
+    d.tempos = removeTempos(map, from, to);
+    if (bpm !== map.bpm) d.bpm = Math.round(bpm * 1000) / 1000;
+  }
+  if (whole(from) && whole(to)) {
+    if (map.meters.length) d.meters = removeMeters(map, Math.round(from), Math.round(to));
+    removeBars(d, Math.round(from), Math.round(to));
+  }
+  if (d.notes) d.notes = d.notes.map((x) => ({ ...x, doc: mapNoteDoc(x.doc, (p) => mapRemove(p, from, to)) }));
+  if (d.loop) d.loop = rangeAfterRemove(d.loop, from, to);
+  if (d.video) {
+    const vb = map.bar(d.video.start);
+    const nb = mapRemove(vb, from, to);
+    if (nb !== vb) d.video = { ...d.video, start: timeMap(d).sec(nb) };
+  }
+}
+
+/** Shuffle schoof alles op of na `from` `delta` maten op: de markeringen ook (later: tijd erbij, eerder: tijd eraf). */
+export function rippleMarksShift(d: SongData, from: number, delta: number, all: boolean, tracks: readonly string[]): void {
+  if (delta > 0) marksInsert(d, from, delta, all, tracks);
+  else if (delta < 0) marksRemove(d, from + delta, from, all, tracks);
+}
+
+/** Shuffle sloot gaten: de markeringen ook, de laatste gap eerst (zodat de eerdere plekken kloppen). */
+export function rippleMarksClose(d: SongData, gaps: { from: number; to: number }[], all: boolean, tracks: readonly string[]): void {
+  const sorted = [...gaps].filter((g) => g.to > g.from + 1e-9).sort((a, b) => a.from - b.from);
+  const merged: { from: number; to: number }[] = [];
+  for (const g of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && g.from <= last.to + 1e-9) last.to = Math.max(last.to, g.to);
+    else merged.push({ ...g });
+  }
+  for (const g of merged.reverse()) marksRemove(d, g.from, g.to, all, tracks);
+}

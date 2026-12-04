@@ -160,7 +160,7 @@ import { liveChain, needsRender, REGION_FX_TYPES, regionFxKey } from "@/lib/regi
 import { RFX } from "@/i18n/regionFx";
 import { scrubNeedsMore, scrubSpan, snippetFrames } from "@/lib/scrub";
 import { MOUSE } from "@/i18n/mouse";
-import { insertTime, rangeAfterInsert, rangeAfterRemove, removeTime, wholeBars } from "@/lib/timeEdit";
+import { insertTime, rangeAfterInsert, rangeAfterRemove, removeTime, rippleMarksClose, rippleMarksShift, wholeBars } from "@/lib/timeEdit";
 import { keyAtBar, keySegments } from "@/lib/keySnap";
 import { detectChordsInWorker } from "@/lib/chordWorker";
 import type { DetectSegment } from "@/lib/chordDetect";
@@ -4205,12 +4205,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   function rippleIds(d: SongData, tid: string): string[] {
     return editMode.all ? tracksOf(d).filter((t) => hasRegions(t)).map((t) => t.id) : [tid];
   }
-  /** Shuffle: alles op `ids` dat op of na `from` begint schuift `delta` maten op (behalve `skip`). */
+  /** Shuffle: alles op `ids` dat op of na `from` begint schuift `delta` maten op (behalve `skip`); automation mee, en op alle sporen ook tempo en markers. */
   function rippleShift(d: SongData, ids: string[], from: number, delta: number, skip?: string) {
     for (const tid of ids) {
       if (d.regions?.[tid]?.length) d.regions = { ...d.regions, [tid]: shiftAfter(d.regions[tid], from, delta, skip) };
       if (clipsIn(d, tid).length) putClips(d, tid, shiftAfter(clipsIn(d, tid), from, delta, skip));
     }
+    rippleMarksShift(d, from, delta, !!editMode.all, ids);
   }
   /** Shuffle: weggehaalde stukken tijd op `ids` dichtschuiven. */
   function rippleClose(d: SongData, ids: string[], gaps: { from: number; to: number }[]) {
@@ -4219,6 +4220,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       if (d.regions?.[tid]?.length) d.regions = { ...d.regions, [tid]: closeGaps(d.regions[tid], gaps) };
       if (clipsIn(d, tid).length) putClips(d, tid, closeGaps(clipsIn(d, tid), gaps));
     }
+    rippleMarksClose(d, gaps, !!editMode.all, ids);
   }
   /** Shuffle: een region verplaatst of bijgesneden; wat erachter ligt schuift mee. Bijsnijden aan het begin houdt het begin vast. */
   function shuffleRegion(tid: string, r: Region, next: Region, mode: string) {

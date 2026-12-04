@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.137.0",
+    title: "Shuffle takes automation and tempo along",
+    items: [
+      "In Shuffle, the automation of the track moves along with what comes after. In Shuffle on all tracks, tempo changes, notes pinned to a bar, the video and the loop move too, and sections with their chords when you work in whole bars.",
+    ],
+    media: [{ src: "/devlog/shufflemarks.jpg", alt: "A bar removed in Shuffle on all tracks, with the automation point moved along" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.136.0",
     title: "Expression maps: articulations per note",
     items: [
