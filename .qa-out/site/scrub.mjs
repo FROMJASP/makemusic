@@ -1,11 +1,14 @@
-// Regions stap 9d (docs/regions-ux.md): scrubben. Met een nagebootste motor: slepen met Cmd+Shift in een baan laat de
-// motor korte stukjes spelen vanaf de muis (engine_play_range met een eind), loslaten stopt; Alt+Shift blijft razor.
+// Regions stap 9d (docs/regions-ux.md): scrubben. Met een nagebootste motor: slepen met Cmd+Shift in een baan zet eerst
+// een stuk mix klaar (engine_scrub_prepare) en stuurt daarna de leeskop (engine_scrub, vooruit en achteruit); loslaten
+// zet hem uit. OLD=1: een app zonder leeskop, dan korte stukjes vanaf de muis (engine_play_range met een eind).
+// Alt+Shift blijft razor.
 // node .qa-out/site/scrub.mjs [basis-url]
 import { chromium } from "playwright";
 const base = process.argv[2] ?? "http://localhost:4027";
 const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] });
 const ctx = await b.newContext({ viewport: { width: 1440, height: 860 } });
-await ctx.addInitScript(() => {
+const OLD = !!process.env.OLD;
+await ctx.addInitScript((old) => {
   const SR = 48000;
   window.__calls = [];
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -15,7 +18,8 @@ await ctx.addInitScript(() => {
     transformCallback: () => 0, unregisterListener: () => {}, unregisterCallback: () => {}, convertFileSrc: (x) => x,
     invoke: async (cmd, args) => {
       const info = { sampleRate: SR, bufferFrames: 256, inputChannels: 2, outputChannels: 2, inputName: "Fake", outputName: "Fake" };
-      if (cmd.startsWith("engine_play") || cmd === "engine_stop" || cmd === "engine_set_click") window.__calls.push([cmd, args]);
+      if (cmd.startsWith("engine_play") || cmd.startsWith("engine_scrub") || cmd === "engine_stop" || cmd === "engine_set_click") window.__calls.push([cmd, args]);
+      if (old && cmd.startsWith("engine_scrub")) throw new Error("command engine_scrub_prepare not found");
       switch (cmd) {
         case "plugin:app|version": return "0.14.0";
         case "engine_start": case "engine_ensure": return info;
@@ -30,7 +34,7 @@ await ctx.addInitScript(() => {
       }
     },
   };
-});
+}, OLD);
 const p = await ctx.newPage();
 const errors = [];
 p.on("pageerror", (e) => { errors.push(e.message); console.log("FOUT", e.message); });
@@ -57,13 +61,36 @@ await p.mouse.up();
 for (const k of ["Shift", mod]) await p.keyboard.up(k);
 await p.waitForTimeout(400);
 const calls = await p.evaluate(() => window.__calls);
-const ranges = calls.filter(([c]) => c === "engine_play_range").map(([, a]) => [a.start, a.end]);
-ok("stukjes gespeeld", ranges.length >= 4, String(ranges.length));
-ok("elk stukje heeft een eind van 40 tot 120 ms", ranges.length > 0 && ranges.every(([s, e]) => e !== null && e - s >= 0.04 * 48000 - 1 && e - s <= 0.12 * 48000 + 1), JSON.stringify(ranges.slice(0, 3)));
-ok("vooruit gesleept: begin loopt op", ranges.length > 1 && ranges.at(-1)[0] > ranges[0][0], `${ranges[0]?.[0]} -> ${ranges.at(-1)?.[0]}`);
-ok("start niet op nul", ranges[0]?.[0] > 0, String(ranges[0]?.[0]));
-ok("klik uit bij scrubben", calls.some(([c, a]) => c === "engine_set_click" && a && Object.values(a).includes(false)));
-ok("loslaten stopt", calls.at(-1)?.[0] === "engine_stop", JSON.stringify(calls.at(-1)));
+if (OLD) {
+  const ranges = calls.filter(([c]) => c === "engine_play_range").map(([, a]) => [a.start, a.end]);
+  ok("oude app: stukjes gespeeld", ranges.length >= 4, String(ranges.length));
+  ok("oude app: elk stukje 40 tot 120 ms", ranges.length > 0 && ranges.every(([s, e]) => e !== null && e - s >= 0.04 * 48000 - 1 && e - s <= 0.12 * 48000 + 1), JSON.stringify(ranges.slice(0, 3)));
+  ok("oude app: loslaten stopt", calls.at(-1)?.[0] === "engine_stop", JSON.stringify(calls.at(-1)));
+} else {
+  const prep = calls.filter(([c]) => c === "engine_scrub_prepare");
+  const heads = calls.filter(([c]) => c === "engine_scrub").map(([, a]) => a);
+  ok("stuk mix klaargezet", prep.length >= 1 && prep[0][1].frames > 0, JSON.stringify(prep[0]?.[1] && { from: prep[0][1].from, frames: prep[0][1].frames }));
+  ok("leeskop volgt de muis", heads.filter((a) => a.active).length >= 4, String(heads.length));
+  const fr = heads.filter((a) => a.active).map((a) => a.frame);
+  ok("vooruit: doel loopt op", fr.at(-1) > fr[0], `${fr[0]} -> ${fr.at(-1)}`);
+  ok("geen stukjes meer", !calls.some(([c]) => c === "engine_play_range"));
+  ok("klik uit bij scrubben", calls.some(([c, a]) => c === "engine_set_click" && a && Object.values(a).includes(false)));
+  ok("loslaten zet de leeskop uit", calls.at(-1)?.[0] === "engine_scrub" && calls.at(-1)[1].active === false, JSON.stringify(calls.at(-1)));
+  // Terug slepen: het doel daalt (achteruit horen).
+  await p.evaluate(() => (window.__calls.length = 0));
+  for (const k of [mod, "Shift"]) await p.keyboard.down(k);
+  await p.mouse.move(tl.x + 300, tl.y + tl.height / 2);
+  await p.mouse.down();
+  for (let i = 1; i <= 8; i++) {
+    await p.mouse.move(tl.x + 300 - i * 20, tl.y + tl.height / 2);
+    await p.waitForTimeout(50);
+  }
+  await p.mouse.up();
+  for (const k of ["Shift", mod]) await p.keyboard.up(k);
+  await p.waitForTimeout(300);
+  const back = (await p.evaluate(() => window.__calls)).filter(([c, a]) => c === "engine_scrub" && a.active).map(([, a]) => a.frame);
+  ok("achteruit: doel daalt", back.length >= 3 && back.at(-1) < back[0], `${back[0]} -> ${back.at(-1)}`);
+}
 // Alt+Shift (zonder Cmd) is nog steeds razor, geen scrub.
 await p.evaluate(() => (window.__calls.length = 0));
 for (const k of ["Alt", "Shift"]) await p.keyboard.down(k);

@@ -25,6 +25,23 @@ export function shouldPlay(lastMs: number, nowMs: number, lastSec: number | null
   return Math.abs(sec - lastSec) > 0.002;
 }
 
+/** Zoveel mix rekent de motor vooruit rond de muis (seconden ervoor en erna) voor de leeskop (vanaf app 0.129.0). */
+export const SCRUB_SPAN = 6;
+/** Komt de muis zo dicht bij de rand van wat klaarstaat (seconden), dan een nieuw stuk rond de muis. */
+export const SCRUB_MARGIN = 1.5;
+
+/** Het stuk rond seconde `sec` in monsters, nooit voor nul. */
+export function scrubSpan(sec: number, sr: number): [number, number] {
+  const a = Math.max(0, Math.round((sec - SCRUB_SPAN) * sr));
+  return [a, Math.round((Math.max(0, sec) + SCRUB_SPAN) * sr)];
+}
+
+/** Of de leeskop op monster `frame` een nieuw stuk nodig heeft (te dicht bij een rand; het begin van het stuk telt niet). */
+export function scrubNeedsMore(frame: number, from: number, to: number, sr: number): boolean {
+  const m = SCRUB_MARGIN * sr;
+  return frame > to - m || (from > 0 && frame < from + m);
+}
+
 /** Het stukje in monsters vanaf seconde `sec`. */
 export function snippetFrames(sec: number, seconds: number, sr: number): [number, number] {
   const a = Math.max(0, Math.round(sec * sr));

@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.131.0",
+    title: "Scrub backwards and at any speed",
+    items: [
+      "Scrubbing (Cmd+Shift and drag) now follows your mouse: drag slowly to hear it slowly, quickly to hear it fast, and back to hear it backwards, like moving tape over a head. Hold still and it goes quiet.",
+    ],
+    media: [{ src: "/devlog/scrub.jpg", alt: "The Mouse section with the keys for scrubbing" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.129.0",
     title: "MIDI effects on external synths",
     items: [

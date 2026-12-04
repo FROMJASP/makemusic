@@ -155,7 +155,7 @@ import { RazorLayer, razorOrder } from "./RazorLayer";
 import { ScrubLayer } from "./ScrubLayer";
 import { liveChain, needsRender, REGION_FX_TYPES, regionFxKey } from "@/lib/regionFx";
 import { RFX } from "@/i18n/regionFx";
-import { snippetFrames } from "@/lib/scrub";
+import { scrubNeedsMore, scrubSpan, snippetFrames } from "@/lib/scrub";
 import { MOUSE } from "@/i18n/mouse";
 import { insertTime, rangeAfterInsert, rangeAfterRemove, removeTime, wholeBars } from "@/lib/timeEdit";
 import { keyAtBar, keySegments } from "@/lib/keySnap";
@@ -4694,9 +4694,22 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ];
   }
 
-  // Scrubben (stap 9d van docs/regions-ux.md, scrub.ts): korte stukjes via de motor, alleen in stilstand.
-  const scrubRun = useRef<{ sr: number; map: TimeMap } | null>(null);
-  async function scrubStart(): Promise<boolean> {
+  // Scrubben (stap 9d van docs/regions-ux.md, scrub.ts). Vanaf app 0.129.0 een leeskop in de motor die de muis volgt
+  // (snelheid en achteruit, engine/src/scrub.rs): eerst een stuk mix rond de muis klaarzetten (`scrubWindow`), dan alleen
+  // nog het doel sturen. Oudere apps: korte stukjes vooruit via engine_play_range. Alleen in stilstand.
+  const scrubRun = useRef<{ sr: number; map: TimeMap; head: boolean; from: number; to: number; busy: boolean; spec: ArrangementSpec } | null>(null);
+  async function scrubWindow(run: NonNullable<typeof scrubRun.current>, sec: number) {
+    const [from, to] = scrubSpan(sec, run.sr);
+    run.busy = true;
+    try {
+      await engine.scrubPrepare(run.spec, from, to - from);
+      run.from = from;
+      run.to = to;
+    } finally {
+      run.busy = false;
+    }
+  }
+  async function scrubStart(bar: number): Promise<boolean> {
     if (!native) {
       setNotice(MOUSE.scrubApp);
       return false;
@@ -4706,9 +4719,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const sr = (await ensureEngine(false)).sampleRate;
       await engine.setTempo(tmap.toEngine());
       await engine.setClick(false);
-      await setEngineArrangement(await nativeSpec(sr));
-      scrubRun.current = { sr, map: tmap };
-      return true;
+      const spec = await nativeSpec(sr);
+      await setEngineArrangement(spec);
+      const run = { sr, map: tmap, head: false, from: 0, to: 0, busy: false, spec };
+      scrubRun.current = run;
+      // Een app zonder leeskop kent het commando niet: dan stukjes.
+      run.head = await scrubWindow(run, tmap.sec(bar)).then(() => true, () => false);
+      return scrubRun.current === run;
     } catch {
       return false;
     }
@@ -4716,13 +4733,22 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   function scrubAt(bar: number, seconds: number) {
     const r = scrubRun.current;
     if (!r) return;
-    const [a, b] = snippetFrames(r.map.sec(bar), seconds, r.sr);
-    void engine.playRange(a, b, null, 0).catch(() => {});
+    const sec = r.map.sec(bar);
+    if (r.head) {
+      void engine.scrub(sec * r.sr, true).catch(() => {});
+      // Bijna aan de rand van het klaargezette stuk: een nieuw stuk rond de muis.
+      if (!r.busy && scrubNeedsMore(sec * r.sr, r.from, r.to, r.sr)) void scrubWindow(r, sec).catch(() => {});
+    } else {
+      const [a, b] = snippetFrames(sec, seconds, r.sr);
+      void engine.playRange(a, b, null, 0).catch(() => {});
+    }
     showPos(bar);
   }
   function scrubEnd() {
+    const r = scrubRun.current;
     scrubRun.current = null;
-    void engine.stop().catch(() => {});
+    if (r?.head) void engine.scrub(0, false).catch(() => {});
+    else void engine.stop().catch(() => {});
     showPos(cursorRef.current);
   }
 

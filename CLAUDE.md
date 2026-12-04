@@ -679,7 +679,12 @@ nooit een tweede.
   Mod+Shift sinds 0.127.0, eerder Alt+Mod+Shift en dat was razor plus "erbij"; `pickAction`: bij meer passende acties
   wint die met de meeste toetsen, bij gelijk de eerste; `clashes` kent ook razor plus razorAdd tegen scrub). In
   EditWindow `scrubStart` (motor, tempo, klik uit, arrangement), `scrubAt` (`engine.playRange` met eind, playhead op de
-  muis), `scrubEnd` (stop). Alleen in de app en in stilstand. Test met nagebootste motor: `.qa-out/site/scrub.mjs`.
+  muis), `scrubEnd` (stop). Alleen in de app en in stilstand. Leeskop sinds 0.131.0: `engine/src/scrub.rs` (`ScrubBuf`,
+  `ScrubHead::render` met veer `CATCH_UP`, `MAX_RATE` 4, stil bij stilstand; tests `scrub::`), in `Shared` `scrub`
+  (ArcSwap), `scrub_target` (f64-bits), `scrub_active`, `scrub_run`; de leeskop leeft in de uitgangs-callback.
+  Commando's `engine_scrub_prepare` (BounceJob van `scrubSpan`, 6 s voor en na) en `engine_scrub(frame, active)`;
+  `scrubWindow`/`scrubNeedsMore` in EditWindow en scrub.ts. Zonder die commando's (oude app) de stukjes. Test met
+  nagebootste motor: `.qa-out/site/scrub.mjs` (`OLD=1` voor de oude weg).
   **9e, effecten per region** (app 0.123.0): `Region.fx` = `{ chain, take?, key? }` (`src/lib/regionFx.ts`: `regionFxKey`
   is een hash van bestand plus de klinkende keten zonder id's, `needsRender`, `heardTake`; in `verify:theory` met
   `scripts/verify-regionfx.ts`). `heardRegions` (regions.ts) zet bij een geldige sleutel `takeId` op de gerekende take, dus

@@ -11,8 +11,8 @@ import { shouldPlay, snippetSeconds } from "@/lib/scrub";
 export function ScrubLayer({ barW, enabled, onStart, onAt, onEnd }: {
   barW: number;
   enabled: boolean;
-  /** Klaarzetten; false als scrubben hier niet kan (dan een melding). */
-  onStart(): Promise<boolean>;
+  /** Klaarzetten rond maat `bar`; false als scrubben hier niet kan (dan een melding). */
+  onStart(bar: number): Promise<boolean>;
   /** Een stukje vanaf maat `bar`, `seconds` lang. */
   onAt(bar: number, seconds: number): void;
   onEnd(): void;
@@ -42,7 +42,7 @@ export function ScrubLayer({ barW, enabled, onStart, onAt, onEnd }: {
         lastMs = now;
         lastBar = bar;
       };
-      void live.current.onStart().then((ok) => {
+      void live.current.onStart(pending).then((ok) => {
         ready = ok;
         if (ok && pending !== null) play(pending);
       });

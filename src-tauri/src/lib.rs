@@ -154,6 +154,27 @@ async fn engine_bounce(audio: State<'_, Audio>, spec: ArrangementSpec, from: u64
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// Scrubben (engine/src/scrub.rs): een stuk mix van monster `from`, `frames` lang, vooruit rekenen (buiten het
+/// motorslot) en klaarzetten voor de leeskop.
+#[tauri::command]
+async fn engine_scrub_prepare(audio: State<'_, Audio>, spec: ArrangementSpec, from: u64, frames: u64) -> Result<(), String> {
+    let job = with(&audio, |e| Ok(e.bounce_job(spec, from, frames, false)))?;
+    let out = tauri::async_runtime::spawn_blocking(move || job.run()).await.map_err(|e| e.to_string())?;
+    with(&audio, |e| {
+        e.scrub_load(from, out);
+        Ok(())
+    })
+}
+
+/// Scrubben: de leeskop naar monster `frame` laten lopen (achteruit als het ervoor ligt); `active` uit stopt.
+#[tauri::command(async)]
+fn engine_scrub(audio: State<Audio>, frame: f64, active: bool) -> Result<(), String> {
+    with(&audio, |e| {
+        e.scrub_set(frame, active);
+        Ok(())
+    })
+}
+
 /// De golfvorm van een take zoals de motor hem heeft, van monster `from` tot `to` in
 /// `buckets` stapjes: per kanaal na elkaar als 32-bit floats (grootste uitslag).
 /// Leest van schijf (de eerste keer de peaktabel), dus buiten het motorslot.
@@ -842,6 +863,8 @@ pub fn run() {
             engine_capture_take,
             engine_capture_audition,
             engine_capture_audition_stop,
+            engine_scrub_prepare,
+            engine_scrub,
             engine_take_from_recording,
             engine_take_to_project,
             engine_load_file,

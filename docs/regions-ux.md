@@ -124,7 +124,11 @@ Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templa
      Control) in een baan of op een liniaal laat horen wat onder de muis ligt. De motor speelt steeds een kort stukje
      (40 tot 120 ms, korter als je sneller sleept) vanaf de muis via `engine_play_range` met een eind, dus met effecten,
      plug-ins en automation; geen motorwijziging nodig. Alleen in stilstand en in de app (de browserstudio krijgt geen
-     nieuwe geluidsfuncties). Nog niet: achteruit horen en snelheid volgen (shuttle), dat vraagt een stuk in de motor.
+     nieuwe geluidsfuncties). Snelheid en achteruit sinds 0.131.0 (`engine/src/scrub.rs`): de motor rekent bij het begin
+     een stuk mix van 6 s voor tot 6 s na de muis vooruit (BounceJob, buiten de audiothread; een nieuw stuk zodra de muis
+     binnen 1,5 s van de rand komt) en een leeskop in de uitgang volgt de muis met een veer: hoe verder weg, hoe sneller
+     (tot 4x), achteruit als de muis terug gaat, lineair tussen de monsters, stil bij stilstand. In de callback alleen een
+     ArcSwap-load en atomics, geen allocatie of slot. Oudere apps vallen terug op de stukjes.
    - 9e gebouwd 0.123.0 (`regionFx.ts`, `renderRegionFx` in offline.ts): REGION FX in het regionmenu zet een keten eigen
      effecten (EQ, compressor, galm, delay, limiter, de-esser, gate) op één region, met hetzelfde effectvenster als de
      inserts. Keuze: niet live in de motor maar zoals freeze. De motor rekent het hele bestand één keer door de keten

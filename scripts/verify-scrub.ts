@@ -1,6 +1,6 @@
 // Controles voor scrubben (stap 9d van docs/regions-ux.md). Draait in `pnpm verify:theory`. Verwacht met de hand.
 
-import { SCRUB_MAX, SCRUB_MIN, shouldPlay, snippetFrames, snippetSeconds } from "../src/lib/scrub";
+import { SCRUB_MAX, SCRUB_MIN, scrubNeedsMore, scrubSpan, shouldPlay, snippetFrames, snippetSeconds } from "../src/lib/scrub";
 
 let failures = 0;
 function check(name: string, actual: unknown, expected: unknown) {
@@ -24,6 +24,15 @@ check("verder", shouldPlay(100, 200, 1, 1.1), true);
 // 1,5 s op 48 kHz, 80 ms: 72000 tot 75840.
 check("monsters", snippetFrames(1.5, 0.08, 48000), [72000, 75840]);
 check("nooit voor nul", snippetFrames(-1, 0.08, 48000), [0, 3840]);
+
+// Het stuk voor de leeskop: 6 s ervoor en erna. Op 10 s bij 48 kHz: 4 s tot 16 s. Bij het begin niet voor nul.
+check("stuk", scrubSpan(10, 48000), [192000, 768000]);
+check("stuk bij het begin", scrubSpan(2, 48000), [0, 384000]);
+// Een nieuw stuk als de muis binnen 1,5 s van een rand komt; de rand op nul telt niet.
+check("midden", scrubNeedsMore(480000, 192000, 768000, 48000), false);
+check("bijna eind", scrubNeedsMore(700000, 192000, 768000, 48000), true);
+check("bijna begin", scrubNeedsMore(200000, 192000, 768000, 48000), true);
+check("begin op nul", scrubNeedsMore(1000, 0, 384000, 48000), false);
 
 if (failures) {
   console.log(`\n${failures} controle(s) mislukt (scrubben).`);

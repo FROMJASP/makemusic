@@ -22,6 +22,7 @@ pub mod monitor;
 pub mod playback;
 pub mod pool;
 pub mod recfile;
+pub mod scrub;
 pub use ohmydaw_plugins::rt;
 pub mod synth;
 pub mod tap;

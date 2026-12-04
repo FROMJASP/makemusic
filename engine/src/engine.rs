@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use crate::align::{transport_frame_at, OutputClock};
 use crate::arrange::{Arrangement, ArrangementSpec, Sample};
 use crate::capture::{audition_fade, Audition, Capture, CaptureExport, CapturePeaks};
+use crate::scrub::{ScrubBuf, ScrubHead};
 use crate::midiin::{Gains, Heard, Live, LiveTargets, MidiInputs, MidiSide, PortInfo, RecMsg, RecNote};
 use crate::monitor::{MonitorSpec, Monitors};
 use crate::playback::{Controls, Player};
@@ -220,6 +221,11 @@ struct Shared {
     audition: ArcSwap<Audition>,
     audition_pos: AtomicU64,
     audition_stop: AtomicBool,
+    /// Scrubben (scrub.rs): het stuk mix, het doel van de leeskop (f64 als bits), aan of uit, en welke start.
+    scrub: ArcSwap<ScrubBuf>,
+    scrub_target: AtomicU64,
+    scrub_active: AtomicBool,
+    scrub_run: AtomicU64,
     /// Stap 7: elke start of sprong telt op; de rekenthread zet `served` als hij die
     /// start verwerkt heeft. Zolang ze verschillen is wat vooruit klaarstaat ongeldig.
     starts: AtomicU64,
@@ -340,6 +346,10 @@ impl Shared {
             audition: ArcSwap::from_pointee(Audition::empty()),
             audition_pos: AtomicU64::new(NONE),
             audition_stop: AtomicBool::new(false),
+            scrub: ArcSwap::from_pointee(ScrubBuf::empty()),
+            scrub_target: AtomicU64::new(0f64.to_bits()),
+            scrub_active: AtomicBool::new(false),
+            scrub_run: AtomicU64::new(0),
             starts: AtomicU64::new(0),
             served: AtomicU64::new(u64::MAX),
             render_late: AtomicU64::new(0),
@@ -609,6 +619,8 @@ pub struct Engine {
     retired: Mutex<Vec<(Instant, Arc<Arrangement>)>>,
     /// Hetzelfde voor vervangen stukken om terug te luisteren.
     retired_audition: Mutex<Vec<(Instant, Arc<Audition>)>>,
+    /// Hetzelfde voor vervangen stukken om te scrubben.
+    retired_scrub: Mutex<Vec<(Instant, Arc<ScrubBuf>)>>,
     /// MIDI-invoer: de ingangen, de opgenomen berichten, de sporen van het arrangement
     /// (id en instrument) en welke daarvan live noten willen.
     midi: Midi,
@@ -944,6 +956,7 @@ impl Engine {
             fx: Mutex::new((FxBuilder::new(sample_rate), fx_link)),
             retired: Mutex::new(vec![]),
             retired_audition: Mutex::new(vec![]),
+            retired_scrub: Mutex::new(vec![]),
         })
     }
 
@@ -1591,6 +1604,25 @@ impl Engine {
         Ok(CaptureExport { path: String::new(), from: a, frames })
     }
 
+    /// Scrubben (scrub.rs): een stuk mix (links dan rechts, zoals BounceJob::run) vanaf monster `from` klaarzetten.
+    pub fn scrub_load(&self, from: u64, lr: Vec<f32>) {
+        let old = self.shared.scrub.swap(Arc::new(ScrubBuf::from_bounce(from, lr)));
+        let mut retired = self.retired_scrub.lock().unwrap();
+        let now = Instant::now();
+        retired.retain(|(at, _)| now.duration_since(*at) < Duration::from_secs(2));
+        retired.push((now, old));
+    }
+
+    /// Scrubben: de leeskop loopt naar monster `frame` (achteruit als het ervoor ligt); `active` uit faadt uit.
+    /// Van uit naar aan is een nieuwe start: dan begint hij op `frame` zelf.
+    pub fn scrub_set(&self, frame: f64, active: bool) {
+        self.shared.scrub_target.store(frame.max(0.0).to_bits(), Ordering::Release);
+        if active && !self.shared.scrub_active.load(Ordering::Acquire) {
+            self.shared.scrub_run.fetch_add(1, Ordering::AcqRel);
+        }
+        self.shared.scrub_active.store(active, Ordering::Release);
+    }
+
     /// Terugluisteren stoppen, met een korte uitfade.
     pub fn capture_audition_stop(&self) {
         if self.shared.audition_pos.load(Ordering::Acquire) == NONE {
@@ -2023,6 +2055,7 @@ where
     let mut mix: Vec<f32> = vec![0.0; 8192 * channels];
     let mut left: Vec<f32> = vec![0.0; 8192];
     let mut right: Vec<f32> = vec![0.0; 8192];
+    let mut scrub_head = ScrubHead::new();
     dev.build_output_stream::<T, _, _>(
         *config,
         move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
@@ -2094,6 +2127,14 @@ where
                 let next = a.render(apos, stopping, audition_fade(sample_rate), l, r);
                 // Alleen bijwerken als niemand intussen een nieuw stuk zette.
                 let _ = shared.audition_pos.compare_exchange(apos, next.unwrap_or(NONE), Ordering::AcqRel, Ordering::Acquire);
+            }
+
+            // Scrubben: de leeskop volgt de muis, bovenop alles (stil zolang hij niet aan staat).
+            {
+                let sb = shared.scrub.load();
+                let target = f64::from_bits(shared.scrub_target.load(Ordering::Acquire));
+                let run = shared.scrub_run.load(Ordering::Acquire);
+                scrub_head.render(&sb, target, shared.scrub_active.load(Ordering::Acquire), run, sample_rate, l, r);
             }
 
             // MIDI-invoer: live noten op het eigen instrument (hier) of naar de rekenthread
