@@ -9,7 +9,6 @@ import { ENGINE, appInit, done, importWav, newProject, ok, open } from "./lib.mj
 const APP = process.env.APP ? process.env.APP === "1" : ENGINE === "webkit";
 // Gemeld en nog niet gerepareerd: getoond, maar laat de test niet falen. Haal een regel weg zodra hij klopt.
 const KNOWN = [
-  /Edit pitch…\] sluit niet met Esc: pitchwin/, // PitchEditor krijgt bij openen geen focus, dus Esc werkt pas na een klik (gemeld 4-12)
 ];
 
 const { ctx, p, errors } = await open({ width: 1600, height: 950 });

@@ -27,6 +27,11 @@ export function PitchEditor({ title, track, error, busy, onApply, onClose }: {
 }) {
   const win = useDragWindow("pitchedit", W + 24);
   const cv = useRef<HTMLCanvasElement>(null);
+  // Bij openen de focus in het venster, zodat Esc en de pijltjes meteen werken.
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    root.current?.focus({ preventScroll: true });
+  }, []);
   const [edits, setEdits] = useState<Record<number, NoteEdit>>({});
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [flat, setFlat] = useState(0);
@@ -164,7 +169,7 @@ export function PitchEditor({ title, track, error, busy, onApply, onClose }: {
   };
 
   return (
-    <div className="pitchwin" role="dialog" aria-label={PE.title} style={win.style} onKeyDown={key} tabIndex={-1}>
+    <div ref={root} className="pitchwin" role="dialog" aria-label={PE.title} style={win.style} onKeyDown={key} tabIndex={-1}>
       <div className="wt" {...win.handle}>
         <span>{PE.title}: {title}</span>
         <button className="b dark" onClick={onClose} aria-label={PE.close}>×</button>
