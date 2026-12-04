@@ -1305,6 +1305,11 @@ nooit een tweede.
   de noten blijven gewoon `MidiClip.notes`. Menu Ghost note, Flam (`flamHit`), Roll (`rollHits`). Drumpatroonblokken in
   notatie via `patternScoreNotes` (echte stappen, geen vaste zestiende). MusicXML en Guitar Pro heen (alleen MusicXML)
   en terug. Testen: `verify-drumscore.ts`, `verify-musicxml.ts`, `verify-gp.ts`, `.qa-out/site/drumgest.mjs` (`DEVLOG=1`).
+  Voorteken per noot (app 0.174.0, stap 4): `Note.accShow` ("show", "paren", "hide"; `forcedAcc` in score.ts na de regels,
+  verbergen laat de stand van de maat staan), menu Accidental op een noot (niet op drums). MusicXML schrijft wat getekend
+  wordt; de lezer vergelijkt het getoonde teken met onze regels (`settleAccidentals`, met de echte maatgrenzen) en maakt
+  van een verschil een eigen keuze. Elke plek die noten kopieert neemt `accShow` mee. Testen: `verify-cautionary.ts`,
+  `verify-musicxml.ts`, `.qa-out/site/accshow.mjs` (`DEVLOG=1`).
   Drums (app 0.169.0, stap 5, uitleg in docs/notatie.md onder Drums): sleutel `perc` en balk `drums` (layout.ts; geen
   voortekening). `src/lib/notation/drums.ts`: `DRUM_PLACES` (GM-noot naar plek, kop x/circleX/diamond, open hihat,
   stem 2 voor de voeten), `drumAtStep` (plek naar klank, gelijk: de hogere), `drumStepMove`. `buildScore` zet op een

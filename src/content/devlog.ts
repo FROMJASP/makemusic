@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.174.0",
+    title: "Accidentals your way",
+    items: [
+      "Right-click a note in the score to choose its accidental: Auto, Show, in brackets, or Hide.",
+      "Show puts a reminder accidental on a note that does not need one. Hide removes one the rules would draw.",
+      "Your choices go out in MusicXML, and accidentals from other programs that differ from ours come in as your own choice.",
+    ],
+    media: [{ src: "/devlog/accshow.jpg", alt: "A melody with a forced sharp and a natural in brackets" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.173.0",
     title: "Ghost notes, flams and rolls",
     items: [

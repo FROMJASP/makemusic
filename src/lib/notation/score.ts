@@ -72,6 +72,19 @@ export interface ScoreNoteIn extends ScoreNote {
   voice?: number;
   /** Als schuine streep (ritme zonder toonhoogte). */
   slash?: boolean;
+  /** Voorteken altijd tonen, tussen haakjes of verbergen (Note.accShow). */
+  accShow?: "show" | "paren" | "hide";
+}
+
+/**
+ * Een eigen keuze voor het voorteken van één kop, na de regels (`acc`/`caut` zoals ze die zetten). Verbergen laat de
+ * stand van de maat staan: de volgende noot op die letter rekent alsof het teken er stond.
+ */
+export function forcedAcc(alter: number, acc: Accidental, caut: boolean, mode: ScoreNoteIn["accShow"]): { acc: Accidental; caut: boolean } {
+  if (mode === "hide") return { acc: null, caut: false };
+  if (mode === "show") return { acc: acc ?? accidentalOf(alter), caut: false };
+  if (mode === "paren") return { acc: accidentalOf(alter), caut: true };
+  return { acc, caut };
 }
 
 /**
@@ -158,6 +171,13 @@ export function buildScore(
           if (!h.acc && caut[k] && clef !== "perc") {
             h.acc = accidentalOf(h.spelled.alter);
             h.caut = true;
+          }
+          const mode = byId.get(h.id)?.accShow;
+          if (mode && !cont && clef !== "perc") {
+            const f = forcedAcc(h.spelled.alter, h.acc, !!h.caut, mode);
+            h.acc = f.acc;
+            if (f.caut) h.caut = true;
+            else delete h.caut;
           }
           k++;
         }

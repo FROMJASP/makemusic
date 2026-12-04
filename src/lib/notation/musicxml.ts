@@ -49,6 +49,8 @@ export interface XmlNote {
   verses?: (string | null)[];
   /** Als schuine streep (`<notehead>slash</notehead>`, de toonhoogte blijft in het bestand). */
   slash?: boolean;
+  /** Voorteken altijd tonen, tussen haakjes of verbergen (Note.accShow). */
+  accShow?: "show" | "paren" | "hide";
 }
 
 export interface XmlPartIn {
@@ -95,6 +97,8 @@ const typeOf = (dur: number) => {
   return (TYPES.find(([v]) => Math.abs(v - base) < 1e-6) ?? TYPES[TYPES.length - 1])[1];
 };
 const ACC: Record<string, string> = { "#": "sharp", b: "flat", n: "natural", "##": "double-sharp", bb: "flat-flat" };
+/** Lezen: andere schrijfwijzen van hetzelfde teken (MuseScore schrijft sharp-sharp, Finale soms double-flat). */
+const ACC_IN: Record<string, string> = { sharp: "sharp", flat: "flat", natural: "natural", "double-sharp": "double-sharp", "sharp-sharp": "double-sharp", "flat-flat": "flat-flat", "double-flat": "flat-flat" };
 const CLEF: Record<string, [string, number, number]> = {
   treble: ["G", 2, 0],
   bass: ["F", 4, 0],
@@ -448,6 +452,9 @@ export function readMusicXml(src: string): XmlOut {
   const title = text(kid(kid(root, "work"), "work-title")) || text(kid(root, "movement-title")) || undefined;
   const out: XmlOut = { title, meters: [], keys: [], parts: [] };
 
+  const shownAcc: Map<XmlNote, { acc: string | null; paren: boolean }>[] = [];
+  // De maten zoals het eerste part ze heeft (een opmaat is korter).
+  const measures: { start: number; len: number }[] = [];
   kids(root, "part").forEach((part, pi) => {
     let divisions = 1;
     let mStart = 0;
@@ -463,6 +470,8 @@ export function readMusicXml(src: string): XmlOut {
     let upcoming: number[] = [];
     let graces: number[] = [];
     const staffOf = new Map<XmlNote, number>();
+    // Het voorteken zoals het bestand het toont (alleen getoonde, met of zonder haakjes); zie settleAccidentals.
+    const printed = new Map<XmlNote, { acc: string | null; paren: boolean }>();
     // De eerste stem die op een balk voorkomt is stem 1, elke andere stem 2.
     const firstVoice = new Map<number, string>();
     // Dynamiektekens met hun plek; ze geven de aanslag als de noten er zelf geen hebben (ander programma).
@@ -619,11 +628,18 @@ export function readMusicXml(src: string): XmlOut {
           }
           notes.push(n);
           staffOf.set(n, staffNo);
+          if (p) {
+            const ac = kid(c, "accidental");
+            const shown = ac && ac.a["print-object"] !== "no" ? (ACC_IN[text(ac)] ?? null) : null;
+            printed.set(n, { acc: shown, paren: !!shown && (ac?.a.parentheses === "yes" || ac?.a.bracket === "yes") });
+          }
           if (ties.includes("start")) open.set(tk, n);
         }
       }
       // Een lege of onvolledige maat (opmaat) duurt wat erin stond; een lege maat de maatsoort.
-      mStart = far > mStart + 1e-9 ? far : mStart + meterLen;
+      const next = far > mStart + 1e-9 ? far : mStart + meterLen;
+      if (pi === 0) measures.push({ start: mStart, len: next - mStart });
+      mStart = next;
     });
     if (!noteDyn && dynMarks.length) {
       dynMarks.sort((a, b) => a.q - b.q);
@@ -659,6 +675,47 @@ export function readMusicXml(src: string): XmlOut {
       if (capo) score.capo = capo;
     }
     out.parts.push({ name: names.get(part.a.id) ?? `Part ${pi + 1}`, notes: kept.sort((a, b) => a.start - b.start || a.pitch - b.pitch), score });
+    shownAcc.push(printed);
   });
+  out.parts.forEach((part, i) => settleAccidentals(part, shownAcc[i], out, measures));
   return out;
+}
+
+/**
+ * Een voorteken in het bestand dat onze regels anders zetten wordt een eigen keuze (`accShow`): getoond waar wij er geen
+ * zetten is "show", tussen haakjes waar wij er geen of een zonder haakjes zetten is "paren", geen waar wij er een zetten
+ * is "hide". Rekent met buildScore zoals de editor en de schrijver.
+ */
+function settleAccidentals(part: XmlPartOut, printed: Map<XmlNote, { acc: string | null; paren: boolean }>, out: XmlOut, measures: { start: number; len: number }[]) {
+  if (!printed.size || !measures.length) return;
+  const meters = out.meters.length ? out.meters : [{ bar: 0, num: 4, den: 4 }];
+  const bars: ScoreBar[] = measures.map((m, bi) => {
+    const mt = [...meters].reverse().find((x) => x.bar <= bi) ?? meters[0];
+    return { start: m.start, len: m.len, num: mt.num, den: mt.den };
+  });
+  const keyAt = (q: number) => {
+    const bi = bars.findIndex((b) => q < b.start + b.len - 1e-9);
+    const k = [...out.keys].reverse().find((x) => x.bar <= (bi < 0 ? bars.length - 1 : bi));
+    return k?.key ?? out.keys[0]?.key ?? keyOfFifths(0, "major");
+  };
+  const byId = new Map(part.notes.map((n) => [n.id, n]));
+  const staves = buildScore(part.notes, bars, keyAt, effectiveStaff(part.score), scoreSettings(part.score), { voices: part.score.voices });
+  for (const st of staves) {
+    if (st.clef === "perc") continue;
+    for (const bar of st.bars)
+      for (const e of bar) {
+        if (e.cont) continue;
+        for (const h of e.heads) {
+          const n = byId.get(h.id);
+          const pr = n && printed.get(n);
+          if (!n || !pr || h.slash) continue;
+          const ours = h.acc ? ACC[h.acc] : null;
+          if (!pr.acc) {
+            if (ours) n.accShow = "hide";
+          } else if (pr.paren) {
+            if (!(ours === pr.acc && h.caut)) n.accShow = "paren";
+          } else if (!(ours === pr.acc && !h.caut)) n.accShow = "show";
+        }
+      }
+  }
 }

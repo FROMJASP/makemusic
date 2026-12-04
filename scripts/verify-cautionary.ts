@@ -2,7 +2,7 @@
 // docs/notatie.md). Draait in `pnpm verify:theory`. Alles met de hand uitgeschreven.
 
 import { cautionaryInBar, type Spelled } from "../src/lib/notation/spell";
-import { buildScore, type ScoreNoteIn } from "../src/lib/notation/score";
+import { buildScore, forcedAcc, type ScoreNoteIn } from "../src/lib/notation/score";
 import type { ScoreBar, ScoreSettings } from "../src/lib/notation/rhythm";
 import type { Key } from "../src/lib/theory";
 
@@ -60,6 +60,34 @@ check("streep telt niet mee", accs([n("a", 66, 0, 1, { slash: true }), n("b", 65
 check("een akkoord is pas een streep als alle noten het zijn", accs([n("c", 60, 0, 1, { slash: true }), n("e", 64, 0, 1)]), [["c@-2", "e@0"], []]);
 // Steeltje van een streep: omhoog (de middelste lijn zou anders omlaag geven).
 check("steeltje omhoog", buildScore([n("c", 72, 0, 1, { slash: true })], bars, () => K("C"), "treble", set)[0].bars[0][0].down, false);
+
+// Eigen keuze per noot (Note.accShow, notatielijst 3 stap 4). Vier maten 4/4 in C, F4 plek 1, G4 2, A4 3, C5 5, D5 6.
+// Maat 1: F#, F (herstellingsteken), G met "show" (een herstellingsteken dat niet hoeft), A tussen haakjes.
+// Maat 2: C#5 verborgen; de tweede C#5 krijgt er ook geen (de maat rekent alsof het kruis er stond), D niets.
+// Maat 3: F# tussen haakjes (een kruis dat toch al hoort: haakjes erom).
+// Maat 4: na de F# van maat 3 zou F een herstellingsteken tussen haakjes krijgen; "show" maakt het een gewoon teken.
+const bars4: ScoreBar[] = [0, 4, 8, 12].map((s) => ({ start: s, len: 4, num: 4, den: 4 }));
+const own = (notes: ScoreNoteIn[]) =>
+  buildScore(notes, bars4, () => K("C"), "treble", set)[0].bars.map((b) => b.flatMap((e) => e.cont ? [] : e.heads.map((h) => `${h.id}@${h.step}${h.acc ?? ""}${h.caut ? "()" : ""}`)));
+check(
+  "voorteken per noot",
+  own([
+    n("a", 66, 0, 1, fis),
+    n("b", 65, 1, 1),
+    n("g", 67, 2, 1, { accShow: "show" }),
+    n("h", 69, 3, 1, { accShow: "paren" }),
+    n("c1", 73, 4, 1, { accShow: "hide" }),
+    n("c2", 73, 5, 1),
+    n("d", 74, 6, 1),
+    n("f", 66, 8, 1, { ...fis, accShow: "paren" }),
+    n("f2", 65, 12, 1, { accShow: "show" }),
+    n("f3", 65, 13, 1),
+  ]),
+  [["a@1#", "b@1n", "g@2n", "h@3n()"], ["c1@5", "c2@5", "d@6"], ["f@1#()"], ["f2@1n", "f3@1"]],
+);
+check("forcedAcc: verbergen haalt ook een verplicht teken weg", forcedAcc(1, "#", false, "hide"), { acc: null, caut: false });
+check("forcedAcc: show haalt de haakjes weg", forcedAcc(0, "n", true, "show"), { acc: "n", caut: false });
+check("forcedAcc: zonder keuze blijft het", forcedAcc(-1, "b", false, undefined), { acc: "b", caut: false });
 
 if (failures) {
   console.log(`\nwaarschuwingsvoortekens: ${failures} FOUT`);

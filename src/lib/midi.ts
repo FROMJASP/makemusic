@@ -34,6 +34,8 @@ export interface Note {
   lyric?: string;
   /** Notatie: couplet 2 en verder onder elkaar (null: geen lettergreep in dat couplet). */
   verses?: (string | null)[];
+  /** Notatie: het voorteken altijd tonen, tussen haakjes of verbergen; zonder zoals de regels het zetten (spell.ts). */
+  accShow?: "show" | "paren" | "hide";
   /** Notatie: als schuine streep op de middelste lijn (ritme zonder toonhoogte, notation/score.ts). */
   slash?: boolean;
 }

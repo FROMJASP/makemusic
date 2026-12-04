@@ -64,6 +64,12 @@ Bron is de toonsoort op die plek (`keySegments` en `keyAtBeat` in `keySnap.ts`) 
    haakjes; in G een F en daarna een F#: een kruis tussen haakjes). Alleen de maat direct erna, niet in een ander
    octaaf; het laatste voorteken van de maat ervoor telt. Het vervolg van een boog over de maatstreep telt als de
    eerste (een latere noot met die letter krijgt dan een gewoon voorteken). MusicXML: `<accidental cautionary="yes" parentheses="yes">`.
+   **Per noot** (notatielijst 3 stap 4): `Note.accShow` overschrijft de regels voor die kop (`forcedAcc` in score.ts),
+   menu Accidental op een noot: Auto, Show (altijd, zonder haakjes), ( ) (tussen haakjes) of Hide (nooit). Verbergen laat
+   de stand van de maat staan: een volgende noot op die letter rekent alsof het teken er stond. Niet op drums. MusicXML:
+   schrijven zoals het getekend wordt (verborgen: geen `<accidental>`); lezen vergelijkt wat het bestand toont met wat
+   onze regels zetten (`settleAccidentals`, buildScore over de maten van het bestand, ook `print-object="no"` en
+   `bracket`): wat anders is wordt een eigen keuze. Tests: `verify-cautionary.ts`, `verify-musicxml.ts`, headless `accshow.mjs`.
 
 Elk geval komt eerst met de hand uitgeschreven in `scripts/verify-notation.ts` (alle 24 toonsoorten, de
 chromatische ladder op en neer in een kruis- en een moltoonsoort, de verhoogde 6 en 7 in mineur), daarna pas de code.

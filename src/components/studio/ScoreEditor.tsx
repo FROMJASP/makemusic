@@ -175,6 +175,7 @@ export function ScoreEditor({
     spell: n.spell,
     voice: n.voice,
     slash: n.slash,
+    accShow: n.accShow,
   }));
   // Tab (stap 3): snaar en fret per noot, onder de notatie of alleen.
   const tabMode = score.tab;
@@ -599,6 +600,29 @@ export function ScoreEditor({
           }),
         ),
     });
+    // Het voorteken van de gekozen noten: zoals de regels het zetten, altijd, tussen haakjes of nooit (niet op drums).
+    if (!gest && score.staff !== "drums")
+      items.push({
+        kind: "choice",
+        label: SC.accidental,
+        options: [
+          { label: SC.voiceAuto, value: "" },
+          { label: SC.accShow, value: "show" },
+          { label: "( )", value: "paren" },
+          { label: SC.accHide, value: "hide" },
+        ],
+        value: n.accShow ?? "",
+        onPick: (v) =>
+          commit(
+            clip.notes.map((x) => {
+              if (!chosen.has(x.id)) return x;
+              const out = { ...x };
+              if (v === "show" || v === "paren" || v === "hide") out.accShow = v;
+              else delete out.accShow;
+              return out;
+            }),
+          ),
+      });
     // Schuine strepen aan of uit op de gekozen noten (ook de toets /).
     items.push({ label: SC.slashes, checked: !!n.slash, onClick: () => toggleSlash(chosen, !n.slash) });
     // Drums: ghost note (zachte slag), flam (een zachte slag vlak ervoor), roll (32sten over de lengte van de noot).
@@ -982,7 +1006,7 @@ export function ScoreEditor({
           // Een waarschuwingsvoorteken tussen haakjes (een kolom breder).
           const ax = x - 1.3 * SP - col * 1.1 * SP - (h.caut ? 1.12 * SP : 0);
           drawn.push(
-            <text key={`ac${key}:${h.id}`} className={`scg ${ink(h.id)}`} data-caut={h.caut ? "1" : undefined} x={ax} y={yOf(si, h.step)}>
+            <text key={`ac${key}:${h.id}`} className={`scg ${ink(h.id)}`} data-caut={h.caut ? "1" : undefined} data-acc={h.acc} x={ax} y={yOf(si, h.step)}>
               {h.caut ? `\ue26a${ACC[h.acc]}\ue26b` : ACC[h.acc]}
             </text>,
           );

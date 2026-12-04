@@ -46,6 +46,7 @@ export function songToXml(d: SongData, title: string): XmlIn | null {
           ...(o?.art ? { art: o.art } : {}),
           ...(o?.lyric ? { lyric: o.lyric } : {}),
           ...(o?.verses?.length ? { verses: o.verses } : {}),
+          ...(o?.accShow ? { accShow: o.accShow } : {}),
           ...(o?.slash ? { slash: true } : {}),
         });
       }
@@ -76,6 +77,7 @@ export function partNotes(part: XmlPartOut, newId: () => string): Note[] {
     ...(n.lyric ? { lyric: n.lyric } : {}),
     ...(n.verses?.length ? { verses: n.verses } : {}),
     ...(n.slash ? { slash: true } : {}),
+    ...(n.accShow ? { accShow: n.accShow } : {}),
   }));
 }
 

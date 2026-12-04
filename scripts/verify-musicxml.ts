@@ -414,6 +414,29 @@ check("strepen: drie slash-koppen, toonhoogtes erbij", [xml.match(/<notehead>sla
 read = readMusicXml(xml);
 check("strepen terug", read.parts[0].notes.map((n) => [n.pitch, n.start, n.slash ?? false]), [[60, 0, true], [64, 0, true], [62, 1, true], [65, 2, false]]);
 
+// Voorteken per noot (notatielijst 3 stap 4). Schrijven, in C, een maat: F#4 (kruis, verborgen), F#4 (geen teken: de
+// maat heeft het kruis al), G4 met show (<accidental>natural</accidental>), A4 tussen haakjes.
+const accOf = (x: string) =>
+  [...x.matchAll(/<note[ >][\s\S]*?<\/note>/g)].map(([m]) => {
+    const a = m.match(/<accidental([^>]*)>([^<]*)<\/accidental>/);
+    return a ? `${a[2]}${a[1].includes('parentheses="yes"') ? "()" : ""}` : "-";
+  });
+xml = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("a", 66, 0, 1, { spell: 3, accShow: "hide" }), nt("b", 66, 1, 1, { spell: 3 }), nt("c", 67, 2, 1, { accShow: "show" }), nt("d", 69, 3, 1, { accShow: "paren" })] }]));
+check("voortekens per noot geschreven", accOf(xml), ["-", "-", "natural", "natural()"]);
+read = readMusicXml(xml);
+check("voortekens per noot terug", read.parts[0].notes.map((n) => n.accShow ?? ""), ["hide", "", "show", "paren"]);
+// Uit een ander programma: een kruis op de tweede F# (hoeft niet: show), een herstellingsteken zonder print-object
+// (verborgen F natuurlijk na F#: hide), een kruis tussen haakjes waar de regels er geen zetten (paren), en een
+// gewoon verplicht teken (niets).
+read = readMusicXml(`<score-partwise><part-list><score-part id="P"><part-name>K</part-name></score-part></part-list><part id="P"><measure number="1">
+<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><accidental>sharp</accidental></note>
+<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><accidental>sharp</accidental></note>
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><accidental print-object="no">natural</accidental></note>
+<note><pitch><step>C</step><alter>1</alter><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><accidental parentheses="yes">sharp</accidental></note>
+</measure></part></score-partwise>`);
+check("voortekens uit een ander programma", read.parts[0].notes.map((n) => n.accShow ?? ""), ["", "show", "hide", "paren"]);
+
 if (failures) {
   console.log(`\nmusicxml: ${failures} FOUT`);
   process.exit(1);
