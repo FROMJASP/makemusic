@@ -59,19 +59,36 @@ export function platformOf(name: string): Platform | null {
  */
 let lastGood: Release | null = null;
 
+/** Versies vergelijken als getallen: 0.139.0 is nieuwer dan 0.99.0. */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split(/[.-]/).map((x) => Number(x) || 0);
+  const pb = b.split(/[.-]/).map((x) => Number(x) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+  return 0;
+}
+
 export async function latestRelease(): Promise<Release | null> {
   const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
   const token = process.env.MAKEMUSIC_RELEASES_TOKEN;
   if (token) headers.Authorization = `Bearer ${token}`;
   try {
-    const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`, {
-      headers,
-      // Vijf minuten bewaren: GitHub staat zonder token 60 aanvragen per uur toe.
-      next: { revalidate: 300 },
-    });
-    if (!res.ok) return lastGood;
-    const list = (await res.json()) as GhRelease[];
-    const r = list.find((x) => !x.draft && x.tag_name.startsWith("desktop-"));
+    // De release die GitHub "Latest" noemt (de desktop-workflow zorgt dat dat de hoogste versie is).
+    // Niet de eerste uit de lijst: die sorteert op tagnaam als tekst, dus 0.99.0 kwam vóór 0.139.0
+    // (bugjacht 4-12-2026: /download/mac-arm gaf 0.99.0).
+    let r: GhRelease | null = null;
+    // Vijf minuten bewaren: GitHub staat zonder token 60 aanvragen per uur toe.
+    const latest = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers, next: { revalidate: 300 } });
+    if (latest.ok) {
+      const x = (await latest.json()) as GhRelease;
+      if (!x.draft && x.tag_name.startsWith("desktop-")) r = x;
+    }
+    if (!r) {
+      const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers, next: { revalidate: 300 } });
+      if (!res.ok) return lastGood;
+      const list = ((await res.json()) as GhRelease[]).filter((x) => !x.draft && !x.prerelease && x.tag_name.startsWith("desktop-"));
+      list.sort((a, b) => compareVersions(b.tag_name.replace(/^desktop-/, ""), a.tag_name.replace(/^desktop-/, "")));
+      r = list[0] ?? null;
+    }
     if (!r) return lastGood;
     lastGood = {
       tag: r.tag_name,
