@@ -61,7 +61,7 @@ naar MIDI (melodie, drums, akkoorden)."
 - **Venster** `SamplerWindow.tsx`: golfvorm met start, eind en lus (slepen), modus (One-shot, Classic, Slice), root,
   ADSR, filter, gain; in Slice de streepjes en "Detect slices". Een sample erop slepen vervangt het geluid.
 
-### Gebouwd (app 0.157.0, Sampler)
+### Gebouwd (app 0.159.0, Sampler)
 
 Zoals hierboven. Twee keuzes onderweg: de spoorkop is de plek om te slepen (op de baan blijft het een region, met een
 lichtende kop als je erboven bent); noot 36 heet in OhMyDAW C2 (C4 = 60), waar Simpler hem C1 noemt. Live spelen gaat via
