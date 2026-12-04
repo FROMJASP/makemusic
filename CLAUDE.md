@@ -1003,6 +1003,10 @@ nooit een tweede.
   vóór `scheduleDrums`, `padBuffer`, `applyDecay`, choke-groepen met een eigen gain per slag). Export en kit-stem delen die code,
   dus de motor volgt vanzelf (parity variant `drumsamples`). Slepen op de padnaam (`onPadDrop`, `takeFromDrop`), rechtsklik
   Decay/Choke/Remove sample (`src/i18n/drumPads.ts`). Test: `.qa-out/site/drumsamples.mjs`.
+  **Audio naar MIDI** (app 0.163.0): regionmenu-rij "To MIDI" (Melody, Drums, Chords), `convertToMidi` in EditWindow, rekenwerk
+  in `src/lib/audioToMidi.ts` (`melodyNotes` uit `engine_take_pitch`, `drumNotes`/`classifyHit` op `CLASSIFY_SR` uit de
+  transiënten, `chordNotes` uit Detect chords per tel, `toNotes`). Nieuw spoor eronder met één blok, één undo-stap. Test:
+  `verify-audiotomidi.ts`, `.qa-out/site/tomidi.mjs`.
 - **Automation-stand** (3-12-2026, zoals Bitwig 6): commando `autoFocus` (OhMyDAW-set Alt+A, View > "Automation follows
   touch", ook in het macOS-menu). `src/lib/autoFocus.ts`: `focusOf` maakt van een lijn een parameter los van het spoor
   (volume, pan, send naar hetzelfde doel, de n-de compressor enz.), `focusLanes` geeft per spoor de lijn. In EditWindow

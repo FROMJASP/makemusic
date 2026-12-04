@@ -164,6 +164,8 @@ import { PitchEditor } from "./PitchEditor";
 import { SttProgress } from "./SttProgress";
 import { ModulatorWindow } from "./ModulatorWindow";
 import { SessionWindow } from "./SessionWindow";
+import { TOMIDI } from "@/i18n/toMidi";
+import { CLASSIFY_SR, chordNotes, drumNotes, melodyNotes, toNotes, type RawNote } from "@/lib/audioToMidi";
 import { SamplerWindow } from "./SamplerWindow";
 import { SMP } from "@/i18n/sampler";
 import { newSampler, slicesFrom } from "@/lib/sampler";
@@ -4606,6 +4608,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...padCopyItems(keyR(trackId, r.id)),
       { label: SV.send, onClick: () => sendToSession(trackId, { region: r }) },
       ...araItems(trackId, r),
+      {
+        kind: "choice" as const,
+        label: TOMIDI.row,
+        options: [{ label: TOMIDI.melody, value: "melody" }, { label: TOMIDI.drums, value: "drums" }, { label: TOMIDI.chords, value: "chords" }],
+        value: null,
+        onPick: (v: number | string) => void convertToMidi(trackId, r, v as "melody" | "drums" | "chords"),
+      },
       { label: s.resetGain, disabled: !r.gainDb, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? regionGain(x, 0) : x))) },
       ...fadeItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), left: hasX ? left! : null, right: r, edit: (fn, label) => editRegions(trackId, fn, [], label), auto: autoXfade, setAuto: setAutoXfade, setKind: setXfadeKind, gainEdit: { on: gainEdit, toggle: () => setGainEdit((v) => !v), hint: hot.label("clipGain") } }),
       ...regionLookItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), edit: (fn, label) => editRegions(trackId, fn, [], label), close: ctx.close }),
@@ -5175,6 +5184,85 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
       setNotice(m === "cancelled" ? STT.cancel : `${STT.failed}: ${m}`);
+    }
+  }
+
+  // Audio naar MIDI (stap 3 van docs/sampler.md, audioToMidi.ts): een nieuw spoor onder het origineel met één MIDI-blok
+  // over de region. Melodie uit de toonhoogtemeting van Edit pitch, drums uit de aanslagen van de motor, akkoorden uit
+  // Detect chords. Eén undo-stap.
+  async function convertToMidi(trackId: string, r: Region, kind: "melody" | "drums" | "chords") {
+    if (kind !== "chords" && !native) return setNotice(TOMIDI.needsApp);
+    const d0 = dataRef.current;
+    const tr = tracksOf(d0).find((t) => t.id === trackId);
+    if (!tr) return;
+    const rt = rtimeOf(d0);
+    const map = timeMap(d0);
+    const start = r.start;
+    const end = regionEnd(r, rt);
+    const q0 = map.qAt(start);
+    const quarters = map.qAt(end) - q0;
+    // Seconden in de take naar tellen in het nieuwe blok.
+    const toQ = (sec: number) => map.qAt(barAfterFile(rt, r, start, sec - r.offset)) - q0;
+    setNotice(TOMIDI.working(TOMIDI.names[kind]));
+    try {
+      let raw: RawNote[] = [];
+      if (kind === "melody") {
+        const sr = (await ensureEngine(false)).sampleRate;
+        await syncTakes([r.takeId], sr);
+        const from = Math.round(r.offset * sr);
+        const t = readPitch(await engine.takePitch(r.takeId, from, from + Math.max(1, Math.round(r.length * sr))));
+        raw = melodyNotes(t, from / sr, toQ);
+      } else if (kind === "drums") {
+        const hits = await transientsOf(r.takeId);
+        const buf = await decodedTake(r.takeId);
+        if (hits && buf) {
+          // De take op CLASSIFY_SR, mono: de drumtoets rekent op die samplerate.
+          const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(buf.duration * CLASSIFY_SR)), CLASSIFY_SR);
+          const src = off.createBufferSource();
+          src.buffer = buf;
+          src.connect(off.destination);
+          src.start();
+          const mono = (await off.startRendering()).getChannelData(0);
+          raw = drumNotes(mono, CLASSIFY_SR, hits.t, hits.s, r.offset, r.offset + r.length, toQ);
+        }
+      } else {
+        const song2: SongData = structuredClone(d0);
+        song2.regions = { ...(song2.regions ?? {}), [trackId]: [r] };
+        const sr = CLASSIFY_SR;
+        const buf = await renderStem(song2, takesRef.current, trackId, sr, 0, [], true);
+        const t0 = map.sec(start);
+        const a = Math.max(0, Math.floor(t0 * sr));
+        const b = Math.min(buf.length, Math.ceil(map.sec(end) * sr));
+        const mono = new Float32Array(Math.max(0, b - a));
+        for (let c = 0; c < buf.numberOfChannels; c++) {
+          const ch = buf.getChannelData(c);
+          for (let i = 0; i < mono.length; i++) mono[i] += ch[a + i] / buf.numberOfChannels;
+        }
+        const segs: { from: number; to: number; key: ReturnType<typeof keyAtBar>; q: number }[] = [];
+        for (let k = 0; k < quarters - 1e-9; k++) {
+          const q = q0 + k;
+          segs.push({ from: map.secOfQ(q) - t0, to: map.secOfQ(Math.min(q + 1, q0 + quarters)) - t0, key: keyAtBar(d0, Math.floor(map.barOfQ(q) + 1e-9)), q: k });
+        }
+        const names = await detectChordsInWorker(mono, sr, segs.map(({ from, to, key }) => ({ from, to, key })), { stay: 0.8 });
+        raw = chordNotes(segs.map((g, i) => ({ from: g.q, to: Math.min(g.q + 1, quarters), name: names[i] ?? "" })));
+      }
+      const notes = toNotes(raw, quarters, () => crypto.randomUUID());
+      if (!notes.length) return setNotice(TOMIDI.none);
+      const id = crypto.randomUUID();
+      const instrument: Instrument = kind === "drums" ? { type: "drums" } : { type: "synth", preset: kind === "chords" ? "pad" : "keys" };
+      update((d) => {
+        const list = d.tracks ?? [];
+        const at = list.findIndex((t) => t.id === trackId);
+        const nt: TrackSpec = { id, name: `${tr.name} ${TOMIDI.names[kind]}`, channel: 0, armed: false, instrument, ...(kind === "drums" ? { drums: defaultKit("Pattern 1") } : {}) };
+        list.splice(at < 0 ? list.length : at + 1, 0, nt);
+        d.tracks = list;
+        d.midiClips = { ...(d.midiClips ?? {}), [id]: [{ id: crypto.randomUUID(), start, bars: end - start, notes }] };
+      }, "Convert to MIDI");
+      setSelected(id);
+      setNotice(TOMIDI.done(notes.length));
+    } catch (e) {
+      console.error("to midi", e);
+      setNotice(TOMIDI.failed);
     }
   }
 

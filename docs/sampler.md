@@ -101,7 +101,18 @@ MIDI-blok over de lengte van de region, één undo-stap.
 - Rekenwerk zonder React in `src/lib/audioToMidi.ts` (in `verify:theory` met gemaakte signalen: een toonladder van
   sinussen, een kick/snare/hat-patroon, een akkoordenreeks).
 
+### Gebouwd (app 0.163.0, To MIDI)
+
+Regionmenu, rij "To MIDI": Melody, Drums, Chords (`convertToMidi` in EditWindow, rekenwerk in `src/lib/audioToMidi.ts`). Het
+nieuwe spoor komt onder het origineel, met één MIDI-blok over de region (Melody: synth Keys, Chords: synth Pad, Drums: de
+kit), één undo-stap "Convert to MIDI". Drums: de take wordt op 22050 Hz mono gezet (`CLASSIFY_SR`) en per aanslag de eerste
+30 ms gemeten: veel energie onder 150 Hz is een kick, een heldere klank (energie van het verschil tussen opeenvolgende
+monsters gedeeld door de energie, boven 2,2) een hi-hat, de rest een snare. Melody en Drums hebben de motor nodig (de
+meting en de aanslagen), Chords werkt ook zonder. Testen: `scripts/verify-audiotomidi.ts` (een toonladder, gemaakte
+kick/snare/hi-hat, een akkoordenreeks), `.qa-out/site/tomidi.mjs`.
+
 ## Nog niet
 
-Meerdere samples per instrument (zones, velocity-lagen), opnemen in de sampler (Recorder), warpen in de sampler,
+Audio naar MIDI met meer drumsoorten (toms, bekkens) en een eigen gevoeligheid, melodie met aanslag uit de luidheid,
+meerdere samples per instrument (zones, velocity-lagen), opnemen in de sampler (Recorder), warpen in de sampler,
 filterenvelope en LFO in de sampler (modulatoren werken wel op het spoor), polyfone aftertouch.

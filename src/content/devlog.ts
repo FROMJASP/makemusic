@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.163.0",
+    title: "Turn audio into MIDI",
+    items: [
+      "Right-click a region and choose To MIDI: Melody turns a sung or played line into notes, Drums turns a beat into kick, snare and hi-hat hits on the drum kit, and Chords turns the harmony into chords. The result lands on a new track right below, ready to edit or to play with another sound.",
+    ],
+    media: [{ src: "/devlog/tomidi.jpg", alt: "The region menu with To MIDI: Melody, Drums, Chords" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.161.0",
     title: "Rhythm under the tab",
     items: [
