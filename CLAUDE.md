@@ -966,6 +966,11 @@ nooit een tweede.
   (`ModDelay`, `ModPhaser`; `Voice::Delay`/`Voice::Phaser` in fx/mod.rs, altijd doorrekenend). LFO rechts een kwart voor
   (altijd stereo). Een wijziging in de rekensom: in beide bestanden, `verify-modfx.ts` en `verify:parity` (variant
   `modfx`, -108 dB). Test: `.qa-out/site/modfx.mjs` (`DEVLOG=1`).
+- **Saturatie** (4-12-2026, app 0.179.0, alles in `docs/saturate.md`; effectenlijst stap 4): effectsoort `saturate` (Tape,
+  Tube, Hard clip; drive, tone, output, mix), 4x oversampling met een Kaiser-FIR van 193 tikken (polyfase, elke tak op som
+  1), 48 monsters vertraging en het droge signaal even ver vertraagd. `src/lib/satFx.ts` (`SAT_CORE`, `satCore()`,
+  `SAT_MODES` voor unit `satmode` in FxWindow) en regel voor regel `engine/src/fx/satfx.rs` (`Voice::Sat`). Controles
+  `verify-satfx.ts`, `verify:parity` variant `sat` (-136,7 dB), `.qa-out/site/saturate.mjs` (`DEVLOG=1`).
 - **A/B per insert** (3-12-2026, app 0.72.0, zoals Ableton 12.3): `src/lib/abCompare.ts` (`abSwitch`, `abSelect`,
   `abCopy`), `Effect.ab` = `{ on, other: { params, state } }`; wat klinkt blijft in `params`/`state`, dus motor, export en
   automation merken niets (freeze: `noState` slaat `ab` over). Kleine A|B plus kopieerknop in de kop van `FxWindow`
@@ -1983,6 +1988,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/architectuur.md` | de ombouw naar desktop-DAW met notatie en tab |
 | `docs/zware-sessies.md` | plan (3-12-2026): 100+ mics en plug-ins soepel (per kanaal opnemen, streamen, alle kernen, plug-ins per keten) en de studio in de app; stappen 0 tot 9 |
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
+| `docs/saturate.md` | saturatie en distortie: soorten, oversampling (Kaiser-FIR, polyfase), vertraging, testen |
 | `docs/modfx.md` | chorus, flanger en phaser: parameters, de rekensom (LFO, vertraging, allpass), testen |
 | `docs/analyzer.md` | de analyzer: bron, spectrum, goniometer, correlatie en breedte, ballistiek |
 | `docs/eq.md` | de EQ met acht banden: parameters, rekenen in browser en motor, oude projecten omzetten, spectrum uit de motor |

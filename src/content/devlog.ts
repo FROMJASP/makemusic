@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.179.0",
+    title: "Saturation: tape, tube and hard clip",
+    items: [
+      "A new Saturation effect with three characters: warm tape, tube with its uneven harmonics, and a hard clipper.",
+      "It runs at four times the sample rate inside, so high notes stay clean instead of folding back as harsh tones.",
+      "Drive, tone, output and mix are all there, and the dry signal stays perfectly in time with the wet one.",
+    ],
+    media: [{ src: "/devlog/saturate.jpg", alt: "The Saturation window with type, drive, tone, output and mix" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.178.0",
     title: "Chorus, flanger and phaser",
     items: [

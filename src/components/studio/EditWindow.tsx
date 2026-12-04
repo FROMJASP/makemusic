@@ -6716,7 +6716,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           ];
         })(),
         { kind: "title", label: s.fxAdd.toUpperCase() },
-        ...(["eq", "comp", "reverb", "delay", "limiter", "chorus", "flanger", "phaser"] as EffectType[]).map((t) => ({
+        ...(["eq", "comp", "reverb", "delay", "limiter", "chorus", "flanger", "phaser", "saturate"] as EffectType[]).map((t) => ({
           label: s.fxNames[t],
           onClick: () => {
             const fx = newEffect(t);

@@ -139,6 +139,9 @@ function fxInEngine(type: EffectType): boolean {
     case "flanger":
     case "phaser":
       return true;
+    // Saturatie (engine/src/fx/satfx.rs); een oudere motor slaat hem over.
+    case "saturate":
+      return true;
     // Plug-ins van anderen: in het hostproces van de app (vanaf 0.25.0).
     case "plugin":
       return true;

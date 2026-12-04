@@ -220,6 +220,21 @@ export function ParityRunner() {
         song.mix!.masterInserts = [ph];
         song.mix!.masterAutomation = { [fxKey(ph.id, "freq")]: [{ at: 1, v: 300 }, { at: 3, v: 2000 }] };
       }
+      // ?sat=1: saturatie (satfx.rs en satFx.ts): tape met een lijn op de drive op het eerste spoor, buis met tone en half
+      // droog op het tweede (mono, wordt stereo), harde clip op de master.
+      if (params.get("sat") === "1") {
+        const [gtr, voc] = song.tracks!;
+        const fx = (type: Parameters<typeof newEffect>[0], p: Record<string, number>) => {
+          const e = newEffect(type);
+          e.params = { ...e.params, ...p };
+          return e;
+        };
+        const tape = fx("saturate", { mode: 0, drive: 18, output: -6 });
+        gtr.inserts = [tape];
+        gtr.automation = { [fxKey(tape.id, "drive")]: [{ at: 1, v: 3 }, { at: 3, v: 30 }] };
+        voc.inserts = [fx("saturate", { mode: 1, drive: 20, tone: 6000, output: -8, mix: 60 })];
+        song.mix!.masterInserts = [fx("saturate", { mode: 2, drive: 6, output: -3 })];
+      }
       // ?mod=1: modulatoren (modulators.ts): een LFO op pan en een envelope op volume van het eerste spoor, een LFO op de
       // frequentie van een EQ op het tweede (bovenop een lijn), en een LFO op het volume van de master.
       if (params.get("mod") === "1") {

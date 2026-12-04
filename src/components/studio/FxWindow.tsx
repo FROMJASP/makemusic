@@ -4,6 +4,7 @@
 // waarde erbij. Wat je verschuift hoor je meteen, ook tijdens het afspelen.
 
 import { KEY_NAMES, SCALE_NAMES } from "@/lib/tuneFx";
+import { SAT_MODES } from "@/lib/satFx";
 import { useDragWindow } from "./useDragWindow";
 import type { StudioDict } from "@/i18n/studio";
 import { EFFECTS, effectName, takesKey, type Effect } from "@/lib/effects";
@@ -37,7 +38,7 @@ export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, 
 }) {
   const [learning, setLearning] = useState(false);
   const fmt = (v: number, unit: string) =>
-    unit === "key" ? (KEY_NAMES[Math.round(v)] ?? "") : unit === "scale" ? (SCALE_NAMES[Math.round(v)] ?? "") :
+    unit === "key" ? (KEY_NAMES[Math.round(v)] ?? "") : unit === "scale" ? (SCALE_NAMES[Math.round(v)] ?? "") : unit === "satmode" ? (SAT_MODES[Math.round(v)] ?? "") :
     unit === "Hz" && v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : unit === "Hz" && v < 10 ? `${v.toFixed(2)} Hz` : unit === ":1" ? `${v.toFixed(1)}:1` : `${Number.isInteger(v) ? v : v.toFixed(1)} ${unit}`;
   const win = useDragWindow("fx", effect.type === "eq" ? 640 : 330);
   return (

@@ -9,7 +9,7 @@ import { isVoice, VOICE_NODES } from "./voiceFx";
 import type { AbStore } from "./abCompare";
 import { eqParamSpecs, eqShape, eqStages } from "./eq";
 
-export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "deesser" | "gate" | "denoise" | "tune" | "chorus" | "flanger" | "phaser" | "plugin";
+export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "deesser" | "gate" | "denoise" | "tune" | "chorus" | "flanger" | "phaser" | "saturate" | "plugin";
 
 /** Een plug-in van anderen (CLAP; later VST3 en AU): draait in de app, in een eigen proces. */
 export interface PluginRef {
@@ -63,7 +63,7 @@ export interface ParamSpec {
   max: number;
   step: number;
   def: number;
-  unit: "dB" | "Hz" | "ms" | "%" | ":1" | "s" | "key" | "scale" | "stages";
+  unit: "dB" | "Hz" | "ms" | "%" | ":1" | "s" | "key" | "scale" | "stages" | "satmode";
   /** Niet te automatiseren (de galm wordt dan opnieuw uitgerekend). */
   auto?: false;
 }
@@ -139,6 +139,14 @@ export const EFFECTS: Record<EffectType, ParamSpec[]> = {
     { key: "feedback", min: 0, max: 90, step: 1, def: 40, unit: "%" },
     { key: "stages", min: 2, max: 8, step: 2, def: 4, unit: "stages", auto: false },
     { key: "mix", min: 0, max: 100, step: 1, def: 50, unit: "%" },
+  ],
+  // Saturatie en distortie met 4x oversampling (satFx.ts en engine/src/fx/satfx.rs, docs/saturate.md).
+  saturate: [
+    { key: "mode", min: 0, max: 2, step: 1, def: 0, unit: "satmode", auto: false },
+    { key: "drive", min: 0, max: 36, step: 0.5, def: 12, unit: "dB" },
+    { key: "tone", min: 1000, max: 20000, step: 100, def: 20000, unit: "Hz" },
+    { key: "output", min: -24, max: 12, step: 0.5, def: 0, unit: "dB" },
+    { key: "mix", min: 0, max: 100, step: 1, def: 100, unit: "%" },
   ],
   // Een plug-in heeft zijn eigen knoppen, in zijn eigen venster.
   plugin: [],

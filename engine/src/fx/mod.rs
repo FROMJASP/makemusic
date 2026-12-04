@@ -22,6 +22,7 @@ pub mod reverb;
 pub mod voice;
 pub mod tune;
 pub mod modfx;
+pub mod satfx;
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -168,6 +169,8 @@ pub enum Kind {
     Chorus,
     Flanger,
     Phaser,
+    /// Saturatie en distortie met oversampling (satfx.rs).
+    Saturate,
     /// Een plug-in van anderen (CLAP), in het hostproces.
     Plugin,
 }
@@ -187,6 +190,7 @@ impl Kind {
             "chorus" => Kind::Chorus,
             "flanger" => Kind::Flanger,
             "phaser" => Kind::Phaser,
+            "saturate" => Kind::Saturate,
             "plugin" => Kind::Plugin,
             _ => return None,
         })
@@ -207,6 +211,7 @@ impl Kind {
             Kind::Chorus => &[("rate", 0.8), ("depth", 3.0), ("delay", 15.0), ("mix", 50.0)],
             Kind::Flanger => &[("rate", 0.25), ("depth", 2.0), ("delay", 1.0), ("feedback", 50.0), ("mix", 50.0)],
             Kind::Phaser => &[("rate", 0.4), ("depth", 70.0), ("freq", 800.0), ("feedback", 40.0), ("stages", 4.0), ("mix", 50.0)],
+            Kind::Saturate => &[("mode", 0.0), ("drive", 12.0), ("tone", 20000.0), ("output", 0.0), ("mix", 100.0)],
             Kind::Plugin => &[],
         }
     }
@@ -413,6 +418,7 @@ enum Voice {
     /// Chorus (zonder terugkoppeling) en flanger: dezelfde vertraging.
     Delay(modfx::ModDelay, bool),
     Phaser(modfx::ModPhaser),
+    Sat(satfx::Saturate),
 }
 
 impl Voice {
@@ -425,6 +431,7 @@ impl Voice {
             Voice::Tune(t) => t.reset(),
             Voice::Delay(d, _) => d.reset(),
             Voice::Phaser(ph) => ph.reset(),
+            Voice::Sat(s) => s.reset(),
         }
     }
 
@@ -483,6 +490,14 @@ impl Voice {
                     r[i] = b as f32;
                 }
             }
+            Voice::Sat(s) => {
+                for i in 0..l.len() {
+                    let at = from + i as u64;
+                    let (a, b) = s.tick(l[i] as f64, r[i] as f64, p.at(0, at), p.at(1, at), p.at(2, at), p.at(3, at), p.at(4, at));
+                    l[i] = a as f32;
+                    r[i] = b as f32;
+                }
+            }
         }
     }
 }
@@ -524,6 +539,7 @@ impl FxUnit {
             Kind::Chorus => (Body::Voice(Box::new(Voice::Delay(modfx::ModDelay::new(sample_rate), false))), u64::MAX),
             Kind::Flanger => (Body::Voice(Box::new(Voice::Delay(modfx::ModDelay::new(sample_rate), true))), u64::MAX),
             Kind::Phaser => (Body::Voice(Box::new(Voice::Phaser(modfx::ModPhaser::new(sample_rate)))), u64::MAX),
+            Kind::Saturate => (Body::Voice(Box::new(Voice::Sat(satfx::Saturate::new(sample_rate)))), u64::MAX),
             Kind::Eq => (Body::Eq(Box::new(eq::Eq::new(sr))), sample_rate as u64),
             Kind::Comp | Kind::Limiter => {
                 let c = Compressor::new(sample_rate);
@@ -584,7 +600,7 @@ impl FxUnit {
 
     /// Of de uitgang twee kanalen is als de ingang `stereo` is.
     fn widens(&self) -> bool {
-        matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb | Kind::DeEss | Kind::Gate | Kind::Denoise | Kind::Tune | Kind::Chorus | Kind::Flanger | Kind::Phaser)
+        matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb | Kind::DeEss | Kind::Gate | Kind::Denoise | Kind::Tune | Kind::Chorus | Kind::Flanger | Kind::Phaser | Kind::Saturate)
     }
 
     /// `l` (en `r` bij stereo) in plaats doorrekenen; monster i ligt op `from + i`.
