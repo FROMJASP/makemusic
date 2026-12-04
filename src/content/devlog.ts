@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.135.0",
+    title: "Spot in timecode",
+    items: [
+      "The Spot fields at the top of the inspector can show positions and lengths in bars and beats, in minutes and seconds, or as timecode. Pick Bars, Time or TC; your project remembers it.",
+      "Type in any format, whatever the fields show.",
+    ],
+    media: [{ src: "/devlog/spotview.jpg", alt: "Spot showing start, end and length as timecode" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.134.0",
     title: "Slip drum patterns",
     items: [

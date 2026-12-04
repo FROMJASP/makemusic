@@ -134,7 +134,7 @@ import { healRegions, joinMidiClips, nextTransient as nextHit, spanOf, trimClipT
 import { captureRange, cleanTyping, lapClip, mpeExpr, mergeRecorded, mergeTarget, pickLap, recordedWithCc, type TypingState } from "@/lib/midiRecord";
 import { noteIn } from "@/lib/noteInput";
 import { MusicalTyping } from "./MusicalTyping";
-import { clipStartTo, cleanNudge, clipEndTo, DEFAULT_FPS, DEFAULT_NUDGE, formatBars, formatPos, formatSec, nudgeAt, nudgeClip, nudgeClipContent, nudgeClipEdge, nudgeContent, nudgeEdge, nudgeLabel, nudgeRegion, NUDGE_CHOICES, parseDur, parseLengthEnd, parsePos, sameNudge, spotOffset, spotRegion, spotRegionEnd, type NudgeStep } from "@/lib/nudge";
+import { clipStartTo, cleanNudge, clipEndTo, DEFAULT_FPS, DEFAULT_NUDGE, formatSec, nudgeAt, nudgeClip, nudgeClipContent, nudgeClipEdge, nudgeContent, nudgeEdge, nudgeLabel, nudgeRegion, NUDGE_CHOICES, parseDur, parseLengthEnd, parsePos, sameNudge, spotOffset, spotRegion, spotRegionEnd, type NudgeStep } from "@/lib/nudge";
 import { SPOT } from "@/i18n/spot";
 import { SpotPanel, type SpotRow } from "./SpotPanel";
 import { barAfterFile, growToFit, crossfade, placeWithXfade, keepParts, heardRegions, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, trimEnd as trimRegionEnd, trimStart as trimRegionStart, type RegionTime } from "@/lib/regions";
@@ -150,6 +150,7 @@ import { aliasCount, makeAlias, makeUnique, syncAliases } from "@/lib/clipAlias"
 import { timeMap, type TimeMap } from "@/lib/tempoMap";
 import { transposeClip } from "@/lib/transpose";
 import { mouseHolds } from "@/lib/mouseMods";
+import { cleanSpotView, formatAt, formatSpan, type SpotView } from "@/lib/spotView";
 import { autoTrack, razorClear, razorCopy, razorDuplicate, razorMove, razorPaste, razorSplit, type RazorArea, type RazorClip } from "@/lib/razor";
 import { RazorLayer, razorOrder } from "./RazorLayer";
 import { ScrubLayer } from "./ScrubLayer";
@@ -655,6 +656,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [gainEdit, setGainEdit] = useState<boolean>(saved0.gainEdit ?? false);
   /** Hoe ver een nudge-toets verschuift (regions stap 4). */
   const [nudge, setNudge] = useState<NudgeStep>(() => cleanNudge(saved0.nudge));
+  const [spotView, setSpotView] = useState<SpotView>(() => cleanSpotView(saved0.spotView));
   /** Bewerkstand (regions stap 5): Slip of Shuffle (ripple, dit spoor of alle sporen) en het relatieve raster. */
   const [editMode, setEditMode] = useState<EditModeSet>(() => cleanEditMode(saved0.editMode));
   /** MIDI opnemen over een blok dat er al ligt: samenvoegen of (zonder) vervangen (piano roll stap 5). */
@@ -4333,7 +4335,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const from = Math.min(...starts);
       return {
         head: SPOT.many(keys.length),
-        rows: [{ key: "start", label: SPOT.start, value: formatPos(tmap, from), set: (t) => {
+        rows: [{ key: "start", label: SPOT.start, value: formatAt(spotView, tmap, from, nudgeFps), set: (t) => {
           const at = pos(t, from);
           if (at === null) return false;
           moveMulti(Math.max(at, 0) - from);
@@ -4359,19 +4361,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       return {
         head: takes.find((t) => t.id === r.takeId)?.name ?? "",
         rows: [
-          { key: "start", label: SPOT.start, value: formatPos(tmap, r.start), set: can ? (t) => {
+          { key: "start", label: SPOT.start, value: formatAt(spotView, tmap, r.start, nudgeFps), set: can ? (t) => {
             const at = pos(t, r.start);
             if (at === null) return false;
             edit((x) => spotRegion(x, at), "Spot start");
             return true;
           } : undefined },
-          { key: "end", label: SPOT.end, value: formatPos(tmap, end), set: can ? (t) => {
+          { key: "end", label: SPOT.end, value: formatAt(spotView, tmap, end, nudgeFps), set: can ? (t) => {
             const at = pos(t, end);
             if (at === null || at <= r.start) return false;
             edit((x, rt) => spotRegionEnd(x, at, rt, src), "Spot end");
             return true;
           } : undefined },
-          { key: "length", label: SPOT.length, value: formatSec(tmap.secBetween(r.start, end)), set: can ? (t) => {
+          { key: "length", label: SPOT.length, value: spotView === "bars" ? formatSec(tmap.secBetween(r.start, end)) : formatSpan(spotView, tmap, r.start, end, nudgeFps), set: can ? (t) => {
             const e = parseLengthEnd(t, r.start, end, tmap, nudgeFps);
             if (e === null || e <= r.start) return false;
             edit((x, rt) => spotRegionEnd(x, e, rt, src), "Spot length");
@@ -4407,19 +4409,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     return {
       head: tracks.find((t) => t.id === trackId)?.name ?? "",
       rows: [
-        { key: "start", label: SPOT.start, value: formatPos(tmap, c.start), set: (t) => {
+        { key: "start", label: SPOT.start, value: formatAt(spotView, tmap, c.start, nudgeFps), set: (t) => {
           const at = pos(t, c.start);
           if (at === null) return false;
           editC((x) => ({ ...x, start: Math.max(0, at) }), "Spot start");
           return true;
         } },
-        { key: "end", label: SPOT.end, value: formatPos(tmap, cend), set: (t) => {
+        { key: "end", label: SPOT.end, value: formatAt(spotView, tmap, cend, nudgeFps), set: (t) => {
           const at = pos(t, cend);
           if (at === null || at <= c.start) return false;
           editC((x) => clipEndTo(x, at), "Spot end");
           return true;
         } },
-        { key: "length", label: SPOT.length, value: formatBars(tmap, c.start, c.bars), set: (t) => {
+        { key: "length", label: SPOT.length, value: formatSpan(spotView, tmap, c.start, cend, nudgeFps), set: (t) => {
           const e = parseLengthEnd(t, c.start, cend, tmap, nudgeFps);
           if (e === null || e <= c.start) return false;
           editC((x) => clipEndTo(x, e), "Spot length");
@@ -5764,6 +5766,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ...(xfadeKind !== "power" ? { xfadeKind } : {}),
     ...(gainEdit ? { gainEdit } : {}),
     ...(!sameNudge(nudge, DEFAULT_NUDGE) ? { nudge } : {}),
+    ...(spotView !== "bars" ? { spotView } : {}),
     ...(Object.keys(cleanEditMode(editMode)).length ? { editMode: cleanEditMode(editMode) } : {}),
     ...(midiRecMode ? { midiRecMode } : {}),
     ...(Object.keys(rollView).length ? { rollView } : {}),
@@ -7588,7 +7591,7 @@ tb("grid") && (
             </div>
             {(() => {
               const sp = spotRows();
-              return <SpotPanel head={sp.head} rows={sp.rows} nudge={nudgeLabel(nudge)} nudgeTitle={[hot.label("nudgeLeft"), hot.label("nudgeRight")].filter(Boolean).join("  ")} onNudge={nudgeMenu} />;
+              return <SpotPanel head={sp.head} rows={sp.rows} view={spotView} onView={setSpotView} nudge={nudgeLabel(nudge)} nudgeTitle={[hot.label("nudgeLeft"), hot.label("nudgeRight")].filter(Boolean).join("  ")} onNudge={nudgeMenu} />;
             })()}
             <Inspector strips={strips} selected={selected} s={s} />
           </div>

@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { SPOT } from "@/i18n/spot";
+import { SPOT_VIEWS, type SpotView } from "@/lib/spotView";
 import "./spot.css";
 
 export interface SpotRow {
@@ -17,9 +18,12 @@ export interface SpotRow {
   set?(text: string): boolean;
 }
 
-export function SpotPanel({ head, rows, nudge, nudgeTitle, onNudge }: {
+export function SpotPanel({ head, rows, view, onView, nudge, nudgeTitle, onNudge }: {
   head?: string;
   rows: SpotRow[];
+  /** Hoe plekken en lengtes er staan: maten, tijd of timecode (spotView.ts). */
+  view: SpotView;
+  onView(v: SpotView): void;
   nudge: string;
   nudgeTitle: string;
   onNudge(e: React.MouseEvent): void;
@@ -27,6 +31,11 @@ export function SpotPanel({ head, rows, nudge, nudgeTitle, onNudge }: {
   return (
     <div className="spotp" data-noemoji="">
       {head && <div className="sphead" title={head}>{head}</div>}
+      <div className="spview" role="radiogroup">
+        {SPOT_VIEWS.map((v) => (
+          <button key={v} role="radio" aria-checked={view === v} className={view === v ? "on" : ""} title={SPOT.viewTitle[v]} onClick={() => onView(v)}>{SPOT.views[v]}</button>
+        ))}
+      </div>
       {rows.map((r) => <SpotField key={r.key} row={r} />)}
       <div className="sprow">
         <span>{SPOT.nudge}</span>

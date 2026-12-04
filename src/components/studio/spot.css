@@ -18,3 +18,9 @@
 .studio .spotp .spnudge svg { color: var(--ink3); }
 @keyframes spot-shake { 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
 @media (prefers-reduced-motion: reduce) { .studio .spotp input.bad { animation: none; } }
+/* Weergave van Spot: maten, tijd of timecode (lijst punt 5), een gesegmenteerd knopje zoals de balk. */
+.studio .spotp .spview { display: grid; grid-template-columns: repeat(3, 1fr); height: 20px; border-radius: 4px; overflow: hidden; background: var(--deep); border: 1px solid #0c0c0d; }
+.studio .spotp .spview button { all: unset; text-align: center; font-size: 10px; color: var(--ink3); cursor: var(--cur-pointer); transition: background-color 0.12s, color 0.12s; }
+.studio .spotp .spview button + button { border-left: 1px solid #0c0c0d; }
+.studio .spotp .spview button:hover { color: var(--ink); }
+.studio .spotp .spview button.on { background: var(--tb-on, #3a3a3e); color: var(--ink); }

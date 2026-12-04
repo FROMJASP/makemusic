@@ -283,6 +283,8 @@ export interface StudioState {
   gainEdit?: boolean;
   /** Nudge-stap (stap 4 van docs/regions-ux.md, src/lib/nudge.ts); zonder 10 ms. */
   nudge?: import("./nudge").NudgeStep;
+  /** Spot: plekken als maten, tijd of timecode (spotView.ts). */
+  spotView?: import("./spotView").SpotView;
   /** Bewerkstand (stap 5 van docs/regions-ux.md, src/lib/editMode.ts): Shuffle, ripple op alle sporen, relatief raster. */
   editMode?: import("./editMode").EditModeSet;
   /** MIDI opnemen over een bestaand blok: samenvoegen (stap 5 van docs/pianoroll.md); zonder: vervangen. */

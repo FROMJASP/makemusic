@@ -8,4 +8,6 @@ export const SPOT = {
   pitch: "Pitch",
   nudge: "Nudge",
   many: (n: number) => `${n} selected`,
+  views: { bars: "Bars", time: "Time", tc: "TC" },
+  viewTitle: { bars: "Bars and beats", time: "Minutes and seconds", tc: "Timecode" },
 };
