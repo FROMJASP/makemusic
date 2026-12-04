@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.191.0",
+    title: "Automate instrument plug-ins",
+    items: [
+      "The parameters of an instrument plug-in (Surge XT, Vital, any CLAP, VST3 or AU instrument) now show up in the automation lane of its track.",
+      "Draw a line, or set the lane to Touch or Latch and turn a knob in the plug-in window while it plays.",
+    ],
+    media: [{ src: "/devlog/instauto.jpg", alt: "An automation lane for the cutoff of an instrument plug-in" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.190.0",
     title: "Auto input monitoring and quick punch in a loop",
     items: [

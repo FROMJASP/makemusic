@@ -33,6 +33,9 @@ export const PAN = "pan";
 export const AUTO_MIN_DB = -100;
 
 export const fxKey = (effectId: string, param: string) => `fx:${effectId}:${param}`;
+/** Het "effect" van een instrument-plug-in in de lijnen van zijn spoor: `fx:inst:<parameter-id>` (app 0.191.0). In de
+ * motor en de cache van pluginParams.ts heet die plug-in `inst:<spoor>`. */
+export const INST_FX = "inst";
 export function parseFx(key: string): { id: string; param: string } | null {
   const m = /^fx:([^:]+):(.+)$/.exec(key);
   return m ? { id: m[1], param: m[2] } : null;
@@ -90,7 +93,7 @@ const linear = (key: string, min: number, max: number, def: number, unit: string
  * Welke parameters een spoor (of de master, zonder pan) kan automatiseren. Een plug-in van anderen: de parameters die zijn
  * host meldde (pluginParams.ts), 0..1; plus de lijnen in `lanes` van een plug-in die (nog) niets meldde.
  */
-export function paramsOf(inserts: Effect[], withPan: boolean, sends: { id: string }[] = [], lanes?: Automation): AutoParam[] {
+export function paramsOf(inserts: Effect[], withPan: boolean, sends: { id: string }[] = [], lanes?: Automation, instId?: string | null): AutoParam[] {
   const out: AutoParam[] = [
     {
       key: VOLUME, min: AUTO_MIN_DB, max: FADER_MAX_DB, def: 0, unit: "dB", step: 0.1,
@@ -102,24 +105,32 @@ export function paramsOf(inserts: Effect[], withPan: boolean, sends: { id: strin
   if (withPan) out.push(linear(PAN, -1, 1, 0, "", 0.01));
   // Het niveau van elke send: op de schaal van de fader, net als het volume.
   for (const snd of sends) out.push({ ...out[0], key: `send:${snd.id}` });
+  // Een instrument-plug-in (`instId` = zijn naam in de motor, "inst:<spoor>"): zijn parameters vóór de inserts.
+  if (instId) out.push(...pluginLanes(INST_FX, instId, lanes));
   for (const e of inserts) {
     if (e.type === "plugin") {
-      const known = pluginParamsOf(e.id);
-      const seen = new Set<string>();
-      for (const p of known ?? []) {
-        seen.add(String(p.id));
-        out.push(linear(fxKey(e.id, String(p.id)), 0, 1, p.value, "%", pluginStep(p.steps)));
-      }
-      for (const k of Object.keys(lanes ?? {})) {
-        const fx = parseFx(k);
-        if (fx && fx.id === e.id && isPluginParam(fx.param) && !seen.has(fx.param)) out.push(linear(k, 0, 1, 0.5, "%", 0.001));
-      }
+      out.push(...pluginLanes(e.id, e.id, lanes));
       continue;
     }
     for (const p of EFFECTS[e.type]) {
       if (p.auto === false) continue;
       out.push(linear(fxKey(e.id, p.key), p.min, p.max, e.params[p.key] ?? p.def, p.unit, p.step));
     }
+  }
+  return out;
+}
+
+/** De lijnen van een plug-in: wat de host meldde (cache onder `cacheId`), plus lijnen in `lanes` die hij (nog) niet meldde. */
+function pluginLanes(fxId: string, cacheId: string, lanes: Automation | undefined): AutoParam[] {
+  const out: AutoParam[] = [];
+  const seen = new Set<string>();
+  for (const p of pluginParamsOf(cacheId) ?? []) {
+    seen.add(String(p.id));
+    out.push(linear(fxKey(fxId, String(p.id)), 0, 1, p.value, "%", pluginStep(p.steps)));
+  }
+  for (const k of Object.keys(lanes ?? {})) {
+    const fx = parseFx(k);
+    if (fx && fx.id === fxId && isPluginParam(fx.param) && !seen.has(fx.param)) out.push(linear(k, 0, 1, 0.5, "%", 0.001));
   }
   return out;
 }

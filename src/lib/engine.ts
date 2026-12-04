@@ -146,7 +146,7 @@ export interface ArrangementSpec {
     /** Wat de noten speelt: het eigen instrument of een plug-in (vanaf 0.39.0). */
     instrument?:
       | { type: "synth"; preset: string }
-      | { type: "plugin"; plugin: { format: string; path: string; id: string; state?: string } }
+      | { type: "plugin"; plugin: { format: string; path: string; id: string; state?: string }; auto?: Record<string, [number, number][]> }
       | { type: "external"; port: string; channel: number }
       | ReturnType<typeof import("./sampler").samplerSpec>;
     /** De sends naar de ingang van een ander spoor (docs/sends.md); `auto` is [seconden, dB]. */

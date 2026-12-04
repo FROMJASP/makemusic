@@ -252,8 +252,13 @@ pub struct SendPlan {
 pub enum InstrumentSpec {
     /// Het eigen instrument (synth.rs) met een preset.
     Synth { preset: String },
-    /// Een instrument-plug-in van anderen (in het hostproces).
-    Plugin { plugin: crate::fx::PluginRef },
+    /// Een instrument-plug-in van anderen (in het hostproces). `auto`: lijnen per parameter-id (0..1, seconden), zoals
+    /// bij een plug-in-insert (docs/automation-modes.md, app 0.191.0).
+    Plugin {
+        plugin: crate::fx::PluginRef,
+        #[serde(default)]
+        auto: std::collections::HashMap<String, Vec<(f64, f64)>>,
+    },
     /// De sampler (sampler.rs): een take als instrument.
     Sampler(crate::sampler::SamplerSpec),
     /// Hardware buiten de computer: de noten gaan naar een MIDI-uitgang (midictl.rs), het
@@ -845,8 +850,8 @@ impl Arrangement {
                 keys: vec![],
                 // Een instrument-plug-in staat vooraan in de keten: dan gaan bundels, PDC en exporteren vanzelf mee.
                 fx: match &t.instrument {
-                    Some(InstrumentSpec::Plugin { plugin }) => {
-                        let head = FxSpec { id: format!("inst:{}", t.id), kind: "plugin".into(), bypass: false, params: Default::default(), auto: Default::default(), plugin: Some(plugin.clone()), key: None , profile: None };
+                    Some(InstrumentSpec::Plugin { plugin, auto }) => {
+                        let head = FxSpec { id: format!("inst:{}", t.id), kind: "plugin".into(), bypass: false, params: Default::default(), auto: auto.clone(), plugin: Some(plugin.clone()), key: None , profile: None };
                         fx.chain(&std::iter::once(head).chain(t.inserts.iter().cloned()).collect::<Vec<_>>())
                     }
                     _ => fx.chain(&t.inserts),
@@ -1866,6 +1871,22 @@ fn fill_auto(t: &TrackPlan, from: u64, ag: &mut [f32], ap: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lijnen van een instrument-plug-in (app 0.191.0): het veld `auto` per parameter-id, zonder blijft het leeg
+    /// (een spec van een oudere app).
+    #[test]
+    fn instrument_plugin_krijgt_lijnen() {
+        let p = r#"{"type":"plugin","plugin":{"format":"clap","path":"/x.clap","id":"a"},"auto":{"7":[[0.0,0.25],[2.0,1.0]]}}"#;
+        match serde_json::from_str::<InstrumentSpec>(p).unwrap() {
+            InstrumentSpec::Plugin { auto, .. } => assert_eq!(auto.get("7"), Some(&vec![(0.0, 0.25), (2.0, 1.0)])),
+            _ => panic!("geen plug-in"),
+        }
+        let old = r#"{"type":"plugin","plugin":{"format":"clap","path":"/x.clap","id":"a"}}"#;
+        match serde_json::from_str::<InstrumentSpec>(old).unwrap() {
+            InstrumentSpec::Plugin { auto, .. } => assert!(auto.is_empty()),
+            _ => panic!("geen plug-in"),
+        }
+    }
 
     const SR: u32 = 1000; // een monster per milliseconde: makkelijk rekenen
 

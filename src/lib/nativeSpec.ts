@@ -29,7 +29,7 @@ import type { Take } from "@/db/schema";
 import type { ArrangementSpec } from "@/lib/engine";
 import { elasticWarp, heardRegions, isElastic, rateOf, regionTime } from "@/lib/regions";
 import { tracksOf, type Freeze, type SongData, type TrackSpec } from "@/lib/song";
-import { fxKey, fxLanes, inSeconds, PAN, parseFx, VOLUME, type Automation } from "@/lib/automation";
+import { fxKey, fxLanes, inSeconds, INST_FX, PAN, parseFx, VOLUME, type Automation } from "@/lib/automation";
 import { EFFECTS, takesKey, type Effect, type EffectType } from "@/lib/effects";
 import type { FxSpec } from "@/lib/engine";
 import { isAux, liveSends, routedInserts, sendKey } from "@/lib/sends";
@@ -209,12 +209,28 @@ export function specTakes(spec: ArrangementSpec): string[] {
 }
 
 /** Het instrument van een spoor zoals de motor het krijgt (de drumkit niet: die gaat als stem). */
-export function instrumentSpec(i: Exclude<Instrument, { type: "drums" }>): NonNullable<ArrangementSpec["tracks"][number]["instrument"]> {
+export function instrumentSpec(i: Exclude<Instrument, { type: "drums" }>, lanes?: Automation, map?: TimeMap): NonNullable<ArrangementSpec["tracks"][number]["instrument"]> {
 
   if (i.type === "synth") return { type: "synth", preset: i.preset };
   if (i.type === "external") return { type: "external", port: i.port, channel: i.channel };
   if (i.type === "sampler") return samplerSpec(i);
-  return { type: "plugin", plugin: { format: i.plugin.format, path: i.plugin.path, id: i.plugin.id, ...(i.state ? { state: i.state } : {}) } };
+  const auto = map ? instAuto(lanes, map) : null;
+  return { type: "plugin", plugin: { format: i.plugin.format, path: i.plugin.path, id: i.plugin.id, ...(i.state ? { state: i.state } : {}) }, ...(auto ? { auto } : {}) };
+}
+
+/**
+ * De lijnen van een instrument-plug-in (docs/automation-modes.md, app 0.191.0): `fx:inst:<parameter-id>` op het spoor,
+ * 0..1, in seconden. Null zonder lijnen (dan stuurt de spec niets mee, zoals vroeger).
+ */
+export function instAuto(lanes: Automation | undefined, map: TimeMap): Record<string, [number, number][]> | null {
+  const auto: Record<string, [number, number][]> = {};
+  for (const [k, v] of Object.entries(lanes ?? {})) {
+    const fx = parseFx(k);
+    if (!fx || fx.id !== INST_FX || !/^\d+$/.test(fx.param)) continue;
+    const pts = inSeconds(v, map);
+    if (pts) auto[fx.param] = pts.map(([t, y]) => [t, Math.max(0, Math.min(1, y))]);
+  }
+  return Object.keys(auto).length ? auto : null;
 }
 
 /** De leden die in de stem van een groep meeklinken: wat te horen is en niet opgenomen wordt. */
@@ -472,7 +488,7 @@ export function buildSpec({ song: raw, takes, audible, skip = new Set(), stems, 
                   const notes = trackNotes(song, tr, map);
                   if (inst.type === "synth") {
                     const pedal = ccs.filter((c) => c[1] === 0 && c[2] === 64).map((c) => [c[0], c[3]] as [number, number]);
-                    return { notes: sustainNotes(notes, pedal), instrument: instrumentSpec(inst) };
+                    return { notes: sustainNotes(notes, pedal), instrument: instrumentSpec(inst, tr.automation, map) };
                   }
                   // MPE (stap 7 van docs/pianoroll.md): met expressie per noot elke noot een eigen kanaal,
                   // de expressie als controllers op dat kanaal. Patroonblokken blijven op kanaal 1.
@@ -481,16 +497,16 @@ export function buildSpec({ song: raw, takes, audible, skip = new Set(), stems, 
                     const m = mpeOut(played, map);
                     const pads = tr.drums ? drumNotes(tr.drums, song.drumClips?.[tr.id], map) : [];
                     const all = [...m.notes, ...pads].sort((a, b) => a.start - b.start || a.pitch - b.pitch);
-                    return { notes: all, ccs: [...ccs, ...m.ccs].sort((a, b) => a[0] - b[0]), instrument: instrumentSpec(inst) };
+                    return { notes: all, ccs: [...ccs, ...m.ccs].sort((a, b) => a[0] - b[0]), instrument: instrumentSpec(inst, tr.automation, map) };
                   }
                   // Expression map (articulation.ts): de wissels vóór de noten, ook aan het begin van elk blok.
                   if (hasArts(tr)) {
                     const pads = tr.drums ? drumNotes(tr.drums, song.drumClips?.[tr.id], map) : [];
                     const a = articulate([...notesInSeconds(played, map, true), ...pads], tr.artMap, (played ?? []).map((c) => map.sec(c.start)));
                     const all = [...ccs, ...a.ccs].sort((x, y) => x[0] - y[0]);
-                    return { notes: a.notes, ...(all.length ? { ccs: all } : {}), instrument: instrumentSpec(inst) };
+                    return { notes: a.notes, ...(all.length ? { ccs: all } : {}), instrument: instrumentSpec(inst, tr.automation, map) };
                   }
-                  return { notes, ...(ccs.length ? { ccs } : {}), instrument: instrumentSpec(inst) };
+                  return { notes, ...(ccs.length ? { ccs } : {}), instrument: instrumentSpec(inst, tr.automation, map) };
                 })(),
               },
         ),

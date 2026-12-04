@@ -2,7 +2,7 @@
 // hoe ze naar de motor gaan, tegen waarden die met de hand zijn uitgeschreven. npx tsx scripts/verify-pluginauto.ts
 import { paramsOf, type Automation } from "../src/lib/automation";
 import type { Effect } from "../src/lib/effects";
-import { insertSpecs } from "../src/lib/nativeSpec";
+import { insertSpecs, instAuto, instrumentSpec } from "../src/lib/nativeSpec";
 import { setPluginParams } from "../src/lib/pluginParams";
 import { TimeMap } from "../src/lib/tempoMap";
 
@@ -44,6 +44,19 @@ const [spec] = insertSpecs([plug], lanes, map);
 check("motor: alleen lijnen met een getal, in seconden, begrensd", spec.auto, { "7": [[0, 0.25], [4, 1]] });
 check("motor: geen lijnen, geen auto", "auto" in insertSpecs([plug], { volume: [{ at: 0, v: 0 }] }, map)[0], false);
 check("motor: uitgezet insert valt weg", insertSpecs([{ ...plug, bypass: true } as Effect], lanes, map).length, 0);
+
+// Instrument-plug-in (app 0.191.0): lijnen `fx:inst:<id>` op het spoor; de host meldt ze onder "inst:<spoor>".
+const ilanes: Automation = { "fx:inst:12": [{ at: 1, v: 0 }, { at: 3, v: 0.5 }], "fx:inst:x": [{ at: 0, v: 1 }], "fx:p1:7": [{ at: 0, v: 0.2 }] };
+check("instrument zonder host: de lijn met een getal, vóór de inserts", paramsOf([plug], false, [], ilanes, "inst:t1").map((p) => p.key), ["volume", "fx:inst:12", "fx:p1:3", "fx:p1:7"]);
+setPluginParams("inst:t1", [{ id: 4, name: "Attack", def: 0, value: 0.1, steps: 0 }]);
+check("instrument met host: zijn parameters", paramsOf([], false, [], ilanes, "inst:t1").map((p) => p.key), ["volume", "fx:inst:4", "fx:inst:12"]);
+check("zonder instrument geen inst-lijnen", paramsOf([], false, [], ilanes, null).map((p) => p.key), ["volume"]);
+// 120 bpm: maat 1 is 2 s, maat 3 is 6 s.
+check("instrument naar de motor: in seconden, alleen getallen", instAuto(ilanes, map), { "12": [[2, 0], [6, 0.5]] });
+check("instrument zonder lijnen: niets", instAuto({ volume: [{ at: 0, v: 0 }] }, map), null);
+const inst = { type: "plugin", plugin: { format: "clap", path: "/s.clap", id: "surge", name: "Surge" } } as const;
+check("spec met lijnen", instrumentSpec(inst as never, ilanes, map), { type: "plugin", plugin: { format: "clap", path: "/s.clap", id: "surge" }, auto: { "12": [[2, 0], [6, 0.5]] } });
+check("spec zonder kaart zoals vroeger", "auto" in instrumentSpec(inst as never), false);
 
 console.log(failures ? `${failures} FOUT` : "Automation van plug-ins: alle controles kloppen.");
 process.exit(failures ? 1 : 0);

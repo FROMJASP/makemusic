@@ -74,7 +74,7 @@ fn main() {
             std::process::exit(1);
         };
         println!("instrument: {} ({})", p.name, p.format);
-        InstrumentSpec::Plugin { plugin: PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None, ara: None } }
+        InstrumentSpec::Plugin { plugin: PluginRef { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None, ara: None }, auto: Default::default() }
     } else {
         InstrumentSpec::Synth { preset: "keys".into() }
     };

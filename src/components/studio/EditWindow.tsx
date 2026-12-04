@@ -128,7 +128,7 @@ import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { useTouch } from "./useTouch";
 import { groupPlugins, isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
 import { dbToFader, faderToDb } from "@/lib/mixer";
-import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
+import { fxKey, INST_FX, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
 import { cueChannel, cueTo, monitorCues, outLabel, outputPairs, trackCue } from "@/lib/cue";
 import { CUE, CUE_COLOR } from "@/i18n/cue";
 import { forgetPluginParams, isPluginParam, pluginParamsOf, pluginParamsVersion, setPluginParams, setPluginParamValue, subscribePluginParams } from "@/lib/pluginParams";
@@ -2461,6 +2461,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     let unknown = 0;
     const ownerOf = (fx: string) => {
       const d = dataRef.current;
+      if (fx.startsWith("inst:")) return fx.slice(5);
       if ((d.mix?.masterInserts ?? []).some((e) => e.id === fx)) return "__master";
       return tracksOf(d).find((t) => (t.inserts ?? []).some((e) => e.id === fx))?.id ?? null;
     };
@@ -2475,7 +2476,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             const owner = ownerOf(x.id);
             setPluginParamValue(x.id, x.param, x.value);
             if (!owner) continue;
-            const id = autoId(owner, fxKey(x.id, String(x.param)));
+            const id = autoId(owner, fxKey(x.id.startsWith("inst:") ? INST_FX : x.id, String(x.param)));
             if (x.phase === 1) touchStart(id, x.value);
             else if (x.phase === 2) touchEnd(id);
             else touchMove(id, x.value);
@@ -7545,9 +7546,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // punten bij het project (en dus bij Ctrl+Z).
   const AUTO_H = 64;
   const autoOwner = (owner: string) => {
-    if (owner === "__master") return { inserts: data.mix?.masterInserts ?? [], lanes: lanesNow("__master"), pan: false, db: data.mix?.masterDb ?? 0, panV: 0, sends: [] as Send[] };
+    if (owner === "__master") return { inserts: data.mix?.masterInserts ?? [], lanes: lanesNow("__master"), pan: false, db: data.mix?.masterDb ?? 0, panV: 0, sends: [] as Send[], inst: null as string | null };
     const tr = tracks.find((t) => t.id === owner);
-    return { inserts: tr?.inserts ?? [], lanes: lanesNow(owner), pan: true, db: tr?.volumeDb ?? 0, panV: tr?.pan ?? 0, sends: (tr?.sends ?? []).filter((x) => tracks.some((t) => t.id === x.to) || cueChannel(x.to) !== null) };
+    // Een instrument-plug-in: zijn parameters zijn lijnen `fx:inst:<id>` (app 0.191.0), in de motor heet hij "inst:<spoor>".
+    const inst = tr?.instrument?.type === "plugin" ? `inst:${owner}` : null;
+    return { inst, inserts: tr?.inserts ?? [], lanes: lanesNow(owner), pan: true, db: tr?.volumeDb ?? 0, panV: tr?.pan ?? 0, sends: (tr?.sends ?? []).filter((x) => tracks.some((t) => t.id === x.to) || cueChannel(x.to) !== null) };
   };
   const autoLabel = (owner: string, key: string): string => {
     if (key === "volume") return s.autoVolume;
@@ -7558,7 +7561,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       return SENDS.autoLabel(ch !== null ? outLabel(ch) : (tracks.find((t) => t.id === x?.to)?.name ?? ""));
     }
     const fx = parseFx(key);
-    const list = autoOwner(owner).inserts;
+    const own = autoOwner(owner);
+    if (fx && fx.id === INST_FX && own.inst) {
+      const tr = tracks.find((t) => t.id === owner);
+      const name = pluginParamsOf(own.inst)?.find((p) => String(p.id) === fx.param)?.name ?? `Param ${fx.param}`;
+      return `${tr?.instrument?.type === "plugin" ? tr.instrument.plugin.name : "Instrument"}: ${name}`;
+    }
+    const list = own.inserts;
     const e = fx && list.find((x) => x.id === fx.id);
     if (!fx || !e) return key;
     if (e.type === "plugin" && isPluginParam(fx.param)) {
@@ -7602,7 +7611,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const autoKeyOf = (owner: string) => {
     const want = autoLanes[owner];
     const o = autoOwner(owner);
-    return paramsOf(o.inserts, o.pan, o.sends, o.lanes).some((p) => p.key === want) ? want : "volume";
+    return paramsOf(o.inserts, o.pan, o.sends, o.lanes, o.inst).some((p) => p.key === want) ? want : "volume";
   };
   function toggleAuto(owner: string, show?: boolean) {
     setAutoLanes((m) => {
@@ -7642,7 +7651,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const autoChoices = (owner: string): MenuItem[] => {
     const o = autoOwner(owner);
     const cur = autoLanes[owner] ? autoKeyOf(owner) : null;
-    return paramsOf(o.inserts, o.pan, o.sends, o.lanes).map((p) => ({
+    return paramsOf(o.inserts, o.pan, o.sends, o.lanes, o.inst).map((p) => ({
       label: `${autoLabel(owner, p.key)}${isActive(o.lanes?.[p.key]) ? " •" : ""}`,
       checked: cur === p.key,
       onClick: () => setAutoLanes((m) => ({ ...m, [owner]: p.key })),
@@ -7651,7 +7660,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   function autoLaneEl(owner: string, color: string, height: number) {
     const o = autoOwner(owner);
     const key = autoKeyOf(owner);
-    const param = paramsOf(o.inserts, o.pan, o.sends, o.lanes).find((p) => p.key === key)!;
+    const param = paramsOf(o.inserts, o.pan, o.sends, o.lanes, o.inst).find((p) => p.key === key)!;
     const fallback = key === "volume" ? o.db : key === "pan" ? o.panV : key.startsWith("send:") ? (o.sends.find((v) => sendKey(v.id) === key)?.db ?? 0) : param.def;
     const fmt = (v: number) => autoFormat(key, param.unit, param.step, v);
     return (
@@ -7699,7 +7708,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const autoParamOf = (id: string) => {
     const [owner, key] = splitId(id);
     const o = autoOwner(owner);
-    return paramsOf(o.inserts, o.pan, o.sends, o.lanes).find((p) => p.key === key) ?? null;
+    return paramsOf(o.inserts, o.pan, o.sends, o.lanes, o.inst).find((p) => p.key === key) ?? null;
   };
   const passTimer = useRef(0);
   useEffect(() => {
@@ -7718,7 +7727,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       paramOf: autoParamOf,
       writeKeys: (owner) => {
         const o = autoOwner(owner);
-        const valid = new Set(paramsOf(o.inserts, o.pan, o.sends, o.lanes).map((p) => p.key));
+        const valid = new Set(paramsOf(o.inserts, o.pan, o.sends, o.lanes, o.inst).map((p) => p.key));
         const lanes = committedLanes(owner) ?? {};
         return [...new Set(["volume", ...(o.pan ? ["pan"] : []), ...Object.keys(lanes).filter((k) => isActive(lanes[k]))])].filter((k) => valid.has(k));
       },
@@ -9300,7 +9309,7 @@ tb("grid") && (
                       <div className="hd">
                         <span className="cb" style={{ background: color, opacity: 0.45 }} />
                         <Select className="autosel" value={key} title={s.autoTitle} onChange={(e) => setAutoLanes((m) => ({ ...m, [tr.id]: e.target.value }))}>
-                          {paramsOf(o.inserts, o.pan, o.sends, o.lanes).map((p) => (
+                          {paramsOf(o.inserts, o.pan, o.sends, o.lanes, o.inst).map((p) => (
                             <option key={p.key} value={p.key}>{`${autoLabel(tr.id, p.key)}${isActive(o.lanes?.[p.key]) ? " •" : ""}`}</option>
                           ))}
                         </Select>

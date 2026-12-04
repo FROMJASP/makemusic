@@ -50,7 +50,14 @@ sleutel `fx:<insert-id>:<parameter-id>`, het id als getal, waarden altijd genorm
 - **Stilstand**: plug-ins rekenen dan niet; een CLAP-gebaar komt via `flush` (de host wekt daarvoor zijn audiothread).
 
 Grenzen: een plug-in die geen gebaren meldt kan niet met Touch of Latch opnemen (punten zetten in de baan kan wel).
-Automation van een instrument-plug-in (`inst:<spoor>`) staat nog niet in de baankeuze.
+
+**Instrument-plug-ins** (app 0.191.0): de parameters van een instrument-plug-in zijn lijnen `fx:inst:<parameter-id>` op
+zijn spoor (`INST_FX` in automation.ts). In de motor en in de cache van `pluginParams.ts` heet de plug-in `inst:<spoor>`
+(het eerste vak van de keten), dus het scherm vraagt zijn parameters zoals bij een insert. `paramsOf(..., instId)` zet ze
+vóór de inserts in de baankeuze ("Surge XT: Cutoff"); `instAuto` (nativeSpec.ts) stuurt ze als `auto` van het instrument
+mee (`InstrumentSpec::Plugin.auto`, een oudere spec zonder het veld blijft leeg); de motor geeft ze aan de kop van de keten,
+dus afspelen, export en freeze (`fxLanes` in de afdruk) gaan vanzelf mee. Aanrakingen met id `inst:<spoor>` gaan naar die
+lijn op dat spoor.
 
 Proef met echte plug-ins: `cargo run -p ohmydaw-plugins --example params -- surge` (ook `-- AU`, `-- effects`),
 `--example au_gesture`, `cargo test -p ohmydaw-plugins --lib shm`.
@@ -62,3 +69,5 @@ Proef met echte plug-ins: `cargo run -p ohmydaw-plugins --example params -- surg
 - `.qa-out/site/autotrim.mjs` (`DEVLOG=1` maakt `public/devlog/autotrim.jpg`).
 - `scripts/verify-pluginauto.ts` (in `verify:theory`): welke lijnen een plug-in-insert kan hebben en wat de motor krijgt.
 - `.qa-out/site/pluginauto.mjs` (nagebootste app; `DEVLOG=1` maakt `public/devlog/pluginauto.jpg`).
+- `.qa-out/site/instauto.mjs`: hetzelfde voor een instrument-plug-in (`DEVLOG=1` maakt `public/devlog/instauto.jpg`);
+  `cargo test -p ohmydaw-engine instrument_plugin_krijgt_lijnen`.

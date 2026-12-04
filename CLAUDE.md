@@ -877,6 +877,11 @@ nooit een tweede.
   met `gate_open` (stilstand, of opnemen binnen `[from, to)`, commando `engine_monitor_gate`), glijdend over één buffer.
   Quick punch in een lus: punten als uitgerold monster (`unwrapNear` met `engineStatus().laps`), `quickPieces` knipt op de
   lusgrenzen. Test: `verify-punch.ts`, `auto_input_volgt_het_punch_venster`, `.qa-out/site/punch.mjs`.
+- **Automation van instrument-plug-ins** (4-12-2026, app 0.191.0, in `docs/automation-modes.md`): lijnen `fx:inst:<parameter-id>`
+  op het spoor (`INST_FX`); de plug-in heet in motor en `pluginParams.ts` `inst:<spoor>`. `paramsOf(..., instId)` (autoOwner
+  geeft `inst`), `instAuto` in nativeSpec.ts naar `InstrumentSpec::Plugin.auto`, de motor zet ze op de kop van de keten.
+  Aanrakingen met id `inst:<spoor>` gaan naar die lijn. Test: `verify-pluginauto.ts`, `instrument_plugin_krijgt_lijnen`,
+  `.qa-out/site/instauto.mjs`.
 - **Stem: luidheid, stemeffecten, stemketen** (3-12-2026, app 0.57.0, alles in `docs/voice.md`; voor de cursisten van
   Stemacteren). **Meter** (EBU R128): `engine/src/loudness.rs` (K-weging, momentary/short-term, integrated met
   histogram van 0,05 LU, true peak 4x met 16 tikken per fase, geen allocatie na `new`); master in `Player.loud`, tot 4
