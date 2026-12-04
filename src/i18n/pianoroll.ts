@@ -93,4 +93,17 @@ export const PR = {
   strong: "Strong",
   grooveFrom: "Groove from",
   stepInput: "Step input: play a note to place it and move one step (right arrow: rest, Backspace: back)",
+  // Generators en transforms.
+  gen: "Generate",
+  close: "Close",
+  genNames: { rhythm: "Rhythm", seed: "Seed", stacks: "Stacks" } as Record<"rhythm" | "seed" | "stacks", string>,
+  genParams: { pitch: "Note", step: "Step", steps: "Steps", pulses: "Hits", rotate: "Rotate", gate: "Gate", vel: "Velocity", accent: "Accent", low: "From", range: "Range", density: "Density", inKey: "In key", seed: "Seed", prog: "Chords", len: "Bars", kind: "Notes", root: "Root", inv: "Voice lead" } as Record<string, string>,
+  genChoice: (c: string) => c,
+  genDice: "New seed",
+  genGo: "Generate",
+  genAdd: "Add",
+  connect: "Connect",
+  recombine: "Recombine",
+  rotate: "Rotate",
+  shuffle: "Shuffle",
 };

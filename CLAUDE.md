@@ -1040,6 +1040,16 @@ nooit een tweede.
   eerst gekozen noot als controllerbaan (`EXPR_LANES` in PianoRoll.tsx, bend getoond in 14 bits), zijn stuk licht op
   (`.prxspan`); de bocht staat ook over de noot in het raster (`.prbends`, een rij per halve toon). Test:
   `.qa-out/site/pianoroll7.mjs` (`DEVLOG=1`). Nog niet: MPE-invoer van een MPE-keyboard opnemen.
+  **Generators en transforms** (app 0.113.0, zoals Ableton 12): `src/lib/noteGen.ts` (in `verify:theory`,
+  `scripts/verify-notegen.ts`). Generators over het hele blok (venster van het blok): Rhythm (euclidisch, `euclid`, op
+  één toon, accent op de eerste slag), Seed (willekeur met vaste seed, `rng` mulberry32, op de toonsoort), Stacks
+  (akkoordreeks uit de toonsoort, `PROGRESSIONS`, drieklank of septiem, stemvoering met de kleinste beweging). Venster
+  `NoteGenWindow.tsx` (sterknop `.prgen` in de balk van de piano roll, stijl uit `midifx.css`, knoppen per computer in
+  `ohmydaw-notegen`): Generate vervangt wat in het blok begint (Rhythm alleen zijn eigen toon, zodat je drums per klank
+  opbouwt, `applyGenerated`), Add komt erbij; elke keer één undo-stap, de nieuwe noten gekozen. Transforms in het
+  notenmenu (twee of meer gekozen): Connect (gaten vullen met laddertonen richting de volgende noot, `connectNotes`) en
+  Recombine (toonhoogtes draaien, omkeren of schudden, ritme blijft, `recombineNotes`). Test: `.qa-out/site/notegen.mjs`
+  (`DEVLOG=1`).
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

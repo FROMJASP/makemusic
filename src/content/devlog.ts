@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.113.0",
+    title: "Generators and transforms in the piano roll",
+    items: [
+      "The star button in the piano roll opens Generate. Rhythm spreads hits evenly over the steps (great for drums, one sound at a time), Seed makes a melody from a seed in your key, Stacks writes a chord progression with smooth voice leading.",
+      "Generate replaces what is in the clip, Add puts it on top. Every press is one undo step.",
+      "Select a few notes and right-click: Connect fills the gaps with scale runs to the next note, Recombine rotates, reverses or shuffles the pitches while the rhythm stays.",
+    ],
+    media: [{ src: "/devlog/generators.jpg", alt: "The Generate window with the Stacks generator" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.112.0",
     title: "Razor edits",
     items: [

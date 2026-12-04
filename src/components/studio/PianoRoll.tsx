@@ -34,6 +34,8 @@ import {
 } from "@/lib/rollView";
 import { COMMON_LANES, isLane, velTool, type CcLane, type CcPoint, type VelTool } from "@/lib/midiCc";
 import { CcLaneView } from "./CcLane";
+import { NoteGenWindow } from "./NoteGenWindow";
+import { applyGenerated, connectNotes, generate, genParam, recombineNotes, type GenParams, type GenType } from "@/lib/noteGen";
 import { bend14, cleanExpr, EXPR_KINDS, MPE_BEND, type ExprKind } from "@/lib/mpe";
 import { askText } from "./Dialog";
 import "./pianoroll.css";
@@ -367,6 +369,15 @@ export function PianoRoll({
     commit(draft);
   };
 
+  // ------------------------------------------------------------ generators
+  const [genOpen, setGenOpen] = useState(false);
+  /** Een generator over het hele blok: vervangen (Rhythm alleen zijn eigen toon) of erbij; de nieuwe noten gekozen. */
+  const runGen = (t: GenType, p: GenParams, replace: boolean) => {
+    const made = generate(t, offset, winEnd, p, (b) => keyAtBeat(keys, b));
+    onNotes(applyGenerated(clip.notes, made, offset, winEnd, replace, t === "rhythm" ? genParam("rhythm", p, "pitch") : undefined));
+    setSel(new Set(made.map((n) => n.id)));
+  };
+
   // ------------------------------------------------------------ velocity
   const lane = view.lane === "rel" || (view.lane && (isLane(view.lane) || EXPR_LANES[view.lane])) ? view.lane : "vel";
   // Note expression (MPE, stap 7): de lijn van de gekozen noot, getekend als controllerbaan in tellen van het blok.
@@ -617,6 +628,8 @@ export function PianoRoll({
       { kind: "choice" as const, label: PR.arpeggio, options: [{ label: "↑", value: "up" }, { label: "↓", value: "down" }, { label: "↕", value: "updown" }], value: null, onPick: (v: number | string) => on((l, x) => arpeggiate(l, x, step, v as "up" | "down" | "updown"))() }] : []),
       { label: PR.flam, onClick: on((l, x) => flamNotes(l, x, step / 4)) },
       { kind: "choice", label: PR.stamp, options: [{ label: PR.triad, value: "triad" }, { label: PR.seventh, value: "seventh" }, { label: PR.power, value: "power" }], value: null, onPick: (v) => on((l, x) => stampChords(l, x, v as "triad" | "seventh" | "power", (b) => keyAtBeat(keys, b)))() },
+      ...(many ? [{ kind: "choice" as const, label: PR.connect, options: [{ label: "1/8", value: 0.5 }, { label: "1/16", value: 0.25 }], value: null, onPick: (v: number | string) => on((l, x) => connectNotes(l, x, Number(v), (b) => keyAtBeat(keys, b)))() },
+      { kind: "choice" as const, label: PR.recombine, options: [{ label: PR.rotate, value: "rotate" }, { label: "↔", value: "reverse" }, { label: PR.shuffle, value: "shuffle" }], value: null, onPick: (v: number | string) => onNotes(recombineNotes(clip.notes, ids, v as "rotate" | "reverse" | "shuffle", (Date.now() & 0xffff) | 1)) }] : []),
       { kind: "sep" },
       { label: PR.selectPitch, onClick: () => setSel(new Set(notesOfPitch(clip.notes, n.pitch))) },
     ];
@@ -808,6 +821,9 @@ export function PianoRoll({
         <button className={`b dark prstep ${stepOn ? "on" : ""}`} title={PR.stepInput} aria-pressed={stepOn} onClick={toggleStep}>
           <svg width="15" height="10" viewBox="0 0 15 10" aria-hidden><ellipse cx="3.3" cy="7.6" rx="2.4" ry="1.7" fill="currentColor" /><path d="M5.3 7.4V1" stroke="currentColor" strokeWidth="1.2" /><path d="M8 5h6M12 3l2 2-2 2" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
         </button>
+        <button className={`b dark prgen ${genOpen ? "on" : ""}`} title={PR.gen} aria-pressed={genOpen} onClick={() => setGenOpen(!genOpen)}>
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="M6 0.5 7.2 4.8 11.5 6 7.2 7.2 6 11.5 4.8 7.2 0.5 6 4.8 4.8Z" fill="currentColor" /></svg>
+        </button>
         <button className={`b dark prkeybtn ${keySnap ? "on" : ""}`} title={KEYTOOLS.keySnap} aria-pressed={keySnap} onClick={() => onKeySnap(!keySnap)}>
           <svg width="12" height="10" viewBox="0 0 12 10" aria-hidden><path d="M0 9.5h4v-3h4v-3h4" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
           {keyShort(keyHere)}
@@ -936,6 +952,7 @@ export function PianoRoll({
         </div>
       </div>
       <ContextMenu menu={menu.menu} onClose={menu.close} />
+      {genOpen && <NoteGenWindow onGenerate={runGen} onClose={() => setGenOpen(false)} />}
     </div>
   );
 }

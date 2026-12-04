@@ -17,3 +17,8 @@
 .mfxwin .pow::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.35; }
 .mfxwin .pow.on::after { background: var(--hl); opacity: 1; }
 .instbtn .mfxmark { margin-left: 4px; font-size: 9px; padding: 0 3px; border-radius: 3px; background: var(--hl); color: var(--hl-ink); }
+/* Generators (NoteGenWindow.tsx). */
+.genwin .gentabs { display: flex; gap: 2px; }
+.genwin .gentabs .b { flex: 1; }
+.genwin .mfx-f { gap: 4px; }
+.genwin .gendice { min-width: 40px; padding: 0 4px; font-size: 11px; }
