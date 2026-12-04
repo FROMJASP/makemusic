@@ -170,7 +170,10 @@ fn main() {
     let get_factory: unsafe extern "C" fn(*const c_char) -> *const c_void = unsafe { std::mem::transmute(get_factory) };
     let factory = unsafe { ara::clap_factory(get_factory, "") }.expect("geen ARA-factory");
     let f = unsafe { *factory };
-    println!("ARA-factory: {} ({}), generatie {} tot {}", unsafe { std::ffi::CStr::from_ptr(f.plugInName) }.to_string_lossy(), unsafe { std::ffi::CStr::from_ptr(f.manufacturerName) }.to_string_lossy(), f.lowestSupportedApiGeneration, f.highestSupportedApiGeneration);
+    // Velden van een packed struct eerst kopiëren: println! neemt een verwijzing, en die mag niet
+    // ongelijnd zijn (E0793 op nieuwere Rust, brak CI).
+    let (lo, hi) = (f.lowestSupportedApiGeneration, f.highestSupportedApiGeneration);
+    println!("ARA-factory: {} ({}), generatie {} tot {}", unsafe { std::ffi::CStr::from_ptr(f.plugInName) }.to_string_lossy(), unsafe { std::ffi::CStr::from_ptr(f.manufacturerName) }.to_string_lossy(), lo, hi);
 
     let mut doc = unsafe { Document::new(factory, &model, None) }.expect("document");
     let done = doc.analyze(10_000);
