@@ -114,7 +114,9 @@ export const modeOf = (owner: string): AutoMode | undefined => modes[owner];
 export function consumes(id: string): boolean {
   const [owner] = splitId(id);
   const mode = modes[owner];
-  if (!mode) return false;
+  if (!mode || mode === "off") return false;
+  // Trim schrijft alleen bovenop een lijn die er is; zonder lijn zet de knop gewoon zijn stand.
+  if (mode === "trim") return !!laneOf(id);
   return !!laneOf(id) || (playing && mode !== "read");
 }
 

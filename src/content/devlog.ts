@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.185.0",
+    title: "Automation: Trim and Off",
+    items: [
+      "Trim mode: move a fader or knob and it adds to the automation that is already there, so a ride keeps its shape and just gets louder or softer. Stopped, it shifts the whole line in one step.",
+      "Off mode: the automation stays in the project but is ignored, so the fader is yours again. Switch back to Read and it plays as before.",
+      "Both work per track and on the master, in the track header, the automation lane and the mixer strip.",
+    ],
+    media: [{ src: "/devlog/autotrim.jpg", alt: "A volume automation lane in Trim mode with the automation mode menu open" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.184.0",
     title: "Channel strip presets",
     items: [

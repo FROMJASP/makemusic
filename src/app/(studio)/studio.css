@@ -2333,6 +2333,9 @@ body.lane-dragging, body.lane-dragging * { cursor: var(--cur-grabbing) !importan
 .studio .lane.trk.autolane .b.am { min-width: 46px; }
 .studio .lane.trk.autolane .b.am.am-touch, .studio .lane.trk.autolane .b.am.am-latch { color: var(--hl); }
 .studio .lane.trk.autolane .b.am.am-write { color: var(--red); }
+/* Trim schrijft een verschil (paars), Off speelt de lijnen niet (gedimd, doorgestreept). */
+.studio .mixer .slot.automode.am-trim, .studio .autoname .am.am-trim, .studio .lane.trk.autolane .b.am.am-trim { color: #b58ae8; border-color: #4a3866; }
+.studio .mixer .slot.automode.am-off, .studio .autoname .am.am-off, .studio .lane.trk.autolane .b.am.am-off { color: #6f6f74; text-decoration: line-through; }
 
 /* Projecttemplates in "New project" (TemplatePicker.tsx): keuze plus beheer eronder. */
 .studio .pj-new { grid-template-columns: minmax(0, 1fr) auto 120px auto auto; }

@@ -1976,7 +1976,11 @@ nooit een tweede.
   (één undo). Uitdunnen `thinPoints` (1,5% van de baanhoogte), invoegen `writeSegment`, `placePoint`: in
   `verify:theory`, met de schrijver als geheel. Het losse Mix-venster krijgt `lanes`/`autoMode` per strook en `at`
   in de meters, en stuurt `touch`/`autoMode` terug. Test: `.qa-out/site/autowrite.mjs`, `autowrite-native.mjs`.
-  Nog niet: Trim, Off, alleen bepaalde parameters schrijven, automation van plug-ins van anderen.
+  **Trim en Off** (app 0.185.0, alles in `docs/automation-modes.md`): Trim schrijft een verschil bovenop de lijn
+  (`trimPoints`, stilstaand schuift de hele lijn: `shiftPoints`; zonder lijn doet hij niets), Off laat de lijn staan maar
+  niemand leest hem (`autoOff` vooraan in `withModulators`, `setLiveLanes` slaat hem over). Test: `verify-autotrim.ts`,
+  `.qa-out/site/autotrim.mjs` (`DEVLOG=1`).
+  Nog niet: alleen bepaalde parameters schrijven, automation van plug-ins van anderen.
 - **Audiothreads**: geen slot, geen allocatie, geen bestanden in de callbacks.
   Alleen atomics en ringbuffers; wav schrijven gebeurt in een eigen thread.
 - **Geen commando op de hoofdthread** (4-12-2026, Setup > Audio liet de app vastlopen: een gewoon
@@ -2025,6 +2029,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
 | `docs/saturate.md` | saturatie en distortie: soorten, oversampling (Kaiser-FIR, polyfase), vertraging, testen |
 | `docs/presets.md` | presets voor effecten: wat erin zit, KEEP, herkennen, opslag en samenvoegen, testen |
+| `docs/automation-modes.md` | automation Trim (verschil bovenop de lijn) en Off (lijn bewaard, niet gelezen) |
 | `docs/strippresets.md` | strook-presets: wat erin zit, sends en sidechains op naam, opslag naast de effectpresets |
 | `docs/markers.md` | markers: nummers, liniaal, lijst, sneltoetsen per set, mee met tijd en arranger, DAWproject |
 | `docs/punch.md` | punch in/out: balk, auto en quick punch, pre- en post-roll, monster-exact knippen |

@@ -128,7 +128,32 @@ function withMods(owner: TrackSpec | { volumeDb?: number; pan?: number; inserts?
 }
 
 /** Het stuk met alle modulatoren omgezet in automation. Zonder modulatoren hetzelfde object (niets te doen). */
-export function withModulators(song: SongData): SongData {
+/**
+ * Automation Off (automation.ts): de lijnen van een spoor (of de master) met de stand Off klinken niet. Bewaard blijven
+ * ze; alleen wat de motor, de export en de stems krijgen laat ze weg. Loopt via `withModulators`, waar elk pad dat
+ * automation leest al doorheen gaat.
+ */
+export function autoOff(song: SongData): SongData {
+  const offTracks = (song.tracks ?? []).some((t) => t.autoMode === "off" && t.automation);
+  const offMaster = song.mix?.masterAutoMode === "off" && !!song.mix.masterAutomation;
+  if (!offTracks && !offMaster) return song;
+  const out: SongData = { ...song };
+  if (offTracks)
+    out.tracks = song.tracks!.map((t) => {
+      if (t.autoMode !== "off" || !t.automation) return t;
+      const c = { ...t };
+      delete c.automation;
+      return c;
+    });
+  if (offMaster) {
+    out.mix = { ...song.mix };
+    delete out.mix.masterAutomation;
+  }
+  return out;
+}
+
+export function withModulators(input: SongData): SongData {
+  const song = autoOff(input);
   const any = (song.tracks ?? []).some((t) => t.mods?.length) || !!song.mix?.masterMods?.length;
   if (!any) return song;
   const map = timeMap(song);

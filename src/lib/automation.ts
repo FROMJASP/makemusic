@@ -202,9 +202,32 @@ export const inSeconds = (points: AutoPoint[] | undefined, map: TimeMap): [numbe
 
 // ---------------------------------------------------------------- opnemen
 
-/** Hoe een spoor met zijn automation omgaat, zoals in Pro Tools en Logic. */
-export type AutoMode = "read" | "touch" | "latch" | "write";
-export const AUTO_MODES: AutoMode[] = ["read", "touch", "latch", "write"];
+/**
+ * Hoe een spoor met zijn automation omgaat, zoals in Pro Tools en Logic. Trim: een knop verzetten schrijft een verschil
+ * bovenop de lijn die er is (zoals Touch: zolang je vasthoudt, dan terug); stilstaand schuift hij de hele lijn. Off: de
+ * lijnen klinken niet en de knoppen volgen ze niet (ze blijven bewaard).
+ */
+export type AutoMode = "read" | "touch" | "latch" | "write" | "trim" | "off";
+export const AUTO_MODES: AutoMode[] = ["off", "read", "touch", "latch", "write", "trim"];
+
+/**
+ * Trim: de lijn `base` plus het verschil `delta` (punten met een verschil, recht ertussen, buiten de punten het eerste
+ * of laatste verschil), van `from` tot `to`. Punten op elke plek waar een van beide knikt, begrensd op `min` tot `max`.
+ */
+export function trimPoints(base: AutoPoint[], delta: AutoPoint[], from: number, to: number, min = -Infinity, max = Infinity): AutoPoint[] {
+  const b = sorted(base);
+  const d = sorted(delta);
+  if (!d.length) return [];
+  // Een open stuk (`to` oneindig) loopt tot het laatste verschil.
+  const end = to === Infinity ? Math.max(from, d[d.length - 1].at) : to;
+  const at = [...new Set([from, ...b.map((p) => p.at), ...d.map((p) => p.at), end].filter((x) => x >= from && x <= end))].sort((x, y) => x - y);
+  return at.map((t) => ({ at: t, v: Math.max(min, Math.min(max, (b.length ? valueAt(b, t) : 0) + valueAt(d, t))) }));
+}
+
+/** Trim bij stilstand: de hele lijn `delta` hoger of lager, begrensd. */
+export function shiftPoints(points: AutoPoint[], delta: number, min = -Infinity, max = Infinity): AutoPoint[] {
+  return points.map((p) => ({ ...p, v: Math.max(min, Math.min(max, p.v + delta)) }));
+}
 
 /**
  * Een geschreven stuk lijn uitdunnen (Ramer-Douglas-Peucker op de hoogte in de

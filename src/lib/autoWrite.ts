@@ -5,14 +5,17 @@
 // - Write: schrijft vanaf Play alles (volume, pan en elke lijn die er al is) met de
 //   stand van de knoppen; na de pas wordt het Latch, zodat de volgende pas niet
 //   per ongeluk alles overschrijft.
-// - Stilstaan en een knop met een lijn verzetten (niet in Read): een punt op de cursor.
+// - Trim: zoals Touch, maar wat je schrijft is een verschil bovenop de lijn die er is (`trimPoints`); zonder lijn doet
+//   Trim niets (de knop zet dan gewoon zijn eigen stand). Stilstaand schuift Trim de hele lijn (`shiftPoints`).
+// - Off en Read schrijven niets.
+// - Stilstaan en een knop met een lijn verzetten (Touch, Latch, Write): een punt op de cursor.
 //
 // Tijdens de pas tekent de schrijver een voorlopige lijn (zodat je hoort wat je
 // doet); bij Stop gaat alles in één stap het project in, dus één Ctrl+Z zet de
 // hele pas terug. Het schrijven zelf (punten op de playhead) staat hier; het
 // uitdunnen en invoegen in `automation.ts` (en in `verify:theory`).
 
-import { isActive, placePoint, sorted, thinPoints, valueAt, writeSegment, type AutoMode, type AutoParam, type Automation, type AutoPoint } from "./automation";
+import { isActive, placePoint, shiftPoints, sorted, thinPoints, trimPoints, valueAt, writeSegment, type AutoMode, type AutoParam, type Automation, type AutoPoint } from "./automation";
 import { splitId } from "./autoLive";
 import type { SongData } from "./song";
 
@@ -38,6 +41,8 @@ export interface WriterEnv {
 interface Open {
   from: number;
   points: AutoPoint[];
+  /** Trim: de stand van de knop bij aanraken; `points` zijn dan verschillen daarvan. */
+  trim?: number;
   /** Losgelaten in Latch of Write: blijft de laatste waarde schrijven. */
   held: boolean;
 }
@@ -48,7 +53,7 @@ export class AutoWriter {
   /** De lijnen bij het begin van de pas, per spoor. */
   private base = new Map<string, Automation | undefined>();
   /** Per parameter-id de afgesloten stukken, in volgorde (later wint). */
-  private done = new Map<string, { from: number; to: number; points: AutoPoint[]; glide: number }[]>();
+  private done = new Map<string, { from: number; to: number; points: AutoPoint[]; glide: number; trim?: boolean }[]>();
   private open = new Map<string, Open>();
   private writeOwners = new Set<string>();
   private dirty = false;
@@ -72,9 +77,9 @@ export class AutoWriter {
     return valueAt(sorted(this.lane(id) ?? pts), this.bar);
   }
 
-  private openAt(id: string, v: number, held: boolean) {
+  private openAt(id: string, v: number, held: boolean, trim?: number) {
     this.baseOf(splitId(id)[0]);
-    this.open.set(id, { from: this.bar, points: [{ at: this.bar, v }], held });
+    this.open.set(id, { from: this.bar, points: [{ at: this.bar, v: trim === undefined ? v : v - trim }], held, ...(trim === undefined ? {} : { trim }) });
     this.dirty = true;
   }
   private close(id: string, glide: boolean) {
@@ -82,7 +87,7 @@ export class AutoWriter {
     if (!o) return;
     this.open.delete(id);
     const list = this.done.get(id) ?? [];
-    list.push({ from: o.from, to: Math.max(o.from, this.bar), points: o.points, glide: glide ? GLIDE_S / this.env.barDur() : 0 });
+    list.push({ from: o.from, to: Math.max(o.from, this.bar), points: o.points, glide: glide ? GLIDE_S / this.env.barDur() : 0, ...(o.trim === undefined ? {} : { trim: true }) });
     this.done.set(id, list);
     this.dirty = true;
   }
@@ -116,10 +121,11 @@ export class AutoWriter {
     }
     const jump = at < this.bar - 1e-4 || at > this.bar + 1;
     if (jump) {
-      const again = [...this.open].map(([id, o]) => [id, o.points[o.points.length - 1].v, o.held] as const);
+      const again = [...this.open].map(([id, o]) => [id, o.points[o.points.length - 1].v, o.held, o.trim] as const);
       for (const [id] of again) this.close(id, false);
       this.bar = at;
-      for (const [id, v, held] of again) this.openAt(id, v, held);
+      // Trim gaat verder met hetzelfde verschil (de knop zelf staat nog op trim + verschil).
+      for (const [id, v, held, trim] of again) this.openAt(id, trim === undefined ? v : trim + v, held, trim);
       this.jumped = again.length > 0;
     } else {
       this.bar = at;
@@ -131,10 +137,14 @@ export class AutoWriter {
   start(id: string, v: number) {
     const [owner] = splitId(id);
     const mode = this.env.modeOf(owner);
-    if (!this.playing || !mode || mode === "read") return;
+    if (!this.playing || !mode || mode === "read" || mode === "off") return;
     const o = this.open.get(id);
     if (o) o.held = false;
-    else this.openAt(id, v, false);
+    else if (mode === "trim") {
+      const [owner, key] = splitId(id);
+      if (!isActive(this.baseOf(owner)?.[key])) return;
+      this.openAt(id, v, false, this.valueNow(id));
+    } else this.openAt(id, v, false);
     this.flush();
   }
   move(id: string, v: number) {
@@ -142,26 +152,29 @@ export class AutoWriter {
     if (!o) return;
     const last = o.points[o.points.length - 1];
     if (this.bar < last.at) return;
-    if (this.bar === last.at) last.v = v;
-    else o.points.push({ at: this.bar, v });
+    const w = o.trim === undefined ? v : v - o.trim;
+    if (this.bar === last.at) last.v = w;
+    else o.points.push({ at: this.bar, v: w });
     this.dirty = true;
     this.flush();
   }
   end(id: string, v: number) {
     const [owner, key] = splitId(id);
     const mode = this.env.modeOf(owner);
-    if (!mode || mode === "read") return;
+    if (!mode || mode === "read" || mode === "off") return;
     if (!this.playing) {
-      // Stilstaan: een punt op de cursor, alleen in een lijn die er al is.
+      // Stilstaan: een punt op de cursor, alleen in een lijn die er al is; Trim schuift de hele lijn.
       const pts = this.env.lanesOf(owner)?.[key];
       if (!isActive(pts)) return;
-      this.env.commit({ [owner]: { ...this.env.lanesOf(owner), [key]: placePoint(pts, this.bar, v) } }, []);
+      const param = this.env.paramOf(id);
+      const next = mode === "trim" ? shiftPoints(pts, v - valueAt(sorted(pts), this.bar), param?.min, param?.max) : placePoint(pts, this.bar, v);
+      this.env.commit({ [owner]: { ...this.env.lanesOf(owner), [key]: next } }, []);
       return;
     }
     const o = this.open.get(id);
     if (!o) return;
     this.move(id, v);
-    if (mode === "touch") this.close(id, true);
+    if (mode === "touch" || mode === "trim") this.close(id, true);
     else o.held = true;
     this.flush();
   }
@@ -207,13 +220,17 @@ export class AutoWriter {
     const fallback = this.env.staticOf(id);
     let pts = sorted(this.baseOf(owner)?.[key] ?? []);
     const toY = param ? param.toY : (v: number) => v;
+    // Trim: de verschillen bovenop de lijn zoals hij op dat moment is (dus ook na eerdere stukken in deze pas).
+    const abs = (from: number, to: number, points: AutoPoint[], trim: boolean) => (trim ? trimPoints(pts, points, from, to, param?.min, param?.max) : points);
     for (const s of segs) {
-      const written = thin ? thinPoints(s.points, toY) : s.points;
+      const p = abs(s.from, s.to, s.points, !!s.trim);
+      const written = thin ? thinPoints(p, toY) : p;
       pts = writeSegment(pts, { from: s.from, to: s.to, points: written, glide: s.glide }, fallback);
     }
     if (o) {
       const last = o.points[o.points.length - 1];
-      const written = [...o.points, ...(this.bar > last.at ? [{ at: this.bar, v: last.v }] : [])];
+      const raw = [...o.points, ...(this.bar > last.at ? [{ at: this.bar, v: last.v }] : [])];
+      const written = abs(o.from, this.bar, raw, o.trim !== undefined);
       pts = writeSegment(pts, { from: o.from, to: Infinity, points: thin ? thinPoints(written, toY) : written, glide: 0 }, fallback);
     }
     return pts;

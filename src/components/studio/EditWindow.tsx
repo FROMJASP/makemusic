@@ -7627,8 +7627,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const pass = passRef.current;
     const list = tracksOf(d);
     const lanes = (owner: string, own: Automation | undefined) => (pass && owner in pass ? pass[owner] : own);
+    // Off: de knoppen volgen de lijnen niet (ze klinken ook niet, zie autoOff in modulators.ts).
+    const heard = (owner: string, own: Automation | undefined, mode: string | undefined) => (mode === "off" ? undefined : lanes(owner, own));
     setLiveLanes(
-      Object.fromEntries([...list.map((t) => [t.id, lanes(t.id, t.automation)]), ["__master", lanes("__master", d.mix?.masterAutomation)]]),
+      Object.fromEntries([...list.map((t) => [t.id, heard(t.id, t.automation, t.autoMode)]), ["__master", heard("__master", d.mix?.masterAutomation, d.mix?.masterAutoMode)]]),
       Object.fromEntries([...list.map((t) => [t.id, t.autoMode ?? "read"]), ["__master", d.mix?.masterAutoMode ?? "read"]]),
     );
   }
