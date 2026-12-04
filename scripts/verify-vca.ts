@@ -4,7 +4,8 @@ import { withModulators } from "../src/lib/modulators";
 import { buildSpec } from "../src/lib/nativeSpec";
 import { audibleOf, canKey, canSend } from "../src/lib/sends";
 import type { SongData, TrackSpec } from "../src/lib/song";
-import { laneAt, sumLanes, vcaOf, withVcas } from "../src/lib/vca";
+import { canVcaInto, laneAt, sumLanes, vcaChain, vcaOf, vcaOffset, vcaShown, withVcas } from "../src/lib/vca";
+import { ownValue, setAutoBar, setVcaOffsets } from "../src/lib/autoLive";
 
 let failures = 0;
 function check(name: string, actual: unknown, expected: unknown) {
@@ -71,6 +72,39 @@ const spec = buildSpec({ song, takes: [], stems: {}, audible: () => true, fx: tr
 const of = (id: string) => spec.tracks.find((t) => t.id === id);
 check("motor: a op -9 dB", of("a")?.volumeDb, -9);
 check("motor: VCA stil, geen bus", [of("V")?.isBus ?? false, of("V")?.regions.length ?? 0], [false, 0]);
+
+// Een VCA in een VCA: a (-3) in V (-6), V in W (-4).
+const nest = [T({ id: "a", vca: "V", volumeDb: -3 }), T({ id: "V", kind: "vca", vca: "W", volumeDb: -6 }), T({ id: "W", kind: "vca", volumeDb: -4 }), T({ id: "c" })];
+const nsong = { ...song, tracks: nest } as SongData;
+check("keten", [vcaChain(nest, nest[0]), vcaOf(nest, nest[1]), vcaChain(nest, nest[2])], [["V", "W"], "W", []]);
+check("a: -3 - 6 - 4", withVcas(nsong).tracks![0].volumeDb, -13);
+check("VCA's zelf ongemoeid", [withVcas(nsong).tracks![1] === nest[1], withVcas(nsong).tracks![2] === nest[2]], [true, true]);
+// W met een lijn 0 naar -10 over twee maten: a krijgt -3 - 6 plus die lijn.
+const wl = nest.map((t) => (t.id === "W" ? { ...t, automation: { volume: [{ at: 0, v: 0 }, { at: 2, v: -10 }] } } : t));
+check("a met de lijn van W", withVcas({ ...song, tracks: wl } as SongData).tracks![0].automation?.volume, [{ at: 0, v: -9 }, { at: 2, v: -19 }]);
+check("bijdrage van de VCA's", [vcaOffset(nest, nest[0]), vcaOffset(wl, wl[0])], [-10, [{ at: 0, v: -6 }, { at: 2, v: -16 }]]);
+check("tussenstap niet begrensd", sumLanes([{ at: 0, v: 0 }, { at: 2, v: 12 }], 6, false), [{ at: 0, v: 6 }, { at: 2, v: 18 }]);
+check("wat de fader toont", vcaShown(nest, nest[0]), [{ at: 0, v: -13 }]);
+// +10 + 6 + 0 = 16, de fader houdt op bij +12.
+const loud = [T({ id: "a", vca: "V", volumeDb: 10 }), T({ id: "V", kind: "vca", vca: "W", volumeDb: 6 }), T({ id: "W", kind: "vca" })];
+check("tonen begrensd", vcaShown(loud, loud[0]), [{ at: 0, v: 12 }]);
+check("niet in een VCA: niets te tonen", vcaShown(nest, nest[3]), null);
+check("demp van W dempt a", ["a", "c"].filter(audibleOf(nsong, { W: true }, {})), ["c"]);
+check("solo van W: a klinkt", ["a", "c"].filter(audibleOf(nsong, {}, { W: true })), ["a"]);
+// Kringen: W in V terwijl V al in W zit mag niet; een gewoon spoor mag overal in, niet in zichzelf of een gewoon spoor.
+check("kring geweigerd", [canVcaInto(nest, "W", "V"), canVcaInto(nest, "a", "W"), canVcaInto(nest, "V", "V"), canVcaInto(nest, "a", "c")], [false, true, false, false]);
+const ring = [T({ id: "a", vca: "V" }), T({ id: "V", kind: "vca", vca: "W" }), T({ id: "W", kind: "vca", vca: "V" })];
+check("een kring in een oud project houdt op", [vcaChain(ring, ring[0]), vcaChain(ring, ring[1])], [["V", "W"], ["W"]]);
+
+// De fader van een lid: toont zijn stand plus de VCA's, slepen zet zijn eigen stand.
+setVcaOffsets({ a: -10 });
+check("eigen stand", [ownValue("a|volume", -13), ownValue("a|pan", 0.5), ownValue("b|volume", -2), ownValue(undefined, 3)], [-3, 0.5, -2, 3]);
+check("eigen stand begrensd", ownValue("a|volume", 12), 12);
+// Met een lijn: op maat 1 is de VCA -5, dus -8 getoond is -3 eigen.
+setVcaOffsets({ a: [{ at: 0, v: 0 }, { at: 2, v: -10 }] });
+setAutoBar(1);
+check("eigen stand onder een lijn", ownValue("a|volume", -8), -3);
+setVcaOffsets({});
 
 console.log(failures ? `${failures} FOUT` : "VCA-faders: alle controles kloppen.");
 process.exit(failures ? 1 : 0);

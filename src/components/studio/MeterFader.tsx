@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { formatDb } from "@/lib/mixer";
 import { layoutNow, setLayout, type MeterMode, type PeakHold } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
-import { useAutoValue } from "@/lib/autoLive";
+import { ownValue, useAutoValue } from "@/lib/autoLive";
 
 const FLOOR = -60;
 const CEIL = 12;
@@ -94,13 +94,15 @@ export function MeterFader({
     if (valEl.current) valEl.current.textContent = formatDb(v);
   });
   /** Verzetten: blijft het bij de lijn (lezen of schrijven), dan zet de fader het project niet. */
-  const change = (v: number) => {
-    if (!ctl.move(v)) onChange(v);
+  // In een VCA toont de fader zijn eigen stand plus die van de VCA's (vca.ts); verzetten zet zijn eigen stand.
+  const change = (v: number, own = false) => {
+    const o = own ? v : ownValue(auto, v);
+    if (!ctl.move(o)) onChange(o);
   };
-  /** Eén keer verzetten (dubbelklik, Alt-klik, menu): als een korte aanraking. */
+  /** Eén keer verzetten (dubbelklik, Alt-klik, menu): als een korte aanraking. De eigen stand (0 dB is terug op 0). */
   const once = (v: number) => {
     ctl.start();
-    change(v);
+    change(v, true);
     ctl.end();
   };
   const layout = useLayout();

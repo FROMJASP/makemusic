@@ -7,7 +7,7 @@
 import { tracksOf, type SongData, type TrackSpec } from "./song";
 import { EFFECTS, takesKey, type Effect } from "./effects";
 import { folderOf, isSilentBox, withFolders } from "./folders";
-import { vcaOf } from "./vca";
+import { vcaChain } from "./vca";
 
 export interface Send {
   id: string;
@@ -327,7 +327,7 @@ export function audibleOf(
   }
   for (const [from, list] of liveSends(tracks)) for (const s of list) next.get(from)!.push(s.to);
   // De map en de VCA van een spoor (docs/vca.md): solo daarop zet het spoor in solo.
-  const boxSolo = (t: TrackSpec | undefined) => [folderOf(tracks, t), vcaOf(tracks, t)].some((b) => !!b && !!solo[b]);
+  const boxSolo = (t: TrackSpec | undefined) => [folderOf(tracks, t), ...vcaChain(tracks, t)].some((b) => !!b && !!solo[b]);
   const stack = tracks.filter((t) => solo[t.id] || boxSolo(t)).map((t) => t.id);
   while (stack.length) {
     const x = stack.pop()!;

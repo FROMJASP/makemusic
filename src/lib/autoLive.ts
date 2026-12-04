@@ -68,10 +68,33 @@ function modLaneOf(id: string): AutoPoint[] | null {
   return out;
 }
 
+// VCA's (vca.ts): wat de VCA's boven een spoor bij zijn volume optellen (per spoor-id, een getal of een lijn). De fader
+// van een lid toont zijn eigen stand plus dat (via `setModLanes`); slepen zet zijn eigen stand (`ownValue`).
+let offsets: Record<string, readonly AutoPoint[] | number> = {};
+export function setVcaOffsets(next: Record<string, readonly AutoPoint[] | number>) {
+  offsets = next;
+}
+function offsetAt(id: string): number {
+  const [owner, key] = splitId(id);
+  const o = key === "volume" ? offsets[owner] : undefined;
+  return o === undefined ? 0 : typeof o === "number" ? o : o.length ? valueAt(o as AutoPoint[], bar) : 0;
+}
+const FADER_LOW = -100;
+const FADER_HIGH = 12;
+/** Van wat een fader toont (met de VCA's erbij) naar zijn eigen stand. Zonder VCA dezelfde waarde. */
+export function ownValue(id: string | undefined, shown: number): number {
+  if (!id) return shown;
+  const off = offsetAt(id);
+  return off ? Math.max(FADER_LOW, Math.min(FADER_HIGH, shown - off)) : shown;
+}
+
 /** Wat een knop nu toont: zijn eigen beweging, de lijn (met modulatie), of niets (dan zijn eigen waarde). */
 export function displayOf(id: string): number | null {
   const t = touched.get(id);
-  if (t !== undefined && t !== null) return t;
+  if (t !== undefined && t !== null) {
+    const off = offsetAt(id);
+    return off ? Math.max(FADER_LOW, Math.min(FADER_HIGH, t + off)) : t;
+  }
   const pts = modLaneOf(id) ?? laneOf(id);
   return pts ? valueAt(pts, bar) : null;
 }

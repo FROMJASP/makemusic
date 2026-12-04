@@ -13,6 +13,16 @@ export interface DevlogEntry {
 
 export const DEVLOG: DevlogEntry[] = [
   {
+    date: "2026-12-05",
+    version: "0.199.0",
+    title: "VCAs inside VCAs, and faders that follow",
+    items: [
+      "A VCA can now be a member of another VCA. Select it and press Mod+Alt+V, or pick a VCA in its right-click menu. Members get every VCA above them added up.",
+      "The fader of a VCA member now shows what you hear: its own level plus its VCAs, also while VCA automation plays. Moving it still sets its own level.",
+    ],
+    media: [{ src: "/devlog/vca-nest.jpg", alt: "Two tracks, a VCA and a second VCA that holds the first" }],
+  },
+  {
     date: "2026-12-04",
     version: "0.198.0",
     title: "Hardware inserts",

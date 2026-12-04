@@ -38,7 +38,22 @@ speelden (master, groep of cue-mix), met hun eigen inserts, sends en pan.
 - `verify:parity` variant `vca` (een VCA met een lijn met sprong over een spoor met en een zonder eigen lijn): -95,6 dB.
 - `.qa-out/site/vca.mjs` (nagebootste app, `DEVLOG=1` maakt `public/devlog/vca.jpg`).
 
+## VCA in een VCA (app 0.199.0)
+
+Een VCA kan zelf lid zijn van een VCA (`TrackSpec.vca` op een VCA): kies de VCA en Mod+Alt+V, of rechtsklik op zijn kop >
+VCA. `vcaChain` geeft de VCA's boven een spoor van dichtbij naar ver; een kring (V in W en W in V) kan niet ontstaan
+(`canVcaInto` in het menu en in `setVca`) en houdt in een oud project de rij op. Een lid krijgt alle VCA's boven zich
+opgeteld: de tussensom (`vcaOffset`) blijft onbegrensd, alleen de som die klinkt wordt begrensd op -100 en +12 dB. Demp en
+solo gaan door de hele rij. In de mixer staat bij een VCA in een VCA de naam van de bovenste als uitgang.
+
+## De fader van een lid beweegt mee (app 0.199.0)
+
+Zoals "VCA fader moves" in Cubase: de fader van een lid (ook van een VCA in een VCA) toont zijn eigen stand plus die van
+de VCA's erboven (`vcaShown`), ook met lijnen tijdens afspelen. Het getal ernaast is wat je hoort. Slepen, het wiel en
+Touch-schrijven zetten zijn eigen stand: `ownValue` in autoLive.ts trekt de VCA's op die plek eraf (`setVcaOffsets`, per
+spoor de bijdrage van de VCA's). Dubbelklik en Alt-klik zetten zijn eigen stand op 0 dB. Het losse Mix-venster toont nog
+de eigen stand.
+
 ## Nog niet
 
-- Een VCA in een VCA.
-- De fader van een lid laten meebewegen (Cubase "VCA fader moves"); nu blijft hij staan en telt de VCA erbij op.
+- Meebewegen in het losse Mix-venster.

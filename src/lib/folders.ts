@@ -5,7 +5,7 @@
 // van een map speelt gewoon in de master. Zonder React, zodat scripts/verify-folders.ts het narekent.
 
 import type { TrackSpec } from "./song";
-import { isVca, vcaOf } from "./vca";
+import { isVca, vcaChain } from "./vca";
 
 type T = Pick<TrackSpec, "id" | "kind" | "group" | "vca">;
 
@@ -31,7 +31,7 @@ export function withFolders<M extends Record<string, boolean | undefined>>(track
   let m = mute;
   let s = solo;
   for (const t of tracks) {
-    for (const f of [folderOf(tracks, t), vcaOf(tracks, t)]) {
+    for (const f of [folderOf(tracks, t), ...vcaChain(tracks, t)]) {
       if (!f) continue;
       if (mute[f] && !m[t.id]) m = { ...m, [t.id]: true };
       if (solo[f] && !s[t.id]) s = { ...s, [t.id]: true };

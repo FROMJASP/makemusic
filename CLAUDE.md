@@ -882,7 +882,9 @@ nooit een tweede.
   geeft `inst`), `instAuto` in nativeSpec.ts naar `InstrumentSpec::Plugin.auto`, de motor zet ze op de kop van de keten.
   Aanrakingen met id `inst:<spoor>` gaan naar die lijn. Test: `verify-pluginauto.ts`, `instrument_plugin_krijgt_lijnen`,
   `.qa-out/site/instauto.mjs`.
-- **VCA-faders** (4-12-2026, app 0.192.0, alles in `docs/vca.md`): `TrackSpec.kind` "vca", leden met `TrackSpec.vca` (los
+- **VCA-faders** (4-12-2026, app 0.192.0, alles in `docs/vca.md`; VCA in een VCA en meebewegende faders vanaf 0.199.0:
+  `vcaChain`, `canVcaInto`, `vcaOffset` en `vcaShown` in vca.ts, `setVcaOffsets`/`ownValue` in autoLive.ts, MeterFader zet de
+  eigen stand; test `.qa-out/site/vcanest.mjs`): `TrackSpec.kind` "vca", leden met `TrackSpec.vca` (los
   van `group`). `src/lib/vca.ts`: `withVcas` (in `withModulators`, dus motor en export) telt het volume van de VCA in dB
   bij dat van elk lid op, met lijnen via `sumLanes` (punt op elke plek van beide, plus kruisingen van -100/+12). Demp en
   solo via `withFolders`/`audibleOf`, geen send of sleutel (`isSilentBox`). Kop en strook: naam, fader, S, M. Commando

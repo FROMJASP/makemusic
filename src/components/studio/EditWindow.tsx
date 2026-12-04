@@ -49,7 +49,7 @@ import { quantizeNotes } from "@/lib/midiTiming";
 import { headSize, TakesChip, TrackHeadBody } from "./TrackHead";
 import { AutomationLane } from "./AutomationLane";
 import { autoModeItem, AUTO_MODE_LABEL } from "./autoModeMenu";
-import { autoBar, autoId, autoPlaying, onTouched, setAutoBar, setModLanes, setAutoLanes as setLiveLanes, setAutoPlaying, setTouchSink, touchEnd, touchMove, touchStart, splitId } from "@/lib/autoLive";
+import { autoBar, autoId, autoPlaying, onTouched, setAutoBar, setModLanes, setVcaOffsets, setAutoLanes as setLiveLanes, setAutoPlaying, setTouchSink, touchEnd, touchMove, touchStart, splitId } from "@/lib/autoLive";
 import { focusLanes, focusOf, sameFocus, type FocusParam } from "@/lib/autoFocus";
 import { abApply, abInstrument, abSide, type AbOp } from "@/lib/abCompare";
 import { AB } from "@/i18n/ab";
@@ -173,7 +173,7 @@ import { CommandPalette } from "./CommandPalette";
 import { isBox, isFolder, withFolders } from "@/lib/folders";
 import { FOLDERS, FOLDER_GREY } from "@/i18n/folders";
 import { VCA, VCA_BLUE } from "@/i18n/vca";
-import { isVca } from "@/lib/vca";
+import { canVcaInto, isVca, vcaChain, vcaOffset, vcaShown } from "@/lib/vca";
 import { PALETTE } from "@/i18n/palette";
 import { MK } from "@/i18n/markers";
 import { SP } from "@/i18n/strips";
@@ -3126,11 +3126,29 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** De geselecteerde sporen in een nieuwe map (docs/folders.md): inklappen zonder bus. */
   /** Een VCA voor de gekozen sporen (geen groep, map of VCA zelf). */
   function vcaSelected() {
-    addTrack(false, "vca", tracks.filter((t) => chosen.has(t.id) && !isBox(t) && !isVca(t)).map((t) => t.id));
+    // Een VCA mag in een nieuwe VCA (een VCA in een VCA, docs/vca.md).
+    addTrack(false, "vca", tracks.filter((t) => chosen.has(t.id) && (!isBox(t) || isVca(t))).map((t) => t.id));
+  }
+  /** Het VCA-blok in het menu van een spoorkop: geen, een bestaande (zonder kring), of een nieuwe met dit spoor. */
+  function vcaItems(tr: TrackSpec): MenuItem[] {
+    const ids = chosen.has(tr.id) ? [...chosen] : [tr.id];
+    const fits = (id: string) => { const t = tracks.find((x) => x.id === id); return !!t && (!isBox(t) || isVca(t)); };
+    return [
+      { kind: "sep" },
+      { kind: "title", label: VCA.word },
+      { label: VCA.none, checked: !tracks.some((v) => v.id === tr.vca && isVca(v)), onClick: () => setVca(ids, null) },
+      ...tracks.filter((v) => isVca(v) && canVcaInto(tracks, tr.id, v.id)).map((v) => ({ label: v.name, checked: tr.vca === v.id, onClick: () => setVca(ids.filter(fits), v.id) })),
+      { label: VCA.newWith, onClick: () => addTrack(false, "vca", ids.filter(fits)) },
+    ];
   }
   function setVca(trackIds: string[], vca: string | null) {
     update((d) => {
-      for (const t of tracksOf(d)) if (trackIds.includes(t.id)) { if (vca) t.vca = vca; else delete t.vca; }
+      const list = tracksOf(d);
+      for (const t of list) {
+        if (!trackIds.includes(t.id)) continue;
+        if (!vca) delete t.vca;
+        else if (canVcaInto(list, t.id, vca)) t.vca = vca;
+      }
     }, "VCA");
   }
   function folderSelected() {
@@ -7708,7 +7726,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     },
     ...mixOrder.filter(({ tr }) => !hiddenIds.has(tr.id)).map(({ tr, i }): StripSpec => isVca(tr) ? ({
       // Een VCA (docs/vca.md): naam, fader, S en M. Geen geluid, dus geen meter, pan, inserts, sends of uitgang.
-      id: tr.id, name: tr.name, color: tr.color ?? VCA_BLUE, output: VCA.word,
+      id: tr.id, name: tr.name, color: tr.color ?? VCA_BLUE, output: tracks.find((v) => v.id === vcaChain(tracks, tr)[0])?.name ?? VCA.word,
       db: tr.volumeDb ?? 0, pan: null,
       onDb: (db) => updateTrack(tr.id, (x) => void (x.volumeDb = db)),
       meter: noMeter,
@@ -8008,9 +8026,24 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (mk.size) out.__master = Object.fromEntries([...mk].map((k) => [k, m.mix?.masterAutomation?.[k] ?? []]));
     return out;
   }, [data]);
+  // VCA's (vca.ts): de fader van een lid (ook een VCA in een VCA) toont zijn eigen stand plus die van de VCA's erboven.
+  const vcaDisplay = useMemo(() => {
+    const list = tracksOf(data);
+    const shown: Record<string, Automation | undefined> = {};
+    const offsets: Record<string, readonly AutoPoint[] | number> = {};
+    for (const t of list) {
+      if (!vcaChain(list, t).length) continue;
+      offsets[t.id] = vcaOffset(list, t);
+      // Een modulator op het volume: die lijn (met de VCA erin) staat al in modDisplay.
+      if (!modDisplay[t.id]?.volume) shown[t.id] = { ...(modDisplay[t.id] ?? {}), volume: vcaShown(list, t) ?? [] };
+    }
+    // Eén object zolang er niets verandert: setModLanes tekent alles opnieuw bij een ander object.
+    return { lanes: Object.keys(shown).length ? { ...modDisplay, ...shown } : modDisplay, offsets };
+  }, [data, modDisplay]);
   /** De knoppen in dit venster: lijnen (met de pas erin) en de modus per spoor. */
   function feedAutoLive() {
-    setModLanes(modDisplay);
+    setVcaOffsets(vcaDisplay.offsets);
+    setModLanes(vcaDisplay.lanes);
     const d = dataRef.current;
     const pass = passRef.current;
     const list = tracksOf(d);
@@ -8932,12 +8965,8 @@ tb("grid") && (
                               ...(folder ? [] : [{ label: s.editTogether, checked: !!tr.editTogether, hint: s.editTogetherHint, onClick: () => updateTrack(tr.id, (x) => void (x.editTogether ? delete x.editTogether : (x.editTogether = true))) }] as MenuItem[]),
                               { label: folder ? FOLDERS.unfolder : s.ungroup, hint: folder ? undefined : s.ungroupHint, onClick: () => ungroup(tr.id) },
                             ] as MenuItem[])
-                          : vca ? ([] as MenuItem[]) : ([
-                              { kind: "sep" },
-                              { kind: "title", label: VCA.word },
-                              { label: VCA.none, checked: !tracks.some((v) => v.id === tr.vca && isVca(v)), onClick: () => setVca(chosen.has(tr.id) ? [...chosen] : [tr.id], null) },
-                              ...tracks.filter((v) => isVca(v)).map((v) => ({ label: v.name, checked: tr.vca === v.id, onClick: () => setVca((chosen.has(tr.id) ? [...chosen] : [tr.id]).filter((id) => !isBox(tracks.find((t) => t.id === id)) && !isVca(tracks.find((t) => t.id === id))), v.id) })),
-                              { label: VCA.newWith, onClick: () => addTrack(false, "vca", chosen.has(tr.id) ? [...chosen].filter((id) => !isBox(tracks.find((t) => t.id === id)) && !isVca(tracks.find((t) => t.id === id))) : [tr.id]) },
+                          : vca ? vcaItems(tr) : ([
+                              ...vcaItems(tr),
                               { kind: "sep" },
                               { kind: "title", label: s.groupTitle.toUpperCase() },
                               { label: s.noGroup, checked: !tracks.some((g) => g.id === tr.group && isBox(g)), onClick: () => setGroup(tr.id, null) },
