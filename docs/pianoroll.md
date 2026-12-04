@@ -80,9 +80,9 @@ drie van die zeven; wat maar één DAW heeft staat apart onder "Eigen".
 |---|---|---|
 | MIDI-effecten vóór het instrument: arpeggiator, akkoord, toonladder (scale quantize), velocity, note echo, randomizer | Logic, Ableton, Bitwig, Cubase | nieuw (een eigen keten in de motor, vóór `InstPlan`) |
 | Vastzetten als noten (bounce MIDI-effecten naar het blok) | Logic, Ableton, Bitwig | nieuw |
-| Strum en arpeggio op de selectie, flam, akkoorden uit de toonsoort stempelen | FL, Ableton 12, Cubase | nieuw (`diatonicSymbols` bestaat) |
+| Strum en arpeggio op de selectie, flam, akkoorden uit de toonsoort stempelen | FL, Ableton 12, Cubase | gebouwd 0.105.0 (`noteTools.ts`, notenmenu) |
 | Logische editor: selecteer of verander op voorwaarde (alle noten onder C3 met aanslag < 40) | Cubase, Logic, REAPER | later |
-| Splitsen op toonhoogte naar sporen (drums uit één blok) | Logic, Cubase, Bitwig | nieuw |
+| Splitsen op toonhoogte naar sporen (drums uit één blok) | Logic, Cubase, Bitwig | gebouwd 0.105.0 (blokmenu, `splitByPitch`) |
 
 ## Eigen (één DAW, maar sterk)
 

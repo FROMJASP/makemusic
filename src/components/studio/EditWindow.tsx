@@ -114,7 +114,9 @@ import { effectName, MAX_INSERTS, newEffect, newPluginEffect, withVoiceChain, ty
 import { MidiClipView } from "./MidiClip";
 import { PianoRoll } from "./PianoRoll";
 import { readSmf, writeSmf } from "@/lib/smf";
-import { audibleNotes, adoptDrumKind, playsKit, DRUM_KIT, adoptMidiKind, barsFor, recordedClip, midiClipId, noteId, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
+import { splitByPitch } from "@/lib/noteTools";
+import { PR } from "@/i18n/pianoroll";
+import { audibleNotes, adoptDrumKind, playsKit, DRUM_KIT, adoptMidiKind, barsFor, recordedClip, midiClipId, noteId, pitchName, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
 import { withLane } from "@/lib/midiCc";
 import { DrumClipView } from "./DrumClip";
 import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from "@/lib/drums";
@@ -1117,6 +1119,49 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       }
       d.tracks = out;
     }, ids.length > 1 ? "Duplicate tracks" : "Duplicate track");
+    if (made.length) {
+      setSelected(made[0]);
+      setSelTracks(new Set(made));
+    }
+  }
+  /**
+   * Een MIDI-blok splitsen per toonhoogte naar nieuwe sporen onder dit spoor (stap 6a van docs/pianoroll.md, zoals
+   * Separate by note pitch in Logic): elk spoor krijgt de instellingen van het origineel en de noten van één toon;
+   * het blok gaat van het origineel af. Bij een drumkit heet een spoor naar zijn klank.
+   */
+  function splitClipByPitch(trackId: string, clipId: string) {
+    const d0 = dataRef.current;
+    const tr = tracksOf(d0).find((t) => t.id === trackId);
+    const c = d0.midiClips?.[trackId]?.find((x) => x.id === clipId);
+    if (!tr || !c) return;
+    const parts = splitByPitch(c, () => crypto.randomUUID());
+    if (parts.length < 2) return;
+    const names = instrumentOf(tr, d0)?.type === "drums" ? drumRowNames(tr.drums?.pads ?? defaultKit("").pads, s.drumNames) : null;
+    const made: string[] = [];
+    update((d) => {
+      const out = [...tracksOf(d)];
+      const at = out.findIndex((t) => t.id === trackId);
+      if (at < 0) return;
+      const mc = { ...(d.midiClips ?? {}) };
+      parts.forEach(({ pitch, clip }, k) => {
+        const copy = structuredClone(tr) as TrackSpec;
+        copy.id = crypto.randomUUID();
+        copy.name = names?.get(pitch) ?? `${tr.name} ${pitchName(pitch)}`;
+        copy.armed = false;
+        delete copy.hiddenTakes;
+        delete copy.collapsed;
+        delete copy.automation;
+        delete copy.freeze;
+        if (copy.inserts) copy.inserts = copy.inserts.map((fx) => ({ ...fx, id: crypto.randomUUID() }));
+        if (copy.sends) copy.sends = copy.sends.map((x) => ({ ...x, id: crypto.randomUUID() }));
+        out.splice(at + 1 + k, 0, copy);
+        mc[copy.id] = [clip];
+        made.push(copy.id);
+      });
+      mc[trackId] = (mc[trackId] ?? []).filter((x) => x.id !== clipId);
+      d.midiClips = mc;
+      d.tracks = out;
+    }, "Split by pitch");
     if (made.length) {
       setSelected(made[0]);
       setSelTracks(new Set(made));
@@ -7908,6 +7953,7 @@ tb("grid") && (
                                     ]
                                   : []),
                                 { kind: "sep" as const },
+                                ...("notes" in c && new Set(c.notes.map((n) => n.pitch)).size > 1 ? [{ label: PR.splitPitch, onClick: () => splitClipByPitch(tr.id, c.id) }] : []),
                                 { label: MIDI_IN.exportMid, onClick: () => saveFile(new Blob([writeSmf(c, tmap.bpmAt(c.start), tr.name) as Uint8Array<ArrayBuffer>], { type: "audio/midi" }), `${tr.name || "MIDI"}.mid`) },
                               ]);
                             }}

@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.105.0",
+    title: "Strum, arpeggio, flam and chord stamp in the piano roll",
+    items: [
+      "Select a chord in the piano roll, right-click and choose Strum (up or down) to spread the notes like a guitar, or Arpeggio (up, down or up-down) to turn it into a run on the grid.",
+      "Flam adds a soft grace note just before each selected note. Chord stamps a triad, a seventh chord or a power chord on each note, taken from the key at that spot.",
+      "Right-click a MIDI clip and choose Split by pitch to tracks: every pitch gets its own track with the same instrument and effects. With a drum kit, each track is named after its sound.",
+    ],
+    media: [{ src: "/devlog/pianoroll-tools.jpg", alt: "The piano roll menu with Strum, Arpeggio, Flam and Chord" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.104.0",
     title: "Join, trim to selection, tab to transient",
     items: [

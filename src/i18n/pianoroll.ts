@@ -19,6 +19,15 @@ export const PR = {
   stretch: "Stretch",
   reverse: "Reverse",
   invert: "Invert",
+  // Stap 6a: gereedschap.
+  strum: "Strum",
+  arpeggio: "Arpeggio",
+  flam: "Flam",
+  stamp: "Chord",
+  triad: "Triad",
+  seventh: "7th",
+  power: "5",
+  splitPitch: "Split by pitch to tracks",
   notes: (n: number) => `${n} note${n === 1 ? "" : "s"}`,
   vel: "Vel",
   // Stap 2: zien.

@@ -974,6 +974,16 @@ nooit een tweede.
   `midiRecord.ts` (`verify-midirecord.ts`), motortest `zonder_opnemen_alleen_voor_capture`. Test:
   `.qa-out/site/pianoroll5b.mjs` (nagebootste motor, `DEVLOG=1`). Keuze: rondes kiezen in het blokmenu, geen aparte
   banen onder het spoor.
+  **Stap 6a, gereedschap op noten** (app 0.105.0): zuivere functies in `src/lib/noteTools.ts` (in `verify:theory`,
+  `scripts/verify-notetools.ts`). In het notenmenu van de piano roll: Strum ↑/↓ (`strumNotes`, een kwart rasterstap per
+  toon, het eind blijft), Arpeggio ↑/↓/↕ (`arpeggiate`, elk akkoord wordt een loopje op het raster tot de langste noot;
+  een losse noot blijft), Flam (`flamNotes`, voorslag een kwart stap ervoor, 60% aanslag), Chord Triad/7th/5
+  (`stampChords`, de noot als grondtoon, terts, kwint en septiem uit de toonsoort op die plek via `stepInKey`; 5 is kwint
+  en octaaf). Strum en Arpeggio staan er alleen bij meer dan één gekozen noot. In het blokmenu "Split by pitch to tracks"
+  (`splitByPitch`, `splitClipByPitch` in EditWindow): per toon een nieuw spoor onder het origineel met diens instellingen
+  (effecten en sends met nieuwe id's, zonder automation en freeze), bij een kit genoemd naar de klank; het blok gaat van
+  het origineel af, één undo-stap. Test: `.qa-out/site/pianoroll6a.mjs` (`DEVLOG=1`). Nog niet: MIDI-effecten in de
+  motor en vastzetten (stap 6b), logische editor.
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

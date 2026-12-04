@@ -17,6 +17,7 @@ import { applyGroove, cleanQuantize, grooveFrom, HUMANIZE, humanizeNotes, quanti
 import type { FloatBox } from "./DrumEditor";
 import { CHORD_MS, stepBack, stepInsert } from "@/lib/midiRecord";
 import { onNoteIn } from "@/lib/noteInput";
+import { arpeggiate, flamNotes, stampChords, strumNotes } from "@/lib/noteTools";
 import { inKey, keyAtBeat, fitToKey, scaleSteps, snapPitch, stepInKey } from "@/lib/keySnap";
 import { parseNote, type Key } from "@/lib/theory";
 import { KEYTOOLS } from "@/i18n/keytools";
@@ -585,6 +586,11 @@ export function PianoRoll({
       { kind: "choice", label: PR.stretch, options: [{ label: "×½", value: 0.5 }, { label: "×2", value: 2 }], value: null, onPick: (v) => on((l, x) => stretchNotes(l, x, Number(v)))() },
       { label: PR.reverse, disabled: !many, onClick: on(reverseNotes) },
       { label: PR.invert, disabled: !many, onClick: on(invertNotes) },
+      { kind: "sep" },
+      ...(many ? [{ kind: "choice" as const, label: PR.strum, options: [{ label: "↑", value: "up" }, { label: "↓", value: "down" }], value: null, onPick: (v: number | string) => on((l, x) => strumNotes(l, x, step / 4, v as "up" | "down"))() },
+      { kind: "choice" as const, label: PR.arpeggio, options: [{ label: "↑", value: "up" }, { label: "↓", value: "down" }, { label: "↕", value: "updown" }], value: null, onPick: (v: number | string) => on((l, x) => arpeggiate(l, x, step, v as "up" | "down" | "updown"))() }] : []),
+      { label: PR.flam, onClick: on((l, x) => flamNotes(l, x, step / 4)) },
+      { kind: "choice", label: PR.stamp, options: [{ label: PR.triad, value: "triad" }, { label: PR.seventh, value: "seventh" }, { label: PR.power, value: "power" }], value: null, onPick: (v) => on((l, x) => stampChords(l, x, v as "triad" | "seventh" | "power", (b) => keyAtBeat(keys, b)))() },
       { kind: "sep" },
       { label: PR.selectPitch, onClick: () => setSel(new Set(notesOfPitch(clip.notes, n.pitch))) },
     ];
