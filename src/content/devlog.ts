@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.183.0",
+    title: "Markers",
+    items: [
+      "A real Markers ruler: press M (or double-click the ruler) to drop a numbered marker at the cursor. Drag to move it, double-click to rename, right-click for color and number.",
+      "Jump straight to marker 1 to 9 from the keyboard, or step to the next and previous marker. Every shortcut set has its own keys, from Pro Tools to REAPER.",
+      "A marker list window shows every marker with its bar and time; click one to go there.",
+      "Markers move along when you insert or remove time or move a section with the arranger, and they travel in and out of DAWproject files.",
+    ],
+    media: [{ src: "/devlog/markers.jpg", alt: "Numbered, colored markers on the ruler with the marker list window next to them" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.182.0",
     title: "Punch in and out",
     items: [

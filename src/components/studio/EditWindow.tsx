@@ -161,6 +161,10 @@ import { RazorLayer, razorOrder } from "./RazorLayer";
 import { ScrubLayer } from "./ScrubLayer";
 import { ArrangerRuler } from "./ArrangerRuler";
 import { PunchBar } from "./PunchBar";
+import { MarkerRuler } from "./MarkerRuler";
+import { MarkerList } from "./MarkerList";
+import { MK } from "@/i18n/markers";
+import { addMarker as addMarkerTo, markerByNum, MARKER_PALETTE, nextMarker as markerAfter, numberByPosition, prevMarker as markerBefore, renumber, sortMarkers, type Marker } from "@/lib/markers";
 import { cleanPunch, punchRun, punchSegment, quickPairs, QUICK_HANDLE_SEC, type PunchRange } from "@/lib/punch";
 import { PUNCH } from "@/i18n/punch";
 import { PadTabs } from "./PadTabs";
@@ -2606,6 +2610,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   usePinOffsets(editRef, ".lane.trk.pinned", "y", { selector: ".rulers", prop: "--rulers-h" });
   usePinOffsets(editRef, ".vcol-h.pinned|.vlane.pinned", "x");
   const [undoOpen, setUndoOpen] = useState(false);
+  const [markerListOpen, setMarkerListOpen] = useState(false);
   /** Sporen samen hernoemen, één stap voor ongedaan maken. */
   function renameTracks(ids: string[], names: string[]) {
     update((d) => {
@@ -5793,6 +5798,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       autoPunch: () => toggleAutoPunch(),
       quickPunch: () => setQuickPunch((v) => !v),
       punchFromSel: () => punchFromSelection(),
+      addMarker: () => addMarkerHere(),
+      nextMarker: () => stepMarker(1),
+      prevMarker: () => stepMarker(-1),
+      markerList: () => setMarkerListOpen((v) => !v),
+      goToMarker1: () => goToMarker(1),
+      goToMarker2: () => goToMarker(2),
+      goToMarker3: () => goToMarker(3),
+      goToMarker4: () => goToMarker(4),
+      goToMarker5: () => goToMarker(5),
+      goToMarker6: () => goToMarker(6),
+      goToMarker7: () => goToMarker(7),
+      goToMarker8: () => goToMarker(8),
+      goToMarker9: () => goToMarker(9),
       freezeTrack: () => {
         const ids = (chosen.size ? [...chosen] : [selected]).filter((id) => tracks.some((t) => t.id === id && t.kind !== "group"));
         const first = tracks.find((t) => t.id === ids[0]);
@@ -6049,7 +6067,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const drag = useRef<{ start: number; moved: boolean; track?: string } | null>(null);
   /** Een sleep over meer banen koos zelf de sporen; de klik daarna op de baan laat die staan. */
   const spanned = useRef(false);
-  const barAt = (e: React.PointerEvent<HTMLElement>) => {
+  const barAt = (e: React.MouseEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     return Math.max(0, Math.min(total, (e.clientX - r.left) / barW));
   };
@@ -6443,6 +6461,62 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     { label: PUNCH.fromSel, disabled: !selNow, hint: hot.label("punchFromSel") || undefined, onClick: () => punchFromSelection() },
     ...(punch ? [{ label: PUNCH.clear, onClick: () => { setPunch(null); setAutoPunch(false); } }] : []),
   ];
+  // ---------------------------------------------------------------- markers (markers.ts, docs/markers.md)
+  const markers = data.markers ?? [];
+  /** Waar je nu bent: de playhead tijdens afspelen, anders de cursor. */
+  const hereBar = () => (playing ? autoBar() : cursor);
+  function addMarkerAt(at: number) {
+    const id = crypto.randomUUID();
+    update((d) => void (d.markers = addMarkerTo(d.markers ?? [], at, id).list), MK.add);
+  }
+  function addMarkerHere() {
+    addMarkerAt(hereBar());
+  }
+  function goMarker(m: Marker) {
+    remoteLocate(m.at);
+  }
+  function goToMarker(num: number) {
+    const m = markerByNum(markers, num);
+    if (m) goMarker(m);
+  }
+  function stepMarker(dir: 1 | -1) {
+    const m = dir > 0 ? markerAfter(markers, hereBar()) : markerBefore(markers, hereBar());
+    if (m) goMarker(m);
+  }
+  const editMarkers = (fn: (l: Marker[]) => Marker[], label: string) => update((d) => void (d.markers = sortMarkers(fn(d.markers ?? []))), label);
+  async function renameMarker(m: Marker) {
+    const name = await askText(MK.renameAsk, { value: m.name });
+    if (name === null || !name.trim()) return;
+    editMarkers((l) => l.map((x) => (x.id === m.id ? { ...x, name: name.trim().slice(0, 60) } : x)), MK.rename);
+  }
+  async function numberMarker(m: Marker) {
+    const v = await askText(MK.numberAsk, { value: String(m.num) });
+    const n = v === null ? NaN : Number(v.trim());
+    if (Number.isInteger(n) && n >= 1) editMarkers((l) => renumber(l, m.id, n), MK.number);
+  }
+  const markerItems = (m: Marker): MenuItem[] => [
+    { kind: "title", label: `${m.num}  ${m.name}` },
+    { label: MK.go, onClick: () => goMarker(m) },
+    { label: MK.rename, onClick: () => void renameMarker(m) },
+    { label: MK.number, onClick: () => void numberMarker(m) },
+    {
+      kind: "custom",
+      render: () => (
+        <div className="rgcolors" role="group" aria-label={MK.color}>
+          <button className={`none ${m.color ? "" : "on"}`} title={MK.color} onClick={() => { editMarkers((l) => l.map((x) => (x.id === m.id ? (({ color: _c, ...rest }) => rest)(x) : x)), MK.color); ctx.close(); }} />
+          {MARKER_PALETTE.map((c) => (
+            <button key={c} className={m.color === c ? "on" : ""} style={{ background: c }} title={c} onClick={() => { editMarkers((l) => l.map((x) => (x.id === m.id ? { ...x, color: c } : x)), MK.color); ctx.close(); }} />
+          ))}
+        </div>
+      ),
+    },
+    { kind: "sep" },
+    { label: MK.renumber, onClick: () => editMarkers((l) => numberByPosition(l), MK.renumber) },
+    { label: MK.remove, onClick: () => editMarkers((l) => l.filter((x) => x.id !== m.id), MK.remove) },
+  ];
+  /** De marker waar je nu op of na staat (voor de lijst). */
+  const markerNow = sortMarkers(markers).filter((m) => m.at <= cursor + 1e-6).at(-1)?.id ?? null;
+
   /** Auto-punch aan of uit; zonder bereik maakt de selectie (of de lus) er een. */
   function toggleAutoPunch() {
     if (autoPunch) return setAutoPunch(false);
@@ -7730,7 +7804,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         const h = hostNow.current;
         const d = dataRef.current;
         let bar = 0;
-        const markers = d.sections.map((x) => {
+        const markers = d.markers?.length ? sortMarkers(d.markers).map((m) => ({ name: m.name, bar: m.at })) : d.sections.map((x) => {
           const m = { name: x.name, bar };
           bar += x.bars.length;
           return m;
@@ -9541,13 +9615,14 @@ tb("grid") && (
             </div>}
             {rulers.markers && <div className={`lane ruler ${firstRuler === "markers" ? "first" : ""}`}>
               <div className="hd" onContextMenu={rulerMenu}>{firstRuler === "markers" && hdTools}</div>
-              <div className="tl" style={{ width }} title={s.markers} onContextMenu={rulerMenu} {...(loopRuler === "markers" ? loopProps : tlProps)}>
+              <div className="tl mkrlane" style={{ width }} title={MK.hint}
+                onDoubleClick={(e) => { if (e.target === e.currentTarget) addMarkerAt(loopSnap(barAt(e), e.altKey)); }}
+                onContextMenu={(e) => { const at = loopSnap(barAt(e), true); ctx.open(e, [{ label: MK.addHere, onClick: () => addMarkerAt(loopSnap(at, false)) }, { kind: "sep" }, ...rulerItems()]); }}
+                {...(loopRuler === "markers" ? loopProps : tlProps)}>
                 {loopRuler === "markers" && rulerBands()}
-                {sections.map((x) => (
-                  <span key={x.from} className="mk" style={{ left: x.from * barW + 2, background: x.color }}>
-                    {x.name}
-                  </span>
-                ))}
+                <MarkerRuler markers={markers} barW={barW} snapTo={(v, free) => loopSnap(v, free)} isFree={(e) => mouseHolds(e, "free")}
+                  onGo={goMarker} onMove={(id, at) => editMarkers((l) => l.map((x) => (x.id === id ? { ...x, at } : x)), "Move marker")}
+                  onRename={(m) => void renameMarker(m)} onMenu={(e, m) => ctx.open(e, markerItems(m))} />
               </div>
             </div>}
             {rulers.arranger && <div className="lane ruler arrlane">
@@ -9732,6 +9807,8 @@ tb("grid") && (
       )}
       <ScrubLayer barW={barW} enabled={view === "edit"} onStart={scrubStart} onAt={scrubAt} onEnd={scrubEnd} />
       <RazorLayer areas={razor} barW={barW} snap={(b) => (grid ? tmap.snap(b, grid) : b)} onChange={setRazor} onMove={(dBars, dRows, copy) => void razorAct("move", { dBars, dRows, copy })} keyOf={razorKey} enabled={view === "edit"} />
+      {markerListOpen && <MarkerList markers={markers} current={markerNow} where={(at) => ({ bbt: formatBbt(at, tmap), time: formatMinSec(at, tmap) })}
+        onGo={goMarker} onAdd={addMarkerHere} onRename={(m) => void renameMarker(m)} onMenu={(e, m) => ctx.open(e, markerItems(m))} onClose={() => setMarkerListOpen(false)} />}
       {undoOpen && <UndoHistory rows={historyRows(history.current, data)} onJump={travelTo} onClose={() => setUndoOpen(false)} />}
       {renameMany && (() => {
         const clips = renameMany.what === "clips";

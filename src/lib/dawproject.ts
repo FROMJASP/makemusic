@@ -18,6 +18,7 @@ import type { AutoPoint, Automation } from "./automation";
 import { instrumentOf, SYNTH_PRESETS, type Instrument, type MidiClip, type Note, type SynthPreset } from "./midi";
 import { drumNotes, type DrumKit } from "./drums";
 import { zipStore } from "./zip";
+import { cleanMarkers, markerColor, sortMarkers, type Marker } from "./markers";
 
 export const DAWPROJECT_VERSION = "1.0";
 const VENDOR = "OhMyDAW";
@@ -582,6 +583,8 @@ export function writeDawproject(inp: ExportInput): ExportResult {
     at += s.bars.length;
     return m;
   });
+  // Echte markers (markers.ts) los van de delen: plek, naam, kleur en hun nummer in de opmerking.
+  for (const m of sortMarkers(data.markers ?? [])) markers.push(x("Marker", { time: q(m.at), name: m.name, color: markerColor(m), comment: `marker ${m.num}` }));
 
   // Tempo en maatsoort: punt op 0 en de wisselingen. Een ramp loopt vanaf het vorige punt (lineair).
   const tempos: TempoPoint[] = [{ bar: 0, bpm: data.bpm ?? 120 }, ...(data.tempos ?? [])].sort((a, b) => a.bar - b.bar);
@@ -1104,14 +1107,26 @@ export function readDawproject(zip: Uint8Array, opts: { newId?: () => string; fi
   // Sporen in onze volgorde: een groep na zijn leden staat in orderOf goed; leden direct na de groep is ook goed.
   const tracks = trs.map((t) => t.spec);
 
-  // Delen uit de markers, anders één deel over alles.
-  const marks = kids(kid(arrangement, "Markers"), "Marker")
+  // Delen uit onze deel-markers ("n bars"), anders één deel over alles. Alle andere markers (van ons met "marker n", of
+  // uit een ander programma) worden echte markers.
+  const markerUnit = arrangement?.c.find((c) => c.tag === "Markers")?.a.timeUnit ?? "beats";
+  const allMarks = kids(kid(arrangement, "Markers"), "Marker");
+  const isPart = (m: El) => /^\d+ bars$/.test(m.a.comment ?? "");
+  const cues: Marker[] = [];
+  for (const m of allMarks.filter((m) => !isPart(m))) {
+    const num = Number(m.a.comment?.match(/^marker (\d+)$/)?.[1] ?? 0);
+    const at = Math.max(0, Math.round(toBar(f(m.a.time, 0), markerUnit) * 1e6) / 1e6);
+    cues.push({ id: newId(), num: num >= 1 && !cues.some((c) => c.num === num) ? num : 0, at, name: (m.a.name || "Marker").slice(0, 60), ...(/^#[0-9a-f]{6}$/i.test(m.a.color ?? "") ? { color: m.a.color!.toLowerCase() } : {}) });
+  }
+  const marks = allMarks.filter(isPart)
     .map((m) => ({ bar: Math.max(0, Math.round(toBar(f(m.a.time, 0), arrangement?.c.find((c) => c.tag === "Markers")?.a.timeUnit ?? "beats"))), name: (m.a.name || "Part").slice(0, 40), len: Number(m.a.comment?.match(/^(\d+) bars$/)?.[1] ?? 0) }))
     .sort((a, b) => a.bar - b.bar)
     .filter((m, i, a) => i === 0 || m.bar > a[i - 1].bar);
   // Het laatste deel: zijn eigen lengte (van ons), anders vier maten, en nooit korter dan wat erop staat.
   const last = marks.at(-1);
-  const total = Math.max(4, Math.ceil(maxBar - 1e-6), last ? last.bar + (last.len || 4) : 0);
+  // Zonder onze delen telt een marker mee voor de lengte: vier maten na de laatste, zoals een deel zonder eigen lengte.
+  const lastCue = cues.reduce((m, c) => Math.max(m, c.at), -1);
+  const total = Math.max(4, Math.ceil(maxBar - 1e-6), last ? last.bar + (last.len || 4) : 0, !last && lastCue >= 0 ? Math.floor(lastCue) + 4 : 0);
   const sections: SongData["sections"] = [];
   if (!marks.length || marks[0].bar > 0) marks.unshift({ bar: 0, name: marks.length ? "Intro" : "Song", len: 0 });
   marks.forEach((m, i) => {
@@ -1137,6 +1152,7 @@ export function readDawproject(zip: Uint8Array, opts: { newId?: () => string; fi
   if (rate === 44100 || rate === 48000 || rate === 88200 || rate === 96000) data.sampleRate = rate;
 
   if (importedNotes.length) data.notes = importedNotes;
+  if (cues.length) data.markers = cleanMarkers(cues);
   const appName = app ? `${app.a.name ?? ""} ${app.a.version ?? ""}`.trim() : "";
   return {
     title: title || "Imported project",

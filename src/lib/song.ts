@@ -205,6 +205,8 @@ export interface SongData {
   video?: VideoRef | null;
   /** Notities bij het project (lyrics, script; src/lib/notes.ts, docs/notes.md). */
   notes?: Note[];
+  /** Markers (markers.ts, docs/markers.md): plekken met naam, kleur en nummer, los van de delen. */
+  markers?: import("./markers").Marker[];
   /** Scratch Pads (scratchPads.ts): de inhoud die nu niet getoond wordt (de song als `song` zolang een pad open is). */
   pads?: import("./scratchPads").ScratchPad[];
   /** Session View (sessionView.ts): scènes en clips in vakken. */

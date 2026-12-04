@@ -20,6 +20,18 @@ export const COMMANDS = [
   { id: "autoPunch", group: "transport" },
   { id: "quickPunch", group: "transport" },
   { id: "punchFromSel", group: "transport" },
+  { id: "addMarker", group: "transport" },
+  { id: "nextMarker", group: "transport" },
+  { id: "prevMarker", group: "transport" },
+  { id: "goToMarker1", group: "transport" },
+  { id: "goToMarker2", group: "transport" },
+  { id: "goToMarker3", group: "transport" },
+  { id: "goToMarker4", group: "transport" },
+  { id: "goToMarker5", group: "transport" },
+  { id: "goToMarker6", group: "transport" },
+  { id: "goToMarker7", group: "transport" },
+  { id: "goToMarker8", group: "transport" },
+  { id: "goToMarker9", group: "transport" },
   { id: "click", group: "transport" },
   { id: "countIn", group: "transport" },
   { id: "tapTempo", group: "transport" },
@@ -38,6 +50,7 @@ export const COMMANDS = [
   { id: "modulators", group: "windows" },
   { id: "sessionView", group: "windows" },
   { id: "analyzer", group: "windows" },
+  { id: "markerList", group: "windows" },
   { id: "customizeLayout", group: "windows" },
   { id: "showHidden", group: "windows" },
   { id: "showAutomation", group: "windows" },
@@ -304,6 +317,9 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       transposeUp: "Alt+Up", transposeDown: "Alt+Down", transposeOctUp: "Alt+Shift+Up", transposeOctDown: "Alt+Shift+Down",
       // Punch (docs/punch.md): auto-punch aan/uit, quick punch, bereik uit de selectie.
       autoPunch: "Mod+Alt+U", quickPunch: "Mod+Shift+Space", punchFromSel: "Mod+Alt+Shift+U",
+      // Markers (docs/markers.md): M zet er een op de cursor, Alt+cijfer springt naar marker 1 tot 9, Alt+, en Alt+. ernaast.
+      addMarker: "M", nextMarker: "Alt+.", prevMarker: "Alt+,", markerList: "Mod+Alt+K",
+      goToMarker1: "Alt+1", goToMarker2: "Alt+2", goToMarker3: "Alt+3", goToMarker4: "Alt+4", goToMarker5: "Alt+5", goToMarker6: "Alt+6", goToMarker7: "Alt+7", goToMarker8: "Alt+8", goToMarker9: "Alt+9",
     },
   },
   protools: {
@@ -331,6 +347,10 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       insertTime: "Mod+Shift+E", removeTime: "Mod+Shift+Backspace",
       // QuickPunch.
       quickPunch: "Mod+Shift+Space",
+      // Memory locations: Enter op het numerieke toetsenbord zet er een, Cmd+5 (numeriek) opent het venster; terugroepen
+      // gaat in Pro Tools met punt-cijfer-punt, hier Alt+cijfer.
+      addMarker: "NumEnter", markerList: "Mod+Num5",
+      goToMarker1: "Alt+1", goToMarker2: "Alt+2", goToMarker3: "Alt+3", goToMarker4: "Alt+4", goToMarker5: "Alt+5", goToMarker6: "Alt+6", goToMarker7: "Alt+7", goToMarker8: "Alt+8", goToMarker9: "Alt+9",
     },
   },
   logic: {
@@ -353,6 +373,9 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       insertTime: "Mod+Ctrl+Z", removeTime: "Mod+Ctrl+X",
       // Transpose Region/Event +1/-1 Semitone en +12/-12.
       transposeUp: "Alt+Up", transposeDown: "Alt+Down", transposeOctUp: "Alt+Shift+Up", transposeOctDown: "Alt+Shift+Down",
+      // Create Marker (Alt+'), Go to Next/Previous Marker (Alt+. en Alt+,), Open Marker List (Mod+Alt+K).
+      addMarker: "Alt+'", nextMarker: "Alt+.", prevMarker: "Alt+,", markerList: "Mod+Alt+K",
+      goToMarker1: "Alt+1", goToMarker2: "Alt+2", goToMarker3: "Alt+3", goToMarker4: "Alt+4", goToMarker5: "Alt+5", goToMarker6: "Alt+6", goToMarker7: "Alt+7", goToMarker8: "Alt+8", goToMarker9: "Alt+9",
     },
   },
   ableton: {
@@ -368,6 +391,9 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       captureMidi: "Mod+Shift+C", joinRegions: "Mod+J",
       // Insert Silence en Delete Time.
       insertTime: "Mod+I", removeTime: "Mod+Shift+Backspace",
+      // Locators hebben in Live geen standaardtoets; hier die van OhMyDAW.
+      addMarker: "Mod+Alt+M", nextMarker: "Alt+.", prevMarker: "Alt+,", markerList: "Mod+Alt+K",
+      goToMarker1: "Alt+1", goToMarker2: "Alt+2", goToMarker3: "Alt+3", goToMarker4: "Alt+4", goToMarker5: "Alt+5", goToMarker6: "Alt+6", goToMarker7: "Alt+7", goToMarker8: "Alt+8", goToMarker9: "Alt+9",
     },
   },
   cubase: {
@@ -382,6 +408,9 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       nudgeLeft: "Mod+Left", nudgeRight: "Mod+Right", nudgeStartLeft: "Alt+Left", nudgeStartRight: "Alt+Right", nudgeEndLeft: "Alt+Shift+Left", nudgeEndRight: "Alt+Shift+Right",
       // Range > Insert Silence en Delete Time.
       insertTime: "Mod+Shift+E", removeTime: "Mod+Shift+Backspace",
+      // Insert Marker, naar marker 1 tot 9 met het numerieke toetsenbord, volgende en vorige marker, het Markers-venster.
+      addMarker: "Insert", nextMarker: "Shift+N", prevMarker: "Shift+B", markerList: "Mod+M",
+      goToMarker1: "Num1", goToMarker2: "Num2", goToMarker3: "Num3", goToMarker4: "Num4", goToMarker5: "Num5", goToMarker6: "Num6", goToMarker7: "Num7", goToMarker8: "Num8", goToMarker9: "Num9",
     },
   },
   reaper: {
@@ -397,6 +426,9 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       insertTime: "Mod+Alt+Shift+I", removeTime: "Mod+Delete",
       // Item properties: Pitch item up/down one semitone (Num9/Num3) en een octaaf (Mod+Num9/Num3).
       transposeUp: "Num9", transposeDown: "Num3", transposeOctUp: "Mod+Num9", transposeOctDown: "Mod+Num3",
+      // Insert marker (M), Go to marker 1 tot 9 (cijfers), volgende en vorige marker (] en [), Region/Marker Manager.
+      addMarker: "M", nextMarker: "]", prevMarker: "[", markerList: "Mod+Alt+Shift+R",
+      goToMarker1: "1", goToMarker2: "2", goToMarker3: "3", goToMarker4: "4", goToMarker5: "5", goToMarker6: "6", goToMarker7: "7", goToMarker8: "8", goToMarker9: "9",
     },
   },
 };
@@ -415,7 +447,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 24;
+export const TEMPLATE_REV = 25;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

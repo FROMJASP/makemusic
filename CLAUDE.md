@@ -709,6 +709,14 @@ nooit een tweede.
   spec). Quick punch: opname loopt vanaf Play, opnemen aan/uit zet punten, 2 s handles. Commando's `autoPunch`,
   `quickPunch`, `punchFromSel` (TEMPLATE_REV 24), opnamemenu en Edit-menu van macOS. Test: `scripts/verify-punch.ts`,
   `.qa-out/site/punch.mjs` (`DEVLOG=1`).
+- **Markers** (4-12-2026, app 0.183.0, alles in `docs/markers.md`; lijst uit `docs/gaten.md` stap 2): `SongData.markers`
+  (`id`, vast `num`, `at` in maten, `name`, `color`), los van de delen. Rekenwerk `src/lib/markers.ts` (`addMarker` met het
+  eerste vrije nummer, `markerByNum`, `nextMarker`/`prevMarker`, `renumber` ruilt, `cleanMarkers`); `timeEdit.ts` en Shuffle
+  schuiven ze mee, de arranger neemt ze mee in een deel (`TimeSlice.markers`). Liniaal Markers toont nu markers, niet meer de
+  delen (`MarkerRuler.tsx`, `markers.css`, `.tl.mkrlane`): klik gaat erheen, slepen, dubbelklik hernoemt of maakt er een.
+  Lijst `MarkerList.tsx`. Commando's `addMarker`, `nextMarker`, `prevMarker`, `markerList`, `goToMarker1..9` in alle sets
+  (TEMPLATE_REV 25). Remote toont de markers (zonder: de delen). DAWproject: `comment="marker n"`; markers van een ander
+  programma worden markers, geen delen meer. Test: `scripts/verify-markers.ts`, `.qa-out/site/markers.mjs` (`DEVLOG=1`).
 - **Arranger-spoor** (4-12-2026, app 0.139.0, alles in `docs/arranger.md`; zoals Studio One en Logic): liniaal Arranger
   (`StudioState.rulers.arranger`, rechtsklik op een liniaal), `ArrangerRuler.tsx` (klasse van de baan `arrlane`, niet
   `arranger`: die is van het vlak erin). Een deel slepen verhuist het met alles erin, Cmd/Ctrl kopieert, menu: Split here,
@@ -2010,6 +2018,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
 | `docs/saturate.md` | saturatie en distortie: soorten, oversampling (Kaiser-FIR, polyfase), vertraging, testen |
 | `docs/presets.md` | presets voor effecten: wat erin zit, KEEP, herkennen, opslag en samenvoegen, testen |
+| `docs/markers.md` | markers: nummers, liniaal, lijst, sneltoetsen per set, mee met tijd en arranger, DAWproject |
 | `docs/punch.md` | punch in/out: balk, auto en quick punch, pre- en post-roll, monster-exact knippen |
 | `docs/modfx.md` | chorus, flanger en phaser: parameters, de rekensom (LFO, vertraging, allpass), testen |
 | `docs/analyzer.md` | de analyzer: bron, spectrum, goniometer, correlatie en breedte, ballistiek |

@@ -1,0 +1,20 @@
+// Markers (markers.ts, docs/markers.md). Alleen Engels, zoals de rest van de app.
+export const MK = {
+  title: "Markers",
+  add: "Add marker",
+  addHere: "Add marker here",
+  rename: "Rename…",
+  renameAsk: "Marker name",
+  number: "Number…",
+  numberAsk: "Marker number (1 to 999). A marker that already has it gets this one's number.",
+  color: "Color",
+  remove: "Delete marker",
+  renumber: "Number by position",
+  go: "Go to",
+  close: "Close",
+  hint: "Double-click to add a marker. Drag a marker to move it, click it to go there, double-click to rename.",
+  none: "No marker",
+  bar: "Bar",
+  time: "Time",
+  name: "Name",
+};

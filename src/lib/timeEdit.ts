@@ -18,6 +18,7 @@ import type { Bar, SongData } from "./song";
 import { cleanMeters, cleanTempos, timeMap, type MeterPoint, type TempoPoint, type TimeMap } from "./tempoMap";
 import type { ClipBase } from "./drums";
 import type { PMNode } from "./notes";
+import { mapMarkers } from "./markers";
 
 const EPS = 1e-9;
 /** Waar een tempo-ramp ophoudt als er vlak erna een sprong komt (twee punten op één plek kan niet). */
@@ -313,6 +314,7 @@ export function insertTime(d: SongData, at: number, n: number, ctx: TimeEditCtx,
   // Zonder `bars: false` komen er lege maten in het deel ervoor; de arranger zet er zelf een heel deel neer.
   if (opts.bars !== false) insertBars(d, at, n);
   if (d.notes) d.notes = d.notes.map((x) => ({ ...x, doc: mapNoteDoc(x.doc, (p) => mapInsert(p, at, n, true)) }));
+  if (d.markers?.length) d.markers = mapMarkers(d.markers, (p) => mapInsert(p, at, n, true));
   if (d.loop) d.loop = rangeAfterInsert(d.loop, at, n);
   if (d.video) {
     const vb = map.bar(d.video.start);
@@ -343,6 +345,7 @@ export function removeTime(d: SongData, from: number, to: number, ctx: TimeEditC
   if (map.meters.length) d.meters = removeMeters(map, from, to);
   removeBars(d, from, to);
   if (d.notes) d.notes = d.notes.map((x) => ({ ...x, doc: mapNoteDoc(x.doc, (p) => mapRemove(p, from, to)) }));
+  if (d.markers?.length) d.markers = mapMarkers(d.markers, (p) => mapRemove(p, from, to));
   if (d.loop) d.loop = rangeAfterRemove(d.loop, from, to);
   if (d.video) {
     const vb = map.bar(d.video.start);
@@ -361,7 +364,7 @@ export function wholeBars(from: number, to: number): { from: number; to: number 
 //
 // De bewerkstand Shuffle (editMode.ts) schuift regions en blokken al. Deze twee doen de rest, op dezelfde plekken:
 // de automation van de betrokken sporen, en met Shuffle op alle sporen ook de master-automation, tempo, notities met
-// een plek, de video en de oude lus. Delen (markers met akkoorden) en maatsoorten liggen in hele maten: die gaan alleen
+// een plek, markers, de video en de oude lus. Delen (markers met akkoorden) en maatsoorten liggen in hele maten: die gaan alleen
 // mee als het stuk tijd uit hele maten bestaat. Plekken mogen hier een deel van een maat zijn.
 
 const whole = (x: number) => Math.abs(x - Math.round(x)) < 1e-6;
@@ -379,6 +382,7 @@ function marksInsert(d: SongData, at: number, n: number, all: boolean, tracks: r
     insertBars(d, Math.round(at), Math.round(n));
   }
   if (d.notes) d.notes = d.notes.map((x) => ({ ...x, doc: mapNoteDoc(x.doc, (p) => mapInsert(p, at, n, true)) }));
+  if (d.markers?.length) d.markers = mapMarkers(d.markers, (p) => mapInsert(p, at, n, true));
   if (d.loop) d.loop = rangeAfterInsert(d.loop, at, n);
   if (d.video) {
     const vb = map.bar(d.video.start);
@@ -405,6 +409,7 @@ function marksRemove(d: SongData, from: number, to: number, all: boolean, tracks
     removeBars(d, Math.round(from), Math.round(to));
   }
   if (d.notes) d.notes = d.notes.map((x) => ({ ...x, doc: mapNoteDoc(x.doc, (p) => mapRemove(p, from, to)) }));
+  if (d.markers?.length) d.markers = mapMarkers(d.markers, (p) => mapRemove(p, from, to));
   if (d.loop) d.loop = rangeAfterRemove(d.loop, from, to);
   if (d.video) {
     const vb = map.bar(d.video.start);

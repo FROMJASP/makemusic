@@ -10,6 +10,7 @@ import { place, type Region, type RegionTime } from "./regions";
 import type { Section, SongData } from "./song";
 import { cleanMeters, cleanTempos, timeMap, type MeterPoint, type TempoPoint } from "./tempoMap";
 import { insertTime, removeTime, type TimeEditCtx } from "./timeEdit";
+import { freeNumber, sortMarkers, type Marker } from "./markers";
 
 /** Waar elk deel begint en hoe lang het is, in maten. */
 export function sectionSpans(d: SongData): { from: number; to: number }[] {
@@ -37,6 +38,8 @@ export interface TimeSlice {
   meters: MeterPoint[];
   /** Notitieblokken met een plek erin: welke notitie, welk blok, waar (vanaf het begin). */
   anchors: { note: string; block: number; at: number }[];
+  /** Markers erin (markers.ts), met hun plek vanaf het begin. */
+  markers: Marker[];
 }
 
 const EPS = 1e-9;
@@ -77,6 +80,7 @@ export function sliceOf(d: SongData, a: number, b: number, rt: RegionTime): Time
     meter: map.meterAt(a),
     meters: map.meters.filter((m) => m.bar > a && m.bar < b).map((m) => ({ ...m, bar: m.bar - a })),
     anchors,
+    markers: (d.markers ?? []).filter((m) => m.at >= a - EPS && m.at < b - EPS).map((m) => ({ ...m, at: m.at - a })),
   };
 }
 
@@ -121,6 +125,15 @@ export function pasteSlice(d: SongData, s: TimeSlice, at: number, rt: RegionTime
   const meters: MeterPoint[] = [...mKeep, ...s.meters.map((m) => ({ ...m, bar: m.bar + at })), { bar: at, ...s.meter }];
   if (!mKeep.some((m) => m.bar === end)) meters.push({ bar: end, ...mAfter });
   d.meters = dropSameMeter(cleanMeters(meters));
+  // Markers gaan mee: verplaatst houden ze id en nummer, een kopie krijgt een nieuw id en het eerste vrije nummer.
+  if (s.markers?.length) {
+    let list = [...(d.markers ?? [])];
+    for (const m of s.markers) {
+      if (!copy && list.some((x) => x.id === m.id)) list = list.map((x) => (x.id === m.id ? { ...x, at: m.at + at } : x));
+      else list.push({ ...m, id: newId(), num: freeNumber(list), at: m.at + at });
+    }
+    d.markers = sortMarkers(list);
+  }
   // Notitieblokken met een plek gaan mee.
   if (s.anchors.length && d.notes) {
     d.notes = d.notes.map((n) => {

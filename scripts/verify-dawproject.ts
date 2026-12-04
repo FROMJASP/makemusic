@@ -109,6 +109,8 @@ const song: SongData = {
   meters: [{ bar: 5, num: 3, den: 4 }],
   sampleRate: 48000,
   sections: [{ id: "a", name: "Intro", bars: Array.from({ length: 4 }, () => ({ chord: "" })) }, { id: "b", name: "Verse", bars: Array.from({ length: 4 }, () => ({ chord: "" })) }],
+  // Markers los van de delen: nummer 7 op 2,5 met een eigen kleur, nummer 1 op 5 met de kleur van zijn nummer.
+  markers: [{ id: "m1", num: 7, at: 2.5, name: "Gitaar in", color: "#4fd3b5" }, { id: "m2", num: 1, at: 5, name: "Brug" }],
   tracks,
   regions: {
     gtr: [
@@ -154,6 +156,8 @@ check("mute en solo", [d.studio?.mute, d.studio?.solo], [{ [byName("Galm").id]: 
 check("tempo", [d.bpm, d.tempos], [120, [{ bar: 4, bpm: 140, ramp: true }, { bar: 6, bpm: 100 }]]);
 check("maatsoort", d.meters, [{ bar: 5, num: 3, den: 4 }]);
 check("delen", d.sections.map((s) => [s.name, s.bars.length]), [["Intro", 4], ["Verse", 4]]);
+// Terug met nummer, plek, naam en kleur; nummer 1 krijgt de kleur van zijn nummer nu als eigen kleur (#e0629a, de eerste van het palet).
+check("markers", d.markers?.map((m) => [m.num, m.at, m.name, m.color]), [[7, 2.5, "Gitaar in", "#4fd3b5"], [1, 5, "Brug", "#e0629a"]]);
 check("samplerate", d.sampleRate, 48000);
 
 // Regions: zelfde plek, offset, lengte, fades, gain en elastisch tempo.
@@ -379,7 +383,10 @@ check("hand: midi-blok op maat 1, één maat", [hm.start, hm.bars], [1, 1]);
 check("hand: noten", hm.notes.map((x) => [x.pitch, x.start, x.length, x.vel]), [[57, 0, 0.5, 100], [60, 1, 1, 127]]);
 // Volume: vasthouden 0,5 tot tel 4 (maat 1), dan lineair naar 1,0 en naar 0,25 op tel 8 (maat 2).
 check("hand: automation met sprong", round(hn("Audio").automation!.volume), [[0, -6.0206], [1, -6.0206], [1, 0], [2, -12.0412]]);
-check("hand: delen uit markers", hd.sections.map((s) => [s.name, s.bars.length]), [["Verse", 4], ["Chorus", 4]]);
+// Markers uit een ander programma zijn markers, geen delen (docs/markers.md): Verse op tel 0 (maat 0), Chorus op tel 16
+// (maat 4 in 4/4), genummerd 1 en 2 op volgorde; één deel tot vier maten na de laatste marker (maat 8).
+check("hand: markers blijven markers", hd.markers?.map((m) => [m.num, m.name, m.at]), [[1, "Verse", 0], [2, "Chorus", 4]]);
+check("hand: één deel tot na de laatste marker", hd.sections.map((s) => [s.name, s.bars.length]), [["Song", 8]]);
 
 // Rommel wordt een nette fout, geen crash.
 let threw = "";
