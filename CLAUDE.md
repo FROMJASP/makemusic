@@ -1131,6 +1131,14 @@ nooit een tweede.
   vanzelf. Een nieuw blok met een koppeling maar zonder `fresh` (gewone kopie, knippen, plakken) wordt los; een
   koppeling met één blok verdwijnt. Blokmenu: "Duplicate as alias" (`makeAlias`, direct erachter) en "Make unique"
   (`makeUnique`). Schakeltje `.mclink` in de naam (MidiClip.tsx, `linkCount`). Test: `.qa-out/site/clipalias.mjs`.
+  **Expression maps** (app 0.136.0, zoals Cubase, stap 8 van `docs/pianoroll.md`): articulaties per noot. `TrackSpec.artMap`
+  (`src/lib/articulation.ts`: per articulatie keyswitch-noot met aanslag, CC met waarde, programma, kanaal; sjablonen
+  `ART_TEMPLATES`), `Note.art` (id; zonder de eerste van de map). `articulate` zet bij elke wissel (en aan het begin van
+  elk blok) op hetzelfde moment de keyswitch als korte noot en CC/programma als controllers; `nativeSpec` doet dat voor
+  een plug-in of extern instrument (`notesInSeconds(..., true)` geeft `art` door, `audibleNotes` ook), niet bij MPE;
+  `freezeKey` kent de map. Venster `ExpressionMapWindow.tsx` (`artmap.css`, teksten `src/i18n/articulation.ts`) via
+  "Expression map…" in het instrumentmenu; in de piano roll rij Articulation in het notenmenu, label `.prart` op de
+  noot. Stilstaand rekent de studio het arrangement pas bij Play. Testen: `verify-articulation.ts`, `.qa-out/site/artmap.mjs`.
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

@@ -91,8 +91,32 @@ drie van die zeven; wat maar één DAW heeft staat apart onder "Eigen".
   Ornament (flam) zaten al in stap 6a.
 - **Bitwig Clip Aliases**: gekoppelde kopieën. Gebouwd 0.115.0 (`clipAlias.ts`, voor MIDI-blokken; regions niet).
 - **FL Studio Ghost notes en Chord stamp**: noten van andere kanalen en een akkoord in één klik.
-- **Cubase Expression Maps**: articulaties per noot voor orkestbibliotheken. Past bij de 100+ mics-orkestsessie,
-  later.
+- **Cubase Expression Maps**: articulaties per noot voor orkestbibliotheken. Gebouwd 0.136.0, zie hieronder.
+
+## 8. Expression maps (articulaties per noot)
+
+Plan (4-12-2026, MIDI-lijst 2 punt 7), zoals Cubase, eerst de "attribute"-soort: elke noot draagt zelf zijn
+articulatie.
+
+- **Map per spoor** `TrackSpec.artMap` (`src/lib/articulation.ts`): een lijst articulaties (hooguit 32), elk met een
+  naam, kort label en wat het instrument moet krijgen om te wisselen: een keyswitch-noot (met aanslag), een CC met
+  waarde, een programmawissel en/of een ander kanaal (opgeteld bij dat van het spoor). Ingebouwd om mee te beginnen:
+  Keyswitches (C1 tot F1) en CC 32.
+- **Per noot** `Note.art` (de id). Zonder: de eerste articulatie van de map, de standaard.
+- **Afspelen**: `articulate` zet bij elke noot waarvan de articulatie anders is dan die van de vorige noot, op
+  hetzelfde moment, de wissel ervoor: keyswitch als korte noot (20 ms), CC en programma als controllers. De motor zet
+  controllers vóór noten en noten op hetzelfde monster op toonhoogte, en keyswitches liggen onder het speelbereik,
+  dus de wissel gaat altijd eerst. Aan het begin van elk blok gaat de wissel opnieuw mee, zodat afspelen vanaf een blok
+  klopt. Alleen in de motor voor een instrument-plug-in of extern instrument (`nativeSpec`), dus export, freeze en
+  bounce volgen vanzelf; `freezeKey` kent de map.
+- **Scherm**: "Expression map…" in het instrumentmenu (alleen bij een plug-in of extern instrument) opent
+  `ExpressionMapWindow.tsx`: sjablonen, een rij per articulatie (naam, label, key als notenaam, CC en waarde,
+  programma 1 tot 128, kanaal). In de piano roll kiest het notenmenu de articulatie (rij Articulation), het label
+  staat rechts op de noot (`.prart`).
+- **Grenzen**: een akkoord met twee keyswitch-articulaties op hetzelfde moment krijgt de laatste wissel voor alle noten
+  (zoals in Cubase); niet samen met MPE (dan geen wissels); "direction"-soort (geldt tot de volgende), keyswitches
+  opnemen naar `art` en een eigen articulatiebaan komen later.
+- Status: gebouwd 0.136.0. Testen: `scripts/verify-articulation.ts` (in `verify:theory`), `.qa-out/site/artmap.mjs`.
 
 ## Volgorde
 

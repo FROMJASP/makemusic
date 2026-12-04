@@ -79,3 +79,5 @@
 .proll .prbends { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
 .proll .prbends polyline { fill: none; stroke: var(--nc); stroke-width: 1.5; opacity: 0.9; }
 .proll .prvel.expr .prxspan { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--hl) 10%, transparent); border-left: 1px solid color-mix(in srgb, var(--hl) 50%, transparent); border-right: 1px solid color-mix(in srgb, var(--hl) 50%, transparent); pointer-events: none; }
+/* Articulatie van een noot (expression map, articulation.ts). */
+.studio .proll .prn .prart { position: absolute; right: 1px; top: 0; font-size: 8px; line-height: 10px; font-weight: 600; padding: 0 2px; border-radius: 2px; background: rgba(0,0,0,.55); color: #fff; }

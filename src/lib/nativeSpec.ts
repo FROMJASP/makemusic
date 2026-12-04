@@ -35,6 +35,7 @@ import { hasMidiFx, playedClips } from "@/lib/midiFx";
 import { mpeOut, usesMpe } from "@/lib/mpe";
 import { drumNotes } from "@/lib/drums";
 import { ccInSeconds, sustainNotes } from "@/lib/midiCc";
+import { articulate, hasArts } from "@/lib/articulation";
 
 /** Een vooraf uitgerekend spoor zoals de motor het kent. */
 export interface Stem {
@@ -256,7 +257,7 @@ const noState = <T extends object>(x: T | undefined) => (x ? JSON.parse(JSON.str
  */
 export function freezeKey(song: SongData, tr: TrackSpec): string {
   const tracks = tracksOf(song);
-  const sound = [tr.drums ?? null, song.drumClips?.[tr.id] ?? [], song.regions?.[tr.id] ?? null, song.compByTrack?.[tr.id] ?? null, song.midiClips?.[tr.id] ?? [], ...(hasMidiFx(tr.midiFx) ? [tr.midiFx] : [])];
+  const sound = [tr.drums ?? null, song.drumClips?.[tr.id] ?? [], song.regions?.[tr.id] ?? null, song.compByTrack?.[tr.id] ?? null, song.midiClips?.[tr.id] ?? [], ...(hasMidiFx(tr.midiFx) ? [tr.midiFx] : []), ...(hasArts(tr) ? [tr.artMap] : [])];
   return hash(
     JSON.stringify([
       "freeze",
@@ -425,6 +426,13 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
                     const pads = tr.drums ? drumNotes(tr.drums, song.drumClips?.[tr.id], map) : [];
                     const all = [...m.notes, ...pads].sort((a, b) => a.start - b.start || a.pitch - b.pitch);
                     return { notes: all, ccs: [...ccs, ...m.ccs].sort((a, b) => a[0] - b[0]), instrument: instrumentSpec(inst) };
+                  }
+                  // Expression map (articulation.ts): de wissels vóór de noten, ook aan het begin van elk blok.
+                  if (hasArts(tr)) {
+                    const pads = tr.drums ? drumNotes(tr.drums, song.drumClips?.[tr.id], map) : [];
+                    const a = articulate([...notesInSeconds(played, map, true), ...pads], tr.artMap, (played ?? []).map((c) => map.sec(c.start)));
+                    const all = [...ccs, ...a.ccs].sort((x, y) => x[0] - y[0]);
+                    return { notes: a.notes, ...(all.length ? { ccs: all } : {}), instrument: instrumentSpec(inst) };
                   }
                   return { notes, ...(ccs.length ? { ccs } : {}), instrument: instrumentSpec(inst) };
                 })(),

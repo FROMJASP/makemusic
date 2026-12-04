@@ -144,6 +144,8 @@ import { clearMarkers, hasMarkers, quantize as quantizeAudio, transientsIn } fro
 import { setTransientView, transientsOf, type Transients } from "@/lib/transients";
 import { QuantizeWindow, lastQuantize, type QuantizeSettings } from "./QuantizeWindow";
 import { MidiFxWindow } from "./MidiFxWindow";
+import { ExpressionMapWindow } from "./ExpressionMapWindow";
+import { ART } from "@/i18n/articulation";
 import { MFX } from "@/i18n/midiFx";
 import { bakeMidiFx, hasMidiFx, liveFxSpec } from "@/lib/midiFx";
 import { aliasCount, makeAlias, makeUnique, syncAliases } from "@/lib/clipAlias";
@@ -1618,6 +1620,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
   // MIDI-effecten van een spoor (stap 6b van docs/pianoroll.md): het spoor waarvan het venster open is.
   const [midiFxWin, setMidiFxWin] = useState<string | null>(null);
+  /** Spoor waarvan het expression map-venster open is (articulation.ts). */
+  const [artWin, setArtWin] = useState<string | null>(null);
   const [qz, setQz] = useState<null | { targets: ReturnType<typeof editTargets>; tr: Map<string, Transients>; base: SongData }>(null);
   async function openQuantize(trackId: string, r: Region | null) {
     const picked = quantizeTargets(trackId, r);
@@ -1866,6 +1870,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ]),
       { kind: "sep" as const },
       { label: MFX.menu, hint: tr.midiFx?.length ? String(tr.midiFx.length) : undefined, onClick: () => setMidiFxWin(tr.id) },
+      // Articulaties per noot (expression map): alleen voor een plug-in of extern instrument.
+      ...(cur.type === "plugin" || cur.type === "external" ? [{ label: ART.menu, hint: tr.artMap?.arts.length ? String(tr.artMap.arts.length) : undefined, onClick: () => setArtWin(tr.id) }] : []),
       ...(tr.instrument ? [{ kind: "sep" as const }, { label: s.removeInstrument, onClick: () => updateTrack(tr.id, (x) => void delete x.instrument) }] : []),
     ] as MenuItem[]);
   }
@@ -8859,6 +8865,15 @@ tb("grid") && (
           <RenameMany key={ids.join()} what={renameMany.what} names={ids.map(nameOf)} max={clips ? 120 : 40}
             onApply={(names) => (clips ? renameClips(ids, names) : renameTracks(ids, names))} onClose={() => setRenameMany(null)} />
         ) : null;
+      })()}
+      {artWin && (() => {
+        const tr = tracks.find((t) => t.id === artWin);
+        if (!tr) return null;
+        return (
+          <ExpressionMapWindow trackName={tr.name} map={tr.artMap}
+            onChange={(m) => updateTrack(tr.id, (x) => { if (m) x.artMap = m; else delete x.artMap; }, ART.title)}
+            onClose={() => setArtWin(null)} />
+        );
       })()}
       {midiFxWin && (() => {
         const tr = tracks.find((t) => t.id === midiFxWin);

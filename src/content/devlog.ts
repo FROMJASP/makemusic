@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.136.0",
+    title: "Expression maps: articulations per note",
+    items: [
+      "Give a track with an instrument plug-in or external instrument an expression map: a list of articulations, each with the keyswitch, CC or program change your library needs. Start from the Keyswitches or CC 32 template and type your own keys as note names.",
+      "In the piano roll, right-click notes and pick their articulation. The tag shows on the note, and OhMyDAW sends the switch right before the note when it changes, also when you start playing from the middle of a clip.",
+    ],
+    media: [{ src: "/devlog/expression-map.jpg", alt: "The expression map window with six keyswitch articulations above a piano roll where one note is marked staccato" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.135.0",
     title: "Spot in timecode",
     items: [

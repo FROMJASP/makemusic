@@ -22,6 +22,8 @@ import { inKey, keyAtBeat, fitToKey, scaleSteps, snapPitch, stepInKey } from "@/
 import { parseNote, type Key } from "@/lib/theory";
 import { KEYTOOLS } from "@/i18n/keytools";
 import { PR } from "@/i18n/pianoroll";
+import { ART } from "@/i18n/articulation";
+import { artShort } from "@/lib/articulation";
 import {
   chopNotes, copyNotes, duplicateNotes, fixedLength, invertNotes, joinNotes, legatoNotes, lengthBy, moveStartBy,
   notesOfPitch, pasteNotes, removeOverlaps, reverseNotes, setVelocity, spanOf, splitNotesAt, stretchNotes, toggleMute,
@@ -591,6 +593,8 @@ export function PianoRoll({
     { label: "1/2", value: 2 },
     { label: "1", value: 4 },
   ];
+  /** Het articulatielabel van een noot (alleen met een expression map; zonder `art` niets, dat is de standaard). */
+  const artOf = (n: Note) => (n.art && track.artMap ? ((a) => (a ? artShort(a) : null))(track.artMap.arts.find((a) => a.id === n.art)) : null);
   const noteMenu = (e: React.MouseEvent, n: Note) => {
     lastBeat.current = at(e).beat;
     const ids = sel.has(n.id) ? sel : new Set([n.id]);
@@ -605,7 +609,16 @@ export function PianoRoll({
       }
     };
     const muted = clip.notes.filter((x) => ids.has(x.id)).every((x) => x.mute);
+    // Expression map van het spoor (articulation.ts): de articulatie van de gekozen noten.
+    const arts = track.artMap?.arts ?? [];
+    const artNow = new Set(clip.notes.filter((x) => ids.has(x.id)).map((x) => x.art ?? ""));
+    const artItems: MenuItem[] = arts.length ? [
+      { kind: "choice", label: ART.articulation, options: [{ label: ART.none, value: "" }, ...arts.map((a) => ({ label: artShort(a), value: a.id }))], value: artNow.size === 1 ? [...artNow][0] : null,
+        onPick: (v) => onNotes(clip.notes.map((x) => { if (!ids.has(x.id)) return x; const { art: _a, ...rest } = x; void _a; return v ? { ...rest, art: String(v) } : rest; })) },
+      { kind: "sep" },
+    ] : [];
     const items: MenuItem[] = [
+      ...artItems,
       { label: PR.cut, hint: "Mod+X", onClick: () => { keep(copyNotes(clip.notes, ids)); onNotes(clip.notes.filter((x) => !ids.has(x.id))); setSel(new Set()); } },
       { label: PR.copy, hint: "Mod+C", onClick: () => keep(copyNotes(clip.notes, ids)) },
       { label: PR.paste, hint: "Mod+V", disabled: !board.clip, onClick: () => pasteAt(Math.max(0, Math.floor(at(e).beat / step) * step)) },
@@ -905,6 +918,7 @@ export function PianoRoll({
                 onContextMenu={(e) => noteMenu(e, n)}
               >
                 {n.length * ppb > 26 && ROW >= 10 ? <span>{rowNames?.get(n.pitch) ?? pitchName(n.pitch)}</span> : null}
+                {artOf(n) && n.length * ppb > 14 && ROW >= 10 ? <b className="prart">{artOf(n)}</b> : null}
               </div>
             ))}
             <svg className="prbends" width={W} height={H} aria-hidden>

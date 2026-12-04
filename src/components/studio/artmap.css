@@ -1,0 +1,8 @@
+/* Expression map (ExpressionMapWindow.tsx): een rij per articulatie. */
+.artwin .fxb { display: flex; flex-direction: column; gap: 6px; max-height: min(70vh, 640px); overflow: auto; }
+.artwin .arttpl { display: flex; flex-wrap: wrap; gap: 3px; }
+.artwin .artrow { display: grid; grid-template-columns: 1fr 44px 46px 40px 40px 40px 36px 22px; gap: 3px; align-items: center; font-size: 11px; }
+.artwin .artrow.head { opacity: 0.6; }
+.artwin .artrow input { min-width: 0; width: 100%; box-sizing: border-box; background: var(--bg2, #1a1a1a); color: inherit; border: 1px solid var(--line, #333); border-radius: 3px; padding: 2px 4px; font: inherit; }
+.artwin .artrow .b { padding: 0; min-width: 22px; }
+.artwin .artf { display: flex; justify-content: space-between; gap: 4px; }
