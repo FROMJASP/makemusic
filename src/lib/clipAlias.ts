@@ -9,7 +9,7 @@ import type { MidiClip } from "./midi";
 type Song = { midiClips?: Record<string, MidiClip[]> };
 
 /** Wat aliassen delen. */
-const SHARED = ["notes", "cc", "laps", "lap"] as const;
+const SHARED = ["notes", "cc", "laps", "lap", "lapCc"] as const;
 const content = (c: MidiClip) => JSON.stringify(SHARED.map((k) => c[k] ?? null));
 
 let seq = 0;

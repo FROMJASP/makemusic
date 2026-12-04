@@ -117,7 +117,7 @@ import { PianoRoll } from "./PianoRoll";
 import { readSmf, writeSmf } from "@/lib/smf";
 import { splitByPitch } from "@/lib/noteTools";
 import { PR } from "@/i18n/pianoroll";
-import { audibleNotes, adoptDrumKind, playsKit, DRUM_KIT, adoptMidiKind, barsFor, recordedClip, midiClipId, noteId, pitchName, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
+import { audibleNotes, adoptDrumKind, playsKit, DRUM_KIT, adoptMidiKind, barsFor, midiClipId, noteId, pitchName, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
 import { withLane } from "@/lib/midiCc";
 import { DrumClipView } from "./DrumClip";
 import { defaultKit, patternBars, splitClip, type DrumClip, type DrumKit } from "@/lib/drums";
@@ -131,7 +131,7 @@ import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, typ
 import { cleanEditMode, closeGaps, shiftAfter, type EditModeSet } from "@/lib/editMode";
 import { edgeFor, partnersOf, type Span } from "@/lib/editGroups";
 import { healRegions, joinMidiClips, nextTransient as nextHit, spanOf, trimClipTo, trimRegionTo } from "@/lib/joinTrim";
-import { captureRange, cleanTyping, lapClip, mergeRecorded, mergeTarget, pickLap, type TypingState } from "@/lib/midiRecord";
+import { captureRange, cleanTyping, lapClip, mergeRecorded, mergeTarget, pickLap, recordedWithCc, type TypingState } from "@/lib/midiRecord";
 import { noteIn } from "@/lib/noteInput";
 import { MusicalTyping } from "./MusicalTyping";
 import { clipStartTo, cleanNudge, clipEndTo, DEFAULT_FPS, DEFAULT_NUDGE, formatBars, formatPos, formatSec, nudgeAt, nudgeClip, nudgeClipContent, nudgeClipEdge, nudgeContent, nudgeEdge, nudgeLabel, nudgeRegion, NUDGE_CHOICES, parseDur, parseLengthEnd, parsePos, sameNudge, spotOffset, spotRegion, spotRegionEnd, type NudgeStep } from "@/lib/nudge";
@@ -3335,8 +3335,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const notes = take.notes
         .filter((n) => !tr.midiIn || take.ports[n.port] === tr.midiIn)
         .map((n) => ({ start: at(n.start), length: at(n.start + n.length) - at(n.start), pitch: n.pitch, vel: n.vel, lap: n.lap }));
+      // Controllers, pitch bend en aftertouch van dezelfde ingang komen als banen in het blok.
+      const ccs = (take.ccs ?? []).filter((c) => !tr.midiIn || take.ports[c.port] === tr.midiIn).map((c) => ({ at: at(c.pos), kind: c.kind, num: c.num, v: c.v, lap: c.lap }));
       // Takes in een lus (stap 5b): elke ronde bewaard in het blok, de laatste klinkt.
-      const clip = midiRecMode === "takes" && info.looping ? lapClip(notes, info.from, info.to) : recordedClip(notes, info.from, info.looping ? info.to : null);
+      const clip = midiRecMode === "takes" && info.looping ? lapClip(notes, info.from, info.to, ccs) : recordedWithCc(notes, ccs, info.from, info.looping ? info.to : null);
       // Kwantiseren tijdens opnemen (piano roll stap 4): op het raster en met de instellingen van de piano roll.
       const q = rollView.q;
       if (clip && q?.input) {
@@ -3374,8 +3376,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const notes = take.notes
       .filter((n) => !tr.midiIn || take.ports[n.port] === tr.midiIn)
       .map((n) => ({ start: at(n.start), length: at(n.start + n.length) - at(n.start), pitch: n.pitch, vel: n.vel, lap: n.lap }));
+    const ccs = (take.ccs ?? []).filter((c) => !tr.midiIn || take.ports[c.port] === tr.midiIn).map((c) => ({ at: at(c.pos), kind: c.kind, num: c.num, v: c.v, lap: c.lap }));
     const range = captureRange(notes, loop && loopRange ? loopRange : null);
-    const clip = !range ? null : midiRecMode === "takes" && range.to !== null ? lapClip(notes, range.from, range.to) : recordedClip(notes, range.from, range.to);
+    const clip = !range ? null : midiRecMode === "takes" && range.to !== null ? lapClip(notes, range.from, range.to, ccs) : recordedWithCc(notes, ccs, range.from, range.to);
     if (!clip) return setNotice(MIDI_IN.captureNone);
     const q = rollView.q;
     if (q?.input) {

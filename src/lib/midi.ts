@@ -52,6 +52,8 @@ export interface MidiClip {
   laps?: Note[][];
   /** Welke ronde klinkt (index in `laps`), of -1: alle samen. */
   lap?: number;
+  /** De controllers van elke ronde, naast `laps` (opgenomen CC's, pitch bend, aftertouch). */
+  lapCc?: (import("./midiCc").CcLanes | undefined)[];
   /** Clip alias: blokken met dezelfde koppeling delen hun inhoud (clipAlias.ts, `syncAliases`). */
   link?: string;
   /** Alleen tijdens een bewerking: een net gemaakte alias (`makeAlias`), weg na `syncAliases`. */
@@ -172,6 +174,8 @@ export function stretchClip(c: MidiClip, f: number, map?: TimeMap): MidiClip {
   };
   const out: MidiClip = { ...c, notes: c.notes.map(note) };
   if (c.laps) out.laps = c.laps.map((l) => l.map(note));
+  const lanes = (cc: MidiClip["cc"]) => (cc ? (Object.fromEntries(Object.entries(cc).map(([k, pts]) => [k, pts?.map((p) => ({ ...p, at: at(p.at) }))])) as MidiClip["cc"]) : cc);
+  if (c.lapCc) out.lapCc = c.lapCc.map(lanes);
   if (c.cc) out.cc = Object.fromEntries(Object.entries(c.cc).map(([k, pts]) => [k, pts?.map((p) => ({ ...p, at: at(p.at) }))])) as MidiClip["cc"];
   return out;
 }

@@ -2,7 +2,7 @@
 // De verwachte waarden zijn met de hand uitgerekend, niet overgetypt uit de code.
 
 import type { MidiClip, Note } from "../src/lib/midi";
-import { captureRange, cleanTyping, lapClip, mergeRecorded, pickLap, mergeTarget, stepBack, stepInsert, typingControl, typingPitch, TYPING_DEFAULT } from "../src/lib/midiRecord";
+import { captureRange, cleanTyping, lapClip, mergeRecorded, pickLap, mergeTarget, recordedCcs, recordedWithCc, stepBack, stepInsert, typingControl, typingPitch, TYPING_DEFAULT } from "../src/lib/midiRecord";
 import { timeMap } from "../src/lib/tempoMap";
 
 let failures = 0;
@@ -95,6 +95,28 @@ check("zelfde ronde: niets", pickLap(lc, 1) === lc, true);
 check("capture zonder lus", captureRange([R(60, 3.4, 0), R(62, 5.1, 0)], null), { from: 3, to: null });
 check("capture in een lus", captureRange([R(60, 1.5, 0)], { from: 1, to: 2 }), { from: 1, to: 2 });
 check("capture leeg", captureRange([], null), null);
+
+// Controllers opnemen (MIDI-lijst 2, punt 2). Opname vanaf maat 1: modwiel op 1,25 en 1,5, bend op 1,5, aftertouch, en
+// CC 120 (geen baan) valt weg.
+const C = (at: number, kind: number, num: number, v: number, lap = 0) => ({ at, kind, num, v, lap });
+const ccs = [C(1.25, 0, 1, 40), C(1.5, 0, 1, 90), C(1.5, 1, 0, 12288), C(1.75, 2, 0, 60), C(1.8, 0, 120, 0)];
+check("banen in tellen vanaf het begin", recordedCcs(ccs, 1, 2), { cc1: [{ at: 1, v: 40 }, { at: 2, v: 90 }], bend: [{ at: 2, v: 12288 }], pressure: [{ at: 3, v: 60 }] });
+const wc = recordedWithCc([{ start: 1, length: 0.25, pitch: 60, vel: 90 }], ccs, 1)!;
+check("blok met noten en controllers", [wc.start, wc.bars, wc.notes.length, Object.keys(wc.cc!)], [1, 1, 1, ["cc1", "bend", "pressure"]]);
+// Alleen controllers: ook een blok; een controller na de laatste noot maakt het blok langer.
+check("alleen controllers", [recordedWithCc([], [C(3.5, 0, 1, 10)], 3)?.bars, recordedWithCc([], [], 3)], [1, null]);
+check("controller na de noten telt mee", recordedWithCc([{ start: 1, length: 0.25, pitch: 60, vel: 90 }], [C(2.5, 0, 1, 10)], 1)!.bars, 2);
+// Merge: de opgenomen baan vervangt die van het blok over de lengte van de opname, de rest blijft.
+const tgt: MidiClip = { id: "t", start: 0, bars: 4, notes: [], cc: { cc1: [{ at: 0, v: 1 }, { at: 5, v: 2 }, { at: 12, v: 3 }], cc7: [{ at: 0, v: 100 }] } };
+const mr = mergeRecorded(tgt, { id: "r", start: 1, bars: 1, notes: [], cc: { cc1: [{ at: 2, v: 99 }] } }, timeMap({ bpm: 120 }));
+check("merge: baan vervangen binnen de opname", mr.cc, { cc1: [{ at: 0, v: 1 }, { at: 6, v: 99 }, { at: 12, v: 3 }], cc7: [{ at: 0, v: 100 }] });
+// Takes per ronde: controllers per ronde, de laatste klinkt, kiezen wisselt ze mee, alle samen voegt ze samen.
+const lcc = lapClip([R(60, 2, 0), R(64, 2.5, 1)], 2, 3, [C(2, 0, 1, 10, 0), C(2.5, 0, 1, 20, 1)])!;
+check("rondes: controllers per ronde", [lcc.lapCc, lcc.cc], [[{ cc1: [{ at: 0, v: 10 }] }, { cc1: [{ at: 2, v: 20 }] }], { cc1: [{ at: 2, v: 20 }] }]);
+check("rondes: kiezen wisselt de controllers", pickLap(lcc, 0).cc, { cc1: [{ at: 0, v: 10 }] });
+check("rondes: alle samen", pickLap(lcc, -1).cc, { cc1: [{ at: 0, v: 10 }, { at: 2, v: 20 }] });
+// Een ronde met alleen controllers telt ook als ronde.
+check("ronde met alleen controllers", lapClip([R(60, 2, 0)], 2, 3, [C(2.25, 0, 1, 5, 1)])!.laps!.length, 2);
 
 if (failures) {
   console.log(`\n${failures} controle(s) mislukt`);

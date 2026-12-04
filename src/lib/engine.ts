@@ -342,7 +342,19 @@ export interface MidiRecNote {
   port: number;
 }
 
+/** Een opgenomen controller (vanaf 0.124.0): soort 0 CC, 1 pitch bend (0 tot 16383), 2 aftertouch, 3 program. */
+export interface MidiRecCc {
+  pos: number;
+  lap: number;
+  port: number;
+  kind: number;
+  num: number;
+  v: number;
+}
+
 export interface MidiTake {
   notes: MidiRecNote[];
+  /** Ontbreekt bij een app van voor 0.124.0. */
+  ccs?: MidiRecCc[];
   ports: string[];
 }

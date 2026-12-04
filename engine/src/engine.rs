@@ -661,6 +661,8 @@ pub struct MidiPoll {
 #[serde(rename_all = "camelCase")]
 pub struct MidiTake {
     pub notes: Vec<RecNote>,
+    /// Controllers, pitch bend, aftertouch en programmawissels (niet sustain: dat zijn al langere noten).
+    pub ccs: Vec<crate::midiin::RecCc>,
     /// Naam per ingangsnummer (`RecNote::port`).
     pub ports: Vec<String>,
 }
@@ -1167,7 +1169,7 @@ impl Engine {
         let end = (s.frame.load(Ordering::Acquire) as f64, s.laps.load(Ordering::Acquire));
         let rec: Vec<RecMsg> = self.midi.rec.lock().unwrap().iter().filter(|m| m.rec).copied().collect();
         let notes = crate::midiin::assemble(&rec, looped, Some(end));
-        MidiTake { notes, ports: self.rec_port_names() }
+        MidiTake { notes, ccs: crate::midiin::assemble_ccs(&rec, looped), ports: self.rec_port_names() }
     }
 
     fn rec_port_names(&self) -> Vec<String> {
@@ -1185,7 +1187,7 @@ impl Engine {
         self.drain_midi();
         let s = &self.shared;
         let all = self.midi.rec.lock().unwrap();
-        let Some(run) = all.iter().map(|m| m.run).max() else { return MidiTake { notes: vec![], ports: self.rec_port_names() } };
+        let Some(run) = all.iter().map(|m| m.run).max() else { return MidiTake { notes: vec![], ccs: vec![], ports: self.rec_port_names() } };
         let msgs: Vec<RecMsg> = all.iter().filter(|m| m.run == run).copied().collect();
         drop(all);
         let looped = match s.loop_end.load(Ordering::Acquire) {
@@ -1201,7 +1203,7 @@ impl Engine {
             (last.pos, last.lap)
         };
         let notes = crate::midiin::assemble(&msgs, looped, Some(end));
-        MidiTake { notes, ports: self.rec_port_names() }
+        MidiTake { notes, ccs: crate::midiin::assemble_ccs(&msgs, looped), ports: self.rec_port_names() }
     }
 
     /// Een MIDI-bericht alsof het van ingang `port` kwam (proeven zonder keyboard).

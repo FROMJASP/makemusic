@@ -107,6 +107,60 @@ pub struct RecMsg {
     pub rec: bool,
     /// De afspeelronde (`starts` van de motor): Capture MIDI neemt de laatste.
     pub run: u64,
+    /// 0: een noot. Anders een controller: `shm::CTL_*` plus 1, met `key` en `vel` als de twee databytes.
+    pub ctl: u8,
+}
+
+/// Een opgenomen controller, in monsters op de tijdbalk: soort als `shm::CTL_*`, nummer (CC), waarde (pitch bend
+/// 0 tot 16383).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecCc {
+    pub pos: f64,
+    pub lap: u64,
+    pub port: u8,
+    pub kind: u8,
+    pub num: u8,
+    pub v: u16,
+}
+
+/// Opgenomen controllers op hun plek, elke lusronde apart (zoals de noten in `assemble`).
+pub fn assemble_ccs(events: &[RecMsg], looped: Option<(f64, f64)>) -> Vec<RecCc> {
+    use ohmydaw_plugins::shm::{CTL_BEND, CTL_CC};
+    let mut out: Vec<RecCc> = events
+        .iter()
+        .filter(|e| e.ctl > 0)
+        .map(|e| {
+            let (pos, lap) = norm_lap(e.pos, e.lap, looped);
+            let kind = e.ctl - 1;
+            let (num, v) = match kind {
+                CTL_CC => (e.key, e.vel as u16),
+                CTL_BEND => (0, (e.vel as u16) << 7 | e.key as u16),
+                _ => (0, e.key as u16),
+            };
+            RecCc { pos, lap, port: e.port, kind, num, v }
+        })
+        .collect();
+    out.sort_by(|a, b| a.lap.cmp(&b.lap).then(a.pos.total_cmp(&b.pos)));
+    out
+}
+
+/// Een plek in een lus naar zijn ronde: na het eind hoort bij de volgende, voor het begin (de vertraging trok hem
+/// terug over de grens) bij de vorige.
+fn norm_lap(pos: f64, lap: u64, looped: Option<(f64, f64)>) -> (f64, u64) {
+    match looped {
+        Some((a, b)) if b > a => {
+            let len = b - a;
+            if pos >= b {
+                (pos - len, lap + 1)
+            } else if pos < a && lap > 0 {
+                (pos + len, lap - 1)
+            } else {
+                (pos, lap)
+            }
+        }
+        _ => (pos, lap),
+    }
 }
 
 /// Een opgenomen noot, in monsters op de tijdbalk.
@@ -127,23 +181,7 @@ pub struct RecNote {
 /// loopt houdt op aan het eind van zijn ronde; wat aan het eind nog vastgehouden wordt
 /// houdt op bij `end`.
 pub fn assemble(events: &[RecMsg], looped: Option<(f64, f64)>, end: Option<(f64, u64)>) -> Vec<RecNote> {
-    let norm = |pos: f64, lap: u64| -> (f64, u64) {
-        match looped {
-            Some((a, b)) if b > a => {
-                let len = b - a;
-                let (mut p, mut l) = (pos, lap);
-                if p >= b {
-                    p -= len;
-                    l += 1;
-                } else if p < a && l > 0 {
-                    p += len;
-                    l -= 1;
-                }
-                (p, l)
-            }
-            _ => (pos, lap),
-        }
-    };
+    let norm = |pos: f64, lap: u64| norm_lap(pos, lap, looped);
     let mut open: Vec<(u8, u8, f64, u64, u8)> = vec![];
     let mut out = vec![];
     let close = |o: (u8, u8, f64, u64, u8), pos: f64, lap: u64, out: &mut Vec<RecNote>| {
@@ -158,7 +196,7 @@ pub fn assemble(events: &[RecMsg], looped: Option<(f64, f64)>, end: Option<(f64,
         };
         out.push(RecNote { start, length: (stop - start).max(1.0), pitch: key, vel, lap: slap, port });
     };
-    for e in events {
+    for e in events.iter().filter(|e| e.ctl == 0) {
         let (pos, lap) = norm(e.pos, e.lap);
         if let Some(i) = open.iter().position(|o| o.0 == e.port && o.1 == e.key) {
             // Los, of opnieuw aangeslagen: de vorige houdt hier op.
@@ -359,6 +397,9 @@ impl Live {
             // Controllers, pitch bend en aftertouch: meteen naar de instrument-plug-ins (het eigen instrument kent alleen
             // het sustainpedaal).
             if let MsgKind::Ctl { kind, a, b } = m.kind {
+                if heard.record {
+                    let _ = self.rec_tx.push(RecMsg { pos: heard.pos + k as f64 - heard.delay, lap: heard.lap, port: m.port, key: a, vel: b, rec: heard.rec, run: heard.run, ctl: kind + 1 });
+                }
                 for t in targets.list.iter().filter(|t| t.synth.is_none() && t.port.is_none_or(|p| p == m.port)) {
                     let _ = self.plug_tx.push((t.track as u16, ohmydaw_plugins::shm::NoteEvent::Ctl { frame: 0, kind, a, b }.pack()));
                 }
@@ -367,7 +408,7 @@ impl Live {
             let (voices, plug_tx, rec_tx, clock, chains) = (&mut self.voices, &mut self.plug_tx, &mut self.rec_tx, self.clock, &mut self.chains);
             self.sustain.apply(m.port, m.kind, |key, vel| {
                 if heard.record {
-                    let _ = rec_tx.push(RecMsg { pos: heard.pos + k as f64 - heard.delay, lap: heard.lap, port: m.port, key, vel, rec: heard.rec, run: heard.run });
+                    let _ = rec_tx.push(RecMsg { pos: heard.pos + k as f64 - heard.delay, lap: heard.lap, port: m.port, key, vel, rec: heard.rec, run: heard.run, ctl: 0 });
                 }
                 for (i, t) in targets.list.iter().enumerate().filter(|(_, t)| t.port.is_none_or(|p| p == m.port)) {
                     match (t.fx, chains.get_mut(i)) {
@@ -664,7 +705,7 @@ mod tests {
     }
 
     fn m(pos: f64, lap: u64, key: u8, vel: u8) -> RecMsg {
-        RecMsg { pos, lap, port: 0, key, vel, rec: true, run: 0 }
+        RecMsg { pos, lap, port: 0, key, vel, rec: true, run: 0, ctl: 0 }
     }
 
     #[test]
@@ -765,6 +806,34 @@ mod tests {
     }
 
     #[test]
+    fn controllers_opnemen() {
+        use ohmydaw_plugins::shm::{CTL_BEND, CTL_CC, CTL_PRESSURE};
+        let (side, mut live, _render) = link(1000);
+        let mut rec = side.rec_rx;
+        let heard = Heard { playing: true, record: true, rec: true, run: 1, pos: 5000.0, lap: 0, delay: 0.0 };
+        let t = Instant::now();
+        for bytes in [[0xB0u8, 1, 64], [0xE0, 0, 96], [0x90, 60, 100]] {
+            side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: parse(&bytes).unwrap(), at: t }).unwrap();
+        }
+        let (mut l, mut r) = (vec![0f32; 100], vec![0f32; 100]);
+        live.process(&LiveTargets::default(), &heard, t, &G, &mut l, &mut r);
+        let mut msgs = vec![];
+        while let Ok(m) = rec.pop() {
+            msgs.push(m);
+        }
+        assert_eq!(msgs.len(), 3);
+        // De noot staat los van de controllers; de controllers op hun plek met hun waarde.
+        assert_eq!(assemble(&msgs, None, None).len(), 1);
+        let ccs = assemble_ccs(&msgs, None);
+        assert_eq!(ccs.iter().map(|c| (c.kind, c.num, c.v)).collect::<Vec<_>>(), vec![(CTL_CC, 1, 64), (CTL_BEND, 0, 96 << 7)]);
+        assert_eq!(ccs[0].pos, 5099.0);
+        // In een lus: na het eind hoort bij de volgende ronde.
+        let late = RecMsg { pos: 2100.0, lap: 0, port: 0, key: 90, vel: 0, rec: true, run: 1, ctl: CTL_PRESSURE + 1 };
+        let c = &assemble_ccs(&[late], Some((1000.0, 2000.0)))[0];
+        assert_eq!((c.pos, c.lap, c.kind, c.v), (1100.0, 1, CTL_PRESSURE, 90));
+    }
+
+    #[test]
     fn live_door_de_midi_effecten() {
         use crate::midifx::{Kind, Spec, Stage};
         let (side, mut live, mut render) = link(48000);
@@ -817,7 +886,7 @@ mod tests {
         side.tx.lock().unwrap().push(LiveMsg { port: 2, kind: MsgKind::Note { key: 67, vel: 101 }, at: t }).unwrap();
         let (mut l, mut r) = (vec![0f32; 100], vec![0f32; 100]);
         live.process(&targets, &heard, t, &G, &mut l, &mut r);
-        assert_eq!(rec.pop().unwrap(), RecMsg { pos: 5000.0 + 99.0 - 130.0, lap: 3, port: 2, key: 67, vel: 101, rec: true, run: 7 });
+        assert_eq!(rec.pop().unwrap(), RecMsg { pos: 5000.0 + 99.0 - 130.0, lap: 3, port: 2, key: 67, vel: 101, rec: true, run: 7, ctl: 0 });
     }
 
     #[test]

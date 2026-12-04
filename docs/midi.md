@@ -174,8 +174,9 @@ een nieuw instrumentspoor eronder met zijn naam. `writeSmf`: rechtsklik op een b
 
 ## Nog niet
 
-- Sustain en andere CC's (pitch bend, modwiel) als eigen data in een blok; nu wordt sustain bij opnemen
-  omgezet in langere noten. Live gaan ze sinds 0.122.0 wel naar plug-ins en externe instrumenten.
+- Sustain als eigen data in een blok: bij opnemen wordt sustain nog omgezet in langere noten. Andere CC's, pitch
+  bend en aftertouch gaan sinds 0.122.0 live naar plug-ins en externe instrumenten en worden sinds 0.124.0
+  meeopgenomen als banen in het blok (Merge vervangt de baan over de lengte van de opname, takes per ronde).
 - Een toetsenbord op het scherm (`engine_midi_inject` bestaat al).
 - MIDI-takebanen (een blok per lusronde om uit te kiezen), quantize bij opnemen.
 - Live spelen door de inserts van het eigen instrument.

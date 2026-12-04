@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.124.0",
+    title: "Record mod wheel, pitch bend and knobs",
+    items: [
+      "Recording MIDI now keeps everything your controller sends: mod wheel, pitch bend, aftertouch and knobs land as lanes in the clip, ready to edit in the piano roll.",
+      "Merge overwrites a lane only where you recorded, so a second pass on the mod wheel replaces the first. Loop recording with Takes keeps the controllers of each pass with its notes.",
+    ],
+    media: [{ src: "/devlog/midi-cc-rec.jpg", alt: "A recorded mod wheel lane under the notes in the piano roll" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.123.0",
     title: "Effects on a single region",
     items: [

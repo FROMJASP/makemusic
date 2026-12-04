@@ -2,7 +2,8 @@
 // (musical typing), stapinvoer in de piano roll en samenvoegen van een opname met het blok dat er al lag. Geen React;
 // het rekenwerk staat in scripts/verify-midirecord.ts.
 
-import { noteId, recordedClip, type MidiClip, type Note, type RecordedNote } from "./midi";
+import { midiClipId, noteId, recordedClip, type MidiClip, type Note, type RecordedNote } from "./midi";
+import { cleanPoints, type CcLane, type CcLanes, type CcPoint } from "./midiCc";
 import type { TimeMap } from "./tempoMap";
 
 // ---------------------------------------------------------------- musical typing
@@ -106,7 +107,65 @@ export function mergeRecorded(target: MidiClip, rec: MidiClip, map: TimeMap): Mi
   // Waar tel nul van de opname in de inhoud van het blok ligt.
   const base = quarters(map, t.start, rec.start) + (t.offset ?? 0) * 4;
   const added = rec.notes.map((n) => ({ ...n, id: noteId(), start: n.start + base }));
-  return { ...t, notes: [...t.notes, ...added].sort((a, b) => a.start - b.start || a.pitch - b.pitch) };
+  // Controllers: wat je opnam vervangt die baan over de lengte van de opname (twee keer het modwiel door elkaar is ruis).
+  const cc = mergeLanes(t.cc, rec.cc, base, quarters(map, rec.start, rec.start + rec.bars));
+  return { ...t, ...(cc ? { cc } : {}), notes: [...t.notes, ...added].sort((a, b) => a.start - b.start || a.pitch - b.pitch) };
+}
+
+// ---------------------------------------------------------------- controllers opnemen
+
+/** Een opgenomen controller op de tijdbalk (maten): soort 0 CC, 1 pitch bend, 2 aftertouch, 3 program. */
+export interface RecordedCc {
+  at: number;
+  kind: number;
+  num: number;
+  v: number;
+}
+
+const laneOf = (c: RecordedCc): CcLane | null => (c.kind === 0 ? (c.num <= 119 ? (`cc${c.num}` as CcLane) : null) : c.kind === 1 ? "bend" : c.kind === 2 ? "pressure" : c.kind === 3 ? "program" : null);
+
+/** Controllers tussen `from` en `end` (maten) als banen, in tellen vanaf `from`. Undefined als er niets is. */
+export function recordedCcs(ccs: RecordedCc[], from: number, end: number): CcLanes | undefined {
+  const lanes: Partial<Record<CcLane, CcPoint[]>> = {};
+  for (const c of ccs) {
+    if (c.at < from - EARLY || c.at >= end - 1e-9) continue;
+    const k = laneOf(c);
+    if (!k) continue;
+    (lanes[k] ??= []).push({ at: (Math.max(c.at, from) - from) * 4, v: c.v });
+  }
+  const out: CcLanes = {};
+  for (const [k, pts] of Object.entries(lanes) as [CcLane, CcPoint[]][]) {
+    const clean = cleanPoints(k, pts);
+    if (clean) out[k] = clean;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+const EARLY = 1 / 32;
+
+/**
+ * Een opname als blok met noten en controllers (zoals `recordedClip`): zonder lus tot de hele maat na de laatste noot of
+ * controller, in een lus precies de lus. Null als er niets is.
+ */
+export function recordedWithCc(notes: RecordedNote[], ccs: RecordedCc[], from: number, to: number | null = null): MidiClip | null {
+  const inside = notes.filter((n) => n.start >= from - EARLY && (to === null || n.start < to - 1e-9) && n.length > 0);
+  const ctl = ccs.filter((c) => c.at >= from - EARLY && (to === null || c.at < to - 1e-9) && laneOf(c));
+  if (!inside.length && !ctl.length) return null;
+  const last = Math.max(...inside.map((n) => n.start + n.length), ...ctl.map((c) => c.at + 1e-6));
+  const end = to ?? Math.max(Math.floor(from) + 1, Math.ceil(last - 1e-9));
+  const clip = recordedClip(inside, from, end) ?? { id: midiClipId(), start: from, bars: end - from, notes: [] };
+  const cc = recordedCcs(ctl, from, end);
+  return cc ? { ...clip, cc } : clip;
+}
+
+/** Banen `rec` (tellen vanaf `base` in de inhoud) over die van het blok: binnen `[base, base + len)` vervangt de opname. */
+function mergeLanes(cc: CcLanes | undefined, rec: CcLanes | undefined, base: number, len: number): CcLanes | undefined {
+  if (!rec) return cc;
+  const out: CcLanes = { ...cc };
+  for (const [k, pts] of Object.entries(rec) as [CcLane, CcPoint[]][]) {
+    const keep = (out[k] ?? []).filter((p) => p.at < base - 1e-9 || p.at >= base + len - 1e-9);
+    out[k] = cleanPoints(k, [...keep, ...pts.map((p) => ({ ...p, at: p.at + base }))]);
+  }
+  return out;
 }
 
 /** Het MIDI-blok waarmee een opname samengaat: het eerste dat de opname raakt (patroonblokken niet). */
@@ -120,17 +179,36 @@ export function mergeTarget<C extends { id: string; start: number; bars: number 
  * Opnemen in een lus met de stand Takes: elke ronde blijft bewaard in het blok (`laps`), de laatste ronde met noten
  * klinkt. Noten in maten op de tijdbalk met hun ronde (de motor legt ze al binnen de lus). Null zonder noten.
  */
-export function lapClip(notes: (RecordedNote & { lap: number })[], from: number, to: number): MidiClip | null {
-  const rounds = [...new Set(notes.map((n) => n.lap))].sort((a, b) => a - b);
+export function lapClip(notes: (RecordedNote & { lap: number })[], from: number, to: number, ccs: (RecordedCc & { lap: number })[] = []): MidiClip | null {
+  const rounds = [...new Set([...notes.map((n) => n.lap), ...ccs.map((c) => c.lap)])].sort((a, b) => a - b);
   const laps: Note[][] = [];
+  const lapCc: (CcLanes | undefined)[] = [];
   for (const r of rounds) {
-    const c = recordedClip(notes.filter((n) => n.lap === r), from, to);
-    if (c?.notes.length) laps.push(c.notes);
+    const c = recordedWithCc(notes.filter((n) => n.lap === r), ccs.filter((x) => x.lap === r), from, to);
+    if (!c || (!c.notes.length && !c.cc)) continue;
+    laps.push(c.notes);
+    lapCc.push(c.cc);
   }
   if (!laps.length) return null;
-  const clip = recordedClip(notes, from, to)!;
+  const clip = recordedWithCc(notes, ccs, from, to)!;
   const last = laps.length - 1;
-  return { ...clip, notes: laps[last].map((n) => ({ ...n })), ...(laps.length > 1 ? { laps, lap: last } : {}) };
+  const out: MidiClip = { ...clip, notes: laps[last].map((n) => ({ ...n })), ...(laps.length > 1 ? { laps, lap: last } : {}) };
+  if (lapCc[last]) out.cc = lapCc[last];
+  else delete out.cc;
+  if (laps.length > 1 && lapCc.some(Boolean)) out.lapCc = lapCc;
+  return out;
+}
+
+/** De controllers van alle rondes samen: per baan de punten van elke ronde na elkaar (de latere ronde wint op een tel). */
+function allLapCc(lapCc: (CcLanes | undefined)[]): CcLanes | undefined {
+  const out: Partial<Record<CcLane, CcPoint[]>> = {};
+  for (const cc of lapCc) for (const [k, pts] of Object.entries(cc ?? {}) as [CcLane, CcPoint[]][]) (out[k] ??= []).push(...pts);
+  const clean: CcLanes = {};
+  for (const [k, pts] of Object.entries(out) as [CcLane, CcPoint[]][]) {
+    const c = cleanPoints(k, pts);
+    if (c) clean[k] = c;
+  }
+  return Object.keys(clean).length ? clean : undefined;
 }
 
 /** Alle rondes samen (nieuwe id's). */
@@ -147,7 +225,15 @@ export function pickLap(c: MidiClip, i: number): MidiClip {
   if (!laps || laps.length < 2 || i === (c.lap ?? laps.length - 1) || i < -1 || i >= laps.length) return c;
   const cur = c.lap ?? laps.length - 1;
   const kept = cur >= 0 ? laps.map((l, k) => (k === cur ? c.notes.map((n) => ({ ...n })) : l)) : laps;
-  return { ...c, laps: kept, lap: i, notes: i < 0 ? allLaps(kept) : kept[i].map((n) => ({ ...n, id: noteId() })) };
+  const out: MidiClip = { ...c, laps: kept, lap: i, notes: i < 0 ? allLaps(kept) : kept[i].map((n) => ({ ...n, id: noteId() })) };
+  if (c.lapCc) {
+    const keptCc = cur >= 0 ? c.lapCc.map((x, k) => (k === cur ? c.cc : x)) : c.lapCc;
+    out.lapCc = keptCc;
+    const cc = i < 0 ? allLapCc(keptCc) : keptCc[i];
+    if (cc) out.cc = cc;
+    else delete out.cc;
+  }
+  return out;
 }
 
 /**

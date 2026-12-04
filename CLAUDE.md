@@ -771,7 +771,11 @@ nooit een tweede.
   rekenthread (`Mixdown::live` tijdens afspelen, `Player::render_live` bij stilstand). Sustain wordt langere noten.
   Alle CC's, pitch bend, aftertouch per kanaal en programmawissel gaan live naar een instrument-plug-in (`MsgKind::Ctl`,
   `shm::NoteEvent::Ctl`) en via de doorvoer naar een extern instrument (`thru_bytes`, aftertouch per toets alleen daar),
-  tenzij ze aan een knop hangen (app 0.122.0).
+  tenzij ze aan een knop hangen (app 0.122.0). **Opnemen** (app 0.124.0): ze gaan ook de opname in (`RecMsg.ctl`,
+  `assemble_ccs`, `MidiTake.ccs`) en worden banen in het blok (`recordedWithCc`, `recordedCcs` in midiRecord.ts; sustain
+  niet, dat zijn al langere noten). Merge: de opgenomen baan vervangt die van het blok over de lengte van de opname
+  (`mergeLanes`). Takes per ronde: `MidiClip.lapCc` naast `laps`, `pickLap` wisselt ze mee, alle samen voegt ze samen.
+  Ook Capture MIDI. Test: `verify-midirecord.ts`, `.qa-out/site/midiin.mjs`.
   Opnemen (`engine_midi_record`/`engine_midi_take`) zet noten op de plek die je hoorde; `recordedClip` maakt één blok
   (lus: alle rondes samen). `.mid` slepen of importeren (`readSmf`) en "Export as .mid" op een blok (`writeSmf`,
   `src/lib/smf.ts`). Teksten in `src/i18n/midiIn.ts`. Testen: `--example midi_live [-- plugin]` (virtuele poort),
