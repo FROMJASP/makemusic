@@ -73,6 +73,7 @@ import { dropMenuOwner, runMenu, setMenuOwner } from "@/lib/appMenu";
 import { setControlHost } from "@/lib/controlHost";
 import { midiStatusNow } from "./MidiControl";
 import { MIDI_CTL } from "@/i18n/midiCtl";
+import { setPrefsAccount } from "@/lib/prefsAccount";
 import { DEFAULT_ZONES, layoutNow, pullLayout, setLayout, togglePanel, TOOL_HIDDEN, type PanelId, type ToolBlock, type ToolbarPlace, type ToolItem, type TrackPart } from "@/lib/layout";
 import { MeterFader } from "./MeterFader";
 
@@ -567,6 +568,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const panelAt = (p: PanelId) => (layout.left.includes(p) ? "at-left" : "at-right");
   // Met een account: de indeling van de server, als die nieuwer is.
   useEffect(() => {
+    if (!follower) setPrefsAccount(!!account);
     if (account) {
       void pullLayout();
       void pullWorkspaces();

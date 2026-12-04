@@ -5,6 +5,7 @@
 // bestand te exporteren en importeren.
 
 import { api } from "@/lib/api";
+import { notePrefsResponse, prefsAllowed } from "@/lib/prefsAccount";
 
 export const PANELS = ["inspector", "tracks", "panel", "browser", "notes"] as const;
 export type PanelId = (typeof PANELS)[number];
@@ -268,8 +269,9 @@ export const ACCENT_SCRIPT = `try{var l=JSON.parse(localStorage.getItem(${JSON.s
 
 /** Naar de server, als er iemand ingelogd is (anders weigert die stil). */
 async function pushLayout(l: Layout) {
+  if (!prefsAllowed()) return;
   try {
-    await api("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ layout: l }) });
+    notePrefsResponse(await api("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ layout: l }) }));
   } catch {}
 }
 

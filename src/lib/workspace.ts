@@ -13,6 +13,7 @@ import { defaultLayout, layoutNow, setLayout, type Layout } from "./layout";
 import { setCapture, type CaptureSettings } from "./captureSettings";
 import { ALL_OFF, cleanSync, mergeWorkspaces, strip, type Workspace, type WorkspaceStudio, type WorkspaceSync } from "./workspaceClean";
 import { api } from "./api";
+import { notePrefsResponse, prefsAllowed } from "./prefsAccount";
 
 export type { RulerId, Rulers, Workspace, WorkspaceStudio } from "./workspaceClean";
 
@@ -88,9 +89,10 @@ function write(next: Snap, opts: { fromServer?: boolean } = {}) {
  * raken niets kwijt. Welke workspace actief is blijft per computer.
  */
 async function pushWorkspaces(): Promise<void> {
+  if (!prefsAllowed()) return;
   const { own, deleted } = read();
   try {
-    const r = await api("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ workspaces: { own, deleted } }) });
+    const r = notePrefsResponse(await api("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ workspaces: { own, deleted } }) }));
     if (!r.ok) return;
     const j = (await r.json()) as { workspaces?: unknown };
     if (j.workspaces) adopt(cleanSync(j.workspaces));

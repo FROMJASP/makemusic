@@ -35,6 +35,7 @@ import { useHotkeys } from "./Hotkeys";
 import { lastProjectRaw, parseLastProject } from "@/lib/lastProject";
 import { BUILT_IN, pullWorkspaces, useWorkspaces } from "@/lib/workspace";
 import { pullTemplates, templateData } from "@/lib/templates";
+import { setPrefsAccount } from "@/lib/prefsAccount";
 import { TemplateSelect } from "./TemplatePicker";
 
 export interface ProjectRow {
@@ -65,6 +66,7 @@ export function Dashboard({ lang, projects: firstPage, next: firstNext = null, a
   const wss = useWorkspaces();
   // Met een account: je eigen workspaces van een andere computer (een nieuw project begint met de actieve).
   useEffect(() => {
+    setPrefsAccount(!!account);
     if (account) void pullWorkspaces();
     if (account) void pullTemplates();
   }, [account]);

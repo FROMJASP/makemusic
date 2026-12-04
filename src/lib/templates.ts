@@ -6,6 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import { api } from "./api";
+import { notePrefsResponse, prefsAllowed } from "./prefsAccount";
 import { defaultKit } from "./drums";
 import { newEffect } from "./effects";
 import { auxEffect } from "./sends";
@@ -93,8 +94,9 @@ function write(next: TemplateSync, opts: { fromServer?: boolean } = {}): boolean
 }
 
 async function pushTemplates(): Promise<void> {
+  if (!prefsAllowed()) return;
   try {
-    const r = await api("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ templates: read() }) });
+    const r = notePrefsResponse(await api("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ templates: read() }) }));
     if (!r.ok) return;
     const j = (await r.json()) as { templates?: unknown };
     if (j.templates) adopt(cleanTemplateSync(j.templates));
