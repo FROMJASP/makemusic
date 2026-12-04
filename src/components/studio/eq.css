@@ -1,0 +1,33 @@
+/* Het EQ-venster (EqEditor.tsx, docs/eq.md). */
+.studio .fxwin.eqwin { width: 640px; }
+.studio .eqed { display: grid; gap: 8px; }
+.studio .eqgraph {
+  width: 100%; display: block; border-radius: 4px; background: #17181b; border: 1px solid #0b0b0c;
+  cursor: var(--cur-pointer); touch-action: none;
+  --eq-grid: rgba(255, 255, 255, 0.07); --eq-zero: rgba(255, 255, 255, 0.22); --eq-label: rgba(255, 255, 255, 0.38);
+  --eq-spec: rgba(130, 165, 255, 0.18); --eq-curve: #e9edf5;
+}
+.studio .eqed.off .eqgraph { opacity: 0.5; }
+.studio .eqbands { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.studio .eqband { display: grid; gap: 3px; padding: 4px; border-radius: 4px; border: 1px solid transparent; background: rgba(255, 255, 255, 0.03); }
+.studio .eqband.sel { border-color: var(--bc); }
+.studio .eqband.dim > :not(.eqn) { opacity: 0.45; }
+.studio .eqband .eqn {
+  height: 18px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.5); background: #2a2b2f; color: var(--ink2);
+  font-size: 11px; font-weight: 700; cursor: var(--cur-pointer);
+}
+.studio .eqband .eqn[aria-pressed="true"] { background: var(--bc); color: #111; }
+.studio .eqband .osel { width: 100%; min-width: 0; font-size: 11px; }
+.studio .eqnum {
+  display: block; height: 18px; line-height: 18px; text-align: center; font-size: 11px; color: var(--lcd);
+  background: #1b1c1f; border-radius: 3px; cursor: var(--cur-gain); user-select: none; font-variant-numeric: tabular-nums;
+  overflow: hidden; white-space: nowrap;
+}
+.studio .eqnum.off { opacity: 0.35; cursor: var(--cur-default); }
+.studio input.eqnum.typing { width: 100%; border: 1px solid var(--sel); color: var(--ink); padding: 0 2px; }
+.studio .eqgap { height: 18px; }
+.studio .eqout { display: grid; grid-template-columns: 92px; justify-content: end; }
+.studio .eqty { display: inline-flex; align-items: center; gap: 6px; }
+.studio .eqicon { width: 22px; height: 13px; flex: none; }
+/* Dicht alleen de vorm (de naam staat in de tooltip en het menu). */
+.studio .eqband .osel .sv .eqtn { display: none; }

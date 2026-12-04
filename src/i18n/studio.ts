@@ -762,7 +762,7 @@ const en = {
   deleteBlock: "Delete block",
   fxNames: { eq: "EQ", comp: "Compressor", reverb: "Reverb", delay: "Delay", limiter: "Limiter", deesser: "De-esser", gate: "Gate", denoise: "Noise reduction", tune: "Tune" } as Record<string, string>,
   fxParams: {
-    low: "Low", mid: "Mid", midFreq: "Mid freq", high: "High", lowCut: "Low cut",
+    out: "Output",
     threshold: "Threshold", ratio: "Ratio", attack: "Attack", release: "Release", makeup: "Makeup",
     size: "Size", predelay: "Pre-delay", tone: "Tone", mix: "Mix", time: "Time", feedback: "Feedback",
     ceiling: "Ceiling", gain: "Gain", freq: "Frequency", range: "Range", reduce: "Reduce",
@@ -1516,7 +1516,7 @@ const nl: StudioDict = {
   duplicateBlock: "Erachter kopiëren",
   deleteBlock: "Blok weggooien",
   fxParams: {
-    low: "Laag", mid: "Midden", midFreq: "Middentoon", high: "Hoog", lowCut: "Laag weg",
+    out: "Uitgang",
     threshold: "Drempel", ratio: "Ratio", attack: "Attack", release: "Release", makeup: "Makeup",
     size: "Grootte", predelay: "Voorvertraging", tone: "Klankkleur", mix: "Mix", time: "Tijd", feedback: "Feedback",
     ceiling: "Plafond", gain: "Versterking",

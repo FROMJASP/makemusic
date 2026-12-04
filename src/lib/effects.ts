@@ -7,6 +7,7 @@
 import { hasKeyComp, KEY_COMP } from "./keyComp";
 import { isVoice, VOICE_NODES } from "./voiceFx";
 import type { AbStore } from "./abCompare";
+import { eqParamSpecs, eqShape, eqStages } from "./eq";
 
 export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "deesser" | "gate" | "denoise" | "tune" | "plugin";
 
@@ -68,13 +69,8 @@ export interface ParamSpec {
 }
 
 export const EFFECTS: Record<EffectType, ParamSpec[]> = {
-  eq: [
-    { key: "low", min: -15, max: 15, step: 0.5, def: 0, unit: "dB" },
-    { key: "mid", min: -15, max: 15, step: 0.5, def: 0, unit: "dB" },
-    { key: "midFreq", min: 200, max: 5000, step: 10, def: 1000, unit: "Hz" },
-    { key: "high", min: -15, max: 15, step: 0.5, def: 0, unit: "dB" },
-    { key: "lowCut", min: 20, max: 400, step: 1, def: 20, unit: "Hz" },
-  ],
+  // Acht banden (eq.ts); het venster tekent de curve (EqEditor.tsx).
+  eq: eqParamSpecs(),
   comp: [
     { key: "threshold", min: -60, max: 0, step: 0.5, def: -18, unit: "dB" },
     { key: "ratio", min: 1, max: 20, step: 0.1, def: 4, unit: ":1" },
@@ -150,7 +146,7 @@ export function voiceChain(): Effect[] {
   };
   return [
     fx("gate", { threshold: -50, range: 15, ratio: 2.5, attack: 2, release: 150 }),
-    fx("eq", { lowCut: 80, low: -1, mid: 0, midFreq: 300, high: 1.5 }),
+    fx("eq", { b1on: 1, b1type: 3, b1freq: 80, b1slope: 24, b2gain: -1, b7gain: 1.5 }),
     fx("deesser", { freq: 6000, threshold: -30, range: 6 }),
     fx("comp", { threshold: -20, ratio: 3, attack: 10, release: 120, makeup: 4 }),
     fx("limiter", { ceiling: -1, gain: 0 }),
@@ -275,24 +271,29 @@ export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
     return bound(input, output, e, Object.fromEntries(EFFECTS[e.type].map((x) => [x.key, [lin(node.parameters.get(x.key)!)]])));
   }
   if (e.type === "eq") {
-    const cut = ctx.createBiquadFilter();
-    cut.type = "highpass";
-    const low = ctx.createBiquadFilter();
-    low.type = "lowshelf";
-    low.frequency.value = 120;
-    const mid = ctx.createBiquadFilter();
-    mid.type = "peaking";
-    mid.Q.value = 0.9;
-    const high = ctx.createBiquadFilter();
-    high.type = "highshelf";
-    high.frequency.value = 8000;
-    input.connect(cut).connect(low).connect(mid).connect(high).connect(output);
-    return bound(input, output, e, {
-      lowCut: [lin(cut.frequency)],
-      low: [lin(low.gain)],
-      mid: [lin(mid.gain)],
-      midFreq: [lin(mid.frequency)],
-      high: [lin(high.gain)],
+    // Een biquad per trap (eq.ts), band na band, dan de uitgang. Frequentie en gain zijn te automatiseren; de rest
+    // hoort bij de vorm (`eqShape` in chainShape) en bouwt opnieuw. Q per trap wordt bij bijwerken gezet.
+    const stages = eqStages(e.params);
+    const nodes = stages.map((st) => {
+      const f = ctx.createBiquadFilter();
+      f.type = st.shape;
+      return f;
+    });
+    const out = ctx.createGain();
+    let at: AudioNode = input;
+    for (const f of nodes) at = at.connect(f);
+    at.connect(out).connect(output);
+    const table: Record<string, Target[]> = {};
+    stages.forEach((st, i) => {
+      (table[`b${st.band}freq`] ??= []).push(lin(nodes[i].frequency));
+      if (st.shape !== "highpass" && st.shape !== "lowpass" && st.shape !== "notch") (table[`b${st.band}gain`] ??= []).push(lin(nodes[i].gain));
+    });
+    return bound(input, output, e, table, (x, skip) => {
+      // Q (en de uitgang) uit de trappen van nu; de vorm is gelijk gebleven, anders was er herbouwd.
+      eqStages(x.params).forEach((st, i) => {
+        if (nodes[i]) nodes[i].Q.value = st.q;
+      });
+      if (!skip.has("out")) out.gain.value = dbGain(p(x, "out"));
     });
   }
   if (e.type === "comp" && e.sidechain && hasKeyComp(ctx)) {
@@ -388,7 +389,7 @@ function profileTag(e: Effect): string {
 
 /** Wat bepaalt of een keten opnieuw gebouwd moet worden: welke effecten, in welke volgorde, en wat overgeslagen wordt. */
 export function chainShape(effects: Effect[]): string {
-  return effects.map((e) => `${e.id}:${e.type}:${e.bypass ? 1 : 0}:${e.sidechain ? `${e.sidechain.from}${e.sidechain.pre ? "<" : ">"}` : ""}:${profileTag(e)}`).join("|");
+  return effects.map((e) => `${e.id}:${e.type}:${e.bypass ? 1 : 0}:${e.sidechain ? `${e.sidechain.from}${e.sidechain.pre ? "<" : ">"}` : ""}:${profileTag(e)}${e.type === "eq" ? `:${eqShape(e.params)}` : ""}`).join("|");
 }
 
 /** De sleutel-ingangen van een gebouwde keten: per sleutelspoor de knopen (ingang 1) en of het pre fader is. */

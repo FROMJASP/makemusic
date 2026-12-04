@@ -942,6 +942,17 @@ nooit een tweede.
   toon) is een nieuw effect. Na de naklank rekent een effect in stilte niet. Zwaarte meten:
   `cargo run --release -p ohmydaw-engine --example fxbench`. Licenties in `THIRD-PARTY-LICENSES.md`.
   Een nieuwe effectsoort: `fxInEngine` in nativeSpec.ts weigert de compiler tot hij er staat.
+- **EQ met acht banden en spectrum** (4-12-2026, app 0.176.0, alles in `docs/eq.md`; effectenlijst stap 1, zoals Pro-Q):
+  `src/lib/eq.ts` (per band `b<n>on/type/freq/gain/q/slope`, plus `out`; klok, planken, cuts 12 tot 48 dB als
+  Butterworth-reeks, notch), browser `buildEffect` (een biquad per trap, vorm in `chainShape` via `eqShape`), motor
+  `engine/src/fx/eq.rs` (zelfde trappen, vaste vakken). Oude EQ (`low`, `mid`, `midFreq`, `high`, `lowCut`) wordt bij openen
+  omgezet met precies dezelfde klank (`upgradeEqSong` in eqUpgrade.ts, naast `adoptDrumKind`; lijnen en modulatoren
+  hernoemd, afdruk van een bevroren spoor bijgewerkt). Spectrum: `engine/src/scope.rs` (vier statische ringen, spoor na
+  fader en pan of de master, alleen live), commando `engine_scope`, `src/lib/scope.ts` (`watchScope`, één lus voor alle
+  kijkers), `src/lib/spectrum.ts` (FFT, log-kromme, correlatie). Venster `EqEditor.tsx` (`eq.css`, `src/i18n/eq.ts`):
+  canvas buiten React, punten slepen, wiel Q, dubbelklik band aan/uit, getallen slepen of typen, automation volgt en
+  schrijft mee. Testen: `verify-eq.ts`, `verify:parity` variant `eq` (en `effecten`/`automation` bit voor bit gelijk na
+  het omzetten), `cargo test -p ohmydaw-engine fx:: scope::`, `.qa-out/site/eq.mjs` (`DEVLOG=1`).
 - **A/B per insert** (3-12-2026, app 0.72.0, zoals Ableton 12.3): `src/lib/abCompare.ts` (`abSwitch`, `abSelect`,
   `abCopy`), `Effect.ab` = `{ on, other: { params, state } }`; wat klinkt blijft in `params`/`state`, dus motor, export en
   automation merken niets (freeze: `noState` slaat `ab` over). Kleine A|B plus kopieerknop in de kop van `FxWindow`
@@ -1959,6 +1970,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/architectuur.md` | de ombouw naar desktop-DAW met notatie en tab |
 | `docs/zware-sessies.md` | plan (3-12-2026): 100+ mics en plug-ins soepel (per kanaal opnemen, streamen, alle kernen, plug-ins per keten) en de studio in de app; stappen 0 tot 9 |
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
+| `docs/eq.md` | de EQ met acht banden: parameters, rekenen in browser en motor, oude projecten omzetten, spectrum uit de motor |
 | `docs/vensters.md` | meer vensters: Edit en Mix los en meerdere tegelijk, het hoofdvenster als baas, de gemeten kosten |
 | `docs/offline.md` | freeze, bounce in place en audio bewerken (AudioSuite): hoe en waar |
 | `docs/dawproject.md` | DAWproject importeren en exporteren: schema, wat wel en niet meegaat, testen, licentie |

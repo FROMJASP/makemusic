@@ -60,7 +60,8 @@ OhMyDAW.
 
 The built-in effects in the audio engine (`engine/src/fx/`) follow the
 algorithms of the Web Audio implementation in Chromium, so the app sounds the
-same as the export: the biquad filter coefficients (`biquad.cc`), the dynamics
+same as the export: the biquad filter coefficients (`biquad.cc`, also the notch of the
+EQ with eight bands), the dynamics
 compressor (`dynamics_compressor.cc`), the delay line (`delay.cc`) and the
 convolver normalization (`reverb.cc`), all in
 `third_party/blink/renderer/platform/audio/`.

@@ -1137,6 +1137,8 @@ pub struct Mixdown {
     pub watch: [usize; MAX_WATCH],
     pub loud: Vec<crate::loudness::Loudness>,
     fed: [bool; MAX_WATCH],
+    /// Of de sporen naar de aftakkingen van het scherm gaan (scope.rs): alleen bij het live afspelen, niet bij een export.
+    pub scope_on: bool,
 }
 
 /// Zoveel sporen tegelijk kunnen een luidheidsmeter hebben (naast de master).
@@ -1206,6 +1208,7 @@ impl Mixdown {
             watch: [usize::MAX; MAX_WATCH],
             loud: vec![],
             fed: [false; MAX_WATCH],
+            scope_on: false,
         }
     }
 
@@ -1406,6 +1409,9 @@ impl Mixdown {
                         dr[i] += tr[i];
                     }
                     feed_watch(&self.watch, &mut self.loud, &mut self.fed, ti, tl, tr);
+                    if self.scope_on {
+                        crate::scope::feed(crate::scope::TRACK + ti as u32, tl, tr);
+                    }
                 }
                 continue;
             }
@@ -1616,8 +1622,9 @@ impl Mixdown {
         let ring = self.take_ring(delay);
         let (mono, left, right) = (&self.mono[..n], &self.left[..n], &self.right[..n]);
         let (ag, ap) = (&mut self.auto_g[..n], &mut self.auto_p[..n]);
+        let scoped = self.scope_on && crate::scope::wants(crate::scope::TRACK + ti as u32);
         let watched = self.watch.contains(&ti);
-        if ring.is_some() || watched {
+        if ring.is_some() || watched || scoped {
             let (cl, cr) = (&mut self.cl[..n], &mut self.cr[..n]);
             fader_pan(t, from, mono, left, right, cl, cr, true, &mut self.last[ti], &mut self.peaks[ti], ag, ap);
             if let Some(rg) = ring {
@@ -1633,6 +1640,9 @@ impl Mixdown {
             }
             if watched {
                 feed_watch(&self.watch, &mut self.loud, &mut self.fed, ti, &self.cl[..n], &self.cr[..n]);
+            }
+            if scoped {
+                crate::scope::feed(crate::scope::TRACK + ti as u32, &self.cl[..n], &self.cr[..n]);
             }
             return;
         }

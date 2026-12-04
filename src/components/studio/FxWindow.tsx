@@ -14,6 +14,7 @@ import { autoId, useAutoValue } from "@/lib/autoLive";
 import { fxKey } from "@/lib/automation";
 import { abCopy, abSelect, abSide } from "@/lib/abCompare";
 import { AB } from "@/i18n/ab";
+import { EqEditor } from "./EqEditor";
 
 export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, plugin, auto, keys, onLearn, learnFromSel }: {
   effect: Effect;
@@ -38,9 +39,9 @@ export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, 
   const fmt = (v: number, unit: string) =>
     unit === "key" ? (KEY_NAMES[Math.round(v)] ?? "") : unit === "scale" ? (SCALE_NAMES[Math.round(v)] ?? "") :
     unit === "Hz" && v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : unit === ":1" ? `${v.toFixed(1)}:1` : `${Number.isInteger(v) ? v : v.toFixed(1)} ${unit}`;
-  const win = useDragWindow("fx", 330);
+  const win = useDragWindow("fx", effect.type === "eq" ? 640 : 330);
   return (
-    <div className="fxwin" role="dialog" aria-label={effectName(effect, s.fxNames)} style={win.style}>
+    <div className={`fxwin${effect.type === "eq" ? " eqwin" : ""}`} role="dialog" aria-label={effectName(effect, s.fxNames)} style={win.style}>
       <div className="wt" {...win.handle}>
         <span>{strip}: {effectName(effect, s.fxNames)}</span>
         <AbSwitch effect={effect} onAb={onAb ?? ((op) => onChange(op === "copy" ? abCopy(effect) : abSelect(effect, op)))} />
@@ -101,7 +102,9 @@ export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, 
             {effect.profile && <span className="ok" aria-hidden>✓</span>}
           </div>
         )}
-        {EFFECTS[effect.type].map((p) => (
+        {effect.type === "eq" ? (
+          <EqEditor effect={effect} disabled={!!effect.bypass} auto={auto} onChange={onChange} />
+        ) : EFFECTS[effect.type].map((p) => (
           <FxParam
             key={p.key}
             label={s.fxParams[p.key] ?? p.key}

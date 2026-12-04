@@ -11,6 +11,7 @@ import { bars as emptyBars, tracksOf, type SongData, type TrackSpec } from "./so
 import { timeMap, type MeterPoint, type TempoPoint } from "./tempoMap";
 import { plainTime, regionTime, regionEnd, type Region } from "./regions";
 import { EFFECTS, type Effect, type EffectType, type PluginRef } from "./effects";
+import { EQ_BANDS, EQ_TYPES, eqBands } from "./eq";
 import { isAux } from "./sends";
 import type { Send } from "./sends";
 import type { AutoPoint, Automation } from "./automation";
@@ -284,6 +285,8 @@ export interface ExportResult {
 }
 
 type FxKind = "Equalizer" | "Compressor" | "NoiseGate" | "Limiter" | "Device";
+/** Onze bandsoorten (eq.ts) als het `type` van een DAWproject-band. */
+const DAW_BAND: Record<(typeof EQ_TYPES)[number], string> = { bell: "bell", lowShelf: "lowShelf", highShelf: "highShelf", lowCut: "highPass", highCut: "lowPass", notch: "notch" };
 const FX_ELEMENT: Partial<Record<EffectType, FxKind>> = { eq: "Equalizer", comp: "Compressor", gate: "NoiseGate", limiter: "Limiter" };
 const FX_NAME: Record<string, string> = { eq: "EQ", comp: "Compressor", reverb: "Reverb", delay: "Delay", limiter: "Limiter", deesser: "De-esser", gate: "Gate", denoise: "Noise reduction" };
 const PLUGIN_ELEMENT: Record<string, string> = { clap: "ClapPlugin", vst3: "Vst3Plugin", au: "AuPlugin" };
@@ -390,10 +393,14 @@ export function writeDawproject(inp: ExportInput): ExportResult {
     } else if (e.type === "limiter") {
       generic.push(real("InputGain", null, "decibel", val("gain")), real("Threshold", null, "decibel", val("ceiling")));
     } else if (e.type === "eq") {
-      const band = (type: string, freq: number, gain: number | null, qv: number | null) =>
-        x("Band", { type }, [real("Freq", null, "hertz", freq), gain !== null && real("Gain", null, "decibel", gain), qv !== null && real("Q", null, "linear", qv)]);
-      if (val("lowCut") > 20) generic.push(band("highPass", val("lowCut"), null, 0.707));
-      generic.push(band("lowShelf", 120, val("low"), null), band("bell", val("midFreq"), val("mid"), 0.9), band("highShelf", 8000, val("high"), null));
+      // Elke band die aan staat; een cut met zijn orde (12 dB per octaaf is orde 2).
+      for (const b of eqBands(e.params)) {
+        if (!b.on) continue;
+        const cut = b.type === "lowCut" || b.type === "highCut";
+        const gain = b.type === "bell" || b.type === "lowShelf" || b.type === "highShelf";
+        generic.push(x("Band", { type: DAW_BAND[b.type], ...(cut ? { order: String(b.slope / 6) } : {}) }, [real("Freq", null, "hertz", b.freq), gain && real("Gain", null, "decibel", b.gain), real("Q", null, "linear", b.q)]));
+      }
+      if (val("out") !== 0) generic.push(real("OutputGain", null, "decibel", val("out")));
     } else notes.add(`${FX_NAME[e.type] ?? e.type} kept as a note for other DAWs`);
     return x(kind, { id: xid("dev-", e.id), name: FX_NAME[e.type] ?? e.type, comment, deviceID: `ohmydaw.${e.type}`, deviceName: FX_NAME[e.type] ?? e.type, deviceRole: role, deviceVendor: VENDOR, loaded: true }, [
       x("Parameters", {}, plist),
@@ -789,16 +796,26 @@ export function readDawproject(zip: Uint8Array, opts: { newId?: () => string; fi
       else if (d.tag === "NoiseGate") put("gate", { threshold: rp("Threshold"), range: Math.abs(rp("Range")), ratio: rp("Ratio"), attack: rp("Attack") * 1000, release: rp("Release") * 1000 });
       else if (d.tag === "Limiter") put("limiter", { ceiling: rp("Threshold"), gain: rp("InputGain") });
       else if (d.tag === "Equalizer") {
-        const v: Record<string, number> = {};
-        const bands = kids(d, "Band");
-        for (const b of bands) {
-          const freq = f(kid(b, "Freq")?.a.value);
-          const gain = f(kid(b, "Gain")?.a.value);
-          if (b.a.type === "highPass") v.lowCut = freq;
-          else if (b.a.type === "lowShelf") v.low = gain;
-          else if (b.a.type === "highShelf") v.high = gain;
-          else if (b.a.type === "bell" && v.mid === undefined) Object.assign(v, { mid: gain, midFreq: freq });
-          else skip("EQ band");
+        // De banden op volgorde in b1 tot b8; wat er niet in past of geen soort van ons is valt weg.
+        const v: Record<string, number> = { out: rp("OutputGain") };
+        for (let n = 1; n <= EQ_BANDS; n++) v[`b${n}on`] = 0;
+        let n = 0;
+        for (const b of kids(d, "Band")) {
+          const ty = (Object.keys(DAW_BAND) as (typeof EQ_TYPES)[number][]).find((k) => DAW_BAND[k] === b.a.type);
+          if (!ty || n >= EQ_BANDS) {
+            skip("EQ band");
+            continue;
+          }
+          n++;
+          const on = kid(b, "Enabled")?.a.value;
+          Object.assign(v, {
+            [`b${n}on`]: on === "false" ? 0 : 1,
+            [`b${n}type`]: EQ_TYPES.indexOf(ty),
+            [`b${n}freq`]: f(kid(b, "Freq")?.a.value),
+            [`b${n}gain`]: f(kid(b, "Gain")?.a.value),
+            [`b${n}q`]: f(kid(b, "Q")?.a.value),
+            [`b${n}slope`]: Math.max(12, Math.min(48, Math.round(f(b.a.order, 2) / 2) * 12)),
+          });
         }
         put("eq", v);
       } else skip(role === "instrument" ? `instrument "${name}"` : `effect "${name}"`);

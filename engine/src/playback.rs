@@ -153,6 +153,11 @@ impl Player {
         }
     }
 
+    /// Het live afspelen: sporen en master gaan naar de aftakkingen van het scherm (scope.rs), een export niet.
+    pub fn scope_live(&mut self) {
+        self.mixdown.scope_on = true;
+    }
+
     /// Wat de meters zeggen: de master en de gemeten sporen.
     pub fn loudness(&self) -> (crate::loudness::Reading, [crate::loudness::Reading; crate::arrange::MAX_WATCH]) {
         (self.loud.reading(), std::array::from_fn(|k| self.mixdown.loud.get(k).map_or(crate::loudness::Reading::EMPTY, |m| m.reading())))
@@ -409,6 +414,9 @@ impl Player {
             self.master_peaks[1] = self.master_peaks[1].max(r[i].abs());
         }
         self.loud.push(&l[..frames], &r[..frames]);
+        if self.mixdown.scope_on {
+            crate::scope::feed(crate::scope::MASTER, &l[..frames], &r[..frames]);
+        }
         let stopped = finished || (ctl.stopping && self.fade <= 0.0);
         for m in &mut self.meta[done..frames] {
             *m = Meta { pos, next: pos, count: 0, flags: 0 };

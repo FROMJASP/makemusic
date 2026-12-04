@@ -184,7 +184,7 @@ check("tempokaart: lus in 3/4", takeSegments({ ...base, map: meter, to: 4, loopi
     ...song,
     tracks: song.tracks!.map((t) =>
       t.id === "gtr" ? { ...t, automation: { volume: [{ at: 2, v: -12 }, { at: 1, v: 0 }], pan: [] } }
-        : t.id === "voc" ? { ...t, automation: { pan: [{ at: 0.5, v: 1 }], [fxKey(eq.id, "high")]: [{ at: 1, v: 6 }] } }
+        : t.id === "voc" ? { ...t, automation: { pan: [{ at: 0.5, v: 1 }], [fxKey(eq.id, "b7gain")]: [{ at: 1, v: 6 }] } }
           : t,
     ),
     mix: { ...song.mix, masterAutomation: { volume: [{ at: 3, v: -6 }] } },
@@ -203,8 +203,8 @@ check("tempokaart: lus in 3/4", takeSegments({ ...base, map: meter, to: 4, loopi
   // De lijn tussen de punten, met de hand: van 0 op maat 1 naar -12 op maat 2.
   const pts = sorted(auto.tracks![0].automation!.volume);
   check("lijn: voor, tussen, na", [valueAt(pts, 0), valueAt(pts, 1.25), valueAt(pts, 1.5), valueAt(pts, 9)], [0, -3, -6, -12]);
-  // Wat te automatiseren is: volume, pan en de EQ (vijf knoppen); de galm niet in grootte en toon.
-  check("parameters van een spoor met EQ", paramsOf([eq], true).map((p) => p.key), ["volume", "pan", ...["low", "mid", "midFreq", "high", "lowCut"].map((k) => fxKey(eq.id, k))]);
+  // Wat te automatiseren is: volume, pan en van de EQ per band frequentie en gain; de galm niet in grootte en toon.
+  check("parameters van een spoor met EQ", paramsOf([eq], true).map((p) => p.key), ["volume", "pan", ...["b1freq", "b1gain", "b2freq", "b2gain", "b3freq", "b3gain", "b4freq", "b4gain", "b5freq", "b5gain", "b6freq", "b6gain", "b7freq", "b7gain", "b8freq", "b8gain"].map((k) => fxKey(eq.id, k))]);
   const rev = newEffect("reverb");
   check("galm: alleen pre-delay, mix en dry", paramsOf([rev], false).map((p) => p.key), ["volume", fxKey(rev.id, "predelay"), fxKey(rev.id, "mix"), fxKey(rev.id, "dry")]);
   // Een groep met effecten: de lijnen van een lid zitten in zijn stem.
@@ -225,7 +225,7 @@ check("tempokaart: lus in 3/4", takeSegments({ ...base, map: meter, to: 4, loopi
     ...fx,
     tracks: fx.tracks!.map((t) =>
       t.id === "voc"
-        ? { ...t, inserts: [eq, off], automation: { [fxKey(eq.id, "high")]: [{ at: 2, v: -6 }, { at: 1, v: 3 }], [fxKey(off.id, "mix")]: [{ at: 0, v: 50 }] } }
+        ? { ...t, inserts: [eq, off], automation: { [fxKey(eq.id, "b7gain")]: [{ at: 2, v: -6 }, { at: 1, v: 3 }], [fxKey(off.id, "mix")]: [{ at: 0, v: 50 }] } }
         : t.id === "drm"
           ? { ...t, inserts: [comp] }
           : t,
@@ -243,7 +243,7 @@ check("tempokaart: lus in 3/4", takeSegments({ ...base, map: meter, to: 4, loopi
   // vijf parameters ingevuld en de lijn in seconden op volgorde (maat 1 = 2 s).
   check("zang speelt zijn regions", lt("voc")?.regions.map((r) => r.takeId), ["t2"]);
   check("inserts van de zang", lt("voc")?.inserts, [
-    { id: eq.id, type: "eq", params: { low: 0, mid: 0, midFreq: 1000, high: 0, lowCut: 20 }, auto: { high: [[2, 3], [4, -6]] } },
+    { id: eq.id, type: "eq", params: { ...eq.params }, auto: { b7gain: [[2, 3], [4, -6]] } },
   ]);
   check("drums: een stem met de compressor erachter", [lt("drm")?.regions[0]?.raw, lt("drm")?.inserts?.map((e) => [e.type, e.params.threshold])], [true, [["comp", -30]]]);
   check("groep heeft zijn compressor", lt("g")?.inserts?.map((e) => e.type), ["comp"]);

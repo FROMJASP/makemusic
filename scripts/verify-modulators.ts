@@ -27,8 +27,8 @@ const at = (ms: number) => map.bar(ms / 1000);
 check("envelope", [modAt(env, at(50), map), modAt(env, at(300), map), modAt(env, at(600), map), modAt(env, 1 + at(50), map)].map(r3), [-6, -6, -0, -6].map(r3));
 // Bereik en beginstand.
 const eq = newEffect("eq");
-check("bereik", [rangeOf("pan", {}), rangeOf(`fx:${eq.id}:midFreq`, { inserts: [eq] })], [[-1, 1], [200, 5000]]);
-check("beginstand", [baseOf("volume", { volumeDb: -6 }), baseOf(`fx:${eq.id}:midFreq`, { inserts: [eq] }), baseOf("send:s1", { sends: [{ id: "s1", to: "x", db: -10 }] })], [-6, 1000, -10]);
+check("bereik", [rangeOf("pan", {}), rangeOf(`fx:${eq.id}:b4freq`, { inserts: [eq] })], [[-1, 1], [20, 20000]]);
+check("beginstand", [baseOf("volume", { volumeDb: -6 }), baseOf(`fx:${eq.id}:b4freq`, { inserts: [eq] }), baseOf("send:s1", { sends: [{ id: "s1", to: "x", db: -10 }] })], [-6, 1000, -10]);
 // Een lijn: zonder automation rond de fader (pan 0,8 + LFO 0,5 wordt op 1 begrensd), met automation rond die lijn.
 const lane = modulatedLane([lfo], undefined, 0.8, [-1, 1], 2, map);
 check("begrensd", r3(valueAt(lane, 0.25)), 1);

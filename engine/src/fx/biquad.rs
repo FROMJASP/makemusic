@@ -17,6 +17,8 @@ pub enum Shape {
     LowShelf,
     HighShelf,
     Peaking,
+    /// Notch (Chromium SetNotchParams): nul op de frequentie, breedte uit Q.
+    Notch,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -91,6 +93,21 @@ impl Coefs {
                         2.0 * (am - ap * k),
                         ap - am * k - k2,
                     )
+                }
+            }
+            Shape::Notch => {
+                let q = q.max(0.0);
+                if f > 0.0 && f < 1.0 {
+                    if q > 0.0 {
+                        let w0 = PI * f;
+                        let alpha = w0.sin() / (2.0 * q);
+                        let k = w0.cos();
+                        norm(1.0, -2.0 * k, 1.0, 1.0 + alpha, -2.0 * k, 1.0 - alpha)
+                    } else {
+                        Coefs { b0: 0.0, ..PASS }
+                    }
+                } else {
+                    PASS
                 }
             }
             Shape::Peaking => {
@@ -176,6 +193,14 @@ mod tests {
         let c = Coefs::new(Shape::Peaking, 1000.0, 0.9, 6.0, 48000.0);
         assert!((response_db(&c, 1000.0, 48000.0) - 6.0).abs() < 1e-6);
         assert!(response_db(&c, 20.0, 48000.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn notch_is_stil_op_zijn_frequentie() {
+        // Met de hand: een notch op 1 kHz laat daar niets door, ver ervandaan (10 kHz) vrijwel alles.
+        let c = Coefs::new(Shape::Notch, 1000.0, 2.0, 0.0, 48000.0);
+        assert!(response_db(&c, 1000.0, 48000.0) < -100.0);
+        assert!(response_db(&c, 10000.0, 48000.0).abs() < 0.1);
     }
 
     #[test]

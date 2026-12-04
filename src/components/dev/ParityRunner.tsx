@@ -11,7 +11,8 @@ import { useEffect, useState } from "react";
 import type { Take } from "@/db/schema";
 import { renderMix, renderStem } from "@/lib/bounce";
 import { defaultKit, drumNotes } from "@/lib/drums";
-import { newEffect } from "@/lib/effects";
+import { newEffect, type Effect } from "@/lib/effects";
+import { upgradeEqSong } from "@/lib/eqUpgrade";
 import { fxKey } from "@/lib/automation";
 import { buildSpec, stemIsStereo, stemsNeeded, trackNotes, trimStem, type Stem } from "@/lib/nativeSpec";
 import { samplerSpec, type SamplerInstrument } from "@/lib/sampler";
@@ -24,6 +25,10 @@ import { learnProfile } from "@/lib/voiceFx";
 import { quantize } from "@/lib/audioQuantize";
 import { regionTime } from "@/lib/regions";
 import { bakeLaunches, clipFromRegion } from "@/lib/sessionView";
+
+// Een EQ zoals voor 0.176.0 (drie banden). Openen zet hem om (upgradeEqSong); de proefprojecten houden hem zo, dan
+// bewijzen hun afdrukken dat het omzetten precies hetzelfde geluid geeft.
+const oldEq = (p: Record<string, number> = {}): Effect => ({ id: crypto.randomUUID(), type: "eq", params: { low: 0, mid: 0, midFreq: 1000, high: 0, lowCut: 20, ...p } });
 
 const SR = 48000;
 
@@ -79,7 +84,7 @@ export function ParityRunner() {
         sections: [{ id: "a", name: "A", bars: bars(6) }],
         tracks: [
           { id: "gtr", name: "Guitar", channel: 0, armed: false, volumeDb: -3, pan: -0.4, group: "bus" },
-          { id: "voc", name: "Vocal", channel: 1, armed: false, pan: 0.3, phase: true, inserts: [newEffect("eq"), newEffect("delay")] },
+          { id: "voc", name: "Vocal", channel: 1, armed: false, pan: 0.3, phase: true, inserts: [oldEq(), newEffect("delay")] },
           { id: "drm", name: "Drums", channel: 0, armed: false, kind: "drums", drums: kit, volumeDb: -6, pan: 0.2, group: "bus" },
           { id: "bus", name: "Band", channel: 0, armed: false, kind: "group", volumeDb: -2, pan: 0.15 },
         ],
@@ -116,16 +121,16 @@ export function ParityRunner() {
         const comp = fx("comp", { threshold: -24, ratio: 6, attack: 5, release: 120, makeup: 4 });
         gtr.inserts = [comp, fx("reverb", { size: 1.2, predelay: 30, tone: 5000, mix: 35 })];
         const dly = fx("delay", { time: 250, feedback: 45, tone: 3000, mix: 40 });
-        voc.inserts = [fx("eq", { low: 4, mid: -3, midFreq: 800, high: 5, lowCut: 80 }), dly, fx("limiter", { ceiling: -6, gain: 6 })];
-        drm.inserts = [fx("eq", { low: -6, high: 3 }), fx("comp", { threshold: -30, ratio: 3, attack: 20, release: 300 })];
+        voc.inserts = [oldEq({ low: 4, mid: -3, midFreq: 800, high: 5, lowCut: 80 }), dly, fx("limiter", { ceiling: -6, gain: 6 })];
+        drm.inserts = [oldEq({ low: -6, high: 3 }), fx("comp", { threshold: -30, ratio: 3, attack: 20, release: 300 })];
         bus.inserts = [fx("reverb", { size: 0.6, predelay: 0, tone: 9000, mix: 20 })];
-        const bypassed = fx("eq", { low: 15 });
+        const bypassed = oldEq({ low: 15 });
         bypassed.bypass = true;
-        const keys = { id: "keys", name: "Keys", channel: 0, armed: false, volumeDb: -4, pan: 0.6, inserts: [fx("delay", { time: 180, feedback: 60, tone: 6000, mix: 50 }), bypassed, fx("eq", { mid: 6, midFreq: 2000 })] };
+        const keys = { id: "keys", name: "Keys", channel: 0, armed: false, volumeDb: -4, pan: 0.6, inserts: [fx("delay", { time: 180, feedback: 60, tone: 6000, mix: 50 }), bypassed, oldEq({ mid: 6, midFreq: 2000 })] };
         song.tracks!.push(keys);
         song.regions!.keys = [{ id: "r3", takeId: "parity-t1", start: 3, offset: 1, length: 1.5, fadeIn: 0.05, fadeOut: 0.3 }];
         const lim = fx("limiter", { ceiling: -3, gain: 3 });
-        song.mix!.masterInserts = [fx("eq", { low: 2, lowCut: 40 }), lim];
+        song.mix!.masterInserts = [oldEq({ low: 2, lowCut: 40 }), lim];
         gtr.automation = { ...gtr.automation, [fxKey(comp.id, "threshold")]: [{ at: 0.5, v: -10 }, { at: 3, v: -40 }] };
         voc.automation = { ...voc.automation, [fxKey(dly.id, "time")]: [{ at: 2, v: 250 }, { at: 5, v: 400 }], [fxKey(dly.id, "mix")]: [{ at: 3, v: 10 }, { at: 4, v: 80 }] };
         song.mix!.masterAutomation = { ...song.mix!.masterAutomation, [fxKey(lim.id, "gain")]: [{ at: 1, v: 0 }, { at: 4, v: 9 }] };
@@ -161,7 +166,7 @@ export function ParityRunner() {
         };
         gtr.inserts = [comp("drm", false), comp("bus", false, { threshold: -12, ratio: 3 })];
         gtr.automation = { [fxKey(gtr.inserts[0].id, "threshold")]: [{ at: 1, v: -20 }, { at: 3, v: -40 }] };
-        voc.inserts = [newEffect("eq"), comp("key", true, { threshold: -40, ratio: 12, release: 80 })];
+        voc.inserts = [oldEq(), comp("key", true, { threshold: -40, ratio: 12, release: 80 })];
         drm.sends = [{ id: "s-dk", to: "key", db: 0 }];
         song.tracks!.push({ id: "key", name: "Key", channel: 0, armed: false, volumeDb: -100, pan: 0 });
       }
@@ -205,8 +210,7 @@ export function ParityRunner() {
           { id: "m1", target: "pan", kind: "lfo", rate: 0.5, depth: 0.7, shape: "sine" },
           { id: "m2", target: "volume", kind: "env", rate: 0.25, depth: -9, attack: 15, release: 250 },
         ];
-        const eq = newEffect("eq");
-        eq.params = { ...eq.params, mid: 9, midFreq: 900 };
+        const eq = oldEq({ mid: 9, midFreq: 900 });
         voc.inserts = [eq];
         voc.automation = { [fxKey(eq.id, "midFreq")]: [{ at: 0, v: 600 }, { at: 4, v: 2400 }] };
         voc.mods = [{ id: "m3", target: fxKey(eq.id, "midFreq"), kind: "lfo", rate: 1, depth: 400, shape: "triangle", phase: 0.1 }];
@@ -367,9 +371,37 @@ export function ParityRunner() {
           tracks: song.tracks!.filter((t) => t.instrument?.type === "sampler").map((t) => ({ volumeDb: t.volumeDb ?? 0, pan: t.pan ?? 0, spec: samplerSpec(t.instrument as SamplerInstrument), notes: trackNotes(song, t, map) })),
         };
       }
+      // ?eq=1: de EQ met acht banden (eq.ts): elk type, cuts van 12 tot 48 dB, een notch, de uitgang, lijnen op
+      // frequentie en gain, op een mono en een stereo spoor en de master.
+      if (params.get("eq") === "1") {
+        const [, voc, drm] = song.tracks!;
+        const eq8 = (p: Record<string, number>) => {
+          const e = newEffect("eq");
+          Object.assign(e.params, p);
+          return e;
+        };
+        const ve = eq8({
+          b1on: 1, b1type: 3, b1freq: 90, b1q: 0.9, b1slope: 48,
+          b2type: 1, b2freq: 150, b2gain: 3,
+          b3freq: 400, b3gain: -4, b3q: 2,
+          b4type: 5, b4freq: 1000, b4q: 8,
+          b5freq: 2500, b5gain: 5, b5q: 0.7,
+          b6type: 2, b6freq: 7000, b6gain: -2,
+          b7type: 4, b7freq: 12000, b7slope: 24,
+          out: -2,
+        });
+        voc.inserts = [ve];
+        voc.automation = { [fxKey(ve.id, "b5freq")]: [{ at: 0.5, v: 800 }, { at: 4, v: 5000 }], [fxKey(ve.id, "b2gain")]: [{ at: 1, v: -6 }, { at: 3, v: 8 }] };
+        const de = eq8({ b1on: 1, b1type: 3, b1freq: 60, b1q: 2, b1slope: 12, b3gain: 6, b3q: 4, b7gain: 3, b8on: 1, b8slope: 36, b8freq: 9000 });
+        drm.inserts = [de];
+        drm.automation = { [fxKey(de.id, "b3freq")]: [{ at: 0, v: 200 }, { at: 5, v: 3000 }] };
+        song.mix!.masterInserts = [eq8({ b8on: 1, b8freq: 15000, b8slope: 48, b4gain: -3, b4q: 0.5, out: 1.5 })];
+        song.mix!.masterAutomation = { [fxKey(song.mix!.masterInserts[0].id, "b4gain")]: [{ at: 2, v: -3 }, { at: 5, v: 4 }] };
+      }
       ["C", "Am", "F", "G"].forEach((c, i) => (song.sections[0].bars[i].chord = c));
       // Het drumspoor is er een van voor 0.55.0 (`kind: "drums"`); openen zet het om, zoals in de studio.
       if (params.get("raw") !== "1") adoptDrumKind(song);
+      upgradeEqSong(song);
       // ?only=<spoor> rekent één spoor (of __chords) uit, om een verschil te vinden.
       const only = new URLSearchParams(location.search).get("only");
       const audible = (id: string) => id !== "__click" && (!only || id === only);

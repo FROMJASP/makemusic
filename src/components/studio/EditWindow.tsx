@@ -117,6 +117,7 @@ import { PianoRoll } from "./PianoRoll";
 import { readSmf, writeSmf } from "@/lib/smf";
 import { splitByPitch } from "@/lib/noteTools";
 import { PR } from "@/i18n/pianoroll";
+import { upgradeEqSong } from "@/lib/eqUpgrade";
 import { audibleNotes, adoptDrumKind, playsKit, DRUM_KIT, adoptMidiKind, barsFor, midiClipId, noteId, pitchName, DEFAULT_INSTRUMENT, instrumentName, instrumentOf, PRESET_NAMES, SYNTH_PRESETS, type Instrument, type MidiClip, type Note } from "@/lib/midi";
 import { withLane } from "@/lib/midiCc";
 import { DrumClipView } from "./DrumClip";
@@ -314,6 +315,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     adoptMidiKind(d);
     // Drumsporen van voor 0.55.0 worden een gewoon spoor met de drumkit als instrument.
     adoptDrumKind(d);
+    // De EQ met vijf knoppen van voor 0.176.0 wordt de EQ met acht banden (klinkt hetzelfde, eqUpgrade.ts).
+    upgradeEqSong(d);
     // Groepen van voor de groene aux krijgen die kleur alsnog (een eigen kleur blijft).
     for (const t of d.tracks ?? []) if (t.kind === "group" && !t.color) t.color = GROUP_GREEN;
     // Net herladen of gesloten voordat de laatste wijziging was opgeslagen: die weer erop (saveRescue.ts).

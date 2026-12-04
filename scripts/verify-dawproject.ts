@@ -73,6 +73,18 @@ const audio = new Map([
   ["t2", { bytes: wav(4, 2), mime: "audio/wav" }],
   ["t3", { bytes: wav(2, 1), mime: "audio/wav" }],
 ]);
+// Een EQ met acht banden, met de hand: elke soort een keer, band 8 uit.
+const EQ_GTR: Record<string, number> = {
+  b1on: 1, b1type: 3, b1freq: 80, b1gain: 0, b1q: 0.9, b1slope: 36,
+  b2on: 1, b2type: 1, b2freq: 120, b2gain: 3, b2q: 1, b2slope: 12,
+  b3on: 1, b3type: 0, b3freq: 800, b3gain: -2, b3q: 0.9, b3slope: 12,
+  b4on: 1, b4type: 5, b4freq: 2000, b4gain: 0, b4q: 6, b4slope: 12,
+  b5on: 1, b5type: 2, b5freq: 8000, b5gain: 1.5, b5q: 1, b5slope: 12,
+  b6on: 1, b6type: 4, b6freq: 15000, b6gain: 0, b6q: 0.7071, b6slope: 48,
+  b7on: 0, b7type: 0, b7freq: 6000, b7gain: 0, b7q: 1, b7slope: 12,
+  b8on: 0, b8type: 4, b8freq: 18000, b8gain: 0, b8q: 0.7071, b8slope: 24,
+  out: -1,
+};
 const clapState = Buffer.from("clap-toestand").toString("base64");
 const omv3 = Buffer.from(new Uint8Array([79, 77, 86, 51, 2, 0, 0, 0, 1, 2, 0, 0, 0, 0])).toString("base64");
 const tracks: TrackSpec[] = [
@@ -80,11 +92,11 @@ const tracks: TrackSpec[] = [
   {
     id: "gtr", name: "Gitaar", channel: 0, armed: false, group: "grp", volumeDb: -6, pan: -0.5, color: "#aa3344",
     inserts: [
-      { id: "e-eq", type: "eq", params: { low: 3, mid: -2, midFreq: 800, high: 1.5, lowCut: 80 } },
+      { id: "e-eq", type: "eq", params: EQ_GTR },
       { id: "e-cl", type: "plugin", params: {}, plugin: { format: "clap", path: "/x/Surge.clap", id: "org.surge-synth-team.surge-xt-fx", name: "Surge XT Effects", vendor: "Surge" }, state: clapState, bypass: true },
     ],
     sends: [{ id: "s1", to: "verb", db: -12, pan: 0.25 }, { id: "s2", to: "verb", pre: true, off: true }],
-    automation: { volume: [{ at: 0, v: -6 }, { at: 2, v: -12 }], pan: [{ at: 1, v: 0.5 }], "send:s1": [{ at: 0, v: -20 }, { at: 4, v: -3 }], "fx:e-eq:low": [{ at: 0, v: 0 }, { at: 3, v: 6 }] },
+    automation: { volume: [{ at: 0, v: -6 }, { at: 2, v: -12 }], pan: [{ at: 1, v: 0.5 }], "send:s1": [{ at: 0, v: -20 }, { at: 4, v: -3 }], "fx:e-eq:b2gain": [{ at: 0, v: 0 }, { at: 3, v: 6 }] },
   },
   { id: "vox", name: "Zang", channel: 0, armed: false, stereo: true, group: "grp", inserts: [{ id: "e-v3", type: "plugin", params: {}, plugin: { format: "vst3", path: "/x/Pro-Q.vst3", id: "72C4DB717A4D459AB97E51745D84B39D", name: "Pro-Q 3", vendor: "FabFilter" }, state: omv3 }] },
   { id: "verb", name: "Galm", channel: 0, armed: false, inserts: [{ id: "e-rv", type: "reverb", params: { size: 3.1, predelay: 12, tone: 7000, mix: 100, dry: 0 } }] },
@@ -187,7 +199,7 @@ check("send 2 pre en uit", [sends[1].pre, sends[1].off, sends[1].db], [true, tru
 // Effecten en plug-ins.
 const gi = byName("Gitaar").inserts!;
 check("inserts Gitaar", gi.map((e) => e.type), ["eq", "plugin"]);
-check("eq precies terug", gi[0].params, { low: 3, mid: -2, midFreq: 800, high: 1.5, lowCut: 80 });
+check("eq precies terug", gi[0].params, EQ_GTR);
 check("clap: toestand en pad", [gi[1].state, gi[1].plugin?.path, gi[1].plugin?.id, gi[1].bypass], [clapState, "/y/Surge.clap", "org.surge-synth-team.surge-xt-fx", true]);
 const vi = byName("Zang").inserts![0];
 check("vst3: toestand via .vstpreset terug", vi.state, omv3);
@@ -202,7 +214,7 @@ const round = (p: { at: number; v: number }[]) => p.map((x) => [Math.round(x.at 
 check("automation: volume", round(ga.volume), [[0, -6], [2, -12]]);
 check("automation: pan", round(ga.pan), [[1, 0.5]]);
 check("automation: send", round(ga[`send:${sends[0].id}`]), [[0, -20], [4, -3]]);
-check("automation: eq laag", round(ga[`fx:${gi[0].id}:low`]), [[0, 0], [3, 6]]);
+check("automation: eq laag", round(ga[`fx:${gi[0].id}:b2gain`]), [[0, 0], [3, 6]]);
 check("automation: master", round(d.mix!.masterAutomation!.volume), [[0, 0], [8, -60]]);
 
 // ---------------------------------------------------------------- met de hand, zoals Bitwig
@@ -230,6 +242,13 @@ const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
             <Release unit="seconds" value="0.2" id="id8"/>
             <Threshold unit="decibel" value="-24.0" id="id9"/>
           </Compressor>
+          <Equalizer deviceName="EQ" deviceRole="audioFX" loaded="true" id="id100" name="EQ">
+            <Band type="highPass" order="4" id="id101"><Freq unit="hertz" value="80" id="id102"/><Q unit="linear" value="0.707" id="id103"/></Band>
+            <Band type="bell" id="id104"><Freq unit="hertz" value="1000" id="id105"/><Gain unit="decibel" value="-3" id="id106"/><Q unit="linear" value="2" id="id107"/><Enabled value="false" id="id108"/></Band>
+            <Band type="allPass" id="id109"><Freq unit="hertz" value="500" id="id110"/></Band>
+            <Band type="lowPass" order="2" id="id111"><Freq unit="hertz" value="12000" id="id112"/><Q unit="linear" value="0.707" id="id113"/></Band>
+            <OutputGain unit="decibel" value="2" id="id114"/>
+          </Equalizer>
         </Devices>
         <Mute value="false" id="id10" name="Mute"/>
         <Pan max="1.0" min="0.0" unit="normalized" value="0.75" id="id11" name="Pan"/>
@@ -327,7 +346,7 @@ check("hand: titel", h.title, "White Glasses");
 check("hand: van", h.report.from, "Bitwig Studio 5.0");
 check("hand: sporen (master is de master)", h.report.tracks, ["Audio", "Notes"]);
 check("hand: ontbrekend", h.report.missing, ["elsewhere.wav"]);
-check("hand: overgeslagen", h.report.skipped.sort(), ['channelController automation', 'effect "Old Delay"']);
+check("hand: overgeslagen", h.report.skipped.sort(), ['EQ band', 'channelController automation', 'effect "Old Delay"']);
 check("hand: plug-in niet gevonden", h.report.plugins, ["Polysynth (VST3)"]);
 check("hand: tempo", hd.bpm, 155);
 near("hand: volume 0,5 lineair", hn("Audio").volumeDb, -6.020600, 1e-5);
@@ -338,6 +357,12 @@ check("hand: mute en solo", [hd.studio?.mute?.[hn("Notes").id], hd.studio?.solo?
 const comp = hn("Audio").inserts![0];
 check("hand: generieke compressor", [comp.type, comp.params.threshold, comp.params.ratio, comp.params.attack, comp.params.release], ["comp", -24, 4, 10, 200]);
 check("hand: instrument-plug-in", [hn("Notes").instrument?.type, (hn("Notes").instrument as { state?: string }).state], ["plugin", Buffer.from([79, 77, 86, 51, 1, 0, 0, 0, 9, 0, 0, 0, 0]).toString("base64")]);
+// Generieke EQ: banden op volgorde in b1 tot b8, orde 4 is 24 dB, een uitgezette band uit, allPass valt weg.
+const heq = hn("Audio").inserts![1];
+const bandOf = (n: number) => ["on", "type", "freq", "gain", "q", "slope"].map((k) => heq.params[`b${n}${k}`]);
+check("hand: generieke EQ", [heq.type, bandOf(1), bandOf(2), bandOf(3), heq.params.b4on, heq.params.b8on, heq.params.out], [
+  "eq", [1, 3, 80, 0, 0.707, 24], [0, 0, 1000, -3, 2, 12], [1, 4, 12000, 0, 0.707, 12], 0, 0, 2,
+]);
 const hr = hd.regions![hn("Audio").id];
 check("hand: twee regions (de externe ontbreekt)", hr.length, 2);
 // Gewarpt: 3,097 s over 8 tellen = 0,387125 s per tel = 154,98809 bpm; elastisch (algorithm staat erbij).

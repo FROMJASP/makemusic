@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.176.0",
+    title: "An EQ with eight bands",
+    items: [
+      "The EQ now has eight bands. Each one can be a bell, a low or high shelf, a low or high cut from 12 to 48 dB per octave, or a notch.",
+      "Drag a point to set frequency and gain, scroll for Q, double-click to add or remove a band. Every value can also be dragged or typed.",
+      "Behind the curve you see the spectrum of the track while it plays, straight from the audio engine.",
+      "Projects with the old three-band EQ open with the same sound, automation included.",
+    ],
+    media: [{ src: "/devlog/eq.jpg", alt: "The EQ window with eight bands, the curve and the spectrum of the master" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.175.0",
     title: "Tied notes keep their spelling",
     items: [

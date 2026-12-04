@@ -272,6 +272,8 @@ export const engine = {
   capturePeaks: (since: number) => call<CapturePeaks>("engine_capture_peaks", { since }),
   /** Stemapparaat (vanaf app 0.109.0): samplerate (u32) en de laatste `frames` monsters van een ingang; -1 zet uit. */
   inputTap: (channel: number, frames: number) => call<ArrayBuffer>("engine_input_tap", { channel, frames }),
+  /** Spectrum en analyzer (scope.rs, app 0.176.0): 0 uit, 1 master, 2 + i spoor i. */
+  scope: (targets: number[], frames: number) => call<ArrayBuffer>("engine_scope", { targets, frames }),
   /** Luidheid: de master en de gegeven sporen (index in het arrangement), vanaf 0.57.0. */
   loudness: (tracks: number[], reset: boolean) => call<LoudnessReading[]>("engine_loudness", { tracks, reset }),
   /** Een stuk van wat er meeliep als opname in de map van de app; daarna als elke opname naar een take. */

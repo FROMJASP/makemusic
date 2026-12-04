@@ -649,6 +649,29 @@ fn engine_input_tap(audio: State<Audio>, channel: i32, frames: u32) -> Result<ta
     Ok(tauri::ipc::Response::new(out))
 }
 
+/// Spectrum en analyzer (engine/src/scope.rs, app 0.176.0): zet de aftakkingen op `targets` (0 uit, 1 de master,
+/// 2 + i spoor i van het arrangement; hooguit vier) en geef voorop de samplerate (u32), dan per doel een teller (u64,
+/// hoeveel monsters er ooit in kwamen) en de laatste `frames` monsters links en rechts (f32).
+#[tauri::command(async)]
+fn engine_scope(audio: State<Audio>, targets: Vec<u32>, frames: u32) -> Result<tauri::ipc::Response, String> {
+    use ohmydaw_engine::scope;
+    let sr = with(&audio, |e| Ok(e.info().sample_rate))?;
+    for k in 0..scope::SLOTS {
+        scope::set(k, targets.get(k).copied().unwrap_or(scope::OFF));
+    }
+    let n = (frames as usize).min(scope::LEN);
+    let mut out = Vec::with_capacity(4 + targets.len().min(scope::SLOTS) * (8 + n * 8));
+    out.extend_from_slice(&sr.to_le_bytes());
+    for k in 0..targets.len().min(scope::SLOTS) {
+        let (w, l, r) = scope::last(k, n);
+        out.extend_from_slice(&w.to_le_bytes());
+        for v in l.iter().chain(r.iter()) {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    Ok(tauri::ipc::Response::new(out))
+}
+
 #[tauri::command(async)]
 fn engine_capture_peaks(audio: State<Audio>, since: u64) -> Result<ohmydaw_engine::capture::CapturePeaks, String> {
     with(&audio, |e| Ok(e.capture_peaks(since)))
@@ -918,6 +941,7 @@ pub fn run() {
             engine_status,
             engine_status_bin,
             engine_input_tap,
+            engine_scope,
             engine_play,
             engine_stop,
             engine_seek,

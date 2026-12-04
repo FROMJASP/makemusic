@@ -33,7 +33,7 @@ export const BUILT_IN_TEMPLATES: { id: string; name: string; make(): TemplateDat
         { id: "drums", name: "Drums", channel: 0, armed: false, instrument: { type: "drums" }, drums: defaultKit("Pattern 1") },
         { id: "bass", name: "Bass", channel: 0, armed: false, inserts: [fx("comp", { threshold: -20 })] },
         { id: "gtr", name: "Guitar", channel: 1, armed: false, sends: [{ id: "s-gtr", to: "verb", db: -12 }] },
-        { id: "vox", name: "Vocals", channel: 2, armed: false, inserts: [fx("eq", { lowCut: 90 }), fx("comp")], sends: [{ id: "s-vox", to: "verb", db: -6 }] },
+        { id: "vox", name: "Vocals", channel: 2, armed: false, inserts: [fx("eq", { b1on: 1, b1freq: 90 }), fx("comp")], sends: [{ id: "s-vox", to: "verb", db: -6 }] },
         { id: "verb", name: "Verb", channel: 0, armed: false, kind: "audio", inserts: [auxEffect("reverb", crypto.randomUUID())] },
       ],
       drumClips: { drums: [{ id: crypto.randomUUID(), patternId: "p1", start: 0, bars: 16 }] },
@@ -49,7 +49,7 @@ export const BUILT_IN_TEMPLATES: { id: string; name: string; make(): TemplateDat
       sections: [{ name: "A", bars: 16 }],
       tracks: ["Host", "Guest"].map((name, i) => ({
         id: `v${i}`, name, channel: i, armed: false,
-        inserts: [fx("eq", { lowCut: 80 }), fx("comp", { threshold: -24 })],
+        inserts: [fx("eq", { b1on: 1, b1freq: 80 }), fx("comp", { threshold: -24 })],
       })),
       mix: { masterInserts: [fx("limiter")] },
     }),

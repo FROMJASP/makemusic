@@ -344,6 +344,7 @@ impl Renderer {
             v => v as usize - 1,
         });
         self.player.watch_loudness(watch);
+        self.player.scope_live();
         let reset = s.loud_reset.load(Ordering::Relaxed);
         if reset != self.loud_reset {
             self.loud_reset = reset;

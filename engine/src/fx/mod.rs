@@ -17,6 +17,7 @@
 pub mod biquad;
 pub mod compressor;
 pub mod delay;
+pub mod eq;
 pub mod reverb;
 pub mod voice;
 pub mod tune;
@@ -80,7 +81,8 @@ fn per_host() -> usize {
 fn max_hosts() -> usize {
     std::thread::available_parallelism().map(|n| n.get().saturating_sub(1)).unwrap_or(4).clamp(2, 16)
 }
-const MAX_PARAMS: usize = 5;
+/// De meeste parameters van één effect: de EQ met acht banden (eq.rs).
+const MAX_PARAMS: usize = eq::PARAMS;
 
 /// Een insert zoals het scherm hem stuurt.
 #[derive(Clone, Debug, Deserialize)]
@@ -185,7 +187,7 @@ impl Kind {
     /// De parameters op volgorde, met hun standaardwaarde (zoals `EFFECTS`).
     pub fn params(self) -> &'static [(&'static str, f64)] {
         match self {
-            Kind::Eq => &[("low", 0.0), ("mid", 0.0), ("midFreq", 1000.0), ("high", 0.0), ("lowCut", 20.0)],
+            Kind::Eq => &eq::PARAM_LIST,
             Kind::Comp => &[("threshold", -18.0), ("ratio", 4.0), ("attack", 10.0), ("release", 200.0), ("makeup", 0.0)],
             Kind::Reverb => &[("size", 2.2), ("predelay", 20.0), ("tone", 6000.0), ("mix", 25.0), ("dry", 100.0)],
             Kind::Delay => &[("time", 375.0), ("feedback", 35.0), ("tone", 4000.0), ("mix", 25.0), ("dry", 100.0)],
@@ -235,62 +237,6 @@ fn lin(v: f64, a: f64, b: f64) -> f32 {
 #[inline]
 fn db_gain(db: f64) -> f32 {
     10f64.powf(db / 20.0) as f32
-}
-
-struct Eq {
-    f: [[Biquad; 4]; 2],
-    last: [f32; MAX_PARAMS],
-    sr: f64,
-}
-
-impl Eq {
-    fn set(&mut self, p: [f32; MAX_PARAMS]) {
-        if p == self.last {
-            return;
-        }
-        self.last = p;
-        let [low, mid, mid_freq, high, low_cut] = p;
-        let c = [
-            Coefs::new(Shape::Highpass, low_cut, 1.0, 0.0, self.sr),
-            Coefs::new(Shape::LowShelf, 120.0, 1.0, low, self.sr),
-            Coefs::new(Shape::Peaking, mid_freq, 0.9, mid, self.sr),
-            Coefs::new(Shape::HighShelf, 8000.0, 1.0, high, self.sr),
-        ];
-        for ch in self.f.iter_mut() {
-            for (b, c) in ch.iter_mut().zip(c) {
-                b.c = c;
-            }
-        }
-    }
-
-    fn params(p: &FxPlan, at: u64) -> [f32; MAX_PARAMS] {
-        std::array::from_fn(|i| p.at(i, at) as f32)
-    }
-
-    fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool) {
-        let chans = if stereo { 2 } else { 1 };
-        if !p.moving() {
-            self.set(Self::params(p, from));
-        }
-        for i in 0..l.len() {
-            if p.moving() {
-                self.set(Self::params(p, from + i as u64));
-            }
-            for c in 0..chans {
-                let x = if c == 0 { &mut l[i] } else { &mut r[i] };
-                let mut v = *x;
-                for b in self.f[c].iter_mut() {
-                    v = b.tick(v);
-                }
-                *x = v;
-            }
-        }
-        for ch in self.f.iter_mut() {
-            for b in ch.iter_mut() {
-                b.flush();
-            }
-        }
-    }
 }
 
 struct Dyn {
@@ -509,7 +455,7 @@ impl Voice {
 
 enum Body {
     Voice(Box<Voice>),
-    Eq(Box<Eq>),
+    Eq(Box<eq::Eq>),
     Dyn(Box<Dyn>),
     Rev(Box<Rev>),
     Echo(Box<Echo>),
@@ -540,7 +486,7 @@ impl FxUnit {
             Kind::Gate => (Body::Voice(Box::new(Voice::Gate(voice::Gate::new(sample_rate)))), u64::MAX),
             Kind::Denoise => (Body::Voice(Box::new(Voice::Denoise(voice::Denoise::new(profile)))), u64::MAX),
             Kind::Tune => (Body::Voice(Box::new(Voice::Tune(tune::Tune::new(sample_rate)))), u64::MAX),
-            Kind::Eq => (Body::Eq(Box::new(Eq { f: Default::default(), last: [f32::NAN; MAX_PARAMS], sr })), sample_rate as u64),
+            Kind::Eq => (Body::Eq(Box::new(eq::Eq::new(sr))), sample_rate as u64),
             Kind::Comp | Kind::Limiter => {
                 let c = Compressor::new(sample_rate);
                 let tail = sample_rate as u64 + c.latency() as u64;
@@ -573,13 +519,7 @@ impl FxUnit {
     pub fn reset(&mut self) {
         self.idle = 0;
         match &mut self.body {
-            Body::Eq(e) => {
-                for ch in e.f.iter_mut() {
-                    for b in ch.iter_mut() {
-                        b.reset();
-                    }
-                }
-            }
+            Body::Eq(e) => e.reset(),
             Body::Dyn(d) => d.c.reset(),
             Body::Voice(v) => v.reset(),
             Body::Rev(r) => {
@@ -1173,10 +1113,10 @@ mod tests {
         assert_eq!(msgs.len(), 2);
         // Schuif verzet: zelfde vak, geen nieuw effect.
         let mut p = b.pass();
-        let plans = p.chain(&[spec("a", "eq", &[("low", 6.0)]), spec("b", "delay", &[])]);
+        let plans = p.chain(&[spec("a", "eq", &[("b1on", 1.0)]), spec("b", "delay", &[])]);
         assert!(p.finish().is_empty());
         assert_eq!(plans[0].slot, 0);
-        assert_eq!(plans[0].at(0, 0), 6.0);
+        assert_eq!(plans[0].at(0, 0), 1.0);
         // "a" weg: zijn vak gaat leeg en wordt pas een ronde later weer gebruikt.
         let mut p = b.pass();
         p.chain(&[spec("b", "delay", &[]), spec("c", "comp", &[])]);
