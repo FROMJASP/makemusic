@@ -52,7 +52,10 @@ export function useContextMenu() {
       e.preventDefault();
       e.stopPropagation();
       const anchor = e.currentTarget instanceof Element ? e.currentTarget : null;
-      if (e.type === "click" && anchor && closedBy?.el === anchor && performance.now() - closedBy.t < 800) {
+      // Ook met rechts (Play, Record, Loop): de tweede rechtsklik op dezelfde knop sluit het menu.
+      // (334e2ee; ging bij het samenvoegen van 4fba341 verloren, sweep.mjs en menutoggle.mjs vangen het nu.)
+      const again = !!anchor && closedBy?.el === anchor && performance.now() - closedBy.t < 800;
+      if (e.type === "click" && again) {
         closedBy = null;
         return;
       }
@@ -67,6 +70,7 @@ export function useContextMenu() {
         setMenu(null);
         return;
       }
+      if (e.type === "contextmenu" && again) return;
       // Een editor of tekstveld met de focus eerst loslaten (Notes, 0.85.0 in de Mac-app: met de cursor in
       // de editor ging het menu meteen weer dicht). Zo is het gelijk aan eerst ergens anders klikken.
       const act = document.activeElement as HTMLElement | null;
