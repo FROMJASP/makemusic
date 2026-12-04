@@ -119,6 +119,7 @@ export const COMMANDS = [
   { id: "gridCycle", group: "edit" },
   { id: "groupTracks", group: "tracks" },
   { id: "folderTracks", group: "tracks" },
+  { id: "vcaTracks", group: "tracks" },
   { id: "importAudio", group: "tracks" },
   { id: "importVideo", group: "tracks" },
   { id: "missingAudio", group: "tracks" },
@@ -298,7 +299,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       toggleEditMix: ["Tab", "Mod+="], newMono: "Mod+Shift+N", renameTrack: "Mod+Shift+R",
       armTrack: "Shift+R", muteTrack: "Shift+M", soloTrack: "Shift+S", taller: "Mod+Up", shorter: "Mod+Down",
       zoomIn: ["Mod+]", "Mod+Shift+="], zoomOut: ["Mod+[", "Mod+-"], hotkeys: "Mod+/",
-      split: "Mod+E", gridCycle: "Mod+Alt+G", groupTracks: "Mod+G", folderTracks: "Mod+Shift+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
+      split: "Mod+E", gridCycle: "Mod+Alt+G", groupTracks: "Mod+G", folderTracks: "Mod+Shift+G", vcaTracks: "Mod+Alt+V", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
       toggleTracks: "Mod+Alt+T", inspector: ["I", "Mod+Alt+I"], togglePanel: "Mod+Alt+P", showHidden: "H", hideTrack: "Shift+H", toggleBrowser: "Mod+B",
       lowLatency: "Mod+Alt+L", duplicate: "Mod+D", loopSelection: "Mod+L", autoFocus: "Alt+A", toggleNotes: "Mod+Alt+N", modulators: "Mod+Alt+M", sessionView: "Mod+Alt+J", analyzer: "Mod+Alt+Y", commandPalette: "Mod+Shift+P", clipGain: "Ctrl+Shift+-",
       // Nudge (stap 4 van docs/regions-ux.md): Alt+pijl verschuift, met Mod de inhoud, met Shift het begin, Mod+Shift het eind.
@@ -451,7 +452,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 27;
+export const TEMPLATE_REV = 28;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

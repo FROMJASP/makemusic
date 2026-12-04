@@ -882,6 +882,12 @@ nooit een tweede.
   geeft `inst`), `instAuto` in nativeSpec.ts naar `InstrumentSpec::Plugin.auto`, de motor zet ze op de kop van de keten.
   Aanrakingen met id `inst:<spoor>` gaan naar die lijn. Test: `verify-pluginauto.ts`, `instrument_plugin_krijgt_lijnen`,
   `.qa-out/site/instauto.mjs`.
+- **VCA-faders** (4-12-2026, app 0.192.0, alles in `docs/vca.md`): `TrackSpec.kind` "vca", leden met `TrackSpec.vca` (los
+  van `group`). `src/lib/vca.ts`: `withVcas` (in `withModulators`, dus motor en export) telt het volume van de VCA in dB
+  bij dat van elk lid op, met lijnen via `sumLanes` (punt op elke plek van beide, plus kruisingen van -100/+12). Demp en
+  solo via `withFolders`/`audibleOf`, geen send of sleutel (`isSilentBox`). Kop en strook: naam, fader, S, M. Commando
+  `vcaTracks` (OhMyDAW Mod+Alt+V, TEMPLATE_REV 28), menu VCA in de spoorkop. Test: `verify-vca.ts`, parity variant `vca`,
+  `.qa-out/site/vca.mjs`.
 - **Stem: luidheid, stemeffecten, stemketen** (3-12-2026, app 0.57.0, alles in `docs/voice.md`; voor de cursisten van
   Stemacteren). **Meter** (EBU R128): `engine/src/loudness.rs` (K-weging, momentary/short-term, integrated met
   histogram van 0,05 LU, true peak 4x met 16 tikken per fase, geen allocatie na `new`); master in `Player.loud`, tot 4
@@ -2068,6 +2074,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/cue.md` | cue-mixen: een spoor of send naar een uitgangspaar van de kaart, meeluisteren, wat niet in de export gaat |
 | `docs/palette.md` | command palette: alle commando's doorzoeken en uitvoeren, hoe het zoekt en ordent |
 | `docs/folders.md` | track folders: sporen in een map zonder bus, demp en solo, wat wel en niet als groep telt |
+| `docs/vca.md` | VCA-faders: volume van leden zonder bus, lijnen optellen in dB, demp en solo |
 | `docs/strippresets.md` | strook-presets: wat erin zit, sends en sidechains op naam, opslag naast de effectpresets |
 | `docs/markers.md` | markers: nummers, liniaal, lijst, sneltoetsen per set, mee met tijd en arranger, DAWproject |
 | `docs/punch.md` | punch in/out: balk, auto en quick punch, pre- en post-roll, monster-exact knippen |

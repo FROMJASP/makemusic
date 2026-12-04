@@ -3,6 +3,7 @@
 // (`withModulators`), en dat stuk gaat naar de motor (buildSpec), de export en de stems. Die lezen automation al
 // precies gelijk (verify:parity), dus de modulatie klinkt overal hetzelfde. Geen React: scripts/verify-modulators.ts.
 
+import { withVcas } from "./vca";
 import { AUTO_MIN_DB, PAN, parseFx, VOLUME, valueAt, type AutoPoint, type Automation } from "./automation";
 import { EFFECTS, type Effect } from "./effects";
 import { FADER_MAX_DB } from "./mixer";
@@ -153,7 +154,8 @@ export function autoOff(song: SongData): SongData {
 }
 
 export function withModulators(input: SongData): SongData {
-  const song = autoOff(input);
+  // VCA's (docs/vca.md) eerst in hun leden: dan geldt een modulator op het volume bovenop het geheel.
+  const song = withVcas(autoOff(input));
   const any = (song.tracks ?? []).some((t) => t.mods?.length) || !!song.mix?.masterMods?.length;
   if (!any) return song;
   const map = timeMap(song);

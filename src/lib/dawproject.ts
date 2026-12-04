@@ -481,7 +481,7 @@ export function writeDawproject(inp: ExportInput): ExportResult {
   const structure: string[] = [];
   for (const tr of tracks) {
     // Een map (docs/folders.md) heeft geen kanaal: zijn leden gaan los mee.
-    if (tr.kind === "folder") continue;
+    if (tr.kind === "folder" || tr.kind === "vca") continue;
     if (tr.kind !== "group" && tr.group && groups.has(tr.group)) continue;
     const members = tr.kind === "group" ? tracks.filter((m) => m.kind !== "group" && m.group === tr.id).map((m) => trackXml(m, [])) : [];
     structure.push(trackXml(tr, members));

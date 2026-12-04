@@ -6,7 +6,8 @@
 
 import { tracksOf, type SongData, type TrackSpec } from "./song";
 import { EFFECTS, takesKey, type Effect } from "./effects";
-import { folderOf, isFolder, withFolders } from "./folders";
+import { folderOf, isSilentBox, withFolders } from "./folders";
+import { vcaOf } from "./vca";
 
 export interface Send {
   id: string;
@@ -131,7 +132,7 @@ export function routedInserts(tracks: TrackSpec[]): Map<string, Effect[]> {
 export function canKey(song: SongData, id: string, from: string): boolean {
   const tracks = tracksOf(song);
   // Een map (docs/folders.md) heeft geen geluid: geen sleutel van of naar een map.
-  if (id === from || !tracks.some((t) => t.id === from && !isFolder(t)) || !tracks.some((t) => t.id === id && !isFolder(t))) return false;
+  if (id === from || !tracks.some((t) => t.id === from && !isSilentBox(t)) || !tracks.some((t) => t.id === id && !isSilentBox(t))) return false;
   // Eerst de sleutels die er al zijn, dan deze: een nieuwe mag geen bestaande verdringen.
   const probe = tracks.map((t) => (t.id === id ? { ...t, inserts: [...(t.inserts ?? []), { id: "__probe", type: "comp" as const, params: {}, sidechain: { from } }] } : t));
   const before = routing(tracks);
@@ -176,7 +177,7 @@ export function sendTargetsOf(tracks: TrackSpec[]): Map<string, Set<string>> {
   const ids = new Set(tracks.map((t) => t.id));
   const groups = new Set(tracks.filter((t) => t.kind === "group").map((t) => t.id));
   // Een map (docs/folders.md) is geen bus: geen send erheen.
-  const folders = new Set(tracks.filter((t) => isFolder(t)).map((t) => t.id));
+  const folders = new Set(tracks.filter((t) => isSilentBox(t)).map((t) => t.id));
   const into = new Map<string, string[]>(tracks.map((t) => [t.id, []]));
   const out = new Map<string, string[]>(tracks.map((t) => [t.id, []]));
   const edge = (a: string, b: string) => {
@@ -325,8 +326,9 @@ export function audibleOf(
     next.set(t.id, g ? [g] : []);
   }
   for (const [from, list] of liveSends(tracks)) for (const s of list) next.get(from)!.push(s.to);
-  const fold = (t: TrackSpec | undefined) => folderOf(tracks, t);
-  const stack = tracks.filter((t) => solo[t.id] || (fold(t) && solo[fold(t)!])).map((t) => t.id);
+  // De map en de VCA van een spoor (docs/vca.md): solo daarop zet het spoor in solo.
+  const boxSolo = (t: TrackSpec | undefined) => [folderOf(tracks, t), vcaOf(tracks, t)].some((b) => !!b && !!solo[b]);
+  const stack = tracks.filter((t) => solo[t.id] || boxSolo(t)).map((t) => t.id);
   while (stack.length) {
     const x = stack.pop()!;
     for (const y of next.get(x) ?? []) {
@@ -340,8 +342,7 @@ export function audibleOf(
     const tr = tracks.find((t) => t.id === id);
     const g = tr ? groupId(tracks, tr) : null;
     if (g && solo[g]) return !muted(id);
-    const f = fold(tr);
-    if (f && solo[f]) return !muted(id);
+    if (boxSolo(tr)) return !muted(id);
     if (down.has(id)) return !muted(id);
     return !!song.soloSafe?.includes(id) && !muted(id);
   };

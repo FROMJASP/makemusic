@@ -267,6 +267,15 @@ export function ParityRunner() {
         voc.mods = [{ id: "m3", target: fxKey(eq.id, "midFreq"), kind: "lfo", rate: 1, depth: 400, shape: "triangle", phase: 0.1 }];
         song.mix!.masterMods = [{ id: "m4", target: "volume", kind: "lfo", rate: 2, depth: 3, shape: "saw" }];
       }
+      // ?vca=1: een VCA (docs/vca.md) over de eerste twee sporen, met een lijn die een sprong heeft; het eerste spoor heeft
+      // ook een eigen lijn, het tweede alleen zijn fader. Motor en export vouwen hem met withVcas in de leden.
+      if (params.get("vca") === "1") {
+        const [gtr, voc] = song.tracks!;
+        gtr.vca = voc.vca = "vca1";
+        gtr.automation = { ...(gtr.automation ?? {}), volume: [{ at: 1, v: -2 }, { at: 3, v: -8 }] };
+        voc.volumeDb = -1;
+        song.tracks!.push({ id: "vca1", name: "VCA", channel: 0, armed: false, kind: "vca", volumeDb: -4, automation: { volume: [{ at: 0.5, v: 0 }, { at: 2.5, v: -12 }, { at: 2.5, v: -3 }] } });
+      }
       // ?midi=1: twee MIDI-sporen met het eigen instrument (alleen in de motor). De
       // export van de browser laat ze niet horen; scripts/parity.mjs rekent ze er met een
       // eigen, losse rekensom bij (midiRef) en vergelijkt dan.

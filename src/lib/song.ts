@@ -85,7 +85,7 @@ export interface TrackSpec {
    * staat. "midi" (app 0.39.0) en "drums" (tot 0.54.0) worden bij openen een gewoon spoor met een
    * instrument (`adoptMidiKind`, `adoptDrumKind`).
    */
-  kind?: "audio" | "drums" | "midi" | "group" | "folder";
+  kind?: "audio" | "drums" | "midi" | "group" | "folder" | "vca";
   /**
    * Het instrument vooraan in de keten: het speelt de MIDI-blokken en patroonblokken van dit spoor (het
    * eigen instrument, de eigen drumkit of een plug-in). Zonder: patroonblokken de drumkit, MIDI-blokken
@@ -102,6 +102,8 @@ export interface TrackSpec {
   midiIn?: string;
   /** Het id van de groep waar dit spoor in speelt (in plaats van de master). */
   group?: string;
+  /** Het id van de VCA die het volume van dit spoor mee stuurt (docs/vca.md); los van `group`. */
+  vca?: string;
   /** Bij een groep: de leden samen bewerken (stap 6 van docs/regions-ux.md, src/lib/editGroups.ts). */
   editTogether?: boolean;
   /** Bij een groep: de leden ingeklapt in het Edit-venster. */

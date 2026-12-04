@@ -2510,3 +2510,5 @@ html.native-menu .studio .appbar .menus { display: none; }
 /* track folders (docs/folders.md): een mapje voor de naam */
 .studio .foldico { width: 12px; height: 10px; flex: none; margin-right: 5px; vertical-align: -1px; color: var(--gc, #8c8f96); opacity: .9; }
 .studio .tracklist .isfolder .foldico, .studio .tn .foldico { color: var(--lgc, #8c8f96); }
+/* VCA (docs/vca.md): een klein label voor de naam, in de kleur van het spoor. */
+.studio .vcatag { flex: none; margin-right: 5px; padding: 0 3px; border: 1px solid currentColor; border-radius: 3px; font-size: 8.5px; font-weight: 700; letter-spacing: .04em; line-height: 11px; color: #8fa9c9; opacity: .9; }

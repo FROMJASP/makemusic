@@ -169,6 +169,8 @@ import { MarkerList } from "./MarkerList";
 import { CommandPalette } from "./CommandPalette";
 import { isBox, isFolder, withFolders } from "@/lib/folders";
 import { FOLDERS, FOLDER_GREY } from "@/i18n/folders";
+import { VCA, VCA_BLUE } from "@/i18n/vca";
+import { isVca } from "@/lib/vca";
 import { PALETTE } from "@/i18n/palette";
 import { MK } from "@/i18n/markers";
 import { SP } from "@/i18n/strips";
@@ -991,8 +993,22 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * Een spoor erbij, mono of stereo, zoals bij New Track in Pro Tools. Het krijgt
    * de eerste ingang die nog vrij is; een stereospoor een vrij paar (1-2, 3-4).
    */
-  function addTrack(stereo: boolean, kind: "audio" | "group" | "folder" = "audio", members: string[] = []) {
+  function addTrack(stereo: boolean, kind: "audio" | "group" | "folder" | "vca" = "audio", members: string[] = []) {
     setAddMenu(false);
+    // Een VCA (docs/vca.md): een spoor zonder geluid; de leden wijzen ernaar met `vca` (los van hun groep of map).
+    if (kind === "vca") {
+      const id = crypto.randomUUID();
+      update((d) => {
+        const list = tracksOf(d);
+        const n = list.filter((t) => isVca(t)).length + 1;
+        for (const t of list) if (members.includes(t.id)) t.vca = id;
+        d.tracks = [...list, { id, name: `${VCA.word} ${n}`, channel: 0, armed: false, kind, color: VCA_BLUE }];
+      }, members.length ? "VCA tracks" : "Add VCA");
+      setSelected(id);
+      setSelTracks(new Set([id]));
+      setRenaming({ id, at: "head" });
+      return id;
+    }
     if (kind === "group" || kind === "folder") {
       const id = crypto.randomUUID();
       update((d) => {
@@ -1998,6 +2014,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: s.stereoTrack, hint: hot.label("newStereo") || undefined, onClick: () => addTrack(true) },
       { label: s.groupTrack, onClick: () => addTrack(false, "group") },
       { label: FOLDERS.track, hint: hot.label("folderTracks") || undefined, onClick: () => addTrack(false, "folder") },
+      { label: VCA.track, hint: hot.label("vcaTracks") || undefined, onClick: () => addTrack(false, "vca") },
       { kind: "sep" },
       { label: s.importAudioMenu, hint: hot.label("importAudio") || undefined, onClick: () => askImport() },
       { label: VIDEO.importMenu, hint: hot.label("importVideo") || undefined, onClick: () => videoInput.current?.click() },
@@ -3012,6 +3029,15 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (members.length) addTrack(false, "group", members);
   }
   /** De geselecteerde sporen in een nieuwe map (docs/folders.md): inklappen zonder bus. */
+  /** Een VCA voor de gekozen sporen (geen groep, map of VCA zelf). */
+  function vcaSelected() {
+    addTrack(false, "vca", tracks.filter((t) => chosen.has(t.id) && !isBox(t) && !isVca(t)).map((t) => t.id));
+  }
+  function setVca(trackIds: string[], vca: string | null) {
+    update((d) => {
+      for (const t of tracksOf(d)) if (trackIds.includes(t.id)) { if (vca) t.vca = vca; else delete t.vca; }
+    }, "VCA");
+  }
   function folderSelected() {
     const members = tracks.filter((t) => chosen.has(t.id) && !isBox(t)).map((t) => t.id);
     addTrack(false, "folder", members);
@@ -5995,6 +6021,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       lowLatency: () => nativeAvailable && setLowLatency(!lowLatency),
       groupTracks: () => groupSelected(),
       folderTracks: () => folderSelected(),
+      vcaTracks: () => vcaSelected(),
       toggleTracks: () => setLayout(togglePanel(layoutNow(), "tracks")),
       togglePanel: () => setLayout(togglePanel(layoutNow(), "panel")),
       toggleBrowser: () => setLayout(togglePanel(layoutNow(), "browser")),
@@ -7221,6 +7248,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** De meter van de master: motor, mengpaneel, of (extra venster in de browser) het hoofdvenster. */
   const masterSources = (): (AnalyserNode | null)[] =>
     follower ? (hasEngine() ? engineMasterSources() : remoteSources("__master", 2)) : native ? engineMasterSources() : (mixerNow()?.masterMeters ?? [null, null]);
+  /** Geen meter (een VCA heeft geen geluid). */
+  const noMeter = (): (AnalyserNode | null)[] => [];
   const trackMeter = (tr: TrackSpec) => (): (AnalyserNode | null)[] => {
     const ch = tr.channel;
     const st = !!tr.stereo;
@@ -7496,7 +7525,20 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       meter: () => [mixerNow()?.meter("__click") ?? null],
       buttons: <div className="row">{soloMute("__click")}</div>,
     },
-    ...mixOrder.filter(({ tr }) => !hiddenIds.has(tr.id)).map(({ tr, i }): StripSpec => ({
+    ...mixOrder.filter(({ tr }) => !hiddenIds.has(tr.id)).map(({ tr, i }): StripSpec => isVca(tr) ? ({
+      // Een VCA (docs/vca.md): naam, fader, S en M. Geen geluid, dus geen meter, pan, inserts, sends of uitgang.
+      id: tr.id, name: tr.name, color: tr.color ?? VCA_BLUE, output: VCA.word,
+      db: tr.volumeDb ?? 0, pan: null,
+      onDb: (db) => updateTrack(tr.id, (x) => void (x.volumeDb = db)),
+      meter: noMeter,
+      ...autoModeProps(tr.id),
+      onRename: (name) => updateTrack(tr.id, (x) => void (x.name = name)),
+      selected: chosen.has(tr.id),
+      pinned: pinnedMix({ tr }),
+      onSelect: (e) => selectTrack(tr.id, e),
+      movable: true,
+      buttons: <div className="row">{soloMute(tr.id)}</div>,
+    }) : ({
       id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], output: outputName(tr),
       ...(outputItems(tr.id).length ? { onOutput: (e: React.MouseEvent) => ctx.open(e, outputItems(tr.id)) } : {}),
       db: tr.volumeDb ?? 0, pan: tr.pan ?? 0,
@@ -7550,7 +7592,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const tr = tracks.find((t) => t.id === owner);
     // Een instrument-plug-in: zijn parameters zijn lijnen `fx:inst:<id>` (app 0.191.0), in de motor heet hij "inst:<spoor>".
     const inst = tr?.instrument?.type === "plugin" ? `inst:${owner}` : null;
-    return { inst, inserts: tr?.inserts ?? [], lanes: lanesNow(owner), pan: true, db: tr?.volumeDb ?? 0, panV: tr?.pan ?? 0, sends: (tr?.sends ?? []).filter((x) => tracks.some((t) => t.id === x.to) || cueChannel(x.to) !== null) };
+    return { inst, inserts: tr?.inserts ?? [], lanes: lanesNow(owner), pan: !isVca(tr), db: tr?.volumeDb ?? 0, panV: tr?.pan ?? 0, sends: (tr?.sends ?? []).filter((x) => tracks.some((t) => t.id === x.to) || cueChannel(x.to) !== null) };
   };
   const autoLabel = (owner: string, key: string): string => {
     if (key === "volume") return s.autoVolume;
@@ -8638,6 +8680,8 @@ tb("grid") && (
               const color = tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length];
               const isGroup = isBox(tr);
               const folder = isFolder(tr);
+              // Een VCA (docs/vca.md): alleen naam, S, M en de fader; geen geluid, dus geen fase, pan of inserts.
+              const vca = isVca(tr);
               const groupColor = depth ? (() => { const g = tracks.find((t) => t.id === tr.group); return g ? g.color ?? TRACK_COLORS[tracks.indexOf(g) % TRACK_COLORS.length] : color; })() : null;
               const own = takes.filter((tk) => trackOfTake(tk, firstTrackId) === tr.id);
               const regs = regionsOf(data, takes, tr.id, firstTrackId);
@@ -8700,14 +8744,19 @@ tb("grid") && (
                         }) },
                         ] as MenuItem[]),
                         // Het instrument kiezen (de drumkit, de synth of een plug-in) maakt er een instrumentspoor van. Na dit menu, want dat sluit na de klik.
-                        ...(isGroup ? [] : [{ label: `${s.instrumentWord}…`, hint: instrumentOf(tr, data) ? instrumentName(instrumentOf(tr, data)!) : undefined, onClick: () => void setTimeout(() => openInstrumentMenu(e, tr)) }]),
+                        ...(isGroup || vca ? [] : [{ label: `${s.instrumentWord}…`, hint: instrumentOf(tr, data) ? instrumentName(instrumentOf(tr, data)!) : undefined, onClick: () => void setTimeout(() => openInstrumentMenu(e, tr)) }]),
                         ...(isGroup
                           ? ([
                               { kind: "sep" },
                               ...(folder ? [] : [{ label: s.editTogether, checked: !!tr.editTogether, hint: s.editTogetherHint, onClick: () => updateTrack(tr.id, (x) => void (x.editTogether ? delete x.editTogether : (x.editTogether = true))) }] as MenuItem[]),
                               { label: folder ? FOLDERS.unfolder : s.ungroup, hint: folder ? undefined : s.ungroupHint, onClick: () => ungroup(tr.id) },
                             ] as MenuItem[])
-                          : ([
+                          : vca ? ([] as MenuItem[]) : ([
+                              { kind: "sep" },
+                              { kind: "title", label: VCA.word },
+                              { label: VCA.none, checked: !tracks.some((v) => v.id === tr.vca && isVca(v)), onClick: () => setVca(chosen.has(tr.id) ? [...chosen] : [tr.id], null) },
+                              ...tracks.filter((v) => isVca(v)).map((v) => ({ label: v.name, checked: tr.vca === v.id, onClick: () => setVca((chosen.has(tr.id) ? [...chosen] : [tr.id]).filter((id) => !isBox(tracks.find((t) => t.id === id)) && !isVca(tracks.find((t) => t.id === id))), v.id) })),
+                              { label: VCA.newWith, onClick: () => addTrack(false, "vca", chosen.has(tr.id) ? [...chosen].filter((id) => !isBox(tracks.find((t) => t.id === id)) && !isVca(tracks.find((t) => t.id === id))) : [tr.id]) },
                               { kind: "sep" },
                               { kind: "title", label: s.groupTitle.toUpperCase() },
                               { label: s.noGroup, checked: !tracks.some((g) => g.id === tr.group && isBox(g)), onClick: () => setGroup(tr.id, null) },
@@ -8809,6 +8858,7 @@ tb("grid") && (
                         <div className="name" title={s.renameHint} {...(selected === tr.id ? hot.hk("renameTrack") : {})} onDoubleClick={(e) => { e.stopPropagation(); setRenaming({ id: tr.id, at: "head" }); }}>
                           {revealHidden && <Eye on={!tr.hidden} title={tr.hidden ? s.eyeShow : s.eyeHide} onToggle={() => setTracksHidden(chosen.has(tr.id) ? [...chosen] : [tr.id], !tr.hidden)} />}
                           {folder && <svg className="foldico" viewBox="0 0 12 10" aria-hidden><path d="M0.5 1.5h4l1 1.2h6v6.8h-11z" fill="none" stroke="currentColor" /></svg>}
+                          {vca && <span className="vcatag">{VCA.word}</span>}
                           <span className="nm">{tr.name}</span>
                           {pinned.includes(tr.id) && <PinMark onClick={() => togglePin([tr.id])} />}
                           {freezeState(tr) && <FrozenMark state={freezeState(tr)!} onClick={(e) => ctx.open(e, freezeItems(tr))} />}
@@ -8822,7 +8872,7 @@ tb("grid") && (
                           : {}),
                         solo: parts.solo && soloMute(tr.id, { solo: true }),
                         mute: parts.mute && soloMute(tr.id, { mute: true }),
-                        phase: !folder && parts.phase && phaseButton(tr),
+                        phase: !folder && !vca && parts.phase && phaseButton(tr),
                         extra: isGroup ? (
                           <button
                             className={`b lanes ${tr.collapsed ? "" : "on"}`}
@@ -8869,7 +8919,7 @@ tb("grid") && (
                             onClick={(e) => { e.stopPropagation(); setOpenTakes((m) => ({ ...m, [tr.id]: !m[tr.id] })); }}
                           />
                         ),
-                        pan: !folder && parts.pan && (
+                        pan: !folder && !vca && parts.pan && (
                           <div className="th-pan" title={s.panHint2}>
                             <Knob value={tr.pan ?? 0} title={s.panHint2} auto={autoId(tr.id, "pan")} onChange={(v) => updateTrack(tr.id, (x) => void (x.pan = v))} />
                             <AutoNum className="pv" value={tr.pan ?? 0} format={formatPan} auto={autoId(tr.id, "pan")} />
@@ -8880,13 +8930,13 @@ tb("grid") && (
                             vertical={heightOf(tr) >= 50}
                             db={tr.volumeDb ?? 0}
                             inHeader
-                            sources={trackMeter(tr)}
+                            sources={vca ? noMeter : trackMeter(tr)}
                             title={s.volHint}
                             auto={autoId(tr.id, "volume")}
                             onChange={(v) => updateTrack(tr.id, (x) => void (x.volumeDb = v))}
                           />
                         ),
-                        inserts: !folder && parts.inserts && <TrackInserts {...insertProps(tr.id)} s={s} />,
+                        inserts: !folder && !vca && parts.inserts && <TrackInserts {...insertProps(tr.id)} s={s} />,
                       }}
                     />
                   </div>
@@ -9566,6 +9616,7 @@ tb("grid") && (
                   <button {...hot.hk("newStereo")} onClick={() => addTrack(true)}>{s.stereoTrack}<kbd>{hot.label("newStereo")}</kbd></button>
                   <button onClick={() => addTrack(false, "group")}>{s.groupTrack}</button>
                   <button {...hot.hk("folderTracks")} onClick={() => addTrack(false, "folder")}>{FOLDERS.track}<kbd>{hot.label("folderTracks")}</kbd></button>
+                  <button {...hot.hk("vcaTracks")} onClick={() => addTrack(false, "vca")}>{VCA.track}<kbd>{hot.label("vcaTracks")}</kbd></button>
                   <button {...hot.hk("importAudio")} onClick={() => askImport()}>{s.importAudioMenu}<kbd>{hot.label("importAudio")}</kbd></button>
                   <button {...hot.hk("importVideo")} onClick={() => (setAddMenu(false), videoInput.current?.click())}>{VIDEO.importMenu}<kbd>{hot.label("importVideo")}</kbd></button>
                 </span>
@@ -9654,7 +9705,7 @@ tb("grid") && (
                     }}
                   />
                 ) : (
-                  <span className="tn" onDoubleClick={() => setRenaming({ id: tr.id, at: "side" })}>{isFolder(tr) && <svg className="foldico" viewBox="0 0 12 10" aria-hidden><path d="M0.5 1.5h4l1 1.2h6v6.8h-11z" fill="none" stroke="currentColor" /></svg>}{tr.name}</span>
+                  <span className="tn" onDoubleClick={() => setRenaming({ id: tr.id, at: "side" })}>{isFolder(tr) && <svg className="foldico" viewBox="0 0 12 10" aria-hidden><path d="M0.5 1.5h4l1 1.2h6v6.8h-11z" fill="none" stroke="currentColor" /></svg>}{isVca(tr) && <span className="vcatag">{VCA.word}</span>}{tr.name}</span>
                 )}
                 {pinned.includes(tr.id) && <PinMark onClick={() => togglePin([tr.id])} />}
                 {tracks.length > 1 && !recording && (

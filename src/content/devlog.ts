@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.192.0",
+    title: "VCA faders",
+    items: [
+      "Select tracks and press Cmd/Ctrl+Alt+V for a VCA: one fader that sets the level of all of them, without routing their sound through a bus.",
+      "Each track keeps its own fader, inserts, sends and output. The VCA adds on top, and its automation adds to theirs.",
+      "Mute or solo the VCA to mute or solo its tracks. A track can be in a group and a VCA at the same time.",
+    ],
+    media: [{ src: "/devlog/vca.jpg", alt: "A VCA track with its fader next to three tracks" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.191.0",
     title: "Automate instrument plug-ins",
     items: [
