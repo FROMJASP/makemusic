@@ -23,6 +23,7 @@ import { parseNote, type Key } from "@/lib/theory";
 import { KEYTOOLS } from "@/i18n/keytools";
 import { PR } from "@/i18n/pianoroll";
 import { ART } from "@/i18n/articulation";
+import { SC } from "@/i18n/score";
 import { artShort } from "@/lib/articulation";
 import {
   chopNotes, copyNotes, duplicateNotes, fixedLength, invertNotes, joinNotes, legatoNotes, lengthBy, moveStartBy,
@@ -815,6 +816,10 @@ export function PianoRoll({
         <span className="ttl">{track.name}</span>
         {instrument}
         <span className="sep" />
+        <span className="seg">
+          <button className="b dark on" title={SC.roll}>{SC.roll}</button>
+          <button className="b dark" title={SC.score} onClick={() => onView({ ...view, mode: "score" })}>{SC.score}</button>
+        </span>
         <span className="seg" title={s.gridWord}>
           {GRIDS.map((g) => (
             <button key={g.label} className={`b dark ${base === g.beats ? "on" : ""}`} onClick={() => setBase(g.beats)}>{g.label}</button>

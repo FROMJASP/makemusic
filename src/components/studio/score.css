@@ -1,0 +1,24 @@
+/* Notatie (ScoreEditor.tsx, docs/notatie.md): een licht blad met donkere inkt, glyphs uit Bravura (SMuFL, OFL). */
+@font-face {
+  font-family: "Bravura";
+  src: url("/fonts/bravura.woff2") format("woff2");
+  font-display: block;
+}
+.studio .proll.score .scbody { flex: 1; min-height: 0; overflow: auto; background: #e9e8e4; outline: none; }
+.studio .proll.score .scbody:focus-visible { box-shadow: inset 0 0 0 1px var(--hl); }
+.studio .proll.score svg { display: block; user-select: none; touch-action: none; }
+.studio .proll.score .scg { font-family: "Bravura"; font-size: 40px; fill: #1b1b1d; }
+.studio .proll.score .scg.small { font-size: 30px; }
+.studio .proll.score .scg.head { cursor: var(--cur-grab); }
+.studio .proll.score .scg.on { fill: color-mix(in srgb, var(--hl) 85%, #000); }
+.studio .proll.score .scg.mute { fill: #9a9994; }
+.studio .proll.score .scline { stroke: #4a4946; stroke-width: 1; fill: none; }
+.studio .proll.score .scledger { stroke: #1b1b1d; stroke-width: 1.4; }
+.studio .proll.score .scbar { stroke: #1b1b1d; stroke-width: 1.2; }
+.studio .proll.score .scbar.end { stroke-width: 3; }
+.studio .proll.score .scstem { stroke: #1b1b1d; stroke-width: 1.2; }
+.studio .proll.score .scbeam, .studio .proll.score .sctie { fill: #1b1b1d; }
+.studio .proll.score .schit { fill: transparent; cursor: crosshair; }
+.studio .proll.score .schead { stroke: var(--hl); stroke-width: 2; pointer-events: none; }
+.studio .proll.score svg * { pointer-events: none; }
+.studio .proll.score svg .schit, .studio .proll.score svg .head { pointer-events: auto; }

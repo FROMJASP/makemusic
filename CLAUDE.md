@@ -1207,6 +1207,21 @@ nooit een tweede.
   `freezeKey` kent de map. Venster `ExpressionMapWindow.tsx` (`artmap.css`, teksten `src/i18n/articulation.ts`) via
   "Expression map…" in het instrumentmenu; in de piano roll rij Articulation in het notenmenu, label `.prart` op de
   noot. Stilstaand rekent de studio het arrangement pas bij Play. Testen: `verify-articulation.ts`, `.qa-out/site/artmap.mjs`.
+- **Notatie** (4-12-2026, app 0.156.0, stap 2 van `docs/notatie.md`; plan en keuzes daar): een MIDI-blok als partituur op
+  de plek van de piano roll, wisselen met Piano roll|Score in de kop (`RollView.mode`, per project). De noten blijven
+  `MidiClip.notes`; notatie is weergave. Rekenwerk zonder React in `src/lib/notation/`: `spell.ts` (laddertonen uit
+  `scaleSpelling`; anders verhoogde 6 en 7 in mineur als kruis, stijgend kruis, dalend mol, zonder richting #1 b3 #4 b6
+  b7 in majeur en b2 #3 #4 in mineur; geen dubbel voorteken als het anders kan; Cb/Fb/E#/B# als losse toon pas vanaf
+  vijf voortekens; voortekens per maat en octaaf), `rhythm.ts` (weergave-kwantiseren zoals Display Quantize: raster,
+  triolen per tel, clean, geen overlap; splitsen op midden, tel, raster; rusten zonder punt over tellen; waardestrepen
+  per tel), `layout.ts` (sleutels, plek op de balk, voortekening, maten uit de tempokaart via `clipBars`), `score.ts`
+  (`buildScore`, `moveDiatonic`, `TrackScore`). `Note.spell` is een zelf gekozen letter (0 C tot 6 B), weg bij een
+  andere toonhoogte. `TrackSpec.score`: balk (Auto, Treble, Bass, Piano met splitsing op C4, Guitar en Bass guitar met
+  8vb), raster 1/4 tot 1/32, triolen, clean. Tekenen: `ScoreEditor.tsx` (SVG, lineair zoals de tijdlijn, glyphs uit
+  Bravura `public/fonts/bravura.woff2`, OFL), `score.css`, teksten `src/i18n/score.ts`. Klik zet een noot (lengte van de
+  laatste), slepen over de toonladder (Alt vrij in de tijd), pijlen een stap (Alt halve toon, Mod octaaf), cijfers 7 tot
+  2 hele tot 32ste (zoals Dorico), punt, menu "Spell as", Delete. Testen: `verify:theory` (`scripts/verify-notation.ts`,
+  alles met de hand uitgeschreven), `.qa-out/site/score.mjs` (`DEVLOG=1`).
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

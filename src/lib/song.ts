@@ -91,6 +91,8 @@ export interface TrackSpec {
   midiFx?: import("./midiFx").MidiFx[];
   /** Expression map (articulation.ts): articulaties per noot voor een instrument-plug-in of extern instrument. */
   artMap?: import("./articulation").ArtMap;
+  /** Notatie van dit spoor (docs/notatie.md): balk en weergave-kwantiseren; de noten veranderen er niet door. */
+  score?: import("./notation/score").TrackScore;
   /** Met een instrument: de MIDI-ingang (naam) waar dit spoor naar luistert; zonder: alle ingangen. */
   midiIn?: string;
   /** Het id van de groep waar dit spoor in speelt (in plaats van de master). */

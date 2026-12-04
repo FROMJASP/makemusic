@@ -145,6 +145,8 @@ import { setTransientView, transientsOf, type Transients } from "@/lib/transient
 import { QuantizeWindow, lastQuantize, type QuantizeSettings } from "./QuantizeWindow";
 import { MidiFxWindow } from "./MidiFxWindow";
 import { ExpressionMapWindow } from "./ExpressionMapWindow";
+import { ScoreEditor } from "./ScoreEditor";
+import { SC } from "@/i18n/score";
 import { ART } from "@/i18n/articulation";
 import { MFX } from "@/i18n/midiFx";
 import { bakeMidiFx, hasMidiFx, liveFxSpec } from "@/lib/midiFx";
@@ -9426,6 +9428,26 @@ tb("grid") && (
         const tr = tracks.find((t) => t.id === midiEdit.trackId);
         const clip = data.midiClips?.[midiEdit.trackId]?.find((c) => c.id === midiEdit.clipId);
         if (!tr || !hasRegions(tr) || !clip) return null;
+        // Notatie in plaats van de piano roll (docs/notatie.md): dezelfde plek, wisselen met de knop in de kop.
+        if (rollView.mode === "score")
+          return (
+            <ScoreEditor
+              track={tr}
+              clip={clip}
+              s={s}
+              float={midiFloat}
+              followRef={midiFollow}
+              onFloat={setMidiFloat}
+              instrument={instrumentButton(tr)}
+              keys={keySegments(data, clip, timeMap(data))}
+              map={timeMap(data)}
+              view={rollView}
+              onView={setRollView}
+              onNotes={(notes: Note[]) => editMidiClip(tr.id, clip.id, (c) => ({ ...c, notes, bars: Math.max(c.bars, barsFor(notes, c.offset ?? 0)) }))}
+              onScore={(next) => updateTrack(tr.id, (t) => { t.score = next; }, SC.score)}
+              onClose={() => setMidiEdit(null)}
+            />
+          );
         return (
           <PianoRoll
             track={tr}

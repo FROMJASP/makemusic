@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.156.0",
+    title: "See and edit MIDI as a score",
+    items: [
+      "Switch the piano roll to Score and a MIDI clip shows as notation: clef, key signature and time signature from the song, notes spelled for the key (F# in G major, Bb in F), rests and beams where a reader expects them.",
+      "Your playing stays as it was. The score cleans up the timing only for reading, with its own grid, triplets and clean lengths per track.",
+      "Click on the staff to add a note, drag it along the scale, use the arrows, and type 7 to 2 for whole to 32nd notes. Right-click a note to spell it the other way. Piano, guitar and bass guitar staves included.",
+    ],
+    media: [{ src: "/devlog/score.jpg", alt: "A MIDI clip shown as a score with a sharp, a flat and beamed eighth notes" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.155.0",
     title: "Scripts can follow playback and the selection",
     items: [

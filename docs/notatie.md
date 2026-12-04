@@ -53,8 +53,9 @@ Bron is de toonsoort op die plek (`keySegments` en `keyAtBeat` in `keySnap.ts`) 
    - in een lijn die stijgt naar de volgende noot een kruis, dalend een mol (C majeur: C C# D, maar D Db C);
    - anders de kant van de voortekening (kruistoonsoorten kruis, moltoonsoorten mol, C majeur en A mineur kruis);
    - nooit twee keer dezelfde letter in een akkoord als het anders kan.
-3. **Overschrijven per noot**: `Note.spell` (`1` = letter hoger, `-1` = letter lager, bijvoorbeeld F# naar Gb). Alleen
-   weergave en MusicXML; de toonhoogte verandert niet.
+3. **Overschrijven per noot**: `Note.spell` is de gekozen letter (0 C tot 6 B; F# als Gb is 4), niet een verschuiving:
+   die bleef niet staan als de standaard door de richting veranderde. Alleen weergave en MusicXML; een andere
+   toonhoogte haalt hem weg.
 4. **Voortekens in de maat**: een voorteken geldt tot de maatstreep en voor dezelfde letter in hetzelfde octaaf; een
    herstellingsteken als de voortekening of een eerder voorteken iets anders zei. Na de maatstreep geen
    waarschuwingsvoorteken (cautionary) in stap 2.
@@ -121,7 +122,7 @@ gespeelde noot die 7 ms te vroeg was, blijft 7 ms te vroeg tot je hem aanraakt o
 ## Stappen
 
 1. Dit plan.
-2. Notatie-editor: tonen (spelling, sleutels, voortekening, maatsoort, ritmes, rusten, bogen, waardestrepen,
+2. Notatie-editor (gebouwd, zie CLAUDE.md): tonen (spelling, sleutels, voortekening, maatsoort, ritmes, rusten, bogen, waardestrepen,
    triolen), noten zetten, verslepen (tijd en toonhoogte op de ladder), weghalen, enharmonisch per noot; playhead.
    Weergave-instellingen per spoor. Tests: `verify-notation.ts`, headless `score.mjs`.
 3. Tab: snaar en fret per noot, kiezen en aanpassen, stemming en capo. Tests: `verify-tab.ts`, headless `tab.mjs`.

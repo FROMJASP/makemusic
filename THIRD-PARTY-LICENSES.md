@@ -11,6 +11,13 @@ effects (de-esser, gate, noise reduction: `engine/src/fx/voice.rs`,
 meter uses the published filter parameters of ITU-R BS.1770-4; the tests follow
 the test signals described in EBU Tech 3341. No code from other projects.
 
+## Bravura (notation font)
+
+The score editor (`src/components/studio/ScoreEditor.tsx`, `docs/notatie.md`) draws its music symbols with
+Bravura (`public/fonts/bravura.woff2`), Copyright (c) 2019, Steinberg Media Technologies GmbH, with Reserved Font
+Name "Bravura", under the SIL Open Font License 1.1 (full text in `public/fonts/bravura-OFL.txt`). The font is
+included unchanged. The layout and spelling code is written for OhMyDAW.
+
 ## DAWproject and fflate
 
 Import and export of `.dawproject` files (`src/lib/dawproject.ts`, `docs/dawproject.md`) follow

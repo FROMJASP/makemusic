@@ -23,6 +23,10 @@ export interface RollView {
   lane?: string;
   /** Kwantiseren: sterkte, swing, begin of ook eind, drempel, tijdens opnemen (stap 4, midiTiming.ts). */
   q?: import("./midiTiming").QuantizeSet;
+  /** Notatie in plaats van de piano roll (ScoreEditor.tsx). */
+  mode?: "score";
+  /** Pixels per kwartnoot in de notatie. */
+  sppq?: number;
 }
 
 export const ROW_MIN = 6;

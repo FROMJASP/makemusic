@@ -24,6 +24,8 @@ export interface Note {
   expr?: NoteExpr;
   /** Articulatie (expression map van het spoor, articulation.ts): de id; zonder: de eerste van de map. */
   art?: string;
+  /** Notatie: de letter die de noot krijgt (0 C tot 6 B, F# als Gb is 4); alleen weergave (notation/spell.ts). */
+  spell?: number;
 }
 
 /** Een punt van een expressielijn: `at` in tellen vanaf het begin van de noot. */

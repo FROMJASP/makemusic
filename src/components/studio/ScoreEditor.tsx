@@ -1,0 +1,590 @@
+"use client";
+
+// Notatie van een MIDI-blok (stap 2 van docs/notatie.md): dezelfde plek als de piano roll (onderin of los), met een
+// knop om te wisselen. Tekent in SVG met glyphs uit Bravura (SMuFL, OFL). Lineair zoals de tijdlijn: elke kwartnoot
+// even breed, dus de playhead en de maten lopen gelijk met het stuk. Het rekenwerk (spelling, ritme, plek op de balk)
+// staat in src/lib/notation/; hier alleen tekenen en bewerken.
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { StudioDict } from "@/i18n/studio";
+import type { TrackSpec } from "@/lib/song";
+import { noteId, type MidiClip, type Note } from "@/lib/midi";
+import type { FloatBox } from "./DrumEditor";
+import type { Key } from "@/lib/theory";
+import type { TimeMap } from "@/lib/tempoMap";
+import { keyAtBeat } from "@/lib/keySnap";
+import type { RollView } from "@/lib/rollView";
+import { SC } from "@/i18n/score";
+import { PR } from "@/i18n/pianoroll";
+import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
+import { clipBars, keySigSteps, ledgers, pitchAtStep, type Clef, type StaffKind } from "@/lib/notation/layout";
+import { buildScore, moveDiatonic, Q_CHOICES, scoreSettings, type StaffEvent, type TrackScore } from "@/lib/notation/score";
+import { spellPitch, spelledName, withLetter } from "@/lib/notation/spell";
+import "./score.css";
+
+type KeySeg = { from: number; to: number; key: Key };
+
+const SP = 10; // ruimte tussen twee lijnen
+const TOP = 7 * SP;
+const GAP = 14 * SP;
+const HEAD = 1.18 * SP;
+const STEM = 3.5 * SP;
+
+const GLYPH = {
+  treble: "",
+  treble8vb: "",
+  bass: "",
+  bass8vb: "",
+  whole: "",
+  half: "",
+  black: "",
+  dot: "",
+  three: "",
+  sharp: "",
+  flat: "",
+};
+const ACC: Record<string, string> = { "#": "", b: "", n: "", "##": "", bb: "" };
+const REST: [number, string][] = [[4, ""], [2, ""], [1, ""], [0.5, ""], [0.25, ""], [0.125, ""]];
+const FLAG_UP: Record<number, string> = { 1: "", 2: "", 3: "" };
+const FLAG_DOWN: Record<number, string> = { 1: "", 2: "", 3: "" };
+const digits = (n: number) => String(n).split("").map((d) => String.fromCharCode(0xe080 + Number(d))).join("");
+
+const DOTTED = [3, 1.5, 0.75, 0.375, 0.1875];
+const isDotted = (d: number) => DOTTED.some((v) => Math.abs(v - d) < 1e-6);
+const baseOf = (d: number) => (isDotted(d) ? (d * 2) / 3 : d);
+const levels = (d: number) => {
+  const b = baseOf(d);
+  return b <= 0.125 + 1e-6 ? 3 : b <= 0.25 + 1e-6 ? 2 : b <= 0.5 + 1e-6 ? 1 : 0;
+};
+const clefStep = (c: Clef) => (c === "bass" || c === "bass8vb" ? 6 : 2);
+/** Lengte per cijfertoets, zoals Dorico: 7 hele, 6 halve, 5 kwart, 4 achtste, 3 zestiende, 2 32ste. */
+const LEN_KEYS: Record<string, number> = { "7": 4, "6": 2, "5": 1, "4": 0.5, "3": 0.25, "2": 0.125 };
+
+/** Een noot zonder eigen spelling (na een andere toonhoogte telt de spelling uit de toonsoort weer). */
+function unspell(n: Note): Note {
+  const out = { ...n };
+  delete out.spell;
+  return out;
+}
+
+type Drag = { x: number; y: number; ids: Set<string>; orig: Note[]; moved: boolean };
+
+export function ScoreEditor({
+  track, clip, s, float, followRef, onFloat, onNotes, onScore, onClose, instrument, keys, map, view, onView,
+}: {
+  track: TrackSpec;
+  clip: MidiClip;
+  s: StudioDict;
+  float: FloatBox | null;
+  followRef: React.MutableRefObject<((bar: number | null) => void) | null>;
+  onFloat(box: FloatBox | null): void;
+  onNotes(notes: Note[]): void;
+  /** Eén wijziging van de notatie-instellingen van het spoor. */
+  onScore(next: TrackScore): void;
+  onClose(): void;
+  instrument?: React.ReactNode;
+  keys: KeySeg[];
+  map: TimeMap;
+  view: RollView;
+  onView(v: RollView): void;
+}) {
+  const [ppq, setPpq] = useState(view.sppq ?? 64);
+  const viewRef = useRef(view);
+  useLayoutEffect(() => {
+    viewRef.current = view;
+  });
+  useEffect(() => {
+    if (viewRef.current.sppq === ppq) return;
+    const t = setTimeout(() => onView({ ...viewRef.current, sppq: ppq }), 400);
+    return () => clearTimeout(t);
+  }, [ppq, onView]);
+
+  const score = track.score ?? {};
+  const set = scoreSettings(score);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [draft, setDraft] = useState<Note[] | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const lastLen = useRef(1);
+  const menu = useContextMenu();
+  const notes = draft ?? clip.notes;
+
+  // Een lege maat achter het blok, zodat je verder kunt schrijven (het blok groeit dan mee).
+  const bars = useMemo(() => clipBars({ ...clip, bars: Math.ceil(clip.start + clip.bars - 1e-9) - clip.start + 1 }, map), [clip, map]);
+  const keyAt = (q: number) => keyAtBeat(keys, Math.max(0, q));
+  const from = bars[0]?.start ?? 0;
+  const to = bars.length ? bars[bars.length - 1].start + bars[bars.length - 1].len : 0;
+  const shown = notes.filter((n) => n.start >= from - 1e-9 && n.start < to - 1e-9);
+  const byId = new Map(notes.map((n) => [n.id, n]));
+  const staves = buildScore(
+    shown.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, length: n.length, spell: n.spell })),
+    bars,
+    keyAt,
+    score.staff,
+    set,
+  );
+
+  // ------------------------------------------------------------ maten naast elkaar
+  const layout = useMemo(() => {
+    const keyOf = (i: number) => keyAtBeat(keys, Math.max(0, bars[i].start));
+    const out: { x: number; w: number; pre: number; key: Key; keyNew: boolean; meterNew: boolean; clefW: number; keyW: number }[] = [];
+    for (let i = 0; i < bars.length; i++) {
+      const b = bars[i];
+      const key = keyOf(i);
+      const prev = i > 0 ? keyOf(i - 1) : null;
+      const keyNew = !prev || prev.tonic !== key.tonic || prev.mode !== key.mode;
+      const meterNew = i === 0 || bars[i - 1].num !== b.num || bars[i - 1].den !== b.den;
+      const sig = keySigSteps(key, "treble").steps.length;
+      const clefW = i === 0 ? 3.4 * SP : 0;
+      const keyW = keyNew ? sig * 1.1 * SP + (sig ? 0.8 * SP : 0) : 0;
+      const meterW = meterNew ? 2.6 * SP : 0;
+      // Ruimte na de maatstreep, ook voor een voorteken op de eerste tel.
+      const pre = clefW + keyW + meterW + 2.4 * SP;
+      const x = i ? out[i - 1].x + out[i - 1].w : SP;
+      out.push({ x, w: pre + b.len * ppq + 0.6 * SP, pre, key, keyNew, meterNew, clefW, keyW });
+    }
+    return out;
+  }, [bars, keys, ppq]);
+  const W = (layout.length ? layout[layout.length - 1].x + layout[layout.length - 1].w : 0) + SP * 2;
+  const H = TOP + staves.length * GAP;
+  const xOfQ = (q: number) => {
+    for (let i = 0; i < bars.length; i++) {
+      const b = bars[i];
+      if (q < b.start + b.len - 1e-9 || i === bars.length - 1) return layout[i].x + layout[i].pre + (q - b.start) * ppq;
+    }
+    return 0;
+  };
+  const qOfX = (x: number) => {
+    for (let i = 0; i < bars.length; i++) {
+      const L = layout[i];
+      if (x < L.x + L.w || i === bars.length - 1) return bars[i].start + Math.max(0, Math.min(bars[i].len - 1e-6, (x - L.x - L.pre) / ppq));
+    }
+    return from;
+  };
+  const yOf = (staff: number, step: number) => TOP + staff * GAP + ((8 - step) * SP) / 2;
+
+  // ------------------------------------------------------------ playhead
+  const headRef = useRef<SVGLineElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const base = map.qAt(clip.start) - (clip.offset ?? 0) * 4;
+  useEffect(() => {
+    followRef.current = (bar) => {
+      const h = headRef.current;
+      if (!h) return;
+      const q = bar === null ? null : map.qAt(bar) - base;
+      if (q === null || q < from || q > to) {
+        h.style.display = "none";
+        return;
+      }
+      h.style.display = "";
+      const x = xOfQ(q);
+      h.setAttribute("x1", String(x));
+      h.setAttribute("x2", String(x));
+      const el = bodyRef.current;
+      if (el && !drag) {
+        const rel = x - el.scrollLeft;
+        if (rel > el.clientWidth - 4 && rel < el.clientWidth + ppq * 4) el.scrollLeft = x - el.clientWidth * 0.1;
+      }
+    };
+    return () => {
+      followRef.current = null;
+    };
+  });
+
+  // ------------------------------------------------------------ bewerken
+  const clamp = (n: Note): Note => ({ ...n, pitch: Math.max(0, Math.min(127, n.pitch)), start: Math.max(0, n.start), length: Math.max(1 / 64, n.length) });
+  const commit = (next: Note[]) => {
+    setDraft(null);
+    onNotes(next.map(clamp));
+  };
+  const svgPoint = (e: { clientX: number; clientY: number }) => {
+    const r = bodyRef.current!.querySelector("svg")!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const snapQ = (q: number) => Math.round(q / set.q) * set.q;
+
+  const downHead = (e: React.PointerEvent, id: string) => {
+    e.stopPropagation();
+    if (e.button !== 0) return;
+    bodyRef.current?.focus();
+    let ids = sel;
+    if (e.shiftKey) {
+      ids = new Set(sel);
+      if (ids.has(id)) ids.delete(id);
+      else ids.add(id);
+      setSel(ids);
+      if (!ids.has(id)) return;
+    } else if (!sel.has(id)) {
+      ids = new Set([id]);
+      setSel(ids);
+    }
+    const n = byId.get(id);
+    if (n) lastLen.current = n.length;
+    (e.currentTarget as SVGElement).ownerSVGElement?.setPointerCapture(e.pointerId);
+    setDrag({ x: e.clientX, y: e.clientY, ids, orig: clip.notes, moved: false });
+  };
+  const downStaff = (e: React.PointerEvent, staff: number, clef: Clef) => {
+    if (e.button !== 0) return;
+    bodyRef.current?.focus();
+    const p = svgPoint(e);
+    const q = Math.max(from, Math.floor(qOfX(p.x) / set.q + 1e-6) * set.q);
+    const step = Math.round(8 - ((p.y - TOP - staff * GAP) * 2) / SP);
+    const n: Note = { id: noteId(), pitch: Math.max(0, Math.min(127, pitchAtStep(step, clef, keyAt(q)))), start: q, length: lastLen.current, vel: 100 };
+    setSel(new Set([n.id]));
+    commit([...clip.notes, n]);
+  };
+  const move = (e: React.PointerEvent) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    const moved = drag.moved || Math.abs(dx) > 3 || Math.abs(dy) > 3;
+    if (!moved) return;
+    const dq = e.altKey ? dx / ppq : snapQ(dx / ppq);
+    const steps = Math.round(-dy / (SP / 2));
+    setDraft(
+      drag.orig.map((n) => {
+        if (!drag.ids.has(n.id)) return n;
+        const start = Math.max(0, n.start + dq);
+        const pitch = steps ? moveDiatonic(n.pitch, steps, keyAt(n.start), keyAt(start), n.spell) : n.pitch;
+        const out = { ...n, start, pitch };
+        if (pitch !== n.pitch) delete out.spell;
+        return out;
+      }),
+    );
+    if (!drag.moved) setDrag({ ...drag, moved: true });
+  };
+  const up = () => {
+    if (drag && draft) commit(draft);
+    setDrag(null);
+  };
+
+  const edit = (fn: (n: Note) => Note) => {
+    if (!sel.size) return;
+    commit(clip.notes.map((n) => (sel.has(n.id) ? fn(n) : n)));
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    const mod = e.metaKey || e.ctrlKey;
+    let done = true;
+    if (e.key === "Delete" || e.key === "Backspace") {
+      if (sel.size) commit(clip.notes.filter((n) => !sel.has(n.id)));
+      setSel(new Set());
+    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const d = e.key === "ArrowUp" ? 1 : -1;
+      edit((n) => {
+        const rest = unspell(n);
+        if (mod) return { ...rest, pitch: n.pitch + 12 * d };
+        if (e.altKey) return { ...rest, pitch: n.pitch + d };
+        return { ...rest, pitch: moveDiatonic(n.pitch, d, keyAt(n.start), keyAt(n.start), n.spell) };
+      });
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const d = e.key === "ArrowRight" ? set.q : -set.q;
+      edit((n) => ({ ...n, start: Math.max(0, n.start + d) }));
+    } else if (LEN_KEYS[e.key] !== undefined && !mod && !e.altKey) {
+      lastLen.current = LEN_KEYS[e.key];
+      edit((n) => ({ ...n, length: LEN_KEYS[e.key] }));
+    } else if (e.key === "." && !mod) {
+      const dotted = (l: number) => isDotted(l);
+      edit((n) => ({ ...n, length: dotted(n.length) ? (n.length * 2) / 3 : n.length * 1.5 }));
+      lastLen.current = dotted(lastLen.current) ? (lastLen.current * 2) / 3 : lastLen.current * 1.5;
+    } else if (e.key === "Escape") setSel(new Set());
+    else if (mod && e.key.toLowerCase() === "a") setSel(new Set(shown.map((n) => n.id)));
+    else done = false;
+    if (done) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+  const headMenu = (e: React.MouseEvent, id: string) => {
+    const n = byId.get(id);
+    if (!n) return;
+    if (!sel.has(id)) setSel(new Set([id]));
+    const key = keyAt(n.start);
+    const cur = spellPitch(n.pitch, key, { spell: n.spell });
+    const plain = spellPitch(n.pitch, key);
+    const items: MenuItem[] = [];
+    for (const d of [-1, 1]) {
+      const alt = withLetter(n.pitch, cur.letter + d);
+      if (Math.abs(alt.alter) > 2) continue;
+      const spell = alt.letter === plain.letter ? undefined : alt.letter;
+      items.push({
+        label: SC.spellAs(spelledName(alt).replace(/-?\d+$/, "")),
+        onClick: () => commit(clip.notes.map((x) => (x.id !== id ? x : spell !== undefined ? { ...unspell(x), spell } : unspell(x)))),
+      });
+    }
+    if (n.spell !== undefined) items.push({ label: SC.defaultSpelling, onClick: () => commit(clip.notes.map((x) => (x.id === id ? unspell(x) : x))) });
+    items.push({ kind: "sep" }, { label: SC.remove, onClick: () => commit(clip.notes.filter((x) => !(sel.has(x.id) || x.id === id))) });
+    menu.open(e, items);
+  };
+
+  // Zoomen: Ctrl/Cmd plus het wiel.
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      setPpq((p) => Math.max(24, Math.min(240, p * (e.deltaY < 0 ? 1.1 : 1 / 1.1))));
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
+
+  // Bij openen: links beginnen, de balken in beeld.
+  const placed = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    if (!el || placed.current === clip.id) return;
+    placed.current = clip.id;
+    el.scrollLeft = 0;
+    el.scrollTop = Math.max(0, TOP - 4 * SP);
+  });
+
+  // ------------------------------------------------------------ los venster
+  const winRef = useRef<HTMLDivElement>(null);
+  const mv = useRef<{ x: number; y: number; box: FloatBox } | null>(null);
+  const clampBox = (b: FloatBox): FloatBox => ({
+    w: Math.max(520, Math.min(window.innerWidth, b.w)),
+    h: Math.max(260, Math.min(window.innerHeight, b.h)),
+    x: Math.max(0, Math.min(window.innerWidth - 120, b.x)),
+    y: Math.max(0, Math.min(window.innerHeight - 40, b.y)),
+  });
+  const keepSize = () => {
+    const el = winRef.current;
+    if (!float || !el) return;
+    if (Math.abs(el.offsetWidth - float.w) > 2 || Math.abs(el.offsetHeight - float.h) > 2) onFloat(clampBox({ ...float, w: el.offsetWidth, h: el.offsetHeight }));
+  };
+  const popOut = () => {
+    const w = Math.min(window.innerWidth - 40, 1060);
+    onFloat(clampBox({ x: (window.innerWidth - w) / 2, y: Math.max(60, window.innerHeight * 0.18), w, h: 480 }));
+  };
+
+  // ------------------------------------------------------------ tekenen
+  const ink = (id: string) => (sel.has(id) ? "on" : byId.get(id)?.mute ? "mute" : "");
+  const drawn: React.ReactNode[] = [];
+  staves.forEach((st, si) => {
+    const yTop = yOf(si, 8);
+    const yBot = yOf(si, 0);
+    // Lijnen en een vlak om in te klikken.
+    drawn.push(
+      <rect key={`hit${si}`} className="schit" x={0} y={yOf(si, 14)} width={W} height={yOf(si, -6) - yOf(si, 14)} onPointerDown={(e) => downStaff(e, si, st.clef)} />,
+      <path key={`ln${si}`} className="scline" d={[0, 2, 4, 6, 8].map((k) => `M${SP} ${yOf(si, k)}H${W - SP}`).join("")} />,
+    );
+    layout.forEach((L, bi) => {
+      const b = bars[bi];
+      let x = L.x + 0.6 * SP;
+      if (bi === 0) {
+        drawn.push(<text key={`cl${si}`} className="scg" x={x} y={yOf(si, clefStep(st.clef))}>{GLYPH[st.clef]}</text>);
+        x += L.clefW;
+      }
+      if (L.keyNew) {
+        const ks = keySigSteps(L.key, st.clef);
+        ks.steps.forEach((step, k) =>
+          drawn.push(<text key={`ks${si}:${bi}:${k}`} className="scg" x={x + k * 1.1 * SP} y={yOf(si, step)}>{ks.sharps ? GLYPH.sharp : GLYPH.flat}</text>),
+        );
+        x += L.keyW;
+      }
+      if (L.meterNew) {
+        drawn.push(
+          <text key={`tn${si}:${bi}`} className="scg" x={x} y={yOf(si, 6)}>{digits(b.num)}</text>,
+          <text key={`td${si}:${bi}`} className="scg" x={x} y={yOf(si, 2)}>{digits(b.den)}</text>,
+        );
+      }
+      const bx = L.x + L.w;
+      drawn.push(<path key={`bl${si}:${bi}`} className={`scbar ${bi === bars.length - 1 ? "end" : ""}`} d={`M${bx} ${yTop}V${yBot}`} />);
+      drawEvents(st.bars[bi], si, bi);
+    });
+  });
+  if (staves.length === 2) {
+    // Piano: één streep over beide balken voor elke maat.
+    layout.forEach((L, bi) => drawn.push(<path key={`gb${bi}`} className="scbar" d={`M${L.x + L.w} ${yOf(0, 0)}V${yOf(1, 8)}`} />));
+    drawn.push(<path key="gbs" className="scbar" d={`M${SP} ${yOf(0, 8)}V${yOf(1, 0)}`} />);
+  }
+
+  function drawEvents(events: StaffEvent[], si: number, bi: number) {
+    const b = bars[bi];
+    const L = layout[bi];
+    // Waardestrepen: per groep één richting en één hoogte.
+    type Geo = { down: boolean; stemX: number; end: number; lo: number; hi: number };
+    const geo = new Map<StaffEvent, Geo>();
+    for (const e of events) {
+      if (!e.heads.length) continue;
+      const steps = e.heads.map((h) => h.step);
+      const lo = Math.min(...steps);
+      const hi = Math.max(...steps);
+      const x = xOfQ(b.start + e.at);
+      let end = e.down ? yOf(si, lo) + STEM : yOf(si, hi) - STEM;
+      if (e.down && end < yOf(si, 4)) end = yOf(si, 4);
+      if (!e.down && end > yOf(si, 4)) end = yOf(si, 4);
+      geo.set(e, { down: e.down, stemX: e.down ? x : x + HEAD, end, lo, hi });
+    }
+    const groups = new Map<number, StaffEvent[]>();
+    for (const e of events) if (e.beam !== undefined && e.heads.length) (groups.get(e.beam) ?? groups.set(e.beam, []).get(e.beam)!).push(e);
+    for (const g of groups.values()) {
+      const all = g.flatMap((e) => e.heads.map((h) => h.step));
+      const down = (Math.min(...all) + Math.max(...all)) / 2 >= 4;
+      let end = down ? -Infinity : Infinity;
+      for (const e of g) {
+        const G = geo.get(e)!;
+        const x = xOfQ(b.start + e.at);
+        G.down = down;
+        G.stemX = down ? x : x + HEAD;
+        end = down ? Math.max(end, yOf(si, G.lo) + STEM) : Math.min(end, yOf(si, G.hi) - STEM);
+      }
+      for (const e of g) geo.get(e)!.end = end;
+      // Balken: de eerste over de hele groep, de volgende tussen buren die er ook een hebben (anders een stompje).
+      const dir = down ? -1 : 1;
+      for (let lv = 1; lv <= 3; lv++) {
+        const y = end + dir * (lv - 1) * 0.75 * SP;
+        for (let k = 0; k < g.length; k++) {
+          const a = g[k];
+          if (levels(a.dur) < lv) continue;
+          const nb = g[k + 1];
+          const xa = geo.get(a)!.stemX;
+          if (nb && levels(nb.dur) >= lv) {
+            drawn.push(<path key={`bm${si}:${bi}:${a.at}:${lv}`} className="scbeam" d={`M${xa} ${y}L${geo.get(nb)!.stemX} ${y}v${dir * 0.5 * SP}L${xa} ${y + dir * 0.5 * SP}Z`} />);
+          } else if (lv > 1 && !(k > 0 && levels(g[k - 1].dur) >= lv)) {
+            const x2 = nb || k === 0 ? xa + SP : xa - SP;
+            drawn.push(<path key={`bs${si}:${bi}:${a.at}:${lv}`} className="scbeam" d={`M${xa} ${y}L${x2} ${y}v${dir * 0.5 * SP}L${xa} ${y + dir * 0.5 * SP}Z`} />);
+          }
+        }
+      }
+    }
+    // Triolen: een 3 boven de groep.
+    const trips = new Map<number, StaffEvent[]>();
+    for (const e of events) if (e.tuplet !== undefined) (trips.get(e.tuplet) ?? trips.set(e.tuplet, []).get(e.tuplet)!).push(e);
+    for (const [t, g] of trips) {
+      const xs = g.map((e) => xOfQ(b.start + e.at));
+      const tops = g.map((e) => (geo.get(e) ? Math.min(geo.get(e)!.end, yOf(si, geo.get(e)!.hi)) : yOf(si, 8)));
+      const y = Math.min(yOf(si, 8), ...tops) - 1.2 * SP;
+      drawn.push(<text key={`tp${si}:${bi}:${t}`} className="scg small" x={(Math.min(...xs) + Math.max(...xs) + HEAD) / 2} y={y} textAnchor="middle">{GLYPH.three}</text>);
+    }
+
+    events.forEach((e, k) => {
+      const x = xOfQ(b.start + e.at);
+      const key = `${si}:${bi}:${k}`;
+      if (!e.heads.length) {
+        const bv = baseOf(e.dur);
+        const glyph = e.bar ? REST[0][1] : (REST.find(([v]) => Math.abs(v - bv) < 1e-6) ?? REST[REST.length - 1])[1];
+        const rx = e.bar ? L.x + L.pre + (b.len * ppq) / 2 - 0.7 * SP : x;
+        drawn.push(<text key={`r${key}`} className="scg rest" x={rx} y={yOf(si, e.bar || bv >= 4 ? 6 : 4)}>{glyph}</text>);
+        if (!e.bar && isDotted(e.dur)) drawn.push(<text key={`rd${key}`} className="scg" x={rx + 1.6 * SP} y={yOf(si, 5)}>{GLYPH.dot}</text>);
+        return;
+      }
+      const G = geo.get(e)!;
+      const bv = baseOf(e.dur);
+      const glyph = bv >= 4 - 1e-6 ? GLYPH.whole : bv >= 2 - 1e-6 ? GLYPH.half : GLYPH.black;
+      const hw = bv >= 4 - 1e-6 ? 1.69 * SP : HEAD;
+      // Voortekens van boven naar beneden, elk een kolom verder naar links.
+      let col = 0;
+      for (const h of [...e.heads].sort((p, q) => q.step - p.step)) {
+        const hx = h.side ? (G.down ? x - hw : x + hw) : x;
+        for (const l of ledgers(h.step)) drawn.push(<path key={`lg${key}:${h.id}:${l}`} className="scledger" d={`M${hx - 0.4 * SP} ${yOf(si, l)}h${hw + 0.8 * SP}`} />);
+        if (h.acc) {
+          drawn.push(<text key={`ac${key}:${h.id}`} className={`scg ${ink(h.id)}`} x={x - 1.3 * SP - col * 1.1 * SP} y={yOf(si, h.step)}>{ACC[h.acc]}</text>);
+          col++;
+        }
+        drawn.push(
+          <text
+            key={`h${key}:${h.id}`}
+            className={`scg head ${ink(h.id)}`}
+            data-id={h.id}
+            data-n={spelledName(h.spelled)}
+            data-acc={h.acc ?? ""}
+            x={hx}
+            y={yOf(si, h.step)}
+            onPointerDown={(ev) => downHead(ev, h.id)}
+            onContextMenu={(ev) => headMenu(ev, h.id)}
+          >
+            {glyph}
+          </text>,
+        );
+        if (isDotted(e.dur)) drawn.push(<text key={`d${key}:${h.id}`} className="scg" x={x + hw + 0.4 * SP} y={yOf(si, h.step % 2 === 0 ? h.step + 1 : h.step)}>{GLYPH.dot}</text>);
+      }
+      if (bv < 4 - 1e-6) {
+        const y0 = G.down ? yOf(si, G.hi) : yOf(si, G.lo);
+        drawn.push(<path key={`st${key}`} className="scstem" d={`M${G.stemX} ${y0}V${G.end}`} />);
+        if (e.beam === undefined && levels(e.dur) > 0) {
+          drawn.push(<text key={`fl${key}`} className="scg" x={G.stemX - (G.down ? 0 : 0.06 * SP)} y={G.end}>{(G.down ? FLAG_DOWN : FLAG_UP)[levels(e.dur)]}</text>);
+        }
+      }
+      // Bogen naar het volgende stuk (ook over de maatstreep).
+      if (e.tie) {
+        const next = events[k + 1] ?? staves[si].bars[bi + 1]?.[0];
+        const nb = events[k + 1] ? b : bars[bi + 1];
+        if (next && nb) {
+          const x2 = xOfQ(nb.start + next.at) - 0.2 * SP;
+          for (const h of e.heads) {
+            const dy = G.down ? -0.7 * SP : 0.7 * SP;
+            const y = yOf(si, h.step) + dy;
+            const x1 = x + hw + 0.2 * SP;
+            drawn.push(<path key={`ti${key}:${h.id}`} className="sctie" d={`M${x1} ${y}Q${(x1 + x2) / 2} ${y + dy * 1.4} ${x2} ${y}Q${(x1 + x2) / 2} ${y + dy * 1.1} ${x1} ${y}Z`} />);
+          }
+        }
+      }
+    });
+  }
+
+  const STAFFS: StaffKind[] = ["auto", "treble", "bass", "grand", "guitar", "bassGuitar"];
+  const Q_LABEL: Record<number, string> = { 1: "1/4", 0.5: "1/8", 0.25: "1/16", 0.125: "1/32" };
+
+  return (
+    <div
+      ref={winRef}
+      className={`drumed proll score ${float ? "float" : ""}`}
+      style={float ? { left: float.x, top: float.y, width: float.w, height: float.h } : undefined}
+      onPointerUp={keepSize}
+    >
+      <div
+        className="dh"
+        onPointerDown={(e) => {
+          if (!float || e.button !== 0 || (e.target as HTMLElement).closest("button,select,input,label,.osel")) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          mv.current = { x: e.clientX, y: e.clientY, box: float };
+        }}
+        onPointerMove={(e) => {
+          const m = mv.current;
+          if (!m || !winRef.current) return;
+          winRef.current.style.left = `${m.box.x + e.clientX - m.x}px`;
+          winRef.current.style.top = `${m.box.y + e.clientY - m.y}px`;
+        }}
+        onPointerUp={(e) => {
+          const m = mv.current;
+          mv.current = null;
+          if (m) onFloat(clampBox({ ...m.box, x: m.box.x + e.clientX - m.x, y: m.box.y + e.clientY - m.y }));
+        }}
+      >
+        <span className="ttl">{track.name}</span>
+        {instrument}
+        <span className="sep" />
+        <span className="seg">
+          <button className="b dark" title={SC.roll} onClick={() => onView({ ...view, mode: undefined })}>{SC.roll}</button>
+          <button className="b dark on" title={SC.score}>{SC.score}</button>
+        </span>
+        <span className="seg" title={SC.staff}>
+          {STAFFS.map((k) => (
+            <button key={k} className={`b dark ${(score.staff ?? "auto") === k ? "on" : ""}`} onClick={() => onScore({ ...score, staff: k === "auto" ? undefined : k })}>{SC.staffs[k]}</button>
+          ))}
+        </span>
+        <span className="seg" title={SC.display}>
+          {Q_CHOICES.map((q) => (
+            <button key={q} className={`b dark ${set.q === q ? "on" : ""}`} onClick={() => onScore({ ...score, q })}>{Q_LABEL[q]}</button>
+          ))}
+          <button className={`b dark ${set.tuplets ? "on" : ""}`} title={SC.triplets} aria-pressed={set.tuplets} onClick={() => onScore({ ...score, tuplets: !set.tuplets })}>3</button>
+        </span>
+        <button className={`b dark ${set.clean ? "on" : ""}`} title={SC.clean} aria-pressed={set.clean} onClick={() => onScore({ ...score, clean: !set.clean })}>
+          <svg width="14" height="10" viewBox="0 0 14 10" aria-hidden><path d="M1 3h5M8 3h5M1 7h12" stroke="currentColor" strokeWidth="1.4" /></svg>
+        </button>
+        {sel.size ? <span className="prsel">{PR.notes(sel.size)}</span> : null}
+        <span className="sp" />
+        <button className="b dark" title={float ? s.dockBottom : s.popOut} onClick={() => (float ? onFloat(null) : popOut())}>{float ? "▁" : "⧉"}</button>
+        <button className="b dark" title={s.close} onClick={onClose}>×</button>
+      </div>
+      <div className="scbody" ref={bodyRef} tabIndex={0} title={SC.hint} onKeyDown={onKey}>
+        <svg width={W} height={H} onPointerMove={move} onPointerUp={up} style={{ ["--nc" as string]: track.color ?? "var(--hl)" }}>
+          {drawn}
+          <line ref={headRef} className="schead" x1={0} x2={0} y1={TOP - 5 * SP} y2={H - 2 * SP} style={{ display: "none" }} />
+        </svg>
+      </div>
+      <ContextMenu menu={menu.menu} onClose={menu.close} />
+    </div>
+  );
+}
