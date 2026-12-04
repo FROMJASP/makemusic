@@ -34,6 +34,7 @@ export const COMMANDS = [
   { id: "toggleNotes", group: "windows" },
   { id: "modulators", group: "windows" },
   { id: "sessionView", group: "windows" },
+  { id: "analyzer", group: "windows" },
   { id: "customizeLayout", group: "windows" },
   { id: "showHidden", group: "windows" },
   { id: "showAutomation", group: "windows" },
@@ -281,7 +282,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       zoomIn: ["Mod+]", "Mod+Shift+="], zoomOut: ["Mod+[", "Mod+-"], hotkeys: "Mod+/",
       split: "Mod+E", gridCycle: "Mod+Alt+G", groupTracks: "Mod+G", importAudio: "Mod+Shift+I", crossfade: "Mod+F", bounce: "Mod+Alt+B",
       toggleTracks: "Mod+Alt+T", inspector: ["I", "Mod+Alt+I"], togglePanel: "Mod+Alt+P", showHidden: "H", hideTrack: "Shift+H", toggleBrowser: "Mod+B",
-      lowLatency: "Mod+Alt+L", duplicate: "Mod+D", loopSelection: "Mod+L", autoFocus: "Alt+A", toggleNotes: "Mod+Alt+N", modulators: "Mod+Alt+M", sessionView: "Mod+Alt+J", clipGain: "Ctrl+Shift+-",
+      lowLatency: "Mod+Alt+L", duplicate: "Mod+D", loopSelection: "Mod+L", autoFocus: "Alt+A", toggleNotes: "Mod+Alt+N", modulators: "Mod+Alt+M", sessionView: "Mod+Alt+J", analyzer: "Mod+Alt+Y", clipGain: "Ctrl+Shift+-",
       // Nudge (stap 4 van docs/regions-ux.md): Alt+pijl verschuift, met Mod de inhoud, met Shift het begin, Mod+Shift het eind.
       nudgeLeft: "Alt+Left", nudgeRight: "Alt+Right", nudgeContentLeft: "Mod+Alt+Left", nudgeContentRight: "Mod+Alt+Right",
       nudgeStartLeft: "Alt+Shift+Left", nudgeStartRight: "Alt+Shift+Right", nudgeEndLeft: "Mod+Alt+Shift+Left", nudgeEndRight: "Mod+Alt+Shift+Right",
@@ -405,7 +406,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 22;
+export const TEMPLATE_REV = 23;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

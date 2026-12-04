@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.177.0",
+    title: "An analyzer for the master and every track",
+    items: [
+      "View > Analyzer (Cmd/Ctrl+Alt+Y) shows the spectrum with peak hold, the stereo image as a goniometer, and the correlation and width of your mix.",
+      "Watch the master, any track, or let it follow the track you select.",
+      "Everything comes straight from the audio engine while you play, so it shows exactly what you hear.",
+    ],
+    media: [{ src: "/devlog/analyzer.jpg", alt: "The analyzer with a spectrum, a goniometer and the correlation and width meters" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.176.0",
     title: "An EQ with eight bands",
     items: [

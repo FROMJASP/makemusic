@@ -164,6 +164,7 @@ import { PadTabs } from "./PadTabs";
 import { PitchEditor } from "./PitchEditor";
 import { SttProgress } from "./SttProgress";
 import { ModulatorWindow } from "./ModulatorWindow";
+import { AnalyzerWindow } from "./AnalyzerWindow";
 import { SessionWindow } from "./SessionWindow";
 import { TrackLane } from "./TrackLane";
 import { forwarders, liveSet } from "@/lib/latest";
@@ -5147,6 +5148,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   // Modulatoren (docs/modulators.md, modulators.ts): het venster; de modulatie zelf zit in buildSpec en de export.
   const [modOpen, setModOpen] = useState(false);
+  // Analyzer (docs/analyzer.md): spectrum, stereobeeld en correlatie van de master of een spoor, uit de motor.
+  const [anOpen, setAnOpen] = useState(false);
 
   // Spraak naar tekst (docs/stt.md, stt.ts): whisper.cpp in de app; het model bij eerste gebruik, met voortgang en
   // Annuleren; de zinnen als alinea's met een plek in de notitie Transcript (één undo-stap).
@@ -5761,6 +5764,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       insertTime: () => void timeEdit("insert"),
       newScratchPad: () => view === "edit" && padNew(),
       modulators: () => setModOpen((v) => !v),
+      analyzer: () => setAnOpen((v) => !v),
       sessionView: () => setSessOpen((v) => !v),
       transposeUp: () => transposeBy(1),
       transposeDown: () => transposeBy(-1),
@@ -8145,7 +8149,7 @@ tb("grid") && (
   chosenRef.current = chosen;
   const [chosenLive] = useState(() => liveSet(() => chosenRef.current));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, detached, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, beeps, videoWin, preKind, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, showExport, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, midiFxWin, artWin, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, undoOpen, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, openRegionFx, sessOpen, launches, sessRec, samplerOpen, headDrop, modOpen, sttP, pitchWin, tapMode, tapped, loopEdit, tbDrag, openFx, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
+  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, detached, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, beeps, videoWin, preKind, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, showExport, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, midiFxWin, artWin, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, undoOpen, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, openRegionFx, sessOpen, launches, sessRec, samplerOpen, headDrop, modOpen, anOpen, sttP, pitchWin, tapMode, tapped, loopEdit, tbDrag, openFx, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
   // Eén baan (docs/lanes-memo.md): getekend door TrackLane, gememoïseerd. De functies komen via `laneFwd` (altijd de
   // nieuwste), `chosen` is een levende set: zo lezen handlers van een baan die niet opnieuw rendert toch de stand van nu.
   function renderLane({ tr, i, depth }: (typeof editRows)[number], rowIx: number): React.ReactNode {
@@ -9796,6 +9800,7 @@ tb("grid") && (
           onClose={() => setModOpen(false)}
         />
       )}
+      {anOpen && <AnalyzerWindow tracks={tracks.map((t) => ({ id: t.id, name: t.name }))} selected={selected} onClose={() => setAnOpen(false)} />}
       {sttP && <SttProgress p={sttP} onCancel={() => void stt.cancel()} />}
       {pitchWin && (
         <PitchEditor

@@ -4,6 +4,8 @@
 import { newEffect } from "../src/lib/effects";
 import { EQ_DEFAULT, bandParams, cutResonanceDb, eqResponseDb, eqStages, isOldEq, upgradeEq, upgradeEqParams } from "../src/lib/eq";
 import type { SongData } from "../src/lib/song";
+import { fallTo, gonioPoint, holdPeaks, smooth } from "../src/lib/analyzer";
+import { correlation, logCurve, powDb, powerSpectrum, stereoWidth } from "../src/lib/spectrum";
 
 let failures = 0;
 function check(name: string, actual: unknown, expected: unknown) {
@@ -107,6 +109,44 @@ check("compressor onaangeroerd", tr.inserts![1].params, { threshold: -20 });
 check("region-effect omgezet", song.regions!.t[0].fx!.chain[0].params.b1freq, 150);
 check("master omgezet, lijn hernoemd", [song.mix!.masterInserts![0].params.b3gain, Object.keys(song.mix!.masterAutomation!)], [2, ["fx:e3:b3gain"]]);
 check("tweede keer: niets te doen", upgradeEq(song as Parameters<typeof upgradeEq>[0]), false);
+
+// Spectrum (spectrum.ts): een sinus van amplitude 1 precies op bin 64 van 1024 is 0 dB, amplitude 0,5 is -6,02 dB;
+// twee bins verder (Hann) bijna niets.
+const sine = (amp: number, bin: number, n = 1024) => Float64Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * bin * i) / n));
+near("sinus op volle sterkte: 0 dB", powDb(powerSpectrum(sine(1, 64))[64]), 0, 1e-9);
+near("sinus op halve sterkte: -6,02 dB", powDb(powerSpectrum(sine(0.5, 64))[64]), -6.0206, 1e-3);
+check("Hann: twee bins verder < -100 dB", powDb(powerSpectrum(sine(1, 64))[66]) < -100, true);
+// Kromme: 48 kHz, FFT 1024 (46,875 Hz per bin); bin 64 is 3000 Hz. Op 3 kHz 0 dB min de gladmaking (de bins 63 en 65
+// erbij zijn elk 1/4 van het vermogen, -6,02 dB: gemiddeld over drie bins (1 + 0,25 + 0,25) / 3 = 0,5, dus -3,01 dB).
+near("kromme op 3 kHz", logCurve(powerSpectrum(sine(1, 64)), 48000, 3, 3000 / 2, 3000 * 2, 0.05)[1], -3.0103, 0.01);
+// Stereo: mono, alleen links, tegengesteld.
+const a1 = sine(1, 10, 256);
+const neg = a1.map((v) => -v);
+const zero = new Float64Array(256);
+check("correlatie: mono, tegengesteld, stil", [correlation(a1, a1), correlation(a1, neg), correlation(zero, zero)].map((v) => Math.round(v * 1e9) / 1e9), [1, -1, 1]);
+check("breedte: mono, alleen links, tegengesteld, stil", [stereoWidth(a1, a1), stereoWidth(a1, zero), stereoWidth(a1, neg), stereoWidth(zero, zero)].map((v) => Math.round(v * 1e9) / 1e9), [0, 0.5, 1, 0]);
+
+// Analyzer (analyzer.ts), met de hand: goniometer, valtijd, piekhouder en de meter met een tijdconstante.
+check("goniometer: mono, links, rechts, tegengesteld", [gonioPoint(1, 1), gonioPoint(1, 0), gonioPoint(0, 1), gonioPoint(1, -1)], [[0, 1], [-0.5, 0.5], [0.5, 0.5], [-1, 0]]);
+// 24 dB per seconde, een halve seconde: hooguit 12 dB omlaag, omhoog meteen.
+const cur = Float64Array.from([0, -10]);
+fallTo(cur, [-20, -5], 0.5, 24);
+check("valtijd: eerste halve seconde", [...cur], [-12, -5]);
+fallTo(cur, [-20, -5], 0.5, 24);
+check("valtijd: tweede halve seconde (niet onder wat er is)", [...cur], [-20, -5]);
+// Piek -6 dB, daarna -30: 1,5 s blijven staan, dan 12 dB per seconde, nooit onder -30.
+const pk = Float64Array.from([-6]);
+const age = Float64Array.from([0]);
+const seq: number[] = [];
+for (let i = 0; i < 4; i++) {
+  holdPeaks(pk, age, [-30], 1, 1.5, 12);
+  seq.push(pk[0]);
+}
+check("piekhouder: staan, zakken, vloer", seq, [-6, -12, -24, -30]);
+holdPeaks(pk, age, [-3], 1, 1.5, 12);
+check("piekhouder: hogere waarde zet hem meteen", [pk[0], age[0]], [-3, 0]);
+near("meter: na tau 63,2%", smooth(0, 1, 0.3, 0.3), 1 - Math.exp(-1), 1e-12);
+near("meter: 1 - 1/e", smooth(0, 1, 0.3, 0.3), 0.6321206, 1e-6);
 
 if (failures) {
   console.log(`\nEQ: ${failures} fout(en)`);

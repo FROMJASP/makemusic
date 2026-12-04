@@ -953,6 +953,13 @@ nooit een tweede.
   canvas buiten React, punten slepen, wiel Q, dubbelklik band aan/uit, getallen slepen of typen, automation volgt en
   schrijft mee. Testen: `verify-eq.ts`, `verify:parity` variant `eq` (en `effecten`/`automation` bit voor bit gelijk na
   het omzetten), `cargo test -p ohmydaw-engine fx:: scope::`, `.qa-out/site/eq.mjs` (`DEVLOG=1`).
+- **Analyzer** (4-12-2026, app 0.177.0, alles in `docs/analyzer.md`; effectenlijst stap 2): venster `AnalyzerWindow.tsx`
+  (`analyzer.css`, `src/i18n/analyzer.ts`), commando `analyzer` (OhMyDAW Mod+Alt+Y, View, macOS-menu; TEMPLATE_REV 23).
+  Bron: Master, "Selected track" (volgt de keuze) of een spoor, per computer in `ohmydaw-analyzer`. Spectrum (1/12 octaaf,
+  0 tot -90 dBFS) met piekhouder, goniometer (mono recht omhoog), correlatie en breedte. Monsters uit de motor via
+  `watchScope` (dezelfde aftakking als de EQ); één beeldlus buiten React, getallen via `textContent`. Rekenwerk in
+  `src/lib/analyzer.ts` (`gonioPoint`, `fallTo`, `holdPeaks`, `smooth`) en `spectrum.ts` (`correlation`, `stereoWidth`),
+  met de hand nagerekend in `verify-eq.ts`. Test: `.qa-out/site/analyzer.mjs` (`DEVLOG=1`).
 - **A/B per insert** (3-12-2026, app 0.72.0, zoals Ableton 12.3): `src/lib/abCompare.ts` (`abSwitch`, `abSelect`,
   `abCopy`), `Effect.ab` = `{ on, other: { params, state } }`; wat klinkt blijft in `params`/`state`, dus motor, export en
   automation merken niets (freeze: `noState` slaat `ab` over). Kleine A|B plus kopieerknop in de kop van `FxWindow`
@@ -1970,6 +1977,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/architectuur.md` | de ombouw naar desktop-DAW met notatie en tab |
 | `docs/zware-sessies.md` | plan (3-12-2026): 100+ mics en plug-ins soepel (per kanaal opnemen, streamen, alle kernen, plug-ins per keten) en de studio in de app; stappen 0 tot 9 |
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
+| `docs/analyzer.md` | de analyzer: bron, spectrum, goniometer, correlatie en breedte, ballistiek |
 | `docs/eq.md` | de EQ met acht banden: parameters, rekenen in browser en motor, oude projecten omzetten, spectrum uit de motor |
 | `docs/vensters.md` | meer vensters: Edit en Mix los en meerdere tegelijk, het hoofdvenster als baas, de gemeten kosten |
 | `docs/offline.md` | freeze, bounce in place en audio bewerken (AudioSuite): hoe en waar |

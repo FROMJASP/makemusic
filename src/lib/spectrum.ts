@@ -108,3 +108,17 @@ export function correlation(l: ArrayLike<number>, r: ArrayLike<number>): number 
   }
   return ll > 1e-12 && rr > 1e-12 ? lr / Math.sqrt(ll * rr) : 1;
 }
+
+/** Hoe breed: het deel van het vermogen dat in het zijsignaal zit, S² / (M² + S²) met M = (L + R) / 2 en S = (L - R) / 2.
+ * 0 mono, 0,5 los van elkaar (of alleen links), 1 tegengesteld; stilte telt als 0. */
+export function stereoWidth(l: ArrayLike<number>, r: ArrayLike<number>): number {
+  let mm = 0;
+  let ss = 0;
+  for (let i = 0; i < l.length; i++) {
+    const m = (l[i] + r[i]) / 2;
+    const s = (l[i] - r[i]) / 2;
+    mm += m * m;
+    ss += s * s;
+  }
+  return mm + ss > 1e-12 ? ss / (mm + ss) : 0;
+}
