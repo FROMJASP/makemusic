@@ -35,8 +35,11 @@ motorwijziging.
 
 In de knop zien hoe hij beweegt kan sinds 0.148.0: `setModLanes` in autoLive.ts krijgt de lijnen met de modulatie erin
 (alleen om te tonen, `modDisplay` in EditWindow, opnieuw alleen als het project verandert); `displayOf` neemt die voor de
-echte lijn, `consumes` kijkt alleen naar de echte lijnen, dus slepen zet nog steeds de eigen stand van de knop. Niet in
-het losse Mix-venster (dat krijgt de lijnen van het hoofdvenster).
+echte lijn, `consumes` kijkt alleen naar de echte lijnen, dus slepen zet nog steeds de eigen stand van de knop. Het
+losse Mix-venster sinds 0.203.0 ook: elke strook krijgt naast `lanes` de lijnen om te tonen (`RemoteStrip.shown`, met
+modulatoren en VCA's) en wat de VCA's bij het volume optellen (`vca`); RemoteMix geeft ze aan `setModLanes` en
+`setVcaOffsets`. Daarvoor stonden gemoduleerde knoppen daar stil. Test: `.qa-out/site/modremote.mjs`; de fader die een
+envelope volgt staat in `.qa-out/site/modulators.mjs`.
 
 Nog niet: een envelope op noten of op het geluid van een spoor (follower), modulatoren
 op instrument-plug-ins van anderen, het afspelen in de browser zonder app (de browserstudio krijgt geen nieuwe

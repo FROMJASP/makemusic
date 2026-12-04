@@ -16,7 +16,7 @@ import { FxWindow } from "./FxWindow";
 import { useHotkeys } from "./Hotkeys";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { addSendMenu, sendMenu, type SendOp } from "./sendMenu";
-import { setAutoBar, setAutoLanes, setAutoPlaying, setTouchSink } from "@/lib/autoLive";
+import { setAutoBar, setAutoLanes, setAutoPlaying, setModLanes, setTouchSink, setVcaOffsets } from "@/lib/autoLive";
 import type { AutoMode } from "@/lib/automation";
 import { autoModeItem } from "./autoModeMenu";
 
@@ -38,6 +38,7 @@ export function RemoteMix({ lang }: { lang: Lang }) {
   const menuReq = useRef<{ req: number; x: number; y: number; id: string; which: "add" | "fx" | "track" | "inst" | "out"; fx?: string; anchor: Element | null } | null>(null);
   const menuReplyRef = useRef<(req: number, items: RemoteItem[]) => void>(() => {});
   const reqSeq = useRef(0);
+  const shownKey = useRef("");
 
   useEffect(() => {
     if (!song) return;
@@ -48,6 +49,14 @@ export function RemoteMix({ lang }: { lang: Lang }) {
         // Automation: de knoppen hier volgen dezelfde lijnen als in het hoofdvenster.
         const own = msg.strips.filter((x) => x.autoMode);
         setAutoLanes(Object.fromEntries(own.map((x) => [x.id, x.lanes ?? null])), Object.fromEntries(own.map((x) => [x.id, x.autoMode as AutoMode])));
+        // Modulatoren en VCA's: de knoppen bewegen mee zoals in het hoofdvenster (alleen tonen).
+        setVcaOffsets(Object.fromEntries(msg.strips.filter((x) => x.vca !== undefined).map((x) => [x.id, x.vca!])));
+        const shown = Object.fromEntries(msg.strips.filter((x) => x.shown).map((x) => [x.id, x.shown]));
+        const key = JSON.stringify(shown);
+        if (key !== shownKey.current) {
+          shownKey.current = key;
+          setModLanes(shown);
+        }
       }
       if (msg.t === "meters") {
         meters.current = msg.m;

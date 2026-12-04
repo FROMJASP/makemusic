@@ -1086,6 +1086,8 @@ nooit een tweede.
   als er modulatoren zijn). Een nieuwe plek die automation leest: daar ook `withModulators`. Test:
   `scripts/verify-modulators.ts`, `.qa-out/site/modulators.mjs`. TEMPLATE_REV 21. Knoppen bewegen mee sinds 0.148.0:
   `setModLanes` (autoLive.ts, alleen tonen; `consumes` negeert ze), gevoed met `modDisplay` (useMemo op data) in `feedAutoLive`.
+  Het losse Mix-venster sinds 0.203.0: `RemoteStrip.shown` (lijnen met modulatoren en VCA's) en `vca` (offset), RemoteMix
+  zet ze met `setModLanes`/`setVcaOffsets`. Test `.qa-out/site/modremote.mjs`.
 - **Session View** (4-12-2026, app 0.149.0, alles in `docs/sessionview.md`; zoals Ableton): venster `SessionWindow.tsx`
   (Mod+Alt+J, View, commando `sessionView`, TEMPLATE_REV 22), `SongData.session` (scènes, vakken per spoor met een region of
   MIDI-blok, `bars` hele maten). "Send to session" in het region- en MIDI-blokmenu (`sendToSession`, `firstFree`). Starts

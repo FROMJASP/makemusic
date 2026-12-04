@@ -10,6 +10,9 @@ export interface RemoteStrip {
   /** Automation: de modus en de lijnen van dit spoor (of de master), zodat de knoppen hier meebewegen. */
   autoMode?: import("./automation").AutoMode;
   lanes?: import("./automation").Automation | null;
+  /** Alleen tonen: de lijnen met modulatoren en VCA's erin (setModLanes), en wat de VCA's bij het volume optellen. */
+  shown?: import("./automation").Automation;
+  vca?: readonly import("./automation").AutoPoint[] | number;
   name: string;
   color: string;
   db: number;

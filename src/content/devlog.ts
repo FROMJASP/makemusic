@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.203.0",
+    title: "Modulated knobs move in the separate Mix window too",
+    items: [
+      "A knob or fader with an LFO or envelope on it now moves in the Mix window on your second screen, just like in the main window. The same goes for faders of VCA members.",
+    ],
+    media: [{ src: "/devlog/modremote.jpg", alt: "The separate Mix window with a pan knob turned by an LFO" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.202.0",
     title: "Detect tempo knows the time signature",
     items: [

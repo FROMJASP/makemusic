@@ -8171,11 +8171,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       sends: sendViews(tr), targets: sendTargets(tr.id), aux: isAux(data, tr),
       ...(freezeState(tr) ? { frozen: freezeState(tr)! } : {}),
       autoMode: autoModeOf(tr.id), lanes: lanesNow(tr.id) ?? null,
+      ...(vcaDisplay.lanes[tr.id] ? { shown: vcaDisplay.lanes[tr.id] } : {}),
+      ...(vcaDisplay.offsets[tr.id] !== undefined ? { vca: vcaDisplay.offsets[tr.id] } : {}),
     })),
     {
       id: "__master", name: s.master, color: "#e4e4e4", db: data.mix?.masterDb ?? 0, pan: null, kind: "master", output: s.out, muted: false, soloed: false,
       inserts: insertsOf("__master"),
       autoMode: autoModeOf("__master"), lanes: lanesNow("__master") ?? null,
+      ...(vcaDisplay.lanes.__master ? { shown: vcaDisplay.lanes.__master } : {}),
     },
   ];
   const remoteKey = JSON.stringify([title, recording, remoteStrips]);

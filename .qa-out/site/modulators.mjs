@@ -101,6 +101,18 @@ await p.mouse.up();
 await settle();
 m = await modsOf();
 ok("envelope op volume", m.length === 2 && m[1].target === "volume" && m[1].kind === "env", JSON.stringify(m.map((x) => [x.target, x.kind])));
+// De fader laat de envelope zien (elke kwart maat, -6 dB, aanzet 10 ms, uitklinken 200 ms; bij 120 is een maat 2 s):
+// op maat 0,05 (0,1 s) staat hij op -6 * (1 - 0,09 / 0,2) = -3,3 dB, op maat 0,2 (0,4 s) weer op 0 dB.
+const faderAt = async (bar) => {
+  await p.keyboard.down("Alt");
+  await p.mouse.click(L.x + barW * bar, rb.y + rb.height / 2);
+  await p.keyboard.up("Alt");
+  await settle();
+  return Number(await fader.locator(".knob").first().evaluate((e) => getComputedStyle(e).getPropertyValue("--p")));
+};
+const f1 = await faderAt(0.05);
+const f2 = await faderAt(0.2);
+ok("fader beweegt mee", Number.isFinite(f1) && Number.isFinite(f2) && f1 < f2 - 0.01, `${f1} ${f2}`);
 if (process.env.DEVLOG) await win.screenshot({ path: "public/devlog/modulators.jpg", quality: 85 });
 await win.locator(".modrow button[aria-label='Remove']").first().click();
 await settle();
