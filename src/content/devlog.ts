@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.150.0",
+    title: "Scripts: your own actions in JavaScript",
+    items: [
+      "Open the keyboard shortcuts (Cmd+/) and scroll to Scripts: write a few lines of JavaScript that change your project, like renaming, coloring or muting tracks and regions, or moving notes. Run it with the play button or give it its own key.",
+      "A script works on a copy of your project, without internet, and is stopped after 5 seconds. What it changed is one undo step. Four examples to start from are included.",
+    ],
+    media: [{ src: "/devlog/scripts.jpg", alt: "The Scripts section in the keyboard shortcuts window, with a script being edited" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.149.0",
     title: "Session View: clips and scenes that start on the bar",
     items: [

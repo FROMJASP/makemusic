@@ -1,0 +1,21 @@
+// Teksten van de scripts (docs/scripting.md). Alleen Engels, zo kort mogelijk.
+export const SCR = {
+  title: "Scripts",
+  hint: "JavaScript on a copy of the project, without network; one undo step",
+  run: "Run",
+  edit: "Edit",
+  add: "+ New script",
+  newName: "New script",
+  newCode: "// project is a copy of this project; ohmydaw has tracks(), track(name), addTrack(name), regions(id), midiClips(id), selection, uid()\n// log(...) shows a line when the script is done\n",
+  save: "Save",
+  del: "Delete",
+  delAsk: (n: string) => `Delete the script "${n}"?`,
+  cancel: "Cancel",
+  key: "Click and press a key",
+  press: "Press a key",
+  noKey: "No key",
+  taken: (cmd: string) => `Already used by ${cmd}`,
+  noProject: "Open a project to run a script",
+  done: (n: string) => `${n}: done`,
+  failed: (n: string, e: string) => `${n}: ${e}`,
+};

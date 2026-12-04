@@ -7,6 +7,7 @@
 // eigen set kan kiezen. Het rekenwerk staat in src/lib/hotkeys.ts.
 
 import { MouseMappings } from "./MouseMappings";
+import { ScriptsSection } from "./ScriptsSection";
 import { AppMenu } from "./AppMenu";
 import { Select } from "./Select";
 import { askConfirm, DialogHost } from "./Dialog";
@@ -719,6 +720,7 @@ export function HotkeysPanel({ s }: { s: StudioDict }) {
         ))}
         <MidiMappings s={s} />
         <MouseMappings mac={api.mac} />
+        <ScriptsSection mac={api.mac} commandFor={api.commandFor} cmdName={(c) => s.cmds[c]} />
         <section>
           <h3>{s.cmdGroups.fixed}</h3>
           <div className="row"><span>{s.hkTypeChord}</span><span className="key fixed">A … G</span></div>

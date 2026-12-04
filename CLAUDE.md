@@ -968,6 +968,14 @@ nooit een tweede.
   gaat het nieuwe arrangement meteen naar de motor. ● (`sessRec`): bij Stop of eind legt `sessionStop` dezelfde rekensom
   vast tot de maat van de stop, één undo "Session record". Alleen met de motor. `verify:parity` variant `session`,
   `scripts/verify-sessionview.ts`, `.qa-out/site/sessionview.mjs` (`DEVLOG=1`).
+- **Scripts** (4-12-2026, app 0.150.0, alles in `docs/scripting.md`; zoals ReaScript, in JavaScript): sectie Scripts in het
+  sneltoetsenvenster (`ScriptsSection.tsx`): ▶, een toets per script (een toets van een commando wordt geweigerd), code
+  bewerken, + New script; per computer in `ohmydaw-scripts`, vier voorbeelden (`EXAMPLES`). `src/lib/scripting.ts`:
+  `runScript` draait in een blob-worker waaruit `BLOCKED` (fetch, XHR, WebSocket, importScripts, Worker, navigator ...) ook
+  van de prototypes is weggehaald, code met `import` geweigerd, na 5 s gestopt; het script krijgt een kopie (`project`) en
+  `ohmydaw` (API_SRC, als tekst zodat Node dezelfde code draait). `checkResult` controleert de uitkomst, dan één
+  `update(..., "Script: <naam>")` (`runUserScript` in EditWindow, `ScriptHost.tsx` meldt zich via `setScriptHost` en luistert
+  naar de toetsen). Een nieuwe API-functie: in API_SRC en de docs. Test: `scripts/verify-scripting.ts`, `.qa-out/site/scripting.mjs`.
 - **Automation-stand** (3-12-2026, zoals Bitwig 6): commando `autoFocus` (OhMyDAW-set Alt+A, View > "Automation follows
   touch", ook in het macOS-menu). `src/lib/autoFocus.ts`: `focusOf` maakt van een lijn een parameter los van het spoor
   (volume, pan, send naar hetzelfde doel, de n-de compressor enz.), `focusLanes` geeft per spoor de lijn. In EditWindow

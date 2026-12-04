@@ -162,6 +162,9 @@ import { PitchEditor } from "./PitchEditor";
 import { SttProgress } from "./SttProgress";
 import { ModulatorWindow } from "./ModulatorWindow";
 import { SessionWindow } from "./SessionWindow";
+import { ScriptHost } from "./ScriptHost";
+import { SCR } from "@/i18n/scripting";
+import { runScript, type UserScript } from "@/lib/scripting";
 import { SV } from "@/i18n/sessionView";
 import { ARRANGEMENT, bakeLaunches, clipFromMidi, clipFromRegion, emptySession, firstFree, nextBar, type Launch, type Session } from "@/lib/sessionView";
 import { withModulators } from "@/lib/modulators";
@@ -4891,6 +4894,20 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setNotice(SV.sent(tracks.find((t) => t.id === trackId)?.name ?? ""));
   }
 
+  // Scripts (docs/scripting.md, scripting.ts): een kopie van het project in een worker, de uitkomst als één undo-stap.
+  async function runUserScript(sc: UserScript) {
+    const ctx = { selection: { tracks: [...chosen], from: sel?.from ?? null, to: sel?.to ?? null, cursor } };
+    const res = await runScript(sc.code, dataRef.current, ctx);
+    if (!res.ok) return setNotice(SCR.failed(sc.name, res.error));
+    const next = res.song as unknown as Record<string, unknown>;
+    update((d) => {
+      const o = d as unknown as Record<string, unknown>;
+      for (const k of Object.keys(o)) if (!(k in next)) delete o[k];
+      Object.assign(o, next);
+    }, `Script: ${sc.name}`);
+    setNotice(res.logs.length ? `${sc.name}: ${res.logs.slice(-3).join(" / ")}` : SCR.done(sc.name));
+  }
+
   // Modulatoren (docs/modulators.md, modulators.ts): het venster; de modulatie zelf zit in buildSpec en de export.
   const [modOpen, setModOpen] = useState(false);
 
@@ -9338,6 +9355,7 @@ tb("grid") && (
           />
         );
       })()}
+      {!follower && <ScriptHost run={(sc) => void runUserScript(sc)} />}
       {sessOpen && (() => {
         const sess = data.session ?? emptySession();
         const active: Record<string, string | null> = {};
