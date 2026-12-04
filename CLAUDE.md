@@ -648,6 +648,13 @@ nooit een tweede.
   Mod+Shift+Backspace, Logic Ctrl+Cmd+Z en Ctrl+Cmd+X, REAPER Mod+Alt+Shift+I en Mod+Delete (TEMPLATE_REV 19).
   `templateBindings` laat buiten de Mac een Cmd+Ctrl-toets vallen als hij als Mod op een toets van een ander commando
   komt (Logic op Undo). macOS-menu Edit en het regionmenu. Test: `.qa-out/site/timeedit.mjs` (`DEVLOG=1`).
+  **Stap 9** in deze volgorde (uitleg in `docs/regions-ux.md`): transpose, razor, muis per handeling, scrubben, effecten
+  per region. **9a, transpose per stuk** (app 0.110.0): `src/lib/transpose.ts` (`transposeNotes`, `transposeClip`; in
+  `verify:theory` met `scripts/verify-transpose.ts`). Rij Pitch in Spot (`parseSemitones`, undo "Spot transpose").
+  `transposeBy` in EditWindow: gekozen regions krijgen `setPitch`, gekozen MIDI-blokken (niet op een drumkit) schuiven
+  hun noten en lusrondes. Commando's `transposeUp`/`transposeDown`/`transposeOctUp`/`transposeOctDown`: OhMyDAW en Logic
+  Alt+Up/Down (Shift een octaaf), REAPER Num9/Num3 (Mod een octaaf), TEMPLATE_REV 20; macOS-menu Edit.
+  Test: `.qa-out/site/transpose.mjs` (`DEVLOG=1`).
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

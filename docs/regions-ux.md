@@ -93,6 +93,15 @@ Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templa
    (stap 5) nog liet liggen (markers, tempo, automation) doe je hiermee over het hele stuk.
 9. Later: razor-gebieden zoals REAPER, effecten per region, transpose per region, muis per handeling instelbaar
    (past bij de sneltoetsen-templates), scrubben.
+   **Volgorde** (4-12-2026, anders dan de opdracht): eerst **transpose per region** (9a), want het meeste bestond al
+   (`Region.pitch`, de motor, Transpose in het regionmenu) en alleen het veld in Spot, de toetsen en MIDI-blokken
+   ontbraken. Dan **razor-gebieden** (9b, alleen scherm en data), dan **muis per handeling** (9c: alleen scherm, en hij
+   moet de zones en sleepacties kennen die er na razor zijn), dan **scrubben** (9d, de motor), en als laatste
+   **effecten per region** (9e): de grootste, want motor, export, freeze en `verify:parity` moeten allemaal mee.
+   - 9a gebouwd 0.110.0 (`transpose.ts`): Pitch in Spot (typen zoals het regionmenu: 3, -5, 0.5, 2 st 30 c), commando's
+     `transposeUp`/`transposeDown` (halve toon) en `transposeOctUp`/`transposeOctDown` op de gekozen regions en
+     MIDI-blokken. Een MIDI-blok heeft geen eigen transpositie (dat zou in `midi.ts` moeten, van de piano roll), dus
+     daar schuiven de noten zelf, ook die van elke lusronde; een drumkit-spoor niet. Vergrendeld blijft staan.
 
 Hetzelfde geldt voor MIDI-blokken en drumblokken: fades vallen weg, de rest (kleur, slip, nudge, bewerkstanden,
 groepen, tijd invoegen) moet daar precies zo werken.

@@ -5,6 +5,7 @@ export const SPOT = {
   length: "Length",
   offset: "Offset",
   gain: "Gain",
+  pitch: "Pitch",
   nudge: "Nudge",
   many: (n: number) => `${n} selected`,
 };

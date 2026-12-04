@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.110.0",
+    title: "Transpose regions and clips with a key",
+    items: [
+      "Select regions or MIDI clips and press Alt+Up or Alt+Down to transpose them a semitone, with Shift an octave. Audio keeps its timing; MIDI clips move their notes.",
+      "The inspector shows the pitch of the selected region next to its start, length and gain. Type a value like -5, 7 or 2 st 30 c.",
+    ],
+    media: [{ src: "/devlog/transpose.jpg", alt: "A region transposed down five semitones, with Pitch -5 in the inspector" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.108.0",
     title: "Insert and remove time",
     items: [

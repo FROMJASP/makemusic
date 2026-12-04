@@ -146,6 +146,7 @@ import { MidiFxWindow } from "./MidiFxWindow";
 import { MFX } from "@/i18n/midiFx";
 import { bakeMidiFx, hasMidiFx } from "@/lib/midiFx";
 import { timeMap, type TimeMap } from "@/lib/tempoMap";
+import { transposeClip } from "@/lib/transpose";
 import { insertTime, rangeAfterInsert, rangeAfterRemove, removeTime, wholeBars } from "@/lib/timeEdit";
 import { keyAtBar, keySegments } from "@/lib/keySnap";
 import { detectChordsInWorker } from "@/lib/chordWorker";
@@ -4328,6 +4329,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             edit((x) => regionGain(x, v), "Spot gain");
             return true;
           } : undefined },
+          { key: "pitch", label: SPOT.pitch, value: pitchLabel(r.pitch ?? 0), set: can ? (t) => {
+            const v = parseSemitones(t);
+            if (v === null || !Number.isFinite(v)) return false;
+            edit((x) => setPitch(x, v), "Spot transpose");
+            return true;
+          } : undefined },
         ],
       };
     }
@@ -4497,6 +4504,24 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setSelRegion({ trackId: g.trackId, id: nid });
       await refreshTakes();
     }
+  }
+
+  /** De gekozen regions (hun `pitch`) en MIDI-blokken (de noten) `st` halve tonen op of neer; een drumkit niet. */
+  function transposeBy(st: number) {
+    const { regions, clips } = pickedPieces();
+    if (!regions.size && !clips.size) return;
+    update((d) => {
+      const first = tracksOf(d)[0]?.id ?? firstTrackId;
+      for (const [tid, ids] of regions) {
+        const list = regionsOf(d, takesRef.current, tid, first);
+        d.regions = { ...(d.regions ?? {}), [tid]: list.map((x) => (ids.includes(x.id) && !x.locked ? setPitch(x, (x.pitch ?? 0) + st) : x)) };
+      }
+      for (const [tid, ids] of clips) {
+        const tr = tracksOf(d).find((t) => t.id === tid);
+        if (!d.midiClips?.[tid] || (tr && instrumentOf(tr, d)?.type === "drums")) continue;
+        d.midiClips = { ...d.midiClips, [tid]: d.midiClips[tid].map((c) => (ids.includes(c.id) ? transposeClip(c, st) : c)) };
+      }
+    }, "Transpose");
   }
 
   /** Tijd invoegen of weghalen over het hele stuk (stap 8 van docs/regions-ux.md, timeEdit.ts): hele maten, één undo-stap. */
@@ -4864,6 +4889,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       joinRegions: () => void joinSelected(),
       trimToSelection: () => trimToSelection(),
       insertTime: () => void timeEdit("insert"),
+      transposeUp: () => transposeBy(1),
+      transposeDown: () => transposeBy(-1),
+      transposeOctUp: () => transposeBy(12),
+      transposeOctDown: () => transposeBy(-12),
       removeTime: () => void timeEdit("remove"),
       trimStartToCursor: () => trimToCursor("start"),
       trimEndToCursor: () => trimToCursor("end"),

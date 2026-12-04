@@ -87,6 +87,10 @@ export const COMMANDS = [
   { id: "trimToSelection", group: "edit" },
   { id: "insertTime", group: "edit" },
   { id: "removeTime", group: "edit" },
+  { id: "transposeUp", group: "edit" },
+  { id: "transposeDown", group: "edit" },
+  { id: "transposeOctUp", group: "edit" },
+  { id: "transposeOctDown", group: "edit" },
   { id: "trimStartToCursor", group: "edit" },
   { id: "trimEndToCursor", group: "edit" },
   { id: "nextTransient", group: "edit" },
@@ -289,6 +293,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       joinRegions: "Mod+J", trimToSelection: "Alt+T", trimStartToCursor: "Alt+[", trimEndToCursor: "Alt+]", nextTransient: ".", prevTransient: ",",
       // Tijd invoegen en weghalen over het hele stuk (zoals Ableton).
       insertTime: "Mod+I", removeTime: "Mod+Shift+Backspace",
+      // Transponeren van de gekozen regions en blokken (zoals Logic); met Shift een octaaf.
+      transposeUp: "Alt+Up", transposeDown: "Alt+Down", transposeOctUp: "Alt+Shift+Up", transposeOctDown: "Alt+Shift+Down",
     },
   },
   protools: {
@@ -334,6 +340,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       joinRegions: "Mod+J", trimStartToCursor: "Alt+[", trimEndToCursor: "Alt+]",
       // Insert Silence Between Locators en Cut Section Between Locators.
       insertTime: "Mod+Ctrl+Z", removeTime: "Mod+Ctrl+X",
+      // Transpose Region/Event +1/-1 Semitone en +12/-12.
+      transposeUp: "Alt+Up", transposeDown: "Alt+Down", transposeOctUp: "Alt+Shift+Up", transposeOctDown: "Alt+Shift+Down",
     },
   },
   ableton: {
@@ -374,6 +382,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       nextTransient: "Tab", prevTransient: "Shift+Tab",
       // Remove contents of time selection (moving later items); Insert empty space heeft geen standaardtoets.
       insertTime: "Mod+Alt+Shift+I", removeTime: "Mod+Delete",
+      // Item properties: Pitch item up/down one semitone (Num9/Num3) en een octaaf (Mod+Num9/Num3).
+      transposeUp: "Num9", transposeDown: "Num3", transposeOctUp: "Mod+Num9", transposeOctDown: "Mod+Num3",
     },
   },
 };
@@ -392,7 +402,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 19;
+export const TEMPLATE_REV = 20;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen
