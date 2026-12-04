@@ -6,6 +6,7 @@
 // elders speelt het weer op de master. Een groep zit nooit in een groep, dus een
 // groep landt alleen tussen rijen op het bovenste niveau, met al zijn leden mee.
 
+import { isBox } from "./folders";
 import type { TrackSpec } from "./song";
 
 export interface OrderedTrack {
@@ -17,14 +18,14 @@ export interface OrderedTrack {
 }
 
 export function orderOf(list: TrackSpec[]): OrderedTrack[] {
-  const groups = new Set(list.filter((t) => t.kind === "group").map((t) => t.id));
-  const groupOf = (t: TrackSpec) => (t.kind !== "group" && t.group && groups.has(t.group) ? t.group : null);
+  const groups = new Set(list.filter((t) => isBox(t)).map((t) => t.id));
+  const groupOf = (t: TrackSpec) => (!isBox(t) && t.group && groups.has(t.group) ? t.group : null);
   return list
     .map((tr, i) => ({ tr, i }))
     .filter(({ tr }) => !groupOf(tr))
     .flatMap(({ tr, i }) => [
       { tr, i, depth: 0 as const, hidden: false },
-      ...(tr.kind === "group"
+      ...(isBox(tr)
         ? list
             .map((m, j) => ({ tr: m, i: j, depth: 1 as const, hidden: !!tr.collapsed }))
             .filter(({ tr: m }) => groupOf(m) === tr.id)
@@ -36,7 +37,7 @@ export function orderOf(list: TrackSpec[]): OrderedTrack[] {
 export function moveTo(list: TrackSpec[], id: string, k: number): TrackSpec[] {
   const me = list.find((t) => t.id === id);
   if (!me) return list;
-  const isGroup = me.kind === "group";
+  const isGroup = isBox(me);
   const rest = orderOf(list).filter((o) => !o.hidden && o.tr.id !== id && !(isGroup && o.tr.group === id));
   let at = Math.max(0, Math.min(rest.length, Math.round(k)));
   if (isGroup) while (rest[at] && rest[at].depth === 1) at++;
@@ -44,7 +45,7 @@ export function moveTo(list: TrackSpec[], id: string, k: number): TrackSpec[] {
   const prev = rest[at - 1];
   const moved: TrackSpec = { ...me };
   if (!isGroup) {
-    const join = next?.depth === 1 ? next.tr.group : prev?.tr.kind === "group" && !prev.tr.collapsed ? prev.tr.id : undefined;
+    const join = next?.depth === 1 ? next.tr.group : prev && isBox(prev.tr) && !prev.tr.collapsed ? prev.tr.id : undefined;
     if (join) moved.group = join;
     else delete moved.group;
   }

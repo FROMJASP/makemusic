@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.189.0",
+    title: "Track folders",
+    items: [
+      "Put tracks in a folder to fold them away: select them and press Cmd/Ctrl+Shift+G, or add a Folder track.",
+      "A folder is not a bus. Its tracks still play straight to the master, but you can mute, solo, hide and collapse them together.",
+      "Drag tracks in and out of a folder in the track list, just like a group.",
+    ],
+    media: [{ src: "/devlog/folders.jpg", alt: "A folder track with two tracks inside it" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.188.0",
     title: "Command palette",
     items: [

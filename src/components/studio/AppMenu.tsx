@@ -203,6 +203,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         c("newMono"),
         c("newStereo"),
         c("groupTracks"),
+        c("folderTracks"),
         { sep: true },
         c("renameTrack"),
         c("renameTracks"),

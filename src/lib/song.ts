@@ -85,7 +85,7 @@ export interface TrackSpec {
    * staat. "midi" (app 0.39.0) en "drums" (tot 0.54.0) worden bij openen een gewoon spoor met een
    * instrument (`adoptMidiKind`, `adoptDrumKind`).
    */
-  kind?: "audio" | "drums" | "midi" | "group";
+  kind?: "audio" | "drums" | "midi" | "group" | "folder";
   /**
    * Het instrument vooraan in de keten: het speelt de MIDI-blokken en patroonblokken van dit spoor (het
    * eigen instrument, de eigen drumkit of een plug-in). Zonder: patroonblokken de drumkit, MIDI-blokken

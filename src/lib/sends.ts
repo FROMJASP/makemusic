@@ -6,6 +6,7 @@
 
 import { tracksOf, type SongData, type TrackSpec } from "./song";
 import { EFFECTS, takesKey, type Effect } from "./effects";
+import { folderOf, isFolder, withFolders } from "./folders";
 
 export interface Send {
   id: string;
@@ -129,7 +130,8 @@ export function routedInserts(tracks: TrackSpec[]): Map<string, Effect[]> {
 /** Mag spoor `id` zijn sleutel van `from` nemen? Niet van zichzelf, niet in een kring. */
 export function canKey(song: SongData, id: string, from: string): boolean {
   const tracks = tracksOf(song);
-  if (id === from || !tracks.some((t) => t.id === from) || !tracks.some((t) => t.id === id)) return false;
+  // Een map (docs/folders.md) heeft geen geluid: geen sleutel van of naar een map.
+  if (id === from || !tracks.some((t) => t.id === from && !isFolder(t)) || !tracks.some((t) => t.id === id && !isFolder(t))) return false;
   // Eerst de sleutels die er al zijn, dan deze: een nieuwe mag geen bestaande verdringen.
   const probe = tracks.map((t) => (t.id === id ? { ...t, inserts: [...(t.inserts ?? []), { id: "__probe", type: "comp" as const, params: {}, sidechain: { from } }] } : t));
   const before = routing(tracks);
@@ -173,6 +175,8 @@ function shapeOf(tracks: TrackSpec[]) {
 export function sendTargetsOf(tracks: TrackSpec[]): Map<string, Set<string>> {
   const ids = new Set(tracks.map((t) => t.id));
   const groups = new Set(tracks.filter((t) => t.kind === "group").map((t) => t.id));
+  // Een map (docs/folders.md) is geen bus: geen send erheen.
+  const folders = new Set(tracks.filter((t) => isFolder(t)).map((t) => t.id));
   const into = new Map<string, string[]>(tracks.map((t) => [t.id, []]));
   const out = new Map<string, string[]>(tracks.map((t) => [t.id, []]));
   const edge = (a: string, b: string) => {
@@ -210,7 +214,7 @@ export function sendTargetsOf(tracks: TrackSpec[]): Map<string, Set<string>> {
     const back = new Set<string>([t.id]);
     const stack = [t.id];
     while (stack.length) for (const y of into.get(stack.pop()!) ?? []) if (!back.has(y)) (back.add(y), stack.push(y));
-    res.set(t.id, new Set([...ids].filter((id) => !back.has(id))));
+    res.set(t.id, new Set([...ids].filter((id) => !back.has(id) && !folders.has(id))));
   }
   return res;
 }
@@ -308,6 +312,8 @@ export function audibleOf(
   click = true,
 ): (id: string) => boolean {
   const tracks = tracksOf(song);
+  // Een map dempt zijn leden (docs/folders.md); solo op een map werkt als solo op een groep (hieronder).
+  mute = withFolders(tracks, mute, {}).mute;
   const anySolo = Object.values(solo).some(Boolean);
   const muted = (id: string) => (id === "__click" ? !click : !!mute[id]);
   if (!anySolo) return (id) => !mute[id];
@@ -319,7 +325,8 @@ export function audibleOf(
     next.set(t.id, g ? [g] : []);
   }
   for (const [from, list] of liveSends(tracks)) for (const s of list) next.get(from)!.push(s.to);
-  const stack = tracks.filter((t) => solo[t.id]).map((t) => t.id);
+  const fold = (t: TrackSpec | undefined) => folderOf(tracks, t);
+  const stack = tracks.filter((t) => solo[t.id] || (fold(t) && solo[fold(t)!])).map((t) => t.id);
   while (stack.length) {
     const x = stack.pop()!;
     for (const y of next.get(x) ?? []) {
@@ -333,6 +340,8 @@ export function audibleOf(
     const tr = tracks.find((t) => t.id === id);
     const g = tr ? groupId(tracks, tr) : null;
     if (g && solo[g]) return !muted(id);
+    const f = fold(tr);
+    if (f && solo[f]) return !muted(id);
     if (down.has(id)) return !muted(id);
     return !!song.soloSafe?.includes(id) && !muted(id);
   };

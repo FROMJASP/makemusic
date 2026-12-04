@@ -2506,3 +2506,7 @@ html.native-menu .studio .appbar .menus { display: none; }
 .cpal-row.on .cpal-group { color: #d0d0d0; }
 .cpal-row kbd { font: inherit; font-size: 11px; color: #8a8a8a; min-width: 60px; text-align: right; }
 .cpal-row.on kbd { color: #fff; }
+
+/* track folders (docs/folders.md): een mapje voor de naam */
+.studio .foldico { width: 12px; height: 10px; flex: none; margin-right: 5px; vertical-align: -1px; color: var(--gc, #8c8f96); opacity: .9; }
+.studio .tracklist .isfolder .foldico, .studio .tn .foldico { color: var(--lgc, #8c8f96); }

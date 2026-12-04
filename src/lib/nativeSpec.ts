@@ -66,6 +66,10 @@ function playedAs(kind: NonNullable<TrackSpec["kind"]>): "regions" | "stem" | "b
       // Van voor 0.55.0; wordt bij openen een gewoon spoor met de drumkit (adoptDrumKind). Ook zonder
       // omzetten speelt `instrumentOf` hem als de kit: zijn drums als stem, zie `kitStem`.
       return "regions";
+    case "folder":
+      // Een map (docs/folders.md): geen bus en geen geluid. Hij heeft geen regions, dus een stil spoor; zijn leden
+      // spelen in de master (alles wat routeert kijkt naar kind "group").
+      return "regions";
     case "group":
       // Een bus in de motor, met zijn inserts live (een app van voor 0.24.0: met
       // effecten een stem van al zijn leden, zie isStemGroup).

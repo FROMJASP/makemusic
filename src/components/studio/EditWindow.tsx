@@ -167,6 +167,8 @@ import { PunchBar } from "./PunchBar";
 import { MarkerRuler } from "./MarkerRuler";
 import { MarkerList } from "./MarkerList";
 import { CommandPalette } from "./CommandPalette";
+import { isBox, isFolder, withFolders } from "@/lib/folders";
+import { FOLDERS, FOLDER_GREY } from "@/i18n/folders";
 import { PALETTE } from "@/i18n/palette";
 import { MK } from "@/i18n/markers";
 import { SP } from "@/i18n/strips";
@@ -303,9 +305,9 @@ const INSTRUMENT_PLUGINS = true;
 /** Een drum- of MIDI-blok: dezelfde bediening op de tijdlijn. */
 type AnyClip = DrumClip | MidiClip;
 /** Een spoor met blokken: elk gewoon spoor (regions, MIDI-blokken en patroonblokken naast elkaar). */
-const isClipTrack = (t: TrackSpec | undefined) => !!t && t.kind !== "group";
+const isClipTrack = (t: TrackSpec | undefined) => !!t && !isBox(t);
 /** Een gewoon spoor (geen groep). */
-const hasRegions = (t: TrackSpec | undefined) => !!t && t.kind !== "group";
+const hasRegions = (t: TrackSpec | undefined) => !!t && !isBox(t);
 /** Een patroonblok (drums) of een MIDI-blok. */
 const isDrumClip = (c: AnyClip): c is DrumClip => "patternId" in c;
 /** Alle blokken van een spoor, patroonblokken en MIDI-blokken samen: één baan, dezelfde bediening. */
@@ -988,17 +990,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * Een spoor erbij, mono of stereo, zoals bij New Track in Pro Tools. Het krijgt
    * de eerste ingang die nog vrij is; een stereospoor een vrij paar (1-2, 3-4).
    */
-  function addTrack(stereo: boolean, kind: "audio" | "group" = "audio", members: string[] = []) {
+  function addTrack(stereo: boolean, kind: "audio" | "group" | "folder" = "audio", members: string[] = []) {
     setAddMenu(false);
-    if (kind === "group") {
+    if (kind === "group" || kind === "folder") {
       const id = crypto.randomUUID();
       update((d) => {
         const list = tracksOf(d);
-        const n = list.filter((t) => t.kind === "group").length + 1;
+        const n = list.filter((t) => t.kind === kind).length + 1;
         for (const t of list) if (members.includes(t.id)) t.group = id;
-        // Een groep is een aux, en een aux is groen (zoals in Pro Tools).
-        d.tracks = [...list, { id, name: `${s.groupWord} ${n}`, channel: 0, armed: false, kind: "group", color: GROUP_GREEN }];
-      }, members.length ? "Group tracks" : "Add group");
+        // Een groep is een aux, en een aux is groen (zoals in Pro Tools). Een map (docs/folders.md) is geen bus en grijs.
+        d.tracks = [...list, kind === "folder"
+          ? { id, name: `${FOLDERS.word} ${n}`, channel: 0, armed: false, kind, color: FOLDER_GREY }
+          : { id, name: `${s.groupWord} ${n}`, channel: 0, armed: false, kind, color: GROUP_GREEN }];
+      }, kind === "folder" ? (members.length ? "Folder tracks" : "Add folder") : members.length ? "Group tracks" : "Add group");
       setSelected(id);
       setSelTracks(new Set([id]));
       // Meteen een naam geven: het veld staat open en geselecteerd, met snelle keuzes eronder.
@@ -1142,7 +1146,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const all = tracksOf(dataRef.current);
     const gone = new Set(ids);
     if (withMembers) for (const t of all) if (t.group && gone.has(t.group)) gone.add(t.id);
-    const left = all.filter((t) => t.kind !== "group" && !gone.has(t.id));
+    const left = all.filter((t) => !isBox(t) && !gone.has(t.id));
     if (!left.length) return setNotice(s.keepOneTrack);
     update((d) => {
       d.tracks = tracksOf(d).filter((t) => !gone.has(t.id));
@@ -1189,7 +1193,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           }
         }
         out.splice(out.findIndex((t) => t.id === id) + 1, 0, copy);
-        if (withContent && src.kind !== "group") {
+        if (withContent && !isBox(src)) {
           const regs = d.regions?.[id] ?? regionsOf(d, takesRef.current, id, first);
           if (regs.length) d.regions = { ...(d.regions ?? {}), [nid]: regs.map((r) => ({ ...r, id: crypto.randomUUID() })) };
           const clips = d.drumClips?.[id];
@@ -1316,7 +1320,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   async function detectChordsFor(trackId: string, regionIds: ReadonlySet<string> | null, per: "bar" | "beat") {
     const d0 = dataRef.current;
     const tr = tracksOf(d0).find((t) => t.id === trackId);
-    if (!tr || tr.kind === "group" || chordBusy) return;
+    if (!tr || isBox(tr) || chordBusy) return;
     const rt = rtimeOf(d0);
     const list = regionsOf(d0, takesRef.current, trackId, firstTrackId).filter((r) => !regionIds || regionIds.has(r.id));
     if (!list.length) return setNotice(KEYTOOLS.noAudio);
@@ -1399,7 +1403,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** "Detect chords" met Bar of Beat (spoorkop, mixer, region). */
   function chordItems(trackId: string, regionIds: ReadonlySet<string> | null = null): MenuItem[] {
     const tr = tracks.find((t) => t.id === trackId);
-    if (!tr || tr.kind === "group" || !regionsOf(data, takes, trackId, firstTrackId).length) return [];
+    if (!tr || isBox(tr) || !regionsOf(data, takes, trackId, firstTrackId).length) return [];
     return [
       {
         kind: "choice",
@@ -1415,10 +1419,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
   /** De freeze-regels voor een spoor (spoorkop, mixer). */
   function freezeItems(tr: TrackSpec): MenuItem[] {
-    if (tr.kind === "group") return [];
+    if (isBox(tr)) return [];
     const ids = (chosen.has(tr.id) ? [...chosen] : [tr.id]).filter((id) => {
       const t = tracks.find((x) => x.id === id);
-      return !!t && t.kind !== "group";
+      return !!t && !isBox(t);
     });
     const st = freezeState(tr);
     const can = canFreeze(data, tr) && offlineOk() && !offlineBusy;
@@ -1992,6 +1996,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: s.monoTrack, hint: hot.label("newMono") || undefined, onClick: () => addTrack(false) },
       { label: s.stereoTrack, hint: hot.label("newStereo") || undefined, onClick: () => addTrack(true) },
       { label: s.groupTrack, onClick: () => addTrack(false, "group") },
+      { label: FOLDERS.track, hint: hot.label("folderTracks") || undefined, onClick: () => addTrack(false, "folder") },
       { kind: "sep" },
       { label: s.importAudioMenu, hint: hot.label("importAudio") || undefined, onClick: () => askImport() },
       { label: VIDEO.importMenu, hint: hot.label("importVideo") || undefined, onClick: () => videoInput.current?.click() },
@@ -2128,7 +2133,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Een tijdselectie geldt voor de geselecteerde sporen (slepen over meer banen kiest
   // die banen erbij, zoals in Pro Tools en Ableton). Wat erin ligt licht op als
   // geselecteerd; Ctrl/Cmd+D dupliceert het, Delete wist dat stuk tijd.
-  const rangeTracks = sel ? tracks.filter((t) => chosen.has(t.id) && t.kind !== "group") : [];
+  const rangeTracks = sel ? tracks.filter((t) => chosen.has(t.id) && !isBox(t)) : [];
   const inRange = (trackId: string, start: number, end: number) =>
     !!sel && rangeTracks.some((t) => t.id === trackId) && overlaps(start, end, sel.from, sel.to);
   /** Ligt er iets (region of drumblok) binnen de selectie op de geselecteerde sporen? */
@@ -2566,7 +2571,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }, [monitorKey, inputOpen, setMonitor, native]);
   // Eigen motor: meeluisteren naar elk spoor dat aan staat, met zijn fader, pan en
   // demp, en de master erover. Oudere apps (voor 0.9.0) kennen alleen het eerste spoor.
-  const monAnySolo = Object.values(solo).some(Boolean);
+  const monFold = withFolders(tracks, mute, solo);
+  const monAnySolo = Object.values(monFold.solo).some(Boolean);
   const engineMonitorKey = native
     ? JSON.stringify([
         data.mix?.masterDb ?? 0,
@@ -2584,7 +2590,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               ...monitorCues(tr, !!grp, volumeDb),
               pan: tr.pan ?? 0,
               audible:
-                (monAnySolo ? !!solo[tr.id] || (!!data.soloSafe?.includes(tr.id) && !mute[tr.id]) : !mute[tr.id]) &&
+                (monAnySolo ? !!monFold.solo[tr.id] || (!!data.soloSafe?.includes(tr.id) && !monFold.mute[tr.id]) : !monFold.mute[tr.id]) &&
                 !(tr.group && tracks.some((g) => g.id === tr.group && g.kind === "group") && !monAnySolo && mute[tr.group]),
               invert: !!tr.phase,
             };
@@ -2697,7 +2703,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** De sporen zoals het scherm ze toont: een groep met zijn leden eronder (ingeklapt: verborgen). */
   const ordered = orderOf(tracks);
   /** Verborgen: het spoor zelf, of de groep waar het in zit. */
-  const isHiddenTrack = (tr: TrackSpec) => !!tr.hidden || (!!tr.group && !!tracks.find((g) => g.id === tr.group && g.kind === "group")?.hidden);
+  const isHiddenTrack = (tr: TrackSpec) => !!tr.hidden || (!!tr.group && !!tracks.find((g) => g.id === tr.group && isBox(g))?.hidden);
   /** De sporen die het Edit-venster tekent. */
   const pinnedRows = pinFirst(ordered.filter((o) => !o.hidden && (revealHidden || !isHiddenTrack(o.tr))), pinned);
   const editRows = pinnedRows.rows;
@@ -2765,7 +2771,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const trackQ = trackQuery.trim().toLowerCase();
   const listRows = orderOf(rowDrag?.on ? moveTo(tracks, rowDrag.id, rowDrag.k) : tracks).filter((o) =>
     trackQ
-      ? o.tr.name.toLowerCase().includes(trackQ) || (o.tr.kind === "group" && tracks.some((m) => m.group === o.tr.id && m.name.toLowerCase().includes(trackQ)))
+      ? o.tr.name.toLowerCase().includes(trackQ) || (isBox(o.tr) && tracks.some((m) => m.group === o.tr.id && m.name.toLowerCase().includes(trackQ)))
       : !o.hidden,
   );
   function startRowDrag(id: string, e: React.PointerEvent<HTMLElement>) {
@@ -2780,7 +2786,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const scroll0 = list.scrollTop;
     const grab = e.clientY - row.getBoundingClientRect().top;
     const y0 = e.clientY;
-    const isGroup = tracks.find((t) => t.id === id)?.kind === "group";
+    const isGroup = isBox(tracks.find((t) => t.id === id));
     const n = ordered.filter((o) => !o.hidden && o.tr.id !== id && !(isGroup && o.tr.group === id)).length;
     let on = false;
     const calc = (cy: number) => {
@@ -2917,7 +2923,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (!root) return;
     const y0 = e.clientY;
     const items = [...root.querySelectorAll<HTMLElement>(".lane.trk[data-track]")].map((el) => ({ id: el.dataset.track!, r: el.getBoundingClientRect() }));
-    const isGroup = tracks.find((t) => t.id === id)?.kind === "group";
+    const isGroup = isBox(tracks.find((t) => t.id === id));
     const rest = ordered.filter((o) => !o.hidden && o.tr.id !== id && !(isGroup && o.tr.group === id)).map((o) => o.tr.id);
     let on = false;
     let before: string | null = null;
@@ -2959,7 +2965,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
   /** Een spoor verslepen vanuit de mixer: vóór een ander spoor, of achteraan. */
   function reorderTrack(id: string, before: string | null) {
-    const isGroup = tracks.find((t) => t.id === id)?.kind === "group";
+    const isGroup = isBox(tracks.find((t) => t.id === id));
     const rest = ordered.filter((o) => !o.hidden && o.tr.id !== id && !(isGroup && o.tr.group === id)).map((o) => o.tr.id);
     const k = before ? rest.indexOf(before) : rest.length;
     update((d) => {
@@ -2998,13 +3004,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }
   /** Ctrl/Cmd+G: de geselecteerde sporen in een nieuwe groep (groepen zelf niet). */
   function groupSelected() {
-    const members = tracks.filter((t) => chosen.has(t.id) && t.kind !== "group").map((t) => t.id);
+    const members = tracks.filter((t) => chosen.has(t.id) && !isBox(t)).map((t) => t.id);
     if (members.length) addTrack(false, "group", members);
+  }
+  /** De geselecteerde sporen in een nieuwe map (docs/folders.md): inklappen zonder bus. */
+  function folderSelected() {
+    const members = tracks.filter((t) => chosen.has(t.id) && !isBox(t)).map((t) => t.id);
+    addTrack(false, "folder", members);
   }
   /** In de mixer staat een groep na zijn leden, zoals een aux in Pro Tools. */
   const mixOrder0 = ordered
     .filter((o) => o.depth === 0)
-    .flatMap((o) => (o.tr.kind === "group" ? [...ordered.filter((m) => m.depth === 1 && m.tr.group === o.tr.id), o] : [o]));
+    .flatMap((o) => (isBox(o.tr) ? [...ordered.filter((m) => m.depth === 1 && m.tr.group === o.tr.id), ...(isFolder(o.tr) ? [] : [o])] : [o]));
   // Vastgezette stroken (en een vastgezette groep met zijn leden) vooraan; ze blijven links staan.
   const pinnedMix = (o: { tr: TrackSpec }) => pinned.includes(o.tr.id) || (!!o.tr.group && pinned.includes(o.tr.group));
   const mixOrder = [...mixOrder0.filter(pinnedMix), ...mixOrder0.filter((o) => !pinnedMix(o))];
@@ -3576,7 +3587,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (!native) return out;
     let audio = 0;
     for (const tr of tracks) {
-      if (tr.kind === "group") continue;
+      if (isBox(tr)) continue;
       for (const r of regionsOf(data, takes, tr.id, firstTrackId)) {
         if (r.mute || audio >= 30) continue;
         audio++;
@@ -4456,7 +4467,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const byId = new Map(takes.map((t) => [t.id, t]));
     const out: RegionRow[] = [];
     tracks.forEach((tr, i) => {
-      if (tr.kind === "group") return;
+      if (isBox(tr)) return;
       for (const r of regionsOf(data, takes, tr.id, firstTrackId)) {
         out.push({ id: r.id, trackId: tr.id, name: byId.get(r.takeId)?.name ?? "", track: { name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }, start: r.start, seconds: r.length });
       }
@@ -5915,7 +5926,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       goToMarker8: () => goToMarker(8),
       goToMarker9: () => goToMarker(9),
       freezeTrack: () => {
-        const ids = (chosen.size ? [...chosen] : [selected]).filter((id) => tracks.some((t) => t.id === id && t.kind !== "group"));
+        const ids = (chosen.size ? [...chosen] : [selected]).filter((id) => tracks.some((t) => t.id === id && !isBox(t)));
         const first = tracks.find((t) => t.id === ids[0]);
         if (!first) return;
         if (first.freeze) unfreezeTracks(ids);
@@ -5929,7 +5940,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           const ids = new Set([pick.id, ...keys.filter((k) => k.startsWith(`r:${pick.trackId}:`)).map((k) => k.slice(`r:${pick.trackId}:`.length))]);
           return void detectChordsFor(pick.trackId, ids, "bar");
         }
-        const id = (chosen.size ? [...chosen] : [selected]).find((x) => tracks.some((t) => t.id === x && t.kind !== "group"));
+        const id = (chosen.size ? [...chosen] : [selected]).find((x) => tracks.some((t) => t.id === x && !isBox(t)));
         if (id) void detectChordsFor(id, null, "bar");
       },
       bounceInPlace: () => {
@@ -5954,6 +5965,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       inspector: () => setLayout(togglePanel(layoutNow(), "inspector")),
       lowLatency: () => nativeAvailable && setLowLatency(!lowLatency),
       groupTracks: () => groupSelected(),
+      folderTracks: () => folderSelected(),
       toggleTracks: () => setLayout(togglePanel(layoutNow(), "tracks")),
       togglePanel: () => setLayout(togglePanel(layoutNow(), "panel")),
       toggleBrowser: () => setLayout(togglePanel(layoutNow(), "browser")),
@@ -6161,7 +6173,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       id: song.id,
       href: window.location.pathname + window.location.search,
       title: title.trim() || s.untitled,
-      info: { key: keyName(data.key, s), bpm, rate: data.sampleRate, bars: total, tracks: tracks.filter((t) => t.kind !== "group").length },
+      info: { key: keyName(data.key, s), bpm, rate: data.sampleRate, bars: total, tracks: tracks.filter((t) => !isBox(t)).length },
     });
   }, [song.id, title, s, data.key, bpm, data.sampleRate, total, tracks]);
 
@@ -6968,7 +6980,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const tr = trackId === "__master" ? null : tracks.find((t) => t.id === trackId);
     if (trackId !== "__master" && !tr) return;
     const inst = isInstrumentDevice(dev);
-    if (inst && (!tr || tr.kind === "group")) return;
+    if (inst && (!tr || isBox(tr))) return;
     if (dev.kind === "synth") setInstrument(trackId, { type: "synth", preset: dev.preset });
     else if (dev.kind === "kit") takeKit(trackId);
     else if (dev.kind === "fx") editInserts(trackId, (l) => [...l, newEffect(dev.fx)].slice(0, MAX_INSERTS));
@@ -8580,12 +8592,13 @@ tb("grid") && (
   // Eén baan (docs/lanes-memo.md): getekend door TrackLane, gememoïseerd. De functies komen via `laneFwd` (altijd de
   // nieuwste), `chosen` is een levende set: zo lezen handlers van een baan die niet opnieuw rendert toch de stand van nu.
   function renderLane({ tr, i, depth }: (typeof editRows)[number], rowIx: number): React.ReactNode {
-    const { addTrack, applyDevice, askImport, autoKeyOf, autoLabel, autoLaneEl, autoModeMenu, autoModeOf, autoOwner, compName, deleteTracks, droppable, duplicateTracks, editAnyClips, editClips, editComps, editPartners, editRegions, fadeMulti, followOf, freezeItems, freezeState, groupIdOf, heightOf, importFiles, inMulti, inRange, inputSelect, instrumentButton, isHiddenTrack, keyC, keyR, listen, makeSampler, moveMulti, openColorPick, openInstrumentMenu, phaseButton, pick, pickItem, pinItem, placeTakeAt, recButtons, regionMenu, removeTake, resizer, rtimeOf, samplerDrag, selectTrack, sendToSession, setAutoLanes, setGroup, setTracksHidden, shuffleClip, shuffleRegion, soloMute, sourceSeconds, splitClipByPitch, startLaneDrag, stop, toggleAuto, toggleMidiEditor, togglePin, trackMeter, transcribe, trimMulti, ungroup, update, updateTrack } = laneFwd;
+    const { addTrack, applyDevice, askImport, autoKeyOf, autoLabel, autoLaneEl, autoModeMenu, autoModeOf, autoOwner, compName, deleteTracks, droppable, duplicateTracks, editAnyClips, editClips, editComps, editPartners, editRegions, fadeMulti, followOf, freezeItems, freezeState, heightOf, importFiles, inMulti, inRange, inputSelect, instrumentButton, isHiddenTrack, keyC, keyR, listen, makeSampler, moveMulti, openColorPick, openInstrumentMenu, phaseButton, pick, pickItem, pinItem, placeTakeAt, recButtons, regionMenu, removeTake, resizer, rtimeOf, samplerDrag, selectTrack, sendToSession, setAutoLanes, setGroup, setTracksHidden, shuffleClip, shuffleRegion, soloMute, sourceSeconds, splitClipByPitch, startLaneDrag, stop, toggleAuto, toggleMidiEditor, togglePin, trackMeter, transcribe, trimMulti, ungroup, update, updateTrack } = laneFwd;
     const chosen = chosenLive;
               // De laatste van een groep: daar sluit de groepsbalk af.
               const lastMember = depth === 1 && editRows[rowIx + 1]?.depth !== 1;
               const color = tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length];
-              const isGroup = tr.kind === "group";
+              const isGroup = isBox(tr);
+              const folder = isFolder(tr);
               const groupColor = depth ? (() => { const g = tracks.find((t) => t.id === tr.group); return g ? g.color ?? TRACK_COLORS[tracks.indexOf(g) % TRACK_COLORS.length] : color; })() : null;
               const own = takes.filter((tk) => trackOfTake(tk, firstTrackId) === tr.id);
               const regs = regionsOf(data, takes, tr.id, firstTrackId);
@@ -8635,6 +8648,8 @@ tb("grid") && (
                         { kind: "title", label: `${s.trackMenuTitle.toUpperCase()}: ${tr.name}` },
                         pinItem(tr.id),
                         ...renameItem(tr.id),
+                        // Een map (docs/folders.md) heeft geen geluid: geen automation, fase, solo safe of presets.
+                        ...(folder ? [] : [
                         { label: s.autoShow, checked: !!autoLanes[tr.id], onClick: () => toggleAuto(tr.id) },
                         autoModeMenu(tr.id),
                         { label: s.partNames.phase, checked: !!tr.phase, onClick: () => updateTrack(tr.id, (x) => void (x.phase ? delete x.phase : (x.phase = true))) },
@@ -8644,20 +8659,22 @@ tb("grid") && (
                           if (list.has(tr.id)) list.delete(tr.id); else list.add(tr.id);
                           d.soloSafe = [...list];
                         }) },
+                        ] as MenuItem[]),
                         // Het instrument kiezen (de drumkit, de synth of een plug-in) maakt er een instrumentspoor van. Na dit menu, want dat sluit na de klik.
                         ...(isGroup ? [] : [{ label: `${s.instrumentWord}…`, hint: instrumentOf(tr, data) ? instrumentName(instrumentOf(tr, data)!) : undefined, onClick: () => void setTimeout(() => openInstrumentMenu(e, tr)) }]),
                         ...(isGroup
                           ? ([
                               { kind: "sep" },
-                              { label: s.editTogether, checked: !!tr.editTogether, hint: s.editTogetherHint, onClick: () => updateTrack(tr.id, (x) => void (x.editTogether ? delete x.editTogether : (x.editTogether = true))) },
-                              { label: s.ungroup, hint: s.ungroupHint, onClick: () => ungroup(tr.id) },
+                              ...(folder ? [] : [{ label: s.editTogether, checked: !!tr.editTogether, hint: s.editTogetherHint, onClick: () => updateTrack(tr.id, (x) => void (x.editTogether ? delete x.editTogether : (x.editTogether = true))) }] as MenuItem[]),
+                              { label: folder ? FOLDERS.unfolder : s.ungroup, hint: folder ? undefined : s.ungroupHint, onClick: () => ungroup(tr.id) },
                             ] as MenuItem[])
                           : ([
                               { kind: "sep" },
                               { kind: "title", label: s.groupTitle.toUpperCase() },
-                              { label: s.noGroup, checked: !groupIdOf(tr.id), onClick: () => setGroup(tr.id, null) },
-                              ...tracks.filter((g) => g.kind === "group").map((g) => ({ label: g.name, checked: groupIdOf(tr.id) === g.id, onClick: () => setGroup(tr.id, g.id) })),
+                              { label: s.noGroup, checked: !tracks.some((g) => g.id === tr.group && isBox(g)), onClick: () => setGroup(tr.id, null) },
+                              ...tracks.filter((g) => isBox(g)).map((g) => ({ label: g.name, hint: isFolder(g) ? FOLDERS.word : undefined, checked: tr.group === g.id, onClick: () => setGroup(tr.id, g.id) })),
                               { label: s.newGroupWith, onClick: () => addTrack(false, "group", [tr.id]) },
+                              { label: FOLDERS.newWith, onClick: () => addTrack(false, "folder", chosen.has(tr.id) ? [...chosen].filter((id) => !isBox(tracks.find((t) => t.id === id))) : [tr.id]) },
                             ] as MenuItem[])),
                         { kind: "sep" },
                         ...freezeItems(tr),
@@ -8672,8 +8689,7 @@ tb("grid") && (
                           const ids = chosen.has(tr.id) ? [...chosen] : [tr.id];
                           return { label: s.duplicateWithRegions, onClick: () => duplicateTracks(ids, true) };
                         })()]),
-                        { kind: "sep" },
-                        ...stripPresetItems(tr.id),
+                        ...(folder ? [] : [{ kind: "sep" } as MenuItem, ...stripPresetItems(tr.id)]),
                         { kind: "sep" },
                         (() => {
                           const ids = chosen.has(tr.id) ? [...chosen] : [tr.id];
@@ -8683,8 +8699,8 @@ tb("grid") && (
                         })(),
                         ...(isGroup
                           ? ([
-                              { label: s.deleteGroupKeep, onClick: () => deleteTracks([tr.id]) },
-                              { label: s.deleteGroupAll, danger: true, onClick: () => deleteTracks([tr.id], true) },
+                              { label: folder ? FOLDERS.deleteKeep : s.deleteGroupKeep, onClick: () => deleteTracks([tr.id]) },
+                              { label: folder ? FOLDERS.deleteAll : s.deleteGroupAll, danger: true, onClick: () => deleteTracks([tr.id], true) },
                             ] as MenuItem[])
                           : ([
                               (() => {
@@ -8753,6 +8769,7 @@ tb("grid") && (
                       {renaming?.id === tr.id && renaming.at === "head" ? null : (
                         <div className="name" title={s.renameHint} {...(selected === tr.id ? hot.hk("renameTrack") : {})} onDoubleClick={(e) => { e.stopPropagation(); setRenaming({ id: tr.id, at: "head" }); }}>
                           {revealHidden && <Eye on={!tr.hidden} title={tr.hidden ? s.eyeShow : s.eyeHide} onToggle={() => setTracksHidden(chosen.has(tr.id) ? [...chosen] : [tr.id], !tr.hidden)} />}
+                          {folder && <svg className="foldico" viewBox="0 0 12 10" aria-hidden><path d="M0.5 1.5h4l1 1.2h6v6.8h-11z" fill="none" stroke="currentColor" /></svg>}
                           <span className="nm">{tr.name}</span>
                           {pinned.includes(tr.id) && <PinMark onClick={() => togglePin([tr.id])} />}
                           {freezeState(tr) && <FrozenMark state={freezeState(tr)!} onClick={(e) => ctx.open(e, freezeItems(tr))} />}
@@ -8766,7 +8783,7 @@ tb("grid") && (
                           : {}),
                         solo: parts.solo && soloMute(tr.id, { solo: true }),
                         mute: parts.mute && soloMute(tr.id, { mute: true }),
-                        phase: parts.phase && phaseButton(tr),
+                        phase: !folder && parts.phase && phaseButton(tr),
                         extra: isGroup ? (
                           <button
                             className={`b lanes ${tr.collapsed ? "" : "on"}`}
@@ -8813,13 +8830,13 @@ tb("grid") && (
                             onClick={(e) => { e.stopPropagation(); setOpenTakes((m) => ({ ...m, [tr.id]: !m[tr.id] })); }}
                           />
                         ),
-                        pan: parts.pan && (
+                        pan: !folder && parts.pan && (
                           <div className="th-pan" title={s.panHint2}>
                             <Knob value={tr.pan ?? 0} title={s.panHint2} auto={autoId(tr.id, "pan")} onChange={(v) => updateTrack(tr.id, (x) => void (x.pan = v))} />
                             <AutoNum className="pv" value={tr.pan ?? 0} format={formatPan} auto={autoId(tr.id, "pan")} />
                           </div>
                         ),
-                        fader: parts.volume && (
+                        fader: !folder && parts.volume && (
                           <MeterFader
                             vertical={heightOf(tr) >= 50}
                             db={tr.volumeDb ?? 0}
@@ -8830,7 +8847,7 @@ tb("grid") && (
                             onChange={(v) => updateTrack(tr.id, (x) => void (x.volumeDb = v))}
                           />
                         ),
-                        inserts: parts.inserts && <TrackInserts {...insertProps(tr.id)} s={s} />,
+                        inserts: !folder && parts.inserts && <TrackInserts {...insertProps(tr.id)} s={s} />,
                       }}
                     />
                   </div>
@@ -9051,7 +9068,7 @@ tb("grid") && (
                           const mc = m.color ?? TRACK_COLORS[mi % TRACK_COLORS.length];
                           const blocks = isClipTrack(m)
                             ? clipsIn(data, m.id).map((c) => ({ id: c.id, at: c.start, len: c.bars }))
-                            : m.kind === "group" ? [] : regionsOf(data, takes, m.id, firstTrackId).map((r) => ({ id: r.id, at: r.start, len: regionEnd(r, rtime) - r.start }));
+                            : isBox(m) ? [] : regionsOf(data, takes, m.id, firstTrackId).map((r) => ({ id: r.id, at: r.start, len: regionEnd(r, rtime) - r.start }));
                           for (const bl of blocks) items.push({ kind: "block", id: `${m.id}-${bl.id}`, at: bl.at, len: bl.len, top: k * rowH + 2, height: Math.max(2, rowH - 3), color: mc });
                         });
                       }
@@ -9509,6 +9526,7 @@ tb("grid") && (
                   <button {...hot.hk("newMono")} onClick={() => addTrack(false)}>{s.monoTrack}<kbd>{hot.label("newMono")}</kbd></button>
                   <button {...hot.hk("newStereo")} onClick={() => addTrack(true)}>{s.stereoTrack}<kbd>{hot.label("newStereo")}</kbd></button>
                   <button onClick={() => addTrack(false, "group")}>{s.groupTrack}</button>
+                  <button {...hot.hk("folderTracks")} onClick={() => addTrack(false, "folder")}>{FOLDERS.track}<kbd>{hot.label("folderTracks")}</kbd></button>
                   <button {...hot.hk("importAudio")} onClick={() => askImport()}>{s.importAudioMenu}<kbd>{hot.label("importAudio")}</kbd></button>
                   <button {...hot.hk("importVideo")} onClick={() => (setAddMenu(false), videoInput.current?.click())}>{VIDEO.importMenu}<kbd>{hot.label("importVideo")}</kbd></button>
                 </span>
@@ -9545,7 +9563,7 @@ tb("grid") && (
               <div
                 key={tr.id}
                 data-row={tr.id}
-                className={`${chosen.has(tr.id) ? "s" : ""} ${depth ? "member" : ""} ${tr.kind === "group" ? "isgroup" : ""} ${isHiddenTrack(tr) ? "hid" : ""} ${rowDrag?.on && rowDrag.id === tr.id ? "dragging" : ""}`}
+                className={`${chosen.has(tr.id) ? "s" : ""} ${depth ? "member" : ""} ${isBox(tr) ? `isgroup${isFolder(tr) ? " isfolder" : ""}` : ""} ${isHiddenTrack(tr) ? "hid" : ""} ${rowDrag?.on && rowDrag.id === tr.id ? "dragging" : ""}`}
                 style={{
                   ...(rowDrag?.on && rowDrag.id === tr.id ? { transform: `translateY(${rowDrag.dy}px)` } : {}),
                   ...(depth && tr.group ? ({ "--lgc": colorOfTrack(tr.group) } as React.CSSProperties) : {}),
@@ -9597,7 +9615,7 @@ tb("grid") && (
                     }}
                   />
                 ) : (
-                  <span className="tn" onDoubleClick={() => setRenaming({ id: tr.id, at: "side" })}>{tr.name}</span>
+                  <span className="tn" onDoubleClick={() => setRenaming({ id: tr.id, at: "side" })}>{isFolder(tr) && <svg className="foldico" viewBox="0 0 12 10" aria-hidden><path d="M0.5 1.5h4l1 1.2h6v6.8h-11z" fill="none" stroke="currentColor" /></svg>}{tr.name}</span>
                 )}
                 {pinned.includes(tr.id) && <PinMark onClick={() => togglePin([tr.id])} />}
                 {tracks.length > 1 && !recording && (
@@ -9632,7 +9650,7 @@ tb("grid") && (
                 depth,
                 pinned: rowIx < pinnedRows.count,
                 color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length],
-                regions: tr.kind === "group" ? [] : regionsOf(data, takes, tr.id, firstTrackId),
+                regions: isBox(tr) ? [] : regionsOf(data, takes, tr.id, firstTrackId),
                 drums: tr.drums ? (data.drumClips?.[tr.id] ?? []) : [],
               }))}
               takes={takes}
@@ -10209,7 +10227,7 @@ tb("grid") && (
         for (const [t, l] of last) if (l.scene !== ARRANGEMENT) active[t] = l.scene;
         const now = lastPos.current ?? cursor;
         const queued = new Set([...last.values()].filter((l) => l.at > now + 1e-6).map((l) => l.track));
-        const cols = tracks.filter((t) => t.kind !== "group").map((t, i) => ({ id: t.id, name: t.name, color: t.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }));
+        const cols = tracks.filter((t) => !isBox(t)).map((t, i) => ({ id: t.id, name: t.name, color: t.color ?? TRACK_COLORS[i % TRACK_COLORS.length] }));
         return (
           <SessionWindow
             tracks={cols}

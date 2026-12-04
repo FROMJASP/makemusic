@@ -865,6 +865,13 @@ nooit een tweede.
   `commandPalette` (OhMyDAW Mod+Shift+P, REAPER Shift+/, TEMPLATE_REV 26, View in het macOS-menu), `CommandPalette.tsx`
   (`.cpal*` in studio.css). Toont elk commando met een handler in `cmdRun`, zoeken en ordenen in `src/lib/palette.ts`
   (`rankItems`, laatst gebruikte in `ohmydaw-palette-recent`). Test: `verify-palette.ts`, `.qa-out/site/palette.mjs`.
+- **Track folders** (4-12-2026, app 0.189.0, alles in `docs/folders.md`; geen bus, zoals Cubase en Logic): `TrackSpec.kind`
+  "folder", leden met `group` zoals bij een groep. `src/lib/folders.ts` (`isBox` = groep of map voor lijst, slepen,
+  inklappen, verbergen; `folderOf`, `withFolders`). Alles over geluid kijkt naar `kind === "group"`, dus leden spelen in
+  de master; demp en solo van de map via `audibleOf`. Kop: mapje, S, M, inklappen (geen fader, pan, inserts). Geen strook
+  in de mixer, geen send of sleutel. Commando `folderTracks` (OhMyDAW Mod+Shift+G, TEMPLATE_REV 27). **Een nieuwe plek
+  die groepen als doos behandelt: `isBox`; een plek over geluid of routing: `kind === "group"`.** Test:
+  `verify-folders.ts`, `.qa-out/site/folders.mjs`.
 - **Stem: luidheid, stemeffecten, stemketen** (3-12-2026, app 0.57.0, alles in `docs/voice.md`; voor de cursisten van
   Stemacteren). **Meter** (EBU R128): `engine/src/loudness.rs` (K-weging, momentary/short-term, integrated met
   histogram van 0,05 LU, true peak 4x met 16 tikken per fase, geen allocatie na `new`); master in `Player.loud`, tot 4
@@ -2050,6 +2057,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/automation-modes.md` | automation Trim (verschil bovenop de lijn), Off (lijn bewaard, niet gelezen) en parameters van plug-ins van anderen |
 | `docs/cue.md` | cue-mixen: een spoor of send naar een uitgangspaar van de kaart, meeluisteren, wat niet in de export gaat |
 | `docs/palette.md` | command palette: alle commando's doorzoeken en uitvoeren, hoe het zoekt en ordent |
+| `docs/folders.md` | track folders: sporen in een map zonder bus, demp en solo, wat wel en niet als groep telt |
 | `docs/strippresets.md` | strook-presets: wat erin zit, sends en sidechains op naam, opslag naast de effectpresets |
 | `docs/markers.md` | markers: nummers, liniaal, lijst, sneltoetsen per set, mee met tijd en arranger, DAWproject |
 | `docs/punch.md` | punch in/out: balk, auto en quick punch, pre- en post-roll, monster-exact knippen |
