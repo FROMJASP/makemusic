@@ -1,0 +1,23 @@
+// Teksten van de sampler (docs/sampler.md). Alleen Engels, zo kort mogelijk.
+export const SMP = {
+  title: "Sampler",
+  modes: { oneshot: "One-shot", classic: "Classic", slice: "Slice" } as Record<string, string>,
+  root: "Root",
+  loop: "Loop",
+  attack: "A",
+  decay: "D",
+  sustain: "S",
+  release: "R",
+  cutoff: "Filter",
+  res: "Res",
+  gain: "Gain",
+  detect: "Detect slices",
+  slices: (n: number, from: string) => `${n} slices from ${from}`,
+  noSlices: "No transients found",
+  needsApp: "Detect slices needs the app",
+  drop: "Sampler",
+  dropHint: "Drop a sample here to make this track a sampler",
+  close: "Close",
+  menu: "Sampler…",
+  open: "Open sampler",
+};

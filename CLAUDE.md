@@ -991,6 +991,14 @@ nooit een tweede.
   `.qa-out/site/ara.mjs`. VST3 en AU sinds app 0.153.0 (`ara::Bound` voor alle drie; VST3 IMainFactory en
   IPlugInEntryPoint2, AU properties AraF/AraE; `ara_bridge -- <.clap|.vst3|.component>`, AU via `OHMYDAW_AU_REGISTER`).
   Wat Jasper met Melodyne moet testen staat in docs/ara.md. Nog niet: één document per project.
+- **Sampler** (4-12-2026, app 0.159.0, alles in `docs/sampler.md`; zoals Simpler en Quick Sampler): vierde instrumentsoort
+  `{ type: "sampler", take, mode: oneshot|classic|slice, root, start, end, loop, adsr (ms), filter, gain, slices }`
+  (`src/lib/sampler.ts`: `cleanSampler`, `samplerSpec`, `slicesFrom`). Motor `engine/src/sampler.rs`: `SamplerSound` in een
+  `Arc` (cache `sound_for`, schijftake één keer gelezen), Hermite, lus, ADSR, RBJ-laagdoorlaat met toestand per noot
+  (`UnsafeCell`, één thread per spoor), `InstrumentSpec::Sampler`; live via `LiveTargets::sounds`. `specTakes` laat de motor
+  ook de take van een sampler laden. Maken: sample of take op een **spoorkop** slepen (`makeSampler`, kop licht op); venster
+  `SamplerWindow.tsx` via de instrumentknop. Slice-noten vanaf 36 (C2 bij C4 = 60). Een verandering aan het rekenen: ook in
+  `samplerMix` van `scripts/parity.mjs`. Testen: `sampler::`, `verify-sampler.ts`, parity variant `sampler`, `.qa-out/site/sampler.mjs`.
 - **Automation-stand** (3-12-2026, zoals Bitwig 6): commando `autoFocus` (OhMyDAW-set Alt+A, View > "Automation follows
   touch", ook in het macOS-menu). `src/lib/autoFocus.ts`: `focusOf` maakt van een lijn een parameter los van het spoor
   (volume, pan, send naar hetzelfde doel, de n-de compressor enz.), `focusLanes` geeft per spoor de lijn. In EditWindow

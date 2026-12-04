@@ -24,7 +24,7 @@ naar MIDI (melodie, drums, akkoorden)."
 - `take`: de take met het geluid (een geïmporteerd bestand is al een take; uit de Clips is het die take zelf). Het geluid
   staat dus waar elke take staat (projectmap of de opslag van deze computer), nooit op de server.
 - `mode`: `oneshot` (het hele stuk, noot-uit doet niets, geen toonhoogte over het toetsenbord), `classic` (toonhoogte
-  vanaf `root`, loop, ADSR, filter) of `slice` (stukje *i* op noot 36 + *i*, elk stukje als one-shot).
+  vanaf `root`, loop, ADSR, filter) of `slice` (stukje *i* op noot 36 + *i*, C2 bij C4 = 60, elk stukje als one-shot).
 - `start`/`end` in seconden van de take; `loop` { on, start, end } in seconden; `adsr` { a, d, s, r } (ms, ms, 0 tot 1,
   ms); `filter` { cutoff (Hz, 20000 is uit), res (0 tot 1) }; `gain` in dB; `slices` (seconden, uit de transiënten van de
   motor, `engine_take_transients`, of met de hand).
@@ -60,6 +60,14 @@ naar MIDI (melodie, drums, akkoorden)."
   region, zoals nu); in de Browser onder Instruments "Sampler" (leeg, slepen of kiezen); het instrumentmenu "Sampler".
 - **Venster** `SamplerWindow.tsx`: golfvorm met start, eind en lus (slepen), modus (One-shot, Classic, Slice), root,
   ADSR, filter, gain; in Slice de streepjes en "Detect slices". Een sample erop slepen vervangt het geluid.
+
+### Gebouwd (app 0.157.0, Sampler)
+
+Zoals hierboven. Twee keuzes onderweg: de spoorkop is de plek om te slepen (op de baan blijft het een region, met een
+lichtende kop als je erboven bent); noot 36 heet in OhMyDAW C2 (C4 = 60), waar Simpler hem C1 noemt. Live spelen gaat via
+`LiveTargets::sounds` (een `LiveTarget` blijft Copy met een index; elke stem houdt een kloon van de `Arc` en zijn eigen
+filtertoestand). Gemeten: `verify:parity` variant `sampler` -99,8 dB (zonder de losse rekensom -0,7 dB: de sampler klinkt
+echt). Testen: `cargo test -p ohmydaw-engine sampler::`, `scripts/verify-sampler.ts`, `.qa-out/site/sampler.mjs`.
 
 ## 2. Drum-pads met samples
 

@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.159.0",
+    title: "Sampler: turn any sound into an instrument",
+    items: [
+      "Drag a sample from the browser or a take from Clips onto a track header: the track becomes a sampler and plays it from your keyboard and MIDI clips. Click the instrument button to open it.",
+      "Classic plays the sound across the keys with a loop, attack, decay, sustain, release and a filter. One-shot plays the whole sound on every note. Slice cuts it at the hits (Detect slices) and puts each piece on its own key from C2 up, ready for drums and chops.",
+    ],
+    media: [{ src: "/devlog/sampler.jpg", alt: "The sampler window with a waveform, modes, envelope and filter" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.158.0",
     title: "MusicXML in and out",
     items: [

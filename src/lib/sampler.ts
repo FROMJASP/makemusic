@@ -3,7 +3,7 @@
 
 export type SamplerMode = "oneshot" | "classic" | "slice";
 export const SAMPLER_MODES: SamplerMode[] = ["oneshot", "classic", "slice"];
-/** De eerste noot van slice-stand (C1), zoals Simpler. */
+/** De eerste noot van slice-stand (36, C2 bij C4 = 60; Simpler noemt hem C1). */
 export const SLICE_BASE = 36;
 
 export interface SamplerInstrument {
@@ -97,3 +97,19 @@ export const sliceOf = (pitch: number, slices: number): number | null => {
 
 /** Noot-naam voor de root (C4 = 60). */
 export const noteName = (p: number) => ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][((p % 12) + 12) % 12] + (Math.floor(p / 12) - 1);
+
+/**
+ * Stukjes uit de aanslagen van de motor: de sterkste binnen start..eind, hoogstens `max`, minstens `gap` seconden uit
+ * elkaar, op volgorde; het eerste stukje begint altijd bij start.
+ */
+export function slicesFrom(times: ArrayLike<number>, strengths: ArrayLike<number>, start: number, end: number, max = 16, gap = 0.05): number[] {
+  const cand: { t: number; s: number }[] = [];
+  for (let i = 0; i < times.length; i++) if (times[i] > start + gap && times[i] < end - gap) cand.push({ t: times[i], s: strengths[i] ?? 0 });
+  cand.sort((a, b) => b.s - a.s || a.t - b.t);
+  const out = [start];
+  for (const c of cand) {
+    if (out.length >= max) break;
+    if (out.every((x) => Math.abs(x - c.t) >= gap)) out.push(c.t);
+  }
+  return out.sort((a, b) => a - b).map((x) => Math.round(x * 1e6) / 1e6);
+}

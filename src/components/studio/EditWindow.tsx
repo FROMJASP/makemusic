@@ -164,6 +164,9 @@ import { PitchEditor } from "./PitchEditor";
 import { SttProgress } from "./SttProgress";
 import { ModulatorWindow } from "./ModulatorWindow";
 import { SessionWindow } from "./SessionWindow";
+import { SamplerWindow } from "./SamplerWindow";
+import { SMP } from "@/i18n/sampler";
+import { newSampler, slicesFrom } from "@/lib/sampler";
 import { araFeature, araInsert, isAraEffect } from "@/lib/ara";
 import { ARA } from "@/i18n/ara";
 import { ScriptHost } from "./ScriptHost";
@@ -1910,6 +1913,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Klik op het instrument: zijn venster openen, of (eigen synth) het menu. */
   function instrumentClick(tr: TrackSpec, e?: React.MouseEvent) {
     const inst = instrumentOf(tr, data);
+    if (inst?.type === "sampler") return setSamplerOpen(tr.id);
     if (inst?.type === "plugin" && native && enginePlugins()) return openInsert(tr.id, `inst:${tr.id}`);
     if (inst?.type === "drums" && tr.drums) {
       setSelected(tr.id);
@@ -4986,6 +4990,49 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }, "Send to session");
     setSessOpen(true);
     setNotice(SV.sent(tracks.find((t) => t.id === trackId)?.name ?? ""));
+  }
+
+  // Sampler (docs/sampler.md, sampler.ts): een sample op een spoorkop maakt het spoor een sampler.
+  const [samplerOpen, setSamplerOpen] = useState<string | null>(null);
+  const [headDrop, setHeadDrop] = useState<string | null>(null);
+  const samplerDrag = (dt: DataTransfer) => !recording && (dt.types.includes(SAMPLE_DRAG) || dt.types.includes(TAKE_DRAG) || dt.types.includes("Files"));
+  async function makeSampler(trackId: string, dt: DataTransfer) {
+    const takeId = dt.getData(TAKE_DRAG);
+    let take = takeId ? takes.find((t) => t.id === takeId) : undefined;
+    if (!take) {
+      const sample = dt.getData(SAMPLE_DRAG);
+      const file = sample ? await fileAt(sample) : [...dt.files].find((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac)$/i.test(f.name));
+      if (!file) return;
+      setNotice(s.importing(file.name));
+      let seconds = 0;
+      try {
+        seconds = (await (await audioContext()).decodeAudioData(await file.arrayBuffer())).duration;
+      } catch {
+        return setNotice(s.importFailed(file.name));
+      }
+      const row = await store.addTake({ songId: song.id, trackId, name: file.name.replace(/\.[^.]+$/, ""), durationMs: seconds * 1000, startBar: 0, barCount: 1, bpm: tmap.bpmAt(0), lap: 0, mime: file.type || "audio/wav", offsetMs: 0 });
+      if (!row) return setNotice(s.importFailed(file.name));
+      await store.putAudio(row, file);
+      await refreshTakes();
+      setNotice(null);
+      take = row;
+    }
+    const t = take;
+    updateTrack(trackId, (x) => void (x.instrument = newSampler(t.id, t.name)), "Sampler");
+    setSelected(trackId);
+    setSamplerOpen(trackId);
+  }
+  async function detectSlices(trackId: string) {
+    const tr = tracks.find((t) => t.id === trackId);
+    const inst = tr?.instrument;
+    if (inst?.type !== "sampler") return;
+    if (!native) return setNotice(SMP.needsApp);
+    const tr0 = await transientsOf(inst.take);
+    const take = takes.find((t) => t.id === inst.take);
+    const end = inst.end ?? (take ? takeSeconds(take) : 0);
+    const slices = tr0 ? slicesFrom(tr0.t, tr0.s, inst.start ?? 0, end) : [];
+    if (slices.length < 2) return setNotice(SMP.noSlices);
+    updateTrack(trackId, (x) => void (x.instrument?.type === "sampler" && (x.instrument = { ...x.instrument, slices })), "Detect slices");
   }
 
   // Scripts (docs/scripting.md, scripting.ts): een kopie van het project in een worker, de uitkomst als één undo-stap.
@@ -8426,9 +8473,25 @@ tb("grid") && (
                   selectTrack(tr.id, e);
                 }}>
                   <div
-                    className={`hd th s-${headSize(heightOf(tr))}`}
+                    className={`hd th s-${headSize(heightOf(tr))} ${headDrop === tr.id ? "smpdrop" : ""}`}
                     style={{ height: heightOf(tr) }}
+                    data-drop={SMP.drop}
+                    title={headDrop === tr.id ? SMP.dropHint : undefined}
                     onPointerDown={(e) => startLaneDrag(tr.id, e)}
+                    // Sampler: een sample of take op de kop (op de baan blijft het een region).
+                    onDragOver={(e) => {
+                      if (isGroup || !samplerDrag(e.dataTransfer)) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "copy";
+                      setHeadDrop(tr.id);
+                    }}
+                    onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setHeadDrop(null)}
+                    onDrop={(e) => {
+                      if (isGroup || !samplerDrag(e.dataTransfer)) return;
+                      e.preventDefault();
+                      setHeadDrop(null);
+                      void makeSampler(tr.id, e.dataTransfer);
+                    }}
                     onDoubleClick={(e) => {
                       // Dubbelklik op een lege plek: een groep klapt in of uit, een spoor opent of sluit de inspector.
                       if ((e.target as Element).closest("button, input, select, .mslider, .name, .nm, .knob, .mfader")) return;
@@ -9528,6 +9591,22 @@ tb("grid") && (
         );
       })()}
       {!follower && <ScriptHost run={(sc) => void runUserScript(sc)} />}
+      {samplerOpen && (() => {
+        const tr = tracks.find((t) => t.id === samplerOpen);
+        const inst = tr?.instrument;
+        if (!tr || inst?.type !== "sampler") return null;
+        const take = takes.find((t) => t.id === inst.take) ?? null;
+        return (
+          <SamplerWindow
+            inst={inst}
+            take={take}
+            seconds={take ? takeSeconds(take) : 1}
+            onChange={(next) => updateTrack(tr.id, (x) => void (x.instrument = next), "Sampler")}
+            onDetect={() => void detectSlices(tr.id)}
+            onClose={() => setSamplerOpen(null)}
+          />
+        );
+      })()}
       {sessOpen && (() => {
         const sess = data.session ?? emptySession();
         const active: Record<string, string | null> = {};
