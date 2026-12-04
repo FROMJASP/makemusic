@@ -47,8 +47,8 @@ op een andere manier van de ene computer naar de andere moet.
 
 - Elke take heeft al een vaste id en is na opnemen een bestand (projectmap) of staat in IndexedDB. Een take die bij
   iemand ontbreekt vraagt zijn client aan de anderen in het project ("wie heeft t-123?"), via de server als postbode
-  voor de WebRTC-handdruk (STUN, en TURN alleen voor het doorgeven als een directe verbinding niet lukt; TURN slaat niets
-  op, het stuurt door). De eerste die hem heeft stuurt hem in stukken met een controlesom, de ontvanger zet hem in zijn
+  voor de WebRTC-handdruk (alleen de handdruk, nooit geluid; STUN zegt een computer wat zijn adres is). **Geen TURN van
+  ons**: lukt een directe verbinding niet, dan gaat het geluid nooit via onze server (zie "Besluit" hieronder). De eerste die hem heeft stuurt hem in stukken met een controlesom, de ontvanger zet hem in zijn
   projectopslag. Zolang hij onderweg is: het blok toont "Downloading 45%" in plaats van "Missing".
 - **Niemand online die hem heeft?** Dan blijft hij ontbrekend tot iemand die hem heeft de app opent. Dat is de prijs van
   "nooit op de server". Een uitweg die het principe houdt: wie dat wil koppelt zijn eigen opslag (een map in Dropbox of
@@ -95,17 +95,27 @@ op een andere manier van de ene computer naar de andere moet.
    (patches met versie, ook van anderen), "Herladen" als er een nieuwe versie van een ander is. Geluid: ontbreekt bij
    de ander tot stap 3.
 2. **Live**: WebSocket per project, patches direct naar de anderen, aanwezigheid, cursors, eigen undo.
-3. **Geluid van computer naar computer**: WebRTC met de server als postbode, takes in stukken met controlesom, voortgang
-   op het blok. Daarna eventueel eigen opslag (Dropbox, S3) als het niet direct lukt.
+3. **Geluid van computer naar computer**: WebRTC met de server alleen als postbode voor de handdruk, takes in stukken met
+   controlesom, voortgang op het blok. Daarna eigen opslag van de gebruiker (Dropbox, S3) en een zelf ingestelde TURN.
 4. **Opmerkingen en chat** op een plek in het stuk (bestaat half: Notes met een plek).
 5. **Spoor claimen**, samen luisteren.
 
+## Besluit (Jasper, 4-12-2026)
+
+"Voor een opensource project kan onze server niet gebruikt worden om audio tussen mensen te delen." Dus:
+
+- **Geluid gaat nooit via een server van ons**, ook niet doorgegeven zonder opslag. Geen TURN op iam-main.
+- Wel toegestaan: het project als patches, aanwezigheid en opmerkingen (geen geluid), en de server als postbode voor de
+  WebRTC-handdruk (een paar honderd bytes, nooit geluid).
+- Geluid komt alleen bij de ander via: (1) een directe verbinding tussen de computers (WebRTC peer-to-peer), (2) de
+  **eigen opslag** van de gebruiker (Dropbox, Google Drive, iCloud-map of eigen S3; Jasper koos dit als uitweg), of
+  (3) een TURN-server die de gebruiker **zelf** instelt (adres in Setup, net als bij REAPER of Jamulus).
+- Lukt geen van drieën, dan blijft de take "Missing (waiting for <naam>)" tot het wel lukt.
+- Kosten voor ons: alleen de bestaande server voor patches; samenwerken is dus voor iedereen gratis.
+- Als ook de handdruk en de patches via onze server te veel blijkt: dan valt de feature weg (Jasper: "dan moet die
+  feature eruit"). Eerst voorleggen voor er gebouwd wordt.
+
 ## Open vragen voor Jasper
 
-- Is "geluid alleen van computer naar computer" genoeg, ook als de ander pas uren later online komt? Of mag het, als de
-  gebruiker dat zelf kiest, via zijn eigen opslag (Dropbox, S3)?
-- TURN (doorgeven als een directe verbinding niet lukt, achter strenge firewalls): een eigen TURN-server op iam-main
-  slaat niets op, maar het geluid gaat er wel doorheen. Mag dat?
 - Hoeveel mensen tegelijk in één project (2 tot 4, of een klas van Stemacteren met 20 kijkers)? Dat bepaalt of viewers
   apart moeten.
-- Betalen: kost samenwerken iets (TURN-verkeer kost geld), of is het voor iedereen?
