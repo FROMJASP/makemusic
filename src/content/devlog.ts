@@ -23,6 +23,15 @@ export const DEVLOG: DevlogEntry[] = [
   },
   {
     date: "2026-12-04",
+    version: "0.162.0",
+    title: "Your own samples on the drum pads",
+    items: [
+      "Drag a sample onto a pad name in the drum sequencer and that pad plays it, tuned with the pad's tune control. Right-click the pad for Decay (how fast the hit fades) and Choke (pads in the same group cut each other off, like an open and closed hi-hat).",
+    ],
+    media: [{ src: "/devlog/drumsamples.jpg", alt: "The drum sequencer with a sample on the kick pad and its menu with Decay and Choke" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.160.0",
     title: "Guitar Pro files",
     items: [

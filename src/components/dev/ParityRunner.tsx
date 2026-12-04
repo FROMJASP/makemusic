@@ -331,6 +331,20 @@ export function ParityRunner() {
         ];
         Object.assign(song, bakeLaunches(song, launches, 6, rt, timeMap(song), () => `sv${n++}`));
       }
+      // ?padsmp=1: samples op pads (docs/sampler.md, stap 2): de kick als sample van de mono take met decay, de snare
+      // als de stereo take een terts hoger, open en dicht hi-hat in choke-groep 1 (en een clap ook, die kapt ze af).
+      if (params.get("padsmp") === "1") {
+        const drm = song.tracks!.find((t) => t.id === "drm")!;
+        drm.drums = {
+          ...drm.drums!,
+          pads: drm.drums!.pads.map((p) =>
+            p.sound === "kick" ? { ...p, sample: { take: "parity-t1" }, decay: 300 }
+            : p.sound === "snare" ? { ...p, sample: { take: "parity-t2" }, tune: 4, decay: 150 }
+            : p.sound === "hatOpen" || p.sound === "hatClosed" || p.sound === "clap" ? { ...p, choke: 1 }
+            : p,
+          ),
+        };
+      }
       // ?sampler=1: drie samplers (docs/sampler.md): classic met lus, ADSR en filter op de mono take, one-shot op een
       // stuk van de stereo take, en slice met vier stukjes. Ze klinken alleen in de motor; parity.mjs rekent ze los na.
       let samplerRef: unknown = null;

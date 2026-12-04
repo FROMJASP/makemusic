@@ -30,7 +30,13 @@ import {
   type GrooveId,
   type Pattern,
 } from "@/lib/drums";
-import { auditionPad, scheduleDrums } from "@/lib/drumPlay";
+import { auditionPad, loadKitSamples, scheduleDrums } from "@/lib/drumPlay";
+import { decodedTake } from "@/lib/comp";
+import { SAMPLE_DRAG } from "@/lib/sampleLibrary";
+import { TAKE_DRAG } from "./ClipsList";
+import type { MenuItem } from "./ContextMenu";
+import { DPADS } from "@/i18n/drumPads";
+import "./sampler.css";
 import { audioContext } from "@/lib/audio";
 import { getMixer } from "@/lib/mixer";
 
@@ -38,8 +44,11 @@ import { getMixer } from "@/lib/mixer";
 export interface FloatBox { x: number; y: number; w: number; h: number }
 
 export function DrumEditor({
-  track, patternId, bpm, s, clips, followRef, float, onFloat, onKit, onPattern, onClose, instrument, external = false,
+  track, patternId, bpm, s, clips, followRef, float, onFloat, onKit, onPattern, onClose, instrument, external = false, onPadDrop, openMenu,
 }: {
+  /** Een sample op een pad laten vallen (docs/sampler.md, stap 2). */
+  onPadDrop?(padId: string, dt: DataTransfer): void;
+  openMenu?(e: React.MouseEvent, items: MenuItem[]): void;
   /** De instrumentknop van het spoor (kiezen: de eigen kit, de synth of een plug-in). */
   instrument?: React.ReactNode;
   /** Een ander instrument dan de eigen kit speelt de patronen (via de GM-drummap): dan per pad de noot, geen klank van de kit. */
@@ -59,6 +68,7 @@ export function DrumEditor({
   onClose(): void;
 }) {
   const kit = track.drums!;
+  const [dropPad, setDropPad] = useState<string | null>(null);
   const pattern = kit.patterns.find((p) => p.id === patternId) ?? kit.patterns[0];
   const kitRef = useRef(kit);
   const patRef = useRef(pattern);
@@ -171,7 +181,7 @@ export function DrumEditor({
   }, [previewing, bpm, track.id]);
 
   async function audition(padId: string) {
-    const [ctx, mixer] = await Promise.all([audioContext(), getMixer()]);
+    const [ctx, mixer] = await Promise.all([audioContext(), getMixer(), loadKitSamples(kitRef.current, decodedTake)]);
     auditionPad(ctx, kitRef.current, padId, mixer.input(track.id), ctx.currentTime + 0.01);
   }
 
@@ -365,13 +375,38 @@ export function DrumEditor({
           return (
             <div key={pad.id} className={`pr ${pad.mute ? "muted" : ""}`}>
               <button
-                className={`pn ${vpad?.id === pad.id ? "vsel" : ""}`}
-                onPointerDown={() => {
+                className={`pn ${vpad?.id === pad.id ? "vsel" : ""} ${pad.sample ? "smp" : ""} ${dropPad === pad.id ? "drop" : ""}`}
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
                   setVelPad(pad.id);
                   if (!external) void audition(pad.id);
                 }}
-                title={external ? undefined : s.auditionHint}
-              >{s.drumNames[pad.sound]}</button>
+                title={external ? undefined : pad.sample ? `${pad.sample.name ?? ""}` : s.auditionHint}
+                // Een sample erop: de pad speelt die (Browser, Clips of een bestand).
+                onDragOver={(e) => {
+                  if (external || !onPadDrop || !(e.dataTransfer.types.includes(SAMPLE_DRAG) || e.dataTransfer.types.includes(TAKE_DRAG) || e.dataTransfer.types.includes("Files"))) return;
+                  e.preventDefault();
+                  setDropPad(pad.id);
+                }}
+                onDragLeave={() => setDropPad(null)}
+                onDrop={(e) => {
+                  if (!onPadDrop || external) return;
+                  e.preventDefault();
+                  setDropPad(null);
+                  onPadDrop(pad.id, e.dataTransfer);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  if (!openMenu || external) return;
+                  const set = (patch: Partial<typeof pad>) => onKit((k) => ({ ...k, pads: k.pads.map((p) => (p.id === pad.id ? { ...p, ...patch } : p)) }));
+                  openMenu(e, [
+                    { kind: "title", label: pad.sample?.name ?? s.drumNames[pad.sound] },
+                    { kind: "choice", label: DPADS.decay, options: DPADS.decays.map((d) => ({ label: d ? `${d}` : DPADS.full, value: d })), value: pad.decay ?? 0, onPick: (v) => set({ decay: Number(v) || undefined }) },
+                    { kind: "choice", label: DPADS.choke, options: [0, 1, 2, 3, 4].map((g) => ({ label: g ? String(g) : DPADS.off, value: g })), value: pad.choke ?? 0, onPick: (v) => set({ choke: Number(v) || undefined }) },
+                    ...(pad.sample ? [{ label: DPADS.remove, onClick: () => set({ sample: undefined }) }] : []),
+                  ]);
+                }}
+              >{pad.sample?.name ?? s.drumNames[pad.sound]}</button>
               <button
                 className={`b mute ${pad.mute ? "on" : ""}`}
                 onClick={() => onKit((k) => ({ ...k, pads: k.pads.map((p) => (p.id === pad.id ? { ...p, mute: !p.mute } : p)) }))}

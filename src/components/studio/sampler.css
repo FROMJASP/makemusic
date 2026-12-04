@@ -16,3 +16,6 @@
 .studio .smpwin .smpgrid label em { font-style: normal; text-align: right; color: var(--ink2); }
 .studio .hd.smpdrop { outline: 2px solid var(--hl); outline-offset: -2px; position: relative; }
 .studio .hd.smpdrop::after { content: attr(data-drop); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); color: var(--hl); font-weight: 700; font-size: 11px; letter-spacing: .05em; pointer-events: none; }
+/* Sample-pads in de drumsequencer (DrumEditor.tsx). */
+.studio .pr .pn.smp { color: var(--hl); }
+.studio .pr .pn.drop { outline: 2px solid var(--hl); outline-offset: -2px; }

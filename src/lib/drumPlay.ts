@@ -3,10 +3,38 @@
 
 import type { TimeMap } from "./tempoMap";
 import { renderDrum, type DrumSound } from "./drumSynth";
-import { hitsInRange, noteHits, type DrumClip, type DrumKit } from "./drums";
+import { hitsInRange, noteHits, type DrumClip, type DrumKit, type Pad } from "./drums";
 import type { MidiClip } from "./midi";
 
 const buffers = new WeakMap<BaseAudioContext, Map<DrumSound, AudioBuffer>>();
+/** Het geluid van sample-pads per take (een AudioBuffer hoort niet bij één context, dus gedeeld). */
+const samples = new Map<string, AudioBuffer>();
+
+/** De samples van de pads van een kit klaarzetten (vóór `scheduleDrums`; die is niet async). */
+export async function loadKitSamples(kit: DrumKit, decode: (take: string) => Promise<AudioBuffer | null>): Promise<void> {
+  await Promise.all(
+    kit.pads
+      .filter((p) => p.sample && !samples.has(p.sample.take))
+      .map(async (p) => {
+        const b = await decode(p.sample!.take).catch(() => null);
+        if (b) samples.set(p.sample!.take, b);
+      }),
+  );
+}
+
+/** Het geluid van een pad: zijn sample als die er is (en geladen), anders de gerekende klank. */
+function padBuffer(ctx: BaseAudioContext, pad: Pad): AudioBuffer {
+  return (pad.sample && samples.get(pad.sample.take)) || bufferFor(ctx, pad.sound);
+}
+
+/** Een slag laten uitsterven (`decay` ms) op de gain `v`, met de aanslag `vel`. Geeft het eind (of null: de hele klank). */
+function applyDecay(v: GainNode, pad: Pad, vel: number, at: number): number | null {
+  const d = pad.decay;
+  if (!d || d <= 0) return null;
+  v.gain.setValueAtTime(vel, at);
+  v.gain.linearRampToValueAtTime(0, at + d / 1000);
+  return at + d / 1000;
+}
 
 /**
  * Het niveau van het hele drumstel. Kick, snare en hi-hat vallen vaak op
@@ -33,19 +61,25 @@ export function auditionPad(ctx: BaseAudioContext, kit: DrumKit, padId: string, 
   const pad = kit.pads.find((p) => p.id === padId);
   if (!pad) return;
   const src = ctx.createBufferSource();
-  src.buffer = bufferFor(ctx, pad.sound);
+  src.buffer = padBuffer(ctx, pad);
   src.playbackRate.value = Math.pow(2, (pad.tune ?? 0) / 12);
   const g = ctx.createGain();
   g.gain.value = Math.pow(10, (pad.volumeDb ?? 0) / 20) * KIT_LEVEL;
-  src.connect(g);
+  const v = ctx.createGain();
+  const end = applyDecay(v, pad, 1, at);
+  src.connect(v);
+  v.connect(g);
   g.connect(out);
   src.start(at);
+  if (end !== null) src.stop(end + 0.001);
 }
 
 /**
  * De slagen van een drumspoor tussen maat `from` en `to` inplannen. Elke pad
  * heeft zijn eigen volume, pan en stemming; een gesloten hi-hat kapt een open
- * hi-hat af, zoals bij een echt drumstel.
+ * hi-hat af, zoals bij een echt drumstel. Een pad met een choke-groep kapt de
+ * vorige slag van zijn groep af (in 5 ms); een pad met een sample speelt die
+ * (eerst `loadKitSamples`), met `decay` sterft hij in die tijd uit.
  */
 export function scheduleDrums(
   ctx: BaseAudioContext,
@@ -67,6 +101,7 @@ export function scheduleDrums(
   }
   const sources: AudioBufferSourceNode[] = [];
   let openHat: AudioBufferSourceNode | null = null;
+  const groups = new Map<number, { src: AudioBufferSourceNode; cut: GainNode }>();
   // MIDI-blokken op hetzelfde spoor spelen de kit via de GM-map; zonder blijft het precies als vroeger.
   let hits = hitsInRange(clips, kit.patterns, o.from, o.to, o.originBar, o.map);
   if (o.notes?.length) hits = [...hits, ...noteHits(kit.pads, o.notes, o.from, o.to, o.originBar, o.map)].sort((a, b) => a.time - b.time);
@@ -76,7 +111,20 @@ export function scheduleDrums(
     if (!pad || !chain) continue;
     const at = o.startAt + h.time;
     if (at < o.now - 0.005) continue;
-    if (pad.sound === "hatClosed" && openHat) {
+    const group = pad.choke && pad.choke > 0 ? pad.choke : 0;
+    if (group) {
+      const prev = groups.get(group);
+      if (prev) {
+        prev.cut.gain.setValueAtTime(1, Math.max(at, o.now));
+        prev.cut.gain.linearRampToValueAtTime(0, Math.max(at, o.now) + 0.005);
+        try {
+          prev.src.stop(Math.max(at, o.now) + 0.006);
+        } catch {
+          // al gestopt
+        }
+      }
+    }
+    if (!group && pad.sound === "hatClosed" && openHat) {
       try {
         openHat.stop(at);
       } catch {
@@ -85,15 +133,24 @@ export function scheduleDrums(
       openHat = null;
     }
     const src = ctx.createBufferSource();
-    src.buffer = bufferFor(ctx, pad.sound);
+    src.buffer = padBuffer(ctx, pad);
     src.playbackRate.value = Math.pow(2, (pad.tune ?? 0) / 12);
     const v = ctx.createGain();
     v.gain.value = h.velocity;
+    const start = Math.max(at, o.now);
+    const end = applyDecay(v, pad, h.velocity, start);
     src.connect(v);
-    v.connect(chain);
-    src.start(Math.max(at, o.now));
+    if (group) {
+      // Een eigen gain om af te kappen (los van aanslag en uitsterven).
+      const cut = ctx.createGain();
+      v.connect(cut);
+      cut.connect(chain);
+      groups.set(group, { src, cut });
+    } else v.connect(chain);
+    src.start(start);
+    if (end !== null) src.stop(end + 0.001);
     sources.push(src);
-    if (pad.sound === "hatOpen") openHat = src;
+    if (!group && pad.sound === "hatOpen") openHat = src;
   }
   return sources;
 }

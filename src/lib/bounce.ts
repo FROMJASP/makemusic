@@ -11,7 +11,7 @@ import { heardRegions, rateOf } from "./regions";
 import { timeMap } from "./tempoMap";
 import { decodedTake, scheduleRegion } from "./comp";
 import { guideBar } from "./audio";
-import { scheduleDrums } from "./drumPlay";
+import { loadKitSamples, scheduleDrums } from "./drumPlay";
 import { playsKit } from "./midi";
 import { playedClips } from "./midiFx";
 import { connectChain, keyInputs, type Effect } from "./effects";
@@ -305,6 +305,7 @@ async function render(input: BounceOptions, only?: string): Promise<AudioBuffer>
     const ch = strips.get(tr.id)!.input;
     // De eigen drumkit: patroonblokken en MIDI-blokken (GM-map); de regions van het spoor klinken erbij.
     if (playsKit(tr, o.song) && tr.drums) {
+      await loadKitSamples(tr.drums, decodedTake);
       scheduleDrums(ctx, tr.drums, o.song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: o.from, from: o.from, to: o.to, map, now: 0, notes: playedClips(o.song, tr, map) }, ch);
     }
     for (const r of heardRegions(o.song, o.takes, tr.id, first)) {
@@ -451,6 +452,7 @@ export async function renderStem(raw: SongData, takes: Take[], id: string, sampl
     for (const m of tracks.filter((t) => members.includes(t.id))) {
       const min = channelIn(ctx, { db: m.volumeDb, pan: m.pan, inserts: m.inserts, invert: !!m.phase, lanes: m.automation }, input, win);
       if (playsKit(m, song) && m.drums) {
+        await loadKitSamples(m.drums, decodedTake);
         scheduleDrums(ctx, m.drums, song.drumClips?.[m.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0, notes: playedClips(song, m, map) }, min);
       }
       for (const r of heardRegions(song, takes, m.id, tracks[0].id)) {
@@ -464,6 +466,7 @@ export async function renderStem(raw: SongData, takes: Take[], id: string, sampl
   // anders (een oudere app, het hele spoor als stem) ook de regions.
   const kit = playsKit(tr, song) && !!tr.drums;
   if (kit) {
+    await loadKitSamples(tr.drums!, decodedTake);
     scheduleDrums(ctx, tr.drums!, song.drumClips?.[tr.id] ?? [], { startAt: 0, originBar: 0, from: 0, to: total, map, now: 0, notes: playedClips(song, tr, map) }, input);
   }
   if (!kit || !dry) {

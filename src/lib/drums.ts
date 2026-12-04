@@ -22,6 +22,12 @@ export interface Pad {
   mute?: boolean;
   /** De MIDI-noot die deze pad stuurt naar een instrument-plug-in; zonder: de GM-noot van zijn klank. */
   note?: number;
+  /** Een sample in plaats van de gerekende klank (docs/sampler.md, stap 2): de take met het geluid. */
+  sample?: { take: string; name?: string };
+  /** Uitsterven in ms (rechtlijnig naar stil); zonder: de hele klank. */
+  decay?: number;
+  /** Choke-groep 1 tot 8: een slag kapt de vorige van de groep af (zoals open en dicht hi-hat). */
+  choke?: number;
 }
 
 export interface Pattern {

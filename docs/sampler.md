@@ -78,6 +78,15 @@ dezelfde choke-regel. Slepen op een pad in de sequencer zet het sample; rechtskl
 Remove sample. MIDI-blokken spelen ze via de GM-map zoals nu. Test: `verify:parity` variant met sample-pads,
 `.qa-out/site/drumsamples.mjs`.
 
+### Gebouwd (app 0.160.0, Sample-pads)
+
+Zoals hierboven, in `drumPlay.ts`: `loadKitSamples` zet de samples klaar (export, afspelen, voorluisteren), `padBuffer`
+kiest sample of gerekende klank, `applyDecay` laat een slag in `decay` ms rechtlijnig uitsterven, een choke-groep kapt de
+vorige slag van de groep in 5 ms af (een eigen gain per slag); zonder choke-groep blijft de oude hi-hat-regel. Omdat de
+export en de stem voor de motor dezelfde `scheduleDrums` gebruiken is er niets apart voor de motor nodig: `verify:parity`
+variant `drumsamples` -96 dB, met een andere stemafdruk dan de gerekende kit. Slepen op de padnaam (Browser, Clips, bestand;
+`takeFromDrop` in EditWindow), rechtsklik op de padnaam: Decay, Choke, Remove sample. Test: `.qa-out/site/drumsamples.mjs`.
+
 ## 3. Audio naar MIDI
 
 Regionmenu (en spoorkop) "Convert to MIDI": Melody, Drums, Chords. Altijd een nieuw spoor onder het origineel met één

@@ -30,7 +30,7 @@ import {
 import { keySignature } from "@/lib/keyfacts";
 import { voicingsFor, Voicing } from "@/lib/chords";
 import { audioContext, playBars, Transport } from "@/lib/audio";
-import { CompTransport, forgetTake, playRegions, playTake, takeIsHere, takeRange } from "@/lib/comp";
+import { CompTransport, decodedTake, forgetTake, playRegions, playTake, takeIsHere, takeRange } from "@/lib/comp";
 import { rangePeaks } from "@/lib/wavePeaks";
 import { projectFiles } from "@/lib/projectFiles";
 import { waveHeight } from "@/lib/waveform";
@@ -122,7 +122,7 @@ import { withLane } from "@/lib/midiCc";
 import { DrumClipView } from "./DrumClip";
 import { defaultKit, type DrumClip, drumGrooveHits, type DrumKit, patternBars, splitClip } from "@/lib/drums";
 import { clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplicateRegions, duplicateRegionsIn, overlaps, placeClip } from "@/lib/rangeEdit";
-import { scheduleDrums } from "@/lib/drumPlay";
+import { loadKitSamples, scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { useTouch } from "./useTouch";
 import { groupPlugins, isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
@@ -3007,7 +3007,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           const kit = tr.drums;
           const clips = data.drumClips?.[tr.id] ?? [];
           const notes = data.midiClips?.[tr.id];
-          void audioContext().then((ctx) => {
+          void Promise.all([audioContext(), loadKitSamples(kit, decodedTake)]).then(([ctx]) => {
             const srcs = scheduleDrums(ctx, kit, clips, { startAt: at, originBar: a, from: a, to: b, map, now: ctx.currentTime, notes }, mixer.input(tr.id));
             comps.current.push({ stop: () => srcs.forEach((x) => { try { x.stop(); } catch { /* al klaar */ } }) });
           });
@@ -5006,28 +5006,37 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [samplerOpen, setSamplerOpen] = useState<string | null>(null);
   const [headDrop, setHeadDrop] = useState<string | null>(null);
   const samplerDrag = (dt: DataTransfer) => !recording && (dt.types.includes(SAMPLE_DRAG) || dt.types.includes(TAKE_DRAG) || dt.types.includes("Files"));
-  async function makeSampler(trackId: string, dt: DataTransfer) {
+  /** Een take uit wat er gesleept werd: een take uit de Clips, een sample uit de browser of een bestand (wordt een take). */
+  async function takeFromDrop(trackId: string, dt: DataTransfer): Promise<Take | null> {
     const takeId = dt.getData(TAKE_DRAG);
     let take = takeId ? takes.find((t) => t.id === takeId) : undefined;
     if (!take) {
       const sample = dt.getData(SAMPLE_DRAG);
       const file = sample ? await fileAt(sample) : [...dt.files].find((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac)$/i.test(f.name));
-      if (!file) return;
+      if (!file) return null;
       setNotice(s.importing(file.name));
       let seconds = 0;
       try {
         seconds = (await (await audioContext()).decodeAudioData(await file.arrayBuffer())).duration;
       } catch {
-        return setNotice(s.importFailed(file.name));
+        setNotice(s.importFailed(file.name));
+        return null;
       }
       const row = await store.addTake({ songId: song.id, trackId, name: file.name.replace(/\.[^.]+$/, ""), durationMs: seconds * 1000, startBar: 0, barCount: 1, bpm: tmap.bpmAt(0), lap: 0, mime: file.type || "audio/wav", offsetMs: 0 });
-      if (!row) return setNotice(s.importFailed(file.name));
+      if (!row) {
+        setNotice(s.importFailed(file.name));
+        return null;
+      }
       await store.putAudio(row, file);
       await refreshTakes();
       setNotice(null);
       take = row;
     }
-    const t = take;
+    return take;
+  }
+  async function makeSampler(trackId: string, dt: DataTransfer) {
+    const t = await takeFromDrop(trackId, dt);
+    if (!t) return;
     updateTrack(trackId, (x) => void (x.instrument = newSampler(t.id, t.name)), "Sampler");
     setSelected(trackId);
     setSamplerOpen(trackId);
@@ -9545,6 +9554,11 @@ tb("grid") && (
           bpm={bpm}
           s={s}
           onKit={(fn) => editKit(drumEditor, fn)}
+          onPadDrop={(padId, dt) => {
+            const id = drumEditor;
+            void takeFromDrop(id, dt).then((t) => t && editKit(id, (k) => ({ ...k, pads: k.pads.map((p) => (p.id === padId ? { ...p, sample: { take: t.id, name: t.name } } : p)) })));
+          }}
+          openMenu={(e, items) => ctx.open(e, items)}
           onPattern={(id) => setPatternOf((m) => ({ ...m, [drumEditor]: id }))}
           onClose={() => setDrumEditor(null)}
           instrument={instrumentButton(tracks.find((t) => t.id === drumEditor)!)}
