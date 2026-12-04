@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.129.0",
+    title: "MIDI effects on external synths",
+    items: [
+      "A track that plays a hardware synth over MIDI now runs what you play through its MIDI effects too: arpeggiate, echo or stack chords on your external gear, live.",
+      "Without effects the keyboard still goes straight through, with no extra delay.",
+    ],
+    media: [{ src: "/devlog/midifx-external.jpg", alt: "The MIDI effects window on a track that plays an external synth" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.128.0",
     title: "Fades follow your edit groups",
     items: [

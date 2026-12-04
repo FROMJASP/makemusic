@@ -1069,7 +1069,11 @@ nooit een tweede.
   teller), per doel een `Chain` in `Live` (midiin.rs); verandert de keten of verdwijnt het doel, dan gaat alles wat hij
   liet klinken los. Het scherm stuurt de keten mee in `engine_midi_targets` (`MidiTarget.fx`, `liveFxSpec` in
   midiFx.ts: vier getallen per effect al omgerekend, toonsoort als twaalf bits en het tempo op de cursor). Een plug-in
-  krijgt de noten per buffer (frame 0), een extern instrument (doorvoer) gaat er niet doorheen. Testen: `cargo test -p
+  krijgt de noten per buffer (frame 0). Een extern instrument met een keten (app 0.129.0): het doel staat dan ook in de lijst
+  (`LiveTarget.ext`, `Dest::External`), de noten gaan als `ExtEv` (met de tijd waarop ze weg moeten) naar de uitgaande
+  MIDI-thread (`LiveExt` in midictl.rs: op tijd sturen, onthoudt wat klinkt en laat los als het doel verdwijnt), en
+  `Thru.notes` is dan uit: controllers blijven rechtstreekse doorvoer. Zonder keten blijft de doorvoer zoals hij was
+  (geen extra vertraging). Testen: `cargo test -p
   ohmydaw-engine midifx` en `live_door_de_midi_effecten`, `verify-midifx.ts`, `.qa-out/site/midifxlive.mjs`.
   **Echostaart** (app 0.120.0): wat de keten na het eind van een blok laat klinken (note echo, de laatste arp-noot) klinkt
   uit. `playedClips` zet dan `MidiClip.tail` (tellen na het eind, alleen op dat resultaat, nooit bewaard) en

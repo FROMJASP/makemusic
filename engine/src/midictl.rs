@@ -72,6 +72,9 @@ pub struct Thru {
     pub to: String,
     /// 0..15
     pub channel: u8,
+    /// Ook noten. Niet als het spoor MIDI-effecten heeft: dan gaan de noten door de keten (midiin.rs) en via
+    /// `ExtEv` naar de uitgaande thread; controllers gaan wel rechtstreeks.
+    pub notes: bool,
 }
 
 pub struct Ctl {
@@ -236,7 +239,7 @@ impl Ctl {
     fn thru(&self, port: u8, kind: u8, d1: u8, d2: u8) {
         let Some(outs) = self.outputs.get() else { return };
         let list = self.thru.lock().unwrap();
-        for t in list.iter().filter(|t| t.from.is_none_or(|f| f == port)) {
+        for t in list.iter().filter(|t| t.from.is_none_or(|f| f == port) && (t.notes || !matches!(kind, 0x80 | 0x90))) {
             let (b, n) = thru_bytes(kind, d1, d2, t.channel);
             outs.send(&t.to, &b[..n]);
         }
@@ -664,6 +667,9 @@ impl OutState {
 pub struct OutShared {
     pub config: Mutex<OutConfig>,
     pub tracks: Mutex<Arc<Vec<OutTrack>>>,
+    /// Sporen met een extern instrument die live door hun MIDI-effecten spelen: (plek in het arrangement, uitgang,
+    /// kanaal). De noten komen als `ExtEv` uit midiin.rs.
+    pub live_ext: Mutex<Arc<Vec<(usize, String, u8)>>>,
     pub stop: AtomicBool,
 }
 
@@ -671,6 +677,7 @@ pub struct OutShared {
 pub fn spawn_out(
     shared: Arc<OutShared>,
     outs: Arc<MidiOutputs>,
+    mut ext_rx: rtrb::Consumer<crate::midiin::ExtEv>,
     transport: impl Fn() -> Transport + Send + 'static,
     q_of_sec: impl Fn(f64) -> f64 + Send + 'static,
 ) -> Option<std::thread::JoinHandle<()>> {
@@ -680,7 +687,11 @@ pub fn spawn_out(
             let _ = ohmydaw_plugins::rt::promote(Duration::from_millis(1), Duration::from_micros(300));
             let mut st = OutState::default();
             let mut buf = vec![];
+            let mut ext = LiveExt::default();
             while !shared.stop.load(Ordering::Acquire) {
+                // Live door de MIDI-effecten naar een extern instrument: op hun tijd sturen.
+                let dests = shared.live_ext.lock().unwrap().clone();
+                ext.step(&mut ext_rx, &dests, Instant::now(), |port, b| void(outs.send(port, b)));
                 let t = transport();
                 let cfg = shared.config.lock().unwrap().clone();
                 let tracks = shared.tracks.lock().unwrap().clone();
@@ -702,8 +713,9 @@ pub fn spawn_out(
                         }
                     }
                 }
-                std::thread::sleep(Duration::from_micros(if t.playing { 500 } else { 5000 }));
+                std::thread::sleep(Duration::from_micros(if t.playing || !dests.is_empty() || ext.busy() { 500 } else { 5000 }));
             }
+            ext.all_off(|port, b| void(outs.send(port, b)));
             // Bij het stoppen van de motor: niets laten hangen.
             buf.clear();
             let tracks = shared.tracks.lock().unwrap().clone();
@@ -720,6 +732,64 @@ pub fn spawn_out(
 }
 
 fn void(_: bool) {}
+
+/// Noten van live spelen door de MIDI-effecten naar externe instrumenten: wachten tot hun tijd, en onthouden wat
+/// klinkt, zodat een spoor dat geen doel meer is (of de motor die stopt) niets laat hangen.
+#[derive(Default)]
+pub struct LiveExt {
+    pending: Vec<crate::midiin::ExtEv>,
+    /// (uitgang, kanaal, toets) die nu klinken.
+    held: Vec<(String, u8, u8)>,
+}
+
+impl LiveExt {
+    pub fn busy(&self) -> bool {
+        !self.pending.is_empty() || !self.held.is_empty()
+    }
+
+    pub fn step(&mut self, rx: &mut rtrb::Consumer<crate::midiin::ExtEv>, dests: &[(usize, String, u8)], now: Instant, mut send: impl FnMut(&str, &[u8])) {
+        while let Ok(e) = rx.pop() {
+            self.pending.push(e);
+        }
+        self.pending.sort_by_key(|e| e.at);
+        let due = self.pending.iter().take_while(|e| e.at <= now).count();
+        for e in self.pending.drain(..due) {
+            let Some((_, port, ch)) = dests.iter().find(|d| d.0 == e.track as usize) else { continue };
+            let ch = *ch & 15;
+            let held = self.held.iter().position(|h| h.0 == *port && h.1 == ch && h.2 == e.key);
+            if e.vel > 0 {
+                if held.is_some() {
+                    // Opnieuw aangeslagen: eerst los, anders telt het instrument hem twee keer.
+                    send(port, &[0x80 | ch, e.key, 0]);
+                } else {
+                    self.held.push((port.clone(), ch, e.key));
+                }
+                send(port, &[0x90 | ch, e.key, e.vel]);
+            } else if let Some(i) = held {
+                self.held.swap_remove(i);
+                send(port, &[0x80 | ch, e.key, 0]);
+            }
+        }
+        // Een uitgang of kanaal dat geen doel meer is: wat daar nog klinkt gaat los.
+        let mut i = 0;
+        while i < self.held.len() {
+            let (port, ch, key) = &self.held[i];
+            if dests.iter().any(|d| d.1 == *port && d.2 & 15 == *ch) {
+                i += 1;
+            } else {
+                send(port, &[0x80 | ch, *key, 0]);
+                self.held.swap_remove(i);
+            }
+        }
+    }
+
+    pub fn all_off(&mut self, mut send: impl FnMut(&str, &[u8])) {
+        for (port, ch, key) in self.held.drain(..) {
+            send(&port, &[0x80 | ch, key, 0]);
+        }
+        self.pending.clear();
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -744,6 +814,35 @@ mod tests {
         // Drop frame: na 1 minuut komt 00:01:00;02.
         assert_eq!(timecode(60.0 * 1.001 + 2.0 / 29.97, 2).3, 4);
         assert_eq!(timecode(59.9933, 2), (0, 0, 59, 28));
+    }
+
+    #[test]
+    fn live_door_effecten_naar_extern_op_tijd() {
+        use crate::midiin::ExtEv;
+        let (mut tx, mut rx) = rtrb::RingBuffer::<ExtEv>::new(16);
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        let dests = vec![(2usize, "Synth".to_string(), 3u8)];
+        tx.push(ExtEv { track: 2, key: 60, vel: 100, at: ms(0) }).unwrap();
+        tx.push(ExtEv { track: 2, key: 64, vel: 90, at: ms(10) }).unwrap();
+        // Een spoor dat geen doel is: niets.
+        tx.push(ExtEv { track: 7, key: 50, vel: 90, at: ms(0) }).unwrap();
+        let mut ext = LiveExt::default();
+        let mut sent: Vec<(String, Vec<u8>)> = vec![];
+        ext.step(&mut rx, &dests, ms(1), |p, b| sent.push((p.to_string(), b.to_vec())));
+        assert_eq!(sent, vec![("Synth".to_string(), vec![0x93, 60, 100])]);
+        sent.clear();
+        // Op tijd de tweede; dezelfde toets opnieuw: eerst los.
+        tx.push(ExtEv { track: 2, key: 60, vel: 80, at: ms(12) }).unwrap();
+        ext.step(&mut rx, &dests, ms(12), |p, b| sent.push((p.to_string(), b.to_vec())));
+        assert_eq!(sent.iter().map(|s| s.1.clone()).collect::<Vec<_>>(), vec![vec![0x93, 64, 90], vec![0x83, 60, 0], vec![0x93, 60, 80]]);
+        sent.clear();
+        // Geen doel meer: wat klinkt gaat los.
+        ext.step(&mut rx, &[], ms(20), |p, b| sent.push((p.to_string(), b.to_vec())));
+        let mut offs: Vec<_> = sent.iter().map(|s| s.1.clone()).collect();
+        offs.sort();
+        assert_eq!(offs, vec![vec![0x83, 60, 0], vec![0x83, 64, 0]]);
+        assert!(!ext.busy());
     }
 
     #[test]

@@ -905,6 +905,7 @@ impl Engine {
             midi.out_thread = crate::midictl::spawn_out(
                 midi.out.clone(),
                 outputs.clone(),
+                side.ext_rx,
                 move || {
                     let off = crate::midictl::Transport { playing: false, sec: 0.0 };
                     if !sh.playing.load(Ordering::Acquire) || !sh.rolling.load(Ordering::Acquire) {
@@ -1109,6 +1110,7 @@ impl Engine {
         let wants = self.midi.wants.lock().unwrap();
         let mut list = vec![];
         let mut thru = vec![];
+        let mut ext = vec![];
         for w in wants.iter() {
             let Some((ti, (_, inst))) = tracks.iter().enumerate().find(|(_, (id, _))| *id == w.track) else { continue };
             let synth = match inst {
@@ -1117,7 +1119,14 @@ impl Engine {
                 Some(InstrumentSpec::External { port, channel }) => {
                     // Doorvoer: wat je speelt gaat meteen naar het externe instrument.
                     let from = w.port.as_deref().and_then(|p| self.midi.inputs.as_ref().map(|i| i.port_id(p)));
-                    thru.push(crate::midictl::Thru { from, to: port.clone(), channel: *channel });
+                    let fx = w.fx.as_ref().and_then(crate::midifx::Spec::from_json);
+                    thru.push(crate::midictl::Thru { from, to: port.clone(), channel: *channel, notes: fx.is_none() });
+                    // Met MIDI-effecten gaan de noten door de keten in de uitgang (midiin.rs) en dan naar de
+                    // uitgaande thread; controllers blijven de doorvoer.
+                    if fx.is_some() && list.len() < crate::midiin::MAX_TARGETS {
+                        list.push(crate::midiin::LiveTarget { track: ti, port: from, synth: None, fx, ext: true });
+                        ext.push((ti, port.clone(), *channel));
+                    }
                     continue;
                 }
                 None => continue,
@@ -1125,12 +1134,13 @@ impl Engine {
             let port = w.port.as_deref().and_then(|p| self.midi.inputs.as_ref().map(|i| i.port_id(p)));
             if list.len() < crate::midiin::MAX_TARGETS {
                 let fx = w.fx.as_ref().and_then(crate::midifx::Spec::from_json);
-                list.push(crate::midiin::LiveTarget { track: ti, port, synth, fx });
+                list.push(crate::midiin::LiveTarget { track: ti, port, synth, fx, ext: false });
             }
         }
         if let Some(i) = self.midi.inputs.as_ref() {
             i.ctl.set_thru(thru);
         }
+        *self.midi.out.live_ext.lock().unwrap() = Arc::new(ext);
         let old = self.shared.live_targets.swap(Arc::new(LiveTargets { list }));
         let mut retired = self.midi.retired.lock().unwrap();
         let now = Instant::now();

@@ -229,7 +229,9 @@ en rete goeie stabiele support hebben voor midi".
   EXTERNAL MIDI in het instrumentmenu). Alles op het moment dat je het geluid hoort: de uitgang schrijft een
   tweede klok (`Shared.wall`, in de tijd van `midictl::base`) met de uitgangsvertraging erbij. Het rekenwerk
   (`OutState::step`) staat los van poorten en klok, met tests. Live spelen op een extern spoor: doorvoer in de
-  callback van de ingang (`Thru`), zonder audiothread.
+  callback van de ingang (`Thru`), zonder audiothread. Met MIDI-effecten op het spoor (sinds 0.129.0) gaan de noten door
+  de keten in de uitgang (midiin.rs) en als `ExtEv` naar de uitgaande thread (`LiveExt`), op de tijd waarop ze in de
+  buffer vallen; controllers blijven doorvoer.
 - **Scherm**: `src/lib/midiLearn.ts` (bronnen, decoder, relatief, pickup, toepassen), `midiParams.ts` (0..1 en
   terug: fadercurve, pan, tempo, logaritmisch voor Hz), `midiMap.ts` (sets), `surface.ts` (MCU en HUI),
   `controlHost.ts` (waar de studio zich meldt), `MidiControl.tsx` (de runtime in `HotkeysProvider`, alleen in het

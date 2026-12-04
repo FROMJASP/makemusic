@@ -78,7 +78,7 @@ drie van die zeven; wat maar één DAW heeft staat apart onder "Eigen".
 
 | Functie | Wie | Bij ons |
 |---|---|---|
-| MIDI-effecten vóór het instrument: arpeggiator, akkoord, toonladder (scale quantize), velocity, note echo, randomizer | Logic, Ableton, Bitwig, Cubase | gebouwd 0.106.0 (`midiFx.ts`, in TypeScript op de notenlijst vóór motor en export); live MIDI-invoer 0.119.0 (`engine/src/midifx.rs`) |
+| MIDI-effecten vóór het instrument: arpeggiator, akkoord, toonladder (scale quantize), velocity, note echo, randomizer | Logic, Ableton, Bitwig, Cubase | gebouwd 0.106.0 (`midiFx.ts`, in TypeScript op de notenlijst vóór motor en export); live MIDI-invoer 0.119.0 (`engine/src/midifx.rs`), ook naar een extern instrument 0.129.0 |
 | Vastzetten als noten (bounce MIDI-effecten naar het blok) | Logic, Ableton, Bitwig | gebouwd 0.106.0 (Freeze to notes) |
 | Strum en arpeggio op de selectie, flam, akkoorden uit de toonsoort stempelen | FL, Ableton 12, Cubase | gebouwd 0.105.0 (`noteTools.ts`, notenmenu) |
 | Logische editor: selecteer of verander op voorwaarde (alle noten onder C3 met aanslag < 40) | Cubase, Logic, REAPER | later |
