@@ -8,7 +8,7 @@ import { hasKeyComp, KEY_COMP } from "./keyComp";
 import { isVoice, VOICE_NODES } from "./voiceFx";
 import type { AbStore } from "./abCompare";
 
-export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "deesser" | "gate" | "denoise" | "plugin";
+export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "deesser" | "gate" | "denoise" | "tune" | "plugin";
 
 /** Een plug-in van anderen (CLAP; later VST3 en AU): draait in de app, in een eigen proces. */
 export interface PluginRef {
@@ -58,7 +58,7 @@ export interface ParamSpec {
   max: number;
   step: number;
   def: number;
-  unit: "dB" | "Hz" | "ms" | "%" | ":1" | "s";
+  unit: "dB" | "Hz" | "ms" | "%" | ":1" | "s" | "key" | "scale";
   /** Niet te automatiseren (de galm wordt dan opnieuw uitgerekend). */
   auto?: false;
 }
@@ -111,6 +111,13 @@ export const EFFECTS: Record<EffectType, ParamSpec[]> = {
     { key: "release", min: 10, max: 1000, step: 5, def: 120, unit: "ms" },
   ],
   denoise: [{ key: "reduce", min: 0, max: 40, step: 0.5, def: 12, unit: "dB" }],
+  // Toonhoogtecorrectie (tuneFx.ts en engine/src/fx/tune.rs, docs/pitchcorrect.md).
+  tune: [
+    { key: "key", min: 0, max: 11, step: 1, def: 0, unit: "key" },
+    { key: "scale", min: 0, max: 2, step: 1, def: 0, unit: "scale" },
+    { key: "speed", min: 0, max: 400, step: 1, def: 20, unit: "ms" },
+    { key: "amount", min: 0, max: 100, step: 1, def: 100, unit: "%" },
+  ],
   // Een plug-in heeft zijn eigen knoppen, in zijn eigen venster.
   plugin: [],
 };

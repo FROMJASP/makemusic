@@ -6213,7 +6213,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         })),
         { kind: "sep" },
         { kind: "title", label: VOICE.voiceTitle },
-        ...(["deesser", "gate", "denoise"] as EffectType[]).map((t) => ({
+        ...(["deesser", "gate", "denoise", "tune"] as EffectType[]).map((t) => ({
           label: s.fxNames[t],
           onClick: () => {
             const fx = newEffect(t);

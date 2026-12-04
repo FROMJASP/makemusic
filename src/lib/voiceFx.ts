@@ -4,7 +4,8 @@
 // De worklet rekent altijd stereo: een mono ingang wordt links en rechts gelijk (de motor
 // doet hetzelfde). Zelf geschreven, zie THIRD-PARTY-LICENSES.md.
 
-export const VOICE_NODES = { deesser: "omd-deesser", gate: "omd-gate", denoise: "omd-denoise" } as const;
+import { TUNE_NODE, TUNE_SOURCE } from "./tuneFx";
+export const VOICE_NODES = { deesser: "omd-deesser", gate: "omd-gate", denoise: "omd-denoise", tune: TUNE_NODE } as const;
 export type VoiceType = keyof typeof VOICE_NODES;
 export const isVoice = (t: string): t is VoiceType => t in VOICE_NODES;
 
@@ -254,7 +255,7 @@ registerProcessor("${VOICE_NODES.denoise}", Denoise);
 `;
 
 /** De worklet-tekst (keyComp.ts laadt hem samen met de compressor in elke geluidscontext). */
-export const VOICE_SOURCE = SOURCE;
+export const VOICE_SOURCE = SOURCE + TUNE_SOURCE;
 
 type FftT = { run(re: Float64Array, im: Float64Array, inverse: boolean): void };
 let tools: { Fft: new () => FftT; windowOf: () => Float64Array } | null = null;

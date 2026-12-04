@@ -180,6 +180,21 @@ export function ParityRunner() {
         voc.inserts = [dn, fx("gate", { threshold: -20, range: 40, ratio: 20, attack: 0.5, release: 200 })];
         song.mix!.masterInserts = [fx("deesser", { freq: 2500, threshold: -40, range: 6 })];
       }
+      // ?tune=1: toonhoogtecorrectie (tune.rs en tuneFx.ts) op een spoor in C majeur, snel, en op de master chromatisch
+      // met een lijn op de sterkte.
+      if (params.get("tune") === "1") {
+        const [gtr, voc] = song.tracks!;
+        const fx = (type: Parameters<typeof newEffect>[0], p: Record<string, number>) => {
+          const e = newEffect(type);
+          e.params = { ...e.params, ...p };
+          return e;
+        };
+        gtr.inserts = [fx("tune", { key: 0, scale: 1, speed: 0, amount: 100 })];
+        const mt = fx("tune", { speed: 40, amount: 60 });
+        voc.inserts = [fx("tune", { key: 9, scale: 2, speed: 80, amount: 80 })];
+        song.mix!.masterInserts = [mt];
+        song.mix!.masterAutomation = { [fxKey(mt.id, "amount")]: [{ at: 1, v: 0 }, { at: 3, v: 100 }] };
+      }
       // ?midi=1: twee MIDI-sporen met het eigen instrument (alleen in de motor). De
       // export van de browser laat ze niet horen; scripts/parity.mjs rekent ze er met een
       // eigen, losse rekensom bij (midiRef) en vergelijkt dan.

@@ -3,6 +3,7 @@
 // Het venster van één effect in een insert: per instelling een schuif met de
 // waarde erbij. Wat je verschuift hoor je meteen, ook tijdens het afspelen.
 
+import { KEY_NAMES, SCALE_NAMES } from "@/lib/tuneFx";
 import { useDragWindow } from "./useDragWindow";
 import type { StudioDict } from "@/i18n/studio";
 import { EFFECTS, effectName, takesKey, type Effect } from "@/lib/effects";
@@ -35,6 +36,7 @@ export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, 
 }) {
   const [learning, setLearning] = useState(false);
   const fmt = (v: number, unit: string) =>
+    unit === "key" ? (KEY_NAMES[Math.round(v)] ?? "") : unit === "scale" ? (SCALE_NAMES[Math.round(v)] ?? "") :
     unit === "Hz" && v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : unit === ":1" ? `${v.toFixed(1)}:1` : `${Number.isInteger(v) ? v : v.toFixed(1)} ${unit}`;
   const win = useDragWindow("fx", 330);
   return (

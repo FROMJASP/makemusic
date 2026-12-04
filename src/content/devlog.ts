@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.143.0",
+    title: "Tune: pitch correction for vocals",
+    items: [
+      "A new effect in the VOICE part of the insert menu: Tune pulls a voice to the nearest note. Pick the key and scale (or leave it chromatic), how fast it corrects and how much.",
+      "A Speed of 0 gives the hard, robotic sound; 50 to 100 ms sounds natural. Put it on a whole track, or only on one region with REGION FX.",
+    ],
+    media: [{ src: "/devlog/tune.jpg", alt: "The Tune effect set to A minor" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.141.0",
     title: "Scratch pads",
     items: [

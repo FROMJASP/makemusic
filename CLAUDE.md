@@ -878,6 +878,14 @@ nooit een tweede.
   compressor, limiter -1), insertmenu kop VOICE. Apps van voor 0.57.0 slaan de stemeffecten over. Testen: motortests
   `loudness::` (Tech 3341) en `voice::`, `verify:theory` draait `scripts/verify-loudness.ts` (K-weging uit de norm,
   Tech 3341), `verify:parity` variant `stem` (-134 dB), `.qa-out/site/voice.mjs` (exportbestand meet -16,0 LUFS).
+- **Toonhoogtecorrectie** (4-12-2026, app 0.143.0, alles in `docs/pitchcorrect.md`; zoals Auto-Tune en Logic Pitch
+  Correction): effect `tune` (Key, Scale chromatisch/majeur/mineur, Speed ms, Amount %), in de inserts, de browser en
+  REGION FX. YIN elke 256 monsters (venster 512, 70 tot 1000 Hz, drempel 0,15, alleen + en x in de beslissingen),
+  doel de dichtstbijzijnde toon van de toonladder, verschuiven met twee leeskoppen in een vertraaglijn met Hann-venster,
+  pitch-synchroon (venster twee perioden, alleen veranderd als een kop stil is). Motor `engine/src/fx/tune.rs`
+  (`Voice::Tune`, tests `fx::tune`), browser `src/lib/tuneFx.ts` (`TUNE_CORE` als tekst, gedeeld door de worklet en
+  `tuneCore()` voor controles; afronden en rest zoals Rust). Een wijziging in de rekensom: in beide bestanden en
+  `verify:parity` (variant `tune`, haalt -112 dB) en `scripts/verify-tune.ts`. Later: grafisch per noot (offline).
 - **Sidechain** (3-12-2026, app 0.49.0, alles in `docs/sidechain.md`): `Effect.sidechain` (`from`, `pre`) op een
   compressor of plug-in van anderen (`takesKey`). De sleutel is spoor `from` post fader (of pre), zonder pan, zoals
   een send van 0 dB (gedempt geeft niets; stil sleutelen via een aux met de fader dicht en pre). Een rand in de graaf

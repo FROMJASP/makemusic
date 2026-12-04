@@ -19,6 +19,7 @@ pub mod compressor;
 pub mod delay;
 pub mod reverb;
 pub mod voice;
+pub mod tune;
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -155,6 +156,8 @@ pub enum Kind {
     DeEss,
     Gate,
     Denoise,
+    /// Toonhoogtecorrectie (tune.rs).
+    Tune,
     /// Een plug-in van anderen (CLAP), in het hostproces.
     Plugin,
 }
@@ -170,6 +173,7 @@ impl Kind {
             "deesser" => Kind::DeEss,
             "gate" => Kind::Gate,
             "denoise" => Kind::Denoise,
+            "tune" => Kind::Tune,
             "plugin" => Kind::Plugin,
             _ => return None,
         })
@@ -186,6 +190,7 @@ impl Kind {
             Kind::DeEss => &[("freq", 5500.0), ("threshold", -28.0), ("range", 8.0)],
             Kind::Gate => &[("threshold", -45.0), ("range", 20.0), ("ratio", 3.0), ("attack", 2.0), ("release", 120.0)],
             Kind::Denoise => &[("reduce", 12.0)],
+            Kind::Tune => &[("key", 0.0), ("scale", 0.0), ("speed", 20.0), ("amount", 100.0)],
             Kind::Plugin => &[],
         }
     }
@@ -444,6 +449,7 @@ enum Voice {
     Gate(voice::Gate),
     /// Zonder profiel: None, het geluid gaat erlangs.
     Denoise(Option<voice::Denoise>),
+    Tune(tune::Tune),
 }
 
 impl Voice {
@@ -453,6 +459,7 @@ impl Voice {
             Voice::Gate(g) => g.reset(),
             Voice::Denoise(Some(d)) => d.reset(),
             Voice::Denoise(None) => {}
+            Voice::Tune(t) => t.reset(),
         }
     }
 
@@ -485,6 +492,14 @@ impl Voice {
                 }
             }
             Voice::Denoise(None) => {}
+            Voice::Tune(t) => {
+                for i in 0..l.len() {
+                    let at = from + i as u64;
+                    let (a, b) = t.tick(l[i] as f64, r[i] as f64, p.at(0, at), p.at(1, at), p.at(2, at), p.at(3, at));
+                    l[i] = a as f32;
+                    r[i] = b as f32;
+                }
+            }
         }
     }
 }
@@ -521,6 +536,7 @@ impl FxUnit {
             Kind::DeEss => (Body::Voice(Box::new(Voice::DeEss(voice::DeEsser::new(sample_rate)))), u64::MAX),
             Kind::Gate => (Body::Voice(Box::new(Voice::Gate(voice::Gate::new(sample_rate)))), u64::MAX),
             Kind::Denoise => (Body::Voice(Box::new(Voice::Denoise(voice::Denoise::new(profile)))), u64::MAX),
+            Kind::Tune => (Body::Voice(Box::new(Voice::Tune(tune::Tune::new(sample_rate)))), u64::MAX),
             Kind::Eq => (Body::Eq(Box::new(Eq { f: Default::default(), last: [f32::NAN; MAX_PARAMS], sr })), sample_rate as u64),
             Kind::Comp | Kind::Limiter => {
                 let c = Compressor::new(sample_rate);
@@ -587,7 +603,7 @@ impl FxUnit {
 
     /// Of de uitgang twee kanalen is als de ingang `stereo` is.
     fn widens(&self) -> bool {
-        matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb | Kind::DeEss | Kind::Gate | Kind::Denoise)
+        matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb | Kind::DeEss | Kind::Gate | Kind::Denoise | Kind::Tune)
     }
 
     /// `l` (en `r` bij stereo) in plaats doorrekenen; monster i ligt op `from + i`.
