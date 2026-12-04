@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.194.0",
+    title: "Swipe comping",
+    items: [
+      "Open the takes of a track and swipe over any part of a take to use it. It follows the grid; hold Alt to swipe freely, in the middle of a bar.",
+      "Every seam between two takes gets a short crossfade, so a comp never clicks.",
+      "Click a take to swap the whole part under the mouse. Swipe the same take back and the pieces join into one region again.",
+    ],
+    media: [{ src: "/devlog/comping.jpg", alt: "Two takes with swiped parts lit up and the comp above them" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.193.0",
     title: "Tempo from audio",
     items: [

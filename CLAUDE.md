@@ -895,6 +895,12 @@ nooit een tweede.
   gewoon en schuift met tel 1 op een hele maat) en `followMarkers` (Follow: elastisch met een warp-marker per tel, tel 1
   op de dichtstbijzijnde maat). `detectTempo` in EditWindow, één undo. Test: `verify-tempodetect.ts`,
   `.qa-out/site/tempodetect.mjs`.
+- **Comping per stuk** (4-12-2026, app 0.194.0, alles in `docs/comping.md`; Quick Swipe Comping van Logic): vegen over een
+  takebaan op het raster (Alt vrij, `mouseHolds(e, "free")`), een klik kiest het hele stuk van de comp eronder
+  (`clickSpan`). `compSwipe` (`src/lib/compSwipe.ts`): crossfades met hun naad in het stuk eerst terug, dan `place`,
+  naadloos aansluitend stuk van dezelfde take smelt samen, op naden met een andere take `crossfade` van `COMP_XFADE`
+  (10 ms) in `xfadeKind`. Oplichten per stuk (`litSpans`, `Clip` prop `lit`). Test: `verify-compswipe.ts`,
+  `.qa-out/site/comping.mjs`.
 - **Stem: luidheid, stemeffecten, stemketen** (3-12-2026, app 0.57.0, alles in `docs/voice.md`; voor de cursisten van
   Stemacteren). **Meter** (EBU R128): `engine/src/loudness.rs` (K-weging, momentary/short-term, integrated met
   histogram van 0,05 LU, true peak 4x met 16 tikken per fase, geen allocatie na `new`); master in `Player.loud`, tot 4
@@ -2083,6 +2089,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/folders.md` | track folders: sporen in een map zonder bus, demp en solo, wat wel en niet als groep telt |
 | `docs/vca.md` | VCA-faders: volume van leden zonder bus, lijnen optellen in dB, demp en solo |
 | `docs/tempodetect.md` | tempo uit audio: tellen en maatstrepen uit een opname, tempokaart zetten of de region laten volgen |
+| `docs/comping.md` | comping per stuk: vegen over takes los van maatgrenzen, crossfades op de naden, samensmelten |
 | `docs/strippresets.md` | strook-presets: wat erin zit, sends en sidechains op naam, opslag naast de effectpresets |
 | `docs/markers.md` | markers: nummers, liniaal, lijst, sneltoetsen per set, mee met tijd en arranger, DAWproject |
 | `docs/punch.md` | punch in/out: balk, auto en quick punch, pre- en post-roll, monster-exact knippen |

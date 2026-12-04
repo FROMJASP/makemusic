@@ -146,6 +146,7 @@ import { parseSemitones, pitchLabel, STRETCH } from "@/i18n/stretch";
 import { QZ } from "@/i18n/quantize";
 import { clearMarkers, hasMarkers, minStrength, quantize as quantizeAudio, transientsIn } from "@/lib/audioQuantize";
 import { adaptTempos, detectBeats, followMarkers } from "@/lib/tempoDetect";
+import { clickSpan, COMP_XFADE, compSwipe, litSpans } from "@/lib/compSwipe";
 import { TD } from "@/i18n/tempoDetect";
 import { setTransientView, transientsOf, type Transients } from "@/lib/transients";
 import { QuantizeWindow, lastQuantize, type QuantizeSettings } from "./QuantizeWindow";
@@ -4205,11 +4206,20 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const audition = useRef<CompTransport | null>(null);
 
   /** Maten uit een take kiezen: die maten worden een region op het spoor. */
+  /**
+   * Comping per stuk (docs/comping.md): het geveegde stuk van de take in de comp, met een crossfade op elke naad
+   * (`compSwipe`). Een klik zonder vegen kiest het stuk van de comp onder de muis (of de maat).
+   */
   function pick(p: CompPick) {
     const take = takesRef.current.find((t) => t.id === p.takeId);
     if (!take) return;
-    const a = Math.min(p.from, p.to);
-    const end = Math.max(p.from, p.to) + 1;
+    let a = Math.min(p.from, p.to);
+    let end = Math.max(p.from, p.to);
+    if (end - a < 1e-6) {
+      const d0 = dataRef.current;
+      [a, end] = clickSpan(regionsOf(d0, takesRef.current, p.trackId, tracksOf(d0)[0].id), p.at ?? a, rtimeOf(d0));
+      a = Math.max(a, take.startBar);
+    }
     editRegions(p.trackId, (list, d) => {
       const songBpm = d.bpm ?? 92;
       const map = timeMap(d);
@@ -4218,9 +4228,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       // Met tape-stand is een maat op de tijdlijn een maat van de opname.
       const span = d.tape ? (end - a) * (240 / (take.bpm || songBpm)) : map.secBetween(a, end);
       const length = Math.min(span, takeSeconds(take) - offset);
-      if (length <= MIN_LENGTH) return list;
-      return place(list, { id: crypto.randomUUID(), takeId: take.id, start: a, offset, length, fadeIn: 0, fadeOut: 0 }, rtimeOf(d));
-    });
+      if (length <= MIN_LENGTH || offset < 0) return list;
+      return compSwipe(list, { id: crypto.randomUUID(), takeId: take.id, start: a, offset, length, fadeIn: 0, fadeOut: 0 }, rtimeOf(d), sourceSeconds, COMP_XFADE, xfadeKind);
+    }, [], "Comp");
   }
 
   async function listen(id: string) {
@@ -9501,14 +9511,13 @@ tb("grid") && (
                 {openTakes[tr.id] && [...own].reverse().filter((tk) => showHidden[tr.id] || !tr.hiddenTakes?.includes(tk.id)).map((tk) => {
                   const r = takeRange(tk);
                   const pv = picking && picking.takeId === tk.id ? picking : null;
-                  // Een maat is in gebruik als een region uit deze take hem op het spoor laat klinken.
-                  const lit = (bar: number) =>
-                    pv ? bar >= Math.min(pv.from, pv.to) && bar <= Math.max(pv.from, pv.to)
-                      : regs.some((rg) => rg.takeId === tk.id && rg.start <= bar + 0.5 && regionEnd(rg, rtime) >= bar + 0.5);
-                  const barOf = (e: React.PointerEvent<HTMLElement>) => {
+                  // Wat uit deze take klinkt licht op; tijdens vegen het geveegde stuk.
+                  const lit: [number, number][] = pv && Math.abs(pv.to - pv.from) > 1e-6 ? [[Math.min(pv.from, pv.to), Math.max(pv.from, pv.to)]] : litSpans(regs, tk.id, rtime);
+                  const rawOf = (e: React.PointerEvent<HTMLElement>) => {
                     const box = e.currentTarget.getBoundingClientRect();
-                    return Math.max(r.from, Math.min(r.to, r.from + Math.floor((e.clientX - box.left) / barW)));
+                    return Math.max(r.from, Math.min(r.to + 1, r.from + (e.clientX - box.left) / barW));
                   };
+                  const barOf = (e: React.PointerEvent<HTMLElement>) => Math.max(r.from, Math.min(r.to + 1, snap(rawOf(e), mouseHolds(e, "free") ? 0 : grid, tmap)));
                   return (
                     <div key={tk.id} className={`lane trk take ${tr.hiddenTakes?.includes(tk.id) ? "hidden" : ""}`}>
                       <div className="hd">
@@ -9533,14 +9542,14 @@ tb("grid") && (
                         <div className="grid" style={{ background: gridBg }} />
                         <Clip
                           take={tk} from={r.from} to={r.to} color={color} barW={barW} bpm={bpm} away={s.notOnThisComputer}
-                          dim={(bar) => !lit(bar)}
+                          lit={lit}
                           title={s.pickHint}
                           handlers={{
                             onPointerDown: (e) => {
                               if (recording) return;
                               e.currentTarget.setPointerCapture(e.pointerId);
                               const bar = barOf(e);
-                              setPicking({ trackId: tr.id, takeId: tk.id, from: bar, to: bar });
+                              setPicking({ trackId: tr.id, takeId: tk.id, from: bar, to: bar, at: rawOf(e) });
                             },
                             onPointerMove: (e) => {
                               if (!picking || picking.takeId !== tk.id) return;
@@ -10609,11 +10618,12 @@ function PseudoTrack({
  * Een stuk van een opname op de tijdlijn, maat `from` tot en met `to`, met de
  * golfvorm van precies dat stuk. Maten waarvoor `dim` waar is worden gedimd.
  */
-function Clip({ take, from, to, color, barW, bpm, away, dim, title, handlers, h = 0 }: {
+function Clip({ take, from, to, color, barW, bpm, away, lit, title, handlers, h = 0 }: {
   take: Take; from: number; to: number; color: string; barW: number; bpm: number; away: string;
   /** De hoogte van de baan; verandert die, dan wordt de golfvorm opnieuw getekend. */
   h?: number;
-  dim?: (bar: number) => boolean; title?: string;
+  /** Wat oplicht (maten, van en tot); de rest is gedimd. Zonder: niets gedimd. */
+  lit?: [number, number][]; title?: string;
   handlers?: Pick<React.HTMLAttributes<HTMLDivElement>, "onPointerDown" | "onPointerMove" | "onPointerUp">;
 }) {
   const bars = to - from + 1;
@@ -10676,9 +10686,21 @@ function Clip({ take, from, to, color, barW, bpm, away, dim, title, handlers, h 
     >
       <span className="cn" style={{ background: color }}>{take.name}</span>
       <canvas ref={canvas} />
-      {dim && Array.from({ length: bars }, (_, k) => (dim(from + k) ? <span key={k} className="dim" style={{ left: k * barW, width: barW }} /> : null))}
+      {lit && dimSpans(lit, from, to + 1).map(([a, b]) => <span key={a} className="dim" style={{ left: (a - from) * barW, width: (b - a) * barW }} />)}
     </div>
   );
+}
+
+/** Het gedimde deel van [from, to): alles behalve de oplichtende stukken. */
+function dimSpans(lit: [number, number][], from: number, to: number): [number, number][] {
+  const out: [number, number][] = [];
+  let at = from;
+  for (const [a, b] of [...lit].sort((p, q) => p[0] - q[0])) {
+    if (a > at + 1e-6) out.push([at, Math.min(a, to)]);
+    at = Math.max(at, b);
+  }
+  if (at < to - 1e-6) out.push([at, to]);
+  return out.filter(([a, b]) => b > a);
 }
 
 /** Het Theory-paneel: het akkoord onder de cursor, uit de theoriecode. */

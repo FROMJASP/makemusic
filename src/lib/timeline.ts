@@ -92,6 +92,8 @@ export interface CompPick {
   takeId: string;
   from: number;
   to: number;
+  /** Comping per stuk (compSwipe.ts): waar de muis neerging, ongesnapt; van en tot zijn dan maten op het raster. */
+  at?: number;
 }
 
 /**
