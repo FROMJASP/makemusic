@@ -14,6 +14,19 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.173.0",
+    title: "Ghost notes, flams and rolls",
+    items: [
+      "On a drum staff a very soft hit shows as a ghost note, with its head in brackets.",
+      "A softer hit just before a hit on the same drum becomes a flam, drawn as a grace note.",
+      "Fast even hits become a roll: one note with tremolo strokes on the stem.",
+      "Right-click a drum note to make it a ghost note, a flam or a roll. Drum pattern clips now show their real step lengths.",
+      "All three go out and come back in MusicXML, and come in from Guitar Pro files.",
+    ],
+    media: [{ src: "/devlog/drumgest.jpg", alt: "A drum staff with a roll, a ghost note in brackets and a flam" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.172.0",
     title: "Verses and extender lines",
     items: [

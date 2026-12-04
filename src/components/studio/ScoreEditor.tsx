@@ -18,7 +18,7 @@ import { SC } from "@/i18n/score";
 import { PR } from "@/i18n/pianoroll";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { clipBars, keySigSteps, ledgers, pitchAtStep, type Clef, type StaffKind } from "@/lib/notation/layout";
-import { drumAtStep, drumPlace, drumStepMove } from "@/lib/notation/drums";
+import { FLAM_Q, drumAtStep, drumGestures, drumPlace, drumStepMove, flamHit, rollHits } from "@/lib/notation/drums";
 import { buildScore, moveDiatonic, Q_CHOICES, scoreSettings, type StaffEvent, type TrackScore } from "@/lib/notation/score";
 import { spellPitch, spelledName, withLetter } from "@/lib/notation/spell";
 import { assignTab, defaultTuning, effectiveStaff, MAX_FRET, otherString, stringPitches } from "@/lib/notation/tab";
@@ -164,13 +164,24 @@ export function ScoreEditor({
   const to = bars.length ? bars[bars.length - 1].start + bars[bars.length - 1].len : 0;
   const shown = notes.filter((n) => n.start >= from - 1e-9 && n.start < to - 1e-9);
   const byId = new Map(notes.map((n) => [n.id, n]));
-  const scoreIn = shown.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, length: n.length, spell: n.spell, voice: n.voice, slash: n.slash }));
+  // Drums: flams, rolls en ghost notes uit de slagen (een flam toont één noot met voorslag, een roll één noot met strepen).
+  const kitTrack = track.instrument?.type === "drums" || track.kind === "drums";
+  const gest = kitTrack && (!score.staff || score.staff === "drums") ? drumGestures(shown.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, length: n.length, vel: n.vel }))) : null;
+  const scoreIn = (gest ? gest.notes.map((g) => ({ ...byId.get(g.id)!, length: g.length })) : shown).map((n) => ({
+    id: n.id,
+    pitch: n.pitch,
+    start: n.start,
+    length: n.length,
+    spell: n.spell,
+    voice: n.voice,
+    slash: n.slash,
+  }));
   // Tab (stap 3): snaar en fret per noot, onder de notatie of alleen.
   const tabMode = score.tab;
   const tuning = score.tuning ?? defaultTuning(score.staff);
   // Met tab en een balk op Auto: de sleutel van het instrument (gitaar en bas klinken een octaaf lager), zoals Guitar Pro.
   // Een spoor met de drumkit: een percussiebalk (stap 9), tenzij er zelf een balk gekozen is.
-  const kit = track.instrument?.type === "drums" || track.kind === "drums";
+  const kit = kitTrack;
   const staffKind = kit && !score.staff ? "drums" : effectiveStaff(score);
   const drums = staffKind === "drums";
   const staves = buildScore(scoreIn, bars, keyAt, staffKind, set, { voices: score.voices });
@@ -188,7 +199,10 @@ export function ScoreEditor({
         evs.forEach((e) => {
           if (e.cont || !e.heads.length) return;
           const q = Math.round((bars[bi].start + e.at) * 1e6) / 1e6;
-          const v = Math.max(...e.heads.map((h) => byId.get(h.id)?.vel ?? 90));
+          // Een ghost note op drums is een zachte slag, geen ander dynamisch niveau.
+          const loud = e.heads.filter((h) => !gest?.marks.get(h.id)?.ghost);
+          if (!loud.length) return;
+          const v = Math.max(...loud.map((h) => byId.get(h.id)?.vel ?? 90));
           onsetVel.set(q, Math.max(onsetVel.get(q) ?? 0, v));
         }),
       ),
@@ -587,6 +601,48 @@ export function ScoreEditor({
     });
     // Schuine strepen aan of uit op de gekozen noten (ook de toets /).
     items.push({ label: SC.slashes, checked: !!n.slash, onClick: () => toggleSlash(chosen, !n.slash) });
+    // Drums: ghost note (zachte slag), flam (een zachte slag vlak ervoor), roll (32sten over de lengte van de noot).
+    if (gest) {
+      const g = gest.marks.get(id) ?? {};
+      const hits = (x: Note) => ({ id: x.id, pitch: x.pitch, start: x.start, length: x.length, vel: x.vel ?? 90 });
+      const graceOf = (x: Note) => clip.notes.find((o) => o.pitch === x.pitch && o.id !== x.id && x.start - o.start > 1e-9 && x.start - o.start <= FLAM_Q + 1e-9 && (o.vel ?? 90) < (x.vel ?? 90));
+      items.push(
+        { kind: "sep" },
+        { label: SC.ghost, checked: !!g.ghost, onClick: () => commit(clip.notes.map((x) => (chosen.has(x.id) ? { ...x, vel: g.ghost ? 90 : 30 } : x))) },
+        {
+          label: SC.flam,
+          checked: !!g.flam,
+          onClick: () => {
+            const on = clip.notes.filter((x) => chosen.has(x.id));
+            if (g.flam) {
+              const drop = new Set(on.map(graceOf).filter((x): x is Note => !!x).map((x) => x.id));
+              commit(clip.notes.filter((x) => !drop.has(x.id)));
+            } else commit([...clip.notes, ...on.filter((x) => !graceOf(x) && x.start >= FLAM_Q - 1e-9).map((x) => flamHit(hits(x), noteId()))]);
+          },
+        },
+        {
+          label: SC.drumRoll,
+          checked: !!g.roll,
+          onClick: () => {
+            const on = clip.notes.filter((x) => chosen.has(x.id));
+            if (g.roll) {
+              // Terug naar één slag zo lang als de roll; de andere slagen van de roll weg.
+              const shownLen = new Map(gest.notes.map((x) => [x.id, x.length]));
+              const keep = new Set(on.map((x) => x.id));
+              const drop = new Set(
+                clip.notes
+                  .filter((o) => on.some((x) => o.pitch === x.pitch && !keep.has(o.id) && o.start > x.start + 1e-9 && o.start < x.start + (shownLen.get(x.id) ?? x.length) - 1e-9))
+                  .map((o) => o.id),
+              );
+              commit(clip.notes.filter((x) => !drop.has(x.id)).map((x) => (keep.has(x.id) ? { ...x, length: shownLen.get(x.id) ?? x.length } : x)));
+            } else {
+              const made = on.flatMap((x) => rollHits(hits(x), noteId).map((h) => ({ ...x, ...h })));
+              commit([...clip.notes.filter((x) => !chosen.has(x.id)), ...made]);
+            }
+          },
+        },
+      );
+    }
     // Liedtekst: op het begin waar deze noot bij hoort.
     const on = lyricOn.find((o) => o.ids.includes(id));
     if (on) {
@@ -947,6 +1003,15 @@ export function ScoreEditor({
           >
             {h.slash ? SLASH[shape][0] : h.drum && h.drum.head !== "normal" ? DRUM_HEAD[h.drum.head][shape] : plain}
           </text>,
+          ...(gest?.marks.get(h.id)?.ghost && !e.cont
+            ? [
+                <text key={`gp${key}:${h.id}`} className={`scg ${ink(h.id)}`} data-ghost="1" x={hx - 0.66 * SP} y={yOf(si, h.step)}>{"\ue26a"}</text>,
+                <text key={`gq${key}:${h.id}`} className={`scg ${ink(h.id)}`} x={hx + hw + 0.1 * SP} y={yOf(si, h.step)}>{"\ue26b"}</text>,
+              ]
+            : []),
+          ...(gest?.marks.get(h.id)?.flam && !e.cont
+            ? [<text key={`gf${key}:${h.id}`} className={`scg small ${ink(h.id)}`} data-flam="1" x={hx - 1.9 * SP} y={yOf(si, h.step)}>{"\ue560"}</text>]
+            : []),
           // Klikvlak zo groot als de kop: het tekstvak van een glyph is veel hoger en ving klikken op andere koppen.
           <rect
             key={`hh${key}:${h.id}`}
@@ -979,6 +1044,10 @@ export function ScoreEditor({
         const y0 = G.down ? yOf(si, G.hi) : yOf(si, G.lo);
         drawn.push(<path key={`st${key}`} className="scstem" d={`M${G.stemX} ${y0}V${G.end}`} />);
         if (mk === "tremolo") drawn.push(<text key={`tr${key}`} className="scg art" data-art="tremolo" x={G.stemX} y={(y0 + G.end) / 2 + (G.down ? 0.6 : 0.4) * SP} textAnchor="middle">{"\ue222"}</text>);
+        // Een roll: tremolostrepen op de steel (1 achtsten, 2 zestienden, 3 sneller).
+        const roll = e.cont ? 0 : Math.max(0, ...e.heads.map((h) => gest?.marks.get(h.id)?.roll ?? 0));
+        if (roll && mk !== "tremolo")
+          drawn.push(<text key={`ro${key}`} className="scg art" data-roll={roll} x={G.stemX} y={(y0 + G.end) / 2 + (G.down ? 0.6 : 0.4) * SP} textAnchor="middle">{String.fromCharCode(0xe21f + roll)}</text>);
         if (e.beam === undefined && levels(e.dur) > 0) {
           drawn.push(<text key={`fl${key}`} className="scg" x={G.stemX - (G.down ? 0 : 0.06 * SP)} y={G.end}>{(G.down ? FLAG_DOWN : FLAG_UP)[levels(e.dur)]}</text>);
         }

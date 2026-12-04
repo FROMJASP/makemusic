@@ -24,7 +24,7 @@ import { parseXml, type El } from "../dawproject";
 import { artMark, artTexts, dynamicsOf, DYNS, DYN_VEL, type ArtMark, type Dyn } from "./dynamics";
 import type { ArtMap } from "../articulation";
 import { lyricText, setVerse, syllabicOf, verseCount, verseOf } from "./lyrics";
-import { drumAtStep, DRUM_NAMES } from "./drums";
+import { drumAtStep, drumGestures, DRUM_NAMES, FLAM_Q, GHOST_VEL } from "./drums";
 
 export const DIVISIONS = 48;
 const LETTERS = "CDEFGAB";
@@ -108,11 +108,11 @@ const dur = (q: number) => String(Math.round(q * DIVISIONS));
 const ART_XML: Partial<Record<ArtMark, string>> = { staccato: "<staccato/>", staccatissimo: "<staccatissimo/>", accent: "<accent/>", marcato: "<strong-accent/>", tenuto: "<tenuto/>" };
 
 /** <notations> van een noot: bogen, snaar en fret, articulatie of tremolo; leeg als er niets is. */
-function notationsOf(tied: string, pos: TabPos | null | undefined, mark: ArtMark | null, open = false): string {
+function notationsOf(tied: string, pos: TabPos | null | undefined, mark: ArtMark | null, open = false, roll = 0): string {
   const kids = [
     tied,
     mark && ART_XML[mark] ? el("articulations", ART_XML[mark]!) : "",
-    mark === "tremolo" ? el("ornaments", el("tremolo", "3", ' type="single"')) : "",
+    mark === "tremolo" || roll ? el("ornaments", el("tremolo", String(mark === "tremolo" ? 3 : roll), ' type="single"')) : "",
     pos ? el("technical", [el("string", String(pos.s)), el("fret", String(pos.f))]) : open ? el("technical", "<open/>") : "",
   ].join("");
   return kids ? el("notations", kids) : "";
@@ -123,7 +123,10 @@ export function writeMusicXml(inp: XmlIn): string {
   const parts = inp.parts.map((p, pi) => {
     const set = scoreSettings(p.score);
     const kind = effectiveStaff(p.score);
-    const staves = buildScore(p.notes, inp.bars, inp.keyAt, kind, set, { voices: p.score?.voices });
+    // Drums: flams, rolls en ghost notes zoals de editor ze toont (drums.ts).
+    const gest = kind === "drums" ? drumGestures(p.notes.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, length: n.length, vel: n.vel ?? 90 }))) : null;
+    const shownNotes = gest ? gest.notes.map((g) => ({ ...p.notes.find((n) => n.id === g.id)!, length: g.length })) : p.notes;
+    const staves = buildScore(shownNotes, inp.bars, inp.keyAt, kind, set, { voices: p.score?.voices });
     const byId = new Map(p.notes.map((n) => [n.id, n]));
     const tuning = p.score?.tuning ?? defaultTuning(p.score?.staff);
     const strings = stringPitches(tuning);
@@ -139,7 +142,10 @@ export function writeMusicXml(inp: XmlIn): string {
           evs.forEach((e) => {
             if (e.cont || !e.heads.length) return;
             const q = Math.round((inp.bars[bi].start + e.at) * 1e6) / 1e6;
-            const v = Math.max(...e.heads.map((h) => byId.get(h.id)?.vel ?? 90));
+            // Een ghost note op drums is een zachte slag, geen ander dynamisch niveau.
+            const loud = e.heads.filter((h) => !gest?.marks.get(h.id)?.ghost);
+            if (!loud.length) return;
+            const v = Math.max(...loud.map((h) => byId.get(h.id)?.vel ?? 90));
             onsetVel.set(q, Math.max(onsetVel.get(q) ?? 0, v));
           }),
         ),
@@ -259,6 +265,25 @@ export function writeMusicXml(inp: XmlIn): string {
               );
               continue;
             }
+            // Flams: de voorslagen vóór de noot (een achtste met een streepje, zonder duur).
+            if (!e.cont && gest)
+              e.heads
+                .filter((h) => h.drum && gest.marks.get(h.id)?.flam)
+                .forEach((h, j) =>
+                  out.push(
+                    el("note", [
+                      '<grace slash="yes"/>',
+                      j ? "<chord/>" : "",
+                      el("unpitched", [el("display-step", LETTERS[h.spelled.letter]), el("display-octave", String(h.spelled.octave))]),
+                      `<instrument id="P${pi + 1}-I${h.pitch + 1}"/>`,
+                      el("voice", voice),
+                      el("type", "eighth"),
+                      el("stem", "up"),
+                      h.drum && NOTEHEAD[h.drum.head] ? el("notehead", NOTEHEAD[h.drum.head]) : "",
+                      staffTag,
+                    ]),
+                  ),
+                );
             e.heads.forEach((h, j) => {
               const ties = [e.cont ? '<tie type="stop"/>' : "", e.tie ? '<tie type="start"/>' : ""].join("");
               const tied = [e.cont ? '<tied type="stop"/>' : "", e.tie ? '<tied type="start"/>' : ""].join("");
@@ -278,9 +303,15 @@ export function writeMusicXml(inp: XmlIn): string {
                   isDotted(e.dur) ? "<dot/>" : "",
                   h.acc ? el("accidental", ACC[h.acc], h.caut ? ' cautionary="yes" parentheses="yes"' : "") : "",
                   e.tuplet !== undefined ? el("time-modification", [el("actual-notes", "3"), el("normal-notes", "2")]) : "",
-                  h.slash ? el("notehead", "slash") : h.drum && NOTEHEAD[h.drum.head] ? el("notehead", NOTEHEAD[h.drum.head]) : "",
+                  h.slash
+                    ? el("notehead", "slash")
+                    : h.drum && !e.cont && gest?.marks.get(h.id)?.ghost
+                      ? el("notehead", NOTEHEAD[h.drum.head] ?? "normal", ' parentheses="yes"')
+                      : h.drum && NOTEHEAD[h.drum.head]
+                        ? el("notehead", NOTEHEAD[h.drum.head])
+                        : "",
                   staffTag,
-                  notationsOf(tied, pos, j === 0 && !e.cont && !isTab ? markOf(h.id) : null, !!h.drum?.open && !e.cont),
+                  notationsOf(tied, pos, j === 0 && !e.cont && !isTab ? markOf(h.id) : null, !!h.drum?.open && !e.cont, e.cont ? 0 : (gest?.marks.get(h.id)?.roll ?? 0)),
                   !e.cont && !isTab ? (lyricOf.get(h.id) ?? "") : "",
                 ], n?.vel && n.vel !== 90 && !e.cont ? ` dynamics="${Math.round((n.vel / 90) * 10000) / 100}"` : ""),
               );
@@ -428,6 +459,9 @@ export function readMusicXml(src: string): XmlOut {
     let seq = 0;
     // Wachtende bogen per toonhoogte en stem.
     const open = new Map<string, XmlNote>();
+    // Voorslagen (drums) die op de volgende noot wachten, en die van de noot die nu gelezen wordt.
+    let upcoming: number[] = [];
+    let graces: number[] = [];
     const staffOf = new Map<XmlNote, number>();
     // De eerste stem die op een balk voorkomt is stem 1, elke andere stem 2.
     const firstVoice = new Map<number, string>();
@@ -482,9 +516,21 @@ export function readMusicXml(src: string): XmlOut {
           pos += numOf(kid(c, "duration")) / divisions;
           far = Math.max(far, pos);
         } else if (c.tag === "note") {
-          if (kid(c, "grace") || kid(c, "cue")) continue;
+          // Een voorslag op een drumnoot is een flam: hij wordt een zachte slag vlak voor de noot erna met dezelfde klank.
+          // Andere versieringsnoten vallen weg.
+          if (kid(c, "grace")) {
+            const ug = kid(c, "unpitched");
+            const gl = LETTERS.indexOf(text(kid(ug, "display-step")).toUpperCase());
+            if (ug && gl >= 0) upcoming.push(unpitched.get(kid(c, "instrument")?.a.id ?? "") ?? drumAtStep(numOf(kid(ug, "display-octave"), 4) * 7 + gl - 30));
+            continue;
+          }
+          if (kid(c, "cue")) continue;
           const d = numOf(kid(c, "duration")) / divisions;
           const chord = !!kid(c, "chord");
+          if (!chord) {
+            graces = upcoming;
+            upcoming = [];
+          }
           const start = chord ? lastStart : pos;
           if (!chord) {
             lastStart = pos;
@@ -543,6 +589,34 @@ export function readMusicXml(src: string): XmlOut {
             ...sung,
             ...(text(kid(c, "notehead")) === "slash" ? { slash: true } : {}),
           };
+          if (un) {
+            // Ghost note: een kop tussen haakjes zonder eigen aanslag is een zachte slag.
+            if (kid(c, "notehead")?.a.parentheses === "yes" && c.a.dynamics === undefined) n.vel = GHOST_VEL - 10;
+            const gi = graces.indexOf(pitch);
+            if (gi >= 0) {
+              graces.splice(gi, 1);
+              const fl: XmlNote = { id: `x${pi}.${seq++}`, pitch, start: q(start - FLAM_Q), length: FLAM_Q, vel: Math.max(1, Math.round((n.vel ?? 90) * 0.55)), ...(second ? { voice: 2 } : {}) };
+              notes.push(fl);
+              staffOf.set(fl, staffNo);
+            }
+            // Roll: tremolostrepen op een drumnoot worden slagen (1 achtsten, 2 zestienden, 3 32sten) over de lengte.
+            const trem = kid(kid(kid(c, "notations"), "ornaments"), "tremolo");
+            const strokes = trem && (trem.a.type ?? "single") === "single" ? Math.round(numOf(trem, 3)) : 0;
+            if (strokes > 0) {
+              const step = [0.5, 0.25, 0.125][Math.min(3, strokes) - 1];
+              const count = Math.max(1, Math.round(d / step));
+              if (count > 1) {
+                n.length = step;
+                for (let k = 1; k < count; k++) {
+                  const r: XmlNote = { ...n, id: `x${pi}.${seq++}`, start: q(start + k * step) };
+                  delete r.verses;
+                  delete r.lyric;
+                  notes.push(r);
+                  staffOf.set(r, staffNo);
+                }
+              }
+            }
+          }
           notes.push(n);
           staffOf.set(n, staffNo);
           if (ties.includes("start")) open.set(tk, n);

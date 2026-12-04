@@ -16,6 +16,7 @@ function lyricsOf(lines: (string | null | undefined)[]): { lyric?: string; verse
   while (t.length && !t[t.length - 1]) t.pop();
   return { ...(t[0] ? { lyric: t[0] } : {}), ...(t.length > 1 ? { verses: t.slice(1) } : {}) };
 }
+import { FLAM_Q, GHOST_VEL } from "./drums";
 import { stringPitches } from "./tab";
 
 const TICKS = 960;
@@ -49,10 +50,21 @@ export function readGuitarPro(bytes: Uint8Array): XmlOut {
       if (strings.length && !tabStaff) tabStaff = staff;
       for (const bar of staff.bars)
         bar.voices.forEach((voice, vi) => {
+          // Voorslagen op drums (flam): een zachte slag een 64ste voor de slag erna met dezelfde klank.
+          let graces: number[] = [];
           for (const beat of voice.beats) {
-            if (beat.isRest || Number(beat.graceType) !== 0) continue;
-            const start = beat.absolutePlaybackStart / TICKS;
-            const len = beat.playbackDuration / TICKS;
+            if (Number(beat.graceType) !== 0) {
+              if (perc) graces.push(...beat.notes.map((n) => n.realValue));
+              continue;
+            }
+            if (beat.isRest) continue;
+            // De plek op papier: een voorslag neemt bij het afspelen tijd van de slag ervoor, niet in de notatie.
+            const start = beat.absoluteDisplayStart / TICKS;
+            const len = beat.displayDuration / TICKS;
+            const flams = graces;
+            graces = [];
+            // Roll: tremolo op een drumslag wordt slagen van die waarde (8 achtsten, 16 zestienden, 32 32sten).
+            const trem = perc && beat.tremoloSpeed ? 4 / Number(beat.tremoloSpeed) : 0;
             for (const n of beat.notes) {
               if (n.isDead) continue;
               // Het vervolg van een boog maakt de eerste noot langer.
@@ -69,7 +81,7 @@ export function readGuitarPro(bytes: Uint8Array): XmlOut {
                 pitch: n.realValue,
                 start: q6(start),
                 length: q6(len),
-                vel: VEL[dyn] ?? 90,
+                vel: perc && n.isGhost ? GHOST_VEL - 10 : (VEL[dyn] ?? 90),
                 // Liedtekst per slag, op de bovenste noot van stem 1; "-" aan het eind laat het woord doorlopen.
                 ...(vi === 0 && staff === track.staves[0] && beat.lyrics?.some((l) => l?.trim()) && n.realValue === Math.max(...beat.notes.map((m) => m.realValue))
                   ? lyricsOf(beat.lyrics)
@@ -81,6 +93,11 @@ export function readGuitarPro(bytes: Uint8Array): XmlOut {
               };
               notes.push(x);
               mine.set(n, x);
+              if (flams.includes(x.pitch)) notes.push({ id: `g${seq++}`, pitch: x.pitch, start: q6(start - FLAM_Q), length: FLAM_Q, vel: Math.max(1, Math.round(x.vel! * 0.55)), ...(vi > 0 ? { voice: 2 } : {}) });
+              if (trem && trem < len - 1e-9) {
+                x.length = q6(trem);
+                for (let k = 1; k < Math.round(len / trem); k++) notes.push({ id: `g${seq++}`, pitch: x.pitch, start: q6(start + k * trem), length: q6(trem), vel: x.vel, ...(vi > 0 ? { voice: 2 } : {}) });
+              }
             }
           }
         });

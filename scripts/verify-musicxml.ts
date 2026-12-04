@@ -353,6 +353,46 @@ check("drums: heen en terug", [drumBrief(read.parts[0].notes), read.parts[0].sco
   [[36, 0, 2], [42, 0, 1], [38, 1, 1], [42, 1, 1], [42, 2, 1], [38, 3, 1], [46, 3, 1]],
   { staff: "drums" },
 ]);
+// Flam, ghost note en roll op de snare (notatielijst 3 stap 3): tel 1 gewoon; tel 2 een flam (zachte slag 50 een 64ste
+// ervoor, de slag 100); tel 3 een ghost note (30); tel 4 een roll van acht 32sten. Op papier vier kwarten (48): de
+// voorslag als achtste met een streepje zonder duur, de ghost note met haakjes, de roll met drie strepen.
+const gestPart: XmlPartIn = {
+  id: "d",
+  name: "Drums",
+  score: { staff: "drums" },
+  notes: [
+    nt("a", 38, 0, 1),
+    nt("g", 38, 0.9375, 0.0625, { vel: 50 }),
+    nt("b", 38, 1, 1, { vel: 100 }),
+    nt("c", 38, 2, 1, { vel: 30 }),
+    ...Array.from({ length: 8 }, (_, k) => nt(`r${k}`, 38, 3 + k * 0.125, 0.125)),
+  ],
+};
+xml = writeMusicXml(song([gestPart], C));
+const gestSummary = (x: string) =>
+  [...x.matchAll(/<note[ >][\s\S]*?<\/note>/g)].map(([n]) =>
+    [
+      n.includes("<grace") ? "grace" : "",
+      `${tag(n, "display-step")}${tag(n, "display-octave")}`,
+      tag(n, "duration") ?? "",
+      n.match(/<notehead parentheses="yes">([^<]*)</)?.[1] ? `(${n.match(/<notehead parentheses="yes">([^<]*)</)![1]})` : "",
+      n.match(/<tremolo type="single">(\d)</)?.[1] ? `trem${n.match(/<tremolo type="single">(\d)</)![1]}` : "",
+    ].filter(Boolean).join(" "),
+  );
+check("drums: flam, ghost en roll geschreven", gestSummary(xml), ["C5 48", "grace C5", "C5 48", "C5 48 (normal)", "C5 48 trem3"]);
+read = readMusicXml(xml);
+// Terug: de voorslag 0,55 x 100 = 55 een 64ste voor tel 2, de ghost note 30 (uit dynamics 33,33), acht 32sten van 90.
+check("drums: flam, ghost en roll terug", [...read.parts[0].notes].sort((x, y) => x.start - y.start).map((n) => [n.start, n.length, n.vel]), [
+  [0, 1, 90], [0.9375, 0.0625, 55], [1, 1, 100], [2, 1, 30],
+  ...Array.from({ length: 8 }, (_, k) => [3 + k * 0.125, 0.125, 90]),
+]);
+// Een ghost note met haakjes uit een ander programma (zonder dynamics) wordt zacht.
+const ghostIn = readMusicXml(`<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>Kit</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><clef><sign>percussion</sign></clef></attributes>
+<note><unpitched><display-step>C</display-step><display-octave>5</display-octave></unpitched><duration>1</duration><voice>1</voice><notehead parentheses="yes">normal</notehead></note>
+</measure></part></score-partwise>`);
+check("drums: haakjes zonder dynamics", ghostIn.parts[0].notes.map((n) => [n.pitch, n.vel]), [[38, 30]]);
+
 // Zonder instrumenten (een eenvoudig programma): de klank volgt uit de plek. F4 bassdrum, C5 snare, G5 hihat, A5 crash.
 const handDrums = `<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>Kit</part-name></score-part></part-list>
 <part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>percussion</sign></clef></attributes>

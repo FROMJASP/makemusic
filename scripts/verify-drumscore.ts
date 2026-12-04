@@ -2,7 +2,9 @@
 // Draait in `pnpm verify:theory`. Alles met de hand uitgeschreven: plekken zoals Guitar Pro en MuseScore ze zetten
 // (0 is de onderste lijn E4, 8 de bovenste F5, op een percussiebalk een klank per plek).
 
-import { drumPlace, drumAtStep, drumStepMove } from "../src/lib/notation/drums";
+import { drumPlace, drumAtStep, drumStepMove, drumGestures, flamHit, patternScoreNotes, rollHits, rollStrokes } from "../src/lib/notation/drums";
+import { timeMap } from "../src/lib/tempoMap";
+import type { SongData } from "../src/lib/song";
 import { clefsFor, keySigSteps } from "../src/lib/notation/layout";
 import { buildScore, type ScoreNoteIn } from "../src/lib/notation/score";
 import type { ScoreBar, ScoreSettings } from "../src/lib/notation/rhythm";
@@ -79,6 +81,57 @@ check("rock: handen omhoog, voeten omlaag, geen voortekens", show(rock[0]), [
 check("alleen snare: stok omhoog", show(buildScore([n("s", 38, 0, 4)], bar, () => D, "drums", set)[0]), ["0v0u:5normal+4"]);
 // Een eigen keuze per noot geldt: de snare in stem 2 naast de hihat.
 check("eigen stem", show(buildScore([n("h", 42, 0, 4), n("s", 38, 0, 4, 2)], bar, () => D, "drums", set)[0]), ["0v1u:9x+4", "0v2d:5normal+4"]);
+
+// Ghost notes, flams en rolls uit gewone slagen.
+const hit = (id: string, pitch: number, start: number, vel: number, length = 0.25) => ({ id, pitch, start, length, vel });
+const gest = (xs: ReturnType<typeof hit>[]) => {
+  const g = drumGestures(xs);
+  return { notes: g.notes.map((x) => `${x.id}@${x.start}+${x.length}`), marks: [...g.marks.entries()].sort() };
+};
+// Aanslag 30 is een ghost note, 41 niet (grens 40).
+check("ghost note", gest([hit("a", 38, 0, 30), hit("b", 38, 1, 41)]), { notes: ["a@0+0.25", "b@1+0.25"], marks: [["a", { ghost: true }]] });
+// Een zachte snare een 64ste (1/16 kwart) voor een harde: flam; de voorslag valt weg.
+check("flam", gest([hit("g", 38, 0.9375, 50, 0.0625), hit("m", 38, 1, 100)]), { notes: ["m@1+0.25"], marks: [["m", { flam: true }]] });
+// De eerste harder dan de tweede, of een 32ste ervoor: geen flam.
+check("geen flam als de eerste harder is", gest([hit("g", 38, 0.9375, 100, 0.0625), hit("m", 38, 1, 50)]).notes, ["g@0.9375+0.0625", "m@1+0.25"]);
+check("geen flam op een 32ste afstand", gest([hit("g", 38, 0.875, 50, 0.125), hit("m", 38, 1, 100)]).notes, ["g@0.875+0.125", "m@1+0.25"]);
+// Vier 32sten vanaf 0: één noot van een halve tel (0,375 + 0,125) met drie strepen.
+check("roll van 32sten", gest([0, 0.125, 0.25, 0.375].map((q, k) => hit(`r${k}`, 38, q, 80, 0.125))), { notes: ["r0@0+0.5"], marks: [["r0", { roll: 3 }]] });
+// 64sten: ook drie strepen, vier slagen samen een kwart van een tel.
+check("roll van 64sten", gest([0, 0.0625, 0.125, 0.1875].map((q, k) => hit(`r${k}`, 38, q, 80, 0.0625))), { notes: ["r0@0+0.25"], marks: [["r0", { roll: 3 }]] });
+// Twee slagen op een 32ste is nog geen roll; zestienden ook niet (die schrijf je gewoon).
+check("twee slagen geen roll", gest([hit("a", 38, 0, 80, 0.125), hit("b", 38, 0.125, 80, 0.125)]).notes, ["a@0+0.125", "b@0.125+0.125"]);
+check("zestienden geen roll", gest([0, 0.25, 0.5].map((q, k) => hit(`s${k}`, 42, q, 80))).notes, ["s0@0+0.25", "s1@0.25+0.25", "s2@0.5+0.25"]);
+// Een roll op de snare en een gewone hihat tegelijk: alleen de snare wordt één noot.
+check("roll naast een andere klank", gest([...[0, 0.125, 0.25].map((q, k) => hit(`r${k}`, 38, q, 80, 0.125)), hit("h", 42, 0, 80, 0.5)]).notes, ["r0@0+0.375", "h@0+0.5"]);
+// Een roll van acht 32sten op tel 1 en een gewone kwart op tel 2 (ook een 32ste na de laatste slag): de kwart hoort er
+// niet bij, want hij is langer dan de afstand.
+check("roll stopt voor een gewone noot", gest([...Array.from({ length: 8 }, (_, k) => hit(`r${k}`, 38, k * 0.125, 90, 0.125)), hit("q", 38, 1, 90, 1)]).notes, ["r0@0+1", "q@1+1"]);
+check("strepen per afstand", [0.5, 0.25, 0.125, 0.0625].map(rollStrokes), [1, 2, 3, 3]);
+check("flam maken", flamHit(hit("m", 38, 1, 100), "g"), { id: "g", pitch: 38, start: 0.9375, length: 0.0625, vel: 55 });
+let nid = 0;
+check("roll maken", rollHits(hit("m", 38, 2, 90, 0.5), () => `n${++nid}`).map((x) => `${x.id}@${x.start}+${x.length}`), ["m@2+0.125", "n1@2.125+0.125", "n2@2.25+0.125", "n3@2.375+0.125"]);
+
+// Een drumpatroon in notatie: hihat op de achtsten (0,8), snare op 2 en 4, bassdrum op 1 en 3, een ghost snare op stap 7
+// (0,2). Swing 2/3 telt niet mee. Lengtes tot de volgende slag in de stem, hooguit tot de volgende tel:
+// tel 1: bassdrum (stem 2, volgende op 2, de tel eindigt op 1) 1; hihat tot de hihat op 0,5: 0,5.
+// 1,5: hihat tot de ghost snare op 1,75: 0,25; de ghost snare tot 2: 0,25, aanslag 0,2 x 127 = 25.
+// 3,5: de laatste hihat tot het eind van de tel: 0,5. Hihat 0,8 x 127 = 101,6 is 102, de rest 127.
+const kit = {
+  pads: [{ id: "k", sound: "kick" as const }, { id: "s", sound: "snare" as const }, { id: "h", sound: "hatClosed" as const }],
+  patterns: [{
+    id: "p", name: "P", steps: 16, swing: 2 / 3, swingOn: 16 as const,
+    hits: { h: [0.8, 0, 0.8, 0, 0.8, 0, 0.8, 0, 0.8, 0, 0.8, 0, 0.8, 0, 0.8, 0], s: [0, 0, 0, 0, 1, 0, 0, 0.2, 0, 0, 0, 0, 1, 0, 0, 0], k: [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] },
+  }],
+};
+const pmap = timeMap({ bpm: 120 } as SongData);
+check("patroon in notatie", patternScoreNotes(kit, [{ id: "c", patternId: "p", start: 0, bars: 1 }], pmap).map((x) => `${x.start}:${x.pitch}+${x.length}v${x.vel}`), [
+  "0:36+1v127", "0:42+0.5v102", "0.5:42+0.5v102", "1:38+0.5v127", "1:42+0.5v102", "1.5:42+0.25v102", "1.75:38+0.25v25",
+  "2:36+1v127", "2:42+0.5v102", "2.5:42+0.5v102", "3:38+0.5v127", "3:42+0.5v102", "3.5:42+0.5v102",
+]);
+// Een gedempte pad staat er niet in; een blok van twee maten herhaalt het patroon (13 slagen per maat).
+check("gedempt", patternScoreNotes({ ...kit, pads: kit.pads.map((x) => (x.id === "h" ? { ...x, mute: true } : x)) }, [{ id: "c", patternId: "p", start: 0, bars: 1 }], pmap).length, 5);
+check("twee maten", patternScoreNotes(kit, [{ id: "c", patternId: "p", start: 0, bars: 2 }], pmap).length, 26);
 
 if (failures) {
   console.log(`\ndrumnotatie: ${failures} FOUT`);

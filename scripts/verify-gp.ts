@@ -89,6 +89,18 @@ check("liedtekst terug", read.parts[0].notes.map((n) => [n.pitch, n.lyric ?? nul
 read = readGuitarPro(gp([{ id: "v", name: "Voice", notes: [{ ...nt("a", 67, 0, 1), lyric: "la", verses: ["lo"] }, { ...nt("b", 69, 1, 1), lyric: "li", verses: ["lu"] }] }]));
 check("twee coupletten terug", read.parts[0].notes.map((n) => [n.lyric ?? null, n.verses ?? null]), [["la", ["lo"]], ["li", ["lu"]]]);
 
+// 10b. Flam, ghost note en roll op de snare (zoals in verify-musicxml.ts): tel 1 gewoon, tel 2 met een voorslag een 64ste
+// ervoor, tel 3 een ghost note, tel 4 acht 32sten. Guitar Pro kent ze als voorslag, ghost note en tremolo; de plekken
+// komen exact terug (een voorslag kort de tel ervoor niet in), de ghost note heeft aanslag 30 en de voorslag ruim de helft
+// van zijn slag.
+{
+  const v = (id: string, start: number, length: number, vel: number) => ({ ...nt(id, 38, start, length), vel });
+  read = readGuitarPro(gp([{ id: "d", name: "Drums", score: { staff: "drums" }, notes: [v("a", 0, 1, 90), v("g", 0.9375, 0.0625, 50), v("b", 1, 1, 100), v("c", 2, 1, 30), ...Array.from({ length: 8 }, (_, k) => v(`r${k}`, 3 + k * 0.125, 0.125, 90))] }]));
+  const ns = [...read.parts[0].notes].sort((x, y) => x.start - y.start);
+  check("drums: plekken van flam, ghost en roll terug", ns.map((n) => [n.start, n.length]), [[0, 1], [0.9375, 0.0625], [1, 1], [2, 1], ...Array.from({ length: 8 }, (_, k) => [3 + k * 0.125, 0.125])]);
+  check("drums: ghost note zacht, voorslag de helft", [ns[3].vel, ns[1].vel === Math.round(ns[2].vel! * 0.55)], [30, true]);
+}
+
 // 11. Drums heen en terug: hihat op elke tel (de laatste open), snare op 2 en 4, bassdrum een halve, in maat 2 een hele
 // crash. Een percussiebalk; de voeten in stem 2.
 read = readGuitarPro(

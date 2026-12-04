@@ -1300,6 +1300,11 @@ nooit een tweede.
   volgende noot over; regels `LYR_LINE` onder elkaar met "1." "2.". MusicXML `lyric number` per couplet plus `<extend/>`,
   Guitar Pro `beat.lyrics`. Elke plek die noten kopieert neemt `verses` mee (songXml, partNotes, ScorePrint). Testen:
   `verify-lyrics.ts`, `verify-musicxml.ts`, `verify-gp.ts`, `.qa-out/site/verses.mjs` (`DEVLOG=1`).
+  Ghost notes, flams en roffels op drums (app 0.173.0, stap 3): `drumGestures` in `src/lib/notation/drums.ts` maakt ze uit de
+  noten (aanslag tot `GHOST_VEL` 40; zachtere slag tot `FLAM_Q` ervoor; drie of meer gelijke slagen tot 1/8 uit elkaar),
+  de noten blijven gewoon `MidiClip.notes`. Menu Ghost note, Flam (`flamHit`), Roll (`rollHits`). Drumpatroonblokken in
+  notatie via `patternScoreNotes` (echte stappen, geen vaste zestiende). MusicXML en Guitar Pro heen (alleen MusicXML)
+  en terug. Testen: `verify-drumscore.ts`, `verify-musicxml.ts`, `verify-gp.ts`, `.qa-out/site/drumgest.mjs` (`DEVLOG=1`).
   Drums (app 0.169.0, stap 5, uitleg in docs/notatie.md onder Drums): sleutel `perc` en balk `drums` (layout.ts; geen
   voortekening). `src/lib/notation/drums.ts`: `DRUM_PLACES` (GM-noot naar plek, kop x/circleX/diamond, open hihat,
   stem 2 voor de voeten), `drumAtStep` (plek naar klank, gelijk: de hogere), `drumStepMove`. `buildScore` zet op een

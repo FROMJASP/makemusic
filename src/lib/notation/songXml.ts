@@ -6,7 +6,7 @@ import type { SongData } from "../song";
 import { totalBars } from "../song";
 import { timeMap } from "../tempoMap";
 import { keyAtBeat, keySegments } from "../keySnap";
-import { drumNotes } from "../drums";
+import { patternScoreNotes } from "./drums";
 import type { XmlIn, XmlNote, XmlOut, XmlPartOut } from "./musicxml";
 
 /**
@@ -24,7 +24,8 @@ export function songToXml(d: SongData, title: string): XmlIn | null {
     if (!clips.length && !patterns.length) continue;
     const notes: XmlNote[] = [];
     if (patterns.length && tr.drums) {
-      drumNotes(tr.drums, patterns, map).forEach((h, i) => notes.push({ id: `p${i}`, pitch: h.pitch, start: map.qOfSec(h.start), length: 0.25, vel: h.vel }));
+      // Op het raster van zestienden (zonder swing), tot de volgende slag in de stem (drums.ts).
+      patternScoreNotes(tr.drums, patterns, map).forEach((h) => notes.push(h));
       for (const c of patterns) lastBar = Math.max(lastBar, Math.ceil(c.start + c.bars - 1e-9));
     }
     for (const c of clips) {

@@ -204,6 +204,17 @@ alphaTab geeft per drumnoot de GM-noot van zijn articulatie; schrijven gaat via 
 nemen een drumkit mee, met zijn patroonblokken (elke slag een zestiende). Een geïmporteerde drumpartij komt op een
 spoor met de drumkit (een nieuw spoor als het doelspoor een ander instrument heeft).
 
+Speelwijzen (notatielijst 3 stap 3, `drumGestures`): een slag met aanslag tot 40 (`GHOST_VEL`) is een ghost note
+(kop tussen haakjes, telt niet mee voor de dynamiek); een zachtere slag op dezelfde klank tot een zestiende ervoor
+(`FLAM_Q`) is een flam (voorslag met streep, de voorslag zelf verdwijnt uit de balk); drie of meer slagen op gelijke
+afstand van hooguit een achtste, elk niet langer dan die afstand, zijn een roffel: één noot met tremolostreepjes
+(1/8 één, 1/16 twee, 1/32 drie). Menu op een noot: Ghost note (aanslag 30 en 90), Flam (`flamHit`), Roll (`rollHits`,
+32sten; nog eens wordt weer één noot). Een drumpatroonblok krijgt zijn echte stapgrootte (`patternScoreNotes`): plekken
+zonder swing, een slag houdt aan tot de volgende in dezelfde stem, hooguit tot het eind van de tel. MusicXML schrijft
+`<notehead parentheses="yes">`, `<grace slash="yes"/>` en `<tremolo type="single">`, en leest ze terug; Guitar Pro leest
+ghost notes, voorslagen en tremolo picking. Tests: `verify-drumscore.ts`, `verify-musicxml.ts`, `verify-gp.ts`, headless
+`drumgest.mjs` (`DEVLOG=1`).
+
 ## Tab
 
 - Aan in de kop met Tab: onder de notatie of alleen tab (`TrackSpec.score.tab`). Stemming per spoor
