@@ -35,7 +35,7 @@ cursisten van Stemacteren."
   (voortgang en Annuleren).
 - Alleen in de app; in de browser een melding.
 
-## Gebouwd (0.145.0)
+## Gebouwd (0.146.0)
 
 Zoals hierboven. Gemeten op de Mini met `cargo run -p ohmydaw-stt --example try -- <wav>` op een zin van `say` (Xander,
 Nederlands): 4,1 s geluid in 0,5 s (debug), taal vanzelf herkend (nl), tekst bijna goed ("keurze Steamacteren" bij een

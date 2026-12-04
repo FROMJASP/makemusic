@@ -370,7 +370,7 @@ export interface MidiTake {
   ports: string[];
 }
 
-/** Spraak naar tekst (vanaf 0.145.0, src-tauri/src/stt.rs). */
+/** Spraak naar tekst (vanaf 0.146.0, src-tauri/src/stt.rs). */
 export const stt = {
   status: () => call<{ ready: boolean; bytes: number }>("stt_status"),
   download: () => call<void>("stt_download"),
