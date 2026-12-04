@@ -634,6 +634,20 @@ nooit een tweede.
   plus het begin van MIDI-noten). TEMPLATE_REV 18, macOS-menu Edit, Join en Trim to selection ook in het regionmenu.
   Keuze: geen snappen op nuldoorgang, want elke region heeft al randen van 4 ms (een knip klikt niet). Stilte strippen
   zat al in PROCESS. Test: `.qa-out/site/regions7.mjs` (`DEVLOG=1`; consolideren zonder motor geeft de melding).
+  **Stap 8, tijd invoegen en weghalen** (app 0.108.0): rekenwerk in `src/lib/timeEdit.ts` (`insertTime`/`removeTime` op een
+  draft, in `verify:theory` met `scripts/verify-timeedit.ts`, ook 300 willekeurige tempokaarten en automation-lijnen). Altijd
+  hele maten (`wholeBars`: delen, akkoorden en maatsoorten liggen in hele maten). Mee schuiven: regions (ook in de andere
+  comps en op weggehaalde sporen; wat over de plek hangt wordt geknipt, vergrendeld en het geluid van de video niet), MIDI-
+  en drumblokken, automation (de waarde op de plek blijft in de nieuwe maten; weghalen zet zo nodig een sprong), tempo
+  (een ramp over de plek blijft dezelfde; weghalen met een sprong laat een ramp `RAMP_GAP` eerder ophouden; vanaf maat 0
+  wordt `bpm` het tempo van na het gat), maatsoort, delen (nieuwe maten achteraan het deel ervoor, lege delen verdwijnen),
+  notities met `attrs.at`, video (`start` in seconden via de kaart), de oude `loop`; in EditWindow (`timeEdit`) ook lus,
+  selectie en cursor. Regel: inhoud op de plek schuift mee, een marker op maat 0 niet. Eén undo ("Insert time" / "Remove
+  time"). Commando's `insertTime` (met selectie: die maten; zonder: `askText` met het aantal op de cursor) en `removeTime`
+  (alleen met selectie): OhMyDAW en Ableton Mod+I en Mod+Shift+Backspace, Pro Tools en Cubase Mod+Shift+E en
+  Mod+Shift+Backspace, Logic Ctrl+Cmd+Z en Ctrl+Cmd+X, REAPER Mod+Alt+Shift+I en Mod+Delete (TEMPLATE_REV 19).
+  `templateBindings` laat buiten de Mac een Cmd+Ctrl-toets vallen als hij als Mod op een toets van een ander commando
+  komt (Logic op Undo). macOS-menu Edit en het regionmenu. Test: `.qa-out/site/timeedit.mjs` (`DEVLOG=1`).
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

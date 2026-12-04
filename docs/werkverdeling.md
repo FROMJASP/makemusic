@@ -13,7 +13,7 @@ en push die claim meteen (alleen dit bestand). Haal je regel weg als je klaar be
 | Chat MacBook | ARA 2 | | | |
 | Chat Mini | regions (`docs/regions-ux.md`) stap 1 tot 3 klaar (0.87.0, 0.90.0, 0.91.0, 0.92.0, 0.94.0); regions stap 4 en 5 klaar (0.96.0, 0.98.0); regions stap 6 klaar (0.100.0); piano roll stap 2 tot 4 en 5a klaar (0.93.0, 0.95.0, 0.97.0, 0.99.0); piano roll stap 5b klaar (0.103.0); regions stap 7 klaar (0.104.0); piano roll stap 6a en 6b klaar (0.105.0, 0.106.0); alleen nog piano roll: nu MPE, daarna generators en transforms, ghost notes, clip aliases | PianoRoll.tsx, CcLane.tsx, midiCc.ts, noteEdit.ts, midi.ts, MidiClip.tsx | 0.106.0 | 4-12 |
 | Bugjacht (sessie) | bugs zoeken en repareren: tests, serverlog, bugsoorten, CI-controles | `scripts/verify-*.ts` (nieuwe controles), kleine reparaties overal | vul in | 4-12 |
-| Chat Mini (regions 8+) | regions stap 8 (tijd invoegen en weghalen) en stap 9 (`docs/regions-ux.md`), werkt in worktree `~/Projects/ohmydaw-tijd` | timeEdit.ts, verify-timeedit.ts; straks razor/scrub/region-fx in eigen bestanden | vul in | 4-12 |
+| Chat Mini (regions 8+) | regions stap 8 (tijd invoegen en weghalen) en stap 9 (`docs/regions-ux.md`), werkt in worktree `~/Projects/ohmydaw-tijd`; stap 8 klaar (0.108.0) | timeEdit.ts, verify-timeedit.ts; straks razor/scrub/region-fx in eigen bestanden | 0.108.0 | 4-12 |
 
 Klopt een regel niet meer, pas hem dan aan. Weet je het niet zeker, vraag het Jasper.
 

@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.108.0",
+    title: "Insert and remove time",
+    items: [
+      "Select some bars and press Cmd+I to insert that many empty bars over the whole song. Without a selection it asks how many bars to insert at the cursor.",
+      "Select bars and press Cmd+Shift+Backspace to remove them from the whole song. Everything after moves back.",
+      "Regions, MIDI and drum clips, automation, tempo and time signature changes, sections with their chords, notes pinned to a bar, video and the loop all move along. Regions that cross the spot are split. One undo puts it all back.",
+      "Also in the Edit menu and the region menu, and on the usual keys in the Pro Tools, Logic, Ableton, Cubase and REAPER sets.",
+    ],
+    media: [{ src: "/devlog/timeedit.jpg", alt: "One empty bar inserted at bar 2: the region is split and everything after it moved one bar later" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.106.0",
     title: "MIDI effects: arpeggiator, chord, scale, velocity, echo, randomizer",
     items: [

@@ -86,7 +86,11 @@ Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templa
    selectie of cursor**, **stilte strippen**, **tab to transient** en **snappen op nuldoorgang**. Transiënten
    hebben we al (`src/lib/transients.ts`). Gebouwd 0.104.0 (`joinTrim.ts`: heal of consolideren, Join voor MIDI,
    bijsnijden tot selectie en cursor, tab to transient); geen nuldoorgang (randen van 4 ms), stilte strippen zat al in PROCESS.
-8. **Tijd invoegen en weghalen** over het hele stuk, met tempo, markers en automation mee.
+8. **Tijd invoegen en weghalen** over het hele stuk, met tempo, markers en automation mee. Gebouwd 0.108.0
+   (`timeEdit.ts`): altijd hele maten, omdat delen (markers), akkoorden en maatsoorten in hele maten liggen; een half
+   maatje invoegen zou die uit de pas laten lopen. Regions, MIDI- en drumblokken, automation, tempo (ook ramps),
+   maatsoort, delen, notities met een plek, video en lus schuiven mee, in één undo-stap. Wat de bewerkstand Shuffle
+   (stap 5) nog liet liggen (markers, tempo, automation) doe je hiermee over het hele stuk.
 9. Later: razor-gebieden zoals REAPER, effecten per region, transpose per region, muis per handeling instelbaar
    (past bij de sneltoetsen-templates), scrubben.
 

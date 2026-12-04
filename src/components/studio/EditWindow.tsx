@@ -146,6 +146,7 @@ import { MidiFxWindow } from "./MidiFxWindow";
 import { MFX } from "@/i18n/midiFx";
 import { bakeMidiFx, hasMidiFx } from "@/lib/midiFx";
 import { timeMap, type TimeMap } from "@/lib/tempoMap";
+import { insertTime, rangeAfterInsert, rangeAfterRemove, removeTime, wholeBars } from "@/lib/timeEdit";
 import { keyAtBar, keySegments } from "@/lib/keySnap";
 import { detectChordsInWorker } from "@/lib/chordWorker";
 import type { DetectSegment } from "@/lib/chordDetect";
@@ -4378,6 +4379,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: s.cmds.split, disabled: !inside, hint: hot.label("split"), onClick: () => splitAtCursor() },
       { label: s.appMenu.short.joinRegions, hint: hot.label("joinRegions"), onClick: () => void joinSelected() },
       { label: s.appMenu.short.trimToSelection, disabled: !sel, hint: hot.label("trimToSelection"), onClick: () => trimToSelection() },
+      { label: s.appMenu.short.insertTime, hint: hot.label("insertTime"), onClick: () => void timeEdit("insert") },
+      { label: s.appMenu.short.removeTime, disabled: !sel, hint: hot.label("removeTime"), onClick: () => void timeEdit("remove") },
       {
         label: s.cmds.crossfade,
         disabled: !left,
@@ -4493,6 +4496,39 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setMulti(new Set());
       setSelRegion({ trackId: g.trackId, id: nid });
       await refreshTakes();
+    }
+  }
+
+  /** Tijd invoegen of weghalen over het hele stuk (stap 8 van docs/regions-ux.md, timeEdit.ts): hele maten, één undo-stap. */
+  async function timeEdit(kind: "insert" | "remove") {
+    if (recordingRef.current) return;
+    let range = sel ? wholeBars(sel.from, sel.to) : null;
+    if (kind === "remove" && !range) return setNotice(s.timeNeedSel);
+    if (!range) {
+      const v = await askText(s.insertBarsAsk, { title: s.appMenu.short.insertTime.replace("…", ""), value: "1" });
+      const k = Math.round(Number(v));
+      if (!v || !(k >= 1 && k <= 9999)) return;
+      const at = Math.max(0, Math.round(cursor));
+      range = { from: at, to: at + k };
+    }
+    const { from, to } = range;
+    update((d) => {
+      // Sporen die hun regions nog uit de oude keuze per maat halen krijgen ze eerst als lijst.
+      const first = tracksOf(d)[0]?.id ?? firstTrackId;
+      for (const t of tracksOf(d)) {
+        if (d.regions?.[t.id]) continue;
+        const l = regionsOf(d, takesRef.current, t.id, first);
+        if (l.length) d.regions = { ...(d.regions ?? {}), [t.id]: l };
+      }
+      const ctx = { rt: regionTime(d, takesRef.current), newId: () => crypto.randomUUID() };
+      if (kind === "insert") insertTime(d, from, to - from, ctx);
+      else removeTime(d, from, to, ctx);
+    }, kind === "insert" ? "Insert time" : "Remove time");
+    setLoopRange((r) => (kind === "insert" ? rangeAfterInsert(r, from, to - from) : rangeAfterRemove(r, from, to)));
+    if (kind === "insert") setSel({ from, to });
+    else {
+      setSel(null);
+      setCursor(from);
     }
   }
 
@@ -4827,6 +4863,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       captureMidi: () => void captureMidi(),
       joinRegions: () => void joinSelected(),
       trimToSelection: () => trimToSelection(),
+      insertTime: () => void timeEdit("insert"),
+      removeTime: () => void timeEdit("remove"),
       trimStartToCursor: () => trimToCursor("start"),
       trimEndToCursor: () => trimToCursor("end"),
       nextTransient: () => void tabTransient(1),

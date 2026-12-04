@@ -85,6 +85,8 @@ export const COMMANDS = [
   { id: "captureMidi", group: "edit" },
   { id: "joinRegions", group: "edit" },
   { id: "trimToSelection", group: "edit" },
+  { id: "insertTime", group: "edit" },
+  { id: "removeTime", group: "edit" },
   { id: "trimStartToCursor", group: "edit" },
   { id: "trimEndToCursor", group: "edit" },
   { id: "nextTransient", group: "edit" },
@@ -285,6 +287,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       captureMidi: "Mod+Shift+C",
       // Samenvoegen (heal of consolideren), bijsnijden tot selectie en cursor, naar de volgende of vorige aanslag.
       joinRegions: "Mod+J", trimToSelection: "Alt+T", trimStartToCursor: "Alt+[", trimEndToCursor: "Alt+]", nextTransient: ".", prevTransient: ",",
+      // Tijd invoegen en weghalen over het hele stuk (zoals Ableton).
+      insertTime: "Mod+I", removeTime: "Mod+Shift+Backspace",
     },
   },
   protools: {
@@ -308,6 +312,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       editShuffle: "F1", editSlip: "F2",
       // Heal Separation, Trim to Selection, Trim Start/End to Insertion (A, S met Commands Keyboard Focus), Tab to Transient.
       joinRegions: "Mod+H", trimToSelection: "Mod+T", trimStartToCursor: "A", trimEndToCursor: "S", nextTransient: "Tab", prevTransient: "Alt+Tab",
+      // Insert Silence; Cut Time (Time Operations) heeft geen standaardtoets, hier die van Delete Time in Cubase.
+      insertTime: "Mod+Shift+E", removeTime: "Mod+Shift+Backspace",
     },
   },
   logic: {
@@ -326,6 +332,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       captureMidi: "Shift+R",
       // Join, Trim Region Start/End to Playhead.
       joinRegions: "Mod+J", trimStartToCursor: "Alt+[", trimEndToCursor: "Alt+]",
+      // Insert Silence Between Locators en Cut Section Between Locators.
+      insertTime: "Mod+Ctrl+Z", removeTime: "Mod+Ctrl+X",
     },
   },
   ableton: {
@@ -339,6 +347,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       // M zet de Computer MIDI Keyboard aan, zoals in Live.
       musicalTyping: "M",
       captureMidi: "Mod+Shift+C", joinRegions: "Mod+J",
+      // Insert Silence en Delete Time.
+      insertTime: "Mod+I", removeTime: "Mod+Shift+Backspace",
     },
   },
   cubase: {
@@ -349,6 +359,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       toggleEditMix: "F3", armTrack: "R", muteTrack: "M", soloTrack: "S", taller: "Mod+Down", shorter: "Mod+Up",
       zoomIn: "H", zoomOut: "G", duplicate: "Mod+D", loopSelection: "P",
       nudgeLeft: "Mod+Left", nudgeRight: "Mod+Right", nudgeStartLeft: "Alt+Left", nudgeStartRight: "Alt+Right", nudgeEndLeft: "Alt+Shift+Left", nudgeEndRight: "Alt+Shift+Right",
+      // Range > Insert Silence en Delete Time.
+      insertTime: "Mod+Shift+E", removeTime: "Mod+Shift+Backspace",
     },
   },
   reaper: {
@@ -360,6 +372,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       nudgeLeft: "Num4", nudgeRight: "Num6", editShuffle: "Alt+P", editRippleAll: "Alt+Shift+P",
       // Move cursor to next/previous transient.
       nextTransient: "Tab", prevTransient: "Shift+Tab",
+      // Remove contents of time selection (moving later items); Insert empty space heeft geen standaardtoets.
+      insertTime: "Mod+Alt+Shift+I", removeTime: "Mod+Delete",
     },
   },
 };
@@ -378,7 +392,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 18;
+export const TEMPLATE_REV = 19;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen
@@ -422,8 +436,17 @@ export function tapBpm(times: number[]): number | null {
  */
 export function templateBindings(id: TemplateId, mac: boolean): Bindings {
   const out: Bindings = {};
-  for (const [cmd, combos] of Object.entries(TEMPLATES[id].bindings) as [CommandId, string[]][]) {
-    out[cmd] = combos.map((combo) => (mac ? combo : combo.replace(/(^|\+)Ctrl\+/, "$1Mod+").replace(/^Mod\+Mod\+/, "Mod+")));
+  const all = Object.entries(TEMPLATES[id].bindings) as [CommandId, string[]][];
+  // Een Mac-toets met Cmd én Ctrl wordt buiten de Mac gewoon Mod: valt hij dan op een toets van een ander commando
+  // (Ctrl+Cmd+Z van Logic op Undo), dan vervalt hij daar.
+  const own = new Set(all.flatMap(([, combos]) => combos.filter((c) => !c.includes("Ctrl"))));
+  for (const [cmd, combos] of all) {
+    const list = mac ? combos : combos.flatMap((combo) => {
+      if (!combo.includes("Ctrl")) return [combo];
+      const m = combo.replace(/(^|\+)Ctrl\+/, "$1Mod+").replace(/^Mod\+Mod\+/, "Mod+");
+      return combo.startsWith("Mod+") && own.has(m) ? [] : [m];
+    });
+    if (list.length) out[cmd] = list;
   }
   return out;
 }
