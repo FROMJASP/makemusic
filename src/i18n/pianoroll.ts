@@ -58,6 +58,11 @@ export const PR = {
     `CC ${k.slice(2)}`,
   laneShort: (k: string) =>
     ({ cc1: "Mod", cc7: "Vol", cc10: "Pan", cc11: "Expr", cc64: "Sus", bend: "Bend", pressure: "AT", program: "Prog" } as Record<string, string>)[k] ?? `CC${k.slice(2)}`,
+  // Stap 7: note expression (MPE).
+  noteExpr: "Note expression",
+  exprName: { bend: "Pitch (per note)", press: "Pressure (per note)", timbre: "Timbre (per note)" } as Record<"bend" | "press" | "timbre", string>,
+  exprShort: { bend: "N.Pitch", press: "N.Press", timbre: "N.Timb" } as Record<"bend" | "press" | "timbre", string>,
+  exprPick: "Select a note to draw its expression.",
   ccHint: "Click to add, drag a point to move, Alt-click removes. Shift-drag draws, Ctrl/Cmd-drag draws a line.",
   ramp: "Glide from previous",
   delPoint: "Delete point",

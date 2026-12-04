@@ -174,7 +174,7 @@ fn main() {
     // met noten op 0,25 en 0,6 s.
     log.lock().unwrap().clear();
     e.midi_out_config(OutConfig { clock: vec![DST.into()], mtc: vec![DST.into()], mtc_kind: 1 });
-    let notes = vec![NoteSpec { start: 0.25, length: 0.2, pitch: 60.0, vel: 100.0, rel: 0.0 }, NoteSpec { start: 0.6, length: 0.2, pitch: 64.0, vel: 90.0, rel: 0.0 }];
+    let notes = vec![NoteSpec { start: 0.25, length: 0.2, pitch: 60.0, vel: 100.0, rel: 0.0, ch: 0 }, NoteSpec { start: 0.6, length: 0.2, pitch: 64.0, vel: 90.0, rel: 0.0, ch: 0 }];
     e.set_arrangement(&spec(vec![track("ext", InstrumentSpec::External { port: DST.into(), channel: 1 }, notes, 0.0)]));
     std::thread::sleep(Duration::from_millis(100));
     e.play_range(0, None, None, 0);

@@ -21,6 +21,7 @@ use vst3::Steinberg::Vst::*;
 use vst3::Steinberg::Vst::BusDirections_::{kInput, kOutput};
 use vst3::Steinberg::Vst::ControllerNumbers_::{kAfterTouch, kCtrlProgramChange, kPitchBend};
 use vst3::Steinberg::Vst::MediaTypes_::kAudio;
+use vst3::Steinberg::Vst::NoteExpressionTypeIDs_::{kBrightnessTypeID, kExpressionTypeID, kTuningTypeID};
 use vst3::Steinberg::Vst::ProcessModes_::kRealtime;
 use vst3::Steinberg::Vst::RestartFlags_::kLatencyChanged;
 use vst3::Steinberg::Vst::SymbolicSampleSizes_::kSample32;
@@ -992,23 +993,39 @@ impl Proc {
         self.events.count.set(0);
         let evs = &self.events;
         let (map, input) = (&self.midi_map, &self.input);
-        shm.events_for(slot, frames, &mut self.held, |e| {
+        shm.events_for(slot, frames, &mut self.held, |e, ch| {
+            // MPE (docs/pianoroll.md stap 7): een noot op een eigen kanaal krijgt dat kanaal als noteId, zodat
+            // de controllers van dat kanaal note expression voor die ene noot worden.
+            let note_id = if ch > 0 { ch as int32 } else { -1 };
             // SAFETY: Event is een C-struct; nul is een geldige waarde.
             let mut ev: Event = unsafe { std::mem::zeroed() };
             match e {
                 crate::shm::NoteEvent::On { frame, key, vel } => {
                     ev.sampleOffset = frame as int32;
                     ev.r#type = Event_::EventTypes_::kNoteOnEvent as uint16;
-                    ev.__field0.noteOn = NoteOnEvent { channel: 0, pitch: key as int16, tuning: 0.0, velocity: vel as f32 / 127.0, length: 0, noteId: -1 };
+                    ev.__field0.noteOn = NoteOnEvent { channel: ch as int16, pitch: key as int16, tuning: 0.0, velocity: vel as f32 / 127.0, length: 0, noteId: note_id };
                 }
                 crate::shm::NoteEvent::Off { frame, key, vel } => {
                     ev.sampleOffset = frame as int32;
                     ev.r#type = Event_::EventTypes_::kNoteOffEvent as uint16;
-                    ev.__field0.noteOff = NoteOffEvent { channel: 0, pitch: key as int16, velocity: vel as f32 / 127.0, noteId: -1, tuning: 0.0 };
+                    ev.__field0.noteOff = NoteOffEvent { channel: ch as int16, pitch: key as int16, velocity: vel as f32 / 127.0, noteId: note_id, tuning: 0.0 };
                 }
                 crate::shm::NoteEvent::AllOff { .. } => return,
                 // VST3 kent geen MIDI-controllers als events: via IMidiMapping naar een parameter
                 // (aan het begin van de buffer, zoals de knoppen uit het venster).
+                // Per noot (MPE): pitch bend (MPE-bereik 48 halve tonen) wordt Tuning, aftertouch Expression,
+                // CC 74 Brightness; de rest van een ledenkanaal (RPN) doet hier niets.
+                crate::shm::NoteEvent::Ctl { frame, kind, a, b } if ch > 0 => {
+                    let (type_id, value) = match kind {
+                        crate::shm::CTL_BEND => (kTuningTypeID, 0.5 + (((b as u32) << 7 | a as u32) as f64 - 8192.0) / 8192.0 * 48.0 / 240.0),
+                        crate::shm::CTL_PRESSURE => (kExpressionTypeID, a as f64 / 127.0),
+                        crate::shm::CTL_CC if a == 74 => (kBrightnessTypeID, b as f64 / 127.0),
+                        _ => return,
+                    };
+                    ev.sampleOffset = frame as int32;
+                    ev.r#type = Event_::EventTypes_::kNoteExpressionValueEvent as uint16;
+                    ev.__field0.noteExpressionValue = NoteExpressionValueEvent { typeId: type_id as NoteExpressionTypeID, noteId: note_id, value: value.clamp(0.0, 1.0) };
+                }
                 crate::shm::NoteEvent::Ctl { kind, a, b, .. } => {
                     let (num, v) = match kind {
                         crate::shm::CTL_CC => (a as usize, b as f64 / 127.0),

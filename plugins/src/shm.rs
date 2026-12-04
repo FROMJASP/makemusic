@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use memmap2::MmapMut;
 
 pub const MAGIC: u32 = 0x4f4d_4450; // "OMDP"
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 /// Zoveel plug-ins tegelijk.
 pub const MAX_SLOTS: usize = 256;
 /// Zoveel monsters per verzoek; een grotere buffer gaat in stukken.
@@ -56,6 +56,31 @@ pub const CTL_CC: u8 = 0;
 pub const CTL_BEND: u8 = 1;
 pub const CTL_PRESSURE: u8 = 2;
 pub const CTL_PROGRAM: u8 = 3;
+
+/// MPE (VERSION 7, docs/pianoroll.md stap 7): het event direct hierna hoort op MIDI-kanaal `ch` (0 tot 15);
+/// zonder zo'n voorvoegsel is het kanaal 0. Gecodeerd als soort 2 met bit 15 (`AllOff` heeft daar 0). `rank`
+/// is de rang van het event erna (zie `rank`), zodat sorteren op (monster, rang) ze naast elkaar laat.
+pub fn pack_chan(frame: u32, ch: u8, rank: u8) -> u32 {
+    (frame & 0x1fff) | 2 << 13 | 1 << 15 | (ch as u32 & 15) << 16 | (rank as u32 & 3) << 20
+}
+/// Het kanaal en de rang van een voorvoegsel, of None als dit een gewoon event is.
+pub fn chan_of(v: u32) -> Option<(u8, u8)> {
+    (v >> 13 & 3 == 2 && v >> 15 & 1 == 1).then_some(((v >> 16 & 15) as u8, (v >> 20 & 3) as u8))
+}
+/// De sorteerrang op één monster: alles uit, controllers, einden, begins. Een voorvoegsel heeft de rang van zijn event.
+pub fn rank(v: u32) -> (u32, u8) {
+    let frame = v & 0x1fff;
+    if let Some((_, r)) = chan_of(v) {
+        return (frame, r);
+    }
+    let k = match NoteEvent::unpack(v) {
+        NoteEvent::AllOff { .. } => 0,
+        NoteEvent::Ctl { .. } => 1,
+        NoteEvent::Off { .. } => 2,
+        NoteEvent::On { .. } => 3,
+    };
+    (frame, k)
+}
 
 impl NoteEvent {
     pub fn pack(self) -> u32 {
@@ -94,14 +119,28 @@ impl NoteEvent {
     }
 }
 
-/// Welke toetsen een instrument nu vasthoudt (per vak in de host).
-#[derive(Default, Clone, Copy)]
-pub struct Held([u64; 2]);
+/// Welke toetsen een instrument nu vasthoudt (per vak in de host), met het kanaal waarop ze klinken (MPE).
+#[derive(Clone, Copy)]
+pub struct Held([u64; 2], [u8; 128]);
+
+impl Default for Held {
+    fn default() -> Held {
+        Held([0; 2], [0; 128])
+    }
+}
 
 impl Held {
     pub fn get(&self, key: u8) -> bool {
         let k = (key & 127) as usize;
         self.0[k / 64] >> (k % 64) & 1 == 1
+    }
+    /// Het kanaal waarop een toets het laatst aanging.
+    pub fn channel(&self, key: u8) -> u8 {
+        self.1[(key & 127) as usize]
+    }
+    pub fn set_on(&mut self, key: u8, ch: u8) {
+        self.set(key, true);
+        self.1[(key & 127) as usize] = ch & 15;
     }
     pub fn set(&mut self, key: u8, on: bool) {
         let k = (key & 127) as usize;
@@ -224,12 +263,20 @@ impl Shm {
         self.flag(slot, 6)
     }
     /// De note-events van dit stuk (vanaf `event_base`, `frames` lang), met monsters vanaf het
-    /// begin van het stuk. "Alles uit" wordt een note-off per toets die nog klinkt (`held`).
-    pub fn events_for(&self, slot: usize, frames: usize, held: &mut Held, mut f: impl FnMut(NoteEvent)) {
+    /// begin van het stuk en hun MIDI-kanaal (MPE, zie `pack_chan`; anders 0). "Alles uit" wordt een
+    /// note-off per toets die nog klinkt (`held`), op het kanaal waar hij aanging.
+    pub fn events_for(&self, slot: usize, frames: usize, held: &mut Held, mut f: impl FnMut(NoteEvent, u8)) {
         let n = (self.event_count(slot).load(Ordering::Acquire) as usize).min(MAX_EVENTS);
         let base = self.event_base(slot).load(Ordering::Acquire);
+        let mut next = 0u8;
         for i in 0..n {
-            let e = NoteEvent::unpack(self.event(slot, i).load(Ordering::Relaxed));
+            let raw = self.event(slot, i).load(Ordering::Relaxed);
+            if let Some((ch, _)) = chan_of(raw) {
+                next = ch;
+                continue;
+            }
+            let ch = std::mem::take(&mut next);
+            let e = NoteEvent::unpack(raw);
             let fr = e.frame();
             if fr < base || fr >= base + frames as u32 {
                 continue;
@@ -237,19 +284,19 @@ impl Shm {
             let fr = fr - base;
             match e {
                 NoteEvent::On { key, vel, .. } => {
-                    held.set(key, true);
-                    f(NoteEvent::On { frame: fr, key, vel });
+                    held.set_on(key, ch);
+                    f(NoteEvent::On { frame: fr, key, vel }, ch);
                 }
                 NoteEvent::Off { key, vel, .. } => {
                     held.set(key, false);
-                    f(NoteEvent::Off { frame: fr, key, vel });
+                    f(NoteEvent::Off { frame: fr, key, vel }, ch);
                 }
-                NoteEvent::Ctl { kind, a, b, .. } => f(NoteEvent::Ctl { frame: fr, kind, a, b }),
+                NoteEvent::Ctl { kind, a, b, .. } => f(NoteEvent::Ctl { frame: fr, kind, a, b }, ch),
                 NoteEvent::AllOff { .. } => {
                     for key in 0..128u8 {
                         if held.get(key) {
                             held.set(key, false);
-                            f(NoteEvent::Off { frame: fr, key, vel: 0 });
+                            f(NoteEvent::Off { frame: fr, key, vel: 0 }, held.channel(key));
                         }
                     }
                 }
@@ -312,6 +359,42 @@ mod tests {
         ] {
             assert_eq!(NoteEvent::unpack(e.pack()), e);
         }
+    }
+
+    #[test]
+    fn kanaal_voorvoegsel_geldt_voor_het_volgende_event() {
+        assert_eq!(chan_of(pack_chan(77, 9, 3)), Some((9, 3)));
+        assert_eq!(chan_of(NoteEvent::AllOff { frame: 77 }.pack()), None);
+        assert_eq!(rank(pack_chan(77, 9, 3)), rank(NoteEvent::On { frame: 77, key: 1, vel: 1 }.pack()));
+        let dir = std::env::temp_dir().join(format!("omd-shm-mpe-{}", std::process::id()));
+        let shm = Shm::create(&dir).unwrap();
+        let evs = [
+            pack_chan(0, 2, 3),
+            NoteEvent::On { frame: 0, key: 60, vel: 100 }.pack(),
+            NoteEvent::On { frame: 0, key: 64, vel: 90 }.pack(),
+            pack_chan(1, 2, 1),
+            NoteEvent::Ctl { frame: 1, kind: CTL_BEND, a: 0, b: 80 }.pack(),
+            NoteEvent::AllOff { frame: 5 }.pack(),
+        ];
+        for (i, e) in evs.iter().enumerate() {
+            shm.event(3, i).store(*e, Ordering::Relaxed);
+        }
+        shm.event_count(3).store(evs.len() as u32, Ordering::Release);
+        shm.event_base(3).store(0, Ordering::Release);
+        let mut held = Held::default();
+        let mut got = vec![];
+        shm.events_for(3, 64, &mut held, |e, ch| got.push((e, ch)));
+        assert_eq!(
+            got,
+            vec![
+                (NoteEvent::On { frame: 0, key: 60, vel: 100 }, 2),
+                (NoteEvent::On { frame: 0, key: 64, vel: 90 }, 0),
+                (NoteEvent::Ctl { frame: 1, kind: CTL_BEND, a: 0, b: 80 }, 2),
+                (NoteEvent::Off { frame: 5, key: 60, vel: 0 }, 2),
+                (NoteEvent::Off { frame: 5, key: 64, vel: 0 }, 0),
+            ]
+        );
+        std::fs::remove_file(dir).unwrap();
     }
 
     #[test]

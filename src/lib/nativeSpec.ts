@@ -32,6 +32,7 @@ import type { FxSpec } from "@/lib/engine";
 import { isAux, liveSends, routedInserts, sendKey } from "@/lib/sends";
 import { engineInstrument, instrumentOf, notesInSeconds, playsKit, type Instrument } from "@/lib/midi";
 import { hasMidiFx, playedClips } from "@/lib/midiFx";
+import { mpeOut, usesMpe } from "@/lib/mpe";
 import { drumNotes } from "@/lib/drums";
 import { ccInSeconds, sustainNotes } from "@/lib/midiCc";
 
@@ -415,6 +416,15 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
                   if (inst.type === "synth") {
                     const pedal = ccs.filter((c) => c[1] === 0 && c[2] === 64).map((c) => [c[0], c[3]] as [number, number]);
                     return { notes: sustainNotes(notes, pedal), instrument: instrumentSpec(inst) };
+                  }
+                  // MPE (stap 7 van docs/pianoroll.md): met expressie per noot elke noot een eigen kanaal,
+                  // de expressie als controllers op dat kanaal. Patroonblokken blijven op kanaal 1.
+                  const played = playedClips(song, tr, map);
+                  if (usesMpe(played)) {
+                    const m = mpeOut(played, map);
+                    const pads = tr.drums ? drumNotes(tr.drums, song.drumClips?.[tr.id], map) : [];
+                    const all = [...m.notes, ...pads].sort((a, b) => a.start - b.start || a.pitch - b.pitch);
+                    return { notes: all, ccs: [...ccs, ...m.ccs].sort((a, b) => a[0] - b[0]), instrument: instrumentSpec(inst) };
                   }
                   return { notes, ...(ccs.length ? { ccs } : {}), instrument: instrumentSpec(inst) };
                 })(),

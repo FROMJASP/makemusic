@@ -20,6 +20,20 @@ export interface Note {
   mute?: boolean;
   /** Release velocity (loslaten), 1 tot 127; zonder: 64. Gaat naar plug-ins (midiCc.ts). */
   rel?: number;
+  /** MPE (stap 7 van docs/pianoroll.md): expressie van alleen deze noot (mpe.ts). */
+  expr?: NoteExpr;
+}
+
+/** Een punt van een expressielijn: `at` in tellen vanaf het begin van de noot. */
+export interface ExprPt {
+  at: number;
+  v: number;
+}
+/** Per noot: toonhoogte in halve tonen (-48 tot 48), druk en timbre (0 tot 127). Rechte lijnen tussen de punten. */
+export interface NoteExpr {
+  bend?: ExprPt[];
+  press?: ExprPt[];
+  timbre?: ExprPt[];
 }
 
 /** Een blok op de tijdlijn van een MIDI-spoor. */
@@ -134,7 +148,7 @@ export function clipWindow(c: MidiClip, map?: TimeMap): [number, number] {
 }
 
 /** De noten die in een blok klinken, ingekort tot het venster, in tellen vanaf het begin van het blok. */
-export function audibleNotes(c: MidiClip, map?: TimeMap): { pitch: number; start: number; length: number; vel: number; id: string; rel?: number }[] {
+export function audibleNotes(c: MidiClip, map?: TimeMap): { pitch: number; start: number; length: number; vel: number; id: string; rel?: number; expr?: NoteExpr }[] {
   const [a, b] = clipWindow(c, map);
   const out = [];
   for (const n of c.notes) {
@@ -142,7 +156,7 @@ export function audibleNotes(c: MidiClip, map?: TimeMap): { pitch: number; start
     const e = Math.min(n.start + n.length, b);
     // Een noot die voor het venster begon klinkt niet (zoals in elke DAW): alleen noten die erin beginnen.
     if (n.mute || n.start < a - 1e-9 || e - s <= 1e-9) continue;
-    out.push({ id: n.id, pitch: n.pitch, vel: n.vel, start: s - a, length: e - s, ...(n.rel ? { rel: n.rel } : {}) });
+    out.push({ id: n.id, pitch: n.pitch, vel: n.vel, start: s - a, length: e - s, ...(n.rel ? { rel: n.rel } : {}), ...(n.expr ? { expr: n.expr } : {}) });
   }
   return out.sort((x, y) => x.start - y.start || x.pitch - y.pitch);
 }

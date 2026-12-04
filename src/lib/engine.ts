@@ -124,7 +124,7 @@ export interface ArrangementSpec {
     inserts?: FxSpec[];
     regions: { takeId: string; start: number; offset: number; length: number; fadeIn: number; fadeOut: number; gainDb: number; raw?: boolean; rate?: number }[];
     /** Een MIDI-spoor: de noten in seconden (vanaf 0.39.0). */
-    notes?: { start: number; length: number; pitch: number; vel: number; rel?: number }[];
+    notes?: { start: number; length: number; pitch: number; vel: number; rel?: number; ch?: number }[];
     /** Controllers van de MIDI-blokken: [seconde, soort (0 CC, 1 bend, 2 aftertouch, 3 program), nummer, waarde]
      *  (vanaf 0.95.0, docs/pianoroll.md stap 3; een oudere motor negeert het veld). */
     ccs?: [number, number, number, number][];

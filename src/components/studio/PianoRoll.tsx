@@ -34,6 +34,7 @@ import {
 } from "@/lib/rollView";
 import { COMMON_LANES, isLane, velTool, type CcLane, type CcPoint, type VelTool } from "@/lib/midiCc";
 import { CcLaneView } from "./CcLane";
+import { bend14, cleanExpr, EXPR_KINDS, MPE_BEND, type ExprKind } from "@/lib/mpe";
 import { askText } from "./Dialog";
 import "./pianoroll.css";
 
@@ -72,6 +73,11 @@ type Drag =
   | { mode: "move" | "len" | "start"; x: number; y: number; orig: Note[]; ids: Set<string>; key: string; moved: boolean; fresh?: boolean; copyOf?: Set<string> }
   | { mode: "marquee"; x: number; y: number; cx: number; cy: number; base: Set<string> }
   | { mode: "vel"; orig: Note[]; field: "vel" | "rel" };
+
+/** De expressiebanen (MPE): baannaam in de weergave, de soort in de noot en de controllerbaan die hem tekent. */
+const EXPR_LANES: Record<string, ExprKind> = { xbend: "bend", xpress: "press", xtimbre: "timbre" };
+const EXPR_LANE_OF: Record<ExprKind, string> = { bend: "xbend", press: "xpress", timbre: "xtimbre" };
+const EXPR_AS: Record<ExprKind, CcLane> = { bend: "bend", press: "pressure", timbre: "cc74" };
 
 export function PianoRoll({
   track, clip, s, float, followRef, onFloat, onNotes, onCc, onClose, instrument, keys, keySnap, onKeySnap, view, onView, others = [], rowNames, clipQ = 0, grooves = [],
@@ -362,8 +368,25 @@ export function PianoRoll({
   };
 
   // ------------------------------------------------------------ velocity
-  const lane = view.lane === "rel" || (view.lane && isLane(view.lane)) ? view.lane : "vel";
-  const ccLane = lane !== "vel" && lane !== "rel" ? (lane as CcLane) : null;
+  const lane = view.lane === "rel" || (view.lane && (isLane(view.lane) || EXPR_LANES[view.lane])) ? view.lane : "vel";
+  // Note expression (MPE, stap 7): de lijn van de gekozen noot, getekend als controllerbaan in tellen van het blok.
+  const exprKind: ExprKind | null = EXPR_LANES[lane] ?? null;
+  const exprNote = exprKind ? [...clip.notes].filter((n) => sel.has(n.id)).sort((a, b) => a.start - b.start)[0] ?? null : null;
+  const ccLane = exprKind ? EXPR_AS[exprKind] : lane !== "vel" && lane !== "rel" ? (lane as CcLane) : null;
+  const exprPts = (): CcPoint[] | undefined => {
+    if (!exprKind || !exprNote) return undefined;
+    // Een expressielijn loopt recht tussen de punten (geen sprongen zoals een controller).
+    return exprNote.expr?.[exprKind]?.map((p, i) => ({ at: exprNote.start + p.at, v: exprKind === "bend" ? bend14(p.v) : p.v, ...(i ? { ramp: true } : {}) }));
+  };
+  const setExpr = (pts: CcPoint[] | undefined) => {
+    if (!exprKind || !exprNote) return;
+    const n = exprNote;
+    const back = (pts ?? []).map((p) => ({ at: Math.max(0, Math.min(n.length, p.at - n.start)), v: exprKind === "bend" ? ((p.v - 8192) / 8192) * MPE_BEND : p.v }));
+    const line = cleanExpr(exprKind, back, n.length);
+    const expr = { ...n.expr, [exprKind]: line };
+    if (!line) delete expr[exprKind];
+    onNotes(clip.notes.map((x) => (x.id === n.id ? { ...x, expr: EXPR_KINDS.some((k) => expr[k]) ? expr : undefined } : x)));
+  };
   const field: "vel" | "rel" = lane === "rel" ? "rel" : "vel";
   const laneH = ccLane ? CCH : VELH;
   const velAt = (e: React.PointerEvent, list: Note[], f: "vel" | "rel") => {
@@ -406,6 +429,7 @@ export function PianoRoll({
     const has = (k: string) => !!clip.cc?.[k as CcLane]?.length;
     const used = Object.keys(clip.cc ?? {}).filter((k) => isLane(k) && has(k) && !COMMON_LANES.includes(k as CcLane));
     const pick = (k: string) => () => onView({ ...view, lane: k === "vel" ? undefined : k });
+    const exprUsed = (k: ExprKind) => clip.notes.some((n) => !!n.expr?.[k]?.length);
     menu.open(e, [
       { label: PR.velocity, checked: lane === "vel", onClick: pick("vel") },
       { label: PR.release, checked: lane === "rel", hint: clip.notes.some((n) => n.rel) ? "•" : undefined, onClick: pick("rel") },
@@ -419,6 +443,8 @@ export function PianoRoll({
             if (t !== null && Number.isInteger(n) && isLane(`cc${n}`)) pick(`cc${n}`)();
           }),
       },
+      { kind: "title", label: PR.noteExpr },
+      ...EXPR_KINDS.map((k) => ({ label: PR.exprName[k], checked: exprKind === k, hint: exprUsed(k) ? "•" : undefined, onClick: pick(EXPR_LANE_OF[k]) })),
     ]);
   };
   const upVel = () => {
@@ -865,21 +891,32 @@ export function PianoRoll({
                 {n.length * ppb > 26 && ROW >= 10 ? <span>{rowNames?.get(n.pitch) ?? pitchName(n.pitch)}</span> : null}
               </div>
             ))}
+            <svg className="prbends" width={W} height={H} aria-hidden>
+              {notes.map((n) => {
+                const b = n.expr?.bend;
+                if (!b?.length || n.mute) return null;
+                const y0 = yOf(n.pitch) + ROW / 2;
+                const pts = [...(b[0].at > 0 ? [{ at: 0, v: b[0].v }] : []), ...b, ...(b[b.length - 1].at < n.length ? [{ at: n.length, v: b[b.length - 1].v }] : [])];
+                return <polyline key={n.id} points={pts.map((p) => `${(n.start + p.at) * ppb},${y0 - p.v * ROW}`).join(" ")} style={{ ["--nc" as string]: noteColor(view.color, n, color) }} />;
+              })}
+            </svg>
             {marquee && <div className="prmarq" style={marquee} />}
             <div className="prhead" ref={headRef} style={{ display: "none" }} />
           </div>
         </div>
       </div>
-      <div className={`prvel ${ccLane ? "cc" : ""}`} ref={velRef} title={ccLane ? PR.ccHint : lane === "rel" ? PR.release : s.velocityWord} style={{ height: laneH }} onPointerDown={downVel} onPointerMove={moveVel} onPointerUp={upVel} onContextMenu={velMenu}>
+      <div className={`prvel ${ccLane ? "cc" : ""} ${exprKind ? "expr" : ""}`} ref={velRef} title={exprKind ? (exprNote ? PR.ccHint : PR.exprPick) : ccLane ? PR.ccHint : lane === "rel" ? PR.release : s.velocityWord} style={{ height: laneH }} onPointerDown={downVel} onPointerMove={moveVel} onPointerUp={upVel} onContextMenu={velMenu}>
         <div className="prvelin" style={{ width: KEYW + W, height: laneH, ["--keyw" as string]: `${KEYW}px` }}>
           <button className="pvl" title={PR.lane} onPointerDown={(e) => e.stopPropagation()} onClick={laneMenu} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
-            {ccLane ? PR.laneShort(ccLane) : lane === "rel" ? "Rel" : PR.vel}
+            {exprKind ? PR.exprShort[exprKind] : ccLane ? PR.laneShort(ccLane) : lane === "rel" ? "Rel" : PR.vel}
             <svg width="7" height="5" viewBox="0 0 7 5" aria-hidden><path d="M0.5 0.8 3.5 4 6.5 0.8" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
           </button>
-          {ccLane ? (
+          {exprKind && exprNote && <div className="prxspan" style={{ left: KEYW + exprNote.start * ppb, width: exprNote.length * ppb }} />}
+          {exprKind && !exprNote ? null : ccLane ? (
             <CcLaneView
+              key={exprKind ? `x:${exprNote?.id}` : ccLane}
               lane={ccLane}
-              pts={clip.cc?.[ccLane]}
+              pts={exprKind ? exprPts() : clip.cc?.[ccLane]}
               ppb={ppb}
               keyw={KEYW}
               width={W}
@@ -887,7 +924,7 @@ export function PianoRoll({
               step={step}
               color={color}
               laneRef={velRef}
-              onChange={(pts) => onCc?.(ccLane, pts)}
+              onChange={(pts) => (exprKind ? setExpr(pts) : onCc?.(ccLane, pts))}
               openMenu={(e, items) => menu.open(e, items)}
             />
           ) : (

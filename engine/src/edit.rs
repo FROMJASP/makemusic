@@ -294,7 +294,7 @@ mod tests {
             pan_auto: vec![],
             inserts,
             regions,
-            notes: if synth { vec![crate::synth::NoteSpec { start: 0.1, length: 0.5, pitch: 60.0, vel: 0.8, rel: 0.0 }] } else { vec![] },
+            notes: if synth { vec![crate::synth::NoteSpec { start: 0.1, length: 0.5, pitch: 60.0, vel: 0.8, rel: 0.0, ch: 0 }] } else { vec![] },
             instrument: if synth { Some(InstrumentSpec::Synth { preset: "keys".into() }) } else { None },
             sends,
         };

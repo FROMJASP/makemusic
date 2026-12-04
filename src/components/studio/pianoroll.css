@@ -71,3 +71,8 @@
 .mtyping .mtk.wht { height: 86px; background: linear-gradient(180deg, #e9e9ec, #cfcfd4); color: #555; z-index: 1; }
 .mtyping .mtk.blk { height: 52px; background: linear-gradient(180deg, #2a2a2d, #111); color: #aaa; z-index: 2; border: 1px solid #000; }
 .mtyping .mtk.on { background: var(--hl); color: var(--hl-ink, #000); }
+
+/* Note expression (MPE): de bocht van een noot over het raster en de noot in de expressiebaan. */
+.proll .prbends { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.proll .prbends polyline { fill: none; stroke: var(--nc); stroke-width: 1.5; opacity: 0.9; }
+.proll .prvel.expr .prxspan { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--hl) 10%, transparent); border-left: 1px solid color-mix(in srgb, var(--hl) 50%, transparent); border-right: 1px solid color-mix(in srgb, var(--hl) 50%, transparent); pointer-events: none; }

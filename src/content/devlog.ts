@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.111.0",
+    title: "Per-note expression (MPE)",
+    items: [
+      "Every note can bend, swell and change its tone on its own. Select a note in the piano roll and pick Pitch, Pressure or Timbre (per note) in the lane menu at the bottom, then draw the line.",
+      "The bend is drawn right over the note, so you see where it slides to.",
+      "Plug-ins that speak MPE get it on a channel per note; VST3 plug-ins get note expression. External MIDI gear gets MPE too.",
+    ],
+    media: [{ src: "/devlog/mpe.jpg", alt: "A note with a pitch bend drawn in the piano roll" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.110.0",
     title: "Transpose regions and clips with a key",
     items: [

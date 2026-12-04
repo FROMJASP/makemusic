@@ -1067,14 +1067,14 @@ impl Engine {
             .iter()
             .filter_map(|t| match &t.instrument {
                 Some(crate::arrange::InstrumentSpec::External { port, channel }) if t.audible => {
-                    let mut notes: Vec<(f64, f64, u8, u8)> = t
+                    let mut notes: Vec<(f64, f64, u8, u8, u8)> = t
                         .notes
                         .iter()
                         .filter(|n| n.length > 0.0)
-                        .map(|n| (n.start, n.start + n.length, n.pitch.round().clamp(0.0, 127.0) as u8, n.vel.round().clamp(1.0, 127.0) as u8))
+                        .map(|n| (n.start, n.start + n.length, n.pitch.round().clamp(0.0, 127.0) as u8, n.vel.round().clamp(1.0, 127.0) as u8, n.ch & 15))
                         .collect();
                     notes.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    let mut ccs: Vec<(f64, u8, u8, u16)> = t.ccs.iter().copied().filter(|c| c.0.is_finite() && c.1 <= 3).collect();
+                    let mut ccs: Vec<(f64, u8, u8, u16)> = t.ccs.iter().copied().filter(|c| c.0.is_finite() && c.1 & 15 <= 3).collect();
                     ccs.sort_by(|a, b| a.0.total_cmp(&b.0));
                     Some(crate::midictl::OutTrack { port: port.clone(), channel: *channel, notes, ccs })
                 }

@@ -1019,6 +1019,20 @@ nooit een tweede.
   Keuze: de keten rekent in TypeScript op de notenlijst, niet in de motor, zodat afspelen, export en vastzetten zeker
   gelijk zijn; live spelen via een MIDI-ingang en musical typing gaan er nog niet doorheen. Test:
   `.qa-out/site/pianoroll6b.mjs` (`DEVLOG=1`).
+  **Stap 7, MPE en note expression** (app 0.111.0): `Note.expr` (`bend` in halve tonen, `press` en `timbre` 0 tot 127, punten
+  `{ at, v }` in tellen vanaf het begin van de noot, recht ertussen). Rekenwerk in `src/lib/mpe.ts` (in `verify:theory`,
+  `scripts/verify-mpe.ts`): `mpeOut` geeft elke noot een eigen ledenkanaal (2 tot 16, het kanaal dat het langst vrij is),
+  zet op het begin de beginwaarden (bend, kanaal-aftertouch, CC 74) en schrijft de lijnen uit per 1/32 tel, alleen waar
+  de waarde verandert; vooraf `mpeConfig` (RPN 6 = 15 op kanaal 1, RPN 0 = 48 op de leden). `trackNotes` in nativeSpec.ts
+  gebruikt het voor plug-ins en externe instrumenten zodra een klinkende noot expressie heeft (`usesMpe`); de eigen synth
+  negeert het. Motor: `NoteSpec::ch`, een controller draagt zijn kanaal in de soort (`soort | kanaal << 4`); shm VERSION 7
+  stuurt het kanaal als voorvoegsel-event (`pack_chan`, geldt voor het volgende event), oude apps negeren het. CLAP en AU
+  krijgen gewone MPE op het kanaal, VST3 note expression (`noteId` = kanaal; bend als `kTuningTypeID`, druk
+  `kExpressionTypeID`, CC 74 `kBrightnessTypeID`), externe MIDI telt het kanaal van de noot bij dat van het spoor op.
+  Scherm: in de baankeuze onderin de piano roll "Note expression" met Pitch, Pressure, Timbre (per note): de lijn van de
+  eerst gekozen noot als controllerbaan (`EXPR_LANES` in PianoRoll.tsx, bend getoond in 14 bits), zijn stuk licht op
+  (`.prxspan`); de bocht staat ook over de noot in het raster (`.prbends`, een rij per halve toon). Test:
+  `.qa-out/site/pianoroll7.mjs` (`DEVLOG=1`). Nog niet: MPE-invoer van een MPE-keyboard opnemen.
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

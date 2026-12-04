@@ -32,8 +32,8 @@ fn main() {
         for pedal in [false, true] {
             let sr = 48000u32;
             // Een akkoord op 0,5 s (een seconde lang) en een losse noot op 2 s.
-            let mut notes: Vec<NoteSpec> = [60.0, 64.0, 67.0].iter().map(|&k| NoteSpec { start: 0.5, length: 1.0, pitch: k, vel: 110.0, rel: 0.0 }).collect();
-            notes.push(NoteSpec { start: 2.0, length: 0.25, pitch: 72.0, vel: 90.0, rel: 0.0 });
+            let mut notes: Vec<NoteSpec> = [60.0, 64.0, 67.0].iter().map(|&k| NoteSpec { start: 0.5, length: 1.0, pitch: k, vel: 110.0, rel: 0.0, ch: 0 }).collect();
+            notes.push(NoteSpec { start: 2.0, length: 0.25, pitch: 72.0, vel: 90.0, rel: 0.0, ch: 0 });
             let spec = ArrangementSpec {
                 tracks: vec![TrackSpec {
                     notes,

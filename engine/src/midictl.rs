@@ -468,16 +468,18 @@ pub struct OutConfig {
 pub struct OutTrack {
     pub port: String,
     pub channel: u8,
-    /// (begin, eind in seconden, toets, velocity), op volgorde van begin.
-    pub notes: Vec<(f64, f64, u8, u8)>,
+    /// (begin, eind in seconden, toets, velocity, kanaal erbij), op volgorde van begin. Het kanaal van een
+    /// noot telt op bij dat van het spoor (MPE: het spoor op kanaal 1, de noten op 2 tot 16).
+    pub notes: Vec<(f64, f64, u8, u8, u8)>,
     /// Controllers (seconde, soort, nummer, waarde) op volgorde, zoals `InstPlan::new` ze krijgt.
     pub ccs: Vec<(f64, u8, u8, u16)>,
 }
 
-/// Een controller als MIDI-bericht op kanaal `ch` (zie `NoteEvent::midi`).
+/// Een controller als MIDI-bericht op kanaal `ch` (zie `NoteEvent::midi`); een kanaal in de soort
+/// (`soort | kanaal << 4`, MPE) telt erbij op.
 fn ctl_msg(ti: usize, ch: u8, kind: u8, num: u8, v: u16) -> Out {
-    let ch = ch & 15;
-    match kind {
+    let ch = ch.wrapping_add(kind >> 4) & 15;
+    match kind & 15 {
         0 => Out::Track(ti, [0xB0 | ch, num & 127, (v & 127) as u8]),
         1 => Out::Track(ti, [0xE0 | ch, (v & 127) as u8, (v >> 7 & 127) as u8]),
         2 => Out::Short(ti, [0xD0 | ch, (v & 127) as u8]),
@@ -499,7 +501,7 @@ pub struct OutState {
     was: Option<f64>,
     q_last: f64,
     qf_last: i64,
-    held: Vec<(usize, u8)>,
+    held: Vec<(usize, u8, u8)>,
 }
 
 impl Default for OutState {
@@ -611,20 +613,21 @@ impl OutState {
                 }
                 out.push(ctl_msg(ti, ch, kind, num, v));
             }
-            for &(s, e, key, vel) in &tr.notes {
+            for &(s, e, key, vel, nch) in &tr.notes {
+                let ch = ch.wrapping_add(nch) & 15;
                 if s > t.sec {
                     // Op volgorde van begin: wat hierna komt begint later.
                     break;
                 }
                 if e > prev && e <= t.sec {
-                    if let Some(i) = self.held.iter().position(|h| *h == (ti, key)) {
+                    if let Some(i) = self.held.iter().position(|h| *h == (ti, key, ch)) {
                         self.held.remove(i);
                         out.push(Out::Track(ti, [0x80 | ch, key, 0]));
                     }
                 }
                 if s > prev && s <= t.sec && e > t.sec {
                     out.push(Out::Track(ti, [0x90 | ch, key, vel.max(1)]));
-                    self.held.push((ti, key));
+                    self.held.push((ti, key, ch));
                 }
             }
         }
@@ -632,9 +635,9 @@ impl OutState {
     }
 
     fn all_off(&mut self, tracks: &[OutTrack], out: &mut Vec<Out>) {
-        for (ti, key) in self.held.drain(..) {
-            if let Some(tr) = tracks.get(ti) {
-                out.push(Out::Track(ti, [0x80 | (tr.channel & 15), key, 0]));
+        for (ti, key, ch) in self.held.drain(..) {
+            if tracks.get(ti).is_some() {
+                out.push(Out::Track(ti, [0x80 | ch, key, 0]));
             }
         }
     }
@@ -773,7 +776,7 @@ mod tests {
     #[test]
     fn uitgaand_klok_mtc_en_noten() {
         let cfg = OutConfig { clock: vec!["x".into()], mtc: vec!["y".into()], mtc_kind: 1 };
-        let tracks = vec![OutTrack { port: "z".into(), channel: 2, notes: vec![(0.25, 0.75, 60, 100), (0.5, 1.5, 64, 90)], ccs: vec![] }];
+        let tracks = vec![OutTrack { port: "z".into(), channel: 2, notes: vec![(0.25, 0.75, 60, 100, 0), (0.5, 1.5, 64, 90, 0)], ccs: vec![] }];
         // 120 bpm: een kwartnoot is 0,5 s.
         let q = |s: f64| s * 2.0;
         let mut st = OutState::default();
@@ -803,7 +806,7 @@ mod tests {
     #[test]
     fn sprong_zet_songpositie_en_laat_noten_los() {
         let cfg = OutConfig { clock: vec!["x".into()], mtc: vec![], mtc_kind: 0 };
-        let tracks = vec![OutTrack { port: "z".into(), channel: 0, notes: vec![(0.1, 5.0, 60, 100)], ccs: vec![] }];
+        let tracks = vec![OutTrack { port: "z".into(), channel: 0, notes: vec![(0.1, 5.0, 60, 100, 0)], ccs: vec![] }];
         let q = |s: f64| s * 2.0;
         let mut st = OutState::default();
         let mut out = vec![];
@@ -819,7 +822,7 @@ mod tests {
     fn uitgaand_controllers() {
         let cfg = OutConfig::default();
         // Program 7 op 0,1, sustain aan op 0,3, bend op 0,5 (een kwart omhoog), aftertouch op 0,6.
-        let tracks = vec![OutTrack { port: "z".into(), channel: 1, notes: vec![(0.5, 0.8, 60, 100)], ccs: vec![(0.1, 3, 0, 7), (0.3, 0, 64, 127), (0.5, 1, 0, 12288), (0.6, 2, 0, 40)] }];
+        let tracks = vec![OutTrack { port: "z".into(), channel: 1, notes: vec![(0.5, 0.8, 60, 100, 0)], ccs: vec![(0.1, 3, 0, 7), (0.3, 0, 64, 127), (0.5, 1, 0, 12288), (0.6, 2, 0, 40)] }];
         let q = |s: f64| s * 2.0;
         let mut st = OutState::default();
         let mut all = vec![];

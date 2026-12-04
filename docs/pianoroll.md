@@ -53,7 +53,7 @@ drie van die zeven; wat maar één DAW heeft staat apart onder "Eigen".
 | CC-banen: modwiel (1), expressie (11), sustain (64), pitch bend, aftertouch, program change; meerdere banen open | allemaal | gebouwd 0.95.0, ook in de motor (CLAP, VST3, AU, extern); één baan tegelijk |
 | Punten tekenen, lijnen en curves, uitdunnen, raster aan/uit | allemaal | gebouwd 0.95.0 (klik, Shift vrije hand, Cmd/Ctrl lijn, glijden per punt, Alt los van het raster) |
 | Opgenomen CC's blijven als data (nu wordt sustain omgezet in lange noten) | allemaal | nog niet (stap 5, opnemen) |
-| MPE en note expression: per noot toonhoogte, druk, timbre | Bitwig, Cubase, Logic, Pro Tools 2026.11 | later (stap 6) |
+| MPE en note expression: per noot toonhoogte, druk, timbre | Bitwig, Cubase, Logic, Pro Tools 2026.11 | gebouwd 0.111.0 (`mpe.ts`: kanaal per noot naar CLAP/AU/extern, note expression naar VST3; stap 7) |
 
 ## 4. Timing
 
@@ -102,7 +102,8 @@ drie van die zeven; wat maar één DAW heeft staat apart onder "Eigen".
 | 3 | Aanslag en CC's | hoofdstuk 3: banen in het scherm, CC's als data in het blok, naar plug-ins en externe MIDI in de motor |
 | 4 | Timing | hoofdstuk 4 |
 | 5 | Opnemen | hoofdstuk 5: capture, takebanen, stapinvoer, toetsenbord |
-| 6 | MIDI-effecten | hoofdstuk 6, daarna MPE |
+| 6 | MIDI-effecten | hoofdstuk 6 |
+| 7 | MPE | per noot bend, druk en timbre; shm VERSION 7 |
 
 Elke stap: de bediening uit de sneltoetsen-templates (Logic, Cubase, Ableton, FL, Pro Tools, REAPER) zodat
 iemand die overstapt de toetsen kent; alles bewaard in het project; headless test in `.qa-out/site/`.
