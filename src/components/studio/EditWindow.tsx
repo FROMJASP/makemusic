@@ -7841,6 +7841,24 @@ tb("grid") && (
                       setSelClip({ trackId: tr.id, id });
                       setMidiEdit({ trackId: tr.id, clipId: id });
                     }}
+                    onContextMenu={(e) => {
+                      // Rechtsklik op een lege plek van de baan (een region of blok opent zijn eigen menu en stopt hier).
+                      if (!hasRegions(tr) || recording) return;
+                      const box = e.currentTarget.getBoundingClientRect();
+                      const raw = Math.max(0, (e.clientX - box.left) / barW);
+                      const at = e.altKey ? raw : snap(raw, grid, tmap);
+                      ctx.open(e, [
+                        { kind: "title", label: tr.name.toUpperCase() },
+                        { label: s.importAudioMenu, onClick: () => askImport(tr.id, at) },
+                        { label: s.newMidiClip, onClick: () => {
+                          const id = crypto.randomUUID();
+                          editAnyClips(tr.id, (l) => placeClip(l, { id, start: Math.floor(raw), bars: 1, notes: [] } as MidiClip, tmap));
+                          setSelected(tr.id);
+                          setSelClip({ trackId: tr.id, id });
+                          setMidiEdit({ trackId: tr.id, clipId: id });
+                        } },
+                      ]);
+                    }}
                     onDragOver={(e) => {
                       if (!droppable(e.dataTransfer)) return;
                       e.preventDefault();
@@ -9208,7 +9226,7 @@ function TrackInserts({ inserts = [], onAddInsert, onOpenInsert, onInsertMenu, s
         </button>
       ))}
       {inserts.length < MAX_INSERTS && (
-        <button className="slot fx add" title={s.fxAdd} onClick={(e) => onAddInsert(e)}>+</button>
+        <button className="slot fx add" title={s.fxAdd} onClick={(e) => onAddInsert(e)} onContextMenu={(e) => onAddInsert(e)}>+</button>
       )}
     </div>
   );

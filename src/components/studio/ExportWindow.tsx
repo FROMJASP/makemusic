@@ -5,6 +5,7 @@
 // zijn eigen laatste instellingen (exportPlan.ts). Zo min mogelijk tekst.
 
 import type React from "react";
+import { useEffect } from "react";
 import { EXPORT as T } from "@/i18n/export";
 import { NAME_TOKENS, RATES, effective, fileName, type ExportSettings, type ExportTarget, type TargetSettings, type Tail } from "@/lib/exportPlan";
 import type { ExportProgress, ExportResult } from "@/lib/exportJob";
@@ -121,6 +122,18 @@ export function ExportWindow({
   const ext = { wav: "wav", aiff: "aif", flac: "flac", mp3: "mp3" }[e.format];
   const folderValue = s.folder === "folder" && s.folderPath ? "folder" : s.folder === "bounces" && info.bounces ? "bounces" : s.folder === "folder" ? "pick" : "download";
   const noStems = target === "stems" && info.stems.length === 0 && !p.withMix;
+
+  // Esc sluit, zoals elk ander venster (niet tijdens het exporteren).
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape" || busy || ev.defaultPrevented) return;
+      if (document.querySelector(".ctxmenu, .selmenu")) return; // eerst een open keuzelijst
+      ev.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onClose]);
 
   return (
     <div className="win-overlay" onPointerDown={(ev) => ev.target === ev.currentTarget && !busy && onClose()}>

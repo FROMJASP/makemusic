@@ -274,7 +274,7 @@ function Strip({ st, s, rows, inst = false, dx = 0, dropOver = false, onPlateDow
             // Alleen het eerste lege vakje neemt een nieuw effect; zo blijft de volgorde dicht.
             const next = i === st.inserts.length && !!st.onAddInsert;
             return (
-              <button key={x} className={`slot fx ${next ? "add" : "off"}`} disabled={!next} title={next ? s.fxAdd : undefined} onClick={(e) => st.onAddInsert?.(e)}>
+              <button key={x} className={`slot fx ${next ? "add" : "off"}`} disabled={!next} title={next ? s.fxAdd : undefined} onClick={(e) => st.onAddInsert?.(e)} onContextMenu={(e) => next && st.onAddInsert?.(e)}>
                 {next ? "+" : ""}
               </button>
             );

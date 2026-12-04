@@ -11,7 +11,7 @@ import { Select } from "./Select";
 import { askConfirm, DialogHost } from "./Dialog";
 import { EmojiInputs, EmojiPicker } from "./EmojiPicker";
 import { installKeepInView } from "@/lib/keepInView";
-import { installHangWatch } from "@/lib/hangWatch";
+import { installErrorWatch, installHangWatch } from "@/lib/hangWatch";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   assign,
@@ -156,6 +156,7 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
   // Menu's en vensters altijd binnen beeld, waar de panelen ook staan.
   useEffect(() => installKeepInView(), []);
   useEffect(() => installHangWatch(), []);
+  useEffect(() => installErrorWatch(), []);
   const store = useSyncExternalStore(subscribe, read, () => SERVER);
   const mac = useSyncExternalStore(subscribe, isMac, () => false);
   const active = store.sets.find((x) => x.id === store.active) ?? store.sets[0];

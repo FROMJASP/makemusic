@@ -35,20 +35,59 @@ const inFlight = new Map<number, { cmd: string; t: number }>();
 let seq = 0;
 let sent = 0;
 
-function report(message: string) {
+function report(message: string, stack?: string) {
   if (sent >= 10) return; // hooguit tien per sessie
   sent++;
   void (async () => {
-    let app = "app ?";
+    let app = "web";
     try {
-      const m = await import("@tauri-apps/api/app");
-      app = `app ${await m.getVersion()}`;
-    } catch {}
+      if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+        const m = await import("@tauri-apps/api/app");
+        app = `app ${await m.getVersion()}`;
+      }
+    } catch {
+      app = "app ?";
+    }
     await api("/api/client-error", {
       method: "POST",
-      body: JSON.stringify({ message, url: location.href, app }),
+      body: JSON.stringify({ message, stack, url: location.href, app }),
     }).catch(() => {});
   })();
+}
+
+/** Meldingen die niets over onze code zeggen. */
+const NOISE = [/ResizeObserver loop/, /^Script error\.?$/, /AbortError/, /The operation was aborted/, /Load failed$/, /Failed to fetch$/];
+const seen = new Set<string>();
+let watchingErrors = false;
+
+/**
+ * Onafgevangen fouten en promises die falen zonder catch (een commando dat faalt en
+ * waar niemand op let) gaan ook naar /api/client-error, ook buiten de app. Elke
+ * melding hooguit een keer per sessie.
+ */
+export function installErrorWatch(): () => void {
+  if (watchingErrors || typeof window === "undefined") return () => {};
+  watchingErrors = true;
+  const send = (kind: string, e: unknown) => {
+    const err = e instanceof Error ? e : null;
+    const msg = err ? `${err.name}: ${err.message}` : typeof e === "string" ? e : (() => { try { return JSON.stringify(e); } catch { return String(e); } })();
+    if (!msg || NOISE.some((r) => r.test(msg))) return;
+    if (seen.has(msg)) return;
+    seen.add(msg);
+    report(`${kind}: ${msg}`, err?.stack);
+  };
+  const onError = (ev: ErrorEvent) => {
+    if (!ev.message && !ev.error) return; // laadfout van een plaatje of script: dat doet assetGuard
+    send("Uncaught", ev.error ?? ev.message);
+  };
+  const onReject = (ev: PromiseRejectionEvent) => send("Unhandled", ev.reason);
+  window.addEventListener("error", onError);
+  window.addEventListener("unhandledrejection", onReject);
+  return () => {
+    window.removeEventListener("error", onError);
+    window.removeEventListener("unhandledrejection", onReject);
+    watchingErrors = false;
+  };
 }
 
 let installed = false;
