@@ -915,8 +915,10 @@ nooit een tweede.
   automation merken niets (freeze: `noState` slaat `ab` over). Kleine A|B plus kopieerknop in de kop van `FxWindow`
   (`AbSwitch`); zonder `onAb` doet het venster het zelf via `onChange` (zo werkt het losse Mix-venster via `fxSet`).
   Plug-ins: `abInsert` in EditWindow haalt eerst de toestand op, de undo-synchronisatie zet de andere stand terug; in
-  het insertmenu "Switch to B" en "Copy A to B" (ook Edit, Mix en los venster). Teksten `src/i18n/ab.ts`. Nog niet: A/B
-  op een instrument-plug-in. Rekenwerk in `verify:theory` (`scripts/verify-abfocus.ts`). Test: `.qa-out/site/abfocus.mjs`.
+  het insertmenu "Switch to B" en "Copy A to B" (ook Edit, Mix en los venster). Teksten `src/i18n/ab.ts`. Op een
+  instrument-plug-in (app 0.132.0): `Instrument.ab` (alleen de toestand, `abInstrument`), regels Switch/Copy onder de
+  plug-in in het instrumentmenu (`abInstrumentOf` in EditWindow haalt eerst `inst:<spoor>` op; ook in Mix en het losse
+  venster, die het menu van het hoofdvenster krijgen). Test ook `.qa-out/site/instplug.mjs`. Rekenwerk in `verify:theory` (`scripts/verify-abfocus.ts`). Test: `.qa-out/site/abfocus.mjs`.
 - **Automation-stand** (3-12-2026, zoals Bitwig 6): commando `autoFocus` (OhMyDAW-set Alt+A, View > "Automation follows
   touch", ook in het macOS-menu). `src/lib/autoFocus.ts`: `focusOf` maakt van een lijn een parameter los van het spoor
   (volume, pan, send naar hetzelfde doel, de n-de compressor enz.), `focusLanes` geeft per spoor de lijn. In EditWindow

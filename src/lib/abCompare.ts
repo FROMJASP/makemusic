@@ -40,6 +40,21 @@ export function abCopy<T extends AbHolder>(e: T): T {
   return { ...e, ab: { on: abSide(e), other: snap(e) } };
 }
 
+/** Een handeling: naar A, naar B, wisselen of kopiëren. */
+export type AbOp = "a" | "b" | "switch" | "copy";
+
+export const abApply = <T extends AbHolder>(e: T, op: AbOp): T => (op === "copy" ? abCopy(e) : op === "switch" ? abSwitch(e) : abSelect(e, op));
+
+/**
+ * A/B op een instrument-plug-in: alleen de toestand (een instrument heeft geen eigen knoppen). Zelfde regels als een
+ * insert; `ab.other.params` blijft leeg.
+ */
+export function abInstrument<T extends { state?: string; ab?: AbStore }>(inst: T, op: AbOp): T {
+  const { params: _params, ...rest } = abApply({ ...inst, params: {} as Record<string, number> }, op);
+  void _params;
+  return rest as unknown as T;
+}
+
 /** Of de twee standen verschillen (dan heeft wisselen zin om te horen). */
 export function abDiffers(e: AbHolder): boolean {
   if (!e.ab) return false;

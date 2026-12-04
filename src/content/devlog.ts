@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.132.0",
+    title: "A/B on instrument plug-ins",
+    items: [
+      "Instrument plug-ins get A/B like effects: right-click the instrument, switch to B, tweak the sound, and flip back and forth to compare. Copy makes both sides the same.",
+    ],
+    media: [{ src: "/devlog/instrument-ab.jpg", alt: "The instrument menu with Switch to A and Copy B to A under the plug-in" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.131.0",
     title: "Scrub backwards and at any speed",
     items: [

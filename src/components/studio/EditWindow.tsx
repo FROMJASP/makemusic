@@ -51,7 +51,7 @@ import { AutomationLane } from "./AutomationLane";
 import { autoModeItem, AUTO_MODE_LABEL } from "./autoModeMenu";
 import { autoBar, autoId, autoPlaying, onTouched, setAutoBar, setAutoLanes as setLiveLanes, setAutoPlaying, setTouchSink, touchEnd, touchMove, touchStart, splitId } from "@/lib/autoLive";
 import { focusLanes, focusOf, sameFocus, type FocusParam } from "@/lib/autoFocus";
-import { abCopy, abSelect, abSide, abSwitch } from "@/lib/abCompare";
+import { abApply, abInstrument, abSide, type AbOp } from "@/lib/abCompare";
 import { AB } from "@/i18n/ab";
 import { AutoWriter, withLanes, type WriterEnv } from "@/lib/autoWrite";
 import { moveTo, orderOf } from "@/lib/trackOrder";
@@ -1845,7 +1845,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...(!INSTRUMENT_PLUGINS || !native || !enginePlugins() ? [] : [
       { kind: "sep" as const },
       { kind: "title" as const, label: s.instrumentPlugins.toUpperCase() },
-      ...(cur.type === "plugin" ? [{ label: cur.plugin.name, hint: cur.plugin.format.toUpperCase(), checked: true, onClick: () => openInsert(tr.id, `inst:${tr.id}`) }] : []),
+      ...(cur.type === "plugin"
+        ? [
+            { label: cur.plugin.name, hint: cur.plugin.format.toUpperCase(), checked: true, onClick: () => openInsert(tr.id, `inst:${tr.id}`) },
+            // A/B op de plug-in (abCompare.ts): twee toestanden om te vergelijken.
+            { label: AB.switchTo(abSide(cur) === "a" ? "B" : "A"), hint: abSide(cur).toUpperCase(), onClick: () => void abInstrumentOf(tr.id, "switch") },
+            { label: abSide(cur) === "a" ? AB.copyAB : AB.copyBA, onClick: () => void abInstrumentOf(tr.id, "copy") },
+          ]
+        : []),
       { label: `${s.instrumentPlugins}…`, hint: plugins.scanning ? s.fxScanning : plugs.length ? String(plugs.length) : undefined, onClick: () => setPluginPick({ mode: "instrument", strip: tr.id }) },
       ]),
       // Hardware: de noten naar een MIDI-uitgang (midictl.rs), met het kanaal ernaast.
@@ -6110,7 +6117,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * A/B van een insert (abCompare.ts). Bij een plug-in eerst zijn toestand van nu uit de motor,
    * daarna zet de undo-synchronisatie hieronder de andere stand in de plug-in.
    */
-  async function abInsert(strip: string, id: string, op: "a" | "b" | "switch" | "copy") {
+  async function abInsert(strip: string, id: string, op: AbOp) {
     const fx = insertsOf(strip).find((x) => x.id === id);
     if (!fx) return;
     const fresh = fx.type === "plugin" && native && enginePlugins() ? await engine.pluginState(id).catch(() => null) : null;
@@ -6119,9 +6126,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       l.map((x) => {
         if (x.id !== id) return x;
         const cur = fresh ? { ...x, state: fresh } : x;
-        return op === "copy" ? abCopy(cur) : op === "switch" ? abSwitch(cur) : abSelect(cur, op);
+        return abApply(cur, op);
       }),
     );
+  }
+  /** A/B van een instrument-plug-in (alleen zijn toestand), zoals `abInsert`. */
+  async function abInstrumentOf(trackId: string, op: AbOp) {
+    const id = `inst:${trackId}`;
+    const fresh = native && enginePlugins() ? await engine.pluginState(id).catch(() => null) : null;
+    if (fresh) pluginSynced.current.set(id, fresh);
+    updateTrack(trackId, (x) => {
+      if (x.instrument?.type !== "plugin") return;
+      x.instrument = abInstrument(fresh ? { ...x.instrument, state: fresh } : x.instrument, op);
+    }, op === "copy" ? "Copy A/B" : "A/B instrument");
   }
   /** Het menu van een effect in een insertvak. */
   const insertItems = (strip: string, id: string): MenuItem[] => {
