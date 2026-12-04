@@ -19,7 +19,6 @@ import { dbToFader, faderToDb, formatDb } from "@/lib/mixer";
 import { waveHeight } from "@/lib/waveform";
 import { useLayout } from "./LayoutUI";
 import { cachedPeaks, useLaneDrag } from "./LaneCanvas";
-import "./regions.css";
 
 /** Een golfvorm op een canvas: een of twee banen, het volume van de region erin. */
 function paintPeaks(c: HTMLCanvasElement, lanes: Float32Array[], gainDb: number, scale: "db" | "linear") {

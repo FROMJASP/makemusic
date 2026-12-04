@@ -1,6 +1,8 @@
 import { Inter } from "next/font/google";
 import "./studio.css";
 import "./midi.css";
+// Hier en niet in RegionClip: verify:theory laadt RegionClip (zoneAt) zonder CSS.
+import "@/components/studio/regions.css";
 import { getLang } from "@/i18n/server";
 import { HotkeysProvider } from "@/components/studio/Hotkeys";
 import { AppOnly } from "@/components/studio/AppOnly";
