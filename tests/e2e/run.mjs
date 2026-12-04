@@ -6,6 +6,8 @@ import { spawn } from "node:child_process";
 const TESTS = (process.env.E2E_TESTS ?? "appshell,menus,midireload,tuner,sweep,commands").split(",");
 const ENGINES = (process.env.ENGINES ?? "chromium,webkit").split(",");
 const LIMIT = 180_000;
+/** Langere tests: commands doet elke handeling (op CI in WebKit ruim drie minuten). */
+const LIMITS = { commands: 420_000 };
 
 // Opwarmen: de eerste lading na het starten van de server is traag (alle stukken JavaScript koud).
 {
@@ -28,7 +30,8 @@ function runOnce(engine, t) {
       let out = "";
       c.stdout.on("data", (d) => (out += d));
       c.stderr.on("data", (d) => (out += d));
-      const kill = setTimeout(() => { out += `\nte lang (meer dan ${LIMIT / 1000} s)`; c.kill("SIGKILL"); }, LIMIT);
+      const limit = LIMITS[t] ?? LIMIT;
+      const kill = setTimeout(() => { out += `\nte lang (meer dan ${limit / 1000} s)`; c.kill("SIGKILL"); }, limit);
       c.on("exit", (code) => {
         clearTimeout(kill);
         res({ code, out });
