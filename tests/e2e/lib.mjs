@@ -21,6 +21,10 @@ export async function open({ width = 1500, height = 900, init } = {}) {
   const type = ENGINE === "webkit" ? webkit : chromium;
   const ctx = await type.launchPersistentContext(dir, { viewport: { width, height }, ...(ENGINE === "webkit" ? {} : { args: ["--mute-audio"] }) });
   if (init) await ctx.addInitScript(init);
+  // Afgesloten: de statische studio praat met ohmydaw.com (account, voorkeuren, foutmeldingen). Een test
+  // mag de echte site niet raken: foutmeldingen kwamen zo in client_errors van prod. Zonder account (401).
+  await ctx.route(/^https:\/\/(www\.)?ohmydaw\.com\//, (r) => r.fulfill({ status: 401, contentType: "application/json", body: "{}" }));
+  await ctx.route(/\/api\/client-error/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{\"ok\":true}" }));
   // Een los venster (Mix in eigen venster) hoort niet bij de test.
   const p = ctx.pages()[0] ?? (await ctx.newPage());
   ctx.on("page", (pg) => { if (pg !== p) pg.close().catch(() => {}); });
