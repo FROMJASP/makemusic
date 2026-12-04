@@ -18,6 +18,8 @@ import { signatureAlters } from "./spell";
 import type { StaffKind } from "./layout";
 import { assignTab, defaultTuning, effectiveStaff, stringPitches, type TabPos } from "./tab";
 import { parseXml, type El } from "../dawproject";
+import { artMark, artTexts, dynamicsOf, DYNS, DYN_VEL, type ArtMark, type Dyn } from "./dynamics";
+import type { ArtMap } from "../articulation";
 
 export const DIVISIONS = 48;
 const LETTERS = "CDEFGAB";
@@ -34,6 +36,8 @@ export interface XmlNote {
   tab?: TabPos;
   /** Stem 2 (steeltjes omlaag); zonder is het stem 1. */
   voice?: number;
+  /** Articulatie (id uit de expression map van het spoor). */
+  art?: string;
 }
 
 export interface XmlPartIn {
@@ -41,6 +45,8 @@ export interface XmlPartIn {
   name: string;
   notes: XmlNote[];
   score?: TrackScore;
+  /** De expression map van het spoor: de naam van een articulatie geeft het teken. */
+  artMap?: ArtMap;
 }
 
 export interface XmlIn {
@@ -86,6 +92,19 @@ const CLEF: Record<string, [string, number, number]> = {
 };
 const dur = (q: number) => String(Math.round(q * DIVISIONS));
 
+const ART_XML: Partial<Record<ArtMark, string>> = { staccato: "<staccato/>", staccatissimo: "<staccatissimo/>", accent: "<accent/>", marcato: "<strong-accent/>", tenuto: "<tenuto/>" };
+
+/** <notations> van een noot: bogen, snaar en fret, articulatie of tremolo; leeg als er niets is. */
+function notationsOf(tied: string, pos: TabPos | null | undefined, mark: ArtMark | null): string {
+  const kids = [
+    tied,
+    mark && ART_XML[mark] ? el("articulations", ART_XML[mark]!) : "",
+    mark === "tremolo" ? el("ornaments", el("tremolo", "3", ' type="single"')) : "",
+    pos ? el("technical", [el("string", String(pos.s)), el("fret", String(pos.f))]) : "",
+  ].join("");
+  return kids ? el("notations", kids) : "";
+}
+
 /** Het hele stuk als MusicXML (score-partwise 4.0). */
 export function writeMusicXml(inp: XmlIn): string {
   const parts = inp.parts.map((p, pi) => {
@@ -99,6 +118,29 @@ export function writeMusicXml(inp: XmlIn): string {
     const tabOf = p.score?.tab ? assignTab(p.notes, strings, capo) : null;
     // De TAB-balk komt onder de notenbalken; zijn noten zijn die van één balk met alles erop.
     const tabStaff = tabOf ? buildScore(p.notes, inp.bars, inp.keyAt, "treble", set, { voices: p.score?.voices })[0] : null;
+    // Dynamiek uit de aanslag en articulaties uit de expression map, zoals de editor ze tekent.
+    const onsetVel = new Map<number, number>();
+    if (p.score?.dynamics !== false)
+      staves.forEach((st) =>
+        st.bars.forEach((evs, bi) =>
+          evs.forEach((e) => {
+            if (e.cont || !e.heads.length) return;
+            const q = Math.round((inp.bars[bi].start + e.at) * 1e6) / 1e6;
+            const v = Math.max(...e.heads.map((h) => byId.get(h.id)?.vel ?? 90));
+            onsetVel.set(q, Math.max(onsetVel.get(q) ?? 0, v));
+          }),
+        ),
+      );
+    const dyn = dynamicsOf([...onsetVel.entries()].sort((a, b) => a[0] - b[0]).map(([q, vel]) => ({ q, vel })));
+    const arts = p.artMap?.arts ?? [];
+    const markOf = (id: string): ArtMark | null => {
+      if (!arts.length) return null;
+      const a = arts.find((x) => x.id === byId.get(id)?.art) ?? arts[0];
+      return artMark(a.name);
+    };
+    const texts = staves[0]
+      ? artTexts(staves[0].bars.flatMap((evs, bi) => evs.filter((e) => e.heads.length && !e.cont && e.voice !== 2).map((e) => ({ q: inp.bars[bi].start + e.at, mark: markOf(e.heads[0].id) }))))
+      : [];
     const all = tabStaff ? [...staves, tabStaff] : staves;
     const tabNo = staves.length + 1;
     const measures = inp.bars.map((b, bi) => {
@@ -143,6 +185,27 @@ export function writeMusicXml(inp: XmlIn): string {
           ),
         );
       }
+      // Dynamiek, haarspelden en pizz./arco van deze maat. Ze staan tussen de noten van de eerste stem, vlak voor de
+      // noot waar ze bij horen (zo lezen alphaTab en Guitar Pro ze per slag); valt de plek midden in een noot, dan met
+      // een offset vanaf die noot.
+      const inBar = (q: number) => q >= b.start - 1e-6 && q < b.start + b.len - 1e-6;
+      const dirStaff = all.length > 1 ? el("staff", "1") : "";
+      const dirs: { q: number; kids: string[]; place: string }[] = [];
+      for (const m of dyn.marks) if (inBar(m.q)) dirs.push({ q: m.q, kids: [el("direction-type", el("dynamics", `<${m.dyn}/>`))], place: "below" });
+      for (const h of dyn.hairpins) {
+        if (inBar(h.from)) dirs.push({ q: h.from, kids: [el("direction-type", `<wedge type="${h.kind === "cresc" ? "crescendo" : "diminuendo"}"/>`)], place: "below" });
+        if (inBar(h.to)) dirs.push({ q: h.to, kids: [el("direction-type", '<wedge type="stop"/>')], place: "below" });
+      }
+      for (const t of texts) if (inBar(t.q)) dirs.push({ q: t.q, kids: [el("direction-type", el("words", t.text))], place: "above" });
+      dirs.sort((a, c) => a.q - c.q);
+      /** De tekens tot en met `until` (kwartnoten vanaf het begin van het stuk), gezien vanaf plek `from`. */
+      const dirsUntil = (from: number, until: number) => {
+        while (dirs.length && dirs[0].q < until + 1e-6) {
+          const d = dirs.shift()!;
+          const off = d.q - from > 1e-6 ? el("offset", dur(d.q - from)) : "";
+          out.push(el("direction", [...d.kids, off, dirStaff], ` placement="${d.place}"`));
+        }
+      };
       all.forEach((st, si) => {
         if (si) out.push(el("backup", el("duration", dur(b.len))));
         const staffTag = all.length > 1 ? el("staff", String(si + 1)) : "";
@@ -155,6 +218,7 @@ export function writeMusicXml(inp: XmlIn): string {
         runs.forEach(([list, voice], ri) => {
           if (ri) out.push(el("backup", el("duration", dur(b.len))));
           for (const e of list) {
+            if (si === 0 && ri === 0) dirsUntil(b.start + e.at, b.start + e.at + e.len - 1e-6);
             if (!e.heads.length) {
               out.push(
                 el("note", [
@@ -186,7 +250,7 @@ export function writeMusicXml(inp: XmlIn): string {
                   h.acc ? el("accidental", ACC[h.acc]) : "",
                   e.tuplet !== undefined ? el("time-modification", [el("actual-notes", "3"), el("normal-notes", "2")]) : "",
                   staffTag,
-                  tied || pos ? el("notations", [tied, pos ? el("technical", [el("string", String(pos.s)), el("fret", String(pos.f))]) : ""]) : "",
+                  notationsOf(tied, pos, j === 0 && !e.cont && !isTab ? markOf(h.id) : null),
                 ], n?.vel && n.vel !== 90 && !e.cont ? ` dynamics="${Math.round((n.vel / 90) * 10000) / 100}"` : ""),
               );
             });
@@ -316,6 +380,9 @@ export function readMusicXml(src: string): XmlOut {
     const staffOf = new Map<XmlNote, number>();
     // De eerste stem die op een balk voorkomt is stem 1, elke andere stem 2.
     const firstVoice = new Map<number, string>();
+    // Dynamiektekens met hun plek; ze geven de aanslag als de noten er zelf geen hebben (ander programma).
+    const dynMarks: { q: number; dyn: Dyn }[] = [];
+    let noteDyn = false;
     kids(part, "measure").forEach((m, mi) => {
       let pos = mStart;
       let far = mStart;
@@ -347,6 +414,13 @@ export function readMusicXml(src: string): XmlOut {
             if (kid(sd, "capo")) capo = numOf(kid(sd, "capo"));
           }
         } else if (c.tag === "direction") {
+          for (const dt of kids(c, "direction-type"))
+            for (const dy of kids(dt, "dynamics")) {
+              const name = dy.c.map((x) => x.tag).find((t) => /^(p+|f+|mp|mf)$/.test(t));
+              if (!name) continue;
+              const d: Dyn = name === "mp" || name === "mf" ? name : name[0] === "p" ? (name.length > 1 ? "pp" : "p") : name.length > 1 ? "ff" : "f";
+              if (DYNS.includes(d)) dynMarks.push({ q: pos + numOf(kid(c, "offset")) / divisions, dyn: d });
+            }
           const s = kid(c, "sound");
           if (s?.a.tempo && out.bpm === undefined && pi === 0) out.bpm = Number(s.a.tempo);
         } else if (c.tag === "sound") {
@@ -391,6 +465,7 @@ export function readMusicXml(src: string): XmlOut {
             continue;
           }
           const dyn = Number(c.a.dynamics);
+          if (c.a.dynamics !== undefined) noteDyn = true;
           const n: XmlNote = {
             id: `x${pi}.${seq++}`,
             pitch,
@@ -409,6 +484,13 @@ export function readMusicXml(src: string): XmlOut {
       // Een lege of onvolledige maat (opmaat) duurt wat erin stond; een lege maat de maatsoort.
       mStart = far > mStart + 1e-9 ? far : mStart + meterLen;
     });
+    if (!noteDyn && dynMarks.length) {
+      dynMarks.sort((a, b) => a.q - b.q);
+      for (const n of notes) {
+        const m = [...dynMarks].reverse().find((x) => x.q <= n.start + 1e-6);
+        if (m) n.vel = DYN_VEL[m.dyn];
+      }
+    }
     // Een TAB-balk naast een notenbalk: zijn snaar en fret gaan naar dezelfde noot op de notenbalk.
     const tabStaves = new Set([...clefs.entries()].filter(([, v]) => v.sign === "TAB").map(([k]) => k));
     let kept = notes;

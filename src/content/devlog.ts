@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.165.0",
+    title: "Dynamics and articulations in the score",
+    items: [
+      "The score reads dynamics from how hard you played: p, mf, f and the rest appear where the level changes, and a steady rise or fall becomes a crescendo or decrescendo.",
+      "Pick a dynamic in the note menu and the selected notes get that velocity. The mf button hides the marks.",
+      "Articulations from the track's expression map show as staccato dots, accents, tenuto lines and pizz. or arco.",
+      "Dynamics and articulations go in and out of MusicXML, and dynamics into Guitar Pro.",
+    ],
+    media: [{ src: "/devlog/dynamics.jpg", alt: "Four quarter notes marked p with a crescendo to f underneath" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.164.0",
     title: "Two voices on a staff",
     items: [

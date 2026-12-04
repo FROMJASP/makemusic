@@ -18,6 +18,8 @@ export interface TrackScore extends Partial<ScoreSettings> {
   capo?: number;
   /** Twee stemmen vanzelf scheiden (een noot die een langere andere noot overlapt); een eigen keuze per noot geldt altijd. */
   voices?: boolean;
+  /** Dynamiek uit de aanslag tonen (zonder: aan). */
+  dynamics?: boolean;
 }
 
 export const Q_CHOICES = [1, 0.5, 0.25, 0.125] as const;

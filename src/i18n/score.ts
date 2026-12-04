@@ -11,6 +11,8 @@ export const SC = {
   voices: "Split voices",
   voice: "Voice",
   voiceAuto: "Auto",
+  dynamics: "Dynamics",
+  dynamic: "Dynamic",
   spellAs: (name: string) => `Spell as ${name}`,
   defaultSpelling: "Default spelling",
   remove: "Delete",

@@ -95,6 +95,15 @@ export function writeGuitarPro(musicXml: string): Uint8Array {
     // Notenbalk plus TAB-balk met dezelfde noten: in Guitar Pro is dat één balk die beide toont.
     if (t.staves.length === 2 && !t.staves[0].isStringed && t.staves[1].isStringed) {
       const tab = t.staves[1];
+      // Dynamiek staat in ons MusicXML bij de notenbalk: neem hem per slag over (zelfde noten, zelfde slagen).
+      t.staves[0].bars.forEach((bar, bi) =>
+        bar.voices.forEach((v, vi) =>
+          v.beats.forEach((b, i) => {
+            const other = tab.bars[bi]?.voices[vi]?.beats[i];
+            if (other) other.dynamics = b.dynamics;
+          }),
+        ),
+      );
       tab.showStandardNotation = true;
       tab.showTablature = true;
       t.staves.splice(0, 1);

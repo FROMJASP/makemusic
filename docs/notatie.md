@@ -102,6 +102,23 @@ gespeelde noot die 7 ms te vroeg was, blijft 7 ms te vroeg tot je hem aanraakt o
   van een balk als stem 1 en elke andere als stem 2. Guitar Pro via alphaTab net zo. Tab only toont het ritme van stem 1.
 - Nog niet: meer dan twee stemmen, een stem over twee balken van een piano.
 
+## Dynamiek en articulaties
+
+De aanslag is de waarheid; het teken volgt eruit (`src/lib/notation/dynamics.ts`). Banden rond de waarden van Guitar Pro
+en Sibelius: pp 33, p 49, mp 64, mf 80, f 96, ff 112, de grens halverwege. Een teken staat bij de eerste noot en waar het
+niveau wisselt en minstens twee aanslagen blijft (of op de laatste noot), zodat een toevallig harder nootje geen teken
+krijgt. Een rij van drie of meer aanslagen die steeds minstens 3 harder of zachter wordt en samen minstens 12 verschuift,
+wordt een crescendo of decrescendo met het nieuwe teken aan het eind. Alles even hard (ingetikt) geeft niets. Een teken
+kiezen in het menu op een noot zet de aanslag van de gekozen noten; de knop mf zet de tekens uit (`TrackScore.dynamics`).
+
+Articulaties komen uit de expression map van het spoor: de naam zegt het teken (staccato, spiccato en short worden een
+punt, staccatissimo, accent, marcato, tenuto, tremolo), pizzicato wordt de tekst pizz. en bij het ophouden arco.
+
+MusicXML: `dynamics`, `wedge` en `words` als `direction` tussen de noten van stem 1, vlak voor de noot waar ze bij
+horen (alphaTab en Guitar Pro lezen ze per slag; met een offset vooraan de maat zette alphaTab alles op het laatste
+teken). Articulaties in `notations`. Lezen: een noot zonder `dynamics`-attribuut krijgt de aanslag van het laatste
+teken ervoor. Guitar Pro: de dynamiek per slag gaat mee naar de TAB-balk die blijft.
+
 ## Tab
 
 - Aan in de kop met Tab: onder de notatie of alleen tab (`TrackSpec.score.tab`). Stemming per spoor
@@ -164,7 +181,8 @@ gespeelde noot die 7 ms te vroeg was, blijft 7 ms te vroeg tot je hem aanraakt o
 4. MusicXML heen en terug (gebouwd); Guitar Pro via alphaTab (gebouwd).
 5. Ritme onder de tab bij Tab only (gebouwd). Tests: `verify-tab.ts`, headless `tab.mjs`.
 6. Twee stemmen per balk (gebouwd). Tests: `verify-notation.ts`, `verify-musicxml.ts`, `verify-gp.ts`, headless `voices.mjs`.
-7. Dynamiek (p tot ff, crescendo en decrescendo uit de aanslag), articulaties uit de expression map, liedtekst per noot.
+7. Dynamiek en articulaties (gebouwd); liedtekst per noot volgt. Tests: `verify-dynamics.ts`, `verify-musicxml.ts`,
+   `verify-gp.ts`, headless `dynamics.mjs`.
 8. Afdrukken en PDF: pagina met titel, partijen, systemen per pagina en marges, via de printfunctie van het systeem.
 9. Drums uit Guitar Pro en MusicXML (percussiebalk, GM-map) en drumnotatie in de editor.
 10. Waarschuwingsvoortekens en schuine waardestrepen.

@@ -32,11 +32,12 @@ export function songToXml(d: SongData, title: string): XmlIn | null {
           ...(o?.spell !== undefined ? { spell: o.spell } : {}),
           ...(o?.tab ? { tab: o.tab } : {}),
           ...(o?.voice === 1 || o?.voice === 2 ? { voice: o.voice } : {}),
+          ...(o?.art ? { art: o.art } : {}),
         });
       }
       lastBar = Math.max(lastBar, Math.ceil(c.start + c.bars - 1e-9));
     }
-    if (notes.length) parts.push({ id: tr.id, name: tr.name || "Track", notes, score: tr.score });
+    if (notes.length) parts.push({ id: tr.id, name: tr.name || "Track", notes, score: tr.score, ...(tr.artMap ? { artMap: tr.artMap } : {}) });
   }
   if (!parts.length) return null;
   const bars = Array.from({ length: Math.max(1, lastBar) }, (_, b) => ({ start: map.qAt(b), len: map.quartersIn(b), ...map.meterAt(b) }));

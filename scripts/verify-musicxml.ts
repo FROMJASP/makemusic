@@ -221,6 +221,46 @@ check(".mxl uitpakken", readMxl(zip), handXml);
   check("heen en terug met twee stemmen", back.parts[0].notes.map((n) => [n.pitch, n.voice ?? 1]), [[60, 2], [76, 1], [74, 1]]);
 }
 
+// Dynamiek uit de aanslag: p op tel 1, f op tel 3 (offset 96); crescendo over vijf achtsten van p naar f.
+{
+  // De plek van elk teken: de duur van de noten ervoor (akkoordnoten tellen niet), plus zijn offset.
+  const dirs = (x: string) => {
+    const out: string[] = [];
+    let pos = 0;
+    for (const [m] of x.matchAll(/<direction placement="\w+">[\s\S]*?<\/direction>|<note[ >][\s\S]*?<\/note>|<backup>[\s\S]*?<\/backup>/g)) {
+      if (m.startsWith("<backup")) pos -= Number(tag(m, "duration"));
+      else if (m.startsWith("<note")) pos += m.includes("<chord/>") ? 0 : Number(tag(m, "duration"));
+      else {
+        const what = m.match(/<dynamics><(\w+)\/><\/dynamics>/)?.[1] ?? m.match(/<wedge type="(\w+)"\/>/)?.[1] ?? m.match(/<words>([^<]*)<\/words>/)?.[1];
+        if (what) out.push(`${what}@${pos + Number(tag(m, "offset") ?? 0)}`);
+      }
+    }
+    return out;
+  };
+  let dx = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("a", 60, 0, 1, { vel: 49 }), nt("b", 62, 1, 1, { vel: 49 }), nt("c", 64, 2, 1, { vel: 96 }), nt("d", 65, 3, 1, { vel: 96 })] }]));
+  check("p en f als tekens", dirs(dx), ["p@0", "f@96"]);
+  dx = writeMusicXml(song([{ id: "p", name: "Keys", notes: [49, 60, 72, 84, 96].map((vel, i) => nt(`n${i}`, 60, i * 0.5, 0.5, { vel })) }]));
+  check("crescendo van p naar f", dirs(dx), ["p@0", "crescendo@0", "f@96", "stop@96"]);
+  dx = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("a", 60, 0, 1, { vel: 49 }), nt("b", 62, 1, 1, { vel: 96 })], score: { dynamics: false } }]));
+  check("dynamiek uit: geen tekens", dirs(dx), []);
+  // Articulaties uit de expression map: de eerste (Sustain) is de standaard, de tweede is staccato, de derde pizzicato.
+  const artMap = { name: "Strings", arts: [{ id: "s", name: "Sustain" }, { id: "t", name: "Staccato" }, { id: "z", name: "Pizzicato" }] };
+  dx = writeMusicXml(song([{ id: "p", name: "Strings", artMap, notes: [nt("a", 60, 0, 1), nt("b", 62, 1, 1, { art: "t" }), nt("c", 64, 2, 1, { art: "z" }), nt("d", 65, 3, 1)] }]));
+  check("staccato op de tweede noot", [...dx.matchAll(/<note[ >][\s\S]*?<\/note>/g)].map(([n]) => n.includes("<staccato/>")), [false, true, false, false]);
+  check("pizz. en arco", dirs(dx), ["pizz.@96", "arco@144"]);
+  // Lezen uit een ander programma: geen aanslag op de noten, wel tekens: p voor de eerste twee, f voor de rest.
+  const rd = readMusicXml(`<score-partwise><part-list><score-part id="P"><part-name>K</part-name></score-part></part-list><part id="P"><measure number="1">
+<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+<direction><direction-type><dynamics><p/></dynamics></direction-type></direction>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration></note>
+<direction><direction-type><dynamics><f/></dynamics></direction-type></direction>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration></note>
+<note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration></note>
+</measure></part></score-partwise>`);
+  check("lezen: aanslag uit de tekens", rd.parts[0].notes.map((n) => n.vel), [49, 49, 96, 96]);
+}
+
 if (failures) {
   console.log(`\nmusicxml: ${failures} FOUT`);
   process.exit(1);

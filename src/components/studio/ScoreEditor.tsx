@@ -22,6 +22,7 @@ import { buildScore, moveDiatonic, Q_CHOICES, scoreSettings, type StaffEvent, ty
 import { spellPitch, spelledName, withLetter } from "@/lib/notation/spell";
 import { assignTab, defaultTuning, effectiveStaff, MAX_FRET, otherString, stringPitches } from "@/lib/notation/tab";
 import { beamSegments, tabRhythm } from "@/lib/notation/tabRhythm";
+import { artMark, artTexts, dynamicsOf, DYNS, DYN_VEL, dynOf, type ArtMark } from "@/lib/notation/dynamics";
 import { TUNINGS } from "@/lib/tunings";
 import "./score.css";
 
@@ -45,6 +46,15 @@ const GLYPH = {
   three: "",
   sharp: "",
   flat: "",
+};
+/** Dynamiek en articulaties (SMuFL): boven en onder. */
+const DYN_GLYPH: Record<string, string> = { pp: "\ue52b", p: "\ue520", mp: "\ue52c", mf: "\ue52d", f: "\ue522", ff: "\ue52f" };
+const ART_GLYPH: Record<string, [string, string]> = {
+  accent: ["\ue4a0", "\ue4a1"],
+  staccato: ["\ue4a2", "\ue4a3"],
+  tenuto: ["\ue4a4", "\ue4a5"],
+  staccatissimo: ["\ue4a6", "\ue4a7"],
+  marcato: ["\ue4ac", "\ue4ad"],
 };
 const ACC: Record<string, string> = { "#": "", b: "", n: "", "##": "", bb: "" };
 const REST: [number, string][] = [[4, ""], [2, ""], [1, ""], [0.5, ""], [0.25, ""], [0.125, ""]];
@@ -139,6 +149,32 @@ export function ScoreEditor({
   const tabOf = tabMode ? assignTab(shown.map((n) => ({ id: n.id, start: n.start, pitch: n.pitch, tab: n.tab })), strings, capo) : null;
   const tabStaff = tabMode ? buildScore(scoreIn, bars, keyAt, "treble", set, { voices: score.voices })[0] : null;
   const noteStaves = tabMode === "only" ? [] : staves;
+  // Dynamiek uit de aanslag (stap 7): per begin de hardste noot, over alle balken.
+  const dynOn = score.dynamics !== false;
+  const onsetVel = new Map<number, number>();
+  if (dynOn && noteStaves.length)
+    noteStaves.forEach((st) =>
+      st.bars.forEach((evs, bi) =>
+        evs.forEach((e) => {
+          if (e.cont || !e.heads.length) return;
+          const q = Math.round((bars[bi].start + e.at) * 1e6) / 1e6;
+          const v = Math.max(...e.heads.map((h) => byId.get(h.id)?.vel ?? 90));
+          onsetVel.set(q, Math.max(onsetVel.get(q) ?? 0, v));
+        }),
+      ),
+    );
+  const dyn = dynamicsOf([...onsetVel.entries()].sort((a, b) => a[0] - b[0]).map(([q, vel]) => ({ q, vel })));
+  // Articulaties uit de expression map: zonder eigen keuze de eerste van de map.
+  const arts = track.artMap?.arts ?? [];
+  const markOf = (id: string): ArtMark | null => {
+    if (!arts.length) return null;
+    const a = arts.find((x) => x.id === byId.get(id)?.art) ?? arts[0];
+    return artMark(a.name);
+  };
+  // Onder de bovenste balk, en lager als de noten daar lager staan.
+  const low0 = noteStaves[0] ? Math.min(0, ...noteStaves[0].bars.flat().flatMap((e) => e.heads.map((h) => h.step))) : 0;
+  const dynDrop = dyn.marks.length || dyn.hairpins.length ? Math.max(0, (-low0 - 2) * (SP / 2)) : 0;
+  const gap = GAP + dynDrop;
   const [tabFocus, setTabFocus] = useState<string | null>(null);
   const typed = useRef<{ id: string; text: string; t: number } | null>(null);
 
@@ -164,9 +200,9 @@ export function ScoreEditor({
     return out;
   }, [bars, keys, ppq]);
   const W = (layout.length ? layout[layout.length - 1].x + layout[layout.length - 1].w : 0) + SP * 2;
-  const tabTop = TOP + noteStaves.length * GAP - (noteStaves.length ? 2 * SP : 0);
+  const tabTop = TOP + noteStaves.length * gap - (noteStaves.length ? 2 * SP : 0);
   const yStr = (k: number) => tabTop + (k - 1) * TSP;
-  const H = tabMode ? yStr(strings.length) + (tabMode === "only" ? 7.5 : 5) * SP : TOP + staves.length * GAP;
+  const H = tabMode ? yStr(strings.length) + (tabMode === "only" ? 7.5 : 5) * SP : TOP + staves.length * gap;
   const xOfQ = (q: number) => {
     for (let i = 0; i < bars.length; i++) {
       const b = bars[i];
@@ -181,7 +217,7 @@ export function ScoreEditor({
     }
     return from;
   };
-  const yOf = (staff: number, step: number) => TOP + staff * GAP + ((8 - step) * SP) / 2;
+  const yOf = (staff: number, step: number) => TOP + staff * gap + ((8 - step) * SP) / 2;
 
   // ------------------------------------------------------------ playhead
   const headRef = useRef<SVGLineElement>(null);
@@ -262,7 +298,7 @@ export function ScoreEditor({
     bodyRef.current?.focus();
     const p = svgPoint(e);
     const q = Math.max(from, Math.floor(qOfX(p.x) / set.q + 1e-6) * set.q);
-    const step = Math.round(8 - ((p.y - TOP - staff * GAP) * 2) / SP);
+    const step = Math.round(8 - ((p.y - TOP - staff * gap) * 2) / SP);
     const n: Note = { id: noteId(), pitch: Math.max(0, Math.min(127, pitchAtStep(step, clef, keyAt(q)))), start: q, length: lastLen.current, vel: 100 };
     setSel(new Set([n.id]));
     commit([...clip.notes, n]);
@@ -372,6 +408,14 @@ export function ScoreEditor({
     }
     if (n.spell !== undefined) items.push({ label: SC.defaultSpelling, onClick: () => commit(clip.notes.map((x) => (x.id === id ? dropSpell(x) : x))) });
     const chosen = sel.has(id) ? sel : new Set([id]);
+    // Een teken zet de aanslag van de gekozen noten.
+    items.push({
+      kind: "choice",
+      label: SC.dynamic,
+      options: DYNS.map((d) => ({ label: d, value: d })),
+      value: dynOf(n.vel ?? 90),
+      onPick: (v) => commit(clip.notes.map((x) => (chosen.has(x.id) ? { ...x, vel: DYN_VEL[v as keyof typeof DYN_VEL] } : x))),
+    });
     items.push({
       kind: "choice",
       label: SC.voice,
@@ -478,6 +522,32 @@ export function ScoreEditor({
     // Piano: één streep over beide balken voor elke maat.
     layout.forEach((L, bi) => drawn.push(<path key={`gb${bi}`} className="scbar" d={`M${L.x + L.w} ${yOf(0, 0)}V${yOf(1, 8)}`} />));
     drawn.push(<path key="gbs" className="scbar" d={`M${SP} ${yOf(0, 8)}V${yOf(1, 0)}`} />);
+  }
+
+  if (noteStaves.length) {
+    // Dynamiek onder de bovenste balk: tekens en haarspelden.
+    const dy = yOf(0, -6) + SP + dynDrop;
+    const xq = (q: number) => xOfQ(q) + HEAD / 2;
+    dyn.marks.forEach((m) =>
+      drawn.push(<text key={`dy${m.q}`} className="scg dyn" data-dyn={m.dyn} x={xq(m.q)} y={dy} textAnchor="middle">{DYN_GLYPH[m.dyn]}</text>),
+    );
+    dyn.hairpins.forEach((h) => {
+      const marked = (q: number) => dyn.marks.some((m) => Math.abs(m.q - q) < 1e-6);
+      const x1 = xq(h.from) + (marked(h.from) ? 1.4 * SP : 0);
+      const x2 = xq(h.to) - (marked(h.to) ? 1.4 * SP : 0.4 * SP);
+      if (x2 - x1 < SP) return;
+      const yc = dy - 0.45 * SP;
+      const w = 0.55 * SP;
+      const d = h.kind === "cresc" ? `M${x2} ${yc - w}L${x1} ${yc}L${x2} ${yc + w}` : `M${x1} ${yc - w}L${x2} ${yc}L${x1} ${yc + w}`;
+      drawn.push(<path key={`hp${h.from}`} className="schair" data-pin={h.kind} d={d} />);
+    });
+    // pizz. en arco boven de balk.
+    const artOn = noteStaves[0].bars.flatMap((evs, bi) =>
+      evs.filter((e) => e.heads.length && !e.cont && e.voice !== 2).map((e) => ({ q: bars[bi].start + e.at, mark: markOf(e.heads[0].id) })),
+    );
+    artTexts(artOn).forEach((t) =>
+      drawn.push(<text key={`at${t.q}`} className="sctext" x={xOfQ(t.q)} y={yOf(0, 13)}>{t.text}</text>),
+    );
   }
 
   if (tabMode && tabOf && tabStaff) {
@@ -681,9 +751,18 @@ export function ScoreEditor({
         );
         if (isDotted(e.dur)) drawn.push(<text key={`d${key}:${h.id}`} className="scg" x={x + hw + 0.4 * SP} y={yOf(si, h.step % 2 === 0 ? h.step + 1 : h.step)}>{GLYPH.dot}</text>);
       }
+      // Articulatie (stap 7): aan de kant van de kop, weg van het steeltje; marcato altijd erboven.
+      const mk = e.cont ? null : markOf(e.heads[0].id);
+      if (mk && mk !== "pizz" && mk !== "tremolo") {
+        const above = mk === "marcato" || G.down;
+        const step = above ? (G.hi % 2 === 0 ? G.hi + 1 : G.hi + 2) : G.lo % 2 === 0 ? G.lo - 1 : G.lo - 2;
+        const ay = yOf(si, Math.max(above ? 9 : -99, Math.min(above ? 99 : -1, step))) + (above ? -0.2 : 0.2) * SP;
+        drawn.push(<text key={`ar${key}`} className="scg art" data-art={mk} x={x + hw / 2} y={ay} textAnchor="middle">{ART_GLYPH[mk][above ? 0 : 1]}</text>);
+      }
       if (bv < 4 - 1e-6) {
         const y0 = G.down ? yOf(si, G.hi) : yOf(si, G.lo);
         drawn.push(<path key={`st${key}`} className="scstem" d={`M${G.stemX} ${y0}V${G.end}`} />);
+        if (mk === "tremolo") drawn.push(<text key={`tr${key}`} className="scg art" data-art="tremolo" x={G.stemX} y={(y0 + G.end) / 2 + (G.down ? 0.6 : 0.4) * SP} textAnchor="middle">{"\ue222"}</text>);
         if (e.beam === undefined && levels(e.dur) > 0) {
           drawn.push(<text key={`fl${key}`} className="scg" x={G.stemX - (G.down ? 0 : 0.06 * SP)} y={G.end}>{(G.down ? FLAG_DOWN : FLAG_UP)[levels(e.dur)]}</text>);
         }
@@ -756,6 +835,9 @@ export function ScoreEditor({
           <button className={`b dark ${set.tuplets ? "on" : ""}`} title={SC.triplets} aria-pressed={set.tuplets} onClick={() => onScore({ ...score, tuplets: !set.tuplets })}>3</button>
           <button className={`b dark scvoices ${score.voices ? "on" : ""}`} title={SC.voices} aria-pressed={!!score.voices} onClick={() => onScore({ ...score, voices: !score.voices || undefined })}>
             <svg width="14" height="12" viewBox="0 0 14 12" aria-hidden><circle cx="4" cy="3" r="2.2" fill="currentColor" /><path d="M6.2 3V-1" stroke="currentColor" strokeWidth="1.2" /><circle cx="10" cy="9" r="2.2" fill="currentColor" /><path d="M7.8 9v4" stroke="currentColor" strokeWidth="1.2" /></svg>
+          </button>
+          <button className={`b dark scdynbtn ${dynOn ? "on" : ""}`} title={SC.dynamics} aria-pressed={dynOn} onClick={() => onScore({ ...score, dynamics: dynOn ? false : undefined })}>
+            <i>mf</i>
           </button>
         </span>
         <button

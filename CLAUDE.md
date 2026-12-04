@@ -1258,6 +1258,17 @@ nooit een tweede.
   met een backup; lezen: de eerste stem van een balk is 1, elke andere 2. Guitar Pro: de tweede stem van alphaTab is
   stem 2. Tab only toont het ritme van stem 1. Testen: `verify-notation.ts`, `verify-musicxml.ts`, `verify-gp.ts`,
   `.qa-out/site/voices.mjs` (`DEVLOG=1`).
+  Dynamiek en articulaties (app 0.165.0, stap 3): `src/lib/notation/dynamics.ts`. De aanslag is de waarheid: banden pp < 41,
+  p < 57, mp < 72, mf < 88, f < 104, ff (`dynOf`; `DYN_VEL` pp 33 tot ff 112). `dynamicsOf`: teken bij de eerste noot en
+  waar het niveau wisselt en twee aanslagen blijft (of op de laatste); een rij van 3+ aanslagen met stappen van 3+ en
+  samen 12+ wordt een crescendo/decrescendo; alles even hard geeft niets. Editor: tekens `.dyn` (`data-dyn`) en
+  haarspelden `.schair` (`data-pin`) onder de bovenste balk, menu Dynamic op een noot zet de aanslag van de gekozen
+  noten, knop `.scdynbtn` (mf) zet ze uit (`TrackScore.dynamics: false`). Articulaties uit `TrackSpec.artMap` via de
+  naam (`artMark`: staccato, staccatissimo, accent, marcato, tenuto, tremolo; pizz. en arco als tekst, `artTexts`).
+  MusicXML: `direction` tussen de noten van stem 1 vlak voor zijn noot (met een offset vooraan de maat zette alphaTab
+  alles op het laatste teken), articulaties in `notations`; lezen zet de aanslag uit het laatste teken als een noot geen
+  `dynamics`-attribuut heeft. Guitar Pro: dynamiek per slag gaat mee naar de TAB-balk. Testen: `verify-dynamics.ts`,
+  `verify-musicxml.ts`, `verify-gp.ts`, `.qa-out/site/dynamics.mjs` (`DEVLOG=1`). Nog niet: liedtekst.
   **MusicXML** (app 0.158.0, stap 4): `src/lib/notation/musicxml.ts` (`writeMusicXml`, `readMusicXml`, `readMxl`; divisions
   48; schrijft wat `buildScore` tekent, tab als `technical` met stemming en capo in `staff-details`, fret vanaf de capo)
   en `songXml.ts` (`songToXml`: sporen met MIDI-blokken zonder drumkit, maten en tempo uit de kaart, geen ramps;

@@ -76,6 +76,12 @@ check(
   [[40, 0, 4, "6/0", 2], [59, 0, 1, "2/0", 1], [59, 1, 1, "2/0", 1], [59, 2, 1, "2/0", 1], [59, 3, 1, "2/0", 1]],
 );
 
+// 9. Dynamiek heen en terug: p (49) op de eerste twee noten, f (96) op de laatste twee.
+read = readGuitarPro(gp([{ id: "g", name: "Guitar", notes: [nt("a", 60, 0, 1), nt("b", 62, 1, 1), nt("c", 64, 2, 1), nt("d", 65, 3, 1)].map((n, i) => ({ ...n, vel: i < 2 ? 49 : 96 })), score: { tab: "with" } }]));
+check("dynamiek terug", read.parts[0].notes.map((n) => n.vel), [49, 49, 96, 96]);
+read = readGuitarPro(gp([{ id: "k", name: "Keys", notes: [nt("a", 60, 0, 1), nt("b", 62, 1, 1), nt("c", 64, 2, 1), nt("d", 65, 3, 1)].map((n, i) => ({ ...n, vel: i < 2 ? 49 : 96 })) }]));
+check("dynamiek terug zonder tab", read.parts[0].notes.map((n) => n.vel), [49, 49, 96, 96]);
+
 if (failures) {
   console.log(`\ngp: ${failures} FOUT`);
   process.exit(1);
