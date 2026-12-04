@@ -7942,7 +7942,22 @@ tb("grid") && (
                       // Dubbelklik op een lege plek van een gewoon spoor: een MIDI-blok (het spoor krijgt zo een instrument).
                       if (!hasRegions(tr) || recording || (e.target as HTMLElement).closest(".clip")) return;
                       const box = e.currentTarget.getBoundingClientRect();
-                      const at = Math.max(0, Math.floor((e.clientX - box.left) / barW));
+                      const raw = Math.max(0, (e.clientX - box.left) / barW);
+                      // Ligt er al iets, dan geen nieuw blok eroverheen: het blok wordt tussen de twee klikken
+                      // soms opnieuw getekend en dan komt de dubbelklik hier binnen in plaats van bij het blok
+                      // (een nieuw leeg blok sneed zo het oude bij en de piano roll opende leeg).
+                      const hit = clipsIn(data, tr.id).find((c) => raw >= c.start && raw < c.start + c.bars);
+                      if (hit) {
+                        setSelected(tr.id);
+                        setSelClip({ trackId: tr.id, id: hit.id });
+                        if (isDrumClip(hit)) {
+                          setPatternOf((m) => ({ ...m, [tr.id]: hit.patternId }));
+                          setDrumEditor(tr.id);
+                        } else setMidiEdit({ trackId: tr.id, clipId: hit.id });
+                        return;
+                      }
+                      if ((data.regions?.[tr.id] ?? []).some((r) => raw >= r.start && raw < regionEnd(r, rtime))) return;
+                      const at = Math.floor(raw);
                       const id = crypto.randomUUID();
                       editAnyClips(tr.id, (l) => placeClip(l, { id, start: at, bars: 1, notes: [] } as MidiClip, tmap));
                       setSelected(tr.id);
