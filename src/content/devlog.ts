@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.121.0",
+    title: "MIDI clips follow your mouse keys",
+    items: [
+      "MIDI clips now use the same mouse keys as audio regions: drag an edge with the stretch key to stretch the notes along, drag the middle with the slip key to slide the notes inside the clip, and use the free key to drag off the grid.",
+      "Change the keys under Mouse in the shortcuts window; every kind of clip follows them.",
+    ],
+    media: [{ src: "/devlog/midimouse.jpg", alt: "A MIDI clip stretched to two bars with its notes stretched along" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.120.0",
     title: "Echoes ring out past the clip",
     items: [

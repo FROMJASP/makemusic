@@ -1049,6 +1049,10 @@ nooit een tweede.
   uit. `playedClips` zet dan `MidiClip.tail` (tellen na het eind, alleen op dat resultaat, nooit bewaard) en
   `audibleNotes` laat het venster zo lang doorlopen, dus motor, export, kit en freeze volgen vanzelf. "Freeze to notes"
   maakt het blok tot de maat waarin de staart ophoudt (`bakeMidiFx`). Test: `verify-midifx.ts`, `.qa-out/site/echotail.mjs`.
+  **Muis per handeling op MIDI-blokken** (app 0.121.0): `MidiClip.tsx` leest `mouseHolds` zoals regions en drumblokken:
+  `free` (los van het raster), `slip` in het midden (inhoud schuiven via `offset`, het blok blijft staan) en `stretch` op
+  een rand (de noten rekken mee, `stretchClip` in midi.ts: noten, expressie, controllers en lusrondes vanaf het begin van
+  het venster). Test: `verify-clipalias.ts`, `.qa-out/site/midimouse.mjs`.
   **Stap 7, MPE en note expression** (app 0.111.0): `Note.expr` (`bend` in halve tonen, `press` en `timbre` 0 tot 127, punten
   `{ at, v }` in tellen vanaf het begin van de noot, recht ertussen). Rekenwerk in `src/lib/mpe.ts` (in `verify:theory`,
   `scripts/verify-mpe.ts`): `mpeOut` geeft elke noot een eigen ledenkanaal (2 tot 16, het kanaal dat het langst vrij is),

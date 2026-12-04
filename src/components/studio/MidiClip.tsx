@@ -8,7 +8,8 @@ import type { TimeMap } from "@/lib/tempoMap";
 import { moveSnap } from "@/lib/editMode";
 import { useState } from "react";
 import { inkOn } from "@/lib/ink";
-import { audibleNotes, type MidiClip } from "@/lib/midi";
+import { audibleNotes, clipWindow, stretchClip, type MidiClip } from "@/lib/midi";
+import { mouseHolds } from "@/lib/mouseMods";
 import { PR } from "@/i18n/pianoroll";
 import { contentShift } from "@/lib/drums";
 import { clipZoneAt, type ClipZone } from "./DrumClip";
@@ -36,7 +37,9 @@ export function MidiClipView({
   onOpen(): void;
   onMenu(e: React.MouseEvent): void;
 }) {
-  const [drag, setDrag] = useState<{ mode: "move" | "len" | "start"; x: number; orig: MidiClip; cur: MidiClip; moved: boolean } | null>(null);
+  // Wat het slepen doet hangt af van de plek en de toetsen bij het indrukken (mouseMods.ts, zoals regions): inhoud
+  // schuiven in het midden, uitrekken op een rand.
+  const [drag, setDrag] = useState<{ mode: "move" | "len" | "start" | "slip" | "stretchEnd" | "stretchStart"; x: number; orig: MidiClip; cur: MidiClip; moved: boolean } | null>(null);
   const [zone, setZone] = useState<ClipZone>("move");
   const c = drag?.cur ?? clip;
 
@@ -47,7 +50,8 @@ export function MidiClipView({
     if (z === "select") return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDrag({ mode: z, x: e.clientX, orig: clip, cur: clip, moved: false });
+    const mode = z === "move" && mouseHolds(e, "slip") ? "slip" : z === "len" && mouseHolds(e, "stretch") ? "stretchEnd" : z === "start" && mouseHolds(e, "stretch") ? "stretchStart" : z;
+    setDrag({ mode, x: e.clientX, orig: clip, cur: clip, moved: false });
   };
   const move = (e: React.PointerEvent<HTMLElement>) => {
     if (!drag) {
@@ -57,18 +61,37 @@ export function MidiClipView({
       return;
     }
     const dx = (e.clientX - drag.x) / barW;
-    const g = e.altKey ? 0 : grid || 1;
+    const g = mouseHolds(e, "free") ? 0 : grid || 1;
     const o = drag.orig;
     const end = o.start + o.bars;
+    // Uitrekken: de nieuwe lengte, de inhoud rekt mee (het andere eind blijft staan).
+    const stretched = (start: number, bars: number) => {
+      const was = clipWindow(o, map);
+      const now = map.quartersBetween(start, start + bars);
+      return { ...stretchClip(o, now / (was[1] - was[0]), map), start, bars };
+    };
     const cur =
-      drag.mode === "move"
-        ? { ...o, start: Math.max(0, moveSnap(o.start, dx, g, map, gridRel)) }
-        : drag.mode === "start"
-          ? (() => {
-              const st = Math.max(0, Math.min(end - 0.25, map.snap(o.start + dx, g)));
-              return { ...o, start: st, bars: end - st, offset: Math.max(0, (o.offset ?? 0) + contentShift(map, o.start, st)) };
-            })()
-          : { ...o, bars: Math.max(0.25, map.snap(o.bars + dx, g)) };
+      drag.mode === "slip"
+        ? (() => {
+            // Inhoud schuiven: het blok blijft staan, de noten gaan met de muis mee (niet voor het begin van de inhoud).
+            const d = g ? Math.round(dx / g) * g : dx;
+            return { ...o, offset: Math.max(0, (o.offset ?? 0) - contentShift(map, o.start, o.start + d)) };
+          })()
+        : drag.mode === "stretchEnd"
+          ? stretched(o.start, Math.max(0.25, map.snap(o.bars + dx, g)))
+          : drag.mode === "stretchStart"
+            ? (() => {
+                const st = Math.max(0, Math.min(end - 0.25, map.snap(o.start + dx, g)));
+                return stretched(st, end - st);
+              })()
+            : drag.mode === "move"
+              ? { ...o, start: Math.max(0, moveSnap(o.start, dx, g, map, gridRel)) }
+              : drag.mode === "start"
+                ? (() => {
+                    const st = Math.max(0, Math.min(end - 0.25, map.snap(o.start + dx, g)));
+                    return { ...o, start: st, bars: end - st, offset: Math.max(0, (o.offset ?? 0) + contentShift(map, o.start, st)) };
+                  })()
+                : { ...o, bars: Math.max(0.25, map.snap(o.bars + dx, g)) };
     const moved = drag.moved || Math.abs(e.clientX - drag.x) > 2;
     setDrag({ ...drag, cur, moved });
     if (drag.mode === "move" && moved) onDrag?.(cur.start - drag.orig.start);
@@ -93,7 +116,7 @@ export function MidiClipView({
   return (
     <div
       className={`clip dc mc ${selected ? "selected" : ""} ${drag ? "dragging" : ""}`}
-      data-zone={drag ? drag.mode : zone}
+      data-zone={drag ? ({ slip: "move", stretchEnd: "len", stretchStart: "start" } as Record<string, string>)[drag.mode] ?? drag.mode : zone}
       style={{ left: c.start * barW, width: Math.max(4, c.bars * barW - 1), background: `color-mix(in srgb, ${color} 40%, #262628)`, ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
       title={`${name}. ${hint}`}
       onPointerDown={down}

@@ -2,7 +2,7 @@
 // de hand uitgeschreven.
 
 import { aliasCount, makeAlias, makeUnique, syncAliases } from "../src/lib/clipAlias";
-import type { MidiClip, Note } from "../src/lib/midi";
+import { stretchClip, type MidiClip, type Note } from "../src/lib/midi";
 
 let failures = 0;
 function check(name: string, actual: unknown, expected: unknown) {
@@ -64,6 +64,12 @@ check("alleen over: geen koppeling meer", s.midiClips.t.map((c) => !!c.link), [f
 // Zonder koppelingen verandert er niets.
 const plain: Song = { midiClips: { t: [clip("p", 0, [N("q", 60, 0)])] } };
 check("zonder koppeling niets", JSON.stringify(edit(plain, (d) => { d.midiClips.t[0].notes[0].pitch = 61; })), JSON.stringify({ midiClips: { t: [clip("p", 0, [N("q", 61, 0)])] } }));
+
+// Uitrekken (MidiClip.tsx met de toets van "stretch"): de inhoud in het venster rekt mee vanaf het begin van het venster.
+const sc = stretchClip({ id: "s", start: 0, bars: 1, offset: 0.25, notes: [N("a", 60, 0), N("b", 62, 2)], cc: { cc1: [{ at: 2, v: 5 }] } as MidiClip["cc"] }, 2);
+check("uitrekken: noten vanaf het venster (tel 1) twee keer zo ver en lang", sc.notes.map((n) => [n.start, n.length]), [[0, 1], [3, 2]]);
+check("uitrekken: controllers mee", sc.cc, { cc1: [{ at: 3, v: 5 }] });
+check("uitrekken met 1: hetzelfde blok", stretchClip(sc, 1) === sc, true);
 
 if (failures) {
   console.log(`\n${failures} controle(s) mislukt.`);

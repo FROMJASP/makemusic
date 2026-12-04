@@ -156,6 +156,26 @@ export function clipWindow(c: MidiClip, map?: TimeMap): [number, number] {
   return [o, o + (map ? map.quartersBetween(c.start, c.start + c.bars) : c.bars * BEATS_PER_BAR)];
 }
 
+/**
+ * Uitrekken (zoals een region met Cmd op de rand): de inhoud in het venster wordt `f` keer zo lang, vanaf het begin van
+ * het venster. Noten, hun expressie, controllers en lusrondes rekken mee; plek, lengte en offset zet de aanroeper.
+ */
+export function stretchClip(c: MidiClip, f: number, map?: TimeMap): MidiClip {
+  if (!(f > 0) || Math.abs(f - 1) < 1e-9) return c;
+  const a = clipWindow(c, map)[0];
+  const at = (t: number) => (t < a ? t : a + (t - a) * f);
+  const ex = (pts?: ExprPt[]) => pts?.map((p) => ({ ...p, at: p.at * f }));
+  const note = (n: Note): Note => {
+    const out = { ...n, start: at(n.start), length: n.start < a ? n.length : n.length * f };
+    if (n.expr) out.expr = Object.fromEntries(Object.entries(n.expr).map(([k, v]) => [k, ex(v)])) as NoteExpr;
+    return out;
+  };
+  const out: MidiClip = { ...c, notes: c.notes.map(note) };
+  if (c.laps) out.laps = c.laps.map((l) => l.map(note));
+  if (c.cc) out.cc = Object.fromEntries(Object.entries(c.cc).map(([k, pts]) => [k, pts?.map((p) => ({ ...p, at: at(p.at) }))])) as MidiClip["cc"];
+  return out;
+}
+
 /** De noten die in een blok klinken, ingekort tot het venster, in tellen vanaf het begin van het blok. */
 export function audibleNotes(c: MidiClip, map?: TimeMap): { pitch: number; start: number; length: number; vel: number; id: string; rel?: number; expr?: NoteExpr }[] {
   const [a, end] = clipWindow(c, map);
