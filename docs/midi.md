@@ -133,7 +133,8 @@ eind moet dan nog klinken) voor Surge XT als CLAP en VST3 en Apple DLSMusicDevic
 Code in `engine/src/midiin.rs`; scherm in `EditWindow.tsx` (zoek `midiTargetKey`, `saveMidiTakes`).
 
 - **Invoer**: `midir` (MIT). `MidiInputs` opent elke ingang (elke 2 s kijkt de thread `ohmydaw-midi` of er
-  een bij kwam). De callback van midir leest noten, sustain (CC 64) en alles uit (CC 120/123) en zet ze met
+  een bij kwam). De callback van midir leest noten, sustain (CC 64), alles uit (CC 120/123) en (vanaf 0.122.0) elke
+  andere CC, pitch bend, aftertouch per kanaal en programmawissel (`MsgKind::Ctl`, live naar plug-ins) en zet ze met
   een `Instant` in één ring; het slot daarvoor delen alleen de MIDI-threads. Een poort heeft een nummer zolang
   de motor draait. `engine_midi_inject` doet alsof een bericht van een ingang kwam (proeven).
 - **Doel**: elk spoor met een instrument dat scherp staat (●) of meeluistert (I). Het scherm stuurt de lijst
@@ -174,7 +175,7 @@ een nieuw instrumentspoor eronder met zijn naam. `writeSmf`: rechtsklik op een b
 ## Nog niet
 
 - Sustain en andere CC's (pitch bend, modwiel) als eigen data in een blok; nu wordt sustain bij opnemen
-  omgezet in langere noten en gaan andere CC's niet naar plug-ins.
+  omgezet in langere noten. Live gaan ze sinds 0.122.0 wel naar plug-ins en externe instrumenten.
 - Een toetsenbord op het scherm (`engine_midi_inject` bestaat al).
 - MIDI-takebanen (een blok per lusronde om uit te kiezen), quantize bij opnemen.
 - Live spelen door de inserts van het eigen instrument.
@@ -209,8 +210,8 @@ en rete goeie stabiele support hebben voor midi".
 
 - **Motor** (`engine/src/midictl.rs`, `Ctl`): elk bericht van elke ingang gaat eerst door `Ctl::feed` (in de
   callback van midir, nooit in de audiothread). Kanaalberichten gaan met poortnummer en tijd in een rij voor
-  het scherm (`engine_midi_poll`, hoogstens 8192, daarna vallen de oudste weg en telt `dropped`). Noten en
-  CC 64/120/123 gaan daarna nog naar de instrumenten, tenzij ze aan een knop hangen (`swallow`: een bit per
+  het scherm (`engine_midi_poll`, hoogstens 8192, daarna vallen de oudste weg en telt `dropped`). Noten,
+  CC's, pitch bend, aftertouch per kanaal en programmawissel gaan daarna nog naar de instrumenten, tenzij ze aan een knop hangen (`swallow`: een bit per
   poort, kanaal en noot of CC), er geleerd wordt, of de poort alleen bedient (`ROLE_CONTROL`, ook elk
   bedieningspaneel). `engine_midi_control(swallow, controlPorts, learning)` zet dat.
 - **Klok en MTC als ingang**: tikken (F8) worden per poort een tempo (gemiddelde van de laatste 24 tussentijden,

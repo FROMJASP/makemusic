@@ -214,10 +214,20 @@ impl Ctl {
                 if self.swallow_cc[i].load(Ordering::Relaxed) & m != 0 {
                     return false;
                 }
-                if d1 == 64 || d1 == 120 || d1 == 123 {
-                    self.thru(port, kind, d1, d2);
-                }
+                // Alle controllers gaan door naar een extern instrument en (als ze niet aan een knop hangen)
+                // naar de instrumenten (midiin.rs).
+                self.thru(port, kind, d1, d2);
                 true
+            }
+            // Pitch bend, aftertouch per kanaal en programmawissel: door, en naar de instrumenten. Aftertouch per
+            // toets alleen door (een plug-in krijgt die nog niet).
+            0xE0 | 0xD0 | 0xC0 => {
+                self.thru(port, kind, d1, d2);
+                !self.learning.load(Ordering::Relaxed)
+            }
+            0xA0 => {
+                self.thru(port, kind, d1, d2);
+                false
             }
             _ => false,
         }
@@ -227,7 +237,8 @@ impl Ctl {
         let Some(outs) = self.outputs.get() else { return };
         let list = self.thru.lock().unwrap();
         for t in list.iter().filter(|t| t.from.is_none_or(|f| f == port)) {
-            outs.send(&t.to, &[kind | (t.channel & 15), d1, d2]);
+            let (b, n) = thru_bytes(kind, d1, d2, t.channel);
+            outs.send(&t.to, &b[..n]);
         }
     }
 
@@ -289,6 +300,11 @@ impl Ctl {
     pub fn dropped(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)
     }
+}
+
+/// Een bericht voor een extern instrument op zijn kanaal; programmawissel en aftertouch per kanaal hebben één databyte.
+pub fn thru_bytes(kind: u8, d1: u8, d2: u8, channel: u8) -> ([u8; 3], usize) {
+    ([kind | (channel & 15), d1, d2], if kind == 0xC0 || kind == 0xD0 { 2 } else { 3 })
 }
 
 // ---------------------------------------------------------------- MTC
@@ -816,6 +832,23 @@ mod tests {
         // Lus terug naar 3 s: noot los, stop, positie 3 s = 6 kwart = 24 zestienden, verder.
         st.step(Transport { playing: true, sec: 3.0 }, &cfg, &tracks, q, &mut out);
         assert_eq!(out, vec![Out::Track(0, [0x80, 60, 0]), Out::Clock(vec![0xFC]), Out::Clock(vec![0xF2, 24, 0]), Out::Clock(vec![0xFB])]);
+    }
+
+    #[test]
+    fn controllers_bend_en_aftertouch_gaan_door() {
+        let c = Ctl::default();
+        let t = Instant::now();
+        // Naar de instrumenten: elke CC, bend, aftertouch per kanaal, programma; aftertouch per toets niet.
+        assert!(c.feed(0, &[0xB0, 1, 64], t) && c.feed(0, &[0xB0, 74, 3], t));
+        assert!(c.feed(0, &[0xE0, 0, 96], t) && c.feed(0, &[0xD0, 90], t) && c.feed(0, &[0xC0, 5], t));
+        assert!(!c.feed(0, &[0xA0, 60, 90], t));
+        // Een CC aan een knop niet.
+        c.set_swallow(&[Swallow { port: 0, channel: 0, kind: "cc".into(), number: 1 }]);
+        assert!(!c.feed(0, &[0xB0, 1, 64], t));
+        // Naar een extern instrument op kanaal 3.
+        assert_eq!(thru_bytes(0xE0, 0, 96, 3), ([0xE3, 0, 96], 3));
+        assert_eq!(thru_bytes(0xD0, 90, 0, 3), ([0xD3, 90, 0], 2));
+        assert_eq!(thru_bytes(0xB0, 74, 3, 15), ([0xBF, 74, 3], 3));
     }
 
     #[test]

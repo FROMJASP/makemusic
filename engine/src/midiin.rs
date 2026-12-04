@@ -44,6 +44,9 @@ pub enum MsgKind {
     Note { key: u8, vel: u8 },
     Sustain(bool),
     AllOff,
+    /// Een controller, pitch bend (a lsb, b msb), aftertouch (a) of programmawissel (a), als in `shm::CTL_*`:
+    /// gaat live naar instrument-plug-ins.
+    Ctl { kind: u8, a: u8, b: u8 },
 }
 
 /// Een MIDI-bericht lezen: noten, het sustainpedaal (CC 64) en alles uit (CC 120/123).
@@ -58,8 +61,11 @@ pub fn parse(bytes: &[u8]) -> Option<MsgKind> {
         0xB0 => match d1 {
             64 => Some(MsgKind::Sustain(d2 >= 64)),
             120 | 123 => Some(MsgKind::AllOff),
-            _ => None,
+            _ => Some(MsgKind::Ctl { kind: ohmydaw_plugins::shm::CTL_CC, a: d1 & 0x7F, b: d2 & 0x7F }),
         },
+        0xE0 => Some(MsgKind::Ctl { kind: ohmydaw_plugins::shm::CTL_BEND, a: d1 & 0x7F, b: d2 & 0x7F }),
+        0xD0 => Some(MsgKind::Ctl { kind: ohmydaw_plugins::shm::CTL_PRESSURE, a: d1 & 0x7F, b: 0 }),
+        0xC0 => Some(MsgKind::Ctl { kind: ohmydaw_plugins::shm::CTL_PROGRAM, a: d1 & 0x7F, b: 0 }),
         _ => None,
     }
 }
@@ -223,6 +229,7 @@ impl Sustain {
                     }
                 }
             }
+            MsgKind::Ctl { .. } => {}
             MsgKind::AllOff => {
                 for k in 0..128 {
                     if self.down[p][k] || self.held[p][k] {
@@ -349,6 +356,14 @@ impl Live {
             // Gespeeld `age` geleden: hoort een buffer na het spelen, dus op monster (B - age).
             let age = now.saturating_duration_since(m.at).as_secs_f64();
             let k = (((span - age) * self.sr).floor().max(0.0) as usize).min(frames.saturating_sub(1));
+            // Controllers, pitch bend en aftertouch: meteen naar de instrument-plug-ins (het eigen instrument kent alleen
+            // het sustainpedaal).
+            if let MsgKind::Ctl { kind, a, b } = m.kind {
+                for t in targets.list.iter().filter(|t| t.synth.is_none() && t.port.is_none_or(|p| p == m.port)) {
+                    let _ = self.plug_tx.push((t.track as u16, ohmydaw_plugins::shm::NoteEvent::Ctl { frame: 0, kind, a, b }.pack()));
+                }
+                continue;
+            }
             let (voices, plug_tx, rec_tx, clock, chains) = (&mut self.voices, &mut self.plug_tx, &mut self.rec_tx, self.clock, &mut self.chains);
             self.sustain.apply(m.port, m.kind, |key, vel| {
                 if heard.record {
@@ -620,7 +635,7 @@ mod tests {
         assert_eq!(parse(&[0xB0, 64, 127]), Some(MsgKind::Sustain(true)));
         assert_eq!(parse(&[0xB0, 64, 0]), Some(MsgKind::Sustain(false)));
         assert_eq!(parse(&[0xB0, 123, 0]), Some(MsgKind::AllOff));
-        assert_eq!(parse(&[0xB0, 7, 100]), None);
+        assert_eq!(parse(&[0xB0, 7, 100]), Some(MsgKind::Ctl { kind: 0, a: 7, b: 100 }));
         assert_eq!(parse(&[0xF8]), None);
         assert_eq!(parse(&[]), None);
     }
@@ -714,6 +729,38 @@ mod tests {
             live.process(&targets, &heard, t, &G, &mut l, &mut r);
         }
         assert!(l.iter().all(|v| *v == 0.0));
+        assert!(live.voices.iter().all(|v| !v.on));
+    }
+
+    #[test]
+    fn controllers_bend_en_aftertouch_naar_plugins() {
+        use ohmydaw_plugins::shm::{NoteEvent, CTL_BEND, CTL_CC, CTL_PRESSURE, CTL_PROGRAM};
+        assert_eq!(parse(&[0xB0, 1, 64]), Some(MsgKind::Ctl { kind: CTL_CC, a: 1, b: 64 }));
+        assert_eq!(parse(&[0xE3, 0, 64]), Some(MsgKind::Ctl { kind: CTL_BEND, a: 0, b: 64 }));
+        assert_eq!(parse(&[0xD0, 90]), Some(MsgKind::Ctl { kind: CTL_PRESSURE, a: 90, b: 0 }));
+        assert_eq!(parse(&[0xC0, 5]), Some(MsgKind::Ctl { kind: CTL_PROGRAM, a: 5, b: 0 }));
+        let (side, mut live, mut render) = link(48000);
+        // Een plug-in-spoor krijgt ze, het eigen instrument niet, een spoor op een andere ingang ook niet.
+        let targets = LiveTargets {
+            list: vec![
+                LiveTarget { track: 2, port: None, synth: None, fx: None },
+                LiveTarget { track: 0, port: None, synth: Some(preset("keys")), fx: None },
+                LiveTarget { track: 3, port: Some(1), synth: None, fx: None },
+            ],
+        };
+        let heard = Heard { playing: false, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
+        let t = Instant::now();
+        for bytes in [[0xB0u8, 1, 64], [0xE0, 0, 96], [0xD0, 90, 0]] {
+            side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: parse(&bytes).unwrap(), at: t }).unwrap();
+        }
+        let (mut l, mut r) = (vec![0f32; 64], vec![0f32; 64]);
+        live.process(&targets, &heard, t, &G, &mut l, &mut r);
+        let mut got = vec![];
+        while let Ok(e) = render.plug_rx.pop() {
+            got.push(e);
+        }
+        let ctl = |kind, a, b| (2u16, NoteEvent::Ctl { frame: 0, kind, a, b }.pack());
+        assert_eq!(got, vec![ctl(CTL_CC, 1, 64), ctl(CTL_BEND, 0, 96), ctl(CTL_PRESSURE, 90, 0)]);
         assert!(live.voices.iter().all(|v| !v.on));
     }
 

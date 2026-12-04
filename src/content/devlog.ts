@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.122.0",
+    title: "Mod wheel, pitch bend and knobs reach your instruments",
+    items: [
+      "Everything your MIDI keyboard sends now reaches instrument plug-ins and external synths live: the mod wheel, pitch bend, aftertouch, every knob and fader, and program changes.",
+      "A knob you mapped to something in OhMyDAW stays yours: it does not also reach the instrument.",
+    ],
+    media: [{ src: "/devlog/midi-cc-live.jpg", alt: "MIDI inputs in Setup > Audio" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.121.0",
     title: "MIDI clips follow your mouse keys",
     items: [

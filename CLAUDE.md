@@ -759,6 +759,9 @@ nooit een tweede.
   live, ook bij stilstand (`engine_midi_targets`, ingang per spoor `TrackSpec.midiIn` via rechtsklik op ● of I; Setup >
   Audio toont de ingangen). Eigen instrument: in de uitgang zelf, één buffer vertraging, zonder inserts. Plug-in: via de
   rekenthread (`Mixdown::live` tijdens afspelen, `Player::render_live` bij stilstand). Sustain wordt langere noten.
+  Alle CC's, pitch bend, aftertouch per kanaal en programmawissel gaan live naar een instrument-plug-in (`MsgKind::Ctl`,
+  `shm::NoteEvent::Ctl`) en via de doorvoer naar een extern instrument (`thru_bytes`, aftertouch per toets alleen daar),
+  tenzij ze aan een knop hangen (app 0.122.0).
   Opnemen (`engine_midi_record`/`engine_midi_take`) zet noten op de plek die je hoorde; `recordedClip` maakt één blok
   (lus: alle rondes samen). `.mid` slepen of importeren (`readSmf`) en "Export as .mid" op een blok (`writeSmf`,
   `src/lib/smf.ts`). Teksten in `src/i18n/midiIn.ts`. Testen: `--example midi_live [-- plugin]` (virtuele poort),
