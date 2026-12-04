@@ -61,6 +61,11 @@ script kan schrijven plakken etc". Voor zangers en voor de voice-overcursisten v
   notitie) in `Comment` van `metadata.xml`, na de regel "Exported from OhMyDAW". Importeren leest
   ze terug (`textToNotes`). Plekken (`at`) gaan niet mee: DAWproject kent geen notities met tijd.
 
+- **Rechtsklik met de focus in de editor** (0.85.0 in de Mac-app: het menu van de kop ging meteen dicht):
+  `useContextMenu().open` laat een editor of tekstveld met de focus eerst los, en `ContextMenu` negeert een
+  blur van het venster in de eerste 400 ms na het openen (WKWebView stuurt er een bij zo'n rechtsklik). Geldt
+  voor elk menu in de studio. Test: het blok "rechtsklikken terwijl de editor de focus heeft" in `notes.mjs`.
+
 ## Code
 
 | Bestand | Wat |

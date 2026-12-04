@@ -41,6 +41,8 @@ export interface MenuState {
 let closedBy: { el: Element; t: number } | null = null;
 /** Het laatst met rechts geopende menu met een dubbelklik-actie (zie `open`). */
 let lastOpen: { anchor: Element; at: number; onDouble: () => void } | null = null;
+/** Wanneer het laatste menu openging: een blur van het venster vlak daarna (WKWebView bij een rechtsklik) sluit het niet. */
+let openedAt = 0;
 
 export function useContextMenu() {
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -65,6 +67,11 @@ export function useContextMenu() {
         setMenu(null);
         return;
       }
+      // Een editor of tekstveld met de focus eerst loslaten (Notes, 0.85.0 in de Mac-app: met de cursor in
+      // de editor ging het menu meteen weer dicht). Zo is het gelijk aan eerst ergens anders klikken.
+      const act = document.activeElement as HTMLElement | null;
+      if (act && act !== document.body && (act.isContentEditable || /^(INPUT|TEXTAREA)$/.test(act.tagName)) && !(anchor && act.contains(anchor))) act.blur();
+      openedAt = performance.now();
       setMenu({ x: e.clientX, y: e.clientY, items, onDouble, at: e.timeStamp, live, anchor });
     },
     close: () => setMenu(null),
@@ -95,12 +102,15 @@ export function ContextMenu({ menu, onClose, live }: { menu: MenuState | null; o
     };
     window.addEventListener("pointerdown", close, true);
     window.addEventListener("keydown", close, true);
-    window.addEventListener("blur", onClose);
+    const blur = () => {
+      if (performance.now() - openedAt > 400) onClose();
+    };
+    window.addEventListener("blur", blur);
     return () => {
       cancelAnimationFrame(id);
       window.removeEventListener("pointerdown", close, true);
       window.removeEventListener("keydown", close, true);
-      window.removeEventListener("blur", onClose);
+      window.removeEventListener("blur", blur);
     };
   }, [menu, onClose]);
 

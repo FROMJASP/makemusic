@@ -168,6 +168,31 @@ ok((await p.locator(".prompter .pblk.now").first().textContent())?.includes("Lin
 await p.keyboard.press("Escape");
 ok(await p.locator(".prompter").count() === 0, "Esc sluit de leesstand");
 
+// ---- rechtsklikken terwijl de editor de focus heeft (0.85.0 in de Mac-app: het menu ging meteen
+// weer dicht). WKWebView stuurt daarbij een blur van het venster; die bootsen we na.
+const rightWithFocus = async (loc, label) => {
+  await p.locator(".notedoc").click();
+  await p.keyboard.type("x");
+  await loc.click({ button: "right" });
+  await p.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await p.waitForTimeout(250);
+  const items = await p.locator(".ctxmenu button").allTextContents();
+  const focus = await p.evaluate(() => !!document.activeElement?.closest(".notedoc"));
+  ok(items.length > 0 && !focus, `${label}: menu blijft open met focus in de editor (${items.length} regels, focus weg: ${!focus})`);
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(100);
+};
+await rightWithFocus(p.locator(".npanel .ph"), "kop van Notes");
+await rightWithFocus(p.locator(".ntab.on"), "tab van Notes");
+await rightWithFocus(p.locator(".lane.trk[data-track] .name").first(), "spoorkop");
+await rightWithFocus(p.locator(".lane.special-click .name").first(), "Click-spoor");
+// Ver na het openen sluit een blur van het venster het menu wel (naar een andere app).
+await p.locator(".npanel .ph").click({ button: "right" });
+await p.waitForTimeout(600);
+await p.evaluate(() => window.dispatchEvent(new Event("blur")));
+await p.waitForTimeout(150);
+ok(await p.locator(".ctxmenu").count() === 0, "later naar een andere app: menu dicht");
+
 // ---- bewaren, herladen
 await p.waitForTimeout(1500);
 await p.reload({ waitUntil: "networkidle" });
