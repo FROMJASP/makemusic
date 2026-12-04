@@ -18,4 +18,11 @@ if [ "$(uname)" = Darwin ]; then
 fi
 cmake -S ARA_Examples -B build -DARA_CLAP_SDK_DIR="$PWD/clap" -DCMAKE_BUILD_TYPE=Release $EXTRA >/dev/null
 cmake --build build --target ARATestPlugInCLAP -j 6 >/dev/null
-ls -d "$PWD"/build/bin/Release/ARATestPlugIn.clap 2>/dev/null || ls -d "$PWD"/build/bin/ARATestPlugIn.clap
+OUT=$(ls -d "$PWD"/build/bin/Release/ARATestPlugIn.clap 2>/dev/null || ls -d "$PWD"/build/bin/ARATestPlugIn.clap)
+# Zonder Xcode blijven de Xcode-variabelen in Info.plist staan; dan vindt geen host het programma in de bundel.
+if [ -f "$OUT/Contents/Info.plist" ]; then
+  sed -i.bak -e 's/$(EXECUTABLE_NAME)/ARATestPlugIn/; s/$(PRODUCT_NAME)/ARATestPlugIn/; s/$(PRODUCT_BUNDLE_IDENTIFIER)/org.ara-audio.examples.testplugin.clap/' \
+    -e 's/$(PRODUCT_BUNDLE_PACKAGE_TYPE)/BNDL/; s/$(DEVELOPMENT_LANGUAGE)/en/; s/$(MACOSX_DEPLOYMENT_TARGET)/10.13/' "$OUT/Contents/Info.plist"
+  rm -f "$OUT/Contents/Info.plist.bak"
+fi
+echo "$OUT"

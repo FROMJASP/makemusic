@@ -97,7 +97,14 @@ keten (inserts erna, fader, sends) blijft gewoon. Een ARA-plug-in die niet boven
 
 ## Stappen
 
-1. **API en host-kern** (CLAP, test-plug-in): `api.rs`, `doc.rs`, binding in `host.rs`, example `ara` slaagt.
+1. **API en host-kern** (CLAP, test-plug-in): `api.rs`, `doc.rs`, example `ara` slaagt. **Gebouwd** (4-12-2026):
+   factory via `clap_factory`, document met bronnen (wav via memmap, PCM 16/24/32 en float), per region een modification
+   en playback region, tempo- en maatsoortreader, binding (`bind_clap`) en `attach`, model bijwerken, analyse en noten
+   lezen, archief bewaren en terugzetten. Renderen monster voor monster gelijk aan de bron, ook na verplaatsen en
+   weghalen. Geleerd: (a) regions toevoegen of weghalen mag alleen als de plug-in niet rendert (CLAP gedeactiveerd), dus
+   een modelwijziging deactiveert de plug-in even; (b) de test-plug-in begint mono en moet via CLAP
+   `configurable-audio-ports` op stereo (`clap_configure_ports`), anders klinkt een stereo-take als mono-som; (c) de
+   structs zijn op x86 per byte gepakt (`ara!`), maten nagemeten met clang in `api.rs`-test.
 2. **Transport naar plug-ins** (shm, CLAP/VST3/AU, export).
 3. **Motor en scherm**: `PluginInfo.ara`, ARA als eerste insert, model sturen bij wijzigingen, archief in het project,
    regionmenu "Edit in", selectie melden.

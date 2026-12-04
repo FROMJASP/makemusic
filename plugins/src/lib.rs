@@ -4,6 +4,7 @@
 //! (`signal`) en JSON-regels (`proto`); `bridge` is de kant van de motor.
 //! Zie docs/plugins.md.
 
+pub mod ara;
 pub mod bridge;
 pub mod host;
 pub mod places;

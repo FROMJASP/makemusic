@@ -149,3 +149,27 @@ VST is a trademark of Steinberg Media Technologies GmbH. `cargo tree`
 lists them all.
 
 Plugins you load yourself are separate programs under their own licenses.
+
+## ARA (Audio Random Access) API
+
+ARA support (`plugins/src/ara/`, see `docs/ara.md`) uses the host side of the ARA 2 C API from the Celemony ARA SDK 2.3
+(`ARA_API/ARAInterface.h` and `ARA_API/ARACLAP.h`), transcribed by hand into Rust structs and function tables. No SDK
+source code is compiled into OhMyDAW. The SDK's test plug-in is only built for testing (`plugins/ci/ara-testplugin.sh`).
+
+```
+Copyright (c) 2012-2025, Celemony Software GmbH, All Rights Reserved.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
+
+ARA is a trademark of Celemony Software GmbH.
