@@ -2022,6 +2022,21 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }
     if (x > el.scrollLeft + viewW - 24 || x < el.scrollLeft) el.scrollLeft = Math.max(0, x - 24);
   }
+  // De tijdlijn wordt breder of smaller (een paneel open of dicht, de koppen naar de andere kant) terwijl
+  // er niet gespeeld wordt: cursor en playhead opnieuw neerzetten en in beeld houden. Anders stonden ze
+  // tot de volgende klik op hun oude plek, met de koppen rechts dwars door de kolom van de spoorkoppen.
+  const placedFor = useRef("");
+  useEffect(() => {
+    const key = `${viewW}|${layout.headers}|${layout.vertical ? 1 : 0}`;
+    if (placedFor.current === key) return;
+    const first = !placedFor.current;
+    placedFor.current = key;
+    if (first || !viewW) return;
+    const at = lastPos.current ?? cursorRef.current;
+    showPos(at);
+    keepInView(at);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewW, layout.headers, layout.vertical]);
 
   // ---------------------------------------------------------------- ingang
   // De ingang gaat open zodra er een spoor scherpstaat, zodat de meter meteen

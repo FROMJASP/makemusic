@@ -51,6 +51,19 @@ scherm(en), dat zou overigens voor alle schermen moeten werken".
 - Test: `node .qa-out/site/panelwin.mjs` (Tracks los, een spoor erbij vanuit het paneelvenster,
   terug).
 
+## Lessen uit de testronde in de app (4-12-2026, 0.89.0)
+
+- **Elk venster moet in de capabilities.** Een label dat niet in `src-tauri/capabilities/default.json`
+  staat, mag de app niet aanroepen: het paneelvenster bleef leeg en het hoofdvenster hoorde het nooit
+  (0.85.0). `scripts/verify-windows.ts` (in `pnpm verify:native`, dus CI) zoekt elke plek die een
+  venster maakt en controleert alle labels die daar vandaan komen (ook `panel-<id>` voor elk paneel
+  in `PANELS`). Een nieuwe plek die vensters maakt faalt tot hij in die lijst staat.
+- **Cursor en playhead na een andere indeling.** Een paneel open of dicht maakt de tijdlijn smaller of
+  breder; in stilstand bleven cursor en playhead op hun oude plek, met de koppen rechts dwars door de
+  kolom van de spoorkoppen. Nu zet EditWindow ze opnieuw neer en houdt ze in beeld als de zichtbare
+  breedte (`viewW`), de kant van de koppen of staand/liggend verandert. Test:
+  `.qa-out/site/playheadlayout.mjs` (koppen links en rechts, drie panelen open en dicht).
+
 ## Twee routes, en de keuze
 
 **(a) Volgvensters** (zoals het losse Mix-venster): het venster krijgt een samengevatte stand van

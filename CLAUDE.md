@@ -174,6 +174,8 @@ nooit een tweede.
   Open in its own window: venster `panel-<id>`, het Edit-venster met alleen dat paneel (`panelLayout`, CSS `panelCss`,
   klasse `solo-panel`); het hoofdvenster verbergt het zolang dat venster leeft (`onWindows`, `awayPanels`), de indeling
   blijft. Een nieuw paneel krijgt het vanzelf (id in `PANELS`, `data-panel`, kop `.ph`). Test: `.qa-out/site/panelwin.mjs`.
+  **Elk nieuw venster in de capabilities** (`src-tauri/capabilities/default.json`), anders blijft het leeg; `scripts/verify-windows.ts`
+  (in `verify:native`) controleert het. Cursor en playhead volgen een andere indeling in stilstand (`placedFor` in EditWindow).
 - **Inspector** (`Inspector` in `MixWindow.tsx`): de strook van het gekozen spoor en
   de master, zoals in Logic; een paneel van de indeling. Commando `inspector` (Logic: I).
 - **Instrument bovenaan de strook** (3-12-2026, Jasper: "het eerste in je signal pad"): `StripSpec.instrument`
