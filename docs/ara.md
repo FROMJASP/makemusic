@@ -105,7 +105,12 @@ keten (inserts erna, fader, sends) blijft gewoon. Een ARA-plug-in die niet boven
    een modelwijziging deactiveert de plug-in even; (b) de test-plug-in begint mono en moet via CLAP
    `configurable-audio-ports` op stereo (`clap_configure_ports`), anders klinkt een stereo-take als mono-som; (c) de
    structs zijn op x86 per byte gepakt (`ara!`), maten nagemeten met clang in `api.rs`-test.
-2. **Transport naar plug-ins** (shm, CLAP/VST3/AU, export).
+2. **Transport naar plug-ins** (shm, CLAP/VST3/AU, export). **Gebouwd** (4-12-2026): `Shm::set_transport` (VERSION 8,
+   kop bytes 28 tot 60: seconde, kwartnoot, tempo, maatsoort, speelt), `Player::tell_transport` per stuk buffer vóór
+   `mix_fx` (dus ook export en bounce), stilstand via `set_stopped`. CLAP: `clap_event_transport`; VST3: `ProcessContext`
+   (projectTimeSamples, projectTimeMusic, tempo, maatsoort, kPlaying); AU: `HostCallbackInfo` (beat en tempo, maatsoort,
+   transportstand met currentSampleInTimeLine). Eén transport per host, op de plek van de buffer; een spoor dat door PDC
+   eerder leest krijgt dezelfde plek (later per vak als dat nodig blijkt). Test: `transport_gaat_naar_de_andere_kant`.
 3. **Motor en scherm**: `PluginInfo.ara`, ARA als eerste insert, model sturen bij wijzigingen, archief in het project,
    regionmenu "Edit in", selectie melden.
 4. **VST3 en AU** (Melodyne): bindings, scan; proef met de test-plug-in als VST3 als de VST3-SDK te bouwen is, anders Jasper.

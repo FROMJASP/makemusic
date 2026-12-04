@@ -285,9 +285,11 @@ impl AudioUnit {
                 }
             }
         });
+        // Het transport van de motor (docs/ara.md stap 2): een ARA-renderer speelt op deze plek.
+        let transport = shm.transport().map(|t| crate::ara::clap_transport(t.seconds, t.quarters, t.bpm, (t.num, t.den), t.playing));
         let ok = self
             .proc
-            .process(&input, &mut output, &InputEvents::from_buffer(&self.ev_in), &mut OutputEvents::from_buffer(&mut self.ev_out), None, None)
+            .process(&input, &mut output, &InputEvents::from_buffer(&self.ev_in), &mut OutputEvents::from_buffer(&mut self.ev_out), None, transport.as_ref())
             .is_ok();
         if !ok {
             // Een plug-in die weigert: het geluid ongemoeid door.

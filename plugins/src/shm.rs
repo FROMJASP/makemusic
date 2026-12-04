@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use memmap2::MmapMut;
 
 pub const MAGIC: u32 = 0x4f4d_4450; // "OMDP"
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 /// Zoveel plug-ins tegelijk.
 pub const MAX_SLOTS: usize = 256;
 /// Zoveel monsters per verzoek; een grotere buffer gaat in stukken.
@@ -36,6 +36,19 @@ const BATCH_OFFSET: usize = AUDIO_OFFSET + MAX_SLOTS * SLOT_AUDIO;
 pub const MAX_EVENTS: usize = 1024;
 const EVENTS_OFFSET: usize = BATCH_OFFSET + MAX_SLOTS * 4;
 pub const SIZE: usize = EVENTS_OFFSET + MAX_SLOTS * MAX_EVENTS * 4;
+/// Waar het afspelen staat bij het begin van een buffer (zie `Shm::set_transport`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Transport {
+    /// Op de tijdlijn, in seconden.
+    pub seconds: f64,
+    /// In kwartnoten vanaf het begin.
+    pub quarters: f64,
+    pub bpm: f64,
+    pub num: u16,
+    pub den: u16,
+    pub playing: bool,
+}
+
 /// In het vakveld van een verzoek: dit is een bundel, de rest is het aantal ketens.
 pub const BATCH: u16 = 0x8000;
 
@@ -222,6 +235,37 @@ impl Shm {
         self.u32_at(24)
     }
 
+    /// Het transport van de volgende buffer (VERSION 8, docs/ara.md stap 2): de motor schrijft het vóór hij de
+    /// plug-ins laat rekenen, elke host geeft het door (CLAP-transport, VST3 ProcessContext, AU host-callbacks). Een
+    /// ARA-renderer speelt zijn regions op deze plek; delays op tempo lezen het tempo.
+    pub fn set_transport(&self, t: Transport) {
+        self.u64_at(32).store(t.seconds.to_bits(), Ordering::Relaxed);
+        self.u64_at(40).store(t.quarters.to_bits(), Ordering::Relaxed);
+        self.u64_at(48).store(t.bpm.to_bits(), Ordering::Relaxed);
+        self.u32_at(28).store(((t.num as u32) << 16) | t.den as u32, Ordering::Relaxed);
+        self.u32_at(56).store(1 | if t.playing { 2 } else { 0 }, Ordering::Release);
+    }
+    /// Alleen "speelt niet" (stilstand: de plek blijft).
+    pub fn set_stopped(&self) {
+        self.u32_at(56).fetch_and(!2, Ordering::Release);
+    }
+    /// Het transport, of None als de motor er nog geen gaf.
+    pub fn transport(&self) -> Option<Transport> {
+        let f = self.u32_at(56).load(Ordering::Acquire);
+        if f & 1 == 0 {
+            return None;
+        }
+        let sig = self.u32_at(28).load(Ordering::Relaxed);
+        Some(Transport {
+            seconds: f64::from_bits(self.u64_at(32).load(Ordering::Relaxed)),
+            quarters: f64::from_bits(self.u64_at(40).load(Ordering::Relaxed)),
+            bpm: f64::from_bits(self.u64_at(48).load(Ordering::Relaxed)),
+            num: ((sig >> 16) as u16).max(1),
+            den: (sig as u16).max(1),
+            playing: f & 2 != 0,
+        })
+    }
+
     /// Plek `i` in de bundellijst: het begin-vak van een keten (de motor schrijft, de host leest).
     pub fn batch(&self, i: usize) -> &AtomicU32 {
         assert!(i < MAX_SLOTS);
@@ -406,6 +450,20 @@ mod tests {
         unsafe { a.audio(5, 1)[10] = 0.25 };
         assert_eq!(b.ready(5).load(Ordering::Acquire), 1);
         assert_eq!(unsafe { b.audio(5, 1)[10] }, 0.25);
+        std::fs::remove_file(dir).unwrap();
+    }
+
+    #[test]
+    fn transport_gaat_naar_de_andere_kant() {
+        let dir = std::env::temp_dir().join(format!("omd-shm-transport-{}", std::process::id()));
+        let a = Shm::create(&dir).unwrap();
+        let b = Shm::open(&dir).unwrap();
+        assert_eq!(b.transport(), None);
+        let t = Transport { seconds: 12.345678901, quarters: 24.69, bpm: 97.5, num: 7, den: 8, playing: true };
+        a.set_transport(t);
+        assert_eq!(b.transport(), Some(t));
+        a.set_stopped();
+        assert_eq!(b.transport(), Some(Transport { playing: false, ..t }));
         std::fs::remove_file(dir).unwrap();
     }
 }

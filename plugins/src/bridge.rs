@@ -348,6 +348,16 @@ impl Bridge {
         self.shm.event_count(slot).store(n as u32, Ordering::Release);
     }
 
+    /// Het transport voor de volgende buffer, voor alle plug-ins van deze host. Mag in de audiothread.
+    pub fn set_transport(&self, t: crate::shm::Transport) {
+        self.shm.set_transport(t);
+    }
+
+    /// Stilstand: plug-ins horen dat het transport niet loopt (live spelen bij stilstand).
+    pub fn set_stopped(&self) {
+        self.shm.set_stopped();
+    }
+
     pub fn reset(&self, slot: usize) {
         self.shm.reset(slot).store(1, Ordering::Release);
     }

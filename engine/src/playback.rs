@@ -202,6 +202,31 @@ impl Player {
         }
     }
 
+    /// Het transport van deze buffer naar elke plug-in van anderen (docs/ara.md stap 2): plek in seconden en
+    /// kwartnoten, tempo, maatsoort en of het speelt. Alleen atomics, dus mag in de audiothread.
+    fn tell_transport(&self, map: &TempoMap, pos: u64, playing: bool) {
+        let mut seen: [usize; 8] = [0; 8];
+        let mut n = 0;
+        let sec = pos as f64 / self.sample_rate as f64;
+        let mut t = None;
+        for u in self.rack.iter().flatten() {
+            let Some(b) = u.bridge() else { continue };
+            let key = std::sync::Arc::as_ptr(b) as usize;
+            if seen[..n].contains(&key) {
+                continue;
+            }
+            if n < seen.len() {
+                seen[n] = key;
+                n += 1;
+            }
+            let t = *t.get_or_insert_with(|| {
+                let (bpm, num, den) = map.tempo_at_seconds(sec);
+                ohmydaw_plugins::shm::Transport { seconds: sec, quarters: map.q_of_sec(sec), bpm, num: num as u16, den: den as u16, playing }
+            });
+            b.set_transport(t);
+        }
+    }
+
     /// Live spelen bij stilstand (midiin.rs): alleen de keten van de sporen `tracks` met een
     /// instrument-plug-in, met de live noten `events` (spoor, event; met `all_off` eerst alles
     /// uit), door fader en pan van het spoor en de master. Telt op bij `l` en `r`.
@@ -213,6 +238,11 @@ impl Player {
             self.live_r.resize(n, 0.0);
         }
         let mut sounded = false;
+        for u in self.rack.iter().flatten() {
+            if let Some(b) = u.bridge() {
+                b.set_stopped();
+            }
+        }
         for &ti in tracks {
             let Some(t) = arr.tracks.get(ti) else { continue };
             let Some((bridge, slot)) = instrument_slot(&t.fx, &self.rack) else { continue };
@@ -328,6 +358,7 @@ impl Player {
                 }
                 seg = seg.min((ctl.end - pos) as usize);
             }
+            self.tell_transport(map, pos, true);
             let t = &mut self.tick[..seg];
             t.fill(0.0);
             // Vertraagt de master-keten het geluid, dan komt ook de klik eerder (hij gaat erdoor).

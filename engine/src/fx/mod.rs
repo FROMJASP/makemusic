@@ -616,6 +616,11 @@ impl FxUnit {
         }
     }
 
+    /// De host van een plug-in van anderen (voor het transport).
+    pub fn bridge(&self) -> Option<&Arc<Bridge>> {
+        self.plug().map(|p| p.0)
+    }
+
     pub fn process(&mut self, p: &FxPlan, from: u64, l: &mut [f32], r: &mut [f32], stereo: bool) -> bool {
         self.process_keyed(p, from, l, r, stereo, None)
     }

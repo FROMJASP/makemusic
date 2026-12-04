@@ -289,6 +289,8 @@ mod imp {
         input: Box<Input>,
         /// De sidechain op ingangselement 1 (als de AU er een heeft), ook op een vaste plek.
         side: Box<Input>,
+        /// Het transport van deze buffer, op een vaste plek: de host-callbacks van de AU lezen het (docs/ara.md stap 2).
+        clock: Box<Clock>,
         pub sc_ch: usize,
         pub in_ch: usize,
         pub out_ch: usize,
@@ -299,6 +301,75 @@ mod imp {
     }
 
     unsafe impl Send for Proc {}
+
+    /// Wat de host-callbacks antwoorden: het transport van de motor en de samplerate.
+    struct Clock {
+        t: std::cell::Cell<Option<crate::shm::Transport>>,
+        sr: f64,
+        was_playing: std::cell::Cell<bool>,
+    }
+    /// `HostCallbackInfo` (AudioUnitProperties.h).
+    #[repr(C)]
+    struct HostCallbacks {
+        user: *mut c_void,
+        beat_and_tempo: unsafe extern "C" fn(*mut c_void, *mut f64, *mut f64) -> OSStatus,
+        musical_time: unsafe extern "C" fn(*mut c_void, *mut u32, *mut f32, *mut u32, *mut f64) -> OSStatus,
+        transport_state: unsafe extern "C" fn(*mut c_void, *mut u8, *mut u8, *mut f64, *mut u8, *mut f64, *mut f64) -> OSStatus,
+        transport_state2: unsafe extern "C" fn(*mut c_void, *mut u8, *mut u8, *mut u8, *mut f64, *mut u8, *mut f64, *mut f64) -> OSStatus,
+    }
+    const PROP_HOST_CALLBACKS: u32 = 27;
+    /// kAudioUnitErr_CannotDoInCurrentContext: nog geen transport.
+    const NOT_NOW: OSStatus = -10863;
+
+    unsafe fn put<T>(p: *mut T, v: T) {
+        if !p.is_null() {
+            unsafe { *p = v };
+        }
+    }
+    unsafe extern "C" fn cb_beat_and_tempo(user: *mut c_void, beat: *mut f64, tempo: *mut f64) -> OSStatus {
+        let Some(t) = (unsafe { &*(user as *const Clock) }).t.get() else { return NOT_NOW };
+        unsafe {
+            put(beat, t.quarters);
+            put(tempo, t.bpm);
+        }
+        0
+    }
+    unsafe extern "C" fn cb_musical_time(user: *mut c_void, next_beat: *mut u32, num: *mut f32, den: *mut u32, downbeat: *mut f64) -> OSStatus {
+        let c = unsafe { &*(user as *const Clock) };
+        let Some(t) = c.t.get() else { return NOT_NOW };
+        let frac = t.quarters - t.quarters.floor();
+        let to_next = if frac > 0.0 { (1.0 - frac) * 60.0 / t.bpm.max(1.0) * c.sr } else { 0.0 };
+        let bar = t.num as f64 * 4.0 / t.den as f64;
+        unsafe {
+            put(next_beat, to_next.round() as u32);
+            put(num, t.num as f32);
+            put(den, t.den as u32);
+            put(downbeat, (t.quarters / bar).floor() * bar);
+        }
+        0
+    }
+    unsafe fn state(user: *mut c_void, playing: *mut u8, changed: *mut u8, sample: *mut f64, cycling: *mut u8, cs: *mut f64, ce: *mut f64) -> OSStatus {
+        let c = unsafe { &*(user as *const Clock) };
+        let Some(t) = c.t.get() else { return NOT_NOW };
+        unsafe {
+            put(playing, t.playing as u8);
+            put(changed, (t.playing != c.was_playing.get()) as u8);
+            put(sample, (t.seconds * c.sr).round());
+            put(cycling, 0);
+            put(cs, 0.0);
+            put(ce, 0.0);
+        }
+        0
+    }
+    unsafe extern "C" fn cb_transport(user: *mut c_void, playing: *mut u8, changed: *mut u8, sample: *mut f64, cycling: *mut u8, cs: *mut f64, ce: *mut f64) -> OSStatus {
+        unsafe { state(user, playing, changed, sample, cycling, cs, ce) }
+    }
+    unsafe extern "C" fn cb_transport2(user: *mut c_void, playing: *mut u8, recording: *mut u8, changed: *mut u8, sample: *mut f64, cycling: *mut u8, cs: *mut f64, ce: *mut f64) -> OSStatus {
+        unsafe {
+            put(recording, 0);
+            state(user, playing, changed, sample, cycling, cs, ce)
+        }
+    }
 
     unsafe extern "C" fn render_input(refcon: *mut c_void, _flags: *mut u32, _ts: *const TimeStamp, _bus: u32, frames: u32, data: *mut BufferList) -> OSStatus {
         let inp = &*(refcon as *const Input);
@@ -345,7 +416,7 @@ mod imp {
             }
             let sr = sample_rate as f64;
             let inst = Inst { unit, sr, view: None, v3: None, resize: Rc::new(RefCell::new(None)) };
-            let mut proc_ = Proc { unit, input: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), side: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), sc_ch: 0, in_ch: 2, out_ch: 2, sample_time: 0.0, instrument: *k == "aumu", held: Default::default() };
+            let mut proc_ = Proc { unit, input: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), side: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), clock: Box::new(Clock { t: std::cell::Cell::new(None), sr, was_playing: std::cell::Cell::new(false) }), sc_ch: 0, in_ch: 2, out_ch: 2, sample_time: 0.0, instrument: *k == "aumu", held: Default::default() };
             unsafe {
                 // Stereo, anders mono.
                 for (scope, slot) in [(INPUT, 0), (OUTPUT, 1)] {
@@ -360,6 +431,15 @@ mod imp {
                         }
                     }
                 }
+                // Het transport: de AU vraagt het via deze callbacks (Melodyne als ARA-renderer speelt op de plek).
+                let cbs = HostCallbacks {
+                    user: &*proc_.clock as *const Clock as *mut c_void,
+                    beat_and_tempo: cb_beat_and_tempo,
+                    musical_time: cb_musical_time,
+                    transport_state: cb_transport,
+                    transport_state2: cb_transport2,
+                };
+                AudioUnitSetProperty(unit, PROP_HOST_CALLBACKS, GLOBAL, 0, &cbs as *const _ as *const c_void, std::mem::size_of::<HostCallbacks>() as u32);
                 let max = max_frames.min(MAX_FRAMES as u32);
                 AudioUnitSetProperty(unit, PROP_MAX_FRAMES, GLOBAL, 0, &max as *const _ as *const c_void, 4);
                 let cb = RenderCallback { proc_: render_input, refcon: &*proc_.input as *const Input as *mut c_void };
@@ -482,6 +562,11 @@ mod imp {
                     };
                 });
             }
+            let now = shm.transport();
+            if let Some(prev) = self.clock.t.get() {
+                self.clock.was_playing.set(prev.playing);
+            }
+            self.clock.t.set(now);
             let ts = TimeStamp { sample_time: self.sample_time, flags: 1, ..Default::default() };
             let mut flags = 0u32;
             let st = unsafe { AudioUnitRender(self.unit, &mut flags, &ts, 0, frames as u32, &mut list) };

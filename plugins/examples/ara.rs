@@ -99,7 +99,7 @@ fn render(proc: &mut StartedPluginAudioProcessor<H>, seconds: f64) -> [Vec<f32>;
         let input = in_ports.with_input_buffers([AudioPortBuffer { latency: 0, channels: AudioPortBufferType::f32_input_only([InputChannel::variable(&mut il[..n]), InputChannel::variable(&mut ir[..n])].into_iter()) }]);
         let mut output = out_ports.with_output_buffers([AudioPortBuffer { latency: 0, channels: AudioPortBufferType::f32_output_only([&mut ol[..n], &mut or[..n]].into_iter()) }]);
         let sec = at as f64 / SR as f64;
-        let tr = ara::clap_transport(sec, sec * 2.0, 120.0, true);
+        let tr = ara::clap_transport(sec, sec * 2.0, 120.0, (4, 4), true);
         proc.process(&input, &mut output, &InputEvents::from_buffer(&events), &mut OutputEvents::from_buffer(&mut out_events), Some(at as u64), Some(&tr)).expect("process");
         out[0][at..at + n].copy_from_slice(&ol[..n]);
         out[1][at..at + n].copy_from_slice(&or[..n]);

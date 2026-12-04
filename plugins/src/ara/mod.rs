@@ -8,11 +8,11 @@ pub use doc::{bind_clap, clap_factory, Document, Model, RegionSpec, SourceSpec};
 
 /// Het transport voor één buffer (CLAP): waar op de tijdlijn en of het loopt. Een ARA-renderer speelt zijn regions op
 /// deze plek; ook gewone plug-ins met tempo-sync gebruiken het.
-pub fn clap_transport(seconds: f64, quarters: f64, bpm: f64, playing: bool) -> clack_host::events::event_types::TransportEvent {
+pub fn clap_transport(seconds: f64, quarters: f64, bpm: f64, sig: (u16, u16), playing: bool) -> clack_host::events::event_types::TransportEvent {
     use clack_host::events::event_types::{TransportEvent, TransportFlags};
     use clack_host::events::{EventFlags, EventHeader};
     use clack_host::utils::{BeatTime, SecondsTime};
-    let mut flags = TransportFlags::HAS_SECONDS_TIMELINE | TransportFlags::HAS_BEATS_TIMELINE | TransportFlags::HAS_TEMPO;
+    let mut flags = TransportFlags::HAS_SECONDS_TIMELINE | TransportFlags::HAS_BEATS_TIMELINE | TransportFlags::HAS_TEMPO | TransportFlags::HAS_TIME_SIGNATURE;
     if playing {
         flags |= TransportFlags::IS_PLAYING;
     }
@@ -29,8 +29,8 @@ pub fn clap_transport(seconds: f64, quarters: f64, bpm: f64, playing: bool) -> c
         loop_end_seconds: SecondsTime::from_int(0),
         bar_start: BeatTime::from_int(0),
         bar_number: 0,
-        time_signature_numerator: 4,
-        time_signature_denominator: 4,
+        time_signature_numerator: sig.0,
+        time_signature_denominator: sig.1,
     }
 }
 

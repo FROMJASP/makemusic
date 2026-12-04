@@ -989,6 +989,19 @@ impl Proc {
         let mut outputs = AudioBusBuffers { numChannels: self.out_ch as int32, silenceFlags: 0, __field0: AudioBusBuffers__type0 { channelBuffers32: out_ptrs.as_mut_ptr() } };
         let ctx = self.context.get();
         unsafe { (*ctx).sampleRate = self.sample_rate };
+        // Het transport van de motor (docs/ara.md stap 2): plek, tempo, maatsoort, speelt. Een ARA-renderer
+        // (Melodyne op Windows) speelt zijn regions op projectTimeSamples.
+        if let Some(t) = shm.transport() {
+            use vst3::Steinberg::Vst::ProcessContext_::StatesAndFlags_::{kPlaying, kProjectTimeMusicValid, kTempoValid, kTimeSigValid};
+            unsafe {
+                (*ctx).projectTimeSamples = (t.seconds * self.sample_rate).round() as i64;
+                (*ctx).projectTimeMusic = t.quarters;
+                (*ctx).tempo = t.bpm;
+                (*ctx).timeSigNumerator = t.num as i32;
+                (*ctx).timeSigDenominator = t.den as i32;
+                (*ctx).state = (kProjectTimeMusicValid | kTempoValid | kTimeSigValid | if t.playing { kPlaying } else { 0 }) as u32;
+            }
+        }
         // Een instrument: de noten van deze buffer.
         self.events.count.set(0);
         let evs = &self.events;
