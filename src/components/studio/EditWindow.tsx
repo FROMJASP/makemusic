@@ -92,7 +92,7 @@ import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
 import { buildSpec, canFreeze, frozenOf, takeSegments } from "@/lib/nativeSpec";
 import { useLink, setLink, linkTempo, setTempoLive } from "@/lib/link";
 import { LINK } from "@/i18n/link";
-import { bounceTrack, consolidateRegions, editRegionAudio, FREEZE_TAIL, FREEZE_TRACK, freezeTrack, soundParts, STRIP_DEFAULT, type EditKind, type OfflineCtx } from "@/lib/offline";
+import { bounceTrack, consolidateRegions, editRegionAudio, FREEZE_TAIL, FREEZE_TRACK, freezeTrack, REGION_FX_TRACK, renderRegionFx, soundParts, STRIP_DEFAULT, type EditKind, type OfflineCtx } from "@/lib/offline";
 import { OFFLINE } from "@/i18n/offline";
 import { FrozenMark } from "./FrozenMark";
 import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } from "@/lib/comps";
@@ -153,6 +153,8 @@ import { mouseHolds } from "@/lib/mouseMods";
 import { razorClear, razorCopy, razorDuplicate, razorPaste, razorSplit, type RazorArea, type RazorClip } from "@/lib/razor";
 import { RazorLayer, razorOrder } from "./RazorLayer";
 import { ScrubLayer } from "./ScrubLayer";
+import { liveChain, needsRender, REGION_FX_TYPES, regionFxKey } from "@/lib/regionFx";
+import { RFX } from "@/i18n/regionFx";
 import { snippetFrames } from "@/lib/scrub";
 import { MOUSE } from "@/i18n/mouse";
 import { insertTime, rangeAfterInsert, rangeAfterRemove, removeTime, wholeBars } from "@/lib/timeEdit";
@@ -1724,7 +1726,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const trackIdSet = new Set(tracks.map((t) => t.id));
   const removedSet = new Set(data.removedTakes ?? []);
   // De take van een freeze hoort bij geen spoor, maar is in gebruik zolang een spoor ernaar wijst.
-  const freezeTakes = new Set(tracks.flatMap((t) => (t.freeze ? [t.freeze.takeId] : [])));
+  // Freeze-takes en de gerekende takes van effecten per region horen bij hun spoor of region, niet bij opruimen.
+  const freezeTakes = new Set([...tracks.flatMap((t) => (t.freeze ? [t.freeze.takeId] : [])), ...Object.values(data.regions ?? {}).flat().flatMap((r) => (r.fx?.take ? [r.fx.take] : []))]);
   const unusedTakes = allTakes.filter((t) => !freezeTakes.has(t.id) && (removedSet.has(t.id) || !trackIdSet.has(trackOfTake(t, firstTrackId))));
   const hiddenUnused = takes.filter((t) => !unusedTakes.includes(t) && tracks.some((tr) => tr.hiddenTakes?.includes(t.id)));
   const durOf = (list: Take[]) => {
@@ -4000,7 +4003,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     for (const t of tracks) for (const r of regionsOf(data, takes, t.id, firstTrackId)) used.add(r.takeId);
     const miss = new Set(missing);
     // Freeze-takes horen niet in de lijst: die zijn van het spoor, niet van jou.
-    return takes.filter((take) => take.trackId !== FREEZE_TRACK).map((take) => {
+    return takes.filter((take) => take.trackId !== FREEZE_TRACK && take.trackId !== REGION_FX_TRACK).map((take) => {
       const i = tracks.findIndex((t) => t.id === take.trackId);
       const tr = i >= 0 ? tracks[i] : null;
       return { take, track: tr ? { name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] } : null, used: used.has(take.id), missing: miss.has(take.id) };
@@ -4413,6 +4416,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       },
       ...(hasX ? [{ label: s.removeCrossfade, onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, 0, rtimeOf(d), sourceSeconds)) }] : []),
       { label: s.removeFades, disabled: !r.fadeIn && !r.fadeOut, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? setFades(x, 0, 0) : x))) },
+      ...regionFxItems(trackId, r),
       { label: s.resetGain, disabled: !r.gainDb, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? regionGain(x, 0) : x))) },
       ...fadeItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), left: hasX ? left! : null, right: r, edit: (fn, label) => editRegions(trackId, fn, [], label), auto: autoXfade, setAuto: setAutoXfade, setKind: setXfadeKind, gainEdit: { on: gainEdit, toggle: () => setGainEdit((v) => !v), hint: hot.label("clipGain") } }),
       ...regionLookItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), edit: (fn, label) => editRegions(trackId, fn, [], label), close: ctx.close }),
@@ -4557,6 +4561,87 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     else if (kind === "dup") setRazor(razor.map((a) => ({ ...a, from: a.from + span, to: a.to + span })));
     else if (kind === "paste" && clip) setRazor(clip.rows.flatMap((r) => (order[top + r.row] ? [{ track: order[top + r.row], from: at, to: at + clip.length }] : [])));
     return true;
+  }
+
+  // Effecten per region (stap 9e van docs/regions-ux.md, regionFx.ts): de keten staat in Region.fx, de motor rekent de take
+  // er één keer doorheen (renderRegionFx) en `heardRegions` laat dan die take klinken. Tot dan klinkt de region droog.
+  const [openRegionFx, setOpenRegionFx] = useState<{ trackId: string; id: string; fx: string } | null>(null);
+  const rfxTimer = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const rfxBusy = useRef(new Set<string>());
+  // Sleutels die niet te rekenen waren: niet steeds opnieuw proberen (een nieuwe wijziging geeft een nieuwe sleutel).
+  const rfxFailed = useRef(new Set<string>());
+  function editRegionFx(trackId: string, id: string, fn: (chain: Effect[]) => Effect[], label = "Region FX") {
+    editRegions(trackId, (l) => l.map((x) => {
+      if (x.id !== id) return x;
+      const chain = fn([...(x.fx?.chain ?? [])]);
+      const y = { ...x, fx: { ...x.fx, chain } };
+      if (!chain.length) delete (y as { fx?: unknown }).fx;
+      return y;
+    }), [], label);
+    scheduleRegionFx(trackId, id);
+  }
+  function scheduleRegionFx(trackId: string, id: string, ms = 500) {
+    clearTimeout(rfxTimer.current[id]);
+    rfxTimer.current[id] = setTimeout(() => {
+      delete rfxTimer.current[id];
+      void renderRegionFxFor(trackId, id);
+    }, ms);
+  }
+  async function renderRegionFxFor(trackId: string, id: string) {
+    if (!native || follower || rfxBusy.current.has(id)) return;
+    const r = regionsOf(dataRef.current, takesRef.current, trackId, firstTrackId).find((x) => x.id === id);
+    if (!r?.fx || !needsRender(r)) return;
+    const key = regionFxKey(r.takeId, r.fx.chain);
+    rfxBusy.current.add(id);
+    try {
+      const name = takesRef.current.find((t) => t.id === r.takeId)?.name ?? "";
+      const take = await renderRegionFx(offlineCtx(), r.takeId, liveChain(r.fx.chain), `${name} (fx)`);
+      await refreshTakes();
+      // Geen undo-stap: alleen de gerekende take bij de keten zetten, als de keten intussen niet veranderde.
+      dirty.current = true;
+      setPending(true);
+      setData((prev) => {
+        const next = structuredClone(prev) as SongData;
+        const x = next.regions?.[trackId]?.find((y) => y.id === id);
+        if (x?.fx && regionFxKey(x.takeId, x.fx.chain) === key) Object.assign(x.fx, { take: take.id, key });
+        return next;
+      });
+    } catch (e) {
+      rfxFailed.current.add(key);
+      setNotice(`${RFX.failed}: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      rfxBusy.current.delete(id);
+    }
+  }
+  // Wat nog gerekend moet worden (na undo, na openen, van een andere computer): rekenen zodra de motor er is.
+  useEffect(() => {
+    if (!native || follower) return;
+    for (const [tid, list] of Object.entries(data.regions ?? {})) {
+      for (const r of list) {
+        if (!r.fx || !needsRender(r) || rfxBusy.current.has(r.id) || rfxTimer.current[r.id] || rfxFailed.current.has(regionFxKey(r.takeId, r.fx.chain))) continue;
+        scheduleRegionFx(tid, r.id, 900);
+      }
+    }
+  });
+  function regionFxItems(trackId: string, r: Region): MenuItem[] {
+    const chain = r.fx?.chain ?? [];
+    return [
+      { kind: "title", label: RFX.title },
+      ...chain.map((e) => ({ label: effectName(e, s.fxNames), checked: !e.bypass, onClick: () => setOpenRegionFx({ trackId, id: r.id, fx: e.id }) })),
+      {
+        kind: "choice",
+        label: RFX.add,
+        options: REGION_FX_TYPES.map((t) => ({ label: s.fxNames[t] ?? t, value: t })),
+        value: null,
+        onPick: (v) => {
+          const e = newEffect(v as EffectType);
+          editRegionFx(trackId, r.id, (c) => [...c, e], "Add region FX");
+          setOpenRegionFx({ trackId, id: r.id, fx: e.id });
+          if (!native) setNotice(RFX.appOnly);
+        },
+      },
+      ...(chain.length ? [{ label: RFX.clear, onClick: () => editRegionFx(trackId, r.id, () => [], "Remove region FX") }] : []),
+    ];
   }
 
   // Scrubben (stap 9d van docs/regions-ux.md, scrub.ts): korte stukjes via de motor, alleen in stilstand.
@@ -8835,6 +8920,25 @@ tb("grid") && (
             }
             onCc={(k, pts) => editMidiClip(tr.id, clip.id, (c) => ({ ...c, cc: withLane(c.cc, k, pts) }))}
             onClose={() => setMidiEdit(null)}
+          />
+        );
+      })()}
+      {openRegionFx && (() => {
+        const r = regionsOf(data, takes, openRegionFx.trackId, firstTrackId).find((x) => x.id === openRegionFx.id);
+        const e = r?.fx?.chain.find((x) => x.id === openRegionFx.fx);
+        if (!r || !e) return null;
+        const { trackId } = openRegionFx;
+        return (
+          <FxWindow
+            effect={e}
+            strip={`${tracks.find((t) => t.id === trackId)?.name ?? ""} ${RFX.region}`}
+            s={s}
+            onChange={(fx) => editRegionFx(trackId, r.id, (c) => c.map((x) => (x.id === fx.id ? fx : x)))}
+            onRemove={() => {
+              editRegionFx(trackId, r.id, (c) => c.filter((x) => x.id !== e.id), "Remove region FX");
+              setOpenRegionFx(null);
+            }}
+            onClose={() => setOpenRegionFx(null)}
           />
         );
       })()}

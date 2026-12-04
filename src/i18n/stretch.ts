@@ -34,7 +34,7 @@ export function pitchLabel(semitones: number): string {
 }
 
 /** De naam van een region met wat hij doet: ↔ voor elastisch, de transpositie erachter. */
-export function regionName(name: string, r: { elastic?: unknown; pitch?: number }): string {
-  const tags = [r.elastic ? "↔" : "", r.pitch ? pitchLabel(r.pitch) : ""].filter(Boolean).join(" ");
+export function regionName(name: string, r: { elastic?: unknown; pitch?: number; fx?: { chain?: unknown[] } }): string {
+  const tags = [r.elastic ? "↔" : "", r.pitch ? pitchLabel(r.pitch) : "", r.fx?.chain?.length ? "FX" : ""].filter(Boolean).join(" ");
   return tags ? `${name}  ${tags}` : name;
 }

@@ -674,6 +674,16 @@ nooit een tweede.
   Alt+Mod+Shift; `pickAction`: bij meer passende acties wint die met de meeste toetsen, dus scrub gaat voor razor). In
   EditWindow `scrubStart` (motor, tempo, klik uit, arrangement), `scrubAt` (`engine.playRange` met eind, playhead op de
   muis), `scrubEnd` (stop). Alleen in de app en in stilstand. Test met nagebootste motor: `.qa-out/site/scrub.mjs`.
+  **9e, effecten per region** (app 0.123.0): `Region.fx` = `{ chain, take?, key? }` (`src/lib/regionFx.ts`: `regionFxKey`
+  is een hash van bestand plus de klinkende keten zonder id's, `needsRender`, `heardTake`; in `verify:theory` met
+  `scripts/verify-regionfx.ts`). `heardRegions` (regions.ts) zet bij een geldige sleutel `takeId` op de gerekende take, dus
+  motor, export, afspelen en freeze krijgen hem vanzelf; waveform en Clips tonen het origineel. `renderRegionFx` in
+  offline.ts: hele bestand door de keten via `renderTrack` (los spoor `__rfx`, tempo 120, tap na de inserts), take op
+  spoor `REGION_FX_TRACK` (`__regionfx`, niet in Clips, opruimen laat gebruikte staan). In EditWindow `editRegionFx`
+  (undo-stap) plant na 500 ms `renderRegionFxFor`, dat de take zet zonder undo-stap (alleen als de keten intussen gelijk
+  bleef); een effect zonder deps plant wat nog gerekend moet (na undo of openen), mislukte sleutels niet opnieuw.
+  Regionmenu REGION FX (`regionFxItems`), venster `openRegionFx` (FxWindow). Naam op de region krijgt "FX". Test met
+  nagebootste motor: `.qa-out/site/regionfx.mjs` (`DEVLOG=1`).
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte
@@ -761,7 +771,7 @@ nooit een tweede.
   rekenthread (`Mixdown::live` tijdens afspelen, `Player::render_live` bij stilstand). Sustain wordt langere noten.
   Alle CC's, pitch bend, aftertouch per kanaal en programmawissel gaan live naar een instrument-plug-in (`MsgKind::Ctl`,
   `shm::NoteEvent::Ctl`) en via de doorvoer naar een extern instrument (`thru_bytes`, aftertouch per toets alleen daar),
-  tenzij ze aan een knop hangen (app 0.122.0).
+  tenzij ze aan een knop hangen (app 0.123.0).
   Opnemen (`engine_midi_record`/`engine_midi_take`) zet noten op de plek die je hoorde; `recordedClip` maakt één blok
   (lus: alle rondes samen). `.mid` slepen of importeren (`readSmf`) en "Export as .mid" op een blok (`writeSmf`,
   `src/lib/smf.ts`). Teksten in `src/i18n/midiIn.ts`. Testen: `--example midi_live [-- plugin]` (virtuele poort),
@@ -1040,7 +1050,7 @@ nooit een tweede.
   (`bakeMidiFx`, `bakeFx` in EditWindow) schrijft het resultaat in de blokken en maakt de keten leeg, één undo-stap.
   Keuze: de keten rekent in TypeScript op de notenlijst, niet in de motor, zodat afspelen, export en vastzetten zeker
   gelijk zijn. Test: `.qa-out/site/pianoroll6b.mjs` (`DEVLOG=1`).
-  **Live door de keten** (app 0.119.0): wat je op een keyboard of met musical typing speelt gaat ook door de MIDI-effecten.
+  **Live door de keten** (app 0.123.0): wat je op een keyboard of met musical typing speelt gaat ook door de MIDI-effecten.
   Motor `engine/src/midifx.rs`: dezelfde zes effecten als een realtime keten op noten aan/los (arpeggiator vrij lopend
   vanaf de eerste toets, echo's en arp-noten gepland in vaste rijen, geen allocatie in de uitgang, toeval uit een eigen
   teller), per doel een `Chain` in `Live` (midiin.rs); verandert de keten of verdwijnt het doel, dan gaat alles wat hij

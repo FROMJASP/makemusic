@@ -119,6 +119,15 @@ Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templa
      (40 tot 120 ms, korter als je sneller sleept) vanaf de muis via `engine_play_range` met een eind, dus met effecten,
      plug-ins en automation; geen motorwijziging nodig. Alleen in stilstand en in de app (de browserstudio krijgt geen
      nieuwe geluidsfuncties). Nog niet: achteruit horen en snelheid volgen (shuttle), dat vraagt een stuk in de motor.
+   - 9e gebouwd 0.123.0 (`regionFx.ts`, `renderRegionFx` in offline.ts): REGION FX in het regionmenu zet een keten eigen
+     effecten (EQ, compressor, galm, delay, limiter, de-esser, gate) op één region, met hetzelfde effectvenster als de
+     inserts. Keuze: niet live in de motor maar zoals freeze. De motor rekent het hele bestand één keer door de keten
+     (een los spoor met alleen die keten, de tap na de inserts) en `heardRegions` laat de region dan die take spelen,
+     zolang de sleutel (bestand plus wat de keten doet) klopt. Zo klinken afspelen, motor, export en freeze per definitie
+     gelijk, zonder `arrange.rs` of `bounce.ts` aan te raken, en kost het tijdens afspelen niets. Gevolg: na een wijziging
+     klinkt de region een halve seconde droog tot hij opnieuw gerekend is, de galm stopt op het eind van het bestand, en
+     in de browser (geen motor) klinkt hij droog. Geen plug-ins van anderen of ruisonderdrukking (die leert van een spoor).
+     Oude gerekende takes ruimt Setup > Clean up op.
 
 Hetzelfde geldt voor MIDI-blokken en drumblokken: fades vallen weg, de rest (kleur, slip, nudge, bewerkstanden,
 groepen, tijd invoegen) moet daar precies zo werken.

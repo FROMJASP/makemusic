@@ -14,6 +14,7 @@ import type { ProjectBackend } from "@/lib/projectStore";
 import { totalBars, tracksOf, type Freeze, type SongData } from "@/lib/song";
 import { timeMap } from "@/lib/tempoMap";
 import type { Region } from "@/lib/regions";
+import type { Effect } from "@/lib/effects";
 
 /** Zoveel seconden na het eind van het stuk rekent een freeze door (de staart van een galm). */
 export const FREEZE_TAIL = 5;
@@ -132,6 +133,35 @@ export async function consolidateRegions(ctx: OfflineCtx, trackId: string, from:
     drumClips: { ...base.drumClips, [trackId]: [] },
   };
   return renderTrack(ctx, song, trackId, from, to, 0, { name, trackId });
+}
+
+/** De take van effecten per region hoort bij geen spoor (regionFx.ts). */
+export const REGION_FX_TRACK = "__regionfx";
+
+/**
+ * Effecten per region (stap 9e van docs/regions-ux.md): het hele bestand `takeId` door `chain`, even lang, als nieuwe
+ * take. Een los spoor met alleen die keten en één region over het hele bestand; de tap neemt het op na de inserts.
+ */
+export async function renderRegionFx(ctx: OfflineCtx, takeId: string, chain: Effect[], name: string): Promise<Take> {
+  const src = ctx.takes.find((t) => t.id === takeId);
+  if (!src) throw new Error("take");
+  const seconds = Math.max(0.01, src.durationMs / 1000);
+  const id = "__rfx";
+  // Vast tempo 120 in 4/4: een maat is 2 s, dus de region en de lengte liggen precies op de seconden van het bestand.
+  const song: SongData = {
+    ...ctx.song,
+    bpm: 120,
+    tempos: [],
+    meters: [],
+    tape: false,
+    tracks: [{ id, name, channel: 0, armed: false, stereo: true, inserts: chain }],
+    regions: { [id]: [{ id: "r", takeId, start: 0, offset: 0, length: seconds, fadeIn: 0, fadeOut: 0 }] },
+    midiClips: {},
+    drumClips: {},
+    mix: { ...ctx.song.mix, masterInserts: [], masterAutomation: undefined },
+  };
+  const r = await renderTrack(ctx, song, id, 0, seconds / 2, 0, { name, trackId: REGION_FX_TRACK }, true);
+  return r.take;
 }
 
 /** Wat een bewerking in de naam van de nieuwe take zet. */

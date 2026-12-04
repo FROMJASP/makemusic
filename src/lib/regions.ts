@@ -22,6 +22,7 @@
 // toon. Transponeren (`pitch`) kan los daarvan. Alleen de motor rekent dit (stretch.rs); de
 // browser speelt een elastische region als tape (op de goede plek, niet op de goede toon).
 
+import { heardTake } from "./regionFx";
 import { fadeEnv, xfadeShape, type FadeShape, type XfadeKind } from "./fadeShape";
 import type { GainPoint } from "./clipGain";
 import type { Take } from "@/db/schema";
@@ -66,6 +67,8 @@ export interface Region {
   mute?: boolean;
   /** Vergrendeld: niet te verplaatsen, bij te snijden of te wissen. */
   locked?: boolean;
+  /** Effecten op alleen deze region, vóór de inserts van het spoor (regionFx.ts). */
+  fx?: import("./regionFx").RegionFx;
 }
 
 /** Hoe ver een elastische region mag uitrekken of krimpen ten opzichte van zijn eigen snelheid. */
@@ -228,7 +231,8 @@ function fit(r: Region): Region {
  */
 /** Wat er van een spoor klinkt: zijn regions zonder de gedempte. Elk geluidspad gebruikt deze. */
 export function heardRegions(song: SongData, takes: Take[], trackId: string, firstTrackId: string): Region[] {
-  return regionsOf(song, takes, trackId, firstTrackId).filter((r) => !r.mute);
+  // Met effecten op de region (regionFx.ts) en een geldige gerekende take klinkt die take.
+  return regionsOf(song, takes, trackId, firstTrackId).filter((r) => !r.mute).map(heardTake);
 }
 
 export function regionsOf(song: SongData, takes: Take[], trackId: string, firstTrackId: string): Region[] {

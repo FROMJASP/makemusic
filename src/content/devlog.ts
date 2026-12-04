@@ -14,7 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
-    version: "0.122.0",
+    version: "0.123.0",
+    title: "Effects on a single region",
+    items: [
+      "Right-click a region and add an EQ, compressor, reverb, delay, limiter, de-esser or gate under REGION FX. They work on that region only, before the effects of the track.",
+      "The app renders the region through its effects in the background, so it costs nothing while you play and sounds the same in your export. Right after a change the region plays dry for a moment.",
+    ],
+    media: [{ src: "/devlog/regionfx.jpg", alt: "An EQ on one region, with FX in the region name" }],
+  },
+  {
+    date: "2026-12-04",
+    version: "0.123.0",
     title: "Mod wheel, pitch bend and knobs reach your instruments",
     items: [
       "Everything your MIDI keyboard sends now reaches instrument plug-ins and external synths live: the mod wheel, pitch bend, aftertouch, every knob and fader, and program changes.",
