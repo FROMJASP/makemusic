@@ -25,7 +25,7 @@ const toast = () => p.locator(".toasts .toast").allTextContents().then((x) => x.
 await p.keyboard.press(`${mod}+Slash`);
 await p.waitForTimeout(600);
 const row = (id) => p.locator(`.scripts .scrrow[data-script="${id}"]`);
-ok("voorbeelden in de lijst", (await p.locator(".scripts .scrrow").count()) === 4);
+ok("voorbeelden in de lijst", (await p.locator(".scripts .scrrow").count()) === 5);
 await row("ex-number").locator("button", { hasText: "▶" }).click();
 await p.waitForTimeout(800);
 ok("uitgevoerd op het project", (await names())[0] === `1 ${first}`, (await names())[0]);
@@ -73,6 +73,28 @@ ok("import geweigerd", /cannot load code/.test(await toast()), await toast());
 await own(`while (true) {}`);
 await p.waitForTimeout(6000);
 ok("hangend script gestopt", /longer than 5 s/.test(await toast()), await toast());
+
+// v2: een script dat het transport wil. De eerste keer vraagt de studio het; daarna niet meer; intrekken vraagt opnieuw.
+const dialog = () => p.locator(".ask[role=alertdialog]").filter({ hasText: "Allow script?" });
+await own(`// @allow transport\nohmydaw.setLoop(1, 3);\nohmydaw.locate(1);\nlog("bpm", ohmydaw.transport.bpm);`);
+await p.waitForTimeout(600);
+ok("vraagt toestemming", (await dialog().count()) === 1 && /read and control playback/.test(await dialog().innerText().catch(() => "")));
+if (process.env.DEVLOG) await p.screenshot({ path: "public/devlog/script-perms.jpg", quality: 85, clip: { x: 360, y: 260, width: 720, height: 340 } });
+await dialog().getByRole("button", { name: "Allow", exact: true }).click();
+await p.waitForTimeout(1000);
+ok("draait met transport", /bpm \d+/.test(await toast()), await toast());
+await p.locator(".scripts .scredit .btns button", { hasText: "Run" }).click();
+await p.waitForTimeout(800);
+ok("tweede keer geen vraag", (await dialog().count()) === 0);
+ok("recht staat bij het script", (await p.locator(".scripts .scrperms button").count()) === 1);
+await p.locator(".scripts .scrperms button").first().click();
+await p.waitForTimeout(300);
+await p.locator(".scripts .scredit .btns button", { hasText: "Run" }).click();
+await p.waitForTimeout(600);
+ok("na intrekken weer de vraag", (await dialog().count()) === 1);
+await dialog().getByRole("button", { name: "Don't allow" }).click();
+await p.waitForTimeout(500);
+ok("geweigerd: draait niet", /not allowed/.test(await toast()), await toast());
 ok("studio blijft werken", (await names()).length > 0);
 ok("geen fouten", errors.length === 0, errors.join(" | "));
 await b.close();

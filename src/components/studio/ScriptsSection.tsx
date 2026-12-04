@@ -86,6 +86,16 @@ export function ScriptsSection({ mac, commandFor, cmdName }: { mac: boolean; com
                   }
                 }}
               />
+              {!!sc.granted?.length && (
+                <div className="scrperms">
+                  <span>{SCR.allowed}</span>
+                  {sc.granted.map((p) => (
+                    <button key={p} className="b dark" title={SCR.revoke} onClick={() => setUserScripts(userScripts().map((x) => (x.id === sc.id ? { ...x, granted: (x.granted ?? []).filter((g) => g !== p) } : x)))}>
+                      {SCR.permShort[p] ?? p} ×
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="btns">
                 <button className="b" onClick={save}>{SCR.save}</button>
                 <button className="b dark" disabled={!canRun} title={canRun ? undefined : SCR.noProject} onClick={() => { save(); run({ ...sc, name: draft.name.trim() || sc.name, code: draft.code }); }}>▶ {SCR.run}</button>

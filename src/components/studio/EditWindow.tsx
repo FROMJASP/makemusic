@@ -166,7 +166,7 @@ import { araFeature, araInsert, isAraEffect } from "@/lib/ara";
 import { ARA } from "@/i18n/ara";
 import { ScriptHost } from "./ScriptHost";
 import { SCR } from "@/i18n/scripting";
-import { runScript, type UserScript } from "@/lib/scripting";
+import { requestedPerms, runScript, setUserScripts, userScripts, type ScriptContext, type UserScript } from "@/lib/scripting";
 import { SV } from "@/i18n/sessionView";
 import { ARRANGEMENT, bakeLaunches, clipFromMidi, clipFromRegion, emptySession, firstFree, nextBar, type Launch, type Session } from "@/lib/sessionView";
 import { withModulators } from "@/lib/modulators";
@@ -4936,7 +4936,33 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   // Scripts (docs/scripting.md, scripting.ts): een kopie van het project in een worker, de uitkomst als één undo-stap.
   async function runUserScript(sc: UserScript) {
-    const ctx = { selection: { tracks: [...chosen], from: sel?.from ?? null, to: sel?.to ?? null, cursor } };
+    // Rechten (v2): wat het script bovenaan vraagt; de eerste keer vraagt de studio het de gebruiker.
+    const req = requestedPerms(sc.code);
+    if (req.unknown.length) return setNotice(SCR.unknownPerm(sc.name, req.unknown[0]));
+    let granted = userScripts().find((x) => x.id === sc.id)?.granted ?? [];
+    const missing = req.perms.filter((p) => !granted.includes(p));
+    if (missing.length) {
+      const ok = await askConfirm(SCR.askPerms(sc.name, missing.map((p) => SCR.perms[p])), { title: SCR.permTitle, ok: SCR.allow, cancel: SCR.deny });
+      if (!ok) return setNotice(SCR.denied(sc.name));
+      granted = [...granted, ...missing];
+      setUserScripts(userScripts().map((x) => (x.id === sc.id ? { ...x, granted } : x)));
+    }
+    const perms = req.perms.filter((p) => granted.includes(p));
+    const pos = lastPos.current ?? cursor;
+    const keys = (kind: string) => {
+      const out: Record<string, string[]> = {};
+      for (const k of multi) {
+        const [t, tr, id] = k.split(":");
+        if (t === kind && tr && id) (out[tr] ??= []).push(id);
+      }
+      return out;
+    };
+    const ctx: ScriptContext = {
+      selection: { tracks: [...chosen], from: sel?.from ?? null, to: sel?.to ?? null, cursor },
+      perms,
+      ...(perms.includes("transport") ? { transport: { playing, position: pos, seconds: tmap.sec(pos), bpm: tmap.bpmAt(pos), loop: loopRange ? { on: loop, ...loopRange } : null } } : {}),
+      ...(perms.includes("selection") ? { selected: { regions: keys("r"), clips: keys("c") } } : {}),
+    };
     const res = await runScript(sc.code, dataRef.current, ctx);
     if (!res.ok) return setNotice(SCR.failed(sc.name, res.error));
     const next = res.song as unknown as Record<string, unknown>;
@@ -4946,7 +4972,35 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       Object.assign(o, next);
     }, `Script: ${sc.name}`);
     setNotice(res.logs.length ? `${sc.name}: ${res.logs.slice(-3).join(" / ")}` : SCR.done(sc.name));
+    // Handelingen na afloop, in volgorde; afspelen pas als de lus en de plek gezet zijn (de nieuwste play).
+    let startPlay: boolean | null = null;
+    for (const a of res.actions) {
+      if (a.type === "play") startPlay = true;
+      else if (a.type === "stop") startPlay = false;
+      else if (a.type === "locate") remoteLocate(a.bar);
+      else if (a.type === "loop") {
+        setLoopRange({ from: a.from, to: a.to });
+        setLoop(true);
+      } else if (a.type === "loopOff") setLoop(false);
+      else if (a.type === "select") {
+        if (a.tracks?.length) {
+          const ids = a.tracks.filter((t) => tracks.some((x) => x.id === t));
+          if (ids.length) {
+            setSelTracks(new Set(ids));
+            setSelected(ids[0]);
+          }
+        }
+        if (a.from !== undefined || a.to !== undefined) setSel(a.from != null && a.to != null && a.to > a.from ? { from: a.from, to: a.to } : null);
+        if (a.regions) setMulti(new Set(Object.entries(a.regions).flatMap(([tr, ids]) => ids.map((id) => `r:${tr}:${id}`))));
+      }
+    }
+    if (startPlay === true) setTimeout(() => (playingRef.current ? undefined : playRef.current()), 60);
+    if (startPlay === false && playing) stop();
   }
+  const playRef = useRef(play);
+  playRef.current = play;
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
 
   // Modulatoren (docs/modulators.md, modulators.ts): het venster; de modulatie zelf zit in buildSpec en de export.
   const [modOpen, setModOpen] = useState(false);

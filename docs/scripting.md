@@ -61,7 +61,24 @@ log("...")                  // een regel in de melding na afloop
 weigeringen, met dezelfde API-code als de worker (`API_SRC`). `.qa-out/site/scripting.mjs`: een script maken in het
 sneltoetsenvenster, een toets geven, uitvoeren met de toets, undo, en een script dat `fetch` probeert of blijft hangen.
 
+## Versie 2: rechten (gebouwd in app 0.154.0, Scripts v2)
+
+Een script vraagt rechten op een eigen regel: `// @allow transport, selection`. De eerste keer vraagt de studio het de
+gebruiker met een eigen dialoog ("Allow script?", Allow / Don't allow); het antwoord blijft bij het script
+(`UserScript.granted`, per computer) en is in het sneltoetsenvenster in te trekken (de knopjes bij "Allowed:"). Zonder
+recht staat de functie niet in de API, dus er valt niets te omzeilen; een onbekend recht weigert het script.
+
+- `transport`: `ohmydaw.transport` (`playing`, `position` in maten, `seconds`, `bpm`, `loop`) en `play()`, `stop()`,
+  `locate(maat)`, `setLoop(van, tot)` (`setLoop(null)` zet hem uit).
+- `selection`: `ohmydaw.selection.regions` en `.clips` (per spoor de id's van de gekozen stukken) en
+  `select({ tracks, from, to, regions })`.
+
+Lezen is een momentopname van het begin van het script. Handelingen gebeuren na afloop, in volgorde, na het
+bijwerken van het project (één undo-stap voor wat het script aan het project deed; afspelen en selecteren zitten niet
+in undo). `cleanActions` laat alleen bekende handelingen met geldige getallen door, en alleen met het recht ervoor.
+Voorbeeld "Loop the selected region". Testen: `verify-scripting.ts`, `.qa-out/site/scripting.mjs`.
+
 ## Nog niet
 
-Rechten buiten het project, eigen vensters of knoppen uit een script, scripts die op een gebeurtenis draaien (bij opnemen,
+Rechten `engine`, `files` en `net`, eigen vensters of knoppen uit een script, scripts die op een gebeurtenis draaien (bij opnemen,
 bij openen), een script als effect op MIDI (zoals Logic Scripter), scripts delen via het account.

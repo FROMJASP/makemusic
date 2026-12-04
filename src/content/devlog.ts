@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.155.0",
+    title: "Scripts can follow playback and the selection",
+    items: [
+      "A script can now read where playback is, the tempo, the loop and which regions you selected, and it can play, stop, set the loop or change the selection. It asks first: put // @allow transport, selection at the top, and the first time you run it OhMyDAW asks whether it may. You can take that back in the Scripts list.",
+    ],
+    media: [{ src: "/devlog/script-perms.jpg", alt: "OhMyDAW asking whether a script may read and control playback" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.153.0",
     title: "ARA in VST3 and Audio Unit",
     items: [

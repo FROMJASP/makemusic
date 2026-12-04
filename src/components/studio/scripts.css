@@ -8,3 +8,4 @@
 .studio .hkpanel .scripts .scredit .btns .sp { flex: 1; }
 .studio .hkpanel .scripts .scrnote { color: var(--warn, #e5534b); font-size: 11px; }
 .studio .hkpanel .scripts .scradd { justify-self: start; margin-top: 6px; }
+.studio .hkpanel .scripts .scrperms { display: flex; gap: 6px; align-items: center; color: var(--ink3); font-size: 11px; }

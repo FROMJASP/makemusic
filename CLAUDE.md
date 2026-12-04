@@ -976,6 +976,10 @@ nooit een tweede.
   `ohmydaw` (API_SRC, als tekst zodat Node dezelfde code draait). `checkResult` controleert de uitkomst, dan één
   `update(..., "Script: <naam>")` (`runUserScript` in EditWindow, `ScriptHost.tsx` meldt zich via `setScriptHost` en luistert
   naar de toetsen). Een nieuwe API-functie: in API_SRC en de docs. Test: `scripts/verify-scripting.ts`, `.qa-out/site/scripting.mjs`.
+  **Scripts v2** (app 0.155.0): rechten met `// @allow transport, selection` (`requestedPerms`), eerste keer `askConfirm`, onthouden
+  in `UserScript.granted`, intrekken in het sneltoetsenvenster. Zonder recht geen functie in de API. Lezen is een momentopname
+  (`ScriptContext.transport`, `.selected`), handelingen (`ScriptAction`: play, stop, locate, loop, select) voert `runUserScript`
+  na afloop uit, gecontroleerd door `cleanActions`. Een nieuw recht: in `PERMS`, API_SRC, `cleanActions`, `SCR.perms` en de docs.
 - **ARA 2** (4-12-2026, app 0.151.0, alles in `docs/ara.md`; Melodyne, RX, VocAlign): een ARA-plug-in is het eerste
   insert van een spoor en ziet alle regions van dat spoor (playback regions), één document per spoor. `plugins/src/ara/`
   (`api.rs` de C-API van de Celemony SDK 2.3 in Rust, maten nagemeten; `doc.rs` het document: bronnen via memmap, model

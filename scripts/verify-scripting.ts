@@ -1,7 +1,7 @@
 // Controles voor de scripts (docs/scripting.md). Draait in `pnpm verify:theory`. Dezelfde API-code (API_SRC) als de
 // worker; verwachte uitkomsten met de hand.
 
-import { checkResult, cleanScripts, EXAMPLES, refused, runScriptHere, withKey, type ScriptContext } from "../src/lib/scripting";
+import { checkResult, cleanActions, cleanScripts, EXAMPLES, missingPerms, refused, requestedPerms, runScriptHere, withKey, type ScriptContext } from "../src/lib/scripting";
 import type { SongData } from "../src/lib/song";
 
 let failures = 0;
@@ -89,6 +89,23 @@ async function main() {
   const two = withKey(withKey(cleanScripts(undefined), "ex-number", "Mod+Alt+1"), "ex-colors", "Mod+Alt+1");
   check("een toets bij één script", two.filter((x) => x.key).map((x) => x.id), ["ex-colors"]);
   check("toets weg", withKey(two, "ex-colors", null).some((x) => x.key), false);
+
+  // v2: rechten. Een script vraagt ze bovenaan; zonder recht is de functie er niet.
+  check("rechten lezen", requestedPerms("// @allow transport, selection\nlog(1)"), { perms: ["transport", "selection"], unknown: [] });
+  check("onbekend recht", requestedPerms("//@allow net transport").unknown, ["net"]);
+  check("niet midden in een regel", requestedPerms("log('// @allow transport')").perms, []);
+  check("ontbrekend", missingPerms({ id: "x", name: "x", code: "// @allow transport, selection", granted: ["transport"] }), ["selection"]);
+  const tctx = (perms: ScriptContext["perms"]): ScriptContext => ({ ...ctx(["k"]), perms, transport: { playing: false, position: 2.5, seconds: 5, bpm: 120, loop: null }, selected: { regions: { g: ["r2"] }, clips: {} } });
+  r = await runScriptHere(`log(typeof ohmydaw.play, typeof ohmydaw.transport, typeof ohmydaw.select, typeof ohmydaw.selection.regions);`, song(), tctx([]));
+  check("zonder rechten geen transport of selectie", r.ok && r.logs, ["undefined undefined undefined undefined"]);
+  r = await runScriptHere(`ohmydaw.setLoop(2, 4); ohmydaw.locate(ohmydaw.transport.position); ohmydaw.play(); ohmydaw.select({ regions: ohmydaw.selection.regions, from: 2, to: 4 }); log(ohmydaw.transport.bpm);`, song(), tctx(["transport", "selection"]));
+  check("handelingen in volgorde", r.ok && [r.actions, r.logs], [[{ type: "loop", from: 2, to: 4 }, { type: "locate", bar: 2.5 }, { type: "play" }, { type: "select", from: 2, to: 4, regions: { g: ["r2"] } }], ["120"]]);
+  r = await runScriptHere(`ohmydaw.play();`, song(), tctx(["selection"]));
+  check("play zonder recht: fout", r.ok, false);
+  check("handelingen zonder recht vallen weg", cleanActions([{ type: "play" }, { type: "select", tracks: ["a"] }], ["selection"]), [{ type: "select", tracks: ["a"] }]);
+  check("rommel eruit", cleanActions([{ type: "locate", bar: "x" }, { type: "loop", from: 4, to: 2 }, { type: "boom" }, null], ["transport"]), []);
+  r = await runScriptHere(EXAMPLES.find((x) => x.id === "ex-loop")!.code, song(), tctx(["transport", "selection"]));
+  check("voorbeeld: lus om de gekozen region", r.ok && r.actions, [{ type: "loop", from: 1, to: 2 }, { type: "locate", bar: 1 }, { type: "play" }]);
 
   if (failures) {
     console.log(`scripts: ${failures} fout(en)`);
