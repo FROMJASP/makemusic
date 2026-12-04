@@ -9,7 +9,7 @@ export const users = pgTable("users", {
   /** Leeg bij een account dat alleen via Google of Discord inlogt. */
   passwordHash: text("password_hash"),
   /** Persoonlijke voorkeuren die met je meegaan naar elke computer (de indeling van de studio). */
-  prefs: jsonb("prefs").$type<{ layout?: unknown; workspaces?: unknown; templates?: unknown }>(),
+  prefs: jsonb("prefs").$type<{ layout?: unknown; workspaces?: unknown; templates?: unknown; presets?: unknown }>(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

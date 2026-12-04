@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.181.0",
+    title: "Presets for every effect",
+    items: [
+      "Every built-in effect now has a Presets button next to A/B, with a few starting points: a vocal compressor, a plate reverb, a slapback delay, a warm tape saturation and more.",
+      "Save your own settings as a preset, then rename or delete it. Signed in, your presets follow you to every computer.",
+      "The button shows which preset you are on, so you can tell at a glance when you have moved away from it.",
+    ],
+    media: [{ src: "/devlog/presets.jpg", alt: "The Compressor window with the Presets menu open: built-in presets, my presets, save, rename and delete" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.180.0",
     title: "Tremolo and Auto Filter",
     items: [

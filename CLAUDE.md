@@ -976,6 +976,13 @@ nooit een tweede.
   octaven, rate, q, spread, mix; TPT state-variable filter). In `modFx.ts` (`ModTrem`, `ModFilter`, `lfoWave`) en regel
   voor regel `engine/src/fx/modfx.rs` (`Voice::Trem`, `Voice::Filter`); units `lfoshape`, `filtertype`, `°`, `oct`, `Q`.
   Controles `verify-modfx.ts`, `verify:parity` variant `trem` (-118 dB), `.qa-out/site/tremolo.mjs` (`DEVLOG=1`).
+- **Presets voor effecten** (4-12-2026, app 0.181.0, alles in `docs/presets.md`; effectenlijst stap 6): knop in de kop van
+  FxWindow (`PresetButton`): ingebouwd (`BUILT_IN_PRESETS` in `src/lib/presets.ts`), eigen, Save preset…, Rename en
+  Delete (rood). Alleen `params`, nooit plug-in-toestand; de toonsoort van Tune blijft (`KEEP`). De knop toont welke
+  preset precies klopt (`matchPreset`, afgeleid). Regels zonder React in `src/lib/presetClean.ts` (ook de server);
+  eigen presets in `ohmydaw-presets`/`ohmydaw-presets-deleted` en met een account in `users.prefs.presets`
+  (`/api/prefs`, `mergePresets` zoals templates). Een nieuwe effectsoort: drie presets in `BUILT` erbij (verify-presets
+  eist het). Test: `scripts/verify-presets.ts`, `.qa-out/site/presets.mjs` (`DEVLOG=1`).
 - **A/B per insert** (3-12-2026, app 0.72.0, zoals Ableton 12.3): `src/lib/abCompare.ts` (`abSwitch`, `abSelect`,
   `abCopy`), `Effect.ab` = `{ on, other: { params, state } }`; wat klinkt blijft in `params`/`state`, dus motor, export en
   automation merken niets (freeze: `noState` slaat `ab` over). Kleine A|B plus kopieerknop in de kop van `FxWindow`
@@ -1994,6 +2001,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/zware-sessies.md` | plan (3-12-2026): 100+ mics en plug-ins soepel (per kanaal opnemen, streamen, alle kernen, plug-ins per keten) en de studio in de app; stappen 0 tot 9 |
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
 | `docs/saturate.md` | saturatie en distortie: soorten, oversampling (Kaiser-FIR, polyfase), vertraging, testen |
+| `docs/presets.md` | presets voor effecten: wat erin zit, KEEP, herkennen, opslag en samenvoegen, testen |
 | `docs/modfx.md` | chorus, flanger en phaser: parameters, de rekensom (LFO, vertraging, allpass), testen |
 | `docs/analyzer.md` | de analyzer: bron, spectrum, goniometer, correlatie en breedte, ballistiek |
 | `docs/eq.md` | de EQ met acht banden: parameters, rekenen in browser en motor, oude projecten omzetten, spectrum uit de motor |

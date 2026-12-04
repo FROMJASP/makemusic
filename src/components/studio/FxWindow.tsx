@@ -10,13 +10,18 @@ import { useDragWindow } from "./useDragWindow";
 import type { StudioDict } from "@/i18n/studio";
 import { EFFECTS, effectName, takesKey, type Effect } from "@/lib/effects";
 import { Select } from "./Select";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { VOICE } from "@/i18n/voice";
 import { autoId, useAutoValue } from "@/lib/autoLive";
 import { fxKey } from "@/lib/automation";
 import { abCopy, abSelect, abSide } from "@/lib/abCompare";
 import { AB } from "@/i18n/ab";
 import { EqEditor } from "./EqEditor";
+import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
+import { askConfirm, askText } from "./Dialog";
+import { applyPreset, deletePreset, presetsFor, pullPresets, renamePreset, savePreset, useOwnPresets } from "@/lib/presets";
+import { hasPresets } from "@/lib/presetClean";
+import { PRESETS } from "@/i18n/presets";
 
 export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, plugin, auto, keys, onLearn, learnFromSel }: {
   effect: Effect;
@@ -46,6 +51,7 @@ export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, 
     <div className={`fxwin${effect.type === "eq" ? " eqwin" : ""}`} role="dialog" aria-label={effectName(effect, s.fxNames)} style={win.style}>
       <div className="wt" {...win.handle}>
         <span>{strip}: {effectName(effect, s.fxNames)}</span>
+        {hasPresets(effect.type) && <PresetButton effect={effect} onChange={onChange} />}
         <AbSwitch effect={effect} onAb={onAb ?? ((op) => onChange(op === "copy" ? abCopy(effect) : abSelect(effect, op)))} />
         <button className="b dark" onClick={onClose} aria-label={s.close}>×</button>
       </div>
@@ -176,6 +182,54 @@ function FxParam({ label, p, value, disabled, fmt, auto, onChange }: {
 }
 
 /** A|B en kopiëren, klein in de kop van het venster (zoals Ableton 12.3). */
+/** Presets (docs/presets.md): de naam van de preset die precies klopt, klik opent ingebouwd, eigen en bewaren. */
+function PresetButton({ effect, onChange }: { effect: Effect; onChange(e: Effect): void }) {
+  const own = useOwnPresets();
+  const ctx = useContextMenu();
+  useEffect(() => void pullPresets(), []);
+  const { builtIn, mine, current } = presetsFor(effect, own);
+  const items = (): MenuItem[] => {
+    const row = (p: (typeof builtIn)[number]): MenuItem => ({ label: p.name, checked: current?.id === p.id, onClick: () => onChange(applyPreset(effect, p)) });
+    const out: MenuItem[] = [{ kind: "title", label: PRESETS.builtIn }, ...builtIn.map(row)];
+    if (mine.length) out.push({ kind: "title", label: PRESETS.mine }, ...mine.map(row));
+    out.push({ kind: "sep" }, {
+      label: PRESETS.save,
+      onClick: async () => {
+        const name = await askText(PRESETS.saveAsk, { title: PRESETS.save, ok: PRESETS.saveOk });
+        if (name?.trim()) savePreset(name, effect);
+      },
+    });
+    if (current && !current.builtIn) {
+      const p = current;
+      out.push(
+        {
+          label: PRESETS.rename(p.name),
+          onClick: async () => {
+            const name = await askText(PRESETS.renameAsk, { title: PRESETS.rename(p.name), value: p.name, ok: PRESETS.renameOk });
+            if (name?.trim()) renamePreset(p.id, name);
+          },
+        },
+        {
+          label: PRESETS.del(p.name),
+          onClick: async () => {
+            if (await askConfirm(PRESETS.delAsk(p.name), { title: PRESETS.del(p.name), ok: PRESETS.delOk, danger: true })) deletePreset(p.id);
+          },
+        },
+      );
+    }
+    return out;
+  };
+  return (
+    <span className="fxpre" onPointerDown={(e) => e.stopPropagation()}>
+      <button className={current ? "on" : ""} title={PRESETS.title} aria-label={PRESETS.title} onClick={(e) => ctx.open(e, items())}>
+        <span>{current?.name ?? PRESETS.none}</span>
+        <svg viewBox="0 0 8 8" width="7" height="7" aria-hidden><path d="M1 2.5 4 5.5 7 2.5" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>
+      </button>
+      <ContextMenu menu={ctx.menu} onClose={ctx.close} />
+    </span>
+  );
+}
+
 export function AbSwitch({ effect, onAb }: { effect: Effect; onAb: (op: "a" | "b" | "copy") => void }) {
   const on = abSide(effect);
   const off = on === "a" ? "B" : "A";
