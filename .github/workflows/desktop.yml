@@ -10,11 +10,11 @@ on:
     tags: ["desktop-*"]
 
 # Sessies taggen soms snel na elkaar; elke nieuwere versie bevat de oudere. Eén build
-# tegelijk, en een nieuwe tag vervangt wat nog wacht of loopt, zodat de nieuwste
-# versie niet een uur achter oudere builds in de wachtrij staat (4-12-2026).
+# tegelijk; een lopende build maakt altijd af (anders komt er bij elk kwartier een tag
+# nooit een release), en van de wachtende blijft alleen de nieuwste over (4-12-2026).
 concurrency:
   group: desktop-release
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
