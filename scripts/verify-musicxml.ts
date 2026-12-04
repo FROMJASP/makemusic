@@ -1,0 +1,182 @@
+// Controles voor MusicXML (src/lib/notation/musicxml.ts, stap 4 van docs/notatie.md). Draait in `pnpm verify:theory`.
+// Elke verwachting met de hand uitgeschreven: divisions 48 per kwartnoot, dus een kwart is 48, een halve 96, een hele
+// maat 4/4 192, een triool-achtste 16.
+
+import { strToU8, zipSync } from "fflate";
+import { fifthsOf, keyOfFifths, readMusicXml, readMxl, writeMusicXml, type XmlIn, type XmlNote, type XmlPartIn } from "../src/lib/notation/musicxml";
+import type { Key } from "../src/lib/theory";
+
+let failures = 0;
+function check(name: string, actual: unknown, expected: unknown) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a !== e) {
+    failures++;
+    console.log(`FOUT  ${name}\n      verwacht: ${e}\n      gekregen: ${a}`);
+  }
+}
+
+const C: Key = { tonic: "C", mode: "major" };
+const G: Key = { tonic: "G", mode: "major" };
+const bars44 = (n: number) => Array.from({ length: n }, (_, i) => ({ start: i * 4, len: 4, num: 4, den: 4 }));
+const song = (parts: XmlPartIn[], key = C, n = 1): XmlIn => ({ title: "Test", bars: bars44(n), keyAt: () => key, tempos: [{ q: 0, bpm: 120 }], parts });
+const nt = (id: string, pitch: number, start: number, length: number, extra: Partial<XmlNote> = {}): XmlNote => ({ id, pitch, start, length, ...extra });
+
+// Een eigen, losse samenvatting van elke <note>, zodat de controle niet de lezer van de code gebruikt.
+const tag = (s: string, t: string) => s.match(new RegExp(`<${t}>([^<]*)</${t}>`))?.[1];
+function summary(xml: string): string[] {
+  return [...xml.matchAll(/<note[ >][\s\S]*?<\/note>/g)].map(([n]) => {
+    const parts: string[] = [];
+    if (n.includes("<chord/>")) parts.push("+");
+    if (n.includes("<rest")) parts.push("rest");
+    else {
+      const alter = Number(tag(n, "alter") ?? 0);
+      parts.push(`${tag(n, "step")}${alter > 0 ? "#".repeat(alter) : "b".repeat(-alter)}${tag(n, "octave")}`);
+    }
+    parts.push(tag(n, "duration")!);
+    parts.push(n.includes('measure="yes"') ? "measure" : tag(n, "type")!);
+    if (n.includes("<dot/>")) parts.push("dot");
+    if (tag(n, "accidental")) parts.push(`acc:${tag(n, "accidental")}`);
+    for (const [, t] of n.matchAll(/<tie type="(\w+)"\/>/g)) parts.push(`tie:${t}`);
+    if (n.includes("<time-modification>")) parts.push("3:2");
+    if (tag(n, "staff")) parts.push(`staff${tag(n, "staff")}`);
+    if (tag(n, "fret")) parts.push(`tab${tag(n, "string")}/${tag(n, "fret")}`);
+    return parts.join(" ");
+  });
+}
+
+// 1. C D E in C majeur, twee maten: de tweede is een hele-maat-rust.
+let xml = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("a", 60, 0, 1), nt("b", 62, 1, 1), nt("c", 64, 2, 2)] }], C, 2));
+check("C D E en een lege maat", summary(xml), ["C4 48 quarter", "D4 48 quarter", "E4 96 half", "rest 192 measure"]);
+check("divisions 48", tag(xml, "divisions"), "48");
+check("C majeur: geen voortekens", [tag(xml, "fifths"), tag(xml, "mode")], ["0", "major"]);
+check("maatsoort 4/4", [tag(xml, "beats"), tag(xml, "beat-type")], ["4", "4"]);
+check("G-sleutel op de tweede lijn", [tag(xml, "sign"), tag(xml, "line")], ["G", "2"]);
+check("tempo 120", [tag(xml, "per-minute"), xml.includes('<sound tempo="120"/>')], ["120", true]);
+check("naam van de part", xml.includes('<score-part id="P1"><part-name>Keys</part-name></score-part>'), true);
+
+// 2. G majeur: F# staat in de voortekening (geen teken), F krijgt een herstellingsteken; daarna een halve rust.
+xml = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("a", 66, 0, 1), nt("b", 65, 1, 1)] }], G));
+check("G majeur: F# zonder teken, F met herstel", summary(xml), ["F#4 48 quarter", "F4 48 quarter acc:natural", "rest 96 half"]);
+check("G majeur: een kruis", tag(xml, "fifths"), "1");
+
+// 3. Een noot over de maatstreep: rusten ervoor (halve en kwart, geen gepunteerde rust), boog, rusten erna.
+xml = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("a", 60, 3, 2)] }], C, 2));
+check("boog over de maatstreep", summary(xml), ["rest 96 half", "rest 48 quarter", "C4 48 quarter tie:start", "C4 48 quarter tie:stop", "rest 48 quarter", "rest 96 half"]);
+
+// 4. Triool-achtsten op de eerste tel: elk 16 (een derde kwart), geschreven als achtste met 3:2.
+xml = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("a", 60, 0, 1 / 3), nt("b", 62, 1 / 3, 1 / 3), nt("c", 64, 2 / 3, 1 / 3)] }]));
+check("triool", summary(xml), ["C4 16 eighth 3:2", "D4 16 eighth 3:2", "E4 16 eighth 3:2", "rest 48 quarter", "rest 96 half"]);
+
+// 5. Akkoord C E G als hele noot: de tweede en derde met <chord/>.
+xml = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("a", 60, 0, 4), nt("b", 64, 0, 4), nt("c", 67, 0, 4)] }]));
+check("akkoord", summary(xml), ["C4 192 whole", "+ E4 192 whole", "+ G4 192 whole"]);
+
+// 6. Gepunteerde kwart en een achtste.
+xml = writeMusicXml(song([{ id: "p", name: "Keys", notes: [nt("a", 60, 0, 1.5), nt("b", 62, 1.5, 0.5), nt("c", 64, 2, 2)] }]));
+check("gepunteerde kwart", summary(xml), ["C4 72 quarter dot", "D4 24 eighth", "E4 96 half"]);
+
+// 7. Tab: gitaar (sleutel G 8vb), C4 op de B-snaar fret 1, stemming van laag naar hoog, capo.
+xml = writeMusicXml(song([{ id: "p", name: "Guitar", notes: [nt("a", 60, 0, 4)], score: { tab: "with" } }]));
+check("tab: snaar en fret", summary(xml), ["C4 192 whole tab2/1"]);
+check("gitaarsleutel: G, een octaaf lager", [tag(xml, "sign"), tag(xml, "clef-octave-change")], ["G", "-1"]);
+check(
+  "stemming: lijn 1 is de lage E",
+  [...xml.matchAll(/<staff-tuning line="(\d)"><tuning-step>(\w)<\/tuning-step><tuning-octave>(\d)<\/tuning-octave><\/staff-tuning>/g)].map((m) => `${m[1]}:${m[2]}${m[3]}`),
+  ["1:E2", "2:A2", "3:D3", "4:G3", "5:B3", "6:E4"],
+);
+xml = writeMusicXml(song([{ id: "p", name: "Guitar", notes: [nt("a", 62, 0, 4)], score: { tab: "with", capo: 2 } }]));
+check("capo 2: D4 op de B-snaar fret 1 vanaf de capo", [summary(xml)[0], tag(xml, "capo")], ["D4 192 whole tab2/1", "2"]);
+
+// 8. Piano: twee balken, de linkerhand na een backup van een hele maat.
+xml = writeMusicXml(song([{ id: "p", name: "Piano", notes: [nt("a", 72, 0, 4), nt("b", 48, 0, 4)], score: { staff: "grand" } }]));
+check("piano: twee balken", summary(xml), ["C5 192 whole staff1", "C3 192 whole staff2"]);
+check("piano: staves, backup, F-sleutel", [tag(xml, "staves"), xml.includes("<backup><duration>192</duration></backup>"), xml.includes('<clef number="2"><sign>F</sign><line>4</line></clef>')], ["2", true, true]);
+
+// 9. Toonsoorten.
+check("E majeur: vier kruisen", fifthsOf({ tonic: "E", mode: "major" }), 4);
+check("Eb mineur: zes mollen", fifthsOf({ tonic: "Eb", mode: "minor" }), -6);
+check("-3 mineur is C mineur", keyOfFifths(-3, "minor"), { tonic: "C", mode: "minor" });
+check("2 majeur is D majeur", keyOfFifths(2, "major"), { tonic: "D", mode: "major" });
+
+// 10. Lezen, met de hand geschreven zoals andere programma's het doen: divisions 2, F majeur, 3/4, tempo 90.
+// Maat 1: Bb4 met D5 erbij (akkoord), een rust, A4 met boog; maat 2: A4 (vervolg van de boog, een halve), G4.
+const handXml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <movement-title>Hand</movement-title>
+  <part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>2</divisions><key><fifths>-1</fifths><mode>major</mode></key><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <direction placement="above"><direction-type><words>Calm</words></direction-type><sound tempo="90"/></direction>
+      <note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type></note>
+      <note><chord/><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type></note>
+      <note><rest/><duration>2</duration><voice>1</voice><type>quarter</type></note>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>2</duration><tie type="start"/><voice>1</voice><type>quarter</type><notations><tied type="start"/></notations></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><tie type="stop"/><voice>1</voice><type>half</type><notations><tied type="stop"/></notations></note>
+      <note><grace/><pitch><step>C</step><octave>5</octave></pitch><voice>1</voice><type>eighth</type></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>`;
+let read = readMusicXml(handXml);
+const brief = (ns: XmlNote[]) => ns.map((n) => [n.pitch, n.start, n.length, n.spell, n.tab ? `${n.tab.s}/${n.tab.f}` : null]);
+check("lezen: titel, tempo, maatsoort, toonsoort", [read.title, read.bpm, read.meters, read.keys], ["Hand", 90, [{ bar: 0, num: 3, den: 4 }], [{ bar: 0, key: { tonic: "F", mode: "major" } }]]);
+// Bb4 = 70 (B is letter 6), D5 = 74 (letter 1), A4 = 69 van tel 2 drie tellen lang (letter 5), G4 = 67 op tel 5 (letter 4).
+check("lezen: noten, akkoord, boog, versiering weg", brief(read.parts[0].notes), [[70, 0, 1, 6, null], [74, 0, 1, 1, null], [69, 2, 3, 5, null], [67, 5, 1, 4, null]]);
+check("lezen: naam en balk", [read.parts[0].name, read.parts[0].score], ["Flute", { staff: "treble" }]);
+
+// 11. Lezen: piano met backup, en een opmaat van één tel (de volgende maat begint dan op tel 1).
+read = readMusicXml(`<score-partwise><part-list><score-part id="A"><part-name>Piano</part-name></score-part></part-list><part id="A">
+  <measure number="0" implicit="yes"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+    <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><staff>1</staff></note></measure>
+  <measure number="1"><note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><staff>1</staff></note>
+    <backup><duration>4</duration></backup>
+    <note><pitch><step>C</step><alter>1</alter><octave>3</octave></pitch><duration>4</duration><voice>5</voice><staff>2</staff></note></measure>
+</part></score-partwise>`);
+// G4 op 0; C#3 (49) en C5 (72) op 1, vier tellen.
+check("lezen: opmaat en twee balken", [brief(read.parts[0].notes), read.parts[0].score], [[[67, 0, 1, 4, null], [49, 1, 4, 0, null], [72, 1, 4, 0, null]], { staff: "grand" }]);
+
+// 12. Lezen: tab met stemming en capo; standaardstemming wordt herkend.
+read = readMusicXml(`<score-partwise><part-list><score-part id="G"><part-name>Gtr</part-name></score-part></part-list><part id="G"><measure number="1">
+  <attributes><divisions>1</divisions><clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef><staff-details><staff-lines>6</staff-lines>
+  <staff-tuning line="1"><tuning-step>E</tuning-step><tuning-octave>2</tuning-octave></staff-tuning><staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+  <staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>3</tuning-octave></staff-tuning><staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+  <staff-tuning line="5"><tuning-step>B</tuning-step><tuning-octave>3</tuning-octave></staff-tuning><staff-tuning line="6"><tuning-step>E</tuning-step><tuning-octave>4</tuning-octave></staff-tuning>
+  <capo>2</capo></staff-details></attributes>
+  <note><pitch><step>B</step><octave>3</octave></pitch><duration>4</duration><notations><technical><string>3</string><fret>2</fret></technical></notations></note>
+</measure></part></score-partwise>`);
+// B3 = 59 = G-snaar (55) + capo 2 + fret 2.
+check("lezen: tab, stemming, capo", [brief(read.parts[0].notes), read.parts[0].score], [[[59, 0, 4, 6, "3/2"]], { staff: "guitar", tab: "with", tuning: "standard", capo: 2 }]);
+
+// 13. Heen en terug: piano met akkoord en linkerhand, gitaar met een eigen spelling (Gb) en een eigen tab.
+const rt = song(
+  [
+    { id: "p", name: "Piano", notes: [nt("a", 60, 0, 2), nt("b", 64, 0, 2), nt("c", 67, 0, 2), nt("d", 57, 2, 2)], score: { staff: "grand" } },
+    { id: "g", name: "Guitar", notes: [nt("e", 40, 0, 1), nt("f", 54, 1, 1, { spell: 4 }), nt("h", 59, 2, 2, { tab: { s: 3, f: 4 } })], score: { tab: "with" } },
+  ],
+  C,
+  2,
+);
+read = readMusicXml(writeMusicXml(rt));
+check("rondgang: titel en tempo", [read.title, read.bpm], ["Test", 120]);
+// C E G (letters 0 2 4) en A3 (letter 5) op tel 2.
+check("rondgang: piano", brief(read.parts[0].notes), [[60, 0, 2, 0, null], [64, 0, 2, 2, null], [67, 0, 2, 4, null], [57, 2, 2, 5, null]]);
+// E2 open op de lage E; Gb3 (54) als G (letter 4) op de D-snaar fret 4; B3 houdt zijn eigen G-snaar fret 4.
+check("rondgang: gitaar met spelling en tab", brief(read.parts[1].notes), [[40, 0, 1, 2, "6/0"], [54, 1, 1, 4, "4/4"], [59, 2, 2, 6, "3/4"]]);
+check("rondgang: balken", [read.parts[0].score, read.parts[1].score], [{ staff: "grand" }, { staff: "guitar", tab: "with", tuning: "standard" }]);
+
+// 14. .mxl: de partituur via META-INF/container.xml.
+const zip = zipSync({
+  "META-INF/container.xml": strToU8('<?xml version="1.0"?><container><rootfiles><rootfile full-path="music/song.musicxml" media-type="application/vnd.recordare.musicxml+xml"/></rootfiles></container>'),
+  "music/song.musicxml": strToU8(handXml),
+});
+check(".mxl uitpakken", readMxl(zip), handXml);
+
+if (failures) {
+  console.log(`\nmusicxml: ${failures} FOUT`);
+  process.exit(1);
+}
+console.log("musicxml: alles klopt");

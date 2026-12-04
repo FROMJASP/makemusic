@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.158.0",
+    title: "MusicXML in and out",
+    items: [
+      "Drag a MusicXML file (.musicxml, .xml or .mxl) onto a track and every part becomes a MIDI clip, with its spelling, clef and guitar tab. In an empty project the tempo, time signature and key come along.",
+      "Export as MusicXML from the project menu writes every MIDI track as a part, exactly as the score shows it, ready for MuseScore, Dorico, Sibelius or Guitar Pro.",
+    ],
+    media: [{ src: "/devlog/musicxml.jpg", alt: "A guitar part imported from MusicXML, in F major and 3/4 with tab" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.157.0",
     title: "Tab for guitar and bass",
     items: [

@@ -110,11 +110,18 @@ gespeelde noot die 7 ms te vroeg was, blijft 7 ms te vroeg tot je hem aanraakt o
 
 ## MusicXML en Guitar Pro
 
-- **MusicXML 4.0** (W3C Community Final Specification Agreement: vrij te implementeren). Eigen schrijver en lezer
-  (`src/lib/notation/musicxml.ts`, de XML-lezer van `dawproject.ts` hergebruiken). Export: een part per spoor met
-  MIDI-blokken, `divisions` uit de kleinste waarde, spelling, sleutel, voortekening, maatsoort, tempo, tab als
-  `<technical><string><fret>`. Import: een nieuw spoor per part met één MIDI-blok, spelling en tab per noot mee.
-  Ook `.mxl` (zip). Rondgang in `verify:theory`.
+- **MusicXML 4.0** (W3C Community Final Specification Agreement: vrij te implementeren; gebouwd, zie CLAUDE.md).
+  Eigen schrijver en lezer (`src/lib/notation/musicxml.ts`, de XML-lezer van `dawproject.ts`; tekst van bladeren via
+  `withText`). Export (titelmenu, "Export as MusicXML…"): een part per spoor met MIDI-blokken (geen drumkit), precies
+  zoals de editor het tekent (`buildScore`: spelling, weergave-kwantiseren, bogen, rusten, triolen), `divisions` 48
+  (dekt 1/64, triolen tot 1/32 en punten), sleutel, voortekening en maatsoort met hun wisselingen, tempo (geen ramps),
+  aanslag als `dynamics`, tab als `<technical><string><fret>` met de stemming in `<staff-details>`. De fret telt vanaf
+  de capo, zoals in de editor; tab staat op de notenbalk zelf, niet als tweede TAB-balk. Import (slepen op een spoor
+  of + New track): per part een MIDI-blok, de eerste op dit spoor, de rest op nieuwe sporen, met balk, tab en
+  spelling (`Note.spell` is de letter uit het bestand). Een leeg project op maat 1 neemt tempo, maatsoort en toonsoort
+  over. Bogen worden één noot, akkoorden, backup en forward, opmaat; versieringsnoten vallen weg; score-timewise niet.
+  Ook `.mxl` (zip, via `META-INF/container.xml`). Controles en rondgang in `scripts/verify-musicxml.ts`, headless
+  `.qa-out/site/musicxml.mjs`.
 - **Guitar Pro**: er is geen openbare specificatie. GP3 tot GP5 zijn binair, GP6 (`.gpx`) een eigen compressie,
   GP7 en GP8 (`.gp`) een zip met `Content/score.gpif` (XML). alphaTab (MPL-2.0) leest ze allemaal en schrijft GP7.
   MPL-2.0 is copyleft per bestand en mag naast AGPL; alleen gewijzigde alphaTab-bestanden zouden open moeten (dat
@@ -130,7 +137,7 @@ gespeelde noot die 7 ms te vroeg was, blijft 7 ms te vroeg tot je hem aanraakt o
    Weergave-instellingen per spoor. Tests: `verify-notation.ts`, headless `score.mjs`.
 3. Tab (gebouwd, zie CLAUDE.md): snaar en fret per noot, kiezen en aanpassen, stemming en capo. Tests: `verify-tab.ts`,
    headless `tab.mjs`.
-4. MusicXML heen en terug; daarna Guitar Pro via alphaTab als het klopt.
+4. MusicXML heen en terug (gebouwd); daarna Guitar Pro via alphaTab als het klopt.
 
 Nog niet: meer stemmen per balk (anders dan akkoorden), dynamiek en articulatietekens (de expression map van het
 spoor kan dat later leveren), liedtekst onder de noten (Notes-paneel), drumnotatie, afdrukken naar PDF.

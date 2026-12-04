@@ -20,8 +20,8 @@ import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { clipBars, keySigSteps, ledgers, pitchAtStep, type Clef, type StaffKind } from "@/lib/notation/layout";
 import { buildScore, moveDiatonic, Q_CHOICES, scoreSettings, type StaffEvent, type TrackScore } from "@/lib/notation/score";
 import { spellPitch, spelledName, withLetter } from "@/lib/notation/spell";
-import { assignTab, defaultTuning, MAX_FRET, otherString, stringPitches } from "@/lib/notation/tab";
-import { TUNINGS, tuningById } from "@/lib/tunings";
+import { assignTab, defaultTuning, effectiveStaff, MAX_FRET, otherString, stringPitches } from "@/lib/notation/tab";
+import { TUNINGS } from "@/lib/tunings";
 import "./score.css";
 
 type KeySeg = { from: number; to: number; key: Key };
@@ -131,8 +131,7 @@ export function ScoreEditor({
   const tabMode = score.tab;
   const tuning = score.tuning ?? defaultTuning(score.staff);
   // Met tab en een balk op Auto: de sleutel van het instrument (gitaar en bas klinken een octaaf lager), zoals Guitar Pro.
-  const inst = tuningById(tuning).instrument;
-  const staffKind = score.staff ?? (tabMode ? (inst === "bass" ? "bassGuitar" : inst === "guitar" ? "guitar" : "treble") : undefined);
+  const staffKind = effectiveStaff(score);
   const staves = buildScore(scoreIn, bars, keyAt, staffKind, set);
   const strings = stringPitches(tuning);
   const capo = score.capo ?? 0;

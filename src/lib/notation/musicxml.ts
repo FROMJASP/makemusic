@@ -1,0 +1,391 @@
+// MusicXML 4.0 heen en terug (stap 4 van docs/notatie.md). Geen React; de controles staan met de hand uitgeschreven in
+// scripts/verify-musicxml.ts.
+//
+// Schrijven: een part per spoor met MIDI-blokken, gerekend zoals de notatie-editor het tekent (buildScore: spelling,
+// weergave-kwantiseren, bogen, rusten, triolen), dus wat je in de editor ziet staat in het bestand. Divisions 48 per
+// kwartnoot (dekt 1/64, triolen tot 1/32 en punten). Tab als <technical><string><fret>, de stemming en capo in
+// <staff-details>; de fret telt vanaf de capo, zoals in de editor.
+// Lezen: score-partwise (ook uit .mxl), noten met hun spelling (`spell`), bogen worden één noot, akkoorden, backup en
+// forward, meerdere balken, sleutel, voortekening, maatsoort en tempo. Versieringsnoten (grace) vallen weg.
+
+import { unzipSync, strFromU8 } from "fflate";
+import type { Key } from "../theory";
+import { TUNINGS, noteToMidi } from "../tunings";
+import type { ScoreBar } from "./rhythm";
+import { buildScore, scoreSettings, type TrackScore } from "./score";
+import { signatureAlters } from "./spell";
+import type { StaffKind } from "./layout";
+import { assignTab, defaultTuning, effectiveStaff, stringPitches, type TabPos } from "./tab";
+import { parseXml, type El } from "../dawproject";
+
+export const DIVISIONS = 48;
+const LETTERS = "CDEFGAB";
+const LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
+
+export interface XmlNote {
+  id: string;
+  pitch: number;
+  /** Kwartnoten vanaf het begin van het stuk. */
+  start: number;
+  length: number;
+  vel?: number;
+  spell?: number;
+  tab?: TabPos;
+}
+
+export interface XmlPartIn {
+  id: string;
+  name: string;
+  notes: XmlNote[];
+  score?: TrackScore;
+}
+
+export interface XmlIn {
+  title: string;
+  /** De maten van het stuk, in kwartnoten. */
+  bars: ScoreBar[];
+  keyAt(q: number): Key;
+  /** Tempo per plek in kwartnoten (de eerste op 0). */
+  tempos: { q: number; bpm: number }[];
+  parts: XmlPartIn[];
+}
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const el = (tag: string, kids: string | string[] = "", attrs = "") => {
+  const body = Array.isArray(kids) ? kids.join("") : kids;
+  return body === "" ? `<${tag}${attrs}/>` : `<${tag}${attrs}>${body}</${tag}>`;
+};
+
+/** Kruisen (positief) of mollen (negatief) van een toonsoort. */
+export const fifthsOf = (key: Key) => signatureAlters(key).reduce((a, b) => a + b, 0);
+
+const MAJ = ["Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#"];
+const MIN = ["Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#", "G#", "D#", "A#"];
+/** De toonsoort bij een voortekening (-7 tot 7). */
+export function keyOfFifths(fifths: number, mode: string | undefined): Key {
+  const f = Math.max(-7, Math.min(7, Math.round(fifths)));
+  return mode === "minor" ? { tonic: MIN[f + 7], mode: "minor" } : { tonic: MAJ[f + 7], mode: "major" };
+}
+
+const DOTTED = [6, 3, 1.5, 0.75, 0.375, 0.1875, 0.09375];
+const isDotted = (d: number) => DOTTED.some((v) => Math.abs(v - d) < 1e-6);
+const TYPES: [number, string][] = [[4, "whole"], [2, "half"], [1, "quarter"], [0.5, "eighth"], [0.25, "16th"], [0.125, "32nd"], [0.0625, "64th"]];
+const typeOf = (dur: number) => {
+  const base = isDotted(dur) ? (dur * 2) / 3 : dur;
+  return (TYPES.find(([v]) => Math.abs(v - base) < 1e-6) ?? TYPES[TYPES.length - 1])[1];
+};
+const ACC: Record<string, string> = { "#": "sharp", b: "flat", n: "natural", "##": "double-sharp", bb: "flat-flat" };
+const CLEF: Record<string, [string, number, number]> = {
+  treble: ["G", 2, 0],
+  bass: ["F", 4, 0],
+  treble8vb: ["G", 2, -1],
+  bass8vb: ["F", 4, -1],
+};
+const dur = (q: number) => String(Math.round(q * DIVISIONS));
+
+/** Het hele stuk als MusicXML (score-partwise 4.0). */
+export function writeMusicXml(inp: XmlIn): string {
+  const parts = inp.parts.map((p, pi) => {
+    const set = scoreSettings(p.score);
+    const kind = effectiveStaff(p.score);
+    const staves = buildScore(p.notes, inp.bars, inp.keyAt, kind, set);
+    const byId = new Map(p.notes.map((n) => [n.id, n]));
+    const tuning = p.score?.tuning ?? defaultTuning(p.score?.staff);
+    const strings = stringPitches(tuning);
+    const capo = p.score?.capo ?? 0;
+    const tabOf = p.score?.tab ? assignTab(p.notes, strings, capo) : null;
+    const measures = inp.bars.map((b, bi) => {
+      const out: string[] = [];
+      const key = inp.keyAt(b.start);
+      const prevKey = bi ? inp.keyAt(inp.bars[bi - 1].start) : null;
+      const keyNew = !prevKey || fifthsOf(prevKey) !== fifthsOf(key) || prevKey.mode !== key.mode;
+      const meterNew = !bi || inp.bars[bi - 1].num !== b.num || inp.bars[bi - 1].den !== b.den;
+      const attrs: string[] = [];
+      if (!bi) attrs.push(el("divisions", String(DIVISIONS)));
+      if (keyNew) attrs.push(el("key", [el("fifths", String(fifthsOf(key))), el("mode", key.mode)]));
+      if (meterNew) attrs.push(el("time", [el("beats", String(b.num)), el("beat-type", String(b.den))]));
+      if (!bi) {
+        if (staves.length > 1) attrs.push(el("staves", String(staves.length)));
+        staves.forEach((st, si) => {
+          const [sign, line, oct] = CLEF[st.clef];
+          attrs.push(el("clef", [el("sign", sign), el("line", String(line)), oct ? el("clef-octave-change", String(oct)) : ""], staves.length > 1 ? ` number="${si + 1}"` : ""));
+        });
+        if (tabOf) {
+          // Snaren van laag (lijn 1) naar hoog, zoals MusicXML ze telt.
+          const lines = [...strings].reverse().map((m, k) => {
+            const sp = midiSpelling(m);
+            return el("staff-tuning", [el("tuning-step", sp.step), sp.alter ? el("tuning-alter", String(sp.alter)) : "", el("tuning-octave", String(sp.octave))], ` line="${k + 1}"`);
+          });
+          attrs.push(el("staff-details", [...lines, capo ? el("capo", String(capo)) : ""]));
+        }
+      }
+      if (attrs.length) out.push(el("attributes", attrs));
+      for (const t of inp.tempos) {
+        if (t.q < b.start - 1e-6 || t.q >= b.start + b.len - 1e-6) continue;
+        const bpm = Math.round(t.bpm * 1000) / 1000;
+        out.push(
+          el(
+            "direction",
+            [
+              el("direction-type", el("metronome", [el("beat-unit", "quarter"), el("per-minute", String(bpm))])),
+              t.q > b.start + 1e-6 ? el("offset", dur(t.q - b.start)) : "",
+              el("sound", "", ` tempo="${bpm}"`),
+            ],
+            ' placement="above"',
+          ),
+        );
+      }
+      staves.forEach((st, si) => {
+        if (si) out.push(el("backup", el("duration", dur(b.len))));
+        const voice = si ? "5" : "1";
+        const staffTag = staves.length > 1 ? el("staff", String(si + 1)) : "";
+        for (const e of st.bars[bi]) {
+          if (!e.heads.length) {
+            out.push(
+              el("note", [
+                el("rest", "", e.bar ? ' measure="yes"' : ""),
+                el("duration", dur(e.len)),
+                el("voice", voice),
+                e.bar ? "" : el("type", typeOf(e.dur)),
+                !e.bar && isDotted(e.dur) ? "<dot/>" : "",
+                e.tuplet !== undefined ? el("time-modification", [el("actual-notes", "3"), el("normal-notes", "2")]) : "",
+                staffTag,
+              ]),
+            );
+            continue;
+          }
+          e.heads.forEach((h, j) => {
+            const ties = [e.cont ? '<tie type="stop"/>' : "", e.tie ? '<tie type="start"/>' : ""].join("");
+            const tied = [e.cont ? '<tied type="stop"/>' : "", e.tie ? '<tied type="start"/>' : ""].join("");
+            const pos = tabOf?.get(h.id);
+            const n = byId.get(h.id);
+            out.push(
+              el("note", [
+                j ? "<chord/>" : "",
+                el("pitch", [el("step", LETTERS[h.spelled.letter]), h.spelled.alter ? el("alter", String(h.spelled.alter)) : "", el("octave", String(h.spelled.octave))]),
+                el("duration", dur(e.len)),
+                ties,
+                el("voice", voice),
+                el("type", typeOf(e.dur)),
+                isDotted(e.dur) ? "<dot/>" : "",
+                h.acc ? el("accidental", ACC[h.acc]) : "",
+                e.tuplet !== undefined ? el("time-modification", [el("actual-notes", "3"), el("normal-notes", "2")]) : "",
+                staffTag,
+                tied || pos ? el("notations", [tied, pos ? el("technical", [el("string", String(pos.s)), el("fret", String(pos.f))]) : ""]) : "",
+              ], n?.vel && n.vel !== 90 && !e.cont ? ` dynamics="${Math.round((n.vel / 90) * 10000) / 100}"` : ""),
+            );
+          });
+        }
+      });
+      return el("measure", out, ` number="${bi + 1}"`);
+    });
+    return el("part", measures, ` id="P${pi + 1}"`);
+  });
+  const list = inp.parts.map((p, pi) => el("score-part", el("part-name", esc(p.name)), ` id="P${pi + 1}"`));
+  return (
+    '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n' +
+    '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n' +
+    el(
+      "score-partwise",
+      [
+        el("work", el("work-title", esc(inp.title))),
+        el("identification", el("encoding", el("software", "OhMyDAW"))),
+        el("part-list", list),
+        ...parts,
+      ],
+      ' version="4.0"',
+    ) +
+    "\n"
+  );
+}
+
+/** Een toonhoogte als letter met kruis (voor de stemming van de snaren). */
+function midiSpelling(m: number): { step: string; alter: number; octave: number } {
+  const pc = ((m % 12) + 12) % 12;
+  const idx = LETTER_PC.indexOf(pc);
+  const letter = idx >= 0 ? idx : LETTER_PC.indexOf(pc - 1);
+  return { step: LETTERS[letter], alter: idx >= 0 ? 0 : 1, octave: Math.floor(m / 12) - 1 };
+}
+
+// ------------------------------------------------------------------------------------------------ lezen
+
+export interface XmlPartOut {
+  name: string;
+  notes: XmlNote[];
+  score: TrackScore;
+}
+
+export interface XmlOut {
+  title?: string;
+  bpm?: number;
+  /** Maatsoort per maat (vanaf 0) waar hij verandert. */
+  meters: { bar: number; num: number; den: number }[];
+  keys: { bar: number; key: Key }[];
+  parts: XmlPartOut[];
+}
+
+const kid = (e: El | undefined, tag: string) => e?.c.find((c) => c.tag === tag);
+const kids = (e: El | undefined, tag: string) => e?.c.filter((c) => c.tag === tag) ?? [];
+/** De tekst van een element. parseXml bewaart geen tekst, dus die halen we zelf uit de bron (zie `withText`). */
+const text = (e: El | undefined) => e?.a["#text"] ?? "";
+const numOf = (e: El | undefined, d = 0) => {
+  const v = Number(text(e));
+  return Number.isFinite(v) && text(e) !== "" ? v : d;
+};
+
+/** Zet de tekst van elk blad-element in het attribuut `#text`, zodat parseXml hem bewaart. */
+function withText(src: string): string {
+  return src.replace(/<([A-Za-z][\w.-]*)((?:\s[^<>]*?)?)>([^<]*)<\/\1>/g, (m, tag: string, attrs: string, body: string) => {
+    const t = body.trim();
+    if (!t) return m;
+    const q = t.replace(/&(?!(?:#x?[0-9a-f]+|[a-z]+);)/gi, "&amp;").replace(/"/g, "&quot;");
+    return `<${tag}${attrs} #text="${q}"/>`;
+  });
+}
+
+/** Een .mxl (zip): de partituur uit META-INF/container.xml, anders het eerste .xml/.musicxml-bestand. */
+export function readMxl(zip: Uint8Array): string {
+  const files = unzipSync(zip);
+  const cont = files["META-INF/container.xml"];
+  let path: string | undefined;
+  if (cont) {
+    const root = parseXml(strFromU8(cont));
+    const find = (e: El): El | undefined => (e.tag === "rootfile" ? e : e.c.map(find).find(Boolean));
+    path = find(root)?.a["full-path"];
+  }
+  path ??= Object.keys(files).find((f) => !f.startsWith("META-INF/") && /\.(xml|musicxml)$/i.test(f));
+  if (!path || !files[path]) throw new Error("no score in .mxl");
+  return strFromU8(files[path]);
+}
+
+const staffOfClefs = (clefs: { sign: string; oct: number }[]): StaffKind | undefined => {
+  if (clefs.length >= 2) return "grand";
+  const c = clefs[0];
+  if (!c) return undefined;
+  if (c.sign === "G") return c.oct === -1 ? "guitar" : "treble";
+  if (c.sign === "F") return c.oct === -1 ? "bassGuitar" : "bass";
+  return undefined;
+};
+
+/** Een MusicXML-partituur (score-partwise) als noten per part. */
+export function readMusicXml(src: string): XmlOut {
+  const root = parseXml(withText(src));
+  if (root.tag !== "score-partwise") throw new Error(root.tag === "score-timewise" ? "score-timewise is not supported" : "not MusicXML");
+  const names = new Map<string, string>();
+  for (const sp of kids(kid(root, "part-list"), "score-part")) names.set(sp.a.id, text(kid(sp, "part-name")) || sp.a.id);
+  const title = text(kid(kid(root, "work"), "work-title")) || text(kid(root, "movement-title")) || undefined;
+  const out: XmlOut = { title, meters: [], keys: [], parts: [] };
+
+  kids(root, "part").forEach((part, pi) => {
+    let divisions = 1;
+    let mStart = 0;
+    let meterLen = 4;
+    const notes: XmlNote[] = [];
+    const clefs = new Map<number, { sign: string; oct: number }>();
+    let tuningLines: number[] = [];
+    let capo = 0;
+    let seq = 0;
+    // Wachtende bogen per toonhoogte en stem.
+    const open = new Map<string, XmlNote>();
+    kids(part, "measure").forEach((m, mi) => {
+      let pos = mStart;
+      let far = mStart;
+      let lastStart = mStart;
+      for (const c of m.c) {
+        if (c.tag === "attributes") {
+          const dv = numOf(kid(c, "divisions"));
+          if (dv > 0) divisions = dv;
+          const k = kid(c, "key");
+          if (k && kid(k, "fifths") && pi === 0) {
+            const key = keyOfFifths(numOf(kid(k, "fifths")), text(kid(k, "mode")) || undefined);
+            const last = out.keys[out.keys.length - 1];
+            if (!last || last.key.tonic !== key.tonic || last.key.mode !== key.mode) out.keys.push({ bar: mi, key });
+          }
+          const t = kid(c, "time");
+          if (t && kid(t, "beats")) {
+            const num = numOf(kid(t, "beats"), 4);
+            const den = numOf(kid(t, "beat-type"), 4);
+            meterLen = (num * 4) / den;
+            if (pi === 0) out.meters.push({ bar: mi, num, den });
+          }
+          for (const cl of kids(c, "clef")) clefs.set(Number(cl.a.number ?? 1), { sign: text(kid(cl, "sign")), oct: numOf(kid(cl, "clef-octave-change")) });
+          const sd = kid(c, "staff-details");
+          if (sd) {
+            const tl = kids(sd, "staff-tuning")
+              .sort((a, b) => Number(a.a.line) - Number(b.a.line))
+              .map((st) => noteToMidi(`${text(kid(st, "tuning-step"))}${"#".repeat(Math.max(0, numOf(kid(st, "tuning-alter"))))}${"b".repeat(Math.max(0, -numOf(kid(st, "tuning-alter"))))}${numOf(kid(st, "tuning-octave"))}`) ?? 0);
+            if (tl.length) tuningLines = tl;
+            if (kid(sd, "capo")) capo = numOf(kid(sd, "capo"));
+          }
+        } else if (c.tag === "direction") {
+          const s = kid(c, "sound");
+          if (s?.a.tempo && out.bpm === undefined && pi === 0) out.bpm = Number(s.a.tempo);
+        } else if (c.tag === "sound") {
+          if (c.a.tempo && out.bpm === undefined && pi === 0) out.bpm = Number(c.a.tempo);
+        } else if (c.tag === "backup") {
+          pos -= numOf(kid(c, "duration")) / divisions;
+        } else if (c.tag === "forward") {
+          pos += numOf(kid(c, "duration")) / divisions;
+          far = Math.max(far, pos);
+        } else if (c.tag === "note") {
+          if (kid(c, "grace") || kid(c, "cue")) continue;
+          const d = numOf(kid(c, "duration")) / divisions;
+          const chord = !!kid(c, "chord");
+          const start = chord ? lastStart : pos;
+          if (!chord) {
+            lastStart = pos;
+            pos += d;
+            far = Math.max(far, pos);
+          }
+          const p = kid(c, "pitch");
+          if (!p) continue;
+          const step = text(kid(p, "step")).toUpperCase();
+          const letter = LETTERS.indexOf(step);
+          if (letter < 0) continue;
+          const alter = Math.round(numOf(kid(p, "alter")));
+          const octave = numOf(kid(p, "octave"), 4);
+          const pitch = (octave + 1) * 12 + LETTER_PC[letter] + alter;
+          const voice = text(kid(c, "voice")) || "1";
+          const ties = kids(c, "tie").map((t) => t.a.type);
+          const tech = kid(kid(c, "notations"), "technical");
+          const s = numOf(kid(tech, "string"), 0);
+          const f = numOf(kid(tech, "fret"), -1);
+          const tk = `${voice}:${pitch}`;
+          const prev = open.get(tk);
+          const q = (x: number) => Math.round(x * 1e6) / 1e6;
+          if (ties.includes("stop") && prev && Math.abs(prev.start + prev.length - start) < 1e-6) {
+            prev.length = q(prev.length + d);
+            if (!ties.includes("start")) open.delete(tk);
+            continue;
+          }
+          const dyn = Number(c.a.dynamics);
+          const n: XmlNote = {
+            id: `x${pi}.${seq++}`,
+            pitch,
+            start: q(start),
+            length: q(d),
+            vel: Number.isFinite(dyn) && dyn > 0 ? Math.max(1, Math.min(127, Math.round((dyn / 100) * 90))) : 90,
+            spell: letter,
+            ...(s > 0 && f >= 0 ? { tab: { s, f } } : {}),
+          };
+          notes.push(n);
+          if (ties.includes("start")) open.set(tk, n);
+        }
+      }
+      // Een lege of onvolledige maat (opmaat) duurt wat erin stond; een lege maat de maatsoort.
+      mStart = far > mStart + 1e-9 ? far : mStart + meterLen;
+    });
+    const staff = staffOfClefs([...clefs.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v));
+    const score: TrackScore = {};
+    if (staff) score.staff = staff;
+    if (notes.some((n) => n.tab)) {
+      score.tab = "with";
+      const strings = [...tuningLines].reverse();
+      const match = TUNINGS.find((t) => JSON.stringify(stringPitches(t.id)) === JSON.stringify(strings));
+      if (match) score.tuning = match.id;
+      if (capo) score.capo = capo;
+    }
+    out.parts.push({ name: names.get(part.a.id) ?? `Part ${pi + 1}`, notes: notes.sort((a, b) => a.start - b.start || a.pitch - b.pitch), score });
+  });
+  return out;
+}

@@ -3909,6 +3909,54 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setNotice(MIDI_IN.imported(parts.length));
   }
 
+  /**
+   * Een MusicXML-bestand (.musicxml, .xml, .mxl; stap 4 van docs/notatie.md): elke part een MIDI-blok vanaf maat `at`,
+   * de eerste op dit spoor (als dat MIDI-blokken kan hebben), de rest op nieuwe sporen eronder, met balk, tab en
+   * spelling uit het bestand. Een leeg project neemt tempo, maatsoort en toonsoort over.
+   */
+  async function importMusicXmlFile(file: File, trackId: string, at: number) {
+    const [{ readMusicXml, readMxl }, { adoptXmlTiming, isEmptySong, partNotes }] = await Promise.all([import("@/lib/notation/musicxml"), import("@/lib/notation/songXml")]);
+    let sc;
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      sc = readMusicXml(/\.mxl$/i.test(file.name) ? readMxl(buf) : new TextDecoder().decode(buf));
+    } catch {
+      setNotice(SC.importFailed);
+      return;
+    }
+    const parts = sc.parts.filter((p) => p.notes.length);
+    if (!parts.length) return setNotice(SC.importFailed);
+    update((d) => {
+      if (at === 0 && isEmptySong(d)) adoptXmlTiming(d, sc);
+      let target = tracksOf(d).find((t) => t.id === trackId);
+      parts.forEach((part, k) => {
+        const score = Object.keys(part.score).length ? part.score : undefined;
+        if (k > 0 || !hasRegions(target)) {
+          const list = tracksOf(d);
+          const at2 = target ? list.indexOf(target) + 1 : list.length;
+          const fresh: TrackSpec = { id: crypto.randomUUID(), name: part.name, channel: 0, armed: false, instrument: { ...DEFAULT_INSTRUMENT }, ...(score ? { score } : {}) };
+          d.tracks = [...list.slice(0, at2), fresh, ...list.slice(at2)];
+          target = fresh;
+        } else if (score && !target!.score) {
+          const id = target!.id;
+          d.tracks = tracksOf(d).map((t) => (t.id === id ? { ...t, score } : t));
+          target = tracksOf(d).find((t) => t.id === id);
+        }
+        const notes = partNotes(part, noteId);
+        const clip: MidiClip = { id: midiClipId(), start: at, bars: barsFor(notes), notes };
+        putClips(d, target!.id, placeClip(clipsIn(d, target!.id), clip, timeMap(d)));
+      });
+    }, "Import MusicXML");
+    setNotice(SC.imported(parts.length));
+  }
+
+  async function exportMusicXml() {
+    const [{ writeMusicXml }, { songToXml }] = await Promise.all([import("@/lib/notation/musicxml"), import("@/lib/notation/songXml")]);
+    const inp = songToXml(dataRef.current, title);
+    if (!inp) return setNotice(SC.noNotes);
+    saveFile(new Blob([writeMusicXml(inp)], { type: "application/vnd.recordare.musicxml+xml" }), `${title || "Score"}.musicxml`);
+  }
+
   async function importFiles(files: File[], trackId: string, at: number) {
     void keepStorage();
     // Een video wordt het videospoor (en zijn geluid een eigen spoor), niet een take op dit spoor.
@@ -3923,6 +3971,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     for (const file of files) {
       if (/\.midi?$/i.test(file.name)) {
         await importMidiFile(file, trackId, Math.floor(pos));
+        continue;
+      }
+      if (/\.(musicxml|mxl|xml)$/i.test(file.name)) {
+        await importMusicXmlFile(file, trackId, Math.floor(pos));
         continue;
       }
       setNotice(s.importing(file.name));
@@ -6400,7 +6452,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const device = readDevice(dt);
     const takeId = dt.getData(TAKE_DRAG) || undefined;
     const sample = dt.getData(SAMPLE_DRAG) || undefined;
-    const files = [...dt.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?)$/i.test(f.name));
+    const files = [...dt.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?|musicxml|mxl|xml)$/i.test(f.name));
     if (!device && !takeId && !sample && !files.length) return;
     if (device && !isInstrumentDevice(device)) return;
     const take = takeId ? takes.find((t) => t.id === takeId) : undefined;
@@ -6429,7 +6481,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (take) return placeTakeAt(take, id, cursor);
     const sample = dt.getData(SAMPLE_DRAG);
     if (sample) return void fileAt(sample).then((f) => f && importFiles([f], id, cursor));
-    const files = [...dt.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?)$/i.test(f.name));
+    const files = [...dt.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?|musicxml|mxl|xml)$/i.test(f.name));
     if (files.length) void importFiles(files, id, cursor);
   }
   /** Een plug-in uit de kiezer neerzetten: een effect in een insert, of het instrument van een spoor. */
@@ -7947,6 +7999,7 @@ tb("grid") && (
                 { kind: "sep" },
                 { label: TPL.saveAs, onClick: () => void askSaveTemplate(dataRef.current, title, setNotice) },
                 { label: DAWP.exportAs, onClick: () => void exportDawprojectNow(title, dataRef.current, takesRef.current, setNotice) },
+                { label: SC.exportXml, onClick: () => void exportMusicXml() },
               ])
             }
           >
@@ -8666,7 +8719,7 @@ tb("grid") && (
                         void fileAt(sample).then((f) => f && importFiles([f], tr.id, at));
                         return;
                       }
-                      const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("audio/") || isVideoFile(f) || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?)$/i.test(f.name));
+                      const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("audio/") || isVideoFile(f) || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?|musicxml|mxl|xml)$/i.test(f.name));
                       if (!files.length) return;
                       const box = e.currentTarget.getBoundingClientRect();
                       setSelected(tr.id);
@@ -9343,7 +9396,7 @@ tb("grid") && (
       <input
         ref={fileInput}
         type="file"
-        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a,.mid,.midi"
+        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a,.mid,.midi,.musicxml,.mxl,.xml"
         multiple
         hidden
         onChange={(e) => {
@@ -9356,7 +9409,7 @@ tb("grid") && (
       <input
         ref={relinkInput}
         type="file"
-        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a,.mid,.midi"
+        accept="audio/*,.wav,.aif,.aiff,.mp3,.flac,.ogg,.m4a,.mid,.midi,.musicxml,.mxl,.xml"
         hidden
         onChange={async (e) => {
           const file = e.target.files?.[0];

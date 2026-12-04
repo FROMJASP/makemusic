@@ -1230,6 +1230,13 @@ nooit een tweede.
   (`unspell`). Editor: klik op een getal en typ de fret (twee cijfers binnen 800 ms), Alt+Shift+pijl een andere snaar
   met hetzelfde geluid (`otherString`), klik op een lege snaar een open noot. Met tab en balk Auto de sleutel van het
   instrument (gitaar/bas 8vb). Testen: `scripts/verify-tab.ts` (in `verify:theory`), `.qa-out/site/tab.mjs` (`DEVLOG=1`).
+  **MusicXML** (app 0.158.0, stap 4): `src/lib/notation/musicxml.ts` (`writeMusicXml`, `readMusicXml`, `readMxl`; divisions
+  48; schrijft wat `buildScore` tekent, tab als `technical` met stemming en capo in `staff-details`, fret vanaf de capo)
+  en `songXml.ts` (`songToXml`: sporen met MIDI-blokken zonder drumkit, maten en tempo uit de kaart, geen ramps;
+  `partNotes`; `adoptXmlTiming` alleen in een leeg project op maat 0). Export in het titelmenu (`exportMusicXml` in
+  EditWindow), import door een .musicxml/.xml/.mxl op een spoor te slepen of via + New track (`importMusicXmlFile`,
+  zoals `.mid`: eerste part op dit spoor, de rest op nieuwe sporen; spelling als `Note.spell`). Beide lui geladen.
+  Testen: `scripts/verify-musicxml.ts` (in `verify:theory`, ook een rondgang en .mxl), `.qa-out/site/musicxml.mjs`.
 - **Piano roll op de toonsoort en Detect chords** (4-12-2026, app 0.77.0, alles in `docs/chords.md`; Bitwig 6 en
   Chord ID in Logic 12). Toonsoort: knop `.prkeybtn` in de balk van de piano roll (`StudioState.midiKeySnap`), toonsoort
   per stuk van het blok uit de delen (`keySegments`, `src/lib/keySnap.ts`): rijen gemarkeerd (`.prscale`), noten erbuiten

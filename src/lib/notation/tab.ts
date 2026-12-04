@@ -7,6 +7,7 @@
 // verschuiven van de hand, met een kleine voorkeur voor lage frets en open snaren (kortste pad, zoals Guitar Pro).
 
 import { noteToMidi, tuningById, TUNINGS } from "../tunings";
+import type { StaffKind } from "./layout";
 
 export interface TabPos {
   /** Snaar, 1 is de hoogste. */
@@ -141,4 +142,11 @@ export function otherString(pitch: number, cur: TabPos, dir: 1 | -1, strings: nu
   const opts = positions(pitch, strings, capo);
   const next = dir > 0 ? opts.find((p) => p.s > cur.s) : [...opts].reverse().find((p) => p.s < cur.s);
   return next ?? null;
+}
+
+/** De balk die getekend wordt: de eigen keuze, of met tab en Auto de sleutel van het instrument (zoals Guitar Pro). */
+export function effectiveStaff(score: { staff?: StaffKind; tab?: string; tuning?: string } | undefined): StaffKind | undefined {
+  if (score?.staff || !score?.tab) return score?.staff;
+  const inst = tuningById(score.tuning ?? defaultTuning(score.staff)).instrument;
+  return inst === "bass" ? "bassGuitar" : inst === "guitar" ? "guitar" : "treble";
 }
