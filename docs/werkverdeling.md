@@ -11,7 +11,7 @@ en push die claim meteen (alleen dit bestand). Haal je regel weg als je klaar be
 | Chat MacBook | telefoon en tablet (`docs/remote.md`) | `remote/`, `src/app/(remote)`, `RemoteHost.tsx`, `src-tauri/src/remote.rs` | vul in | 4-12 |
 | Chat MacBook | audio kwantiseren en transiënten (`docs/quantize.md`) | `transients.*`, LaneCanvas (markers), regions.ts | vul in | 3-12 |
 | Chat MacBook | ARA 2 | | | |
-| Chat Mini | regions (`docs/regions-ux.md`) stap 1 klaar (0.87.0, 0.90.0, 0.91.0); nu stap 2 (fadevormen, crossfades, arrange.rs), daarna piano roll stap 2 (`docs/pianoroll.md`) | RegionClip.tsx, regionLook.tsx, regions.css, regions.ts, LaneCanvas (regions), regionmenu in EditWindow; PianoRoll.tsx, noteEdit.ts, midi.ts, MidiClip.tsx | 0.91.0 | 4-12 |
+| Chat Mini | regions (`docs/regions-ux.md`) stap 1 en 2 klaar (0.87.0, 0.90.0, 0.91.0, 0.92.0); nu piano roll stap 2 (`docs/pianoroll.md`) | RegionClip.tsx, regionLook.tsx, regions.css, regions.ts, LaneCanvas (regions), regionmenu in EditWindow; PianoRoll.tsx, noteEdit.ts, midi.ts, MidiClip.tsx | 0.92.0 | 4-12 |
 
 Klopt een regel niet meer, pas hem dan aan. Weet je het niet zeker, vraag het Jasper.
 

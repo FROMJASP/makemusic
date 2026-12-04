@@ -26,3 +26,5 @@
 }
 .studio .ctxmenu .rgcolors button:hover, .studio .ctxmenu .rgcolors button.on { box-shadow: 0 0 0 2px #fff; }
 .studio .ctxmenu .rgcolors button.none { background: repeating-linear-gradient(135deg, #555 0 3px, #333 3px 6px); }
+/* Regions stap 2: een fade volgt zijn vorm (polyline in plaats van een rechte lijn). */
+.studio .clip.rg .fades polyline { fill: none; stroke: #fff; stroke-width: 1.2; vector-effect: non-scaling-stroke; }

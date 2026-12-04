@@ -85,7 +85,7 @@ fn main() {
         t.inserts = vec![];
         t.instrument = None;
         t.notes = vec![];
-        t.regions = vec![RegionSpec { take_id: id, start: 0.0, offset: 0.0, length: len, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: true, rate: None, elastic: None }];
+        t.regions = vec![RegionSpec { take_id: id, start: 0.0, offset: 0.0, length: len, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: true, rate: None, elastic: None }];
         n += 1;
     }
     if n == 0 {

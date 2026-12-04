@@ -7,6 +7,7 @@
 // stap om terug te draaien). Alt houdt hem los van het raster. Cmd/Ctrl op een rand
 // rekt hem uit in plaats van bijsnijden (TCE, docs/stretch.md): dan wordt hij elastisch.
 
+import { bendBy, cleanShape, fadeLine } from "@/lib/fadeShape";
 import { inkOn } from "@/lib/ink";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -44,6 +45,24 @@ function paintPeaks(c: HTMLCanvasElement, lanes: Float32Array[], gainDb: number,
     }
     if (k > 0) ctx.fillRect(0, Math.round(rowH * k), c.width, 1);
   }
+}
+
+/** Een fade als SVG-punten (y 0 bovenaan tot 100), eventueel achterstevoren voor de vulling. */
+function svgFade(x0: number, w: number, out: boolean, shape: Region["fadeInShape"], reverse = false): string {
+  const pts = fadeLine(shape, out).map(([u, v]) => `${x0 + u * w},${100 - v * 100}`);
+  return (reverse ? pts.reverse() : pts).join(" ");
+}
+
+type FadeMode = "fadeIn" | "fadeOut";
+const shapeOf = (r: Region, m: FadeMode) => (m === "fadeIn" ? r.fadeInShape : r.fadeOutShape);
+/** Een region met een andere vorm voor een fade; recht haalt het veld weg. */
+function withShape(r: Region, m: FadeMode, shape: Region["fadeInShape"]): Region {
+  const key = m === "fadeIn" ? "fadeInShape" : "fadeOutShape";
+  const out = { ...r };
+  const c = cleanShape(shape);
+  if (c) out[key] = c;
+  else delete out[key];
+  return out;
 }
 
 /** Een plek als maat.tel (met ticks als hij niet op de tel valt). */
@@ -223,6 +242,8 @@ export function RegionClip({
     if (drag.mode === "stretchStart") cur = stretchTo(o, Math.min(oEnd - 1e-3, snap(o.start + dx, g, rt.map)), oEnd, rt, true);
     if (drag.mode === "fadeIn") cur = setFades(o, o.fadeIn + fileSec(rt, o, o.start, o.start + dx), o.fadeOut);
     if (drag.mode === "fadeOut") cur = setFades(o, o.fadeIn, o.fadeOut - fileSec(rt, o, oEnd, oEnd + dx));
+    // Omhoog of omlaag slepen buigt de fade (omlaag trager, omhoog sneller), zoals in Logic.
+    if ((drag.mode === "fadeIn" || drag.mode === "fadeOut") && Math.abs(e.clientY - drag.y) > 4) cur = withShape(cur, drag.mode, bendBy(shapeOf(o, drag.mode), (e.clientY - drag.y) / 80));
     if (drag.mode === "gain") {
       // Omhoog is harder, langs dezelfde curve als de fader; met Shift fijner.
       // Altijd minstens 160 pixels voor het hele bereik, ook op een laag spoor.
@@ -291,6 +312,33 @@ export function RegionClip({
   // De volumelijn: bovenaan is +12 dB, zoals de fader.
   const gainY = 12 + (1 - dbToFader(r.gainDb ?? 0)) * Math.max(0, h - 4 - 12);
 
+  // Het wiel boven het stille deel van een fade (bovenste helft) buigt hem. Een eigen listener,
+  // anders scrolt de tijdlijn (die het wiel zelf vangt) eerst.
+  const rootEl = useRef<HTMLDivElement>(null);
+  const onWheel = useRef<(e: WheelEvent) => void>(() => {});
+  useLayoutEffect(() => {
+    onWheel.current = (e) => {
+      if (locked || drag || e.ctrlKey || e.metaKey || !rootEl.current) return;
+      const b = rootEl.current.getBoundingClientRect();
+      const x = e.clientX - b.left;
+      if (e.clientY - b.top > b.height / 2) return;
+      const m: FadeMode | null = fi > 0 && x <= fi ? "fadeIn" : fo > 0 && x >= b.width - fo ? "fadeOut" : null;
+      if (!m) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const d = e.deltaY || e.deltaX;
+      if (!d) return;
+      onCommit(withShape(region, m, bendBy(shapeOf(region, m), (d > 0 ? 1 : -1) * (e.shiftKey ? 0.02 : 0.1))), m);
+    };
+  });
+  useEffect(() => {
+    const el = rootEl.current;
+    if (!el) return;
+    const h = (e: WheelEvent) => onWheel.current(e);
+    el.addEventListener("wheel", h, { passive: false });
+    return () => el.removeEventListener("wheel", h);
+  }, []);
+
   const guide = drag?.guide;
   const root = drag?.el.closest(".studio");
   return (
@@ -306,6 +354,7 @@ export function RegionClip({
       root,
     )}
     <div
+      ref={rootEl}
       className={`clip rg ${own ? "" : "cv"} ${selected ? "selected" : ""} ${missing ? "away" : ""} ${drag ? "dragging" : ""} ${region.mute ? "muted" : ""} ${locked ? "locked" : ""}`}
       style={{ left, width, ...(own ? { background: `color-mix(in srgb, ${color} 62%, #262628)` } : {}), ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
       title={missing ? `${take?.name ?? ""}: ${missingLabel}` : (take?.name ?? "")}
@@ -321,10 +370,10 @@ export function RegionClip({
       {/* de fades: een lijn van stil naar vol, met de stilte erboven donker */}
       {own && (fi > 0 || fo > 0) && (
         <svg className="fades" viewBox={`0 0 ${width} 100`} preserveAspectRatio="none">
-          {fi > 0 && <polygon points={`0,0 ${fi},0 0,100`} />}
-          {fo > 0 && <polygon points={`${width - fo},0 ${width},0 ${width},100`} />}
-          {fi > 0 && <line x1="0" y1="100" x2={fi} y2="0" />}
-          {fo > 0 && <line x1={width - fo} y1="0" x2={width} y2="100" />}
+          {fi > 0 && <polygon points={`0,0 ${fi},0 ${svgFade(0, fi, false, r.fadeInShape, true)}`} />}
+          {fo > 0 && <polygon points={`${width - fo},0 ${width},0 ${svgFade(width - fo, fo, true, r.fadeOutShape, true)}`} />}
+          {fi > 0 && <polyline points={svgFade(0, fi, false, r.fadeInShape)} />}
+          {fo > 0 && <polyline points={svgFade(width - fo, fo, true, r.fadeOutShape)} />}
         </svg>
       )}
       {missing ? (

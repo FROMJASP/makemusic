@@ -14,6 +14,19 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.92.0",
+    title: "Fade shapes and better crossfades",
+    items: [
+      "Every fade can now be linear, exponential, logarithmic or an S-curve: right-click a region and pick one for the fade in and the fade out.",
+      "Bend a fade by dragging its handle up or down, or by scrolling over the top half of the fade. The line on the region follows the shape, and the export sounds exactly like playback.",
+      "Crossfades are equal power by default, so the level stays up through the join. Switch a crossfade to equal gain in the region menu when both sides come from the same take.",
+      "Turn on Auto crossfade on overlap and dropping or trimming a region over another one makes a short crossfade instead of a hard cut.",
+      "Select several regions and drag one fade: they all get the same length and shape.",
+    ],
+    media: [{ src: "/devlog/fades.jpg", alt: "A region with an S-curve fade in, and a crossfade into the next region", caption: "An S-curve fade in and a crossfade." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.91.0",
     title: "A locked region stays whole",
     items: [

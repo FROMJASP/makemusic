@@ -2,6 +2,7 @@
 // doorlopend stuk horen. De opnames blijven onaangeraakt op schijf; wat je
 // kiest is niet meer dan een lijstje maatnummers.
 
+import { fadeEnv, fadeKnots } from "./fadeShape";
 import { audioElsewhere } from "./audioElsewhere";
 import type { TimeMap } from "./tempoMap";
 import { audioContext } from "./audio";
@@ -373,18 +374,13 @@ export function scheduleRegion(
 
   const g = ctx.createGain();
   const level = Math.pow(10, (r.gainDb ?? 0) / 20);
-  const env = (t: number) => {
-    let v = 1;
-    if (r.fadeIn > 0 && t < r.fadeIn) v = Math.min(v, t / r.fadeIn);
-    if (r.fadeOut > 0 && t > r.length - r.fadeOut) v = Math.min(v, Math.max(0, (r.length - t) / r.fadeOut));
-    return v * level;
-  };
-  // De fades als rechte lijnen, vanaf waar we instappen.
+  const env = (t: number) => fadeEnv(r, t) * level;
+  // De fades als rechte lijnen (een gebogen fade in FADE_STEPS stukjes), vanaf waar we instappen.
   const t0 = into + skip;
   const t1 = into + dur;
   g.gain.setValueAtTime(0, begin);
   g.gain.linearRampToValueAtTime(env(t0), begin + edge);
-  const points = [r.fadeIn, r.length - r.fadeOut].filter((p) => p > t0 + edge && p < t1 - edge).sort((a, b) => a - b);
+  const points = fadeKnots(r).filter((p) => p > t0 + edge && p < t1 - edge).sort((a, b) => a - b);
   for (const p of points) g.gain.linearRampToValueAtTime(env(p), begin + (p - t0));
   g.gain.linearRampToValueAtTime(env(t1 - edge), begin + (t1 - t0) - edge);
   g.gain.linearRampToValueAtTime(0, begin + (t1 - t0));

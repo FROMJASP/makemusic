@@ -22,6 +22,7 @@
 // toon. Transponeren (`pitch`) kan los daarvan. Alleen de motor rekent dit (stretch.rs); de
 // browser speelt een elastische region als tape (op de goede plek, niet op de goede toon).
 
+import { fadeEnv, xfadeShape, type FadeShape, type XfadeKind } from "./fadeShape";
 import type { Take } from "@/db/schema";
 import { totalBars, tracksOf, type SongData } from "./song";
 import { compForTrack, trackOfTake } from "./timeline";
@@ -39,6 +40,9 @@ export interface Region {
   /** Fade in en fade out, in seconden. */
   fadeIn: number;
   fadeOut: number;
+  /** Vorm van de fades (fadeShape.ts); zonder is recht. */
+  fadeInShape?: FadeShape;
+  fadeOutShape?: FadeShape;
   /** Eigen volume van deze region, in decibel. */
   gainDb?: number;
   /** Elastisch: het tempo van het bestand; de region volgt de tellen, de toon blijft. `mode`:
@@ -457,10 +461,7 @@ export function snap(pos: number, grid: number, map: TimeMap): number {
 /** De versterking op een moment binnen de region (0 tot 1), door de fades. */
 export function fadeGainAt(r: Region, t: number): number {
   if (t < 0 || t > r.length) return 0;
-  let g = 1;
-  if (r.fadeIn > 0 && t < r.fadeIn) g = Math.min(g, t / r.fadeIn);
-  if (r.fadeOut > 0 && t > r.length - r.fadeOut) g = Math.min(g, (r.length - t) / r.fadeOut);
-  return g;
+  return fadeEnv(r, t);
 }
 
 /** Volume van een region in decibel, tussen niets (-100) en +12. */
@@ -495,6 +496,7 @@ export function crossfade(
   seconds: number,
   rt: RegionTime,
   sourceSeconds: (takeId: string) => number,
+  kind: XfadeKind = "gain",
 ): Region[] {
   const right = list.find((x) => x.id === rightId);
   if (!right) return list;
@@ -525,7 +527,48 @@ export function crossfade(
     l1 = fit({ ...l0, length: l0.length + extL, fadeOut: same ? extL + extR : fileSec(rt, left, a, b) });
     r1 = fit({ ...r0, start: a, offset: r0.offset - extR, length: r0.length + extR, fadeIn: same ? extL + extR : fileSec(rt, right, a, b) });
   }
+  // De vorm: gelijk vermogen (sinus en cosinus) of gelijke versterking (recht); zonder crossfade geen vorm.
+  const shape = seconds > 0 ? xfadeShape(kind) : undefined;
+  delete l1.fadeOutShape;
+  delete r1.fadeInShape;
+  if (shape) {
+    l1.fadeOutShape = shape;
+    r1.fadeInShape = shape;
+  }
   return list.map((x) => (x.id === left.id ? l1 : x.id === right.id ? r1 : x));
+}
+
+/** Welke crossfade-soort deze region met die ervoor heeft (gelijk vermogen als beide kanten zo zijn). */
+export function xfadeKindOf(left: Region, right: Region): XfadeKind {
+  return left.fadeOutShape?.kind === "eqp" && right.fadeInShape?.kind === "eqp" ? "power" : "gain";
+}
+
+/**
+ * Neerleggen zoals `place`, maar wat de region overlapte krijgt een crossfade van `seconds`
+ * in plaats van een harde naad (automatische crossfade, zoals REAPER en Logic). Alleen naden
+ * die door deze neerlegging ontstaan; een vergrendelde region eronder telt niet mee.
+ */
+export function placeWithXfade(
+  list: Region[],
+  r: Region,
+  rt: RegionTime,
+  seconds: number,
+  sourceSeconds: (takeId: string) => number,
+  kind: XfadeKind,
+): Region[] {
+  const others = list.filter((x) => x.id !== r.id);
+  const a = r.start;
+  const b = regionEnd(r, rt);
+  const hitL = others.some((x) => !x.locked && !x.mute && x.start < a - 1e-9 && regionEnd(x, rt) > a + 1e-9);
+  const hitR = others.some((x) => !x.locked && !x.mute && x.start < b - 1e-9 && regionEnd(x, rt) > b + 1e-9);
+  let out = place(others, r, rt);
+  if (hitL) out = crossfade(out, r.id, seconds, rt, sourceSeconds, kind);
+  if (hitR) {
+    const end = regionEnd(out.find((x) => x.id === r.id) ?? r, rt);
+    const right = out.find((x) => x.id !== r.id && !x.locked && Math.abs(x.start - end) < 1e-6);
+    if (right) out = crossfade(out, right.id, seconds, rt, sourceSeconds, kind);
+  }
+  return out;
 }
 
 /**

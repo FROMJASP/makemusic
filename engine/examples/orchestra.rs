@@ -113,7 +113,7 @@ fn main() {
             volume_auto: vec![],
             pan_auto: vec![],
             inserts: vec![fx(format!("eq{i}"), "eq", &[("low", 2.0), ("high", -1.5)]), fx(format!("c{i}"), "comp", &[])],
-            regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: (i % 7) as f64 * 0.1, length: len as f64 - 1.0, fade_in: 0.01, fade_out: 0.01, gain_db: 0.0, raw: false, rate: None, elastic: elastic(i, len as f64 - 1.0) }],
+            regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: (i % 7) as f64 * 0.1, length: len as f64 - 1.0, fade_in: 0.01, fade_out: 0.01, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: false, rate: None, elastic: elastic(i, len as f64 - 1.0) }],
         })
         .collect();
     tracks.extend((0..groups).map(|k| TrackSpec { notes: vec![], instrument: None, sends: vec![],
@@ -233,7 +233,7 @@ fn disk_playback(dir: &std::path::Path, inputs: usize, frames: usize) {
             volume_auto: vec![],
             pan_auto: vec![],
             inserts: vec![],
-            regions: vec![RegionSpec { take_id: format!("in{k}"), start: 0.0, offset: 0.0, length: secs, fade_in: 0.0, fade_out: 0.0, gain_db: 0.0, raw: false, rate: None, elastic: None }],
+            regions: vec![RegionSpec { take_id: format!("in{k}"), start: 0.0, offset: 0.0, length: secs, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: false, rate: None, elastic: None }],
         })
         .collect();
     let spec = ArrangementSpec { tracks, master_db: 0.0, master_auto: vec![], master_inserts: vec![], click_db: 0.0, click_pan: 0.0, click_audible: false };

@@ -19,6 +19,7 @@
 //   de effecten erin, een groep met effecten als stem van al zijn leden, en
 //   geen effecten op de master.
 
+import { isLinear } from "./fadeShape";
 import { timeMap, type TimeMap } from "./tempoMap";
 import type { Take } from "@/db/schema";
 import type { ArrangementSpec } from "@/lib/engine";
@@ -325,6 +326,9 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
       length: r.length,
       fadeIn: r.fadeIn,
       fadeOut: r.fadeOut,
+      // Gebogen fades (fadeShape.ts); recht stuurt niets, zodat een oude motor gewoon blijft werken.
+      ...(isLinear(r.fadeInShape) ? {} : { fadeInShape: r.fadeInShape }),
+      ...(isLinear(r.fadeOutShape) ? {} : { fadeOutShape: r.fadeOutShape }),
       gainDb: r.gainDb ?? 0,
       // Elastisch of getransponeerd (docs/stretch.md): de motor rekent hem vooraf uit. Anders
       // alleen een snelheid als hij afwijkt (een motor van voor de tape-stand kent het veld niet).

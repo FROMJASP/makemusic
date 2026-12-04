@@ -564,8 +564,19 @@ nooit een tweede.
   (`nativeSpec`), export en stems (`bounce.ts`), afspelen in de browser; een nieuw pad ook. Tekenen in `drawRegion`
   (eigen kleur, `globalAlpha` .38, slotje `drawLock`). Vergrendeld: slepen doet niets (klik kiest wel), Delete en
   meeschuiven (`moveMulti`) slaan hem over. Vanaf 0.91.0 ook knippen (`split`), erbovenop leggen (`place`: dan liggen ze over elkaar), `clearRegionsIn`, `keepParts` en `editTargets` (PROCESS, kwantiseren, bounce). DAWproject: kleur als `color`, dempen als `enable="false"`, heen en terug; vergrendelen niet (notitie). Het proefproject van `verify:parity` heeft een gedempte region (`r2m`),
-  `verify:theory` draait `scripts/verify-regionlook.ts`. Nog niet: sneltoetsen, DAWproject, MIDI- en drumblokken,
-  knippen en tijdselectie-bewerkingen op vergrendelde regions. Test: `.qa-out/site/regions2.mjs`.
+  `verify:theory` draait `scripts/verify-regionlook.ts`. Nog niet: sneltoetsen, MIDI- en drumblokken. Test: `.qa-out/site/regions2.mjs`.
+  **Stap 2, fadevormen en crossfades** (app 0.92.0): `Region.fadeInShape`/`fadeOutShape` (`FadeShape` in `src/lib/fadeShape.ts`:
+  `curve` met buiging -1 tot 1, `s`, `eqp` gelijk vermogen; zonder is recht). Een gebogen fade klinkt als `FADE_STEPS` (32)
+  rechte stukjes door dezelfde punten in `scheduleRegion` (`fadeKnots`, `fadeEnv`) en de motor (`envelope_curved` in
+  arrange.rs, test tegen de puntenlijst), dus export en app gelijk; recht blijft precies als vroeger en stuurt niets mee.
+  Menu: rijen Fade in/Fade out (Lin Exp Log S), Crossfade (Equal power / Equal gain) en "Auto crossfade on overlap"
+  (`fadeMenu.tsx`, teksten `src/i18n/fades.ts`), op alle gekozen regions van het spoor. Buigen: fadegreep omhoog/omlaag
+  slepen of het wiel boven de bovenste helft van een fade (eigen wheel-listener in RegionClip). `crossfade(..., kind)`;
+  Mod+F en de automatische gebruiken `StudioState.xfadeKind` (standaard gelijk vermogen, de laatst gekozen soort);
+  `StudioState.autoXfade` laat verplaatsen/bijsnijden via `placeWithXfade` lopen (alleen naden die door die neerlegging
+  ontstaan, niet over vergrendeld of gedempt). Fade slepen met meer regions gekozen: `fadeMulti`. Tekenen: `fadeLine`
+  (canvas en SVG). Proefproject van `verify:parity` heeft een S-, gelijk-vermogen- en logaritmische fade. Testen:
+  `cargo test -p ohmydaw-engine arrange::`, `verify:theory` (`scripts/verify-fades.ts`), `.qa-out/site/fades.mjs`.
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

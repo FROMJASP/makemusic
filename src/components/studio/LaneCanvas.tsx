@@ -8,6 +8,7 @@
 // voor wat in de buurt van het beeld ligt. Wie sleept tekent zichzelf (zoals vroeger)
 // en meldt dat hier, zodat het canvas hem dan overslaat.
 
+import { fadeLine } from "@/lib/fadeShape";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { regionName } from "@/i18n/stretch";
 import type { Take } from "@/db/schema";
@@ -422,16 +423,21 @@ function drawRegion(d0: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
     ctx.fillStyle = "rgba(10,10,12,.55)";
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 1.2;
-    if (fi > 0) {
+    // De lijn volgt de vorm van de fade (fadeShape.ts); boven de lijn is het stil.
+    const fade = (x0: number, w: number, out: boolean, shape: Region["fadeInShape"]) => {
+      const pts = fadeLine(shape, out).map(([u, v]) => [x0 + u * w, b - v * (b - top)] as const);
       ctx.beginPath();
-      ctx.moveTo(x, top); ctx.lineTo(x + fi, top); ctx.lineTo(x, b); ctx.closePath(); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(x, b); ctx.lineTo(x + fi, top); ctx.stroke();
-    }
-    if (fo > 0) {
+      ctx.moveTo(x0, top);
+      ctx.lineTo(x0 + w, top);
+      for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.closePath();
+      ctx.fill();
       ctx.beginPath();
-      ctx.moveTo(x + width - fo, top); ctx.lineTo(x + width, top); ctx.lineTo(x + width, b); ctx.closePath(); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(x + width - fo, top); ctx.lineTo(x + width, b); ctx.stroke();
-    }
+      pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+      ctx.stroke();
+    };
+    if (fi > 0) fade(x, fi, false, r.fadeInShape);
+    if (fo > 0) fade(x + width - fo, fo, true, r.fadeOutShape);
     ctx.restore();
   }
   // Volume: de lijn bij een geselecteerde region, het getal als hij niet op 0 dB staat

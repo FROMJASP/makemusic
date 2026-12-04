@@ -342,7 +342,7 @@ mod tests {
                     2 => vec![fx(format!("c{i}"), "comp"), fx(format!("d{i}"), "delay")],
                     _ => vec![fx(format!("r{i}"), "reverb")],
                 },
-                regions: vec![RegionSpec { take_id: if i % 2 == 0 { "m".into() } else { "s".into() }, start: (i % 3) as f64 * 0.05, offset: (i % 7) as f64 * 0.01, length: 0.4, fade_in: 0.01, fade_out: 0.02, gain_db: 0.0, raw: false, rate: if i == 11 { Some(1.3) } else { None }, elastic: None }],
+                regions: vec![RegionSpec { take_id: if i % 2 == 0 { "m".into() } else { "s".into() }, start: (i % 3) as f64 * 0.05, offset: (i % 7) as f64 * 0.01, length: 0.4, fade_in: 0.01, fade_out: 0.02, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: false, rate: if i == 11 { Some(1.3) } else { None }, elastic: None }],
             })
             .collect();
         tracks.extend((0..2).map(|k| TrackSpec { notes: vec![], instrument: None, sends: vec![],

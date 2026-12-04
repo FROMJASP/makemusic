@@ -42,6 +42,7 @@ import { AutoNum, Inspector, Knob, MixWindow, StripSpec } from "./MixWindow";
 import { VerticalEdit } from "./VerticalEdit";
 import { ColorPicker } from "./ColorPicker";
 import { regionLookItems } from "./regionLook";
+import { fadeItems } from "./fadeMenu";
 import { headSize, TakesChip, TrackHeadBody } from "./TrackHead";
 import { AutomationLane } from "./AutomationLane";
 import { autoModeItem, AUTO_MODE_LABEL } from "./autoModeMenu";
@@ -120,7 +121,7 @@ import { useTouch } from "./useTouch";
 import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
-import { growToFit, crossfade, keepParts, heardRegions, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, type RegionTime } from "@/lib/regions";
+import { growToFit, crossfade, placeWithXfade, keepParts, heardRegions, leftNeighbour, MIN_LENGTH, place, rateOf, Region, regionEnd, regionsOf, regionTime, setElastic, setFades, setGain as regionGain, setPitch, snap, split as splitRegion, takeSeconds, type RegionTime } from "@/lib/regions";
 import { parseSemitones, pitchLabel, STRETCH } from "@/i18n/stretch";
 import { QZ } from "@/i18n/quantize";
 import { clearMarkers, hasMarkers, quantize as quantizeAudio, transientsIn } from "@/lib/audioQuantize";
@@ -613,6 +614,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Opnemen als nieuwe take (de oude blijven in de takebanen) of over wat er lag heen. */
   const [recMode, setRecMode] = useState<"takes" | "replace">(saved0.recMode ?? "takes");
   const recModeRef = useRef(recMode);
+  /** Automatische crossfade bij overlap, en de soort voor Mod+F (regions stap 2). */
+  const [autoXfade, setAutoXfade] = useState(!!saved0.autoXfade);
+  const [xfadeKind, setXfadeKind] = useState<"power" | "gain">(saved0.xfadeKind ?? "power");
   useEffect(() => {
     recModeRef.current = recMode;
   }, [recMode]);
@@ -1582,7 +1586,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         const db = await num(OFFLINE.gainAsk, OFFLINE.gain, 3);
         if (db !== null) void processAudio(trackId, r, "gain", () => [{ type: "gain", db: Math.min(48, Math.max(-96, db)) }]);
       } },
-      { label: OFFLINE.reverse, disabled: off, hint, onClick: () => void processAudio(trackId, r, "reverse", () => [{ type: "reverse" }], (x) => ({ fadeIn: x.fadeOut, fadeOut: x.fadeIn })) },
+      { label: OFFLINE.reverse, disabled: off, hint, onClick: () => void processAudio(trackId, r, "reverse", () => [{ type: "reverse" }], (x) => ({ fadeIn: x.fadeOut, fadeOut: x.fadeIn, fadeInShape: x.fadeOutShape, fadeOutShape: x.fadeInShape })) },
       { label: OFFLINE.fadeIn, disabled: off, hint, onClick: async () => {
         const ms = await num(OFFLINE.fadeAsk, OFFLINE.fadeIn, Math.round((r.fadeIn || 0.5) * 1000));
         if (ms !== null && ms > 0) void processAudio(trackId, r, "fadeIn", () => [{ type: "fadeIn", sec: ms / 1000 }], () => ({ fadeIn: 0 }));
@@ -1823,6 +1827,24 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Hoe ver een geselecteerd stuk meeschuift terwijl een ander gesleept wordt. */
   const followOf = (key: string) => (groupDrag && groupDrag.key !== key && inMulti(key) ? groupDrag.d : 0);
   /** Alles in de selectie `d` maten verschuiven, in één wijziging. */
+  /** Een fade op alle gekozen regions: dezelfde lengte en vorm als die je net sleepte. */
+  function fadeMulti(src: Region, mode: "fadeIn" | "fadeOut") {
+    const shapeKey = mode === "fadeIn" ? "fadeInShape" : "fadeOutShape";
+    update((dd) => {
+      for (const k of multi) {
+        const [kind, trackId, id] = k.split(":");
+        const list = kind === "r" ? dd.regions?.[trackId] : undefined;
+        if (!list) continue;
+        dd.regions![trackId] = list.map((x) => {
+          if (x.id !== id || x.locked) return x;
+          const y = mode === "fadeIn" ? setFades(x, src.fadeIn, x.fadeOut) : setFades(x, x.fadeIn, src.fadeOut);
+          if (src[shapeKey]) y[shapeKey] = src[shapeKey];
+          else delete y[shapeKey];
+          return y;
+        });
+      }
+    }, "Fades");
+  }
   function moveMulti(d: number) {
     update((dd) => {
       for (const k of multi) {
@@ -3865,7 +3887,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const XFADE = 0.1;
   function crossfadeSelected(seconds = XFADE) {
     if (!selRegion) return;
-    editRegions(selRegion.trackId, (l, d) => crossfade(l, selRegion.id, seconds, rtimeOf(d), sourceSeconds), [], "Crossfade");
+    editRegions(selRegion.trackId, (l, d) => crossfade(l, selRegion.id, seconds, rtimeOf(d), sourceSeconds, xfadeKind), [], "Crossfade");
   }
 
   /** Het rechtermuisknop-menu van een region. */
@@ -3881,11 +3903,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         label: s.cmds.crossfade,
         disabled: !left,
         hint: hot.label("crossfade"),
-        onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, XFADE, rtimeOf(d), sourceSeconds), [], "Crossfade"),
+        onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, XFADE, rtimeOf(d), sourceSeconds, xfadeKind), [], "Crossfade"),
       },
       ...(hasX ? [{ label: s.removeCrossfade, onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, 0, rtimeOf(d), sourceSeconds)) }] : []),
       { label: s.removeFades, disabled: !r.fadeIn && !r.fadeOut, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? setFades(x, 0, 0) : x))) },
       { label: s.resetGain, disabled: !r.gainDb, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? regionGain(x, 0) : x))) },
+      ...fadeItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), left: hasX ? left! : null, right: r, edit: (fn, label) => editRegions(trackId, fn, [], label), auto: autoXfade, setAuto: setAutoXfade, setKind: setXfadeKind }),
       ...regionLookItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), edit: (fn, label) => editRegions(trackId, fn, [], label), close: ctx.close }),
       {
         label: s.duplicateItem,
@@ -4753,6 +4776,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ...(autoFocusSt ? { autoFocus: autoFocusSt } : {}),
     ...(midiKeySnap ? { midiKeySnap: true } : {}),
     ...(notesTab ? { notesTab } : {}),
+    ...(autoXfade ? { autoXfade: true } : {}),
+    ...(xfadeKind !== "power" ? { xfadeKind } : {}),
   });
   const firstStudio = useRef(studioState);
   useEffect(() => {
@@ -7400,7 +7425,13 @@ tb("grid") && (
                           // Verplaatsen en bijsnijden schuiven wat eronder ligt opzij; fades en
                           // volume veranderen alleen deze region, zodat een crossfade blijft staan.
                           if (mode === "move" || mode === "trimStart" || mode === "trimEnd" || mode === "stretchStart" || mode === "stretchEnd") {
-                            editRegions(tr.id, (l, d) => place(l.filter((x) => x.id !== next.id), next, rtimeOf(d)));
+                            editRegions(tr.id, (l, d) =>
+                              autoXfade
+                                ? placeWithXfade(l, next, rtimeOf(d), XFADE, sourceSeconds, xfadeKind)
+                                : place(l.filter((x) => x.id !== next.id), next, rtimeOf(d)),
+                            );
+                          } else if ((mode === "fadeIn" || mode === "fadeOut") && inMulti(keyR(tr.id, r.id))) {
+                            fadeMulti(next, mode);
                           } else {
                             editRegions(tr.id, (l) => l.map((x) => (x.id === next.id ? next : x)));
                           }

@@ -271,6 +271,10 @@ export interface StudioState {
   preRollSec?: number;
   /** Opnemen als nieuwe take (standaard) of over wat er lag heen (`replace`). */
   recMode?: "takes" | "replace";
+  /** Automatische crossfade als een region over een andere valt (regions stap 2). */
+  autoXfade?: boolean;
+  /** Soort crossfade voor Mod+F en de automatische: gelijk vermogen (standaard) of gelijke versterking. */
+  xfadeKind?: "power" | "gain";
   /** Het drumvenster los: plek en maat. */
   drumFloat?: { x: number; y: number; w: number; h: number } | null;
   /** De piano roll los (plek en grootte) of onderin (null). */
