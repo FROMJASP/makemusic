@@ -23,12 +23,27 @@ pub struct PluginInfo {
     pub features: Vec<String>,
 }
 
+/// ARA bij het laden (docs/ara.md): het model van het spoor en het archief met de bewerkingen van de plug-in (base64).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AraLoad {
+    pub model: crate::ara::Model,
+    #[serde(default)]
+    pub archive: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase")]
 pub enum Command {
     /// Een plug-in in een vak laden en klaarzetten om te rekenen.
     #[serde(rename_all = "camelCase")]
-    Load { req: u64, slot: u32, format: String, path: String, id: String, sample_rate: u32, max_frames: u32, state: Option<String> },
+    Load { req: u64, slot: u32, format: String, path: String, id: String, sample_rate: u32, max_frames: u32, state: Option<String>, #[serde(default)] ara: Option<AraLoad> },
+    /// ARA: een nieuw model (regions verplaatst, takes erbij of weg). De plug-in rendert even niet.
+    AraUpdate { req: u64, slot: u32, model: crate::ara::Model },
+    /// ARA: de bewerkingen van de plug-in (antwoord `State` met het archief).
+    AraStore { req: u64, slot: u32 },
+    /// ARA: deze region tonen in het venster van de plug-in.
+    AraSelect { req: u64, slot: u32, region: String },
     Unload { req: u64, slot: u32 },
     /// De toestand van de plug-in (base64), om in het project te bewaren.
     GetState { req: u64, slot: u32 },
@@ -47,7 +62,7 @@ pub enum Command {
 pub enum Reply {
     #[serde(rename_all = "camelCase")]
     /// `sidechain`: kanalen van de sidechain-ingang (0: geen).
-    Loaded { req: u64, slot: u32, name: String, inputs: u32, outputs: u32, latency: u32, #[serde(default)] sidechain: u32 },
+    Loaded { req: u64, slot: u32, name: String, inputs: u32, outputs: u32, latency: u32, #[serde(default)] sidechain: u32, #[serde(default)] ara: bool },
     Done { req: u64 },
     State { req: u64, state: String },
     Plugins { req: u64, plugins: Vec<PluginInfo>, failed: Vec<String> },

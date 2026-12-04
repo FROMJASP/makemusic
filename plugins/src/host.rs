@@ -307,6 +307,27 @@ struct Inst {
     instance: PluginInstance<Omd>,
     /// De id van de plug-in (om de plek van zijn venster te onthouden).
     plugin_id: String,
+    /// ARA (docs/ara.md): het document en de binding. Gaat na de instantie weg (zie Drop).
+    ara: Option<AraInst>,
+    sample_rate: u32,
+    max_frames: u32,
+}
+
+struct AraInst {
+    doc: crate::ara::Document,
+    ext: *const crate::ara::api::ARAPlugInExtensionInstance,
+    /// Hoe vaak de plug-in al zei dat iets veranderde (de motor hoort Dirty als dat getal oploopt).
+    seen: u32,
+}
+
+impl Drop for Inst {
+    /// Eerst de regions van de renderer af; dan gaat de instantie weg, en daarna pas het document (de spec eist die
+    /// volgorde: velden gaan weg in de volgorde waarin ze staan).
+    fn drop(&mut self) {
+        if let Some(a) = self.ara.as_mut() {
+            a.doc.detach(a.ext);
+        }
+    }
 }
 
 /// Het hoofdkanaal in en uit (aantal kanalen), uit de audio-ports-uitbreiding.
@@ -631,6 +652,61 @@ impl App {
         Ok(())
     }
 
+    /// Een processor die terugkwam na Unload: venster dicht, stoppen en uitzetten.
+    fn retire(&mut self, slot: usize, u: Unit) {
+        self.close_editor(slot, false);
+        match u {
+            Unit::Clap(u) => {
+                if let Some(mut inst) = self.insts.remove(&slot) {
+                    let stopped = u.proc.stop_processing();
+                    inst.instance.deactivate(stopped);
+                }
+            }
+            Unit::Vst3(p) => {
+                drop(p);
+                self.vsts.remove(&slot);
+                self.vst_ids.remove(&slot);
+            }
+            #[cfg(target_os = "macos")]
+            Unit::Au(p) => {
+                drop(p);
+                self.aus.remove(&slot);
+                self.vst_ids.remove(&slot);
+            }
+        }
+    }
+
+    /// ARA: een nieuw model. Regions wisselen mag alleen als de plug-in niet rendert, dus: het vak uit (de motor laat
+    /// het geluid dan ongemoeid), de processor terug van de audiothread, uitzetten, bijwerken, weer aan.
+    fn ara_update(&mut self, slot: usize, model: &crate::ara::Model) -> Result<(), String> {
+        if !self.insts.get(&slot).is_some_and(|i| i.ara.is_some()) {
+            return Err("no ARA plug-in in this slot".into());
+        }
+        self.shm.ready(slot).store(0, Ordering::Release);
+        let _ = self.to_audio.send(ToAudio::Take(slot));
+        self.signal.post();
+        let end = std::time::Instant::now() + Duration::from_secs(3);
+        let unit = loop {
+            match self.back.recv_timeout(Duration::from_millis(10)) {
+                Ok((s, u)) if s == slot => break Some(u),
+                Ok((s, u)) => self.retire(s, u),
+                Err(_) if std::time::Instant::now() > end => break None,
+                Err(_) => self.signal.post(),
+            }
+        };
+        let Some(Unit::Clap(u)) = unit else { return Err("the plug-in did not stop".into()) };
+        let inst = self.insts.get_mut(&slot).unwrap();
+        inst.instance.deactivate(u.proc.stop_processing());
+        let res = inst.ara.as_mut().unwrap().doc.update(model);
+        let unit = start_unit(&mut inst.instance, inst.sample_rate, inst.max_frames)?;
+        let latency = latency_of(&mut inst.instance);
+        self.shm.latency(slot).store(latency, Ordering::Release);
+        self.shm.ready(slot).store(1, Ordering::Release);
+        let _ = self.to_audio.send(ToAudio::Put(slot, Unit::Clap(unit)));
+        self.signal.post();
+        res
+    }
+
     /// Wat elke 15 ms gebeurt: plug-ins hun verzoeken, timers, gewijzigde toestand.
     fn tick(&mut self) {
         self.shm.alive().fetch_add(1, Ordering::Relaxed);
@@ -639,24 +715,15 @@ impl App {
         }
         // Teruggekomen processors (na Unload): venster dicht, stoppen en uitzetten.
         while let Ok((slot, u)) = self.back.try_recv() {
-            self.close_editor(slot, false);
-            match u {
-                Unit::Clap(u) => {
-                    if let Some(mut inst) = self.insts.remove(&slot) {
-                        let stopped = u.proc.stop_processing();
-                        inst.instance.deactivate(stopped);
-                    }
-                }
-                Unit::Vst3(p) => {
-                    drop(p);
-                    self.vsts.remove(&slot);
-                    self.vst_ids.remove(&slot);
-                }
-                #[cfg(target_os = "macos")]
-                Unit::Au(p) => {
-                    drop(p);
-                    self.aus.remove(&slot);
-                    self.vst_ids.remove(&slot);
+            self.retire(slot, u);
+        }
+        // ARA: de plug-in meldde een bewerking (een noot verschoven): de motor haalt het archief op.
+        for (slot, inst) in self.insts.iter_mut() {
+            if let Some(a) = inst.ara.as_mut() {
+                let (_, changed) = a.doc.counters();
+                if changed != a.seen {
+                    a.seen = changed;
+                    send(&Reply::Dirty { slot: *slot as u32 });
                 }
             }
         }
@@ -785,7 +852,7 @@ impl App {
                 self.signal.post();
                 self.aus.insert(slot, inst);
                 self.vst_ids.insert(slot, id.to_string());
-                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency, sidechain: sc });
+                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency, sidechain: sc, ara: false });
             }
             Err(message) => send(&Reply::Error { req, message }),
         }
@@ -814,7 +881,7 @@ impl App {
                 self.signal.post();
                 self.vsts.insert(slot, inst);
                 self.vst_ids.insert(slot, id.to_string());
-                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency, sidechain: sc });
+                send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency, sidechain: sc, ara: false });
             }
             Err(message) => send(&Reply::Error { req, message }),
         }
@@ -853,7 +920,7 @@ impl App {
                 plugins.extend(crate::auhost::scan());
                 send(&Reply::Plugins { req, plugins, failed });
             }
-            Command::Load { req, slot, format, path, id, sample_rate, max_frames, state } => {
+            Command::Load { req, slot, format, path, id, sample_rate, max_frames, state, ara } => {
                 let slot = slot as usize;
                 if slot >= MAX_SLOTS || self.insts.contains_key(&slot) {
                     return send(&Reply::Error { req, message: format!("vak {slot} is bezet") });
@@ -868,15 +935,16 @@ impl App {
                 if format != "clap" {
                     return send(&Reply::Error { req, message: format!("{format} is not supported yet") });
                 }
-                match load(&self.entries, &path, &id, sample_rate, max_frames, state.as_deref()) {
-                    Ok((mut instance, unit, name)) => {
+                match load(&self.entries, &path, &id, sample_rate, max_frames, state.as_deref(), ara.as_ref()) {
+                    Ok((mut instance, unit, name, ara)) => {
                         let (ins, outs, latency, sc) = (unit.in_ch as u32, unit.out_ch as u32, latency_of(&mut instance), unit.sc_ch as u32);
                         self.shm.latency(slot).store(latency, Ordering::Release);
                         self.shm.ready(slot).store(1, Ordering::Release);
                         let _ = self.to_audio.send(ToAudio::Put(slot, Unit::Clap(unit)));
                         self.signal.post();
-                        self.insts.insert(slot, Inst { instance, plugin_id: id });
-                        send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency, sidechain: sc });
+                        let bound = ara.is_some();
+                        self.insts.insert(slot, Inst { instance, plugin_id: id, ara, sample_rate, max_frames });
+                        send(&Reply::Loaded { req, slot: slot as u32, name, inputs: ins, outputs: outs, latency, sidechain: sc, ara: bound });
                     }
                     Err(message) => send(&Reply::Error { req, message }),
                 }
@@ -908,6 +976,21 @@ impl App {
                 Ok(()) => send(&Reply::Done { req }),
                 Err(message) => send(&Reply::Error { req, message }),
             },
+            Command::AraUpdate { req, slot, model } => match self.ara_update(slot as usize, &model) {
+                Ok(()) => send(&Reply::Done { req }),
+                Err(message) => send(&Reply::Error { req, message }),
+            },
+            Command::AraStore { req, slot } => match self.insts.get(&(slot as usize)).and_then(|i| i.ara.as_ref()).map(|a| a.doc.store()) {
+                Some(Ok(bytes)) => send(&Reply::State { req, state: b64::encode(&bytes) }),
+                Some(Err(message)) => send(&Reply::Error { req, message }),
+                None => send(&Reply::Error { req, message: "no ARA plug-in in this slot".into() }),
+            },
+            Command::AraSelect { req, slot, region } => {
+                if let Some(a) = self.insts.get(&(slot as usize)).and_then(|i| i.ara.as_ref()) {
+                    a.doc.select(&region);
+                }
+                send(&Reply::Done { req });
+            }
             Command::CloseEditor { req, slot } => {
                 self.close_editor(slot as usize, false);
                 send(&Reply::Done { req });
@@ -1295,9 +1378,53 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
     0
 }
 
-type Loaded = (PluginInstance<Omd>, Box<AudioUnit>, String);
+type Loaded = (PluginInstance<Omd>, Box<AudioUnit>, String, Option<AraInst>);
 
-fn load(entries: &std::cell::RefCell<HashMap<String, PluginEntry>>, path: &str, id: &str, sample_rate: u32, max_frames: u32, state: Option<&str>) -> Result<Loaded, String> {
+/// ARA: het document van het spoor maken en de instantie eraan binden (vóór activate), stereo vragen.
+fn bind_ara(entry: &PluginEntry, instance: &mut PluginInstance<Omd>, id: &str, a: &crate::proto::AraLoad) -> Result<AraInst, String> {
+    let gf = entry.raw_entry().get_factory.ok_or("no factory")?;
+    // SAFETY: dezelfde functie, met de C-typen van ARACLAP.h.
+    let gf: unsafe extern "C" fn(*const std::ffi::c_char) -> *const std::ffi::c_void = unsafe { std::mem::transmute(gf) };
+    let factory = unsafe { crate::ara::clap_factory(gf, id) }.ok_or("this plug-in has no ARA")?;
+    let archive = a.archive.as_deref().and_then(b64::decode);
+    let mut doc = unsafe { crate::ara::Document::new(factory, &a.model, archive.as_deref()) }?;
+    let raw = instance.raw_instance() as *const _ as *const std::ffi::c_void;
+    let ge = instance.raw_instance().get_extension.ok_or("no extensions")?;
+    let ge: unsafe extern "C" fn(*const std::ffi::c_void, *const std::ffi::c_char) -> *const std::ffi::c_void = unsafe { std::mem::transmute(ge) };
+    let ext = unsafe { crate::ara::bind_clap(raw, ge, &doc, crate::ara::api::ROLES_ALL) };
+    if ext.is_null() {
+        return Err("the plug-in did not bind to ARA".into());
+    }
+    unsafe {
+        doc.attach(ext);
+        crate::ara::clap_configure_ports(raw, ge, 2);
+    }
+    Ok(AraInst { doc, ext, seen: 0 })
+}
+
+/// Activeren en de processor klaarzetten (ook opnieuw na een ARA-modelwijziging).
+fn start_unit(instance: &mut PluginInstance<Omd>, sample_rate: u32, max_frames: u32) -> Result<Box<AudioUnit>, String> {
+    let (in_ch, out_ch) = main_ports(instance);
+    let sc_ch = if in_ch > 0 { side_port(instance) } else { 0 };
+    let max = max_frames.clamp(1, MAX_FRAMES as u32);
+    let cfg = PluginAudioConfiguration { sample_rate: sample_rate as f64, min_frames_count: 1, max_frames_count: max };
+    let stopped = instance.activate(|_, _| (), cfg).map_err(|e| format!("{e}"))?;
+    let proc = stopped.start_processing().map_err(|e| format!("{e:?}"))?;
+    Ok(Box::new(AudioUnit {
+        proc,
+        in_ports: AudioPorts::with_capacity(in_ch.max(1) + sc_ch, 2),
+        out_ports: AudioPorts::with_capacity(out_ch, 1),
+        in_ch,
+        out_ch,
+        sc_ch,
+        ev_in: EventBuffer::with_capacity(64),
+        ev_out: EventBuffer::with_capacity(64),
+        silence: vec![0.0; MAX_FRAMES],
+        held: Default::default(),
+    }))
+}
+
+fn load(entries: &std::cell::RefCell<HashMap<String, PluginEntry>>, path: &str, id: &str, sample_rate: u32, max_frames: u32, state: Option<&str>, ara: Option<&crate::proto::AraLoad>) -> Result<Loaded, String> {
     let entry = {
         let mut map = entries.borrow_mut();
         if !map.contains_key(path) {
@@ -1311,28 +1438,16 @@ fn load(entries: &std::cell::RefCell<HashMap<String, PluginEntry>>, path: &str, 
     let name = desc.name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| id.to_string());
     let cid = CString::new(id).map_err(|e| e.to_string())?;
     let mut instance = PluginInstance::<Omd>::new(|_| Shared::default(), |shared| Main { shared }, &entry, &cid, &host_info()).map_err(|e| format!("{e}"))?;
+    // ARA: binden vóór de toestand en vóór activate (de toestand van de plug-in kan naar het document verwijzen).
+    let ara = match ara {
+        Some(a) => Some(bind_ara(&entry, &mut instance, id, a)?),
+        None => None,
+    };
     if let Some(s) = state.and_then(b64::decode) {
         load_state(&mut instance, &s);
     }
-    let (in_ch, out_ch) = main_ports(&mut instance);
-    let sc_ch = if in_ch > 0 { side_port(&mut instance) } else { 0 };
-    let max = max_frames.clamp(1, MAX_FRAMES as u32);
-    let cfg = PluginAudioConfiguration { sample_rate: sample_rate as f64, min_frames_count: 1, max_frames_count: max };
-    let stopped = instance.activate(|_, _| (), cfg).map_err(|e| format!("{e}"))?;
-    let proc = stopped.start_processing().map_err(|e| format!("{e:?}"))?;
-    let unit = AudioUnit {
-        proc,
-        in_ports: AudioPorts::with_capacity(in_ch.max(1) + sc_ch, 2),
-        out_ports: AudioPorts::with_capacity(out_ch, 1),
-        in_ch,
-        out_ch,
-        sc_ch,
-        ev_in: EventBuffer::with_capacity(64),
-        ev_out: EventBuffer::with_capacity(64),
-        silence: vec![0.0; MAX_FRAMES],
-        held: Default::default(),
-    };
-    Ok((instance, Box::new(unit), name))
+    let unit = start_unit(&mut instance, sample_rate, max_frames)?;
+    Ok((instance, unit, name, ara))
 }
 
 // ------------------------------------------------------------ zoeken

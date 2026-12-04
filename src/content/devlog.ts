@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.151.0",
+    title: "ARA: plug-ins that see your whole recording",
+    items: [
+      "Right-click a region and choose Edit in ...: an ARA plug-in goes first on the track and opens on that region. It sees every region of the track at once, the way Melodyne and similar editors need, and plays them itself. Move a region and the plug-in follows right away.",
+      "Its edits are saved in your project. Plug-ins also get the song position, tempo and meter now, so tempo-synced delays and arpeggiators lock to your song. This first version works with CLAP; VST3 and Audio Unit versions of Melodyne come next.",
+    ],
+    media: [{ src: "/devlog/ara.jpg", alt: "The region menu with Edit in for an ARA plug-in" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.150.0",
     title: "Scripts: your own actions in JavaScript",
     items: [

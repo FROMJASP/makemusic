@@ -70,7 +70,7 @@ export interface FxSpec {
   params: Record<string, number>;
   auto?: Record<string, [number, number][]>;
   /** Een plug-in van anderen (vanaf 0.25.0). */
-  plugin?: { format: string; path: string; id: string; state?: string };
+  plugin?: { format: string; path: string; id: string; state?: string; ara?: { model: import("./ara").AraModel; archive?: string } };
   /** Sidechain: de sleutel komt van dit spoor (vanaf 0.48.0). */
   key?: { from: string; pre?: boolean };
   /** Ruisonderdrukking: het ruisprofiel (513 waarden, vanaf 0.57.0). */
@@ -237,6 +237,9 @@ export const engine = {
   pluginsScanProgress: () => call<{ done: number; total: number; current: string }>("plugins_scan_progress"),
   pluginsScanCancel: () => call<void>("plugins_scan_cancel"),
   pluginState: (id: string) => call<string | null>("engine_plugin_state", { id }),
+  /** ARA (docs/ara.md): de bewerkingen van de ARA-plug-in achter een insert, of null. */
+  araArchive: (id: string) => call<string | null>("engine_ara_archive", { id }),
+  araSelect: (id: string, region: string) => call<void>("engine_ara_select", { id, region }),
   pluginSetState: (id: string, state: string) => call<boolean>("engine_plugin_set_state", { id, state }),
   pluginStatus: () => call<PluginStatus>("engine_plugin_status"),
   /** Het stuk offline via de motor (met plug-ins): links dan rechts als 32-bit floats (vanaf 0.28.0). */

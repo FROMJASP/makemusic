@@ -30,7 +30,7 @@ fn main() {
     let sr = 48000;
     let b = Bridge::start(&exe, sr, 512).unwrap();
     let t = Instant::now();
-    let loaded = b.load(LoadSpec { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None }).unwrap();
+    let loaded = b.load(LoadSpec { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state: None, ara: None }).unwrap();
     println!("geladen: {} in {:?}, {} in, {} uit, vertraging {}", loaded.name, t.elapsed(), loaded.inputs, loaded.outputs, loaded.latency);
     let run = |b: &Bridge| {
         let mut worst = Duration::ZERO;

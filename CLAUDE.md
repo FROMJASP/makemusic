@@ -976,6 +976,15 @@ nooit een tweede.
   `ohmydaw` (API_SRC, als tekst zodat Node dezelfde code draait). `checkResult` controleert de uitkomst, dan één
   `update(..., "Script: <naam>")` (`runUserScript` in EditWindow, `ScriptHost.tsx` meldt zich via `setScriptHost` en luistert
   naar de toetsen). Een nieuwe API-functie: in API_SRC en de docs. Test: `scripts/verify-scripting.ts`, `.qa-out/site/scripting.mjs`.
+- **ARA 2** (4-12-2026, app 0.151.0, alles in `docs/ara.md`; Melodyne, RX, VocAlign): een ARA-plug-in is het eerste
+  insert van een spoor en ziet alle regions van dat spoor (playback regions), één document per spoor. `plugins/src/ara/`
+  (`api.rs` de C-API van de Celemony SDK 2.3 in Rust, maten nagemeten; `doc.rs` het document: bronnen via memmap, model
+  bijwerken, archief). Regions wisselen mag alleen als de plug-in niet rendert: `AraUpdate` zet hem even uit. Plug-ins
+  krijgen het transport (shm VERSION 8, `Player::tell_transport`; CLAP-transport, VST3 ProcessContext, AU host-callbacks).
+  Motor vult bronpaden in (`engine/src/ara.rs`). Scherm: `src/lib/ara.ts`, `PluginRef.ara`, `Effect.ara.archive`,
+  regionmenu "Edit in", ARA-label in de kiezer. Test-plug-in bouwen: `sh plugins/ci/ara-testplugin.sh` (zonder Xcode).
+  Testen: `verify-ara.ts`, `cargo run -p ohmydaw-engine --example ara`, `-p ohmydaw-plugins --example ara` en `ara_bridge`,
+  `.qa-out/site/ara.mjs`. Nog niet: VST3 en AU (Melodyne), één document per project.
 - **Automation-stand** (3-12-2026, zoals Bitwig 6): commando `autoFocus` (OhMyDAW-set Alt+A, View > "Automation follows
   touch", ook in het macOS-menu). `src/lib/autoFocus.ts`: `focusOf` maakt van een lijn een parameter los van het spoor
   (volume, pan, send naar hetzelfde doel, de n-de compressor enz.), `focusLanes` geeft per spoor de lijn. In EditWindow

@@ -112,7 +112,19 @@ keten (inserts erna, fader, sends) blijft gewoon. Een ARA-plug-in die niet boven
    transportstand met currentSampleInTimeLine). Eén transport per host, op de plek van de buffer; een spoor dat door PDC
    eerder leest krijgt dezelfde plek (later per vak als dat nodig blijkt). Test: `transport_gaat_naar_de_andere_kant`.
 3. **Motor en scherm**: `PluginInfo.ara`, ARA als eerste insert, model sturen bij wijzigingen, archief in het project,
-   regionmenu "Edit in", selectie melden.
+   regionmenu "Edit in", selectie melden. **Gebouwd** (app 0.151.0, ARA 2): hostproces `Command::Load { ara }` bindt vóór
+   activate (`bind_ara` in host.rs), `AraUpdate` haalt de processor van de audiothread, deactiveert, werkt bij en start
+   weer (`App::ara_update`), `AraStore`/`AraSelect`; een ARA-wijziging van de plug-in (Melodyne-bewerking) wordt `Dirty`.
+   Motor: `PluginRef.ara` (AraLoad), `engine/src/ara.rs` vult de bronpaden in (`with_paths`: schijftake zijn eigen
+   bestand, geheugentake één keer als float-wav in `<tmp>/ohmydaw-ara/`), in `set_arrangement` en `BounceJob`; FxBuilder
+   werkt het model bij als het verschilt (`ara_update`); commando's `engine_ara_archive`, `engine_ara_select`. Scherm:
+   `src/lib/ara.ts` (`araFeature`, `araInsert`, `araModel`), `PluginRef.ara`, `Effect.ara.archive`; nativeSpec geeft een
+   ARA-spoor geen eigen regions en zet het model op het eerste insert (`fxAra`); de kiezer zet een ARA-plug-in vooraan en
+   toont een ARA-label; regionmenu "Edit in <plug-in>" (`araItems`, `editInAra`: venster open, region getoond);
+   `pluginPlan` telt de regions van een ARA-spoor mee, dus in stilstand krijgt de plug-in een verschoven region meteen;
+   Dirty haalt ook het archief op (`fetchPluginState`). Testen: `verify-ara.ts`, `--example ara` (motor: export en afspelen
+   en na verplaatsen, binnen 1e-8 van de bron), `-p ohmydaw-plugins --example ara_bridge` (hostproces),
+   `.qa-out/site/ara.mjs`. VST3 en AU (Melodyne) nog niet: stap 4.
 4. **VST3 en AU** (Melodyne): bindings, scan; proef met de test-plug-in als VST3 als de VST3-SDK te bouwen is, anders Jasper.
 
 ## Nog niet

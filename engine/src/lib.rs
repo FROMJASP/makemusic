@@ -4,6 +4,7 @@
 //! het met gewone tests te controleren is zonder dat er iets klinkt.
 
 pub mod align;
+pub mod ara;
 pub mod arrange;
 pub mod capture;
 pub mod click;

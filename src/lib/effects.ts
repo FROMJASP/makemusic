@@ -20,6 +20,8 @@ export interface PluginRef {
   name: string;
   vendor: string;
   version?: string;
+  /** Kan ARA (docs/ara.md): als eerste insert ziet hij de regions van het spoor. */
+  ara?: boolean;
 }
 
 export interface Effect {
@@ -36,6 +38,8 @@ export interface Effect {
   profile?: number[];
   /** A/B: de stand die nu niet klinkt (abCompare.ts). Zonder: alleen A. */
   ab?: AbStore;
+  /** ARA (docs/ara.md): de bewerkingen van de plug-in op de regions van het spoor (archief, base64). */
+  ara?: { archive?: string };
 }
 
 /**

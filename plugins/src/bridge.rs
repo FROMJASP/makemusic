@@ -26,6 +26,8 @@ pub struct LoadSpec {
     pub path: String,
     pub id: String,
     pub state: Option<String>,
+    /// ARA (docs/ara.md): het model van het spoor en het archief. Na een crash laadt de host het laatst bekende.
+    pub ara: Option<crate::proto::AraLoad>,
 }
 
 #[derive(Clone, Debug)]
@@ -37,6 +39,8 @@ pub struct Loaded {
     pub latency: u32,
     /// Kanalen van de sidechain-ingang (0: geen).
     pub sidechain: u32,
+    /// De plug-in hangt als ARA aan het model.
+    pub ara: bool,
 }
 
 /// Iets dat de host uit zichzelf meldt, voor het scherm.
@@ -247,11 +251,12 @@ impl Bridge {
                 sample_rate: self.sample_rate,
                 max_frames: self.max_frames,
                 state: spec.state.clone(),
+                ara: spec.ara.clone(),
             },
             Duration::from_secs(30),
         )?;
         match r {
-            Reply::Loaded { slot, name, inputs, outputs, latency, sidechain, .. } => Ok(Loaded { slot: slot as usize, name, inputs, outputs, latency, sidechain }),
+            Reply::Loaded { slot, name, inputs, outputs, latency, sidechain, ara, .. } => Ok(Loaded { slot: slot as usize, name, inputs, outputs, latency, sidechain, ara }),
             _ => Err("onverwacht antwoord".into()),
         }
     }
@@ -304,6 +309,31 @@ impl Bridge {
             }
         }
         ok
+    }
+
+    /// ARA: een nieuw model voor de plug-in in `slot` (niet op de audiothread: de host zet de plug-in even uit).
+    pub fn ara_update(&self, slot: usize, model: &crate::ara::Model) -> Result<(), String> {
+        self.ask(|req| Command::AraUpdate { req, slot: slot as u32, model: model.clone() }, Duration::from_secs(30))?;
+        if let Some(Some(a)) = self.slots.lock().unwrap().get_mut(&slot).map(|s| s.ara.as_mut()) {
+            a.model = model.clone();
+        }
+        Ok(())
+    }
+    /// ARA: de bewerkingen van de plug-in (base64). Bewaart ze ook voor na een crash.
+    pub fn ara_store(&self, slot: usize) -> Option<String> {
+        match self.ask(|req| Command::AraStore { req, slot: slot as u32 }, Duration::from_secs(30)).ok()? {
+            Reply::State { state, .. } => {
+                if let Some(Some(a)) = self.slots.lock().unwrap().get_mut(&slot).map(|s| s.ara.as_mut()) {
+                    a.archive = Some(state.clone());
+                }
+                Some(state)
+            }
+            _ => None,
+        }
+    }
+    /// ARA: een region tonen in het venster van de plug-in.
+    pub fn ara_select(&self, slot: usize, region: &str) {
+        let _ = self.ask(|req| Command::AraSelect { req, slot: slot as u32, region: region.to_string() }, Duration::from_secs(5));
     }
 
     /// Het eigen venster van de plug-in openen (of naar voren halen).

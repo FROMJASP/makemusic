@@ -20,7 +20,7 @@ fn main() {
         }
         // STATE_IN=<bestand>: met deze toestand beginnen (bv. Surge XT Effects op de vocoder).
         let state = std::env::var("STATE_IN").ok().and_then(|f| std::fs::read(f).ok()).map(|b| ohmydaw_plugins::proto::b64::encode(&b));
-        let loaded = match b.load(LoadSpec { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state }) {
+        let loaded = match b.load(LoadSpec { format: p.format.clone(), path: p.path.clone(), id: p.id.clone(), state, ara: None }) {
             Ok(l) => l,
             Err(e) => {
                 println!("{} [{}]: laadt niet ({e})", p.name, p.format);

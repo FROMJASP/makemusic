@@ -143,6 +143,9 @@ pub struct PluginRef {
     /// De toestand (base64) om mee te beginnen.
     #[serde(default)]
     pub state: Option<String>,
+    /// ARA (docs/ara.md): het model van het spoor (bronpaden vult `ara::with_paths` in) en het archief.
+    #[serde(default)]
+    pub ara: Option<ohmydaw_plugins::proto::AraLoad>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -903,6 +906,8 @@ pub struct FxBuilder {
     chain_host: Option<Arc<Bridge>>,
     /// Per insert-id: in welk vak van de host zijn plug-in zit.
     plugins: HashMap<String, (Arc<Bridge>, Loaded)>,
+    /// ARA: het laatste model per effect, om alleen bij een verschil bij te werken.
+    ara_models: HashMap<String, ohmydaw_plugins::ara::Model>,
     /// Per insert-id: waarom zijn plug-in niet laadde.
     pub errors: HashMap<String, String>,
     live: HashMap<String, (usize, Sig)>,
@@ -925,6 +930,7 @@ impl FxBuilder {
             bridges: vec![],
             chain_host: None,
             plugins: HashMap::new(),
+            ara_models: HashMap::new(),
             errors: HashMap::new(),
             live: HashMap::new(),
             free: vec![],
@@ -980,12 +986,20 @@ impl FxBuilder {
 
     fn make_plugin(&mut self, key: &str, r: &PluginRef) -> Option<FxUnit> {
         let made = self.bridge().and_then(|b| {
-            let loaded = b.load(LoadSpec { format: r.format.clone(), path: r.path.clone(), id: r.id.clone(), state: r.state.clone() })?;
+            let loaded = b.load(LoadSpec { format: r.format.clone(), path: r.path.clone(), id: r.id.clone(), state: r.state.clone(), ara: r.ara.clone() })?;
             Ok((b, loaded))
         });
         match made {
             Ok((bridge, loaded)) => {
                 self.errors.remove(key);
+                match &r.ara {
+                    Some(a) if loaded.ara => {
+                        self.ara_models.insert(key.to_string(), a.model.clone());
+                    }
+                    _ => {
+                        self.ara_models.remove(key);
+                    }
+                }
                 self.plugins.insert(key.to_string(), (bridge.clone(), loaded.clone()));
                 let body = Body::Plug(Box::new(Plug { bridge, slot: loaded.slot, sr: self.sample_rate as f64, realtime: self.realtime }));
                 Some(FxUnit { kind: Kind::Plugin, body, idle: 0, tail: u64::MAX })
@@ -993,6 +1007,26 @@ impl FxBuilder {
             Err(e) => {
                 self.errors.insert(key.to_string(), e);
                 None
+            }
+        }
+    }
+
+    /// ARA: het model van een geladen plug-in bijwerken als het veranderde (niet op de audiothread).
+    fn ara_update(&mut self, key: &str, model: &ohmydaw_plugins::ara::Model) {
+        if self.ara_models.get(key) == Some(model) {
+            return;
+        }
+        let Some((bridge, loaded)) = self.plugins.get(key) else { return };
+        if !loaded.ara {
+            return;
+        }
+        match bridge.ara_update(loaded.slot, model) {
+            Ok(()) => {
+                self.errors.remove(key);
+                self.ara_models.insert(key.to_string(), model.clone());
+            }
+            Err(e) => {
+                self.errors.insert(key.to_string(), e);
             }
         }
     }
@@ -1055,8 +1089,15 @@ impl FxPass<'_> {
                 }
                 _ => Sig { kind, a: 0, b: 0 },
             };
-            let slot = match self.b.live.get(&key) {
-                Some((slot, old)) if *old == sig => Some(*slot),
+            let live = self.b.live.get(&key).cloned();
+            let slot = match live.as_ref() {
+                Some((slot, old)) if *old == sig => {
+                    // ARA: zelfde plug-in, ander model (regions verplaatst, takes erbij): de host werkt het bij.
+                    if let Some(a) = s.plugin.as_ref().and_then(|p| p.ara.as_ref()) {
+                        self.b.ara_update(&key, &a.model);
+                    }
+                    Some(*slot)
+                }
                 found => {
                     if let Some((slot, _)) = found {
                         // Zelfde effect, andere impuls: het oude vak gaat leeg.

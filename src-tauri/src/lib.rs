@@ -144,6 +144,21 @@ fn engine_plugin_state(audio: State<Audio>, id: String) -> Result<Option<String>
     with(&audio, |e| Ok(e.plugin_state(&id)))
 }
 
+/// ARA (docs/ara.md): de bewerkingen van de ARA-plug-in achter een insert (base64), of null.
+#[tauri::command(async)]
+fn engine_ara_archive(audio: State<Audio>, id: String) -> Result<Option<String>, String> {
+    with(&audio, |e| Ok(e.ara_archive(&id)))
+}
+
+/// ARA: een region tonen in het venster van de plug-in.
+#[tauri::command(async)]
+fn engine_ara_select(audio: State<Audio>, id: String, region: String) -> Result<(), String> {
+    with(&audio, |e| {
+        e.ara_select(&id, &region);
+        Ok(())
+    })
+}
+
 /// Het stuk offline uitrekenen via de motor (met plug-ins), van monster `from`,
 /// `frames` lang. Geeft links en dan rechts als 32-bit floats. De motor blijft
 /// vrij terwijl dit rekent.
@@ -847,6 +862,8 @@ pub fn run() {
             remote::remote_send_bin,
             plugins_scan,
             engine_plugin_state,
+            engine_ara_archive,
+            engine_ara_select,
             engine_plugin_set_state,
             engine_plugin_editor,
             engine_bounce,

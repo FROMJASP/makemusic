@@ -88,6 +88,11 @@ impl DiskSource {
         self.channels
     }
     /// Het bestand (transients.rs bewaart de aanslagen ernaast).
+    /// Kanalen in het bestand zelf (soms meer dan we gebruiken).
+    pub fn file_channels(&self) -> usize {
+        self.file_channels
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }

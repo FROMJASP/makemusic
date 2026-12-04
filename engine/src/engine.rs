@@ -740,7 +740,8 @@ impl BounceJob {
         fx.realtime = false;
         let mut pass = fx.pass();
         let _keep = crate::stretch::prepare(&self.spec, &self.samples, self.sample_rate);
-        let mut arr = Arrangement::build_fx(&self.spec, &self.samples, self.sample_rate, &mut pass);
+        let spec = crate::ara::with_paths(&self.spec, &self.samples, self.sample_rate);
+        let mut arr = Arrangement::build_fx(&spec, &self.samples, self.sample_rate, &mut pass);
         // Offline mag wachten: blokken van schijf meteen lezen.
         arr.sync_disk = true;
         let mut player = Player::new(self.sample_rate, 1024);
@@ -1059,6 +1060,14 @@ impl Engine {
         } else {
             vec![]
         };
+        // ARA: elke bron een bestand dat het hostproces leest (docs/ara.md).
+        let resolved;
+        let spec: &ArrangementSpec = if crate::ara::uses_ara(spec) {
+            resolved = crate::ara::with_paths(spec, &self.samples.lock().unwrap(), self.info.sample_rate).into_owned();
+            &resolved
+        } else {
+            spec
+        };
         let mut fx = self.fx.lock().unwrap();
         let (builder, link) = &mut *fx;
         // Wat de audiothread teruggaf hier opruimen.
@@ -1313,6 +1322,21 @@ impl Engine {
         let found = self.fx.lock().unwrap().0.plugin(effect_id);
         let (bridge, loaded) = found?;
         bridge.get_state(loaded.slot)
+    }
+
+    /// ARA (docs/ara.md): de bewerkingen van de ARA-plug-in achter een insert (base64), om in het project te bewaren.
+    pub fn ara_archive(&self, effect_id: &str) -> Option<String> {
+        let found = self.fx.lock().unwrap().0.plugin(effect_id);
+        let (bridge, loaded) = found?;
+        if loaded.ara { bridge.ara_store(loaded.slot) } else { None }
+    }
+    /// ARA: een region tonen in het venster van de plug-in.
+    pub fn ara_select(&self, effect_id: &str, region: &str) {
+        if let Some((bridge, loaded)) = self.fx.lock().unwrap().0.plugin(effect_id) {
+            if loaded.ara {
+                bridge.ara_select(loaded.slot, region);
+            }
+        }
     }
 
     /// Het eigen venster van de plug-in achter een insert openen of sluiten.

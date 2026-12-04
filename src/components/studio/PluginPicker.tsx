@@ -5,6 +5,8 @@
 // formaten als knopjes (klik op de regel neemt CLAP, dan VST3, dan AU), en tijdens het
 // zoeken de voortgang met een knop om te stoppen.
 
+import { araFeature } from "@/lib/ara";
+import { ARA } from "@/i18n/ara";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import type { PluginInfo } from "@/lib/engine";
@@ -87,7 +89,7 @@ export function PluginPicker({ s, mode, title, onPick, onClose }: {
           return [
             head,
             <div key={`${g.vendor}:${g.name}`} data-row={i} className={`pp-row ${i === at ? "on" : ""}`} onMouseEnter={() => setAt(i)} onClick={() => pick(g.versions[0])}>
-              <span className="pp-name">{g.name}</span>
+              <span className="pp-name">{g.name}{g.versions.some((v) => araFeature(v.features)) && <span className="pp-ara" title={ARA.tagHint}>{ARA.tag}</span>}</span>
               <span className="pp-formats">
                 {g.versions.map((v) => (
                   <button

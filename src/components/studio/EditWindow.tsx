@@ -125,7 +125,7 @@ import { clearClipsIn, clearRegionsIn, duplicateClips, duplicateClipsIn, duplica
 import { scheduleDrums } from "@/lib/drumPlay";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { useTouch } from "./useTouch";
-import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
+import { groupPlugins, isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
 import { cleanEditMode, closeGaps, shiftAfter, type EditModeSet } from "@/lib/editMode";
@@ -162,6 +162,8 @@ import { PitchEditor } from "./PitchEditor";
 import { SttProgress } from "./SttProgress";
 import { ModulatorWindow } from "./ModulatorWindow";
 import { SessionWindow } from "./SessionWindow";
+import { araFeature, araInsert, isAraEffect } from "@/lib/ara";
+import { ARA } from "@/i18n/ara";
 import { ScriptHost } from "./ScriptHost";
 import { SCR } from "@/i18n/scripting";
 import { runScript, type UserScript } from "@/lib/scripting";
@@ -2328,6 +2330,37 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   async function fetchPluginState(id: string) {
     const state = await engine.pluginState(id).catch(() => null);
     if (state) storePluginState(id, state);
+    // ARA: ook de bewerkingen op de regions (een verschoven noot in Melodyne), in het project.
+    const where = pluginInserts(dataRef.current).find(([, e]) => e.id === id);
+    if (where && isAraEffect(where[1])) {
+      const archive = await engine.araArchive(id).catch(() => null);
+      if (archive && archive !== where[1].ara?.archive) editInserts(where[0], (l) => l.map((x) => (x.id === id ? { ...x, ara: { archive } } : x)));
+    }
+  }
+  /** ARA: een region openen in de ARA-plug-in van zijn spoor; zonder ARA-insert eerst `p` als eerste insert. */
+  function editInAra(trackId: string, r: Region, p?: PluginInfo) {
+    const tr = tracks.find((t) => t.id === trackId);
+    if (!tr) return;
+    const cur = araInsert(tr);
+    if (cur) {
+      openInsert(trackId, cur.id);
+      setTimeout(() => void engine.araSelect(cur.id, r.id).catch(() => {}), 400);
+      return;
+    }
+    if (!p) return;
+    pickPlugin(p, { mode: "effect", strip: trackId });
+    araSelectAfter.current = { id: r.id, track: trackId };
+  }
+  const araSelectAfter = useRef<{ id: string; track: string } | null>(null);
+  /** De ARA-regels van het regionmenu: de plug-in van het spoor, of de ARA-plug-ins die er zijn. */
+  function araItems(trackId: string, r: Region): MenuItem[] {
+    if (!native || !enginePlugins()) return [];
+    const tr = tracks.find((t) => t.id === trackId);
+    const cur = tr ? araInsert(tr) : null;
+    if (cur) return [{ label: ARA.editIn(cur.plugin.name), onClick: () => editInAra(trackId, r) }];
+    if (!plugins.lib && !plugins.scanning) void scanPlugins().catch(() => {});
+    const list = groupPlugins((plugins.lib?.plugins ?? pluginLibrary()?.plugins ?? []).filter((p) => araFeature(p.features))).slice(0, 6);
+    return list.map((g) => ({ label: ARA.editIn(g.name), onClick: () => editInAra(trackId, r, g.versions[0]) }));
   }
   useEffect(() => {
     if (!native || !hasPlugins || !enginePlugins()) return;
@@ -2349,6 +2382,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           pendingEditor.current = null;
           if (p.error) setOpenFx({ strip: want.strip, id: want.id });
           else openInsert(want.strip, want.id, true);
+          // ARA: de region die "Edit in" vroeg meteen tonen.
+          const sel = araSelectAfter.current;
+          if (sel && sel.track === want.strip && !p.error) {
+            araSelectAfter.current = null;
+            setTimeout(() => void engine.araSelect(want.id, sel.id).catch(() => {}), 400);
+          }
         }
       }
     };
@@ -4498,6 +4537,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...regionFxItems(trackId, r),
       ...padCopyItems(keyR(trackId, r.id)),
       { label: SV.send, onClick: () => sendToSession(trackId, { region: r }) },
+      ...araItems(trackId, r),
       { label: s.resetGain, disabled: !r.gainDb, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? regionGain(x, 0) : x))) },
       ...fadeItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), left: hasX ? left! : null, right: r, edit: (fn, label) => editRegions(trackId, fn, [], label), auto: autoXfade, setAuto: setAutoXfade, setKind: setXfadeKind, gainEdit: { on: gainEdit, toggle: () => setGainEdit((v) => !v), hint: hot.label("clipGain") } }),
       ...regionLookItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), edit: (fn, label) => editRegions(trackId, fn, [], label), close: ctx.close }),
@@ -6189,7 +6229,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }, [native]);
   // Een plug-in erbij of eraf terwijl er niet gespeeld wordt: de motor laadt hem
   // meteen (en zo kan zijn venster open), in plaats van pas bij Play.
-  const pluginPlan = JSON.stringify(pluginInserts(data).map(([strip, e]) => [strip, e.id, e.plugin?.path, e.plugin?.id]));
+  // ARA (docs/ara.md): ook de regions van een ARA-spoor, zodat de plug-in een verschoven region meteen ziet.
+  const pluginPlan = JSON.stringify(pluginInserts(data).map(([strip, e]) => [strip, e.id, e.plugin?.path, e.plugin?.id, ...(isAraEffect(e) ? [data.regions?.[strip] ?? null] : [])]));
   useEffect(() => {
     if (!native || !enginePlugins() || nativeRun.current || recordingRef.current || pluginPlan === "[]") return;
     void ensureEngine(false)
@@ -6341,8 +6382,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       setInstrument(at.strip, { type: "plugin", plugin: { format: p.format as "clap" | "vst3" | "au", path: p.path, id: p.id, name: p.name, vendor: p.vendor } });
       return;
     }
-    const fx = newPluginEffect({ format: p.format, path: p.path, id: p.id, name: p.name, vendor: p.vendor, version: p.version });
-    editInserts(at.strip, (l) => [...l, fx].slice(0, MAX_INSERTS));
+    const ara = araFeature(p.features);
+    const fx = newPluginEffect({ format: p.format, path: p.path, id: p.id, name: p.name, vendor: p.vendor, version: p.version, ...(ara ? { ara } : {}) });
+    // ARA (docs/ara.md): als eerste insert, dan ziet hij de regions van het spoor.
+    editInserts(at.strip, (l) => (ara ? [fx, ...l] : [...l, fx]).slice(0, MAX_INSERTS));
     // Zijn venster zodra de motor hem geladen heeft (bij het volgende arrangement).
     pendingEditor.current = { strip: at.strip, id: fx.id, at: Date.now() };
   }

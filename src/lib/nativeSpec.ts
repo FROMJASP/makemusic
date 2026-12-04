@@ -19,6 +19,7 @@
 //   de effecten erin, een groep met effecten als stem van al zijn leden, en
 //   geen effecten op de master.
 
+import { araInsert, araModel } from "./ara";
 import { withModulators } from "./modulators";
 import { gainKnots } from "./clipGain";
 import { isLinear } from "./fadeShape";
@@ -332,6 +333,18 @@ export function buildSpec({ song: raw, takes, audible, skip = new Set(), stems, 
     const inserts = insertSpecs(routed.get(tr.id), tr.automation, map);
     return inserts.length ? { inserts } : {};
   };
+  // ARA (docs/ara.md): een spoor met een ARA-plug-in als eerste insert stuurt zijn regions als model naar die
+  // plug-in (hij maakt hun geluid zelf); de motor speelt ze dan niet.
+  const araOf = (tr: TrackSpec) => {
+    const a = fx ? araInsert(tr) : null;
+    return a ? { id: a.id, model: araModel(song, tr, takes, tracks[0].id, map), archive: a.ara?.archive } : null;
+  };
+  const fxAra = (tr: TrackSpec) => {
+    const f = fxOf(tr);
+    const a = araOf(tr);
+    if (!a || !f.inserts) return f;
+    return { inserts: f.inserts.map((s) => (s.id === a.id && s.plugin ? { ...s, plugin: { ...s.plugin, ara: { model: a.model, ...(a.archive ? { archive: a.archive } : {}) } } } : s)) };
+  };
   // De regions van een spoor zoals de motor ze afspeelt.
   const regionSpecs = (tr: TrackSpec) =>
     heardRegions(song, takes, tr.id, tracks[0].id).map((r) => ({
@@ -410,9 +423,9 @@ export function buildSpec({ song: raw, takes, audible, skip = new Set(), stems, 
                 audible: audible(tr.id),
                 invert: !!tr.phase,
                 ...auto(tr.automation),
-                ...fxOf(tr),
+                ...fxAra(tr),
                 bus: groupOf(song, tr)?.id,
-                regions: regionSpecs(tr),
+                regions: araOf(tr) ? [] : regionSpecs(tr),
                 // Met een instrument speelt de motor ook de MIDI-blokken van dit spoor, en de patroonblokken
                 // als noten volgens de GM-drummap (een drum-plug-in, of de eigen synth).
                 ...(() => {
