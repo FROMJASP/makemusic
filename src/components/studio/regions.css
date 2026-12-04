@@ -41,3 +41,7 @@
 /* Slip: Alt+Mod slepen schuift het geluid binnen de randen. */
 .studio .clip.rg[data-zone="slip"] { cursor: var(--cur-grab); }
 .studio .clip.rg.dragging[data-zone="slip"] { cursor: var(--cur-grabbing); }
+
+/* Bewerkstand (regions stap 5): Shuffle licht op zoals een knop die aan staat. */
+.studio .tools .b.editmode { padding: 0 6px; }
+.studio .tools .b.editmode.on { background: var(--tb-on); color: #fff; }

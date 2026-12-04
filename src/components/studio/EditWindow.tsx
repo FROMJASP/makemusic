@@ -125,6 +125,7 @@ import { useTouch } from "./useTouch";
 import { isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
+import { cleanEditMode, closeGaps, shiftAfter, type EditModeSet } from "@/lib/editMode";
 import { cleanNudge, clipEndTo, DEFAULT_FPS, DEFAULT_NUDGE, formatBars, formatPos, formatSec, nudgeAt, nudgeClip, nudgeClipContent, nudgeClipEdge, nudgeContent, nudgeEdge, nudgeLabel, nudgeRegion, NUDGE_CHOICES, parseDur, parseLengthEnd, parsePos, sameNudge, spotOffset, spotRegion, spotRegionEnd, type NudgeStep } from "@/lib/nudge";
 import { SPOT } from "@/i18n/spot";
 import { SpotPanel, type SpotRow } from "./SpotPanel";
@@ -628,6 +629,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [gainEdit, setGainEdit] = useState<boolean>(saved0.gainEdit ?? false);
   /** Hoe ver een nudge-toets verschuift (regions stap 4). */
   const [nudge, setNudge] = useState<NudgeStep>(() => cleanNudge(saved0.nudge));
+  /** Bewerkstand (regions stap 5): Slip of Shuffle (ripple, dit spoor of alle sporen) en het relatieve raster. */
+  const [editMode, setEditMode] = useState<EditModeSet>(() => cleanEditMode(saved0.editMode));
   /** Wat de piano roll laat zien (zoom, raster, kleur, vouwen, spoken). */
   const [rollView, setRollView] = useState<RollView>(saved0.rollView ?? {});
   useEffect(() => {
@@ -1972,7 +1975,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           d.regions = { ...(d.regions ?? {}), [tid]: clearRegionsIn(regionsOf(d, takesRef.current, tid, firstTrackId), sel.from, sel.to, rtD, id) };
         }
       }
-    }, "Clear selection");
+      // Shuffle: het stuk tijd dicht, op deze sporen of op alle sporen.
+      if (editMode.shuffle) rippleClose(d, editMode.all ? rippleIds(d, "") : ids, [{ from: sel.from, to: sel.to }]);
+    }, editMode.shuffle ? "Shuffle clear" : "Clear selection");
     setSelRegion(null);
     setSelClip(null);
   }
@@ -3944,6 +3949,87 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const t = takesRef.current.find((x) => x.id === takeId);
     return t ? takeSeconds(t) : 0;
   };
+  // ---------------------------------------------------------------- bewerkstanden (regions stap 5)
+  /** Shuffle: de sporen waar ripple werkt (dit spoor, of alle sporen met regions of blokken). */
+  function rippleIds(d: SongData, tid: string): string[] {
+    return editMode.all ? tracksOf(d).filter((t) => hasRegions(t)).map((t) => t.id) : [tid];
+  }
+  /** Shuffle: alles op `ids` dat op of na `from` begint schuift `delta` maten op (behalve `skip`). */
+  function rippleShift(d: SongData, ids: string[], from: number, delta: number, skip?: string) {
+    for (const tid of ids) {
+      if (d.regions?.[tid]?.length) d.regions = { ...d.regions, [tid]: shiftAfter(d.regions[tid], from, delta, skip) };
+      if (clipsIn(d, tid).length) putClips(d, tid, shiftAfter(clipsIn(d, tid), from, delta, skip));
+    }
+  }
+  /** Shuffle: weggehaalde stukken tijd op `ids` dichtschuiven. */
+  function rippleClose(d: SongData, ids: string[], gaps: { from: number; to: number }[]) {
+    if (!gaps.length) return;
+    for (const tid of ids) {
+      if (d.regions?.[tid]?.length) d.regions = { ...d.regions, [tid]: closeGaps(d.regions[tid], gaps) };
+      if (clipsIn(d, tid).length) putClips(d, tid, closeGaps(clipsIn(d, tid), gaps));
+    }
+  }
+  /** Shuffle: een region verplaatst of bijgesneden; wat erachter ligt schuift mee. Bijsnijden aan het begin houdt het begin vast. */
+  function shuffleRegion(tid: string, r: Region, next: Region, mode: string) {
+    const keep = mode === "trimStart" || mode === "stretchStart";
+    const fixed = keep ? { ...next, start: r.start } : next;
+    update((d) => {
+      const rtD = rtimeOf(d);
+      const oldEnd = regionEnd(r, rtD);
+      const delta = mode === "move" ? next.start - r.start : regionEnd(fixed, rtD) - oldEnd;
+      rippleShift(d, rippleIds(d, tid), oldEnd, delta, r.id);
+      const list = regionsOf(d, takesRef.current, tid, firstTrackId).filter((x) => x.id !== fixed.id);
+      d.regions = { ...(d.regions ?? {}), [tid]: place(list, fixed, rtD) };
+    }, mode === "move" ? "Shuffle region" : "Shuffle trim");
+    setSelRegion({ trackId: tid, id: fixed.id });
+  }
+  /** Shuffle voor een MIDI- of patroonblok, zoals `shuffleRegion`. */
+  function shuffleClip(tid: string, c: AnyClip, next: AnyClip) {
+    const moved = next.bars === c.bars && next.start !== c.start;
+    const fixed = !moved && next.start !== c.start ? { ...next, start: c.start } : next;
+    const delta = moved ? next.start - c.start : fixed.start + fixed.bars - (c.start + c.bars);
+    update((d) => {
+      rippleShift(d, rippleIds(d, tid), c.start + c.bars, delta, c.id);
+      putClips(d, tid, placeClip(clipsIn(d, tid).filter((x) => x.id !== fixed.id), fixed, timeMap(d)));
+    }, moved ? "Shuffle clip" : "Shuffle trim");
+    setSelClip({ trackId: tid, id: fixed.id });
+  }
+  /** Shuffle: stukken weg (sleutels `r:spoor:id`, `c:spoor:id`) en de gaten dicht. */
+  function shuffleDelete(keys: string[]) {
+    update((d) => {
+      const rtD = rtimeOf(d);
+      const gaps: Record<string, { from: number; to: number }[]> = {};
+      for (const k of keys) {
+        const [kind, tid, id] = k.split(":");
+        if (kind === "r") {
+          const list = regionsOf(d, takesRef.current, tid, firstTrackId);
+          const x = list.find((y) => y.id === id);
+          if (!x || x.locked) continue;
+          (gaps[tid] ??= []).push({ from: x.start, to: regionEnd(x, rtD) });
+          d.regions = { ...(d.regions ?? {}), [tid]: list.filter((y) => y.id !== id) };
+        } else {
+          const x = clipsIn(d, tid).find((y) => y.id === id);
+          if (!x) continue;
+          (gaps[tid] ??= []).push({ from: x.start, to: x.start + x.bars });
+          putClips(d, tid, clipsIn(d, tid).filter((y) => y.id !== id));
+        }
+      }
+      if (editMode.all) rippleClose(d, rippleIds(d, ""), Object.values(gaps).flat());
+      else for (const [tid, g] of Object.entries(gaps)) rippleClose(d, [tid], g);
+    }, "Shuffle delete");
+  }
+  /** Het menu van de bewerkstand (knop in de balk, ook in het rastermenu het relatieve raster). */
+  function editModeItems() {
+    const sh = s.appMenu.short;
+    return [
+      { label: sh.editSlip, checked: !editMode.shuffle, onClick: () => setEditMode((m) => ({ ...m, shuffle: undefined })) },
+      { label: sh.editShuffle, checked: !!editMode.shuffle && !editMode.all, onClick: () => setEditMode((m) => ({ ...m, shuffle: true, all: undefined })) },
+      { label: sh.editRippleAll, checked: !!editMode.shuffle && !!editMode.all, onClick: () => setEditMode((m) => ({ ...m, shuffle: true, all: true })) },
+      { kind: "sep" as const },
+      { label: sh.gridRelative, checked: !!editMode.gridRel, onClick: () => setEditMode((m) => ({ ...m, gridRel: m.gridRel ? undefined : true })) },
+    ];
+  }
+
   // ---------------------------------------------------------------- nudge en Spot (regions stap 4)
   const nudgeFps = video?.fps ?? DEFAULT_FPS;
   /** Waar nudge en Spot op werken: de multi-selectie, of anders het ene gekozen stuk. */
@@ -4406,6 +4492,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       nudgeStartRight: () => nudgeBy("start", 1),
       nudgeEndLeft: () => nudgeBy("end", -1),
       nudgeEndRight: () => nudgeBy("end", 1),
+      editSlip: () => setEditMode((m) => ({ ...m, shuffle: undefined })),
+      editShuffle: () => setEditMode((m) => ({ ...m, shuffle: m.shuffle ? undefined : true })),
+      editRippleAll: () => setEditMode((m) => (m.shuffle && m.all ? { ...m, all: undefined } : { ...m, shuffle: true, all: true })),
+      gridRelative: () => setEditMode((m) => ({ ...m, gridRel: m.gridRel ? undefined : true })),
       spot: () => {
         if (view !== "edit") return;
         if (!inspector) setLayout(togglePanel(layoutNow(), "inspector"));
@@ -4430,6 +4520,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         // Een tijdselectie over regions of drumblokken: dat stuk tijd weg (anders de akkoorden).
         if (sel && rangeHasContent()) {
           clearRange();
+          return;
+        }
+        // Shuffle: weg en wat erachter ligt schuift terug.
+        if (editMode.shuffle && (multi.size > 1 || selClip || selRegion)) {
+          shuffleDelete(multi.size > 1 ? [...multi] : selClip ? [keyC(selClip.trackId, selClip.id)] : [keyR(selRegion!.trackId, selRegion!.id)]);
+          setMulti(new Set());
+          setSelRegion(null);
+          setSelClip(null);
           return;
         }
         // Meer stukken geselecteerd: allemaal weg, in één stap.
@@ -5007,6 +5105,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ...(xfadeKind !== "power" ? { xfadeKind } : {}),
     ...(gainEdit ? { gainEdit } : {}),
     ...(!sameNudge(nudge, DEFAULT_NUDGE) ? { nudge } : {}),
+    ...(Object.keys(cleanEditMode(editMode)).length ? { editMode: cleanEditMode(editMode) } : {}),
     ...(Object.keys(rollView).length ? { rollView } : {}),
   });
   const firstStudio = useRef(studioState);
@@ -6188,6 +6287,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       "cmd:showAutomation": autoShown,
       "cmd:autoFocus": !!autoFocusSt,
       "cmd:clipGain": gainEdit,
+      "cmd:editSlip": !editMode.shuffle,
+      "cmd:editShuffle": !!editMode.shuffle && !editMode.all,
+      "cmd:editRippleAll": !!editMode.shuffle && !!editMode.all,
+      "cmd:gridRelative": !!editMode.gridRel,
       "rec:armFollows": armFollows,
       "view:capture": captureCfg.visible,
       "view:mixWindow": detached,
@@ -6454,6 +6557,7 @@ tb("views") && (
     ),
     grid: (
 tb("grid") && (
+          <>
           <button
             className="b dark gridbtn"
             {...hot.hk("gridCycle")}
@@ -6464,6 +6568,8 @@ tb("grid") && (
                 ...GRIDS.filter((g) => g).map((g) => ({ label: s.gridNames[String(g)], checked: grid === g, onClick: () => setGrid(g) })),
                 { kind: "sep" as const },
                 { label: s.gridNames["0"], checked: grid === 0, onClick: () => { if (grid) lastGrid.current = grid; setGrid(0); } },
+                { kind: "sep" as const },
+                { label: s.appMenu.short.gridRelative, checked: !!editMode.gridRel, onClick: () => setEditMode((m) => ({ ...m, gridRel: m.gridRel ? undefined : true })) },
               ])
             }
             onContextMenu={(e) => {
@@ -6482,6 +6588,25 @@ tb("grid") && (
             <span className="num" style={{ color: grid ? "var(--ink)" : "var(--ink3)" }}>{s.gridNames[String(grid)]}</span>
             <svg className="schev" viewBox="0 0 10 10" width="8" height="8" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
           </button>
+          <button
+            className={`b dark editmode${editMode.shuffle ? " on" : ""}`}
+            data-mode={editMode.shuffle ? (editMode.all ? "all" : "shuffle") : "slip"}
+            {...hot.hk("editShuffle")}
+            title={editMode.shuffle ? (editMode.all ? s.cmds.editRippleAll : s.cmds.editShuffle) : s.cmds.editSlip}
+            onClick={(e) => ctx.open(e, editModeItems())}
+            onContextMenu={(e) => {
+              // Rechtsklik: Slip en Shuffle wisselen.
+              e.preventDefault();
+              setEditMode((m) => ({ ...m, shuffle: m.shuffle ? undefined : true }));
+            }}
+          >
+            {editMode.shuffle ? (
+              <svg viewBox="0 0 16 12" width="15" height="11" aria-hidden><rect x="1" y={editMode.all ? 1.5 : 3} width="5" height={editMode.all ? 4 : 6} rx="1" fill="currentColor" /><rect x="10" y={editMode.all ? 1.5 : 3} width="5" height={editMode.all ? 4 : 6} rx="1" fill="currentColor" opacity=".7" />{editMode.all && <><rect x="1" y="6.5" width="5" height="4" rx="1" fill="currentColor" /><rect x="10" y="6.5" width="5" height="4" rx="1" fill="currentColor" opacity=".7" /></>}<path d="M6.5 6h2.5M7.8 4.6 9.2 6 7.8 7.4" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
+            ) : (
+              <svg viewBox="0 0 16 12" width="15" height="11" aria-hidden><rect x="4.5" y="3" width="7" height="6" rx="1" fill="none" stroke="currentColor" /><path d="M1 6h2.5M2.2 4.8 1 6l1.2 1.2M15 6h-2.5M13.8 4.8 15 6l-1.2 1.2" fill="none" stroke="currentColor" strokeWidth="1.1" /></svg>
+            )}
+          </button>
+          </>
 )
     ),
     tempo: (
@@ -7444,6 +7569,7 @@ tb("grid") && (
                             color={color}
                             barW={barW}
                             grid={grid}
+                            gridRel={!!editMode.gridRel}
                             selected={selClip?.id === c.id || inMulti(keyC(tr.id, c.id)) || inRange(tr.id, c.start, c.start + c.bars)}
                             follow={followOf(keyC(tr.id, c.id))}
                             onDrag={(d) => inMulti(keyC(tr.id, c.id)) && setGroupDrag(d === null ? null : { key: keyC(tr.id, c.id), d })}
@@ -7461,6 +7587,7 @@ tb("grid") && (
                                 setGroupDrag(null);
                                 return;
                               }
+                              if (editMode.shuffle && (next.start !== c.start || next.bars !== c.bars)) return shuffleClip(tr.id, c, next);
                               setSelClip({ trackId: tr.id, id: next.id });
                               editAnyClips(tr.id, (l) => placeClip(l.filter((x) => x.id !== next.id), next, tmap));
                             }}
@@ -7560,6 +7687,7 @@ tb("grid") && (
                         color={color}
                         barW={barW}
                         grid={grid}
+                        gridRel={!!editMode.gridRel}
                         selected={it.selected}
                         follow={it.follow}
                         onDrag={(d) => inMulti(keyC(tr.id, c.id)) && setGroupDrag(d === null ? null : { key: keyC(tr.id, c.id), d })}
@@ -7576,6 +7704,7 @@ tb("grid") && (
                             setGroupDrag(null);
                             return;
                           }
+                          if (editMode.shuffle && (next.start !== c.start || next.bars !== c.bars)) return shuffleClip(tr.id, c, next);
                           setSelClip({ trackId: tr.id, id: next.id });
                           editClips(tr.id, (l) => placeClip(l.filter((x) => x.id !== next.id), next, tmap));
                         }}
@@ -7636,6 +7765,7 @@ tb("grid") && (
                         rt={rtime}
                         h={heightOf(tr)}
                         grid={grid}
+                        gridRel={!!editMode.gridRel}
                         rev={audioRev}
                         selected={it.selected}
                         follow={it.follow}
@@ -7656,6 +7786,10 @@ tb("grid") && (
                           if (mode === "move" && inMulti(keyR(tr.id, r.id))) {
                             moveMulti(next.start - r.start);
                             setGroupDrag(null);
+                            return;
+                          }
+                          if (editMode.shuffle && (mode === "move" || mode === "trimStart" || mode === "trimEnd" || mode === "stretchStart" || mode === "stretchEnd")) {
+                            shuffleRegion(tr.id, r, next, mode);
                             return;
                           }
                           setSelRegion({ trackId: tr.id, id: next.id });

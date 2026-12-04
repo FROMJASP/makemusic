@@ -8,6 +8,7 @@
 // rekt hem uit in plaats van bijsnijden (TCE, docs/stretch.md): dan wordt hij elastisch.
 
 import { bendBy, cleanShape, fadeLine } from "@/lib/fadeShape";
+import { moveSnap } from "@/lib/editMode";
 import { inkOn } from "@/lib/ink";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -104,7 +105,7 @@ export function withStretch(z: Zone, e: { metaKey: boolean; ctrlKey: boolean; al
 
 export function RegionClip({
   region, take, color: trackColor, barW, rt, h, grid, selected, rev, hint, missingLabel, locateLabel,
-  onSelect, onCommit, onLocate, onMenu, onDrag, follow = 0, canvas: cv = false, gainEdit = false,
+  onSelect, onCommit, onLocate, onMenu, onDrag, follow = 0, canvas: cv = false, gainEdit = false, gridRel = false,
 }: {
   region: Region;
   take: Take | undefined;
@@ -114,6 +115,8 @@ export function RegionClip({
   rt: RegionTime;
   h: number;
   grid: number;
+  /** Relatief raster: verplaatsen in hele rasterstappen vanaf waar hij lag. */
+  gridRel?: boolean;
   selected: boolean;
   /** Verandert als er geluid teruggezet is: dan opnieuw kijken en tekenen. */
   rev: number;
@@ -259,7 +262,7 @@ export function RegionClip({
     const o = drag.orig;
     let cur = o;
     const oEnd = regionEnd(o, rt);
-    if (drag.mode === "move") cur = { ...o, start: snap(o.start + dx, g, rt.map) };
+    if (drag.mode === "move") cur = { ...o, start: Math.max(0, moveSnap(o.start, dx, g, rt.map, gridRel)) };
     if (drag.mode === "trimStart") cur = trimStart(o, snap(o.start + dx, g, rt.map), rt);
     if (drag.mode === "trimEnd") cur = trimEnd(o, snap(oEnd + dx, g, rt.map), rt, take ? takeSeconds(take) : o.offset + o.length);
     if (drag.mode === "slip") {

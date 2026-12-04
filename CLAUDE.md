@@ -601,6 +601,19 @@ nooit een tweede.
   12.5 s, 250 ms, 12 f, timecode, en +/- vanaf wat er staat (`parsePos`, `parseLengthEnd`, `parseDur`); fout is rood. Elk
   veld een eigen undo-naam ("Spot start" ...), anders voegt Undo History ze samen. Commando `spot` (Mod+Alt+S) opent de
   inspector met de focus in Start; Edit-menu van macOS: Nudge left/right, Spot. Test: `.qa-out/site/spot.mjs` (`DEVLOG=1`).
+  **Stap 5, bewerkstanden** (app 0.98.0): rekenwerk in `src/lib/editMode.ts` (`shiftAfter`, `closeGaps`, `mergeGaps`,
+  `moveSnap`; in `verify:theory`, `scripts/verify-editmode.ts`), stand in `StudioState.editMode` (`shuffle`, `all`, `gridRel`).
+  Shuffle (ripple): verplaatsen en bijsnijden van een region of blok schuift alles wat op of na zijn oude eind begint even ver
+  mee (`shuffleRegion`, `shuffleClip`; bijsnijden aan het begin houdt het begin vast, zoals Pro Tools), weghalen en Delete met
+  een tijdselectie schuiven de gaten dicht (`shuffleDelete`, `clearRange`; op alle sporen telt een gat op dezelfde plek één
+  keer). Op dit spoor of op alle sporen met regions of blokken (`rippleIds`); markers, tempo en automation schuiven nog niet
+  mee (dat is stap 8). Vergrendelde regions schuiven gewoon mee. Relatief raster: verplaatsen in hele rasterstappen vanaf
+  waar het stuk lag (`gridRel` op RegionClip, MidiClipView, DrumClipView). Knop `.editmode` in het rasterblok van de balk
+  (klik: menu Slip, Shuffle, Shuffle all tracks, Relative grid; rechtsklik wisselt Slip en Shuffle; licht op in Shuffle);
+  het relatieve raster ook onderin het rastermenu. Commando's `editSlip`, `editShuffle`, `editRippleAll`, `gridRelative`
+  (TEMPLATE_REV 15): OhMyDAW Mod+Alt+R en Mod+Alt+Shift+R, Pro Tools F1 Shuffle en F2 Slip, REAPER Alt+P en Alt+Shift+P;
+  macOS-menu Edit met vinkjes. Undo-namen "Shuffle region/trim/clip/delete/clear". Test: `.qa-out/site/editmode.mjs`
+  (`DEVLOG=1`) en `editmode-audio.mjs`.
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

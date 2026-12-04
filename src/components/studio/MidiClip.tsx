@@ -5,6 +5,7 @@
 // bovenste helft is een tijdselectie, dubbelklik opent de piano roll.
 
 import type { TimeMap } from "@/lib/tempoMap";
+import { moveSnap } from "@/lib/editMode";
 import { useState } from "react";
 import { inkOn } from "@/lib/ink";
 import { audibleNotes, type MidiClip } from "@/lib/midi";
@@ -12,7 +13,7 @@ import { contentShift } from "@/lib/drums";
 import { clipZoneAt, type ClipZone } from "./DrumClip";
 
 export function MidiClipView({
-  clip, map, name, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0,
+  clip, map, name, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0, gridRel = false,
 }: {
   clip: MidiClip;
   name: string;
@@ -21,6 +22,8 @@ export function MidiClipView({
   /** De tempokaart: raster in de maatsoort, inhoud in kwartnoten. */
   map: TimeMap;
   grid: number;
+  /** Relatief raster: verplaatsen in hele rasterstappen vanaf waar hij lag. */
+  gridRel?: boolean;
   selected: boolean;
   hint: string;
   onSelect(): void;
@@ -56,7 +59,7 @@ export function MidiClipView({
     const end = o.start + o.bars;
     const cur =
       drag.mode === "move"
-        ? { ...o, start: Math.max(0, map.snap(o.start + dx, g)) }
+        ? { ...o, start: Math.max(0, moveSnap(o.start, dx, g, map, gridRel)) }
         : drag.mode === "start"
           ? (() => {
               const st = Math.max(0, Math.min(end - 0.25, map.snap(o.start + dx, g)));

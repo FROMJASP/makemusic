@@ -5,6 +5,7 @@
 // het blok langer of korter, dubbelklik opent het patroon in de sequencer.
 
 import type { TimeMap } from "@/lib/tempoMap";
+import { moveSnap } from "@/lib/editMode";
 import { inkOn } from "@/lib/ink";
 import { useLayoutEffect, useState } from "react";
 import { useLaneDrag } from "./LaneCanvas";
@@ -24,7 +25,7 @@ export function clipZoneAt(x: number, y: number, w: number, h: number): ClipZone
 import { clipPhase, contentShift, patternBars, type DrumClip, type Pad, type Pattern } from "@/lib/drums";
 
 export function DrumClipView({
-  clip, map, pattern, pads, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0, canvas: cv = false,
+  clip, map, pattern, pads, color, barW, grid, selected, hint, onSelect, onCommit, onOpen, onMenu, onDrag, follow = 0, gridRel = false, canvas: cv = false,
 }: {
   clip: DrumClip;
   pattern: Pattern | undefined;
@@ -34,6 +35,8 @@ export function DrumClipView({
   /** De tempokaart: raster in de maatsoort, inhoud in kwartnoten. */
   map: TimeMap;
   grid: number;
+  /** Relatief raster: verplaatsen in hele rasterstappen vanaf waar hij lag. */
+  gridRel?: boolean;
   selected: boolean;
   hint: string;
   onSelect(): void;
@@ -91,7 +94,7 @@ export function DrumClipView({
     const end = o.start + o.bars;
     const cur =
       drag.mode === "move"
-        ? { ...o, start: map.snap(o.start + dx, g) }
+        ? { ...o, start: Math.max(0, moveSnap(o.start, dx, g, map, gridRel)) }
         : drag.mode === "start"
           ? (() => {
               const st = Math.min(end - 0.25, map.snap(o.start + dx, g));

@@ -78,7 +78,7 @@ Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templa
 4. **Slip, nudge en Spot**: inhoud schuiven met Alt+Mod, nudge-stap per toets, een veld om plek en lengte te
    typen (in de inspector, zoals de infolijn van Cubase). Gebouwd 0.96.0 (`nudge.ts`, `SpotPanel.tsx`).
 5. **Bewerkstanden**: Slip (zoals nu), Shuffle/ripple (per spoor of alle sporen), Grid relatief; een knop in de
-   gereedschapsbalk.
+   gereedschapsbalk. Gebouwd 0.98.0 (`editMode.ts`, knop naast het raster).
 6. **Bewerkgroepen**: een groep (we hebben ze al als bus) kan ook "samen bewerken": knippen, verschuiven,
    bijsnijden, fades en quantize gaan op alle leden tegelijk, fasevast.
 7. **Samenvoegen** (heal als het naadloos is, anders consolideren tot een nieuw bestand), **bijsnijden tot

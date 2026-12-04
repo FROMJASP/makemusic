@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.98.0",
+    title: "Shuffle and relative grid",
+    items: [
+      "A new button next to the grid picks the edit mode. Slip moves things freely, like before. Shuffle closes the gap when you delete a region or clip, and pushes or pulls everything after it along when you move or trim one.",
+      "Shuffle all tracks does the same on every track at once, so the arrangement stays in sync.",
+      "Relative grid moves a region in whole grid steps from where it was, so something played just ahead of the beat stays just ahead of the beat.",
+      "Pro Tools users get F1 for Shuffle and F2 for Slip, REAPER users Alt+P.",
+    ],
+    media: [{ src: "/devlog/editmode.jpg", alt: "The edit mode menu next to the grid: Slip, Shuffle, Shuffle all tracks and Relative grid" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.97.0",
     title: "Piano roll: swing, humanize and groove",
     items: [

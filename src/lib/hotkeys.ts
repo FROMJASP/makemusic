@@ -77,6 +77,10 @@ export const COMMANDS = [
   { id: "nudgeEndLeft", group: "edit" },
   { id: "nudgeEndRight", group: "edit" },
   { id: "spot", group: "edit" },
+  { id: "editSlip", group: "edit" },
+  { id: "editShuffle", group: "edit" },
+  { id: "editRippleAll", group: "edit" },
+  { id: "gridRelative", group: "edit" },
   { id: "gridCycle", group: "edit" },
   { id: "groupTracks", group: "tracks" },
   { id: "importAudio", group: "tracks" },
@@ -265,6 +269,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       nudgeLeft: "Alt+Left", nudgeRight: "Alt+Right", nudgeContentLeft: "Mod+Alt+Left", nudgeContentRight: "Mod+Alt+Right",
       nudgeStartLeft: "Alt+Shift+Left", nudgeStartRight: "Alt+Shift+Right", nudgeEndLeft: "Mod+Alt+Shift+Left", nudgeEndRight: "Mod+Alt+Shift+Right",
       spot: "Mod+Alt+S",
+      // Bewerkstanden: R van ripple.
+      editShuffle: "Mod+Alt+R", editRippleAll: "Mod+Alt+Shift+R",
     },
   },
   protools: {
@@ -284,6 +290,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       // Alt het begin, Cmd het eind.
       nudgeLeft: ["Num-", ","], nudgeRight: ["Num+", "."], nudgeContentLeft: "Ctrl+Num-", nudgeContentRight: "Ctrl+Num+",
       nudgeStartLeft: ["Alt+Num-", "Alt+,"], nudgeStartRight: ["Alt+Num+", "Alt+."], nudgeEndLeft: "Mod+Num-", nudgeEndRight: "Mod+Num+",
+      // Shuffle F1, Slip F2, zoals de Edit Modes van Pro Tools.
+      editShuffle: "F1", editSlip: "F2",
     },
   },
   logic: {
@@ -324,7 +332,7 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       ...COMMON,
       play: "Space", toStart: "Home", record: "Mod+R", loop: "R",
       toggleEditMix: "Mod+M", newMono: "Mod+T", split: "S", zoomIn: "=", zoomOut: "-", bounce: "Mod+Alt+R", duplicate: "Mod+D", toggleBrowser: "Mod+Alt+X",
-      nudgeLeft: "Num4", nudgeRight: "Num6",
+      nudgeLeft: "Num4", nudgeRight: "Num6", editShuffle: "Alt+P", editRippleAll: "Alt+Shift+P",
     },
   },
 };
@@ -343,7 +351,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 14;
+export const TEMPLATE_REV = 15;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

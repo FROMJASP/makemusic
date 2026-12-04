@@ -279,6 +279,8 @@ export interface StudioState {
   gainEdit?: boolean;
   /** Nudge-stap (stap 4 van docs/regions-ux.md, src/lib/nudge.ts); zonder 10 ms. */
   nudge?: import("./nudge").NudgeStep;
+  /** Bewerkstand (stap 5 van docs/regions-ux.md, src/lib/editMode.ts): Shuffle, ripple op alle sporen, relatief raster. */
+  editMode?: import("./editMode").EditModeSet;
   /** Wat de piano roll laat zien: zoom, raster, kleur, vouwen, spoken (src/lib/rollView.ts). */
   rollView?: import("./rollView").RollView;
   /** Het drumvenster los: plek en maat. */
