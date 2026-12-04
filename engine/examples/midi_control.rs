@@ -121,7 +121,7 @@ fn main() {
 
     // 3. Inslikken.
     e.set_arrangement(&spec(vec![track("keys", InstrumentSpec::Synth { preset: "keys".into() }, vec![], -40.0)]));
-    e.set_midi_targets(vec![MidiTarget { track: "keys".into(), port: None }]);
+    e.set_midi_targets(vec![MidiTarget { track: "keys".into(), port: None, fx: None }]);
     e.midi_control(&[Swallow { port, kind: "note".into(), channel: 0, number: 60 }], &[], false);
     std::thread::sleep(Duration::from_millis(200));
     src.send(&[0x90, 60, 110]).unwrap();

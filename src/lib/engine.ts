@@ -273,7 +273,7 @@ export const engine = {
   /** MIDI-invoer (vanaf 0.44.0): de ingangen van nu. */
   midiPorts: () => call<MidiPort[]>("engine_midi_ports"),
   /** Welke sporen live noten krijgen (scherp of meeluisteren, met een instrument); port null is alle ingangen. */
-  midiTargets: (list: { track: string; port: string | null }[]) => call<void>("engine_midi_targets", { list }),
+  midiTargets: (list: { track: string; port: string | null; fx?: unknown }[]) => call<void>("engine_midi_targets", { list }),
   midiRecord: (on: boolean) => call<void>("engine_midi_record", { on }),
   /** Wat er sinds midiRecord(true) gespeeld is, als noten in monsters op de tijdbalk. */
   midiTake: () => call<MidiTake>("engine_midi_take"),

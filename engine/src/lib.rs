@@ -16,6 +16,7 @@ pub mod instrument;
 pub mod link;
 pub mod loudness;
 pub mod midictl;
+pub mod midifx;
 pub mod midiin;
 pub mod monitor;
 pub mod playback;

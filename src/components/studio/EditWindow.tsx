@@ -145,7 +145,7 @@ import { setTransientView, transientsOf, type Transients } from "@/lib/transient
 import { QuantizeWindow, lastQuantize, type QuantizeSettings } from "./QuantizeWindow";
 import { MidiFxWindow } from "./MidiFxWindow";
 import { MFX } from "@/i18n/midiFx";
-import { bakeMidiFx, hasMidiFx } from "@/lib/midiFx";
+import { bakeMidiFx, hasMidiFx, liveFxSpec } from "@/lib/midiFx";
 import { aliasCount, makeAlias, makeUnique, syncAliases } from "@/lib/clipAlias";
 import { timeMap, type TimeMap } from "@/lib/tempoMap";
 import { transposeClip } from "@/lib/transpose";
@@ -2403,7 +2403,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // MIDI-invoer (stap 4 van docs/midi.md): een spoor met een instrument dat scherp staat of meeluistert
   // krijgt de noten van het keyboard live, ook bij stilstand. De motor moet dan het arrangement kennen.
   const midiTargetKey = native
-    ? JSON.stringify(tracks.filter((tr) => instrumentOf(tr, data) && (tr.armed || monitoring.has(tr.id) || (typingOn && tr.id === selected))).map((tr) => ({ track: tr.id, port: tr.midiIn ?? null })))
+    ? JSON.stringify(
+        tracks
+          .filter((tr) => instrumentOf(tr, data) && (tr.armed || monitoring.has(tr.id) || (typingOn && tr.id === selected)))
+          // Live door de MIDI-effecten van het spoor (engine/src/midifx.rs), met de toonsoort en het tempo op de cursor.
+          .map((tr) => ({ track: tr.id, port: tr.midiIn ?? null, fx: liveFxSpec(tr.midiFx, keyAtBar(data, cursor), tmap.bpmAt(cursor)) })),
+      )
     : "[]";
   const midiInstKey = midiTargetKey === "[]" ? "" : JSON.stringify(tracks.map((tr) => [tr.id, instrumentOf(tr, data), tr.volumeDb ?? 0, tr.pan ?? 0, !!mute[tr.id], !!solo[tr.id]]));
   const [midiPorts, setMidiPorts] = useState<MidiPort[]>([]);

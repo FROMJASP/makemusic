@@ -1,7 +1,7 @@
 // Controles voor de MIDI-effecten (src/lib/midiFx.ts, stap 6b van docs/pianoroll.md). Draait in
 // `pnpm verify:theory`. De verwachte waarden zijn met de hand uitgeschreven.
 
-import { bakeMidiFx, chance01, newMidiFx, param, playedClips, runMidiFx, type MidiFx, type MidiFxType } from "../src/lib/midiFx";
+import { bakeMidiFx, chance01, liveFxSpec, newMidiFx, param, playedClips, runMidiFx, type MidiFx, type MidiFxType } from "../src/lib/midiFx";
 import type { MidiClip, Note } from "../src/lib/midi";
 import { inKey } from "../src/lib/keySnap";
 import { TimeMap } from "../src/lib/tempoMap";
@@ -94,6 +94,17 @@ check("controllers schuiven mee", po.cc, { cc1: [{ at: 1, v: 20 }] });
 let k = 0;
 const baked = bakeMidiFx(song, { id: "t", midiFx: [fx("chord", { shape: 2 })] }, map, () => `z${++k}`);
 check("vastzetten: dezelfde noten met nieuwe id's", [baked[0].notes.map((n) => [n.id, n.pitch]), baked[0].id], [[["z1", 61], ["z2", 65], ["z3", 68], ["z4", 61], ["z5", 65], ["z6", 68]], "m"]);
+
+// Live: de keten voor de motor (engine/src/midifx.rs leest dezelfde volgorde van getallen).
+const live = liveFxSpec([fx("arp", { rate: 3, gate: 50 }), fx("echo", { time: 1, decay: 60 }), { ...fx("chord"), off: true }, fx("scale", { dir: 1 })], { tonic: "D", mode: "major" }, 96);
+check("live: alleen werkzame effecten, getallen omgerekend", live?.stages, [
+  { kind: "arp", p: [0.25, 0, 1, 0.5] },
+  { kind: "echo", p: [0.5, 3, 0.6, 0] },
+  { kind: "scale", p: [1] },
+]);
+// D majeur: D E F# G A B C# = 2 4 6 7 9 11 1.
+check("live: toonsoort als bits", live?.scale, (1 << 2) | (1 << 4) | (1 << 6) | (1 << 7) | (1 << 9) | (1 << 11) | (1 << 1));
+check("live: zonder werkzame effecten null", liveFxSpec([{ ...fx("velocity"), off: true }], { tonic: "C", mode: "major" }, 120), null);
 
 if (failures) {
   console.log(`\n${failures} controle(s) mislukt (midiFx)`);

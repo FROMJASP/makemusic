@@ -7,7 +7,7 @@
 import { audibleNotes, type MidiClip, type Note } from "./midi";
 import { keyAtBeat, keySegments, snapPitch } from "./keySnap";
 import { arpOrder, stampChords, type ArpPattern } from "./noteTools";
-import type { Key } from "./theory";
+import { scalePitchClasses, type Key } from "./theory";
 import type { TimeMap } from "./tempoMap";
 
 const EPS = 1e-9;
@@ -224,6 +224,35 @@ export function runMidiFx(notes: Note[], chain: MidiFx[] | undefined, keyAt: (be
     else out = random(out, fx, keyAt);
   }
   return out;
+}
+
+/**
+ * De keten zoals de motor hem live gebruikt (engine/src/midifx.rs, `SpecJson`): per effect vier getallen, al
+ * omgerekend (tijden in tellen, procenten als breuk), de toonsoort als twaalf bits (bit 0 = C) en het tempo.
+ * Zonder werkzame effecten null: dan gaan de noten rechtstreeks naar het instrument.
+ */
+export function liveFxSpec(chain: MidiFx[] | undefined, key: Key, bpm: number): { bpm: number; scale: number; stages: { kind: MidiFxType; p: number[] }[] } | null {
+  const on = (chain ?? []).filter((f) => !f.off).slice(0, 8);
+  if (!on.length) return null;
+  const scale = scalePitchClasses(key).reduce((m, pc) => m | (1 << pc), 0);
+  const p = (f: MidiFx, k: string) => param(f, k);
+  const stages = on.map((f) => {
+    switch (f.type) {
+      case "arp":
+        return { kind: f.type, p: [ARP_RATES[p(f, "rate")], p(f, "pattern"), p(f, "octaves"), p(f, "gate") / 100] };
+      case "chord":
+        return { kind: f.type, p: [p(f, "shape")] };
+      case "scale":
+        return { kind: f.type, p: [p(f, "dir") ? 1 : -1] };
+      case "velocity":
+        return { kind: f.type, p: [p(f, "scale") / 100, p(f, "offset"), p(f, "random")] };
+      case "echo":
+        return { kind: f.type, p: [ARP_RATES[p(f, "time")], p(f, "repeats"), p(f, "decay") / 100, p(f, "pitch")] };
+      default:
+        return { kind: f.type, p: [p(f, "chance") / 100, p(f, "range"), p(f, "inKey")] };
+    }
+  });
+  return { bpm, scale, stages };
 }
 
 /** Of een keten iets doet. */

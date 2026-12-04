@@ -638,6 +638,9 @@ pub struct MidiTarget {
     /// Naam van de ingang; None: alle.
     #[serde(default)]
     pub port: Option<String>,
+    /// De MIDI-effecten van het spoor (midifx.rs); wat je speelt gaat erdoor voor het instrument.
+    #[serde(default)]
+    pub fx: Option<crate::midifx::SpecJson>,
 }
 
 /// Bediening van de ingangen (midictl.rs).
@@ -1119,7 +1122,8 @@ impl Engine {
             };
             let port = w.port.as_deref().and_then(|p| self.midi.inputs.as_ref().map(|i| i.port_id(p)));
             if list.len() < crate::midiin::MAX_TARGETS {
-                list.push(crate::midiin::LiveTarget { track: ti, port, synth });
+                let fx = w.fx.as_ref().and_then(crate::midifx::Spec::from_json);
+                list.push(crate::midiin::LiveTarget { track: ti, port, synth, fx });
             }
         }
         if let Some(i) = self.midi.inputs.as_ref() {

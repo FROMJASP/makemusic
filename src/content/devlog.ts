@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.119.0",
+    title: "Play live through MIDI effects",
+    items: [
+      "What you play on a MIDI keyboard or with musical typing now goes through the track's MIDI effects too: hold a chord and the arpeggiator runs, play a note and the echo repeats it.",
+      "Works with the built-in instrument and with instrument plug-ins. Changing the chain while you play lets every note go, so nothing hangs.",
+    ],
+    media: [{ src: "/devlog/midifx-live.jpg", alt: "The MIDI effects window with an arpeggiator and a note echo on an armed track" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.118.0",
     title: "Scrub",
     items: [

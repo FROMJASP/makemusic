@@ -84,7 +84,7 @@ fn main() {
     let sr = e.info().sample_rate as f64;
     println!("motor: {} Hz, buffer {:?}", sr, e.info().buffer_frames);
     e.set_arrangement(&spec(instrument));
-    e.set_midi_targets(vec![MidiTarget { track: "keys".into(), port: None }]);
+    e.set_midi_targets(vec![MidiTarget { track: "keys".into(), port: None, fx: None }]);
     if plugin {
         // De plug-in laadt in zijn host.
         std::thread::sleep(Duration::from_millis(2500));

@@ -1036,8 +1036,15 @@ nooit een tweede.
   "MIDI effects…" in het instrumentmenu (Edit, Mix, los Mix-venster); FX-merkje op de instrumentknop. "Freeze to notes"
   (`bakeMidiFx`, `bakeFx` in EditWindow) schrijft het resultaat in de blokken en maakt de keten leeg, één undo-stap.
   Keuze: de keten rekent in TypeScript op de notenlijst, niet in de motor, zodat afspelen, export en vastzetten zeker
-  gelijk zijn; live spelen via een MIDI-ingang en musical typing gaan er nog niet doorheen. Test:
-  `.qa-out/site/pianoroll6b.mjs` (`DEVLOG=1`).
+  gelijk zijn. Test: `.qa-out/site/pianoroll6b.mjs` (`DEVLOG=1`).
+  **Live door de keten** (app 0.119.0): wat je op een keyboard of met musical typing speelt gaat ook door de MIDI-effecten.
+  Motor `engine/src/midifx.rs`: dezelfde zes effecten als een realtime keten op noten aan/los (arpeggiator vrij lopend
+  vanaf de eerste toets, echo's en arp-noten gepland in vaste rijen, geen allocatie in de uitgang, toeval uit een eigen
+  teller), per doel een `Chain` in `Live` (midiin.rs); verandert de keten of verdwijnt het doel, dan gaat alles wat hij
+  liet klinken los. Het scherm stuurt de keten mee in `engine_midi_targets` (`MidiTarget.fx`, `liveFxSpec` in
+  midiFx.ts: vier getallen per effect al omgerekend, toonsoort als twaalf bits en het tempo op de cursor). Een plug-in
+  krijgt de noten per buffer (frame 0), een extern instrument (doorvoer) gaat er niet doorheen. Testen: `cargo test -p
+  ohmydaw-engine midifx` en `live_door_de_midi_effecten`, `verify-midifx.ts`, `.qa-out/site/midifxlive.mjs`.
   **Stap 7, MPE en note expression** (app 0.111.0): `Note.expr` (`bend` in halve tonen, `press` en `timbre` 0 tot 127, punten
   `{ at, v }` in tellen vanaf het begin van de noot, recht ertussen). Rekenwerk in `src/lib/mpe.ts` (in `verify:theory`,
   `scripts/verify-mpe.ts`): `mpeOut` geeft elke noot een eigen ledenkanaal (2 tot 16, het kanaal dat het langst vrij is),

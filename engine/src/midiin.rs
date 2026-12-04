@@ -73,6 +73,8 @@ pub struct LiveTarget {
     pub port: Option<u8>,
     /// Het eigen instrument met deze preset, of (None) een instrument-plug-in.
     pub synth: Option<Preset>,
+    /// MIDI-effecten tussen het keyboard en het instrument (midifx.rs).
+    pub fx: Option<crate::midifx::Spec>,
 }
 
 #[derive(Default)]
@@ -286,6 +288,9 @@ pub struct Live {
     clock: i64,
     sr: f64,
     scratch: Vec<f32>,
+    /// Per plek in de lijst doelen een MIDI-effectketen, vooraf gemaakt, met het spoor waar hij bij hoort.
+    chains: Vec<crate::midifx::Chain>,
+    chain_track: [Option<(usize, Option<Preset>)>; MAX_TARGETS],
 }
 
 /// Grootte van de ring met geluid bij stilstand.
@@ -298,7 +303,13 @@ pub fn link(sample_rate: u32) -> (MidiSide, Live, LiveRender) {
     let (rec_tx, rec_rx) = rtrb::RingBuffer::<RecMsg>::new(1 << 17);
     (
         MidiSide { tx: Arc::new(Mutex::new(tx)), rec_rx },
-        Live { rx, plug_tx, idle_rx, rec_tx, sustain: Sustain::default(), voices: [SILENT; MAX_VOICES], clock: 0, sr: sample_rate as f64, scratch: vec![0.0; 8192] },
+        Live { rx, plug_tx, idle_rx, rec_tx, sustain: Sustain::default(), voices: [SILENT; MAX_VOICES],
+            clock: 0,
+            sr: sample_rate as f64,
+            scratch: vec![0.0; 8192],
+            chains: (0..MAX_TARGETS).map(|_| crate::midifx::Chain::new()).collect(),
+            chain_track: [None; MAX_TARGETS],
+        },
         LiveRender { plug_rx, idle_tx },
     )
 }
@@ -338,25 +349,37 @@ impl Live {
             // Gespeeld `age` geleden: hoort een buffer na het spelen, dus op monster (B - age).
             let age = now.saturating_duration_since(m.at).as_secs_f64();
             let k = (((span - age) * self.sr).floor().max(0.0) as usize).min(frames.saturating_sub(1));
-            let (voices, plug_tx, rec_tx, clock) = (&mut self.voices, &mut self.plug_tx, &mut self.rec_tx, self.clock);
+            let (voices, plug_tx, rec_tx, clock, chains) = (&mut self.voices, &mut self.plug_tx, &mut self.rec_tx, self.clock, &mut self.chains);
             self.sustain.apply(m.port, m.kind, |key, vel| {
                 if heard.record {
                     let _ = rec_tx.push(RecMsg { pos: heard.pos + k as f64 - heard.delay, lap: heard.lap, port: m.port, key, vel, rec: heard.rec, run: heard.run });
                 }
-                for t in targets.list.iter().filter(|t| t.port.is_none_or(|p| p == m.port)) {
-                    match t.synth {
-                        Some(preset) => voice(voices, t.track, preset, key, vel, clock + k as i64),
-                        None => {
-                            let e = if vel > 0 {
-                                ohmydaw_plugins::shm::NoteEvent::On { frame: 0, key, vel }
-                            } else {
-                                ohmydaw_plugins::shm::NoteEvent::Off { frame: 0, key, vel: 0 }
-                            };
-                            let _ = plug_tx.push((t.track as u16, e.pack()));
-                        }
+                for (i, t) in targets.list.iter().enumerate().filter(|(_, t)| t.port.is_none_or(|p| p == m.port)) {
+                    match (t.fx, chains.get_mut(i)) {
+                        // Door de MIDI-effecten: eerst verzamelen, na het lezen rekent de keten de buffer.
+                        (Some(_), Some(c)) => c.input_push(crate::midifx::Ev { t: clock + k as i64, key, vel }),
+                        _ => send(voices, plug_tx, t.track, t.synth, key, vel, clock + k as i64),
                     }
                 }
             });
+        }
+        // De MIDI-effectketens: wat binnenkwam plus wat ze gepland hadden (arpeggiator, echo's).
+        let end = self.clock + frames as i64;
+        for i in 0..MAX_TARGETS {
+            let t = targets.list.get(i).filter(|t| t.fx.is_some());
+            let here = t.map(|t| (t.track, t.synth));
+            let (voices, plug_tx, chain) = (&mut self.voices, &mut self.plug_tx, &mut self.chains[i]);
+            if self.chain_track[i] != here {
+                // Een ander spoor (of geen keten meer) op deze plek: wat de keten liet klinken gaat los.
+                if let Some((track, synth)) = self.chain_track[i] {
+                    chain.release(self.clock, |e| send(voices, plug_tx, track, synth, e.key, 0, e.t));
+                }
+                self.chain_track[i] = here;
+            }
+            let Some(t) = t else { continue };
+            let (Some(spec), track, synth) = (t.fx, t.track, t.synth) else { continue };
+            chain.set(&spec, self.clock, |e| send(voices, plug_tx, track, synth, e.key, 0, e.t));
+            chain.run(end, self.sr, |e| send(voices, plug_tx, track, synth, e.key, e.vel, e.t));
         }
         // Stemmen van een spoor dat geen doel meer is: loslaten.
         for v in self.voices.iter_mut().filter(|v| v.on && v.len.is_none()) {
@@ -437,6 +460,22 @@ impl Live {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Een noot naar het instrument van een spoor: een stem van het eigen instrument op monster `at`, of een event
+/// voor de instrument-plug-in (die krijgt hem aan het begin van zijn volgende buffer).
+fn send(voices: &mut [Voice; MAX_VOICES], plug_tx: &mut rtrb::Producer<(u16, u32)>, track: usize, synth: Option<Preset>, key: u8, vel: u8, at: i64) {
+    match synth {
+        Some(preset) => voice(voices, track, preset, key, vel, at),
+        None => {
+            let e = if vel > 0 {
+                ohmydaw_plugins::shm::NoteEvent::On { frame: 0, key, vel }
+            } else {
+                ohmydaw_plugins::shm::NoteEvent::Off { frame: 0, key, vel: 0 }
+            };
+            let _ = plug_tx.push((track as u16, e.pack()));
         }
     }
 }
@@ -652,7 +691,7 @@ mod tests {
     fn live_spelen_klinkt_en_houdt_op() {
         let sr = 48000;
         let (side, mut live, _render) = link(sr);
-        let targets = LiveTargets { list: vec![LiveTarget { track: 0, port: None, synth: Some(preset("keys")) }] };
+        let targets = LiveTargets { list: vec![LiveTarget { track: 0, port: None, synth: Some(preset("keys")), fx: None }] };
         let heard = Heard { playing: false, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
         let t = Instant::now();
         side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: MsgKind::Note { key: 60, vel: 100 }, at: t }).unwrap();
@@ -676,6 +715,47 @@ mod tests {
         }
         assert!(l.iter().all(|v| *v == 0.0));
         assert!(live.voices.iter().all(|v| !v.on));
+    }
+
+    #[test]
+    fn live_door_de_midi_effecten() {
+        use crate::midifx::{Kind, Spec, Stage};
+        let (side, mut live, mut render) = link(48000);
+        // Akkoord (drieklank in C) op het eigen instrument, en een echo op een plug-in-spoor.
+        let mut chord = Spec { scale: 0b1010_1011_0101, bpm: 120.0, n: 1, ..Default::default() };
+        chord.stages[0] = Stage { kind: Kind::Chord, p: [0.0; 4] };
+        let mut echo = Spec { bpm: 120.0, n: 1, ..Default::default() };
+        echo.stages[0] = Stage { kind: Kind::Echo, p: [0.25, 1.0, 0.5, 0.0] };
+        let targets = LiveTargets {
+            list: vec![LiveTarget { track: 0, port: None, synth: Some(preset("keys")), fx: Some(chord) }, LiveTarget { track: 1, port: None, synth: None, fx: Some(echo) }],
+        };
+        let heard = Heard { playing: false, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
+        let t = Instant::now();
+        side.tx.lock().unwrap().push(LiveMsg { port: 0, kind: MsgKind::Note { key: 60, vel: 100 }, at: t }).unwrap();
+        let (mut l, mut r) = (vec![0f32; 512], vec![0f32; 512]);
+        live.process(&targets, &heard, t, &G, &mut l, &mut r);
+        let mut keys: Vec<u8> = live.voices.iter().filter(|v| v.on).map(|v| v.key).collect();
+        keys.sort();
+        assert_eq!(keys, vec![60, 64, 67]);
+        // De plug-in krijgt de noot meteen en een tel (24000 monsters) later de echo, zachter.
+        let mut got = vec![];
+        for _ in 0..60 {
+            live.process(&targets, &heard, t, &G, &mut l, &mut r);
+            while let Ok((track, e)) = render.plug_rx.pop() {
+                got.push((track, e));
+            }
+        }
+        let on = |vel| ohmydaw_plugins::shm::NoteEvent::On { frame: 0, key: 60, vel }.pack();
+        assert_eq!(got, vec![(1, on(100)), (1, on(50))]);
+        // Het spoor is geen doel meer: wat de keten liet klinken gaat los.
+        live.process(&LiveTargets::default(), &heard, t, &G, &mut l, &mut r);
+        assert!(live.voices.iter().filter(|v| v.on).all(|v| v.len.is_some()));
+        let off = ohmydaw_plugins::shm::NoteEvent::Off { frame: 0, key: 60, vel: 0 }.pack();
+        let mut offs = 0;
+        while let Ok((_, e)) = render.plug_rx.pop() {
+            offs += (e == off) as usize;
+        }
+        assert_eq!(offs, 1, "één los per klinkende toets");
     }
 
     #[test]
@@ -710,7 +790,7 @@ mod tests {
     #[test]
     fn een_plug_in_doel_krijgt_events() {
         let (side, mut live, mut render) = link(1000);
-        let targets = LiveTargets { list: vec![LiveTarget { track: 4, port: Some(1), synth: None }] };
+        let targets = LiveTargets { list: vec![LiveTarget { track: 4, port: Some(1), synth: None, fx: None }] };
         let heard = Heard { playing: true, record: false, rec: false, run: 0, pos: 0.0, lap: 0, delay: 0.0 };
         let t = Instant::now();
         side.tx.lock().unwrap().push(LiveMsg { port: 1, kind: MsgKind::Note { key: 40, vel: 50 }, at: t }).unwrap();
