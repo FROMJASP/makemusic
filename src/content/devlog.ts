@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.178.0",
+    title: "Chorus, flanger and phaser",
+    items: [
+      "Three new effects for your inserts: a chorus, a flanger with positive or negative feedback, and a phaser with two to eight stages.",
+      "They always work in stereo, so even a mono guitar opens up.",
+      "They sound the same while you play and when you export, and you can automate every control except the number of stages.",
+    ],
+    media: [{ src: "/devlog/modfx.jpg", alt: "The phaser window with rate, depth, frequency, feedback, stages and mix" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.177.0",
     title: "An analyzer for the master and every track",
     items: [

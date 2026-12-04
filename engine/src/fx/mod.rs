@@ -21,6 +21,7 @@ pub mod eq;
 pub mod reverb;
 pub mod voice;
 pub mod tune;
+pub mod modfx;
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -163,6 +164,10 @@ pub enum Kind {
     Denoise,
     /// Toonhoogtecorrectie (tune.rs).
     Tune,
+    /// Modulatie (modfx.rs): chorus, flanger, phaser.
+    Chorus,
+    Flanger,
+    Phaser,
     /// Een plug-in van anderen (CLAP), in het hostproces.
     Plugin,
 }
@@ -179,6 +184,9 @@ impl Kind {
             "gate" => Kind::Gate,
             "denoise" => Kind::Denoise,
             "tune" => Kind::Tune,
+            "chorus" => Kind::Chorus,
+            "flanger" => Kind::Flanger,
+            "phaser" => Kind::Phaser,
             "plugin" => Kind::Plugin,
             _ => return None,
         })
@@ -196,6 +204,9 @@ impl Kind {
             Kind::Gate => &[("threshold", -45.0), ("range", 20.0), ("ratio", 3.0), ("attack", 2.0), ("release", 120.0)],
             Kind::Denoise => &[("reduce", 12.0)],
             Kind::Tune => &[("key", 0.0), ("scale", 0.0), ("speed", 20.0), ("amount", 100.0)],
+            Kind::Chorus => &[("rate", 0.8), ("depth", 3.0), ("delay", 15.0), ("mix", 50.0)],
+            Kind::Flanger => &[("rate", 0.25), ("depth", 2.0), ("delay", 1.0), ("feedback", 50.0), ("mix", 50.0)],
+            Kind::Phaser => &[("rate", 0.4), ("depth", 70.0), ("freq", 800.0), ("feedback", 40.0), ("stages", 4.0), ("mix", 50.0)],
             Kind::Plugin => &[],
         }
     }
@@ -399,6 +410,9 @@ enum Voice {
     /// Zonder profiel: None, het geluid gaat erlangs.
     Denoise(Option<voice::Denoise>),
     Tune(tune::Tune),
+    /// Chorus (zonder terugkoppeling) en flanger: dezelfde vertraging.
+    Delay(modfx::ModDelay, bool),
+    Phaser(modfx::ModPhaser),
 }
 
 impl Voice {
@@ -409,6 +423,8 @@ impl Voice {
             Voice::Denoise(Some(d)) => d.reset(),
             Voice::Denoise(None) => {}
             Voice::Tune(t) => t.reset(),
+            Voice::Delay(d, _) => d.reset(),
+            Voice::Phaser(ph) => ph.reset(),
         }
     }
 
@@ -445,6 +461,24 @@ impl Voice {
                 for i in 0..l.len() {
                     let at = from + i as u64;
                     let (a, b) = t.tick(l[i] as f64, r[i] as f64, p.at(0, at), p.at(1, at), p.at(2, at), p.at(3, at));
+                    l[i] = a as f32;
+                    r[i] = b as f32;
+                }
+            }
+            Voice::Delay(d, flanger) => {
+                for i in 0..l.len() {
+                    let at = from + i as u64;
+                    // Chorus: rate, depth, delay, mix; flanger: rate, depth, delay, feedback, mix.
+                    let (fb, mix) = if *flanger { (p.at(3, at), p.at(4, at)) } else { (0.0, p.at(3, at)) };
+                    let (a, b) = d.tick(l[i] as f64, r[i] as f64, p.at(0, at), p.at(1, at), p.at(2, at), fb, mix);
+                    l[i] = a as f32;
+                    r[i] = b as f32;
+                }
+            }
+            Voice::Phaser(ph) => {
+                for i in 0..l.len() {
+                    let at = from + i as u64;
+                    let (a, b) = ph.tick(l[i] as f64, r[i] as f64, p.at(0, at), p.at(1, at), p.at(2, at), p.at(3, at), p.at(4, at), p.at(5, at));
                     l[i] = a as f32;
                     r[i] = b as f32;
                 }
@@ -486,6 +520,10 @@ impl FxUnit {
             Kind::Gate => (Body::Voice(Box::new(Voice::Gate(voice::Gate::new(sample_rate)))), u64::MAX),
             Kind::Denoise => (Body::Voice(Box::new(Voice::Denoise(voice::Denoise::new(profile)))), u64::MAX),
             Kind::Tune => (Body::Voice(Box::new(Voice::Tune(tune::Tune::new(sample_rate)))), u64::MAX),
+            // Modulatie: ook altijd doorrekenen, zodat de LFO gelijk loopt met die van de browser.
+            Kind::Chorus => (Body::Voice(Box::new(Voice::Delay(modfx::ModDelay::new(sample_rate), false))), u64::MAX),
+            Kind::Flanger => (Body::Voice(Box::new(Voice::Delay(modfx::ModDelay::new(sample_rate), true))), u64::MAX),
+            Kind::Phaser => (Body::Voice(Box::new(Voice::Phaser(modfx::ModPhaser::new(sample_rate)))), u64::MAX),
             Kind::Eq => (Body::Eq(Box::new(eq::Eq::new(sr))), sample_rate as u64),
             Kind::Comp | Kind::Limiter => {
                 let c = Compressor::new(sample_rate);
@@ -546,7 +584,7 @@ impl FxUnit {
 
     /// Of de uitgang twee kanalen is als de ingang `stereo` is.
     fn widens(&self) -> bool {
-        matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb | Kind::DeEss | Kind::Gate | Kind::Denoise | Kind::Tune)
+        matches!(self.kind, Kind::Comp | Kind::Limiter | Kind::Reverb | Kind::DeEss | Kind::Gate | Kind::Denoise | Kind::Tune | Kind::Chorus | Kind::Flanger | Kind::Phaser)
     }
 
     /// `l` (en `r` bij stereo) in plaats doorrekenen; monster i ligt op `from + i`.

@@ -9,7 +9,7 @@ import { isVoice, VOICE_NODES } from "./voiceFx";
 import type { AbStore } from "./abCompare";
 import { eqParamSpecs, eqShape, eqStages } from "./eq";
 
-export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "deesser" | "gate" | "denoise" | "tune" | "plugin";
+export type EffectType = "eq" | "comp" | "reverb" | "delay" | "limiter" | "deesser" | "gate" | "denoise" | "tune" | "chorus" | "flanger" | "phaser" | "plugin";
 
 /** Een plug-in van anderen (CLAP; later VST3 en AU): draait in de app, in een eigen proces. */
 export interface PluginRef {
@@ -63,7 +63,7 @@ export interface ParamSpec {
   max: number;
   step: number;
   def: number;
-  unit: "dB" | "Hz" | "ms" | "%" | ":1" | "s" | "key" | "scale";
+  unit: "dB" | "Hz" | "ms" | "%" | ":1" | "s" | "key" | "scale" | "stages";
   /** Niet te automatiseren (de galm wordt dan opnieuw uitgerekend). */
   auto?: false;
 }
@@ -117,6 +117,28 @@ export const EFFECTS: Record<EffectType, ParamSpec[]> = {
     { key: "scale", min: 0, max: 2, step: 1, def: 0, unit: "scale" },
     { key: "speed", min: 0, max: 400, step: 1, def: 20, unit: "ms" },
     { key: "amount", min: 0, max: 100, step: 1, def: 100, unit: "%" },
+  ],
+  // Modulatie (modFx.ts en engine/src/fx/modfx.rs, docs/modfx.md).
+  chorus: [
+    { key: "rate", min: 0.05, max: 5, step: 0.01, def: 0.8, unit: "Hz" },
+    { key: "depth", min: 0, max: 10, step: 0.1, def: 3, unit: "ms" },
+    { key: "delay", min: 5, max: 30, step: 0.1, def: 15, unit: "ms" },
+    { key: "mix", min: 0, max: 100, step: 1, def: 50, unit: "%" },
+  ],
+  flanger: [
+    { key: "rate", min: 0.05, max: 5, step: 0.01, def: 0.25, unit: "Hz" },
+    { key: "depth", min: 0, max: 5, step: 0.05, def: 2, unit: "ms" },
+    { key: "delay", min: 0.1, max: 10, step: 0.05, def: 1, unit: "ms" },
+    { key: "feedback", min: -95, max: 95, step: 1, def: 50, unit: "%" },
+    { key: "mix", min: 0, max: 100, step: 1, def: 50, unit: "%" },
+  ],
+  phaser: [
+    { key: "rate", min: 0.05, max: 5, step: 0.01, def: 0.4, unit: "Hz" },
+    { key: "depth", min: 0, max: 100, step: 1, def: 70, unit: "%" },
+    { key: "freq", min: 100, max: 4000, step: 10, def: 800, unit: "Hz" },
+    { key: "feedback", min: 0, max: 90, step: 1, def: 40, unit: "%" },
+    { key: "stages", min: 2, max: 8, step: 2, def: 4, unit: "stages", auto: false },
+    { key: "mix", min: 0, max: 100, step: 1, def: 50, unit: "%" },
   ],
   // Een plug-in heeft zijn eigen knoppen, in zijn eigen venster.
   plugin: [],
@@ -253,7 +275,7 @@ export function buildEffect(ctx: BaseAudioContext, e: Effect): Built {
     return { input, output, update: () => {}, targets: () => [] };
   }
   if (isVoice(e.type)) {
-    // Stemeffecten: een worklet (voiceFx.ts), altijd stereo zoals de motor. Zonder worklet erlangs.
+    // Stem- en modulatie-effecten: een worklet (voiceFx.ts, modFx.ts), altijd stereo zoals de motor. Zonder worklet erlangs.
     if (!hasKeyComp(ctx)) {
       input.connect(output);
       return { input, output, update: () => {}, targets: () => [] };

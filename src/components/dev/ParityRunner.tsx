@@ -202,6 +202,24 @@ export function ParityRunner() {
         song.mix!.masterInserts = [mt];
         song.mix!.masterAutomation = { [fxKey(mt.id, "amount")]: [{ at: 1, v: 0 }, { at: 3, v: 100 }] };
       }
+      // ?modfx=1: chorus, flanger en phaser (modfx.rs en modFx.ts): chorus op het eerste spoor met een lijn op de diepte,
+      // flanger met negatieve terugkoppeling op het tweede (mono, wordt stereo), phaser met zes trappen op de master met een
+      // lijn op de frequentie.
+      if (params.get("modfx") === "1") {
+        const [gtr, voc] = song.tracks!;
+        const fx = (type: Parameters<typeof newEffect>[0], p: Record<string, number>) => {
+          const e = newEffect(type);
+          e.params = { ...e.params, ...p };
+          return e;
+        };
+        const ch = fx("chorus", { rate: 1.3, depth: 4, delay: 12, mix: 60 });
+        gtr.inserts = [ch];
+        gtr.automation = { [fxKey(ch.id, "depth")]: [{ at: 1, v: 1 }, { at: 3, v: 8 }] };
+        voc.inserts = [fx("flanger", { rate: 0.6, depth: 3, delay: 0.8, feedback: -70, mix: 50 })];
+        const ph = fx("phaser", { rate: 0.9, depth: 80, freq: 700, feedback: 60, stages: 6, mix: 50 });
+        song.mix!.masterInserts = [ph];
+        song.mix!.masterAutomation = { [fxKey(ph.id, "freq")]: [{ at: 1, v: 300 }, { at: 3, v: 2000 }] };
+      }
       // ?mod=1: modulatoren (modulators.ts): een LFO op pan en een envelope op volume van het eerste spoor, een LFO op de
       // frequentie van een EQ op het tweede (bovenop een lijn), en een LFO op het volume van de master.
       if (params.get("mod") === "1") {

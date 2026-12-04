@@ -15,7 +15,7 @@ export interface RegionFx {
 }
 
 /** De effectsoorten die op een region kunnen (geen plug-ins van anderen, geen ruisonderdrukking: die leert van een spoor). */
-export const REGION_FX_TYPES: EffectType[] = ["eq", "comp", "reverb", "delay", "limiter", "deesser", "gate", "tune"];
+export const REGION_FX_TYPES: EffectType[] = ["eq", "comp", "reverb", "delay", "limiter", "chorus", "flanger", "phaser", "deesser", "gate", "tune"];
 
 /** De effecten die klinken. */
 export const liveChain = (chain: readonly Effect[] | undefined) => (chain ?? []).filter((e) => !e.bypass && e.type !== "plugin");

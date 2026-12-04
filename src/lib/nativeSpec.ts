@@ -134,6 +134,11 @@ function fxInEngine(type: EffectType): boolean {
     // Toonhoogtecorrectie (engine/src/fx/tune.rs); een oudere motor kent de soort niet en slaat hem over.
     case "tune":
       return true;
+    // Modulatie (engine/src/fx/modfx.rs); een oudere motor kent de soort niet en slaat hem over.
+    case "chorus":
+    case "flanger":
+    case "phaser":
+      return true;
     // Plug-ins van anderen: in het hostproces van de app (vanaf 0.25.0).
     case "plugin":
       return true;

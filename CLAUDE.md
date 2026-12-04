@@ -960,6 +960,12 @@ nooit een tweede.
   `watchScope` (dezelfde aftakking als de EQ); één beeldlus buiten React, getallen via `textContent`. Rekenwerk in
   `src/lib/analyzer.ts` (`gonioPoint`, `fallTo`, `holdPeaks`, `smooth`) en `spectrum.ts` (`correlation`, `stereoWidth`),
   met de hand nagerekend in `verify-eq.ts`. Test: `.qa-out/site/analyzer.mjs` (`DEVLOG=1`).
+- **Chorus, flanger, phaser** (4-12-2026, app 0.178.0, alles in `docs/modfx.md`; effectenlijst stap 3): effectsoorten `chorus`,
+  `flanger`, `phaser` in de inserts, het insertmenu, de browser en REGION FX. Rekensom in `src/lib/modFx.ts` (`MOD_CORE` als
+  tekst, worklets via `VOICE_SOURCE`, `modCore()` voor controles) en regel voor regel in `engine/src/fx/modfx.rs`
+  (`ModDelay`, `ModPhaser`; `Voice::Delay`/`Voice::Phaser` in fx/mod.rs, altijd doorrekenend). LFO rechts een kwart voor
+  (altijd stereo). Een wijziging in de rekensom: in beide bestanden, `verify-modfx.ts` en `verify:parity` (variant
+  `modfx`, -108 dB). Test: `.qa-out/site/modfx.mjs` (`DEVLOG=1`).
 - **A/B per insert** (3-12-2026, app 0.72.0, zoals Ableton 12.3): `src/lib/abCompare.ts` (`abSwitch`, `abSelect`,
   `abCopy`), `Effect.ab` = `{ on, other: { params, state } }`; wat klinkt blijft in `params`/`state`, dus motor, export en
   automation merken niets (freeze: `noState` slaat `ab` over). Kleine A|B plus kopieerknop in de kop van `FxWindow`
@@ -1977,6 +1983,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/architectuur.md` | de ombouw naar desktop-DAW met notatie en tab |
 | `docs/zware-sessies.md` | plan (3-12-2026): 100+ mics en plug-ins soepel (per kanaal opnemen, streamen, alle kernen, plug-ins per keten) en de studio in de app; stappen 0 tot 9 |
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
+| `docs/modfx.md` | chorus, flanger en phaser: parameters, de rekensom (LFO, vertraging, allpass), testen |
 | `docs/analyzer.md` | de analyzer: bron, spectrum, goniometer, correlatie en breedte, ballistiek |
 | `docs/eq.md` | de EQ met acht banden: parameters, rekenen in browser en motor, oude projecten omzetten, spectrum uit de motor |
 | `docs/vensters.md` | meer vensters: Edit en Mix los en meerdere tegelijk, het hoofdvenster als baas, de gemeten kosten |
