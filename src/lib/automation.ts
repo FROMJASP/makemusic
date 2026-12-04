@@ -15,6 +15,7 @@
 import type { TimeMap } from "./tempoMap";
 import { EFFECTS, type Built, type Effect, type Target } from "./effects";
 import { dbToFader, faderToDb, FADER_MAX_DB } from "./mixer";
+import { isPluginParam, pluginParamsOf, pluginStep } from "./pluginParams";
 
 export interface AutoPoint {
   /** Waar, in maten vanaf het begin van het stuk. */
@@ -85,8 +86,11 @@ const linear = (key: string, min: number, max: number, def: number, unit: string
   fromY: (y) => min + Math.max(0, Math.min(1, y)) * (max - min),
 });
 
-/** Welke parameters een spoor (of de master, zonder pan) kan automatiseren. */
-export function paramsOf(inserts: Effect[], withPan: boolean, sends: { id: string }[] = []): AutoParam[] {
+/**
+ * Welke parameters een spoor (of de master, zonder pan) kan automatiseren. Een plug-in van anderen: de parameters die zijn
+ * host meldde (pluginParams.ts), 0..1; plus de lijnen in `lanes` van een plug-in die (nog) niets meldde.
+ */
+export function paramsOf(inserts: Effect[], withPan: boolean, sends: { id: string }[] = [], lanes?: Automation): AutoParam[] {
   const out: AutoParam[] = [
     {
       key: VOLUME, min: AUTO_MIN_DB, max: FADER_MAX_DB, def: 0, unit: "dB", step: 0.1,
@@ -99,6 +103,19 @@ export function paramsOf(inserts: Effect[], withPan: boolean, sends: { id: strin
   // Het niveau van elke send: op de schaal van de fader, net als het volume.
   for (const snd of sends) out.push({ ...out[0], key: `send:${snd.id}` });
   for (const e of inserts) {
+    if (e.type === "plugin") {
+      const known = pluginParamsOf(e.id);
+      const seen = new Set<string>();
+      for (const p of known ?? []) {
+        seen.add(String(p.id));
+        out.push(linear(fxKey(e.id, String(p.id)), 0, 1, p.value, "%", pluginStep(p.steps)));
+      }
+      for (const k of Object.keys(lanes ?? {})) {
+        const fx = parseFx(k);
+        if (fx && fx.id === e.id && isPluginParam(fx.param) && !seen.has(fx.param)) out.push(linear(k, 0, 1, 0.5, "%", 0.001));
+      }
+      continue;
+    }
     for (const p of EFFECTS[e.type]) {
       if (p.auto === false) continue;
       out.push(linear(fxKey(e.id, p.key), p.min, p.max, e.params[p.key] ?? p.def, p.unit, p.step));

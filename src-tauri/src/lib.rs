@@ -230,6 +230,18 @@ fn engine_plugin_set_state(audio: State<Audio>, id: String, state: String) -> Re
     with(&audio, |e| Ok(e.plugin_set_state(&id, &state)))
 }
 
+/// De parameters van een plug-in die automation kunnen hebben (docs/automation-modes.md).
+#[tauri::command(async)]
+fn engine_plugin_params(audio: State<Audio>, id: String) -> Result<Vec<ohmydaw_engine::PluginParam>, String> {
+    with(&audio, |e| e.plugin_params(&id))
+}
+
+/// Knoppen die de gebruiker in vensters van plug-ins aanraakte (automation opnemen).
+#[tauri::command(async)]
+fn engine_plugin_touches(audio: State<Audio>) -> Result<Vec<ohmydaw_engine::engine::PluginTouch>, String> {
+    with(&audio, |e| Ok(e.plugin_touches()))
+}
+
 #[tauri::command(async)]
 fn engine_plugin_status(audio: State<Audio>) -> Result<ohmydaw_engine::engine::PluginStatus, String> {
     with(&audio, |e| Ok(e.plugin_status()))
@@ -892,6 +904,8 @@ pub fn run() {
             engine_plugin_editor,
             engine_bounce,
             engine_plugin_status,
+            engine_plugin_params,
+            engine_plugin_touches,
             engine_midi_ports,
             engine_midi_targets,
             engine_midi_record,

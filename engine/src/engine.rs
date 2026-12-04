@@ -781,6 +781,16 @@ pub struct PluginLoad {
 
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
+/// Een knop in het venster van een plug-in (GESTURE_* in plugins/src/proto.rs: 0 bewegen, 1 begin, 2 eind).
+pub struct PluginTouch {
+    pub id: String,
+    pub param: u32,
+    pub value: f64,
+    pub phase: u8,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PluginStatus {
     pub plugins: Vec<PluginLoad>,
     /// Inserts waarvan de plug-in meldde dat zijn toestand veranderde.
@@ -1371,6 +1381,18 @@ impl Engine {
             Some((bridge, loaded)) => bridge.set_state(loaded.slot, state),
             None => false,
         }
+    }
+
+    /// De parameters van de plug-in achter een insert die automation kunnen hebben (docs/automation-modes.md).
+    pub fn plugin_params(&self, effect_id: &str) -> Result<Vec<ohmydaw_plugins::proto::ParamInfo>, String> {
+        let found = self.fx.lock().unwrap().0.plugin(effect_id);
+        let (bridge, loaded) = found.ok_or("this plug-in is not loaded")?;
+        bridge.params(loaded.slot)
+    }
+
+    /// Wat de gebruiker sinds de vorige keer in vensters van plug-ins aanraakte (voor automation opnemen).
+    pub fn plugin_touches(&self) -> Vec<PluginTouch> {
+        self.fx.lock().unwrap().0.plugin_touches().into_iter().map(|(id, param, value, phase)| PluginTouch { id, param, value, phase }).collect()
     }
 
     /// Hoe het met de plug-ins gaat: per insert-id geladen (naam, vertraging) of de fout,

@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.186.0",
+    title: "Automate any plug-in",
+    items: [
+      "Every automatable parameter of a CLAP, VST3 or Audio Unit plug-in now shows up in the automation lane menu, next to volume, pan and the built-in effects.",
+      "Draw points and the plug-in follows while you play, and its own window moves along.",
+      "Touch, Latch, Write and Trim work with the plug-in's own knobs: grab a control in its window during playback and the move is recorded. While you hold it, your hand wins over the line.",
+    ],
+    media: [{ src: "/devlog/pluginauto.jpg", alt: "An automation lane for a plug-in parameter in Touch mode" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.185.0",
     title: "Automation: Trim and Off",
     items: [

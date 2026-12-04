@@ -28,6 +28,8 @@ pub mod sampler;
 pub mod scope;
 pub mod scrub;
 pub use ohmydaw_plugins::rt;
+/// Een parameter van een plug-in van anderen voor automation (docs/automation-modes.md).
+pub use ohmydaw_plugins::proto::ParamInfo as PluginParam;
 pub mod synth;
 pub mod tap;
 pub mod tempo;

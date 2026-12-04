@@ -24,6 +24,7 @@ use clack_extensions::audio_ports::{AudioPortInfoBuffer, PluginAudioPorts};
 use clack_extensions::latency::{HostLatency, HostLatencyImpl, PluginLatency};
 use clack_extensions::log::{HostLog, HostLogImpl, LogSeverity};
 use clack_extensions::gui::{GuiApiType, GuiConfiguration, GuiSize, HostGui, HostGuiImpl, PluginGui, Window as ClapWindow};
+use clack_extensions::params::{HostParams, HostParamsImplMainThread, HostParamsImplShared, ParamClearFlags, ParamInfoBuffer, ParamInfoFlags, ParamRescanFlags, PluginParams};
 use clack_extensions::state::{HostState, HostStateImpl, PluginState};
 use clack_extensions::timer::{HostTimer, HostTimerImpl, PluginTimer, TimerId};
 #[cfg(unix)]
@@ -34,8 +35,8 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use clack_host::prelude::*;
 
 use crate::places::{self, Place};
-use crate::proto::{b64, Command, PluginInfo, Reply};
-use crate::shm::{unpack, Shm, BATCH, MAX_FRAMES, MAX_SLOTS};
+use crate::proto::{b64, Command, ParamInfo, PluginInfo, Reply, GESTURE_BEGIN, GESTURE_END, GESTURE_MOVE};
+use crate::shm::{unpack, Shm, Touched, BATCH, MAX_FRAMES, MAX_SLOTS};
 use crate::signal::Signal;
 use crate::vst3host;
 
@@ -51,6 +52,9 @@ struct Shared {
     ports: OnceLock<Option<PluginAudioPorts>>,
     gui: OnceLock<Option<PluginGui>>,
     timer: OnceLock<Option<PluginTimer>>,
+    params: OnceLock<Option<PluginParams>>,
+    /// De plug-in vroeg om een flush van zijn parameters (een knop in zijn venster terwijl er niet gerekend wordt).
+    flush: AtomicBool,
     /// Het venster van de plug-in wil een andere maat.
     resize: std::sync::Mutex<Option<GuiSize>>,
     /// Het zwevende venster van de plug-in ging dicht.
@@ -72,6 +76,7 @@ impl<'a> SharedHandler<'a> for Shared {
         let _ = self.ports.set(instance.get_extension());
         let _ = self.gui.set(instance.get_extension());
         let _ = self.timer.set(instance.get_extension());
+        let _ = self.params.set(instance.get_extension());
         #[cfg(unix)]
         let _ = self.posix_fd.set(instance.get_extension());
     }
@@ -185,6 +190,17 @@ fn poll_fds(fds: &[(i32, u32)]) -> Vec<(i32, u32)> {
         .collect()
 }
 
+impl HostParamsImplShared for Shared {
+    fn request_flush(&self) {
+        self.flush.store(true, Ordering::Release);
+    }
+}
+
+impl HostParamsImplMainThread for Main<'_> {
+    fn rescan(&self, _flags: ParamRescanFlags) {}
+    fn clear(&self, _param_id: ClapId, _flags: ParamClearFlags) {}
+}
+
 impl HostLatencyImpl for Main<'_> {
     fn changed(&self) {
         self.shared.latency_changed.store(true, Ordering::Release);
@@ -199,7 +215,7 @@ impl HostHandlers for Omd {
     type AudioProcessor<'a> = ();
 
     fn declare_extensions(builder: &mut HostExtensions<Self>, _shared: &Self::Shared<'_>) {
-        builder.register::<HostLog>().register::<HostState>().register::<HostLatency>().register::<HostGui>().register::<HostTimer>();
+        builder.register::<HostLog>().register::<HostState>().register::<HostLatency>().register::<HostGui>().register::<HostTimer>().register::<HostParams>();
         #[cfg(unix)]
         builder.register::<HostPosixFd>();
     }
@@ -231,13 +247,86 @@ struct AudioUnit {
     silence: Vec<f32>,
     /// Een instrument: welke toetsen nu klinken (voor "alles uit").
     held: crate::shm::Held,
+    /// Automation (docs/automation-modes.md): per parameter (id, min, max, waarde nu 0 tot 1), op id gesorteerd.
+    ranges: Vec<(u32, f64, f64, f64)>,
+    /// Knoppen die de gebruiker nu in het venster vasthoudt (id + 1): daar gaat de automation niet overheen.
+    held_params: Touched,
+}
+
+/// Wat de audiothread over knoppen in vensters meldt (vak, parameter, waarde 0 tot 1, GESTURE_*); de hoofdthread
+/// stuurt het door naar de motor. Vaste ruimte: vol is vol (dan valt een melding weg, nooit wachten).
+static TOUCH_TX: OnceLock<mpsc::SyncSender<(u32, u32, f64, u8)>> = OnceLock::new();
+
+/// Een knop in een venster melden. Mag in de audiothread (nooit wachten).
+pub fn tell_touch(slot: usize, id: u32, value: f64, phase: u8) {
+    if let Some(tx) = TOUCH_TX.get() {
+        let _ = tx.try_send((slot as u32, id, value.clamp(0.0, 1.0), phase));
+    }
 }
 
 impl AudioUnit {
+    fn range(&mut self, id: u32) -> Option<&mut (u32, f64, f64, f64)> {
+        let i = self.ranges.binary_search_by_key(&id, |r| r.0).ok()?;
+        self.ranges.get_mut(i)
+    }
+
+    /// Wat de plug-in in zijn uitgang zette: begin, waarde en eind van een knop in zijn venster.
+    fn report(&mut self, slot: usize) {
+        use clack_host::events::event_types::{ParamGestureBeginEvent, ParamGestureEndEvent, ParamValueEvent};
+        let mut seen: [(u32, f64, u8); 32] = [(0, 0.0, 0); 32];
+        let mut n = 0;
+        for e in self.ev_out.iter() {
+            let item = if let Some(g) = e.as_event::<ParamGestureBeginEvent>() {
+                g.param_id().map(|id| (id.get(), None, GESTURE_BEGIN))
+            } else if let Some(g) = e.as_event::<ParamGestureEndEvent>() {
+                g.param_id().map(|id| (id.get(), None, GESTURE_END))
+            } else if let Some(v) = e.as_event::<ParamValueEvent>() {
+                v.param_id().map(|id| (id.get(), Some(v.value()), GESTURE_MOVE))
+            } else {
+                None
+            };
+            if let Some((id, plain, phase)) = item {
+                if n < seen.len() {
+                    seen[n] = (id, plain.unwrap_or(f64::NAN), phase);
+                    n += 1;
+                }
+            }
+        }
+        for &(id, plain, phase) in &seen[..n] {
+            let Some(r) = self.range(id) else { continue };
+            if plain.is_finite() {
+                r.3 = if r.2 > r.1 { ((plain - r.1) / (r.2 - r.1)).clamp(0.0, 1.0) } else { 0.0 };
+            }
+            let v = r.3;
+            match phase {
+                GESTURE_BEGIN => self.held_params.set(id, true),
+                GESTURE_END => self.held_params.set(id, false),
+                // Een waarde buiten een gebaar is geen hand aan de knop (vaak de plug-in die onze automation terugmeldt).
+                _ if !self.held_params.has(id) => continue,
+                _ => {}
+            }
+            tell_touch(slot, id, v, phase);
+        }
+    }
+
+    /// De plug-in vroeg om een flush (een knop terwijl er niets gerekend wordt): hier, op de audiothread.
+    fn flush(&mut self, slot: usize) {
+        if !self.proc.access_shared_handler(|s| s.flush.swap(false, Ordering::AcqRel)) {
+            return;
+        }
+        let Some(params) = self.proc.access_shared_handler(|s| s.params.get().copied().flatten()) else { return };
+        self.ev_in.clear();
+        self.ev_out.clear();
+        params.flush_active(&mut self.proc.plugin_handle(), &InputEvents::from_buffer(&self.ev_in), &mut OutputEvents::from_buffer(&mut self.ev_out));
+        self.report(slot);
+    }
+
     fn process(&mut self, shm: &Shm, slot: usize, frames: usize) {
         if shm.reset(slot).swap(0, Ordering::AcqRel) == 1 {
             self.proc.reset();
         }
+        // Wat de plug-in zou flushen komt nu uit process.
+        self.proc.access_shared_handler(|s| s.flush.store(false, Ordering::Release));
         let given = shm.in_channels(slot).load(Ordering::Acquire).clamp(1, 2) as usize;
         // SAFETY: tijdens een verzoek is de host aan de beurt voor dit vak.
         let (il, ir, ol, or) = unsafe { (shm.audio(slot, 0), shm.audio(slot, 1), shm.audio(slot, 2), shm.audio(slot, 3)) };
@@ -271,6 +360,22 @@ impl AudioUnit {
         let mut output = self.out_ports.with_output_buffers([AudioPortBuffer { latency: 0, channels: AudioPortBufferType::f32_output_only(outs.into_iter()) }]);
         self.ev_in.clear();
         self.ev_out.clear();
+        // Automation: de waarden bij het begin van de buffer, behalve wat de gebruiker nu vasthoudt.
+        {
+            use clack_host::events::event_types::ParamValueEvent;
+            let (ranges, held, ev) = (&mut self.ranges, &self.held_params, &mut self.ev_in);
+            shm.take_params(slot, |id, v| {
+                if held.has(id) {
+                    return;
+                }
+                let Ok(i) = ranges.binary_search_by_key(&id, |r| r.0) else { return };
+                let r = &mut ranges[i];
+                r.3 = v as f64;
+                if let Some(cid) = ClapId::from_raw(id) {
+                    ev.push(&ParamValueEvent::new(0, cid, Pckn::match_all(), r.1 + v as f64 * (r.2 - r.1)));
+                }
+            });
+        }
         // Een instrument: de noten van deze buffer, op het monster (gesorteerd door de motor).
         let ev = &mut self.ev_in;
         shm.events_for(slot, frames, &mut self.held, |e, ch| {
@@ -296,6 +401,7 @@ impl AudioUnit {
             .proc
             .process(&input, &mut output, &InputEvents::from_buffer(&self.ev_in), &mut OutputEvents::from_buffer(&mut self.ev_out), None, transport.as_ref())
             .is_ok();
+        self.report(slot);
         if !ok {
             // Een plug-in die weigert: het geluid ongemoeid door.
             let (il, ir, ol, or) = unsafe { (shm.audio(slot, 0), shm.audio(slot, 1), shm.audio(slot, 2), shm.audio(slot, 3)) };
@@ -354,6 +460,34 @@ fn side_port(instance: &mut PluginInstance<Omd>) -> usize {
     }
     let mut buf = AudioPortInfoBuffer::new();
     ext.get(&mut h, 1, true, &mut buf).map(|p| (p.channel_count as usize).min(2)).unwrap_or(0)
+}
+
+/// De parameters van een CLAP die automation kunnen hebben: (info, min, max). Niet verborgen, niet alleen-lezen.
+fn clap_params(instance: &mut PluginInstance<Omd>) -> Vec<(ParamInfo, f64, f64)> {
+    let Some(ext) = instance.access_shared_handler(|s| s.params.get().copied().flatten()) else { return vec![] };
+    let h = instance.plugin_handle();
+    let mut buf = ParamInfoBuffer::new();
+    let mut out = vec![];
+    for i in 0..ext.count(&h).min(4096) {
+        let Some(p) = ext.get_info(&h, i, &mut buf) else { continue };
+        if p.flags.intersects(ParamInfoFlags::IS_HIDDEN | ParamInfoFlags::IS_READONLY) || !p.flags.contains(ParamInfoFlags::IS_AUTOMATABLE) {
+            continue;
+        }
+        let (min, max) = (p.min_value, p.max_value);
+        let norm = |x: f64| if max > min && x.is_finite() { ((x - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 };
+        let id = p.id.get();
+        let mut name = String::from_utf8_lossy(p.name).trim().to_string();
+        let module = String::from_utf8_lossy(p.module).trim().to_string();
+        if !module.is_empty() {
+            name = format!("{module}/{name}");
+        }
+        let steps = if p.flags.contains(ParamInfoFlags::IS_STEPPED) && max > min { (max - min).round().min(1e6) as u32 } else { 0 };
+        let def = norm(p.default_value);
+        let value = ext.get_value(&h, p.id).map(norm).unwrap_or(def);
+        out.push((ParamInfo { id, name, def, value, steps }, min, max));
+    }
+    out.sort_by_key(|(p, _, _)| p.id);
+    out
 }
 
 fn latency_of(instance: &mut PluginInstance<Omd>) -> u32 {
@@ -450,6 +584,8 @@ struct App {
     order: Vec<String>,
     /// Er is iets veranderd dat nog op schijf moet (hooguit eens per seconde).
     places_dirty: Option<std::time::Instant>,
+    /// Knoppen in vensters (zie `tell_touch`), door te sturen naar de motor.
+    touches: mpsc::Receiver<(u32, u32, f64, u8)>,
     quit: bool,
 }
 
@@ -747,6 +883,26 @@ impl App {
         if self.shm.quit().load(Ordering::Acquire) == 1 {
             self.quit = true;
         }
+        // Knoppen in vensters van plug-ins: naar de motor (automation).
+        while let Ok((slot, id, value, phase)) = self.touches.try_recv() {
+            send(&Reply::Param { slot, id, value, phase });
+        }
+        // VST3: knoppen uit de controller (en de controller bijwerken met wat de automation zette).
+        for (slot, v) in &self.vsts {
+            for (id, value, phase) in v.take_gestures() {
+                send(&Reply::Param { slot: *slot as u32, id, value: value.clamp(0.0, 1.0), phase });
+            }
+        }
+        #[cfg(target_os = "macos")]
+        for (slot, a) in &self.aus {
+            for (id, value, phase) in a.take_gestures() {
+                send(&Reply::Param { slot: *slot as u32, id, value, phase });
+            }
+        }
+        // CLAP: een plug-in wil flushen; de audiothread doet dat als hij wakker wordt.
+        if self.insts.values().any(|i| i.instance.access_shared_handler(|s| s.flush.load(Ordering::Acquire))) {
+            self.signal.post();
+        }
         // Teruggekomen processors (na Unload): venster dicht, stoppen en uitzetten.
         while let Ok((slot, u)) = self.back.try_recv() {
             self.retire(slot, u);
@@ -931,6 +1087,14 @@ impl App {
         self.aus.get(&slot).and_then(|a| a.get_state())
     }
     #[cfg(not(target_os = "macos"))]
+    fn au_params(&self, _slot: usize) -> Vec<ParamInfo> {
+        vec![]
+    }
+    #[cfg(target_os = "macos")]
+    fn au_params(&self, slot: usize) -> Vec<ParamInfo> {
+        self.aus.get(&slot).map(|a| a.params()).unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
     fn au_state(&self, _slot: usize) -> Option<Vec<u8>> {
         None
     }
@@ -1029,6 +1193,17 @@ impl App {
                     a.doc.select(&region);
                 }
                 send(&Reply::Done { req });
+            }
+            Command::Params { req, slot } => {
+                let slot = slot as usize;
+                let params = if let Some(i) = self.insts.get_mut(&slot) {
+                    clap_params(&mut i.instance).into_iter().map(|(p, _, _)| p).collect()
+                } else if let Some(v) = self.vsts.get(&slot) {
+                    v.params()
+                } else {
+                    self.au_params(slot)
+                };
+                send(&Reply::Params { req, params });
             }
             Command::CloseEditor { req, slot } => {
                 self.close_editor(slot as usize, false);
@@ -1323,6 +1498,12 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
                             }
                         }
                     }
+                    // CLAP: een plug-in die om een flush vroeg (een knop in zijn venster terwijl de motor stilstaat).
+                    for (slot, u) in units.iter_mut().enumerate() {
+                        if let Some(Unit::Clap(a)) = u {
+                            a.flush(slot);
+                        }
+                    }
                     let (gen, head, frames) = unpack(shm.request().load(Ordering::Acquire));
                     if gen == last {
                         continue;
@@ -1351,6 +1532,8 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
     }
 
     // De hoofdthread is een venster-eventloop (plug-ins tekenen hun venster op de hoofdthread).
+    let (touch_tx, touch_rx) = mpsc::sync_channel(1024);
+    let _ = TOUCH_TX.set(touch_tx);
     let mut builder = EventLoop::<HostEvent>::with_user_event();
     #[cfg(target_os = "macos")]
     {
@@ -1408,6 +1591,7 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
         places: places::load(),
         order: vec![],
         places_dirty: None,
+        touches: touch_rx,
         quit: false,
     };
     let _ = event_loop.run_app(&mut app);
@@ -1439,6 +1623,7 @@ fn start_unit(instance: &mut PluginInstance<Omd>, sample_rate: u32, max_frames: 
     let sc_ch = if in_ch > 0 { side_port(instance) } else { 0 };
     let max = max_frames.clamp(1, MAX_FRAMES as u32);
     let cfg = PluginAudioConfiguration { sample_rate: sample_rate as f64, min_frames_count: 1, max_frames_count: max };
+    let ranges = clap_params(instance).into_iter().map(|(p, min, max)| (p.id, min, max, p.value)).collect();
     let stopped = instance.activate(|_, _| (), cfg).map_err(|e| format!("{e}"))?;
     let proc = stopped.start_processing().map_err(|e| format!("{e:?}"))?;
     Ok(Box::new(AudioUnit {
@@ -1452,6 +1637,8 @@ fn start_unit(instance: &mut PluginInstance<Omd>, sample_rate: u32, max_frames: 
         ev_out: EventBuffer::with_capacity(64),
         silence: vec![0.0; MAX_FRAMES],
         held: Default::default(),
+        ranges,
+        held_params: Touched::default(),
     }))
 }
 

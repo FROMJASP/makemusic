@@ -33,8 +33,9 @@ mod imp {
     use std::ptr;
     use std::sync::atomic::Ordering;
 
-    use crate::proto::PluginInfo;
-    use crate::shm::{Shm, MAX_FRAMES};
+    use crate::proto::{ParamInfo, PluginInfo, GESTURE_BEGIN, GESTURE_END, GESTURE_MOVE};
+    use crate::shm::{Shm, Touched, MAX_FRAMES};
+    use std::sync::{Arc, Mutex};
 
     type OSStatus = i32;
     type AudioComponent = *mut c_void;
@@ -132,6 +133,142 @@ mod imp {
         fn MusicDeviceMIDIEvent(u: AudioUnit, status: u32, data1: u32, data2: u32, offset: u32) -> OSStatus;
         fn AudioComponentInstantiate(c: AudioComponent, options: u32, handler: &block2::Block<dyn Fn(AudioUnit, OSStatus)>);
         fn AudioComponentRegister(d: *const Desc, name: CFTypeRef, version: u32, factory: *const c_void) -> AudioComponent;
+        fn AudioUnitSetParameter(u: AudioUnit, id: u32, scope: u32, elem: u32, value: f32, offset: u32) -> OSStatus;
+        fn AudioUnitGetParameter(u: AudioUnit, id: u32, scope: u32, elem: u32, value: *mut f32) -> OSStatus;
+        fn AUEventListenerCreate(proc_: ListenerProc, refcon: *mut c_void, runloop: CFTypeRef, mode: CFTypeRef, granularity: f32, interval: f32, out: *mut *mut c_void) -> OSStatus;
+        fn AUEventListenerAddEventType(l: *mut c_void, obj: *mut c_void, ev: *const AuEvent) -> OSStatus;
+        fn AUListenerDispose(l: *mut c_void) -> OSStatus;
+        fn AUParameterListenerNotify(sender: *mut c_void, obj: *mut c_void, p: *const AuParam) -> OSStatus;
+        fn AUEventListenerNotify(sender: *mut c_void, obj: *mut c_void, ev: *const AuEvent) -> OSStatus;
+    }
+
+    // ---------------------------------------------------------------- automation (docs/automation-modes.md)
+
+    /// `AudioUnitParameter` (AudioUnitUtilities.h).
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct AuParam {
+        unit: AudioUnit,
+        id: u32,
+        scope: u32,
+        elem: u32,
+    }
+    /// `AudioUnitEvent`: soort, dan (voor parameters) de parameter. De union is even groot als `AuParam`.
+    #[repr(C)]
+    struct AuEvent {
+        kind: u32,
+        param: AuParam,
+    }
+    type ListenerProc = unsafe extern "C" fn(*mut c_void, *mut c_void, *const AuEvent, u64, f32);
+    const EV_VALUE: u32 = 0;
+    const EV_BEGIN: u32 = 1;
+    const EV_END: u32 = 2;
+    const PROP_PARAMETER_LIST: u32 = 3;
+    const PROP_PARAMETER_INFO: u32 = 4;
+
+    /// `AudioUnitParameterInfo`.
+    #[repr(C)]
+    struct AuParamInfo {
+        name: [u8; 52],
+        unit_name: CFTypeRef,
+        clump: u32,
+        cf_name: CFTypeRef,
+        unit: u32,
+        min: f32,
+        max: f32,
+        def: f32,
+        flags: u32,
+    }
+    const FLAG_CF_NAME_RELEASE: u32 = 1 << 4;
+    const FLAG_HAS_CF_NAME: u32 = 1 << 27;
+    const FLAG_READABLE: u32 = 1 << 30;
+    const FLAG_WRITABLE: u32 = 1 << 31;
+
+    /// De parameters van een AU met hun bereik: (info, min, max), op id gesorteerd.
+    fn au_params(unit: AudioUnit) -> Vec<(ParamInfo, f32, f32)> {
+        let mut size = 0u32;
+        let mut w = 0u8;
+        if unsafe { AudioUnitGetPropertyInfo(unit, PROP_PARAMETER_LIST, GLOBAL, 0, &mut size, &mut w) } != 0 || size == 0 {
+            return vec![];
+        }
+        let mut ids = vec![0u32; (size as usize / 4).min(4096)];
+        let mut size = (ids.len() * 4) as u32;
+        if unsafe { AudioUnitGetProperty(unit, PROP_PARAMETER_LIST, GLOBAL, 0, ids.as_mut_ptr() as *mut c_void, &mut size) } != 0 {
+            return vec![];
+        }
+        ids.truncate(size as usize / 4);
+        let mut out = vec![];
+        for id in ids {
+            // SAFETY: een C-struct; nul is een geldige waarde.
+            let mut info: AuParamInfo = unsafe { std::mem::zeroed() };
+            let mut size = std::mem::size_of::<AuParamInfo>() as u32;
+            if unsafe { AudioUnitGetProperty(unit, PROP_PARAMETER_INFO, GLOBAL, id, &mut info as *mut _ as *mut c_void, &mut size) } != 0 {
+                continue;
+            }
+            let name = if info.flags & FLAG_HAS_CF_NAME != 0 && !info.cf_name.is_null() {
+                let n = cfstring(info.cf_name);
+                if info.flags & FLAG_CF_NAME_RELEASE != 0 {
+                    unsafe { CFRelease(info.cf_name) };
+                }
+                n
+            } else {
+                let end = info.name.iter().position(|&c| c == 0).unwrap_or(info.name.len());
+                String::from_utf8_lossy(&info.name[..end]).into_owned()
+            };
+            if info.flags & (FLAG_READABLE | FLAG_WRITABLE) != (FLAG_READABLE | FLAG_WRITABLE) || !(info.max > info.min) {
+                continue;
+            }
+            let norm = |v: f32| ((v - info.min) / (info.max - info.min)).clamp(0.0, 1.0) as f64;
+            let mut cur = info.def;
+            unsafe { AudioUnitGetParameter(unit, id, GLOBAL, 0, &mut cur) };
+            // Indexed (1) en Boolean (2): in stappen.
+            let steps = if info.unit == 1 || info.unit == 2 { (info.max - info.min).round().min(1e6) as u32 } else { 0 };
+            out.push((ParamInfo { id, name: name.trim().to_string(), def: norm(info.def), value: norm(cur), steps }, info.min, info.max));
+        }
+        out.sort_by_key(|(p, _, _)| p.id);
+        out
+    }
+
+    /// Wat de luisteraar van een AU kent: het bereik per parameter, waar hij knoppen meldt, wat vastgehouden wordt.
+    struct Listen {
+        ranges: Vec<(u32, f32, f32)>,
+        gestures: Arc<Mutex<Vec<(u32, f64, u8)>>>,
+        touched: Arc<Touched>,
+    }
+
+    /// Een knop in het venster van een AU (op de hoofdthread, via zijn runloop).
+    unsafe extern "C" fn on_event(refcon: *mut c_void, _obj: *mut c_void, ev: *const AuEvent, _time: u64, value: f32) {
+        let (l, ev) = (&*(refcon as *const Listen), &*ev);
+        let id = ev.param.id;
+        let Ok(i) = l.ranges.binary_search_by_key(&id, |r| r.0) else { return };
+        let (_, min, max) = l.ranges[i];
+        let v = match ev.kind {
+            EV_VALUE => value,
+            _ => {
+                let mut cur = min;
+                AudioUnitGetParameter(ev.param.unit, id, GLOBAL, 0, &mut cur);
+                cur
+            }
+        };
+        let norm = ((v - min) / (max - min)).clamp(0.0, 1.0) as f64;
+        let phase = match ev.kind {
+            EV_BEGIN => {
+                l.touched.set(id, true);
+                GESTURE_BEGIN
+            }
+            EV_END => {
+                l.touched.set(id, false);
+                GESTURE_END
+            }
+            // Alleen tussen begin en eind van een gebaar: anders is het geen hand aan de knop.
+            _ if !l.touched.has(id) => return,
+            _ => GESTURE_MOVE,
+        };
+        if let Ok(mut g) = l.gestures.lock() {
+            if g.len() < 4096 {
+                g.push((id, norm, phase));
+            }
+        }
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -145,6 +282,7 @@ mod imp {
         fn CFDataGetLength(d: CFTypeRef) -> isize;
         fn CFDataGetBytePtr(d: CFTypeRef) -> *const u8;
         fn CFRunLoopRunInMode(mode: CFTypeRef, seconds: f64, return_after_source: u8) -> i32;
+        fn CFRunLoopGetMain() -> CFTypeRef;
         static kCFRunLoopDefaultMode: CFTypeRef;
     }
 
@@ -323,6 +461,10 @@ mod imp {
         v3: Option<Rc<RefCell<V3View>>>,
         /// Een AUv3 meldt pas later hoe groot zijn view is: de host past het venster aan.
         pub resize: Rc<RefCell<Option<(f64, f64)>>>,
+        /// Automation: de luisteraar op zijn parameters (en wat hij kent), wat de automation zette.
+        listener: *mut c_void,
+        listen: Option<Box<Listen>>,
+        applied: Arc<Mutex<Vec<(u32, f32)>>>,
         /// ARA (docs/ara.md): het document en de binding. Achteraan: gaat pas weg na de AU.
         pub ara: Option<crate::ara::Bound>,
     }
@@ -354,6 +496,11 @@ mod imp {
         /// Een instrument (aumu): de noten gaan erin als MIDI, en welke toetsen nu klinken.
         instrument: bool,
         held: crate::shm::Held,
+        /// Automation: bereik per parameter (id, min, max), wat de gebruiker vasthoudt, wat er gezet is.
+        ranges: Vec<(u32, f32, f32)>,
+        touched: Arc<Touched>,
+        applied: Arc<Mutex<Vec<(u32, f32)>>>,
+        last: [(u32, f32); 64],
     }
 
     unsafe impl Send for Proc {}
@@ -500,8 +647,10 @@ mod imp {
                 }
                 None => None,
             };
-            let inst = Inst { unit, sr, view: None, v3: None, resize: Rc::new(RefCell::new(None)), ara };
-            let mut proc_ = Proc { unit, input: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), side: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), clock: Box::new(Clock { t: std::cell::Cell::new(None), sr, was_playing: std::cell::Cell::new(false) }), sc_ch: 0, in_ch: 2, out_ch: 2, sample_time: 0.0, instrument: *k == "aumu", held: Default::default() };
+            let applied = Arc::new(Mutex::new(Vec::with_capacity(256)));
+            let touched = Arc::new(Touched::default());
+            let mut inst = Inst { unit, sr, view: None, v3: None, resize: Rc::new(RefCell::new(None)), listener: ptr::null_mut(), listen: None, applied: applied.clone(), ara };
+            let mut proc_ = Proc { unit, input: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), side: Box::new(Input { l: ptr::null(), r: ptr::null(), frames: 0 }), clock: Box::new(Clock { t: std::cell::Cell::new(None), sr, was_playing: std::cell::Cell::new(false) }), sc_ch: 0, in_ch: 2, out_ch: 2, sample_time: 0.0, instrument: *k == "aumu", held: Default::default(), ranges: vec![], touched: touched.clone(), applied, last: [(u32::MAX, f32::NAN); 64] };
             unsafe {
                 // Stereo, anders mono.
                 for (scope, slot) in [(INPUT, 0), (OUTPUT, 1)] {
@@ -553,8 +702,85 @@ mod imp {
                     return Err(format!("the AU doesn't start ({st})"));
                 }
             }
+            // Automation: het bereik van elke parameter, en luisteren naar knoppen in zijn venster.
+            let ranges: Vec<(u32, f32, f32)> = au_params(unit).into_iter().map(|(p, min, max)| (p.id, min, max)).collect();
+            proc_.ranges = ranges.clone();
+            inst.listen_to(ranges, touched);
             let n = full.split_once(": ").map(|(_, b)| b.to_string()).unwrap_or(full);
             Ok((inst, proc_, n))
+        }
+
+        /// Luisteren naar begin, waarde en eind van elke parameter (op de runloop van de hoofdthread).
+        fn listen_to(&mut self, ranges: Vec<(u32, f32, f32)>, touched: Arc<Touched>) {
+            if ranges.is_empty() {
+                return;
+            }
+            let ids: Vec<u32> = ranges.iter().map(|r| r.0).collect();
+            let l = Box::new(Listen { ranges, gestures: Arc::new(Mutex::new(vec![])), touched });
+            let mut listener: *mut c_void = ptr::null_mut();
+            let st = unsafe { AUEventListenerCreate(on_event, &*l as *const Listen as *mut c_void, CFRunLoopGetMain(), kCFRunLoopDefaultMode, 0.01, 0.01, &mut listener) };
+            if st != 0 || listener.is_null() {
+                return;
+            }
+            for id in ids {
+                for kind in [EV_VALUE, EV_BEGIN, EV_END] {
+                    let ev = AuEvent { kind, param: AuParam { unit: self.unit, id, scope: GLOBAL, elem: 0 } };
+                    unsafe { AUEventListenerAddEventType(listener, ptr::null_mut(), &ev) };
+                }
+            }
+            self.listener = listener;
+            self.listen = Some(l);
+        }
+
+        /// Voor de proef (`--example au_gesture`): doen alsof het venster een knop vastpakt (`phase` GESTURE_*), zoals een
+        /// AU-venster dat meldt. Zet bij bewegen eerst de waarde (0 tot 1).
+        #[doc(hidden)]
+        pub fn pretend_gesture(&self, id: u32, phase: u8, value: f64) {
+            let Some(l) = &self.listen else { return };
+            let Ok(i) = l.ranges.binary_search_by_key(&id, |r| r.0) else { return };
+            let (_, min, max) = l.ranges[i];
+            let kind = match phase {
+                GESTURE_BEGIN => EV_BEGIN,
+                GESTURE_END => EV_END,
+                _ => {
+                    let p = AuParam { unit: self.unit, id, scope: GLOBAL, elem: 0 };
+                    unsafe {
+                        AudioUnitSetParameter(self.unit, id, GLOBAL, 0, min + value as f32 * (max - min), 0);
+                        AUParameterListenerNotify(ptr::null_mut(), ptr::null_mut(), &p);
+                    }
+                    return;
+                }
+            };
+            let ev = AuEvent { kind, param: AuParam { unit: self.unit, id, scope: GLOBAL, elem: 0 } };
+            unsafe { AUEventListenerNotify(ptr::null_mut(), ptr::null_mut(), &ev) };
+        }
+
+        /// De runloop van de hoofdthread even laten draaien (de luisteraar meldt daar).
+        #[doc(hidden)]
+        pub fn spin(seconds: f64) {
+            unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, 0) };
+        }
+
+        /// De parameters die automation kunnen hebben.
+        pub fn params(&self) -> Vec<ParamInfo> {
+            au_params(self.unit).into_iter().map(|(p, _, _)| p).collect()
+        }
+
+        /// Knoppen in het venster sinds de vorige keer (parameter, waarde 0 tot 1, GESTURE_*); daarna het venster laten
+        /// weten wat de automation zette (zonder onszelf te melden). Op de hoofdthread.
+        pub fn take_gestures(&self) -> Vec<(u32, f64, u8)> {
+            let Some(l) = &self.listen else { return vec![] };
+            let out = l.gestures.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default();
+            // Een nieuwe lijst met ruimte (de audiothread vraagt nooit geheugen), alleen als er iets in stond.
+            let applied = self.applied.lock().map(|mut a| if a.is_empty() { vec![] } else { std::mem::replace(&mut *a, Vec::with_capacity(256)) }).unwrap_or_default();
+            let mut ids: Vec<u32> = applied.into_iter().map(|(id, _)| id).collect();
+            ids.sort_unstable();
+            ids.dedup();
+            for id in ids {
+                let p = AuParam { unit: self.unit, id, scope: GLOBAL, elem: 0 };
+                unsafe { AUParameterListenerNotify(self.listener, ptr::null_mut(), &p) };
+            }
+            out
         }
 
         pub fn latency(&self) -> u32 {
@@ -615,6 +841,27 @@ mod imp {
             self.input.l = il.as_ptr();
             self.input.r = ir.as_ptr();
             self.input.frames = frames as u32;
+            // Automation (docs/automation-modes.md): de waarden bij het begin van de buffer, behalve wat de gebruiker vasthoudt.
+            {
+                let (unit, ranges, touched, last, applied) = (self.unit, &self.ranges, &self.touched, &mut self.last, &self.applied);
+                shm.take_params(slot, |id, v| {
+                    if touched.has(id) {
+                        return;
+                    }
+                    let Ok(i) = ranges.binary_search_by_key(&id, |r| r.0) else { return };
+                    let (_, min, max) = ranges[i];
+                    unsafe { AudioUnitSetParameter(unit, id, GLOBAL, 0, min + v * (max - min), 0) };
+                    let k = (id as usize) % last.len();
+                    if last[k] != (id, v) {
+                        last[k] = (id, v);
+                        if let Ok(mut a) = applied.try_lock() {
+                            if a.len() < a.capacity() {
+                                a.push((id, v));
+                            }
+                        }
+                    }
+                });
+            }
             if self.sc_ch > 0 {
                 // Zonder sleutel bij dit verzoek: stilte op de sidechain.
                 let (kl, kr) = unsafe { (shm.audio(slot, 4), shm.audio(slot, 5)) };
@@ -862,6 +1109,10 @@ mod imp {
                 a.detach();
             }
             self.close_view();
+            if !self.listener.is_null() {
+                unsafe { AUListenerDispose(self.listener) };
+                self.listener = ptr::null_mut();
+            }
             unsafe {
                 AudioUnitUninitialize(self.unit);
                 AudioComponentInstanceDispose(self.unit);

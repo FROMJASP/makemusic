@@ -30,7 +30,8 @@ use vst3::Steinberg::Linux::{IEventHandlerTrait, ITimerHandlerTrait};
 use vst3::{Class, ComPtr, ComWrapper, Interface};
 
 use crate::proto::PluginInfo;
-use crate::shm::{Shm, MAX_FRAMES};
+use crate::proto::{ParamInfo, GESTURE_BEGIN, GESTURE_END, GESTURE_MOVE};
+use crate::shm::{Shm, Touched, MAX_FRAMES};
 
 // ------------------------------------------------------------ module
 
@@ -273,6 +274,9 @@ impl IHostApplicationTrait for HostApp {
 /// Wat de controller (het venster) meldt: knopwijzigingen en "begin opnieuw".
 pub struct Handler {
     edits: Arc<Mutex<Vec<(ParamID, ParamValue)>>>,
+    /// Voor automation (docs/automation-modes.md): begin, waarde en eind van een knop (GESTURE_*), de host stuurt ze door.
+    gestures: Arc<Mutex<Vec<(ParamID, f64, u8)>>>,
+    touched: Arc<Touched>,
     dirty: Arc<AtomicBool>,
     latency: Arc<AtomicBool>,
 }
@@ -280,17 +284,31 @@ impl Class for Handler {
     type Interfaces = (IComponentHandler,);
 }
 impl IComponentHandlerTrait for Handler {
-    unsafe fn beginEdit(&self, _id: ParamID) -> tresult {
+    unsafe fn beginEdit(&self, id: ParamID) -> tresult {
+        self.touched.set(id, true);
+        if let Ok(mut g) = self.gestures.lock() {
+            g.push((id, f64::NAN, GESTURE_BEGIN));
+        }
         kResultOk
     }
     unsafe fn performEdit(&self, id: ParamID, value: ParamValue) -> tresult {
         if let Ok(mut e) = self.edits.lock() {
             e.push((id, value));
         }
+        // Alleen tussen beginEdit en endEdit: anders is het geen hand aan de knop.
+        if self.touched.has(id) {
+            if let Ok(mut g) = self.gestures.lock() {
+                g.push((id, value, GESTURE_MOVE));
+            }
+        }
         self.dirty.store(true, Ordering::Release);
         kResultOk
     }
-    unsafe fn endEdit(&self, _id: ParamID) -> tresult {
+    unsafe fn endEdit(&self, id: ParamID) -> tresult {
+        self.touched.set(id, false);
+        if let Ok(mut g) = self.gestures.lock() {
+            g.push((id, f64::NAN, GESTURE_END));
+        }
         self.dirty.store(true, Ordering::Release);
         kResultOk
     }
@@ -636,6 +654,9 @@ pub struct Inst {
     processor: ComPtr<IAudioProcessor>,
     pub view: Option<(ComPtr<IPlugView>, ComWrapper<Frame>)>,
     pub resize: Arc<Mutex<Option<(i32, i32)>>>,
+    /// Knoppen in het venster (zie Handler) en waarden die de automation zette (voor de controller).
+    gestures: Arc<Mutex<Vec<(ParamID, f64, u8)>>>,
+    applied: Arc<Mutex<Vec<(ParamID, f64)>>>,
     /// Bestanden en timers van zijn venster (Linux).
     pub run: Arc<RunLoop>,
     /// ARA (docs/ara.md): het document en de binding. Staat achteraan: gaat pas weg na het component.
@@ -660,6 +681,11 @@ pub struct Proc {
     /// Controllers van de piano roll (IMidiMapping, kanaal 0): per controllernummer (0..127, 128
     /// aftertouch, 129 pitch bend, 130 program change) de parameter en zijn aantal stappen.
     midi_map: Box<[Option<(ParamID, i32)>; 131]>,
+    /// Automation: wat de gebruiker vasthoudt, en wat de automation zette (de hoofdthread geeft het aan de controller,
+    /// zodat het venster meebeweegt). `last` onthoudt de laatste waarde per parameter, om alleen verschillen te melden.
+    touched: Arc<Touched>,
+    applied: Arc<Mutex<Vec<(ParamID, f64)>>>,
+    last: [(ParamID, f32); 64],
 }
 
 // De processor mag volgens VST3 vanaf een andere thread rekenen dan waar hij gemaakt is.
@@ -737,7 +763,10 @@ impl Inst {
         let edits = Arc::new(Mutex::new(vec![]));
         let dirty = Arc::new(AtomicBool::new(false));
         let latency_changed = Arc::new(AtomicBool::new(false));
-        let handler = ComWrapper::new(Handler { edits: edits.clone(), dirty: dirty.clone(), latency: latency_changed.clone() });
+        let gestures = Arc::new(Mutex::new(vec![]));
+        let applied = Arc::new(Mutex::new(Vec::with_capacity(256)));
+        let touched = Arc::new(Touched::default());
+        let handler = ComWrapper::new(Handler { edits: edits.clone(), gestures: gestures.clone(), touched: touched.clone(), dirty: dirty.clone(), latency: latency_changed.clone() });
         let mut connection = None;
         if let Some(c) = &controller {
             if let Some(h) = handler.as_com_ref::<IComponentHandler>() {
@@ -801,6 +830,8 @@ impl Inst {
             processor: processor.clone(),
             view: None,
             resize: Arc::new(Mutex::new(None)),
+            gestures,
+            applied: applied.clone(),
             run: Arc::new(RunLoop::default()),
             ara,
         };
@@ -827,12 +858,61 @@ impl Inst {
         context.timeSigNumerator = 4;
         context.timeSigDenominator = 4;
         let midi_map = Box::new(midi_mapping(inst.controller.as_ref()));
-        let proc = Proc { processor, in_ch, out_ch, sc_ch, edits, input: ComWrapper::new(Changes::new()), output: ComWrapper::new(Changes::new()), events: ComWrapper::new(Events::new()), held: Default::default(), context: UnsafeCell::new(context), sample_rate: sample_rate as f64, midi_map };
+        let proc = Proc { processor, in_ch, out_ch, sc_ch, edits, input: ComWrapper::new(Changes::new()), output: ComWrapper::new(Changes::new()), events: ComWrapper::new(Events::new()), held: Default::default(), context: UnsafeCell::new(context), sample_rate: sample_rate as f64, midi_map, touched, applied, last: [(u32::MAX, f32::NAN); 64] };
         Ok((inst, proc, name))
     }
 
     pub fn latency(&self) -> u32 {
         unsafe { self.processor.getLatencySamples() }
+    }
+
+    /// De parameters die automation kunnen hebben (niet verborgen, niet alleen-lezen), genormaliseerd zoals VST3 ze al heeft.
+    pub fn params(&self) -> Vec<ParamInfo> {
+        use vst3::Steinberg::Vst::ParameterInfo_::ParameterFlags_::{kCanAutomate, kIsHidden, kIsReadOnly};
+        let Some(c) = &self.controller else { return vec![] };
+        let count = unsafe { c.getParameterCount() }.clamp(0, 4096);
+        let mut out = vec![];
+        for i in 0..count {
+            // SAFETY: ParameterInfo is een C-struct; nul is een geldige waarde.
+            let mut info: ParameterInfo = unsafe { std::mem::zeroed() };
+            if unsafe { c.getParameterInfo(i, &mut info) } != kResultOk {
+                continue;
+            }
+            let flags = info.flags;
+            if flags & kCanAutomate as int32 == 0 || flags & (kIsHidden | kIsReadOnly) as int32 != 0 {
+                continue;
+            }
+            let end = info.title.iter().position(|&c| c == 0).unwrap_or(info.title.len());
+            let name = String::from_utf16_lossy(&info.title[..end].iter().map(|&c| c as u16).collect::<Vec<_>>()).trim().to_string();
+            let value = unsafe { c.getParamNormalized(info.id) };
+            out.push(ParamInfo { id: info.id, name, def: info.defaultNormalizedValue.clamp(0.0, 1.0), value: value.clamp(0.0, 1.0), steps: info.stepCount.max(0) as u32 });
+        }
+        out.sort_by_key(|p| p.id);
+        out
+    }
+
+    /// Knoppen in het venster sinds de vorige keer (parameter, waarde 0 tot 1, GESTURE_*), en de controller bijwerken
+    /// met wat de automation zette. Op de hoofdthread.
+    pub fn take_gestures(&self) -> Vec<(ParamID, f64, u8)> {
+        let mut out = self.gestures.lock().map(|mut g| std::mem::take(&mut *g)).unwrap_or_default();
+        if let Some(c) = &self.controller {
+            for g in &mut out {
+                if !g.1.is_finite() {
+                    g.1 = unsafe { c.getParamNormalized(g.0) };
+                }
+            }
+            // Een nieuwe lijst met ruimte (de audiothread vraagt nooit geheugen), alleen als er iets in stond.
+            let applied = self.applied.lock().map(|mut a| if a.is_empty() { vec![] } else { std::mem::replace(&mut *a, Vec::with_capacity(256)) }).unwrap_or_default();
+            // Alleen de laatste waarde per parameter.
+            let mut seen = std::collections::HashMap::new();
+            for (id, v) in applied {
+                seen.insert(id, v);
+            }
+            for (id, v) in seen {
+                unsafe { c.setParamNormalized(id, v) };
+            }
+        }
+        out
     }
 
     /// Toestand van component en controller in één blok.
@@ -1075,6 +1155,25 @@ impl Proc {
             for (id, v) in e.drain(..) {
                 self.input.set(id, v);
             }
+        }
+        // Automation (docs/automation-modes.md): de waarden bij het begin van de buffer, behalve wat de gebruiker vasthoudt.
+        {
+            let (input, touched, last, applied) = (&self.input, &self.touched, &mut self.last, &self.applied);
+            shm.take_params(slot, |id, v| {
+                if touched.has(id) {
+                    return;
+                }
+                input.set(id, v as f64);
+                let i = (id as usize) % last.len();
+                if last[i] != (id, v) {
+                    last[i] = (id, v);
+                    if let Ok(mut a) = applied.try_lock() {
+                        if a.len() < a.capacity() {
+                            a.push((id, v as f64));
+                        }
+                    }
+                }
+            });
         }
         let (il, ir, ol, or) = unsafe { (shm.audio(slot, 0), shm.audio(slot, 1), shm.audio(slot, 2), shm.audio(slot, 3)) };
         if given == 1 && self.in_ch == 2 {

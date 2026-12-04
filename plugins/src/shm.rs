@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use memmap2::MmapMut;
 
 pub const MAGIC: u32 = 0x4f4d_4450; // "OMDP"
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 /// Zoveel plug-ins tegelijk.
 pub const MAX_SLOTS: usize = 256;
 /// Zoveel monsters per verzoek; een grotere buffer gaat in stukken.
@@ -35,7 +35,12 @@ const BATCH_OFFSET: usize = AUDIO_OFFSET + MAX_SLOTS * SLOT_AUDIO;
 /// Note-events per vak (een instrument): zoveel per verzoek.
 pub const MAX_EVENTS: usize = 1024;
 const EVENTS_OFFSET: usize = BATCH_OFFSET + MAX_SLOTS * 4;
-pub const SIZE: usize = EVENTS_OFFSET + MAX_SLOTS * MAX_EVENTS * 4;
+const PARAMS_OFFSET: usize = EVENTS_OFFSET + MAX_SLOTS * MAX_EVENTS * 4;
+/// Automation van plug-ins (VERSION 9, docs/automation-modes.md): zoveel parameters per vak per verzoek.
+pub const MAX_PARAMS: usize = 64;
+/// Per vak: het aantal, dan (id, waarde 0 tot 1) per parameter.
+const SLOT_PARAMS: usize = 8 + MAX_PARAMS * 8;
+pub const SIZE: usize = PARAMS_OFFSET + MAX_SLOTS * SLOT_PARAMS;
 /// Waar het afspelen staat bij het begin van een buffer (zie `Shm::set_transport`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transport {
@@ -162,6 +167,37 @@ impl Held {
         } else {
             self.0[k / 64] &= !(1 << (k % 64));
         }
+    }
+}
+
+/// Welke parameters de gebruiker nu vasthoudt (id + 1, 0 is leeg). Vaste ruimte, zonder slot: de audiothread leest het.
+pub struct Touched([AtomicU32; 16]);
+
+impl Default for Touched {
+    fn default() -> Touched {
+        Touched(std::array::from_fn(|_| AtomicU32::new(0)))
+    }
+}
+
+impl Touched {
+    pub fn set(&self, id: u32, on: bool) {
+        let want = id.wrapping_add(1);
+        if on {
+            if self.has(id) {
+                return;
+            }
+            if let Some(x) = self.0.iter().find(|x| x.load(Ordering::Acquire) == 0) {
+                x.store(want, Ordering::Release);
+            }
+        } else {
+            for x in &self.0 {
+                let _ = x.compare_exchange(want, 0, Ordering::AcqRel, Ordering::Relaxed);
+            }
+        }
+    }
+    pub fn has(&self, id: u32) -> bool {
+        let want = id.wrapping_add(1);
+        self.0.iter().any(|x| x.load(Ordering::Acquire) == want)
     }
 }
 
@@ -359,6 +395,37 @@ impl Shm {
         self.u32_at(EVENTS_OFFSET + (slot * MAX_EVENTS + i) * 4)
     }
 
+    /// Automation (VERSION 9): de motor zet per verzoek de waarden van de geautomatiseerde parameters (genormaliseerd,
+    /// 0 tot 1) bij het begin van de buffer. De host neemt ze één keer (het aantal gaat terug naar nul), zodat een lijn
+    /// die weggaat de plug-in niet blijft vastzetten.
+    pub fn set_params(&self, slot: usize, params: &[(u32, f32)]) {
+        if slot >= MAX_SLOTS {
+            return;
+        }
+        let n = params.len().min(MAX_PARAMS);
+        let base = PARAMS_OFFSET + slot * SLOT_PARAMS;
+        for (i, (id, v)) in params[..n].iter().enumerate() {
+            self.u32_at(base + 8 + i * 8).store(*id, Ordering::Relaxed);
+            self.u32_at(base + 12 + i * 8).store(v.to_bits(), Ordering::Relaxed);
+        }
+        self.u32_at(base).store(n as u32, Ordering::Release);
+    }
+    /// De waarden van dit verzoek (zie `set_params`), daarna leeg.
+    pub fn take_params(&self, slot: usize, mut f: impl FnMut(u32, f32)) {
+        if slot >= MAX_SLOTS {
+            return;
+        }
+        let base = PARAMS_OFFSET + slot * SLOT_PARAMS;
+        let n = (self.u32_at(base).swap(0, Ordering::AcqRel) as usize).min(MAX_PARAMS);
+        for i in 0..n {
+            let id = self.u32_at(base + 8 + i * 8).load(Ordering::Relaxed);
+            let v = f32::from_bits(self.u32_at(base + 12 + i * 8).load(Ordering::Relaxed));
+            if v.is_finite() {
+                f(id, v.clamp(0.0, 1.0));
+            }
+        }
+    }
+
     /// Kanalen van de sidechain-sleutel bij dit verzoek (0: geen sleutel, 2: banen 4 en 5;
     /// de motor zet dit). De host geeft hem aan de tweede ingangsbus van de plug-in.
     pub fn key_channels(&self, slot: usize) -> &AtomicU32 {
@@ -450,6 +517,28 @@ mod tests {
         unsafe { a.audio(5, 1)[10] = 0.25 };
         assert_eq!(b.ready(5).load(Ordering::Acquire), 1);
         assert_eq!(unsafe { b.audio(5, 1)[10] }, 0.25);
+        std::fs::remove_file(dir).unwrap();
+    }
+
+    #[test]
+    fn parameters_gaan_een_keer_over() {
+        let dir = std::env::temp_dir().join(format!("omd-shm-params-{}", std::process::id()));
+        let a = Shm::create(&dir).unwrap();
+        let b = Shm::open(&dir).unwrap();
+        a.set_params(7, &[(3, 0.25), (4_000_000_000, 1.0), (9, 2.0)]);
+        let mut got = vec![];
+        b.take_params(7, |id, v| got.push((id, v)));
+        // Boven 1 wordt 1; daarna is het vak leeg.
+        assert_eq!(got, vec![(3, 0.25), (4_000_000_000, 1.0), (9, 1.0)]);
+        got.clear();
+        b.take_params(7, |id, v| got.push((id, v)));
+        assert!(got.is_empty());
+        // Meer dan MAX_PARAMS: de rest valt weg.
+        let many: Vec<(u32, f32)> = (0..100).map(|i| (i, 0.5)).collect();
+        a.set_params(0, &many);
+        let mut n = 0;
+        b.take_params(0, |_, _| n += 1);
+        assert_eq!(n, MAX_PARAMS);
         std::fs::remove_file(dir).unwrap();
     }
 

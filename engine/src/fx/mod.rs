@@ -234,6 +234,8 @@ pub struct FxPlan {
     /// Sidechain zoals het scherm hem vroeg, en (als de graaf hem toelaat) het sleutelvak.
     pub sc: Option<KeySpec>,
     pub key: Option<usize>,
+    /// Een plug-in van anderen: automation per parameter (id van de plug-in, lijn van 0 tot 1; docs/automation-modes.md).
+    pcurves: Vec<(u32, Curve)>,
 }
 
 impl FxPlan {
@@ -741,6 +743,28 @@ fn plug_run<'a>(chain: &[FxPlan], rack: &'a Rack, i: usize) -> Option<(&'a Arc<B
     Some((bridge, slots, n, realtime, sr))
 }
 
+/// Automation van plug-ins van anderen: voor de rij `chain[i..i + n]` de waarden op monster `from` in het gedeelde
+/// geheugen (de host neemt ze één keer). Mag in de audiothread: vaste ruimte, alleen atomics.
+fn push_params(chain: &[FxPlan], rack: &Rack, i: usize, n: usize, from: u64) {
+    use ohmydaw_plugins::shm::MAX_PARAMS;
+    for q in chain.iter().skip(i).take(n) {
+        if q.pcurves.is_empty() {
+            continue;
+        }
+        let Some((bridge, slot, _, _)) = rack.get(q.slot).and_then(|u| u.as_ref()).filter(|u| u.kind == q.kind).and_then(|u| u.plug()) else { continue };
+        let mut buf = [(0u32, 0f32); MAX_PARAMS];
+        let mut k = 0;
+        for (id, c) in &q.pcurves {
+            if k == MAX_PARAMS {
+                break;
+            }
+            buf[k] = (*id, c.raw_at(from as f64).clamp(0.0, 1.0) as f32);
+            k += 1;
+        }
+        bridge.set_params(slot, &buf[..k]);
+    }
+}
+
 /// Hoe lang een verzoek mag duren: tot de wachtgrens van de buffer als die er is
 /// (stap 6c), anders live 60% van de buffertijd en offline ruim.
 fn budget_for(deadline: Option<Instant>, realtime: bool, frames: usize, sr: f64) -> Duration {
@@ -774,6 +798,7 @@ pub fn run_chain_keyed(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f3
         // Plug-ins van anderen die achter elkaar staan en in dezelfde host zitten: in één
         // verzoek (stap 6b). Lukt dat niet, dan ongemoeid door.
         if let Some((bridge, slots, n, realtime, sr)) = plug_run(chain, rack, i) {
+            push_params(chain, rack, i, n, from);
             let budget = budget_for(deadline, realtime, l.len(), sr);
             let out = match key {
                 Some(k) => bridge.process_keyed(slots[0], l, r, stereo, k, budget),
@@ -878,6 +903,7 @@ pub fn begin_chain(chain: &[FxPlan], rack: &mut Rack, from: u64, l: &mut [f32], 
     }
     let stereo = run_chain(&chain[..at], rack, from, l, r, stereo, None);
     let (bridge, slots, n, _, _) = plug_run(chain, rack, at)?;
+    push_params(chain, rack, at, n, from);
     let batched = bridge.queue(&slots[..n], l, if stereo { &*r } else { &*l }, stereo);
     if batched {
         hosts.add(bridge);
@@ -990,6 +1016,19 @@ impl FxBuilder {
     /// De plug-in achter een insert en zijn vak in de host (om zijn toestand te vragen).
     pub fn plugin(&self, effect_id: &str) -> Option<(Arc<Bridge>, Loaded)> {
         self.plugins.get(effect_id).cloned()
+    }
+
+    /// Knoppen die de gebruiker in vensters van plug-ins aanraakte, per insert-id: (insert, parameter, waarde, GESTURE_*).
+    pub fn plugin_touches(&self) -> Vec<(String, u32, f64, u8)> {
+        let mut out = vec![];
+        for b in &self.bridges {
+            for (slot, id, v, phase) in b.take_touches() {
+                if let Some((key, _)) = self.plugins.iter().find(|(_, (bb, l))| Arc::ptr_eq(bb, b) && l.slot == slot) {
+                    out.push((key.clone(), id, v, phase));
+                }
+            }
+        }
+        out
     }
 
     /// Alle inserts met een geladen plug-in.
@@ -1157,7 +1196,16 @@ impl FxPass<'_> {
             if let Some(slot) = slot {
                 let moving = curves.iter().any(|c| c.is_some());
                 let sc = if matches!(kind, Kind::Comp | Kind::Plugin) { s.key.clone() } else { None };
-                out.push(FxPlan { slot, kind, vals, curves, moving, sc, key: None });
+                // Een plug-in van anderen: de lijnen per parameter-id (de sleutel is het getal), hooguit MAX_PARAMS.
+                let pcurves = if kind == Kind::Plugin {
+                    let mut v: Vec<(u32, Curve)> = s.auto.iter().filter_map(|(k, pts)| Some((k.parse::<u32>().ok()?, Curve::new(pts, sr, false)?))).collect();
+                    v.sort_by_key(|x| x.0);
+                    v.truncate(ohmydaw_plugins::shm::MAX_PARAMS);
+                    v
+                } else {
+                    vec![]
+                };
+                out.push(FxPlan { slot, kind, vals, curves, moving, sc, key: None, pcurves });
             }
         }
         out

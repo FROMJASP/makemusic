@@ -32,6 +32,24 @@ pub struct AraLoad {
     pub archive: Option<String>,
 }
 
+/// Een parameter van een plug-in voor automation (docs/automation-modes.md): alles genormaliseerd, 0 tot 1, in elk
+/// formaat hetzelfde. `steps` is het aantal stappen (0: traploos), `value` de waarde nu.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ParamInfo {
+    pub id: u32,
+    pub name: String,
+    pub def: f64,
+    pub value: f64,
+    #[serde(default)]
+    pub steps: u32,
+}
+
+/// Wat de gebruiker in het venster van een plug-in met een knop doet: beginnen, bewegen, loslaten.
+pub const GESTURE_MOVE: u8 = 0;
+pub const GESTURE_BEGIN: u8 = 1;
+pub const GESTURE_END: u8 = 2;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase")]
 pub enum Command {
@@ -53,6 +71,8 @@ pub enum Command {
     Ping { req: u64 },
     /// Het eigen venster van de plug-in openen (of naar voren halen) en sluiten.
     OpenEditor { req: u64, slot: u32, title: String },
+    /// De parameters die automation kunnen hebben (antwoord `Params`).
+    Params { req: u64, slot: u32 },
     CloseEditor { req: u64, slot: u32 },
     Quit,
 }
@@ -70,6 +90,9 @@ pub enum Reply {
     /// Uit zichzelf: de plug-in meldt een nieuwe vertraging, of dat zijn toestand veranderde.
     Latency { slot: u32, frames: u32 },
     Dirty { slot: u32 },
+    Params { req: u64, params: Vec<ParamInfo> },
+    /// Een knop in het venster van de plug-in (zie GESTURE_*); waarde 0 tot 1.
+    Param { slot: u32, id: u32, value: f64, phase: u8 },
     /// Het venster van de plug-in ging dicht (de gebruiker sloot het).
     EditorClosed { slot: u32 },
     Log { message: String },
@@ -78,7 +101,7 @@ pub enum Reply {
 impl Reply {
     pub fn req(&self) -> Option<u64> {
         match self {
-            Reply::Loaded { req, .. } | Reply::Done { req } | Reply::State { req, .. } | Reply::Plugins { req, .. } | Reply::Error { req, .. } => Some(*req),
+            Reply::Loaded { req, .. } | Reply::Done { req } | Reply::State { req, .. } | Reply::Plugins { req, .. } | Reply::Params { req, .. } | Reply::Error { req, .. } => Some(*req),
             _ => None,
         }
     }

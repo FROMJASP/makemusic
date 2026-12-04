@@ -29,7 +29,7 @@ import type { Take } from "@/db/schema";
 import type { ArrangementSpec } from "@/lib/engine";
 import { elasticWarp, heardRegions, isElastic, rateOf, regionTime } from "@/lib/regions";
 import { tracksOf, type Freeze, type SongData, type TrackSpec } from "@/lib/song";
-import { fxKey, fxLanes, inSeconds, PAN, VOLUME, type Automation } from "@/lib/automation";
+import { fxKey, fxLanes, inSeconds, PAN, parseFx, VOLUME, type Automation } from "@/lib/automation";
 import { EFFECTS, takesKey, type Effect, type EffectType } from "@/lib/effects";
 import type { FxSpec } from "@/lib/engine";
 import { isAux, liveSends, routedInserts, sendKey } from "@/lib/sends";
@@ -166,6 +166,15 @@ export function insertSpecs(inserts: Effect[] | undefined, lanes: Automation | u
         if (p.auto === false) continue;
         const pts = inSeconds(lanes?.[fxKey(e.id, p.key)], map);
         if (pts) auto[p.key] = pts;
+      }
+      // Plug-in van anderen: elke lijn `fx:<id>:<parameter-id>` (0..1); de motor stuurt de waarden per buffer (app 0.186.0).
+      if (e.type === "plugin") {
+        for (const [k, v] of Object.entries(lanes ?? {})) {
+          const fx = parseFx(k);
+          if (!fx || fx.id !== e.id || !/^\d+$/.test(fx.param)) continue;
+          const pts = inSeconds(v, map);
+          if (pts) auto[fx.param] = pts.map(([t, y]) => [t, Math.max(0, Math.min(1, y))]);
+        }
       }
       return {
         id: e.id,

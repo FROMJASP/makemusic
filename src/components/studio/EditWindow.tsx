@@ -12,7 +12,7 @@
 import { Select } from "./Select";
 import { askConfirm, askText } from "./Dialog";
 import { Brand } from "@/components/Brand";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Song, Take } from "@/db/schema";
 import type { Lang } from "@/i18n/dict";
 import { STUDIO, StudioDict } from "@/i18n/studio";
@@ -129,6 +129,7 @@ import { useTouch } from "./useTouch";
 import { groupPlugins, isEffectPlugin, pluginLibrary, scanPlugins, usePluginLibrary } from "@/lib/pluginLibrary";
 import { dbToFader, faderToDb } from "@/lib/mixer";
 import { fxKey, isActive, paramsOf, parseFx, type Automation, type AutoMode, type AutoPoint } from "@/lib/automation";
+import { forgetPluginParams, isPluginParam, pluginParamsOf, pluginParamsVersion, setPluginParams, setPluginParamValue, subscribePluginParams } from "@/lib/pluginParams";
 import { cleanEditMode, closeGaps, shiftAfter, type EditModeSet } from "@/lib/editMode";
 import { edgeFor, fadeFor, partnersOf, type Span } from "@/lib/editGroups";
 import { healRegions, joinMidiClips, nextTransient as nextHit, spanOf, trimClipTo, trimRegionTo } from "@/lib/joinTrim";
@@ -2405,6 +2406,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         if (!p.error && !pluginSynced.current.has(p.id)) pluginSynced.current.set(p.id, pluginInserts(dataRef.current).find(([, e]) => e.id === p.id)?.[1].state);
       }
       for (const id of st.dirty) if (live) await fetchPluginState(id);
+      // Automation van plug-ins: de parameters van elke geladen plug-in, één keer per insert (app 0.186.0).
+      forgetPluginParams(new Set(st.plugins.map((p) => p.id)));
+      for (const p of st.plugins) {
+        if (p.error || !p.name || paramsAsked.current.has(p.id)) continue;
+        paramsAsked.current.add(p.id);
+        void engine.pluginParams(p.id).then((list) => setPluginParams(p.id, list)).catch(() => paramsAsked.current.delete(p.id));
+      }
       const want = pendingEditor.current;
       if (want && Date.now() - want.at < 30_000) {
         const p = st.plugins.find((x) => x.id === want.id);
@@ -2429,6 +2437,46 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       clearInterval(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [native, hasPlugins]);
+  const paramsAsked = useRef(new Set<string>());
+  // Opnieuw tekenen als er parameters binnenkomen (baankeuze en namen).
+  useSyncExternalStore(subscribePluginParams, pluginParamsVersion, pluginParamsVersion);
+  // Aanrakingen in het venster van een plug-in: zoals een eigen knop (Touch, Latch, Write, Trim volgen ze).
+  useEffect(() => {
+    if (!native || !hasPlugins || !enginePlugins()) return;
+    let live = true;
+    let busy = false;
+    let unknown = 0;
+    const ownerOf = (fx: string) => {
+      const d = dataRef.current;
+      if ((d.mix?.masterInserts ?? []).some((e) => e.id === fx)) return "__master";
+      return tracksOf(d).find((t) => (t.inserts ?? []).some((e) => e.id === fx))?.id ?? null;
+    };
+    const t = setInterval(() => {
+      if (busy || unknown > 2) return;
+      busy = true;
+      void engine
+        .pluginTouches()
+        .then((list) => {
+          if (!live) return;
+          for (const x of list) {
+            const owner = ownerOf(x.id);
+            setPluginParamValue(x.id, x.param, x.value);
+            if (!owner) continue;
+            const id = autoId(owner, fxKey(x.id, String(x.param)));
+            if (x.phase === 1) touchStart(id, x.value);
+            else if (x.phase === 2) touchEnd(id);
+            else touchMove(id, x.value);
+          }
+        })
+        // Een app van voor 0.186.0 kent het commando niet: na een paar keer niet meer vragen.
+        .catch(() => void unknown++)
+        .finally(() => void (busy = false));
+    }, 40);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
   }, [native, hasPlugins]);
   // Undo en redo: staat er een andere toestand in het project, dan gaat die naar de plug-in.
   useEffect(() => {
@@ -7410,12 +7458,17 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const list = autoOwner(owner).inserts;
     const e = fx && list.find((x) => x.id === fx.id);
     if (!fx || !e) return key;
+    if (e.type === "plugin" && isPluginParam(fx.param)) {
+      const name = pluginParamsOf(e.id)?.find((p) => String(p.id) === fx.param)?.name ?? `Param ${fx.param}`;
+      return `${e.plugin?.name ?? effectName(e, s.fxNames)}: ${name}`;
+    }
     const same = list.filter((x) => x.type === e.type);
     return `${effectName(e, s.fxNames)}${same.length > 1 ? ` ${same.indexOf(e) + 1}` : ""}: ${s.fxParams[fx.param] ?? fx.param}`;
   };
   const autoFormat = (key: string, unit: string, step: number, v: number) => {
     if (key === "volume" || key.startsWith("send:")) return `${formatDb(v)} dB`;
     if (key === "pan") return formatPan(v);
+    if (unit === "%") return `${Math.round(v * 100)}%`;
     const dec = step >= 1 ? 0 : step >= 0.1 ? 1 : 2;
     return `${v.toFixed(dec)}${["dB", "Hz", "ms", "s"].includes(unit) ? " " : ""}${unit}`;
   };
@@ -7446,7 +7499,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const autoKeyOf = (owner: string) => {
     const want = autoLanes[owner];
     const o = autoOwner(owner);
-    return paramsOf(o.inserts, o.pan, o.sends).some((p) => p.key === want) ? want : "volume";
+    return paramsOf(o.inserts, o.pan, o.sends, o.lanes).some((p) => p.key === want) ? want : "volume";
   };
   function toggleAuto(owner: string, show?: boolean) {
     setAutoLanes((m) => {
@@ -7486,7 +7539,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const autoChoices = (owner: string): MenuItem[] => {
     const o = autoOwner(owner);
     const cur = autoLanes[owner] ? autoKeyOf(owner) : null;
-    return paramsOf(o.inserts, o.pan, o.sends).map((p) => ({
+    return paramsOf(o.inserts, o.pan, o.sends, o.lanes).map((p) => ({
       label: `${autoLabel(owner, p.key)}${isActive(o.lanes?.[p.key]) ? " •" : ""}`,
       checked: cur === p.key,
       onClick: () => setAutoLanes((m) => ({ ...m, [owner]: p.key })),
@@ -7495,7 +7548,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   function autoLaneEl(owner: string, color: string, height: number) {
     const o = autoOwner(owner);
     const key = autoKeyOf(owner);
-    const param = paramsOf(o.inserts, o.pan, o.sends).find((p) => p.key === key)!;
+    const param = paramsOf(o.inserts, o.pan, o.sends, o.lanes).find((p) => p.key === key)!;
     const fallback = key === "volume" ? o.db : key === "pan" ? o.panV : key.startsWith("send:") ? (o.sends.find((v) => sendKey(v.id) === key)?.db ?? 0) : param.def;
     const fmt = (v: number) => autoFormat(key, param.unit, param.step, v);
     return (
@@ -7543,7 +7596,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const autoParamOf = (id: string) => {
     const [owner, key] = splitId(id);
     const o = autoOwner(owner);
-    return paramsOf(o.inserts, o.pan, o.sends).find((p) => p.key === key) ?? null;
+    return paramsOf(o.inserts, o.pan, o.sends, o.lanes).find((p) => p.key === key) ?? null;
   };
   const passTimer = useRef(0);
   useEffect(() => {
@@ -7562,7 +7615,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       paramOf: autoParamOf,
       writeKeys: (owner) => {
         const o = autoOwner(owner);
-        const valid = new Set(paramsOf(o.inserts, o.pan, o.sends).map((p) => p.key));
+        const valid = new Set(paramsOf(o.inserts, o.pan, o.sends, o.lanes).map((p) => p.key));
         const lanes = committedLanes(owner) ?? {};
         return [...new Set(["volume", ...(o.pan ? ["pan"] : []), ...Object.keys(lanes).filter((k) => isActive(lanes[k]))])].filter((k) => valid.has(k));
       },
@@ -9137,7 +9190,7 @@ tb("grid") && (
                       <div className="hd">
                         <span className="cb" style={{ background: color, opacity: 0.45 }} />
                         <Select className="autosel" value={key} title={s.autoTitle} onChange={(e) => setAutoLanes((m) => ({ ...m, [tr.id]: e.target.value }))}>
-                          {paramsOf(o.inserts, o.pan, o.sends).map((p) => (
+                          {paramsOf(o.inserts, o.pan, o.sends, o.lanes).map((p) => (
                             <option key={p.key} value={p.key}>{`${autoLabel(tr.id, p.key)}${isActive(o.lanes?.[p.key]) ? " •" : ""}`}</option>
                           ))}
                         </Select>

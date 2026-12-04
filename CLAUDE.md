@@ -1980,7 +1980,14 @@ nooit een tweede.
   (`trimPoints`, stilstaand schuift de hele lijn: `shiftPoints`; zonder lijn doet hij niets), Off laat de lijn staan maar
   niemand leest hem (`autoOff` vooraan in `withModulators`, `setLiveLanes` slaat hem over). Test: `verify-autotrim.ts`,
   `.qa-out/site/autotrim.mjs` (`DEVLOG=1`).
-  Nog niet: alleen bepaalde parameters schrijven, automation van plug-ins van anderen.
+  **Plug-ins van anderen** (app 0.186.0, `docs/automation-modes.md`): lijnen `fx:<insert>:<parameter-id>` (getal, 0..1).
+  Parameters uit de host (`engine_plugin_params`, cache `src/lib/pluginParams.ts`, `paramsOf` toont ze), de motor stuurt
+  per buffer de waarden (`FxPlan.pcurves`, shm VERSION 9 `set_params`/`take_params`, hooguit 64 per insert); gebaren uit
+  het plug-in-venster (CLAP gesture, VST3 begin/endEdit, AU listener; beweging telt alleen binnen een gebaar) via
+  `engine_plugin_touches` naar `touchStart/Move/End` (poller 25/s in EditWindow), dus Touch/Latch/Write/Trim werken.
+  Vastgehouden parameters slaat de host over. Test: `verify-pluginauto.ts`, `.qa-out/site/pluginauto.mjs`, proeven
+  `--example params` en `au_gesture` (plugins).
+  Nog niet: alleen bepaalde parameters schrijven, automation van instrument-plug-ins.
 - **Audiothreads**: geen slot, geen allocatie, geen bestanden in de callbacks.
   Alleen atomics en ringbuffers; wav schrijven gebeurt in een eigen thread.
 - **Geen commando op de hoofdthread** (4-12-2026, Setup > Audio liet de app vastlopen: een gewoon
@@ -2029,7 +2036,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/voice.md` | luidheid (EBU R128), export met doel, de-esser, gate, ruisonderdrukking en de stemketen |
 | `docs/saturate.md` | saturatie en distortie: soorten, oversampling (Kaiser-FIR, polyfase), vertraging, testen |
 | `docs/presets.md` | presets voor effecten: wat erin zit, KEEP, herkennen, opslag en samenvoegen, testen |
-| `docs/automation-modes.md` | automation Trim (verschil bovenop de lijn) en Off (lijn bewaard, niet gelezen) |
+| `docs/automation-modes.md` | automation Trim (verschil bovenop de lijn), Off (lijn bewaard, niet gelezen) en parameters van plug-ins van anderen |
 | `docs/strippresets.md` | strook-presets: wat erin zit, sends en sidechains op naam, opslag naast de effectpresets |
 | `docs/markers.md` | markers: nummers, liniaal, lijst, sneltoetsen per set, mee met tijd en arranger, DAWproject |
 | `docs/punch.md` | punch in/out: balk, auto en quick punch, pre- en post-roll, monster-exact knippen |

@@ -2,6 +2,7 @@
 // In de browser bestaat die motor niet; `hasEngine()` zegt of we in de app zitten.
 
 import type { InvokeArgs } from "@tauri-apps/api/core";
+import type { PluginParam } from "./pluginParams";
 
 export interface DeviceInfo {
   id: string;
@@ -95,6 +96,8 @@ export interface PluginInfo {
   version: string;
   features: string[];
 }
+
+export type { PluginParam } from "./pluginParams";
 
 export interface PluginStatus {
   /** `sidechain`: kanalen van de sidechain-ingang (vanaf 0.48.0; ontbreekt bij oudere apps). */
@@ -243,6 +246,10 @@ export const engine = {
   araSelect: (id: string, region: string) => call<void>("engine_ara_select", { id, region }),
   pluginSetState: (id: string, state: string) => call<boolean>("engine_plugin_set_state", { id, state }),
   pluginStatus: () => call<PluginStatus>("engine_plugin_status"),
+  /** Automation van plug-ins (vanaf 0.186.0): de parameters achter een insert, 0..1. */
+  pluginParams: (id: string) => call<PluginParam[]>("engine_plugin_params", { id }),
+  /** Wat de gebruiker in plug-in-vensters aanraakte sinds de vorige vraag (phase 1 begin, 0 bewegen, 2 los). */
+  pluginTouches: () => call<{ id: string; param: number; value: number; phase: number }[]>("engine_plugin_touches"),
   /** Het stuk offline via de motor (met plug-ins): links dan rechts als 32-bit floats (vanaf 0.28.0). */
   bounce: (spec: ArrangementSpec, from: number, frames: number, click: boolean) => call<ArrayBuffer>("engine_bounce", { spec, from, frames, click }),
   /** Het eigen venster van een plug-in openen of sluiten. */

@@ -70,6 +70,9 @@ pub struct Bridge {
     proc: Mutex<Option<Proc_>>,
     pending: Arc<Mutex<HashMap<u64, mpsc::Sender<Reply>>>>,
     events: Arc<Mutex<Vec<Event>>>,
+    /// Knoppen die de gebruiker in een venster van een plug-in aanraakte (vak, parameter, waarde, GESTURE_*), voor
+    /// automation. Een eigen rij: de status leest de andere eens per seconde, deze gaat sneller.
+    touches: Arc<Mutex<Vec<(usize, u32, f64, u8)>>>,
     next_req: AtomicU64,
     /// Welke vakken bezet zijn en wat erin hoort (voor na een crash).
     slots: Mutex<HashMap<usize, LoadSpec>>,
@@ -112,6 +115,7 @@ impl Bridge {
             proc: Mutex::new(None),
             pending: Arc::new(Mutex::new(HashMap::new())),
             events: Arc::new(Mutex::new(vec![])),
+            touches: Arc::new(Mutex::new(vec![])),
             next_req: AtomicU64::new(1),
             slots: Mutex::new(HashMap::new()),
             editors: Arc::new(Mutex::new(HashMap::new())),
@@ -192,6 +196,7 @@ impl Bridge {
         let stdout = child.stdout.take().expect("stdout");
         let pending = self.pending.clone();
         let events = self.events.clone();
+        let touches = self.touches.clone();
         let editors = self.editors.clone();
         std::thread::Builder::new().name("ohmydaw-plughost-read".into()).spawn(move || {
             for line in BufReader::new(stdout).lines() {
@@ -205,6 +210,13 @@ impl Bridge {
                     }
                     None => match r {
                         Reply::Dirty { slot } => events.lock().unwrap().push(Event::Dirty(slot as usize)),
+                        Reply::Param { slot, id, value, phase } => {
+                            let mut t = touches.lock().unwrap();
+                            // Niemand leest (geen scherm): niet eindeloos groeien.
+                            if t.len() < 4096 {
+                                t.push((slot as usize, id, value, phase));
+                            }
+                        }
                         Reply::Latency { slot, frames } => events.lock().unwrap().push(Event::Latency(slot as usize, frames)),
                         Reply::EditorClosed { slot } => {
                             editors.lock().unwrap().remove(&(slot as usize));
@@ -309,6 +321,24 @@ impl Bridge {
             }
         }
         ok
+    }
+
+    /// De parameters van een plug-in die automation kunnen hebben (genormaliseerd).
+    pub fn params(&self, slot: usize) -> Result<Vec<crate::proto::ParamInfo>, String> {
+        match self.ask(|req| Command::Params { req, slot: slot as u32 }, Duration::from_secs(10))? {
+            Reply::Params { params, .. } => Ok(params),
+            _ => Err("no parameters".into()),
+        }
+    }
+
+    /// Wat de gebruiker sinds de vorige keer in vensters van plug-ins aanraakte (zie `touches`).
+    pub fn take_touches(&self) -> Vec<(usize, u32, f64, u8)> {
+        std::mem::take(&mut *self.touches.lock().unwrap())
+    }
+
+    /// Automation: de waarden voor het volgende verzoek van dit vak (0 tot 1). Mag in de audiothread: alleen atomics.
+    pub fn set_params(&self, slot: usize, params: &[(u32, f32)]) {
+        self.shm.set_params(slot, params);
     }
 
     /// ARA: een nieuw model voor de plug-in in `slot` (niet op de audiothread: de host zet de plug-in even uit).
