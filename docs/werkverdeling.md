@@ -48,6 +48,7 @@ Klopt een regel niet meer, pas hem dan aan. Weet je het niet zeker, vraag het Ja
 
 ## Ideeën (nog niemand)
 
+- Banen in het Edit-venster memoïseren (`docs/lanes-memo.md`): selecteren bij 150 sporen van 117 ms naar onder 30 ms. Alleen als niemand anders in EditWindow werkt.
 - **Stems uit een mix** (4-12-2026, Jasper: nog niet bouwen tot de licentie duidelijk is). Gevonden: de code van Demucs
   (facebookresearch/demucs, sinds 1-1-2025 gearchiveerd) en demucs.cpp (C++ met ggml) zijn MIT, maar de maker schreef in
   issues uit 2022 en 2023 dat de htdemucs-gewichten niet onder MIT vallen en "for research purpose" zijn (getraind op
