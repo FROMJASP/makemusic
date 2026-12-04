@@ -297,7 +297,7 @@ mod tests {
             instrument: if synth { Some(InstrumentSpec::Synth { preset: "keys".into() }) } else { None },
             sends,
         };
-        let region = RegionSpec { take_id: "t".into(), start: 0.2, offset: 0.0, length: 0.8, fade_in: 0.01, fade_out: 0.05, fade_in_shape: None, fade_out_shape: None, gain_db: -2.0, raw: false, rate: None, elastic: None };
+        let region = RegionSpec { take_id: "t".into(), start: 0.2, offset: 0.0, length: 0.8, fade_in: 0.01, fade_out: 0.05, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: -2.0, raw: false, rate: None, elastic: None };
         let chain = || vec![fx("e", "eq", &[]), fx("c", "comp", &[("threshold", -20.0)]), fx("v", "reverb", &[("mix", 0.4)])];
         let send = SendSpec { to: "aux".into(), db: -6.0, pan: 0.0, pre: false, auto: vec![] };
         let aux = track("aux", vec![fx("d", "delay", &[])], vec![], false, vec![]);
@@ -316,7 +316,7 @@ mod tests {
                 inserts: vec![],
                 notes: vec![],
                 instrument: None,
-                regions: vec![RegionSpec { take_id: "f".into(), start: 0.0, offset: 0.0, length: len, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: true, rate: None, elastic: None }],
+                regions: vec![RegionSpec { take_id: "f".into(), start: 0.0, offset: 0.0, length: len, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 0.0, raw: true, rate: None, elastic: None }],
                 ..live.clone()
             };
             let mix2 = BounceJob::new(spec(played), samples.clone(), SR, tempo(), 0, n as u64, false).run();

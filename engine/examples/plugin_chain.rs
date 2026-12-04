@@ -46,7 +46,7 @@ fn main() {
             volume_auto: vec![],
             pan_auto: vec![],
             inserts: vec![fx("e", "eq"), plug, fx("r", "reverb")],
-            regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: false, rate: None, elastic: None }],
+            regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 0.0, raw: false, rate: None, elastic: None }],
         }],
         master_db: 0.0,
         master_auto: vec![],

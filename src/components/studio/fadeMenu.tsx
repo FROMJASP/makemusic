@@ -20,6 +20,8 @@ export function fadeItems(o: {
   auto: boolean;
   setAuto(v: boolean): void;
   setKind(k: XfadeKind): void;
+  /** Clip gain-lijn: de bewerkstand aan of uit (met zijn sneltoets). */
+  gainEdit?: { on: boolean; toggle(): void; hint?: string };
 }): MenuItem[] {
   const chosen = o.list.filter((x) => o.ids.has(x.id));
   if (!chosen.length) return [];
@@ -74,5 +76,24 @@ export function fadeItems(o: {
     });
   }
   items.push({ label: FD.auto, checked: o.auto, onClick: () => o.setAuto(!o.auto) });
+  if (o.gainEdit) {
+    const g = o.gainEdit;
+    items.push({ label: FD.clipGain, checked: g.on, hint: g.hint, onClick: () => g.toggle() });
+    if (chosen.some((x) => x.gainLine?.length))
+      items.push({
+        label: FD.clearClipGain,
+        onClick: () =>
+          o.edit(
+            (l) =>
+              l.map((x) => {
+                if (!o.ids.has(x.id) || !x.gainLine) return x;
+                const y = { ...x };
+                delete y.gainLine;
+                return y;
+              }),
+            FD.clearClipGain,
+          ),
+      });
+  }
   return items;
 }

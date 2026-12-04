@@ -64,7 +64,7 @@ fn main() {
                 volume_auto: vec![],
                 pan_auto: vec![],
                 inserts: (0..per).map(|k| plug(format!("p{i}-{k}"))).collect(),
-                regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: false, rate: None, elastic: std::env::var_os("ELASTIC").map(|_| Elastic { warp: vec![(0.0, 0.0), (4.0 / 0.9, 4.0)], pitch: 2.0, ..Default::default() }) }],
+                regions: vec![RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 0.0, raw: false, rate: None, elastic: std::env::var_os("ELASTIC").map(|_| Elastic { warp: vec![(0.0, 0.0), (4.0 / 0.9, 4.0)], pitch: 2.0, ..Default::default() }) }],
             })
             .collect(),
         master_db: 0.0,

@@ -20,6 +20,7 @@ import { knownTransients, onTransients, transientView, transientsOf } from "@/li
 import { minStrength } from "@/lib/audioQuantize";
 import type { TimeMap } from "@/lib/tempoMap";
 import { waveHeight } from "@/lib/waveform";
+import { gainLinePath } from "./gainLine";
 import { dbToFader, formatDb } from "@/lib/mixer";
 import { clipPhase, patternBars, type DrumClip, type Pad, type Pattern } from "@/lib/drums";
 
@@ -317,6 +318,8 @@ interface DrawCtx {
   rev: number;
   font: string;
   skip: Set<string>;
+  /** Clip gain-lijn bewerken: de lijn op elke region, met punten. */
+  gainEdit: boolean;
 }
 
 /** Het kader en de naambalk van een stuk, zoals `.clip` en `.cn` in studio.css. */
@@ -443,7 +446,31 @@ function drawRegion(d0: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
   // Volume: de lijn bij een geselecteerde region, het getal als hij niet op 0 dB staat
   // (zoals `.gain` in RegionClip; bij aanwijzen tekent het klikvlak de lijn zelf).
   const g = r.gainDb ?? 0;
-  if (!away && (it.selected || g !== 0)) {
+  // Clip gain (gainLine.ts): de lijn als hij punten heeft of in de bewerkstand, dan ook de punten.
+  if (!away && (d.gainEdit || r.gainLine?.length)) {
+    const x = left - d.x0;
+    const geo = gainLinePath(r, rt, barW, width, h);
+    ctx.save();
+    roundRect(ctx, x, 2, width, h - 4, 3);
+    ctx.clip();
+    ctx.strokeStyle = d.gainEdit ? "#57f07c" : "rgba(87,240,124,.55)";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    geo.path.forEach(([px, py], i) => (i ? ctx.lineTo(x + px, 3 + py) : ctx.moveTo(x + px, 3 + py)));
+    ctx.stroke();
+    if (d.gainEdit) {
+      for (const p of geo.handles) {
+        ctx.beginPath();
+        ctx.arc(x + p.x, 3 + p.y, 3, 0, Math.PI * 2);
+        ctx.fillStyle = "#111";
+        ctx.fill();
+        ctx.strokeStyle = "#57f07c";
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  if (!away && !d.gainEdit && (it.selected || g !== 0)) {
     const gy = 3 + 12 + (1 - dbToFader(g)) * Math.max(0, h - 4 - 12);
     const x = left - d.x0;
     ctx.save();
@@ -595,7 +622,7 @@ function drawBlock(d: DrawCtx, it: Extract<LaneItem, { kind: "block" }>) {
 // ---- het onderdeel -------------------------------------------------------------------
 
 export function LaneCanvas({
-  items, color, barW, height, viewW, scale, rev, renderHit, keep,
+  items, color, barW, height, viewW, scale, rev, renderHit, keep, gainEdit = false,
 }: {
   items: LaneItem[];
   color: string;
@@ -610,6 +637,8 @@ export function LaneCanvas({
   renderHit(it: LaneItem): React.ReactNode;
   /** Stukken die altijd een klikvlak houden (geselecteerd), ook buiten beeld. */
   keep?(it: LaneItem): boolean;
+  /** Clip gain-lijn bewerken (View > Clip gain line). */
+  gainEdit?: boolean;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -618,7 +647,7 @@ export function LaneCanvas({
   /** Welk stuk van de baan (in pixels) klikvlakken krijgt; null buiten beeld. */
   const [win, setWin] = useState<[number, number] | null>(null);
   const [dragging, setDragging] = useState<string[]>([]);
-  const props = useRef({ items, color, barW, height, scale, rev });
+  const props = useRef({ items, color, barW, height, scale, rev, gainEdit });
 
   const draw = useCallback(() => {
     const c = canvas.current;
@@ -633,7 +662,7 @@ export function LaneCanvas({
     }
     const tl = w0.parentElement;
     if (!tl) return;
-    const { items, color, barW, height, scale, rev } = props.current;
+    const { items, color, barW, height, scale, rev, gainEdit } = props.current;
     const dpr = window.devicePixelRatio || 1;
     const w = w0.clientWidth;
     const h = height;
@@ -649,7 +678,7 @@ export function LaneCanvas({
     ctx.clearRect(0, 0, w, h);
     const x0 = w0.getBoundingClientRect().left - tl.getBoundingClientRect().left;
     const font = `600 9.5px ${getComputedStyle(w0).fontFamily || "system-ui"}`;
-    const d: DrawCtx = { ctx, x0, w, h, barW, color, scale, rev, font, skip: skip.current };
+    const d: DrawCtx = { ctx, x0, w, h, barW, color, scale, rev, font, skip: skip.current, gainEdit };
     for (const it of items) if (it.kind === "block") drawBlock(d, it);
     // Geselecteerde stukken bovenop, zoals hun z-index in de CSS.
     for (const pass of [false, true]) {
@@ -673,7 +702,7 @@ export function LaneCanvas({
   }, []);
 
   useLayoutEffect(() => {
-    props.current = { items, color, barW, height, scale, rev };
+    props.current = { items, color, barW, height, scale, rev, gainEdit };
     draw();
   });
   useEffect(() => {

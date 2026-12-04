@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.94.0",
+    title: "Clip gain lines",
+    items: [
+      "Every region can now have a clip gain line: turn it on with Clip gain line in the region menu (or Ctrl+Shift+-), click the line to add a point and drag it up or down.",
+      "Ride a loud word down or lift a quiet breath without touching the fader. The gain happens before the plug-ins, so a compressor sees the evened out level.",
+      "Hold Shift to only change the level, Alt-click a point to remove it, and Clear clip gain resets the region.",
+      "The line sticks to the audio: trimming, moving and splitting the region keep it in place, and Reverse and the other PROCESS edits take it along.",
+    ],
+    media: [{ src: "/devlog/clipgain.jpg", alt: "A region with a green clip gain line and three points, one being dragged to +1.4 dB", caption: "A clip gain line with three points." }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.93.0",
     title: "Piano roll: zoom, fold, colors and ghost notes",
     items: [

@@ -577,6 +577,17 @@ nooit een tweede.
   ontstaan, niet over vergrendeld of gedempt). Fade slepen met meer regions gekozen: `fadeMulti`. Tekenen: `fadeLine`
   (canvas en SVG). Proefproject van `verify:parity` heeft een S-, gelijk-vermogen- en logaritmische fade. Testen:
   `cargo test -p ohmydaw-engine arrange::`, `verify:theory` (`scripts/verify-fades.ts`), `.qa-out/site/fades.mjs`.
+  **Stap 3, clip gain** (app 0.94.0): `Region.gainLine` (`GainPoint` in `src/lib/clipGain.ts`: `at` in seconden van het bestand,
+  `db` bovenop `gainDb`, recht in dB ertussen, vlak erbuiten), dus bijsnijden, verplaatsen en knippen laten hem op het geluid.
+  Vóór de inserts: `scheduleRegion` (afspelen, export, stems) en de motor krijgen dezelfde knikpunten (`gainKnots`: een stuk
+  met verschil in dB wordt LINE_STEPS rechte stukjes in versterking), `RegionSpec.gain_line`, `RegionPlan::with_line` en
+  `envelope_knots` in arrange.rs (test `clip_gain_volgt_de_punten_van_de_browser`); zonder lijn stuurt nativeSpec niets mee.
+  Bewerkstand `StudioState.gainEdit`, commando `clipGain` (OhMyDAW en Pro Tools Ctrl+Shift+-, TEMPLATE_REV 13, View in het
+  macOS-menu, regionmenu "Clip gain line" en "Clear clip gain" in `fadeMenu.tsx`): klik op de lijn zet een punt, slepen
+  verzet (Shift alleen hoogte), Alt-klik haalt weg. Tekenen: `gainLine.ts` (RegionClip svg `.gline`, punten `.gpt`;
+  LaneCanvas). PROCESS neemt de lijn mee naar het nieuwe bestand (`lineFrom`, Reverse spiegelt). Proefproject van
+  `verify:parity` heeft een region met lijn. Nog niet: golfvorm volgt de lijn, DAWproject, meer punten tegelijk.
+  Testen: `verify:theory` (`scripts/verify-clipgain.ts`), `.qa-out/site/clipgain.mjs` (`DEVLOG=1`).
 - **Crossfades en volume per region**: Mod+F (of het regionmenu) legt een
   crossfade met de region ervoor (`crossfade` in `regions.ts`: de linker loopt
   door, de rechter begint eerder, met fades over het gedeelde stuk). De witte

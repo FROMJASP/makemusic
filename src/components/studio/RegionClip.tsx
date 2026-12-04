@@ -17,6 +17,8 @@ import { rangePeaks } from "@/lib/wavePeaks";
 import { barAfterFile, fileSec, Region, regionEnd, setFades, setGain, snap, stretchTo, takeSeconds, trimEnd, trimStart, type RegionTime } from "@/lib/regions";
 import { regionName } from "@/i18n/stretch";
 import { dbToFader, faderToDb, formatDb } from "@/lib/mixer";
+import { addPoint, movePoint, removePoint } from "@/lib/clipGain";
+import { atOfX, dbY, gainLinePath, xOfAt, yDb } from "./gainLine";
 import { waveHeight } from "@/lib/waveform";
 import { useLayout } from "./LayoutUI";
 import { cachedPeaks, useLaneDrag } from "./LaneCanvas";
@@ -74,7 +76,7 @@ const secLabel = (s: number) => (s < 10 ? `${s.toFixed(2)} s` : `${s.toFixed(1)}
 /** Hoe ver het geluid buiten de rand mag tonen tijdens bijsnijden, in pixels per kant. */
 const GHOST_PX = 4000;
 
-export type Mode = "move" | "trimStart" | "trimEnd" | "stretchStart" | "stretchEnd" | "fadeIn" | "fadeOut" | "gain";
+export type Mode = "move" | "trimStart" | "trimEnd" | "stretchStart" | "stretchEnd" | "fadeIn" | "fadeOut" | "gain" | "line";
 /** Waar de muis op een region staat, zoals de Smart Tool van Pro Tools. */
 export type Zone = Mode | "select";
 
@@ -100,7 +102,7 @@ export function withStretch(z: Zone, e: { metaKey: boolean; ctrlKey: boolean }):
 
 export function RegionClip({
   region, take, color: trackColor, barW, rt, h, grid, selected, rev, hint, missingLabel, locateLabel,
-  onSelect, onCommit, onLocate, onMenu, onDrag, follow = 0, canvas: cv = false,
+  onSelect, onCommit, onLocate, onMenu, onDrag, follow = 0, canvas: cv = false, gainEdit = false,
 }: {
   region: Region;
   take: Take | undefined;
@@ -130,9 +132,13 @@ export function RegionClip({
    * tijdens slepen, want dan tekent hij zichzelf en slaat het canvas hem over.
    */
   canvas?: boolean;
+  /** Clip gain-lijn bewerken (View > Clip gain line): klik op de lijn zet een punt, slepen verzet het, Alt-klik haalt het weg. */
+  gainEdit?: boolean;
 }) {
   const [drag, setDrag] = useState<{
     mode: Mode; x: number; y: number; h: number; orig: Region; cur: Region; moved: boolean;
+    /** Clip gain: welk punt, en de linkerkant van de region in beeld. */
+    pt?: number; left?: number; added?: boolean;
     /** De region en de baan in beeld, voor de snaplijn en het label tijdens slepen. */
     el: HTMLElement;
     guide?: { x: number; top: number; height: number; tagTop: number; text: string; line: boolean };
@@ -208,6 +214,22 @@ export function RegionClip({
       if (e.button !== 0) return;
       const el = e.currentTarget.closest(".rg") as HTMLElement;
       const b = el.getBoundingClientRect();
+      // Clip gain: op een punt slepen (Alt-klik weg), op de lijn een punt erbij.
+      const hit = mode === "move" ? lineHit(e.clientX - b.left, e.clientY - b.top) : null;
+      if (hit) {
+        e.stopPropagation();
+        if (hit.i !== undefined && e.altKey) {
+          onCommit({ ...region, gainLine: removePoint(region.gainLine!, hit.i) }, "line");
+          return;
+        }
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const at = atOfX(region, rt, barW, e.clientX - b.left);
+        const line = hit.i !== undefined ? region.gainLine! : addPoint(region.gainLine, at);
+        const pt = hit.i ?? line.findIndex((p) => Math.abs(p.at - Math.max(0, Math.round(at * 1e6) / 1e6)) < 1e-6);
+        const cur = { ...region, gainLine: line };
+        setDrag({ mode: "line", x: e.clientX, y: e.clientY, h: b.height, orig: cur, cur, moved: false, el, pt, left: b.left, added: hit.i === undefined });
+        return;
+      }
       const zone = withStretch(mode === "move" ? zoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height) : mode, e);
       // Bovenste helft: een tijdselectie, zoals de tijdlijn zelf (die krijgt de klik).
       if (zone === "select") return;
@@ -244,6 +266,13 @@ export function RegionClip({
     if (drag.mode === "fadeOut") cur = setFades(o, o.fadeIn, o.fadeOut - fileSec(rt, o, oEnd, oEnd + dx));
     // Omhoog of omlaag slepen buigt de fade (omlaag trager, omhoog sneller), zoals in Logic.
     if ((drag.mode === "fadeIn" || drag.mode === "fadeOut") && Math.abs(e.clientY - drag.y) > 4) cur = withShape(cur, drag.mode, bendBy(shapeOf(o, drag.mode), (e.clientY - drag.y) / 80));
+    if (drag.mode === "line" && drag.pt !== undefined && o.gainLine) {
+      // Shift: alleen omhoog of omlaag (de plek blijft).
+      const p = o.gainLine[drag.pt];
+      const at = e.shiftKey ? p.at : atOfX(o, rt, barW, e.clientX - (drag.left ?? 0));
+      const db = yDb(dbY((o.gainDb ?? 0) + p.db, h) + (e.clientY - drag.y), h) - (o.gainDb ?? 0);
+      cur = { ...o, gainLine: movePoint(o.gainLine, drag.pt, at, db) };
+    }
     if (drag.mode === "gain") {
       // Omhoog is harder, langs dezelfde curve als de fader; met Shift fijner.
       // Altijd minstens 160 pixels voor het hele bereik, ook op een laag spoor.
@@ -286,7 +315,8 @@ export function RegionClip({
     setDrag(null);
     setGhost(null);
     if (mode === "move" && moved) onDrag?.(null);
-    if (moved) onCommit(cur, mode);
+    if (moved || drag.added) onCommit(cur, mode);
+    else if (mode === "line") return;
     else {
       const box = e.currentTarget.closest(".rg")!.getBoundingClientRect();
       onSelect(orig.start + (e.clientX - box.left) / barW);
@@ -302,10 +332,33 @@ export function RegionClip({
   const hover = (e: React.PointerEvent<HTMLElement>) => {
     if (drag) return;
     const b = e.currentTarget.getBoundingClientRect();
+    const onLine = !!lineHit(e.clientX - b.left, e.clientY - b.top);
+    if (onLine !== lineHot) setLineHot(onLine);
     const z0 = withStretch(zoneAt(e.clientX - b.left, e.clientY - b.top, b.width, b.height), e);
     const z = locked && z0 !== "select" ? "move" : z0;
     if (z !== zone) setZone(z);
   };
+  // Clip gain-lijn: alleen in de bewerkstand of als hij punten heeft.
+  const showLine = !missing && (gainEdit || !!r.gainLine?.length);
+  const lineGeo = showLine ? gainLinePath(r, rt, barW, width, h) : null;
+  const [lineHot, setLineHot] = useState(false);
+  /** Raakt (x, y) in de region een punt (dan `i`) of de lijn? Alleen in de bewerkstand en niet vergrendeld. */
+  function lineHit(x: number, y: number): { i?: number } | null {
+    if (!gainEdit || locked || missing) return null;
+    const geo = gainLinePath(region, rt, barW, width, h);
+    const p = geo.handles.find((q) => Math.abs(q.x - x) <= 6 && Math.abs(q.y - y) <= 6);
+    if (p) return { i: p.i };
+    let ly = geo.path[0]?.[1] ?? 0;
+    for (let k = 1; k < geo.path.length; k++) {
+      const [x0, y0] = geo.path[k - 1];
+      const [x1, y1] = geo.path[k];
+      if (x >= x0 && x <= x1) {
+        ly = x1 > x0 ? y0 + ((y1 - y0) * (x - x0)) / (x1 - x0) : y1;
+        break;
+      }
+    }
+    return Math.abs(ly - y) <= 5 ? {} : null;
+  }
   // Op het canvas: randjes en volumelijn alleen als de muis erop staat (minder HTML).
   const [hot, setHot] = useState(false);
   const bare = !own && !hot;
@@ -358,7 +411,7 @@ export function RegionClip({
       className={`clip rg ${own ? "" : "cv"} ${selected ? "selected" : ""} ${missing ? "away" : ""} ${drag ? "dragging" : ""} ${region.mute ? "muted" : ""} ${locked ? "locked" : ""}`}
       style={{ left, width, ...(own ? { background: `color-mix(in srgb, ${color} 62%, #262628)` } : {}), ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
       title={missing ? `${take?.name ?? ""}: ${missingLabel}` : (take?.name ?? "")}
-      data-zone={drag ? drag.mode : zone}
+      data-zone={drag ? drag.mode : lineHot ? "line" : zone}
       {...handlers("move")}
       onPointerMove={(e) => (drag ? moveTo(e) : hover(e))}
       onPointerEnter={cv ? () => setHot(true) : undefined}
@@ -381,7 +434,20 @@ export function RegionClip({
           {locateLabel}
         </button>
       ) : null}
-      {!missing && !bare && !locked && (
+      {lineGeo && !bare && (
+        <svg className={`gline ${gainEdit ? "on" : ""}`} viewBox={`0 0 ${width} ${h}`} preserveAspectRatio="none" style={{ height: h }}>
+          <polyline points={lineGeo.path.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} />
+        </svg>
+      )}
+      {lineGeo && !bare && gainEdit && lineGeo.handles.map((p) => (
+        <span key={p.i} className={`gpt ${drag?.mode === "line" && drag.pt === p.i ? "on" : ""}`} style={{ left: p.x - 3, top: p.y - 3 }} />
+      ))}
+      {drag?.mode === "line" && drag.pt !== undefined && r.gainLine?.[drag.pt] && (
+        <b className="num gnum" style={{ left: Math.min(width - 50, Math.max(0, xOfAt(r, rt, barW, r.gainLine[drag.pt].at) + 6)), top: Math.max(0, dbY((r.gainDb ?? 0) + r.gainLine[drag.pt].db, h) - 16) }}>
+          {formatDb(r.gainLine[drag.pt].db)} dB
+        </b>
+      )}
+      {!missing && !bare && !locked && !gainEdit && (
         <span className={`gain ${drag?.mode === "gain" || zone === "gain" ? "on" : ""}`} style={{ top: gainY - 3 }}>
           <i />
           {(drag?.mode === "gain" || (r.gainDb ?? 0) !== 0) && <b className="num">{formatDb(r.gainDb ?? 0)} dB</b>}

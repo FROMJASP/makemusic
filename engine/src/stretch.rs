@@ -320,7 +320,7 @@ mod tests {
 
     fn region(warp: Option<Vec<(f64, f64)>>, pitch: Option<f64>) -> RegionSpec {
         let elastic = (warp.is_some() || pitch.is_some()).then(|| crate::arrange::Elastic { warp: warp.unwrap_or_default(), pitch: pitch.unwrap_or(0.0), mode: None });
-        RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 2.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: false, rate: None, elastic }
+        RegionSpec { take_id: "t".into(), start: 0.0, offset: 0.0, length: 2.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 0.0, raw: false, rate: None, elastic }
     }
 
     #[test]

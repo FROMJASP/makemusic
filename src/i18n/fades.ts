@@ -9,4 +9,6 @@ export const FD = {
   gain: "Equal gain",
   xfadeTitle: "Equal power keeps the level up through the crossfade, equal gain suits two parts of the same take.",
   auto: "Auto crossfade on overlap",
+  clipGain: "Clip gain line",
+  clearClipGain: "Clear clip gain",
 };

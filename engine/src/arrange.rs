@@ -80,6 +80,10 @@ pub struct RegionSpec {
     pub fade_out_shape: Option<FadeShape>,
     #[serde(default)]
     pub gain_db: f64,
+    /// Clip gain (src/lib/clipGain.ts `gainKnots`): (seconde vanaf `offset` in het bestand, versterking),
+    /// recht ertussen, vlak erbuiten. Leeg: geen lijn.
+    #[serde(default)]
+    pub gain_line: Vec<(f64, f64)>,
     /// Al uitgerekend geluid (een stem): niet afronden aan de randen, anders
     /// verliest de eerste klap van een drumspoor zijn aanslag.
     #[serde(default)]
@@ -269,6 +273,10 @@ pub struct RegionPlan {
     shape_out: Option<FadeShape>,
     gain: f32,
     raw: bool,
+    /// Clip gain: (monster op de tijdbalk vanaf het begin, versterking). Leeg: geen lijn.
+    line: Vec<(f64, f64)>,
+    /// Met een lijn: alle knikpunten (fades en lijn), oplopend, zoals de punten van scheduleRegion.
+    knots: Vec<f64>,
 }
 
 pub struct TrackPlan {
@@ -453,7 +461,68 @@ impl Curve {
 }
 
 impl RegionPlan {
-    /// Het volume door de fades heen, zonder afronding: `env` van scheduleRegion.
+    /// Zet de clip gain-lijn (punten van de spec, omgerekend met `to_t` naar monsters op de tijdbalk)
+    /// en de knikpunten erbij.
+    fn with_line(mut self, line: &[(f64, f64)], to_t: impl Fn(f64) -> f64) -> RegionPlan {
+        if line.is_empty() || self.raw {
+            return self;
+        }
+        self.line = line.iter().map(|&(x, g)| (to_t(x), g)).collect();
+        let len = self.length as f64;
+        let n_in = FadeShape::steps(&self.shape_in);
+        let n_out = FadeShape::steps(&self.shape_out);
+        let mut k: Vec<f64> = (1..=n_in).map(|i| self.fade_in * i as f64 / n_in as f64).collect();
+        k.extend((1..=n_out).map(|j| len - self.fade_out * j as f64 / n_out as f64));
+        k.extend(self.line.iter().map(|p| p.0));
+        k.sort_by(f64::total_cmp);
+        self.knots = k;
+        self
+    }
+
+    /// De clip gain op `t` monsters na het begin: `knotGainAt` van clipGain.ts.
+    fn line_gain(&self, t: f64) -> f64 {
+        let p = &self.line;
+        let n = p.len();
+        if n == 0 {
+            return 1.0;
+        }
+        if t <= p[0].0 {
+            return p[0].1;
+        }
+        if t >= p[n - 1].0 {
+            return p[n - 1].1;
+        }
+        let i = p.partition_point(|q| q.0 < t).max(1);
+        let (a, b) = (p[i - 1], p[i]);
+        if b.0 > a.0 { a.1 + (b.1 - a.1) * (t - a.0) / (b.0 - a.0) } else { b.1 }
+    }
+
+    /// Met een clip gain-lijn: rechte lijnen door alle knikpunten (`knots`), zoals scheduleRegion. `a` < `z`.
+    fn envelope_knots(&self, t: f64, t0: f64, a: f64, z: f64) -> f64 {
+        let len = self.length as f64;
+        if t <= a {
+            return if a > t0 { self.env(t0) * (t - t0) / (a - t0) } else { self.env(t0) };
+        }
+        if t >= z {
+            let y = self.env(z);
+            return if len > z { y * (1.0 - (t - z) / (len - z)) } else { 0.0 };
+        }
+        let k = &self.knots;
+        // Het laatste knikpunt binnen (a, z) op of voor t, en het eerste op of na t.
+        let i = k.partition_point(|&p| p <= t);
+        let (px, py) = match k[..i].iter().rev().find(|&&p| p > a) {
+            Some(&p) => (p, self.env(p)),
+            None => (a, self.env(t0)),
+        };
+        let j = k.partition_point(|&p| p < t);
+        let (nx, ny) = match k[j..].iter().find(|&&p| p < z) {
+            Some(&p) => (p, self.env(p)),
+            None => (z, self.env(z)),
+        };
+        if nx > px { py + (ny - py) * (t - px) / (nx - px) } else { ny }
+    }
+
+    /// Het volume door de fades (en de clip gain) heen, zonder afronding: `env` van scheduleRegion.
     fn env(&self, t: f64) -> f64 {
         let len = self.length as f64;
         let mut v = 1.0f64;
@@ -463,7 +532,7 @@ impl RegionPlan {
         if self.fade_out > 0.0 && t > len - self.fade_out {
             v = v.min(FadeShape::gain(&self.shape_out, ((len - t) / self.fade_out).max(0.0)));
         }
-        v
+        if self.line.is_empty() { v } else { v * self.line_gain(t) }
     }
 
     /// Met gebogen fades: dezelfde rechte lijnen als scheduleRegion (`fadeKnots`), maar zonder
@@ -531,6 +600,9 @@ impl RegionPlan {
         }
         if self.raw {
             return self.gain;
+        }
+        if !self.line.is_empty() && t0 + edge < len - edge {
+            return self.envelope_knots(t, t0, t0 + edge, len - edge) as f32 * self.gain;
         }
         if !(FadeShape::linear(&self.shape_in) && FadeShape::linear(&self.shape_out)) && t0 + edge < len - edge {
             return self.envelope_curved(t, t0, edge, t0 + edge, len - edge) as f32 * self.gain;
@@ -767,7 +839,10 @@ impl Arrangement {
                                 shape_out: r.fade_out_shape,
                                 gain: db_to_gain(r.gain_db),
                                 raw: r.raw,
-                            });
+                                line: vec![],
+                                knots: vec![],
+                            }
+                            .with_line(&r.gain_line, |x| job.timeline_of(o + x * sr) - t0));
                         }
                         let rate = r.rate.filter(|v| v.is_finite() && *v > 0.0 && (v - 1.0).abs() > 1e-9);
                         if let Some(rate) = rate {
@@ -792,7 +867,10 @@ impl Arrangement {
                                 shape_out: r.fade_out_shape,
                                 gain: db_to_gain(r.gain_db),
                                 raw: r.raw,
-                            });
+                                line: vec![],
+                                knots: vec![],
+                            }
+                            .with_line(&r.gain_line, |x| x / rate * sr));
                         }
                         let offset = (r.offset.max(0.0) * sr).round() as i64;
                         // Niet langer dan wat er in het bestand staat.
@@ -813,7 +891,10 @@ impl Arrangement {
                             shape_out: r.fade_out_shape,
                             gain: db_to_gain(r.gain_db),
                             raw: r.raw,
-                        })
+                            line: vec![],
+                            knots: vec![],
+                        }
+                        .with_line(&r.gain_line, |x| x * sr))
                     })
                     .collect(),
             })
@@ -1684,7 +1765,7 @@ mod tests {
 
     /// Een region met fades in monsters, voor de envelop-tests.
     fn faded(len: i64, fi: f64, fo: f64, si: Option<FadeShape>, so: Option<FadeShape>) -> RegionPlan {
-        RegionPlan { sample: Arc::new(Sample::mem(vec![vec![0.0; len as usize]])), start: 0, offset: 0, length: len, tape: None, fade_in: fi, fade_out: fo, shape_in: si, shape_out: so, gain: 1.0, raw: false }
+        RegionPlan { sample: Arc::new(Sample::mem(vec![vec![0.0; len as usize]])), start: 0, offset: 0, length: len, tape: None, fade_in: fi, fade_out: fo, shape_in: si, shape_out: so, gain: 1.0, raw: false, line: vec![], knots: vec![] }
     }
 
     #[test]
@@ -1730,6 +1811,42 @@ mod tests {
                     }
                     let got = r.envelope(t, t0, edge) as f64;
                     assert!((got - want).abs() < 1e-6, "vorm {si}/{so} fades {fi}/{fo} t0 {t0} op {t}: {got} tegen {want}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn clip_gain_volgt_de_punten_van_de_browser() {
+        // Zoals scheduleRegion met een gain-lijn: punten t0, t0+rand, alle knikken (fades en lijn) ertussen,
+        // len-rand, len; waarde env(p) = fade maal lijn. Met de hand: halverwege twee lijnpunten (0,5 en 1,0
+        // op 400 en 600) zonder fades is de lijn 0,75.
+        let mut r = faded(1000, 0.0, 0.0, None, None).with_line(&[(400.0, 0.5), (600.0, 1.0)], |x| x);
+        assert!((r.line_gain(500.0) - 0.75).abs() < 1e-12 && r.line_gain(0.0) == 0.5 && r.line_gain(900.0) == 1.0);
+        assert!((r.envelope(500.0, 0.0, 4.0) - 0.75).abs() < 1e-6);
+        let shapes = [None, Some(FadeShape { kind: FadeKind::S, bend: 0.6 })];
+        for (si, line) in [(0usize, vec![(-50.0, 1.2), (300.0, 0.4), (700.0, 0.9)]), (1, vec![(100.0, 0.3), (150.0, 2.0), (995.0, 0.1), (1200.0, 0.5)])] {
+            for (fi, fo, t0) in [(0.0, 0.0, 0.0), (300.0, 200.0, 0.0), (250.0, 100.0, 120.0)] {
+                r = faded(1000, fi, fo, shapes[si], shapes[si]).with_line(&line, |x| x);
+                let (edge, len) = (4.0, 1000.0);
+                let mut pts = vec![(t0, 0.0), (t0 + edge, r.env(t0))];
+                let mut knots = r.knots.clone();
+                knots.retain(|&p| p > t0 + edge && p < len - edge);
+                pts.extend(knots.iter().map(|&p| (p, r.env(p))));
+                pts.push((len - edge, r.env(len - edge)));
+                pts.push((len, 0.0));
+                for t in (t0 as i64)..1000 {
+                    let t = t as f64;
+                    let mut want = 0.0;
+                    for w in pts.windows(2) {
+                        let ((x0, y0), (x1, y1)) = (w[0], w[1]);
+                        if t >= x0 && t <= x1 {
+                            want = if x1 > x0 { y0 + (y1 - y0) * (t - x0) / (x1 - x0) } else { y1 };
+                            break;
+                        }
+                    }
+                    let got = r.envelope(t, t0, edge) as f64;
+                    assert!((got - want).abs() < 1e-5, "t {t} fi {fi} fo {fo}: {got} tegen {want}");
                 }
             }
         }
@@ -1912,7 +2029,7 @@ mod tests {
             id: id.into(), volume_db: db, pan: 0.0, audible: true, invert: false, is_bus: false,
             bus: None, volume_auto: vec![], pan_auto: vec![], inserts, regions,
         };
-        let reg = |take: &str, start: f64, length: f64| RegionSpec { take_id: take.into(), start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: true, rate: None, elastic: None };
+        let reg = |take: &str, start: f64, length: f64| RegionSpec { take_id: take.into(), start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 0.0, raw: true, rate: None, elastic: None };
         // De kick met de fader dicht: alleen de bas klinkt. Geeft de bas vóór en tijdens de kick.
         let run = |pre: bool, kick_first: bool| {
             let bas = tr("bas", 0.0, vec![comp("kick", pre)], vec![reg("bas", 0.0, 1.0)]);
@@ -1984,7 +2101,7 @@ mod tests {
     }
 
     fn region(start: f64, offset: f64, length: f64) -> RegionSpec {
-        RegionSpec { take_id: "t".into(), start, offset, length, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: false, rate: None, elastic: None }
+        RegionSpec { take_id: "t".into(), start, offset, length, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 0.0, raw: false, rate: None, elastic: None }
     }
 
     #[test]
@@ -2113,7 +2230,7 @@ mod tests {
                     volume_auto: vec![],
                     pan_auto: vec![],
                     inserts: vec![],
-                    regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 2.0, fade_in: 0.3, fade_out: 0.4, fade_in_shape: None, fade_out_shape: None, gain_db: 2.0, raw: false, rate: None, elastic: None }],
+                    regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 2.0, fade_in: 0.3, fade_out: 0.4, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 2.0, raw: false, rate: None, elastic: None }],
                 },
             ],
             master_db: 0.0, master_auto: vec![], master_inserts: vec![],
@@ -2217,7 +2334,7 @@ mod tests {
                     volume_auto: vec![],
                     pan_auto: vec![],
                     inserts: vec![],
-                    regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 1.0, fade_in: 0.3, fade_out: 0.4, fade_in_shape: None, fade_out_shape: None, gain_db: 2.0, raw: false, rate: Some(0.6), elastic: None }],
+                    regions: vec![RegionSpec { take_id: "s".into(), start: 0.5, offset: 0.1, length: 1.0, fade_in: 0.3, fade_out: 0.4, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 2.0, raw: false, rate: Some(0.6), elastic: None }],
                 },
             ],
             master_db: 0.0, master_auto: vec![], master_inserts: vec![],
@@ -2265,7 +2382,7 @@ mod tests {
             tracks: vec![TrackSpec { notes: vec![], instrument: None, sends: vec![],
                 id: "a".into(), volume_db: -40.0, pan: 0.9, audible: true, invert: false, is_bus: false, bus: None,
                 volume_auto, pan_auto, inserts: vec![],
-                regions: vec![RegionSpec { take_id: "een".into(), start: 0.0, offset: 0.0, length: 3.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: true, rate: None, elastic: None }],
+                regions: vec![RegionSpec { take_id: "een".into(), start: 0.0, offset: 0.0, length: 3.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 0.0, raw: true, rate: None, elastic: None }],
             }],
             master_db: 0.0, master_auto: vec![], master_inserts: vec![],
             click_db: 0.0,

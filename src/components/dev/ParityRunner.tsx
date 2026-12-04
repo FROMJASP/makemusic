@@ -85,7 +85,8 @@ export function ParityRunner() {
           // Gebogen fades (fadeShape.ts): S-curve in, gelijk vermogen uit; r2 een logaritmische uit.
           gtr: [{ id: "r1", takeId: "parity-t1", start: 0.5, offset: 0.25, length: 3, fadeIn: 0.1, fadeOut: 0.2, gainDb: -2, fadeInShape: { kind: "s", bend: 0.6 }, fadeOutShape: { kind: "eqp" } }],
           // r2m is gedempt (Region.mute): klinkt in geen van beide; vergeet een pad hem, dan wijkt het af.
-          voc: [{ id: "r2", takeId: "parity-t2", start: 2, offset: 0, length: 4, fadeIn: 0, fadeOut: 0.5, fadeOutShape: { kind: "curve", bend: -0.6 } }, { id: "r2m", takeId: "parity-t1", start: 6.5, offset: 0, length: 2, fadeIn: 0, fadeOut: 0, mute: true }],
+          // r2 heeft een clip gain-lijn (clipGain.ts) met een punt voor zijn begin en een na zijn eind.
+          voc: [{ id: "r2", takeId: "parity-t2", start: 2, offset: 0, length: 4, fadeIn: 0, fadeOut: 0.5, fadeOutShape: { kind: "curve", bend: -0.6 }, gainLine: [{ at: 0.4, db: -9 }, { at: 1.2, db: 3 }, { at: 1.25, db: 3 }, { at: 2.6, db: -4.5 }, { at: 5, db: 0 }] }, { id: "r2m", takeId: "parity-t1", start: 6.5, offset: 0, length: 2, fadeIn: 0, fadeOut: 0, mute: true }],
         },
         drumClips: { drm: [{ id: "c1", patternId: kit.patterns[0].id, start: 0, bars: 4 }] },
         mix: { masterDb: -1, chords: { volumeDb: -8, pan: -0.1 } },

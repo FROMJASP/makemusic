@@ -23,6 +23,7 @@
 // browser speelt een elastische region als tape (op de goede plek, niet op de goede toon).
 
 import { fadeEnv, xfadeShape, type FadeShape, type XfadeKind } from "./fadeShape";
+import type { GainPoint } from "./clipGain";
 import type { Take } from "@/db/schema";
 import { totalBars, tracksOf, type SongData } from "./song";
 import { compForTrack, trackOfTake } from "./timeline";
@@ -45,6 +46,8 @@ export interface Region {
   fadeOutShape?: FadeShape;
   /** Eigen volume van deze region, in decibel. */
   gainDb?: number;
+  /** Clip gain: een lijn met punten bovenop `gainDb` (clipGain.ts), op seconden in het bestand. */
+  gainLine?: GainPoint[];
   /** Elastisch: het tempo van het bestand; de region volgt de tellen, de toon blijft. `mode`:
    *  zonder is polyfoon (alles), "rhythmic" knipt op de aanslagen (drums, geen voor-echo). */
   elastic?: {

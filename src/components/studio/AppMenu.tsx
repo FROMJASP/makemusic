@@ -198,6 +198,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         c("showHidden"),
         c("showAutomation", undefined, true),
         c("autoFocus", undefined, true),
+        c("clipGain", undefined, true),
         { sep: true },
         { id: "view:vertical", text: s.viewVertical, check: true },
         { id: "view:waveDb", text: s.viewWaveDb, check: true },

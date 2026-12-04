@@ -275,6 +275,8 @@ export interface StudioState {
   autoXfade?: boolean;
   /** Soort crossfade voor Mod+F en de automatische: gelijk vermogen (standaard) of gelijke versterking. */
   xfadeKind?: "power" | "gain";
+  /** Clip gain-lijn bewerken (stap 3 van docs/regions-ux.md). */
+  gainEdit?: boolean;
   /** Wat de piano roll laat zien: zoom, raster, kleur, vouwen, spoken (src/lib/rollView.ts). */
   rollView?: import("./rollView").RollView;
   /** Het drumvenster los: plek en maat. */

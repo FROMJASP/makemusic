@@ -43,6 +43,7 @@ import { VerticalEdit } from "./VerticalEdit";
 import { ColorPicker } from "./ColorPicker";
 import { regionLookItems } from "./regionLook";
 import { fadeItems } from "./fadeMenu";
+import { lineFrom, reverseLine } from "@/lib/clipGain";
 import { drumRowNames, type RollView } from "@/lib/rollView";
 import { headSize, TakesChip, TrackHeadBody } from "./TrackHead";
 import { AutomationLane } from "./AutomationLane";
@@ -618,6 +619,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Automatische crossfade bij overlap, en de soort voor Mod+F (regions stap 2). */
   const [autoXfade, setAutoXfade] = useState(!!saved0.autoXfade);
   const [xfadeKind, setXfadeKind] = useState<"power" | "gain">(saved0.xfadeKind ?? "power");
+  /** Clip gain-lijn bewerken (commando clipGain): punten zetten en slepen op elke region. */
+  const [gainEdit, setGainEdit] = useState<boolean>(saved0.gainEdit ?? false);
   /** Wat de piano roll laat zien (zoom, raster, kleur, vouwen, spoken). */
   const [rollView, setRollView] = useState<RollView>(saved0.rollView ?? {});
   useEffect(() => {
@@ -1377,7 +1380,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       return res;
     });
     if (!made?.length) return;
-    applyEdits(targets, made.map((m) => ({ ...m, fn: (x: Region) => ({ ...x, takeId: m.take.id, offset: 0, ...after(x) }) })), made.map((m) => m.take));
+    // De clip gain-lijn gaat mee naar het nieuwe bestand (dat begint waar de region begon).
+    applyEdits(targets, made.map((m) => ({ ...m, fn: (x: Region) => ({ ...x, takeId: m.take.id, offset: 0, gainLine: lineFrom(x.gainLine, x.offset, x.length), ...after(x) }) })), made.map((m) => m.take));
     await refreshTakes();
   }
   /** De knippen en de nieuwe regions in één keer (één Ctrl+Z). */
@@ -1589,7 +1593,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         const db = await num(OFFLINE.gainAsk, OFFLINE.gain, 3);
         if (db !== null) void processAudio(trackId, r, "gain", () => [{ type: "gain", db: Math.min(48, Math.max(-96, db)) }]);
       } },
-      { label: OFFLINE.reverse, disabled: off, hint, onClick: () => void processAudio(trackId, r, "reverse", () => [{ type: "reverse" }], (x) => ({ fadeIn: x.fadeOut, fadeOut: x.fadeIn, fadeInShape: x.fadeOutShape, fadeOutShape: x.fadeInShape })) },
+      { label: OFFLINE.reverse, disabled: off, hint, onClick: () => void processAudio(trackId, r, "reverse", () => [{ type: "reverse" }], (x) => ({ fadeIn: x.fadeOut, fadeOut: x.fadeIn, fadeInShape: x.fadeOutShape, fadeOutShape: x.fadeInShape, gainLine: reverseLine(lineFrom(x.gainLine, x.offset, x.length), x.length) })) },
       { label: OFFLINE.fadeIn, disabled: off, hint, onClick: async () => {
         const ms = await num(OFFLINE.fadeAsk, OFFLINE.fadeIn, Math.round((r.fadeIn || 0.5) * 1000));
         if (ms !== null && ms > 0) void processAudio(trackId, r, "fadeIn", () => [{ type: "fadeIn", sec: ms / 1000 }], () => ({ fadeIn: 0 }));
@@ -3911,7 +3915,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...(hasX ? [{ label: s.removeCrossfade, onClick: () => editRegions(trackId, (l, d) => crossfade(l, r.id, 0, rtimeOf(d), sourceSeconds)) }] : []),
       { label: s.removeFades, disabled: !r.fadeIn && !r.fadeOut, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? setFades(x, 0, 0) : x))) },
       { label: s.resetGain, disabled: !r.gainDb, onClick: () => editRegions(trackId, (l) => l.map((x) => (x.id === r.id ? regionGain(x, 0) : x))) },
-      ...fadeItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), left: hasX ? left! : null, right: r, edit: (fn, label) => editRegions(trackId, fn, [], label), auto: autoXfade, setAuto: setAutoXfade, setKind: setXfadeKind }),
+      ...fadeItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), left: hasX ? left! : null, right: r, edit: (fn, label) => editRegions(trackId, fn, [], label), auto: autoXfade, setAuto: setAutoXfade, setKind: setXfadeKind, gainEdit: { on: gainEdit, toggle: () => setGainEdit((v) => !v), hint: hot.label("clipGain") } }),
       ...regionLookItems({ list, ids: new Set([...multi].filter((k) => k.startsWith(`r:${trackId}:`)).map((k) => k.slice(`r:${trackId}:`.length)).concat(r.id)), edit: (fn, label) => editRegions(trackId, fn, [], label), close: ctx.close }),
       {
         label: s.duplicateItem,
@@ -4152,6 +4156,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       showHidden: () => setRevealHidden((v) => !v),
       showAutomation: () => toggleAllAuto(),
       autoFocus: () => toggleAutoFocus(),
+      clipGain: () => setGainEdit((v) => !v),
       hideTrack: () => {
         const ids = [...chosen].filter(Boolean);
         if (!ids.length) return;
@@ -4781,6 +4786,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ...(notesTab ? { notesTab } : {}),
     ...(autoXfade ? { autoXfade: true } : {}),
     ...(xfadeKind !== "power" ? { xfadeKind } : {}),
+    ...(gainEdit ? { gainEdit } : {}),
     ...(Object.keys(rollView).length ? { rollView } : {}),
   });
   const firstStudio = useRef(studioState);
@@ -5961,6 +5967,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       "cmd:lowLatency": lowLatency,
       "cmd:showAutomation": autoShown,
       "cmd:autoFocus": !!autoFocusSt,
+      "cmd:clipGain": gainEdit,
       "rec:armFollows": armFollows,
       "view:capture": captureCfg.visible,
       "view:mixWindow": detached,
@@ -7306,6 +7313,7 @@ tb("grid") && (
                       if (!items.length) return null;
                       return (
                         <LaneCanvas
+                          gainEdit={gainEdit}
                           items={items}
                           color={color}
                           barW={barW}
@@ -7395,6 +7403,7 @@ tb("grid") && (
                             return (
                       <RegionClip
                         canvas
+                        gainEdit={gainEdit}
                         key={r.id}
                         region={r}
                         take={it.take}

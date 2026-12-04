@@ -61,7 +61,7 @@ fn track(i: usize, elastic: Option<Elastic>, secs: f64) -> TrackSpec {
         volume_auto: vec![],
         pan_auto: vec![],
         inserts: vec![],
-        regions: vec![RegionSpec { take_id: format!("s{}", i % 8), start: 0.0, offset: 0.0, length: secs, fade_in: 0.01, fade_out: 0.01, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: false, rate: None, elastic }],
+        regions: vec![RegionSpec { take_id: format!("s{}", i % 8), start: 0.0, offset: 0.0, length: secs, fade_in: 0.01, fade_out: 0.01, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 0.0, raw: false, rate: None, elastic }],
     }
 }
 
@@ -98,7 +98,7 @@ fn main() {
     // 1. Eén minuut stereo.
     let one = Arc::new(Sample::mem(music(66.0, 1)));
     let job = stretch::Job::of(
-        &RegionSpec { take_id: "x".into(), start: 0.0, offset: 0.0, length: 60.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: false, rate: None, elastic: Some(Elastic { warp: vec![(0.0, 0.0), (60.0 / 0.9, 60.0)], pitch: 2.0, ..Default::default() }) },
+        &RegionSpec { take_id: "x".into(), start: 0.0, offset: 0.0, length: 60.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 0.0, raw: false, rate: None, elastic: Some(Elastic { warp: vec![(0.0, 0.0), (60.0 / 0.9, 60.0)], pitch: 2.0, ..Default::default() }) },
         SR as f64,
     )
     .unwrap();
@@ -107,7 +107,7 @@ fn main() {
     let took = t.elapsed().as_secs_f64();
     println!("1 minuut stereo, 0,9 x tempo en +2: {:.2} s ({:.0} x realtime), {} monsters", took, (60.0 / 0.9) / took, out[0].len());
     let job = stretch::Job::of(
-        &RegionSpec { take_id: "x".into(), start: 0.0, offset: 0.0, length: 60.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: false, rate: None, elastic: Some(Elastic { warp: vec![(0.0, 0.0), (60.0 / 0.9, 60.0)], pitch: 0.0, ..Default::default() }) },
+        &RegionSpec { take_id: "x".into(), start: 0.0, offset: 0.0, length: 60.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 0.0, raw: false, rate: None, elastic: Some(Elastic { warp: vec![(0.0, 0.0), (60.0 / 0.9, 60.0)], pitch: 0.0, ..Default::default() }) },
         SR as f64,
     )
     .unwrap();
@@ -116,7 +116,7 @@ fn main() {
     let took = t.elapsed().as_secs_f64();
     println!("1 minuut stereo, alleen stretch: {:.2} s ({:.0} x realtime)", took, (60.0 / 0.9) / took);
     let job = stretch::Job::of(
-        &RegionSpec { take_id: "x".into(), start: 0.0, offset: 0.0, length: 60.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_db: 0.0, raw: false, rate: None, elastic: Some(Elastic { warp: vec![(0.0, 0.0), (60.0 / 0.9, 60.0)], pitch: 0.0, mode: Some("rhythmic".into()) }) },
+        &RegionSpec { take_id: "x".into(), start: 0.0, offset: 0.0, length: 60.0, fade_in: 0.0, fade_out: 0.0, fade_in_shape: None, fade_out_shape: None, gain_line: vec![], gain_db: 0.0, raw: false, rate: None, elastic: Some(Elastic { warp: vec![(0.0, 0.0), (60.0 / 0.9, 60.0)], pitch: 0.0, mode: Some("rhythmic".into()) }) },
         SR as f64,
     )
     .unwrap();

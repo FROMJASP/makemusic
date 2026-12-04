@@ -74,7 +74,7 @@ Op volgorde; elk punt bewaard in het project, met undo, in de sneltoetsen-templa
    in de fade of met het wiel, crossfade gelijk vermogen of gelijke versterking, automatische crossfade bij
    overlap (aan/uit), fades op alle geselecteerde regions. Ook in de motor (`arrange.rs`) en de export,
    `verify:parity` erbij.
-3. **Gain-lijn met punten** in de region (zoals clip gain), vóór de inserts, ook in motor en export.
+3. **Gain-lijn met punten** in de region (zoals clip gain), vóór de inserts, ook in motor en export. Gebouwd 0.94.0 (`clipGain.ts`).
 4. **Slip, nudge en Spot**: inhoud schuiven met Alt+Mod, nudge-stap per toets, een veld om plek en lengte te
    typen (in de inspector, zoals de infolijn van Cubase).
 5. **Bewerkstanden**: Slip (zoals nu), Shuffle/ripple (per spoor of alle sporen), Grid relatief; een knop in de

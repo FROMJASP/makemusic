@@ -19,6 +19,7 @@
 //   de effecten erin, een groep met effecten als stem van al zijn leden, en
 //   geen effecten op de master.
 
+import { gainKnots } from "./clipGain";
 import { isLinear } from "./fadeShape";
 import { timeMap, type TimeMap } from "./tempoMap";
 import type { Take } from "@/db/schema";
@@ -330,6 +331,8 @@ export function buildSpec({ song, takes, audible, skip = new Set(), stems, fx = 
       ...(isLinear(r.fadeInShape) ? {} : { fadeInShape: r.fadeInShape }),
       ...(isLinear(r.fadeOutShape) ? {} : { fadeOutShape: r.fadeOutShape }),
       gainDb: r.gainDb ?? 0,
+      // Clip gain (clipGain.ts): [seconde vanaf offset in het bestand, versterking]; zonder lijn niets.
+      ...(r.gainLine?.length ? { gainLine: gainKnots(r.gainLine, r.offset, r.length) } : {}),
       // Elastisch of getransponeerd (docs/stretch.md): de motor rekent hem vooraf uit. Anders
       // alleen een snelheid als hij afwijkt (een motor van voor de tape-stand kent het veld niet).
       ...(isElastic(r)
