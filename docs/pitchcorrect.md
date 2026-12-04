@@ -41,7 +41,7 @@ naast de stemeffecten), in f64 monster voor monster, zodat `verify:parity` motor
 
 Vertraging: gemiddeld een periode (2 tot 14 ms), niet gecompenseerd, net als de ruisonderdrukking.
 
-## Gebouwd (0.142.0)
+## Gebouwd (0.143.0)
 
 Zoals hierboven: `engine/src/fx/tune.rs` (`Kind::Tune`, een stemeffect in `Voice`, rekent ook in stilte door zodat de
 toestand gelijk blijft aan de browser), `src/lib/tuneFx.ts` (worklet `omd-tune`, geladen met de stemeffecten in
