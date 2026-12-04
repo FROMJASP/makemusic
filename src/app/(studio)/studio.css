@@ -2492,3 +2492,17 @@ html.native-menu .studio .appbar .menus { display: none; }
 .studio .fxpre > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio .fxpre > button.on { color: #e4e4e4; }
 .studio .fxpre > button:hover { color: #e4e4e4; background: #2e2e30; }
+
+/* command palette (docs/palette.md) */
+.cpal-back { position: fixed; inset: 0; z-index: 320; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
+.cpal { width: min(560px, calc(100vw - 32px)); display: flex; flex-direction: column; background: #2c2c2e; border: 1px solid #0c0c0d; border-radius: 7px;
+  box-shadow: 0 18px 48px rgba(0,0,0,.6); color: #e4e4e4; font: 500 12.5px/1.3 var(--font-inter), system-ui, sans-serif; overflow: hidden; }
+.cpal-q { all: unset; padding: 11px 14px; font-size: 14px; border-bottom: 1px solid #3c3c3f; color: #fff; }
+.cpal-q::placeholder { color: #707074; }
+.cpal-list { max-height: min(420px, 60vh); overflow-y: auto; padding: 4px; }
+.cpal-row { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; padding: 6px 10px; border-radius: 4px; cursor: var(--cur-default); }
+.cpal-row.on { background: var(--selbg); color: #fff; }
+.cpal-group { font-size: 11px; color: #8a8a8a; }
+.cpal-row.on .cpal-group { color: #d0d0d0; }
+.cpal-row kbd { font: inherit; font-size: 11px; color: #8a8a8a; min-width: 60px; text-align: right; }
+.cpal-row.on kbd { color: #fff; }

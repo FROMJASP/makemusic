@@ -861,6 +861,10 @@ nooit een tweede.
   in `Mixdown` (geen masterketen), `Frame.cue`, `pull_cues`; meeluisteren via `MonitorSpec.cues`/`main` (`STRIDE`). Niet
   in de export. Test: `verify-cue.ts`, motortests `cue_mix_naar_een_uitgangspaar`, `meeluisteren_in_een_cue_mix`,
   `.qa-out/site/cue.mjs`.
+- **Command palette** (4-12-2026, app 0.188.0, alles in `docs/palette.md`; zoals de Actions-lijst van REAPER): commando
+  `commandPalette` (OhMyDAW Mod+Shift+P, REAPER Shift+/, TEMPLATE_REV 26, View in het macOS-menu), `CommandPalette.tsx`
+  (`.cpal*` in studio.css). Toont elk commando met een handler in `cmdRun`, zoeken en ordenen in `src/lib/palette.ts`
+  (`rankItems`, laatst gebruikte in `ohmydaw-palette-recent`). Test: `verify-palette.ts`, `.qa-out/site/palette.mjs`.
 - **Stem: luidheid, stemeffecten, stemketen** (3-12-2026, app 0.57.0, alles in `docs/voice.md`; voor de cursisten van
   Stemacteren). **Meter** (EBU R128): `engine/src/loudness.rs` (K-weging, momentary/short-term, integrated met
   histogram van 0,05 LU, true peak 4x met 16 tikken per fase, geen allocatie na `new`); master in `Player.loud`, tot 4
@@ -2045,6 +2049,7 @@ de verwachte waarde eerst zelf uit, nooit overtypen van wat de code produceert.
 | `docs/presets.md` | presets voor effecten: wat erin zit, KEEP, herkennen, opslag en samenvoegen, testen |
 | `docs/automation-modes.md` | automation Trim (verschil bovenop de lijn), Off (lijn bewaard, niet gelezen) en parameters van plug-ins van anderen |
 | `docs/cue.md` | cue-mixen: een spoor of send naar een uitgangspaar van de kaart, meeluisteren, wat niet in de export gaat |
+| `docs/palette.md` | command palette: alle commando's doorzoeken en uitvoeren, hoe het zoekt en ordent |
 | `docs/strippresets.md` | strook-presets: wat erin zit, sends en sidechains op naam, opslag naast de effectpresets |
 | `docs/markers.md` | markers: nummers, liniaal, lijst, sneltoetsen per set, mee met tijd en arranger, DAWproject |
 | `docs/punch.md` | punch in/out: balk, auto en quick punch, pre- en post-roll, monster-exact knippen |

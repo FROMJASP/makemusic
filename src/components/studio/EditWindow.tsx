@@ -166,6 +166,8 @@ import { ArrangerRuler } from "./ArrangerRuler";
 import { PunchBar } from "./PunchBar";
 import { MarkerRuler } from "./MarkerRuler";
 import { MarkerList } from "./MarkerList";
+import { CommandPalette } from "./CommandPalette";
+import { PALETTE } from "@/i18n/palette";
 import { MK } from "@/i18n/markers";
 import { SP } from "@/i18n/strips";
 import { applyStrip, stripFrom } from "@/lib/stripPreset";
@@ -215,7 +217,7 @@ import { KEYTOOLS } from "@/i18n/keytools";
 import { TEMPO } from "@/i18n/tempo";
 import { MeterRuler, meterGrid, TempoRuler } from "./TempoRulers";
 import { useHotkeys } from "./Hotkeys";
-import { comboOf, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
+import { COMMANDS, comboOf, formatCombo, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
 import { Browser } from "./Browser";
 import { NotesPanel } from "./NotesPanel";
@@ -2710,6 +2712,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   usePinOffsets(editRef, ".vcol-h.pinned|.vlane.pinned", "x");
   const [undoOpen, setUndoOpen] = useState(false);
   const [markerListOpen, setMarkerListOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   /** Sporen samen hernoemen, één stap voor ongedaan maken. */
   function renameTracks(ids: string[], names: string[]) {
     update((d) => {
@@ -5901,6 +5904,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       nextMarker: () => stepMarker(1),
       prevMarker: () => stepMarker(-1),
       markerList: () => setMarkerListOpen((v) => !v),
+      commandPalette: () => setPaletteOpen((v) => !v),
       goToMarker1: () => goToMarker(1),
       goToMarker2: () => goToMarker(2),
       goToMarker3: () => goToMarker(3),
@@ -9968,6 +9972,14 @@ tb("grid") && (
       <RazorLayer areas={razor} barW={barW} snap={(b) => (grid ? tmap.snap(b, grid) : b)} onChange={setRazor} onMove={(dBars, dRows, copy) => void razorAct("move", { dBars, dRows, copy })} keyOf={razorKey} enabled={view === "edit"} />
       {markerListOpen && <MarkerList markers={markers} current={markerNow} where={(at) => ({ bbt: formatBbt(at, tmap), time: formatMinSec(at, tmap) })}
         onGo={goMarker} onAdd={addMarkerHere} onRename={(m) => void renameMarker(m)} onMenu={(e, m) => ctx.open(e, markerItems(m))} onClose={() => setMarkerListOpen(false)} />}
+      {paletteOpen && (
+        <CommandPalette
+          placeholder={PALETTE.search}
+          items={COMMANDS.filter((c) => c.id !== "commandPalette" && cmdRun.current[c.id]).map((c) => ({ id: c.id, name: s.cmds[c.id] ?? c.id, group: s.cmdGroups[c.group] ?? c.group, keys: formatCombo(hot.keys(c.id)[0], hot.mac) }))}
+          onRun={(id) => cmdRun.current[id as CommandId]?.(new KeyboardEvent("keydown"))}
+          onClose={() => setPaletteOpen(false)}
+        />
+      )}
       {undoOpen && <UndoHistory rows={historyRows(history.current, data)} onJump={travelTo} onClose={() => setUndoOpen(false)} />}
       {renameMany && (() => {
         const clips = renameMany.what === "clips";

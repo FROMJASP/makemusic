@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.188.0",
+    title: "Command palette",
+    items: [
+      "Press Cmd/Ctrl+Shift+P (or ? in the REAPER key set) and type: every command in OhMyDAW is there to search and run, with its shortcut next to it.",
+      "Arrow keys and Enter run it, the commands you used last stay on top.",
+    ],
+    media: [{ src: "/devlog/palette.jpg", alt: "The command palette searching for track commands" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.187.0",
     title: "Headphone mixes on your interface outputs",
     items: [
