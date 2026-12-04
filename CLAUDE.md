@@ -872,6 +872,11 @@ nooit een tweede.
   in de mixer, geen send of sleutel. Commando `folderTracks` (OhMyDAW Mod+Shift+G, TEMPLATE_REV 27). **Een nieuwe plek
   die groepen als doos behandelt: `isBox`; een plek over geluid of routing: `kind === "group"`.** Test:
   `verify-folders.ts`, `.qa-out/site/folders.mjs`.
+- **Auto input en quick punch in een lus** (4-12-2026, app 0.190.0, in `docs/punch.md`): Record-menu "Auto input monitoring"
+  (`StudioState.autoInput`): scherpe audiosporen zonder I krijgen `MonitorSpec.auto`; de motor opent ze per ingangsbuffer
+  met `gate_open` (stilstand, of opnemen binnen `[from, to)`, commando `engine_monitor_gate`), glijdend over één buffer.
+  Quick punch in een lus: punten als uitgerold monster (`unwrapNear` met `engineStatus().laps`), `quickPieces` knipt op de
+  lusgrenzen. Test: `verify-punch.ts`, `auto_input_volgt_het_punch_venster`, `.qa-out/site/punch.mjs`.
 - **Stem: luidheid, stemeffecten, stemketen** (3-12-2026, app 0.57.0, alles in `docs/voice.md`; voor de cursisten van
   Stemacteren). **Meter** (EBU R128): `engine/src/loudness.rs` (K-weging, momentary/short-term, integrated met
   histogram van 0,05 LU, true peak 4x met 16 tikken per fase, geen allocatie na `new`); master in `Player.loud`, tot 4

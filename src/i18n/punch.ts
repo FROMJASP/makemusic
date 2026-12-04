@@ -3,6 +3,8 @@ export const PUNCH = {
   title: "PUNCH",
   autoPunch: "Auto punch",
   quickPunch: "Quick punch",
+  autoInput: "Auto input monitoring",
+  autoInputHint: "Input only while punching",
   fromSel: "Punch range from selection",
   clear: "Remove punch range",
   postRoll: "Post-roll",

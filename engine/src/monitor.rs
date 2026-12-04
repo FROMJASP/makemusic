@@ -5,7 +5,7 @@
 //! De bronnen staan in vaste plekken van atomics, zodat de audiothread niets
 //! hoeft te alloceren of te vergrendelen.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +54,22 @@ pub struct MonitorSpec {
     pub main: bool,
     #[serde(default)]
     pub cues: Vec<MonitorCue>,
+    /// Auto input (docs/punch.md): alleen de ingang bij stilstand en tijdens het opnemen binnen het punch-venster
+    /// (`Monitors::set_gate`), anders hoor je het afspelen. Vals: altijd de ingang (I).
+    #[serde(default)]
+    pub auto: bool,
+}
+
+/// Geen grens: het punch-venster loopt door (zie `Monitors::set_gate`).
+pub const GATE_NONE: u64 = u64::MAX;
+
+/// Of een spoor met auto input nu de ingang hoort. Stil: altijd. Afspelen zonder opnemen: nooit. Opnemen: binnen
+/// [from, to) van de tijdbalk; `from` GATE_NONE is dicht (quick punch voor het eerste punch-in), `to` GATE_NONE loopt door.
+pub fn gate_open(playing: bool, recording: bool, frame: u64, from: u64, to: u64) -> bool {
+    if !playing {
+        return true;
+    }
+    recording && from != GATE_NONE && frame >= from && (to == GATE_NONE || frame < to)
 }
 
 fn yes() -> bool {
@@ -88,6 +104,10 @@ pub struct Slot {
     k: [AtomicU32; 4],
     /// Per cue-vak dezelfde matrix (nul: niet in die cue).
     ck: [[AtomicU32; 4]; MAX_CUES],
+    /// Auto input: de versterking loopt per buffer naar 0 of 1 (`begin_buffer`); alleen de ingangsthread schrijft `g`.
+    auto: AtomicBool,
+    g: AtomicU32,
+    step: AtomicU32,
 }
 
 /// De bronnen van het meeluisteren, te lezen vanuit de audiothread.
@@ -96,6 +116,9 @@ pub struct Monitors {
     slots: Vec<Slot>,
     /// Per cue-vak het eerste kanaal van zijn uitgangspaar (`u32::MAX`: geen).
     cue_ch: [AtomicU32; MAX_CUES],
+    /// Het punch-venster voor auto input, in monsters van de tijdbalk.
+    gate_from: AtomicU64,
+    gate_to: AtomicU64,
 }
 
 impl Default for Monitors {
@@ -114,9 +137,14 @@ impl Monitors {
                     right: AtomicU32::new(0),
                     k: std::array::from_fn(|_| AtomicU32::new(0)),
                     ck: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU32::new(0))),
+                    auto: AtomicBool::new(false),
+                    g: AtomicU32::new(1f32.to_bits()),
+                    step: AtomicU32::new(0),
                 })
                 .collect(),
             cue_ch: std::array::from_fn(|_| AtomicU32::new(u32::MAX)),
+            gate_from: AtomicU64::new(0),
+            gate_to: AtomicU64::new(GATE_NONE),
         }
     }
 
@@ -138,6 +166,11 @@ impl Monitors {
         for (slot, spec) in self.slots.iter().zip(list.iter().take(n)) {
             slot.left.store(spec.channel as u32, Ordering::Relaxed);
             slot.right.store(spec.right.unwrap_or(spec.channel) as u32, Ordering::Relaxed);
+            if slot.auto.swap(spec.auto, Ordering::Relaxed) != spec.auto {
+                // Net aan of uit: begin open, de eerste buffer zet hem goed.
+                slot.g.store(1f32.to_bits(), Ordering::Relaxed);
+                slot.step.store(0, Ordering::Relaxed);
+            }
             let main = if spec.main { coeffs(spec, master_db) } else { [0.0; 4] };
             for (d, v) in slot.k.iter().zip(main) {
                 d.store(v.to_bits(), Ordering::Relaxed);
@@ -151,6 +184,30 @@ impl Monitors {
             }
         }
         self.count.store(n as u32, Ordering::Release);
+    }
+
+    /// Het punch-venster voor auto input: [from, to) in monsters van de tijdbalk (zie `gate_open`).
+    pub fn set_gate(&self, from: u64, to: u64) {
+        self.gate_from.store(from, Ordering::Relaxed);
+        self.gate_to.store(to, Ordering::Relaxed);
+    }
+
+    pub fn gate(&self) -> (u64, u64) {
+        (self.gate_from.load(Ordering::Relaxed), self.gate_to.load(Ordering::Relaxed))
+    }
+
+    /// Aan het begin van een ingangsbuffer van `frames` monsters: elk spoor met auto input glijdt in die buffer naar
+    /// open of dicht (geen klik bij punch-in en punch-out).
+    pub fn begin_buffer(&self, open: bool, frames: usize) {
+        let n = self.count.load(Ordering::Acquire) as usize;
+        let target = if open { 1.0f32 } else { 0.0 };
+        for slot in &self.slots[..n] {
+            if !slot.auto.load(Ordering::Relaxed) {
+                continue;
+            }
+            let g = f32::from_bits(slot.g.load(Ordering::Relaxed));
+            slot.step.store(((target - g) / frames.max(1) as f32).to_bits(), Ordering::Relaxed);
+        }
     }
 
     pub fn active(&self) -> bool {
@@ -177,8 +234,16 @@ impl Monitors {
             if li >= frame.len() {
                 continue;
             }
-            let l = frame[li];
-            let r = if ri < frame.len() { frame[ri] } else { l };
+            let (mut l, mut r) = (frame[li], if ri < frame.len() { frame[ri] } else { frame[li] });
+            if slot.auto.load(Ordering::Relaxed) {
+                let g = (f32::from_bits(slot.g.load(Ordering::Relaxed)) + f32::from_bits(slot.step.load(Ordering::Relaxed))).clamp(0.0, 1.0);
+                slot.g.store(g.to_bits(), Ordering::Relaxed);
+                if g == 0.0 {
+                    continue;
+                }
+                l *= g;
+                r *= g;
+            }
             let k = |i: usize| f32::from_bits(slot.k[i].load(Ordering::Relaxed));
             out[0] += k(0) * l + k(1) * r;
             out[1] += k(2) * l + k(3) * r;
@@ -219,7 +284,44 @@ mod tests {
     use crate::arrange::pan_stereo;
 
     fn spec(channel: u16, right: Option<u16>, volume_db: f64, pan: f32) -> MonitorSpec {
-        MonitorSpec { channel, right, volume_db, pan, audible: true, invert: false, main: true, cues: vec![] }
+        MonitorSpec { channel, right, volume_db, pan, audible: true, invert: false, main: true, cues: vec![], auto: false }
+    }
+
+    #[test]
+    fn auto_input_volgt_het_punch_venster() {
+        // Met de hand: stil altijd open; spelen zonder opnemen dicht; opnemen open binnen [100, 200).
+        assert!(gate_open(false, false, 0, 100, 200));
+        assert!(!gate_open(true, false, 150, 100, 200));
+        assert!(!gate_open(true, true, 99, 100, 200));
+        assert!(gate_open(true, true, 100, 100, 200));
+        assert!(!gate_open(true, true, 200, 100, 200));
+        assert!(gate_open(true, true, 5000, 100, GATE_NONE));
+        assert!(!gate_open(true, true, 5000, GATE_NONE, GATE_NONE));
+        // Glijden: spoor a met auto, b zonder. Dicht over een buffer van 4: a gaat 1 -> 0,75 -> 0,5 -> 0,25 -> 0.
+        let m = Monitors::new();
+        let mut a = spec(0, None, 0.0, -1.0);
+        a.auto = true;
+        m.set(&[a, spec(1, None, 0.0, 1.0)], 0.0);
+        m.begin_buffer(false, 4);
+        let mut out = [0.0; STRIDE];
+        let mut left = vec![];
+        for _ in 0..4 {
+            m.mix_all(&[1.0, 1.0], &mut out);
+            left.push(out[0]);
+            assert!((out[1] - 1.0).abs() < 1e-6, "b blijft: {out:?}");
+        }
+        for (got, want) in left.iter().zip([0.75, 0.5, 0.25, 0.0]) {
+            assert!((got - want).abs() < 1e-6, "{left:?}");
+        }
+        // Dicht blijft dicht, en weer open glijdt terug naar 1.
+        m.begin_buffer(false, 4);
+        m.mix_all(&[1.0, 1.0], &mut out);
+        // b staat helemaal rechts: links hooguit een afrondingsrest van cos(pi/2).
+        assert!(out[0].abs() < 1e-6, "{out:?}");
+        m.begin_buffer(true, 2);
+        m.mix_all(&[1.0, 1.0], &mut out);
+        m.mix_all(&[1.0, 1.0], &mut out);
+        assert!((out[0] - 1.0).abs() < 1e-6, "{out:?}");
     }
 
     #[test]

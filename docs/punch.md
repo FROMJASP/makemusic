@@ -30,6 +30,15 @@ nieuwe geluidsfuncties.
   aan en uit tijdens het spelen zet alleen de punten (`toggleQuickPunch`, het monster dat je nu hoort); stoppen sluit een
   open stuk (`quickPairs`). Elk stuk wordt een take met 2 s ervoor en erna (`QUICK_HANDLE_SEC`), de region op het stuk.
   Een tik korter dan 50 ms (`MIN_PUNCH_SEC`) telt niet.
+- **Quick punch in een lus** (app 0.190.0): elk punt is een uitgerold monster (`unwrapNear`: de plek plus de rondes die de
+  motor al speelde, `engineStatus().laps`), dus monster in het bestand = uitgerold min `startFrame`. `quickPieces` knipt
+  een stuk op elke lusgrens; elk deel komt op zijn plek in de lus (`at`), een latere ronde over een eerdere heen.
+- **Auto input monitoring** (app 0.190.0, Record-menu, `StudioState.autoInput`): een scherp audiospoor zonder I luistert
+  mee met `MonitorSpec.auto`. De motor beslist per ingangsbuffer (`gate_open` in monitor.rs): open bij stilstand, en
+  tijdens het opnemen alleen binnen het punch-venster `[from, to)` in tijdbalkmonsters (`engine_monitor_gate`); daarbuiten
+  hoor je het afspelen. Open en dicht glijden over één buffer (`begin_buffer`), geen klik. Auto punch geeft het bereik,
+  gewoon opnemen een venster zonder grenzen, quick punch begint dicht en elk punt zet het open of dicht. Een spoor met I
+  hoort altijd de ingang.
 - Bewaard in het project (`StudioState.punch`, `autoPunch`, `quickPunch`, `postRollSec`) en gedeeld tussen vensters
   (`SharedStudio`).
 
@@ -37,10 +46,8 @@ nieuwe geluidsfuncties.
 
 - `scripts/verify-punch.ts` (in `verify:theory`): met de hand uitgeschreven monsters voor een opname die eerder, later of
   korter dan het bereik liep, handles, pre- en post-roll met de tempokaart, quick punch-paren.
-- `.qa-out/site/punch.mjs` (nagebootste motor, `DEVLOG=1` maakt `public/devlog/punch.jpg`): balk uit de selectie, afspelen
-  van maat 2 tot 3, de region precies op het bereik, quick punch met twee klikken.
+- `.qa-out/site/punch.mjs` (nagebootste motor, `DEVLOG=1` maakt `public/devlog/punch.jpg` en `auto-input.jpg`): balk uit de
+  selectie, afspelen van maat 2 tot 3, de region precies op het bereik, quick punch met twee klikken, auto input (venster naar
+  de motor), quick punch over een lusgrens (twee stukken).
+- `cargo test -p ohmydaw-engine auto_input_volgt_het_punch_venster`.
 
-## Nog niet
-
-- Meeluisteren wisselen bij punch-in (auto input monitoring): nu luister je zoals I staat.
-- Quick punch in een lus: paren die niet oplopen vallen weg.

@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.190.0",
+    title: "Auto input monitoring and quick punch in a loop",
+    items: [
+      "Auto input monitoring in the record menu: an armed track plays back what you recorded and switches to your input only while you punch in.",
+      "Quick punch now works in a loop. Punch in late in one pass and out early in the next, and each pass gets its own piece in the right place.",
+    ],
+    media: [{ src: "/devlog/auto-input.jpg", alt: "The record menu with Auto input monitoring" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.189.0",
     title: "Track folders",
     items: [

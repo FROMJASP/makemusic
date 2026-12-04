@@ -30,7 +30,7 @@ export type SharedStudio = Pick<
   StudioState,
   | "cursor" | "sel" | "click" | "countIn" | "loop" | "loopRange" | "mute" | "solo" | "clickAccent" | "clickRecOnly"
   | "countInBars" | "countInRecOnly" | "playFrom" | "clickWhilePlaying" | "autoArm" | "armFollows" | "preRollSec" | "recMode" | "beeps"
-  | "punch" | "autoPunch" | "quickPunch" | "postRollSec"
+  | "punch" | "autoPunch" | "quickPunch" | "autoInput" | "postRollSec"
 >;
 
 /** Wat het transport van het hoofdvenster doet; de playhead rekent elk venster zelf uit. */

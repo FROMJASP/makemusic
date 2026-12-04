@@ -1,6 +1,6 @@
 // Punch in/out (docs/punch.md): de rekensom van punch.ts tegen waarden die met de hand zijn uitgerekend.
 // npx tsx scripts/verify-punch.ts
-import { cleanPunch, punchRun, punchSegment, quickPairs } from "../src/lib/punch";
+import { cleanPunch, punchRun, punchSegment, quickPairs, quickPieces, unwrapNear } from "../src/lib/punch";
 import { TimeMap } from "../src/lib/tempoMap";
 
 let failures = 0;
@@ -48,6 +48,20 @@ check("tempowissel", punchRun({ from: 4, to: 6 }, 2, 2, map2, 32), { begin: 3, f
 // Quick punch: aan op 100, uit op 200, aan op 300 en nog aan bij het stoppen op 450.
 check("quick punch: paren", quickPairs([100, 200, 300], 450), [[100, 200], [300, 450]]);
 check("quick punch: niets", quickPairs([], 450), []);
+
+// Quick punch in een lus van 1000 tot 2000 (lengte 1000). Status: plek 1100 in ronde 2 = uitgerold 1100 + 2000 = 3100.
+// De plek van het scherm 1950 (net voor het eind van de ronde): 1950 + 1000 = 2950 ligt het dichtst bij 3100.
+const lp = { start: 1000, len: 1000 };
+check("uitrollen: dichtst bij de status", unwrapNear(1950, 3100, lp), 2950);
+// Het scherm is net over de grens (1020) terwijl de status nog op 1980 in ronde 1 staat (2980): 1020 + 2000 = 3020.
+check("uitrollen: net over de grens", unwrapNear(1020, 2980, lp), 3020);
+check("uitrollen zonder lus", unwrapNear(1500, 9000, null), 1500);
+// In ronde 0 van 1500 tot ronde 2 op 1300 (uitgerold 3300): drie stukken, 1500-2000 op 1500, 2000-3000 op 1000 (heel
+// ronde 1), 3000-3300 op 1000.
+check("lus: over twee grenzen", quickPieces([1500, 3300], 0, lp), [{ a: 1500, b: 2000, at: 1500 }, { a: 2000, b: 3000, at: 1000 }, { a: 3000, b: 3300, at: 1000 }]);
+// Binnen één ronde (ronde 1, 2200-2600) blijft het één stuk op 1200; open tot het stoppen op 4100: 3800-4000 op 1800 en 4000-4100 op 1000.
+check("lus: binnen een ronde en open tot stop", quickPieces([2200, 2600, 3800], 4100, lp), [{ a: 2200, b: 2600, at: 1200 }, { a: 3800, b: 4000, at: 1800 }, { a: 4000, b: 4100, at: 1000 }]);
+check("zonder lus: de paren", quickPieces([100, 200, 300], 450, null), [{ a: 100, b: 200, at: 100 }, { a: 300, b: 450, at: 300 }]);
 check("quick punch: uit voor aan valt weg", quickPairs([100, 100, 300, 250], 450), []);
 
 check("schoon: omgedraaid", cleanPunch({ from: 5, to: 2 }), { from: 2, to: 5 });

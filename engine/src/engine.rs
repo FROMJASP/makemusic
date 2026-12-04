@@ -1516,6 +1516,7 @@ impl Engine {
                 invert: false,
                 main: true,
                 cues: vec![],
+                auto: false,
             })
             .into_iter()
             .collect();
@@ -1526,6 +1527,12 @@ impl Engine {
     /// en de master erover. Een lege lijst zet het uit.
     pub fn set_monitors(&self, list: &[MonitorSpec], master_db: f64) {
         self.shared.monitors.set(list, master_db);
+    }
+
+    /// Het punch-venster voor auto input (docs/punch.md): [from, to) in monsters van de tijdbalk, `GATE_NONE` voor geen
+    /// grens; `from` GATE_NONE houdt de ingang dicht tijdens het opnemen (quick punch voor het punch-in).
+    pub fn set_monitor_gate(&self, from: u64, to: u64) {
+        self.shared.monitors.set_gate(from, to);
     }
 
     /// Versterking van een ingangskanaal in decibel; geldt voor meter, meeluisteren en opname.
@@ -2340,6 +2347,16 @@ where
             shared.tap.feed(buf, channels);
 
             if shared.monitors.active() {
+                // Auto input (docs/punch.md): per buffer open of dicht naar wat de tijdbalk nu laat horen.
+                let (gf, gt) = shared.monitors.gate();
+                let open = crate::monitor::gate_open(
+                    shared.playing.load(Ordering::Acquire),
+                    shared.recording.load(Ordering::Acquire),
+                    shared.frame.load(Ordering::Acquire),
+                    gf,
+                    gt,
+                );
+                shared.monitors.begin_buffer(open, buf.len() / channels.max(1));
                 let mut out = [0f32; crate::monitor::STRIDE];
                 for frame in buf.chunks_exact(channels) {
                     if monitor.slots() < crate::monitor::STRIDE {

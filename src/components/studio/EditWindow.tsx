@@ -87,7 +87,7 @@ import { keepStorage } from "@/lib/takeStore";
 import { localBackend, serverBackend, type ProjectBackend } from "@/lib/projectStore";
 import { diff as songDiff, apply as songApply } from "@/lib/songPatch";
 import { clearUnsaved, stashUnsaved, unsavedFor } from "@/lib/saveRescue";
-import { engineBounce, engineOffline, enginePlugins, engineFx, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, runningSampleRate, watchEngine, setTrackOrder, trackOrderNow } from "@/lib/nativePlayback";
+import { engineBounce, engineOffline, enginePlugins, engineFx, engineStatus, engineMasterSources, enginePeakSource, engineTrackSources, ensureEngine, setEngineArrangement, setProjectRate, stemsFor, syncTakes, useEngineEpoch, useLowLatency, useNativePlayback, runningSampleRate, watchEngine, setTrackOrder, trackOrderNow } from "@/lib/nativePlayback";
 import { LowLatencyTag, lowLatencyNow } from "./LowLatency";
 import { buildSpec, canFreeze, frozenOf, specTakes, takeSegments } from "@/lib/nativeSpec";
 import { useLink, setLink, linkTempo, setTempoLive } from "@/lib/link";
@@ -175,7 +175,7 @@ import { SP } from "@/i18n/strips";
 import { applyStrip, stripFrom } from "@/lib/stripPreset";
 import { deleteStripPreset, saveStripPreset, stripPresets } from "@/lib/presets";
 import { addMarker as addMarkerTo, markerByNum, MARKER_PALETTE, nextMarker as markerAfter, numberByPosition, prevMarker as markerBefore, renumber, sortMarkers, type Marker } from "@/lib/markers";
-import { cleanPunch, punchRun, punchSegment, quickPairs, QUICK_HANDLE_SEC, type PunchRange } from "@/lib/punch";
+import { cleanPunch, punchRun, punchSegment, quickPieces, QUICK_HANDLE_SEC, unwrapNear, type LoopFrames, type PunchRange } from "@/lib/punch";
 import { PUNCH } from "@/i18n/punch";
 import { PadTabs } from "./PadTabs";
 import { PitchEditor } from "./PitchEditor";
@@ -708,9 +708,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [punch, setPunch] = useState<PunchRange | null>(cleanPunch(saved0.punch));
   const [autoPunch, setAutoPunch] = useState(!!saved0.autoPunch);
   const [quickPunch, setQuickPunch] = useState(!!saved0.quickPunch);
+  const [autoInput, setAutoInput] = useState(!!saved0.autoInput);
   const [postRollSec, setPostRollSec] = useState(saved0.postRollSec ?? 0);
   /** Quick punch: de opname die loopt zolang er gespeeld wordt, en wanneer opnemen aan en uit ging. */
-  const quickRec = useRef<{ path: string; union: number[]; armed: Armed[]; sr: number; map: TimeMap; toggles: number[] } | null>(null);
+  const quickRec = useRef<{ path: string; union: number[]; armed: Armed[]; sr: number; map: TimeMap; toggles: number[]; loop?: LoopFrames | null } | null>(null);
   /** Automatische crossfade bij overlap, en de soort voor Mod+F (regions stap 2). */
   const [autoXfade, setAutoXfade] = useState(!!saved0.autoXfade);
   const [xfadeKind, setXfadeKind] = useState<"power" | "gain">(saved0.xfadeKind ?? "power");
@@ -2260,7 +2261,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const [lowLatency, setLowLatency, llInfo] = useLowLatency();
   // Na een herstart van de motor (Low Latency Mode, Setup > Audio) alles wat hij moet weten opnieuw.
   const engineEpoch = useEngineEpoch();
-  const nativeRun = useRef<{ sr: number; map: TimeMap; from: number; looping: boolean; unwatch: () => void } | null>(null);
+  const nativeRun = useRef<{ sr: number; map: TimeMap; from: number; looping: boolean; loopFrames?: LoopFrames | null; unwatch: () => void } | null>(null);
   /** Wat de motor teruggaf bij het stoppen: de opname, als die liep. */
   const nativeStopped = useRef<Promise<EngineRecording | null> | null>(null);
   /** Een opname via de motor: het bestand, welke ingangen erin staan, en het bereik. */
@@ -2577,7 +2578,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ? JSON.stringify([
         data.mix?.masterDb ?? 0,
         tracks
-          .filter((tr) => monitoring.has(tr.id) && !instrumentOf(tr, data))
+          // Auto input (docs/punch.md): een scherp audiospoor zonder I luistert mee volgens het punch-venster.
+          .filter((tr) => (monitoring.has(tr.id) || (autoInput && tr.armed && !tr.recSafe)) && !instrumentOf(tr, data))
           .map((tr) => {
             const grp = tracks.find((g) => g.id === tr.group && g.kind === "group");
             // Door de fader van zijn groep, en stil als die groep gedempt is.
@@ -2593,6 +2595,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
                 (monAnySolo ? !!monFold.solo[tr.id] || (!!data.soloSafe?.includes(tr.id) && !monFold.mute[tr.id]) : !monFold.mute[tr.id]) &&
                 !(tr.group && tracks.some((g) => g.id === tr.group && g.kind === "group") && !monAnySolo && mute[tr.group]),
               invert: !!tr.phase,
+              ...(monitoring.has(tr.id) ? {} : { auto: true }),
             };
           }),
       ])
@@ -3043,7 +3046,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (q) {
       quickRec.current = null;
       setRecording(false);
-      const stopAt = Math.round(q.map.sec(at ?? cursorRef.current) * q.sr);
+      const stopAt = quickAt(q, at ?? cursorRef.current);
       const pending = nativeStopped.current;
       nativeStopped.current = null;
       void finishQuickPunch(q, stopAt, pending);
@@ -3088,9 +3091,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const pr = forRecording && at === undefined ? (autoPunch && punch ? punch : !looping && sel && postRollSec > 0 ? sel : null) : null;
       if (pr) {
         const p = punchRun(pr, beeps ? Math.max(preRollSec, BEEPS) : preRollSec, postRollSec, tmap, total);
+        monitorGate(p.from, p.to);
         return runNative(p.begin, p.from, p.stopAt, false, true, counting, p.to);
       }
       const pre = forRecording && !looping ? Math.min(begin, preRollBars(begin, beeps ? Math.max(preRollSec, BEEPS) : preRollSec)) : 0;
+      if (forRecording) monitorGate(null, null);
       return runNative(begin - pre, looping ? selFrom : begin, exactTo, looping, forRecording, counting);
     }
     loopingRef.current = looping;
@@ -3225,7 +3230,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         if (q) {
           quickRec.current = null;
           setRecording(false);
-          void finishQuickPunch(q, Math.round(q.map.sec(lastPos.current ?? cursorRef.current) * q.sr), null);
+          void finishQuickPunch(q, quickAt(q, lastPos.current ?? cursorRef.current), null);
         }
         lastPos.current = null;
         drumFollow.current?.(null);
@@ -3290,7 +3295,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       await setEngineArrangement(spec);
       if (forRecording && nativeRec.current) Object.assign(nativeRec.current, { from, to, looping, sr, map, punch: punchTo !== undefined ? { from, to: punchTo } : undefined });
       const f = (bar: number) => Math.round(map.sec(bar) * sr);
-      nativeRun.current = { sr, map, from, looping, unwatch: () => {} };
+      nativeRun.current = { sr, map, from, looping, loopFrames: looping ? { start: f(from), len: f(to) - f(from) } : null, unwatch: () => {} };
       // Aftellen in het tempo en de maatsoort van waar je begint.
       const count = Math.round(countBars * map.barSeconds(begin) * sr);
       await engine.playRange(f(begin), looping ? null : f(to), looping ? [f(from), f(to)] : null, count);
@@ -3719,6 +3724,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * Quick punch (docs/punch.md): met de stand aan neemt de motor bij Play al op voor de scherpe sporen; opnemen aan en uit
    * tijdens het spelen zet alleen de punten. Zonder scherpe audiosporen gewoon afspelen.
    */
+  /** Auto input (docs/punch.md): het punch-venster in maten naar de motor (null: geen grens). */
+  function monitorGate(fromBar: number | null, toBar: number | null, closed = false) {
+    void runningSampleRate().then((sr) => {
+      const f = (b: number | null) => (b === null ? null : Math.round(tmap.sec(b) * sr));
+      return engine.monitorGate(f(fromBar), f(toBar), closed);
+    }).catch(() => {});
+  }
   async function startQuickPunch() {
     const going = tracks.filter((tr) => tr.armed && !playsKit(tr, data) && !instrumentOf(tr, data));
     if (!going.length) return void run(false);
@@ -3734,6 +3746,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const armed = going.map((tr) => ({ id: tr.id, channel: tr.channel, stereo: !!tr.stereo }));
     try {
       const path = await engine.recordStart(union);
+      // Auto input: dicht tot het eerste punch-in.
+      monitorGate(null, null, true);
       quickRec.current = { path, union, armed, sr: info.sampleRate, map: tmap, toggles: [] };
     } catch (e) {
       setNotice(`${s.nativeFailed}: ${e instanceof Error ? e.message : String(e)}`);
@@ -3742,22 +3756,36 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (!(await run(false))) {
       quickRec.current = null;
       await engine.recordStop().catch(() => null);
+      return;
     }
+    // In een lus: de rondes tellen mee (docs/punch.md, quick punch in een lus).
+    if (quickRec.current) quickRec.current.loop = nativeRun.current?.loopFrames ?? null;
   }
   /** Opnemen aan of uit tijdens quick punch, op het monster dat je nu hoort. */
   function toggleQuickPunch() {
     const q = quickRec.current;
     if (!q) return;
-    q.toggles.push(Math.round(q.map.sec(lastPos.current ?? cursorRef.current) * q.sr));
-    setRecording(q.toggles.length % 2 === 1);
+    q.toggles.push(quickAt(q, lastPos.current ?? cursorRef.current));
+    const inside = q.toggles.length % 2 === 1;
+    // Auto input: open vanaf nu (ook over de lusgrens heen), dicht na het punch-out.
+    if (inside) void engine.monitorGate(0, null).catch(() => {});
+    else void engine.monitorGate(null, null, true).catch(() => {});
+    setRecording(inside);
+  }
+  /** De plek `bar` als uitgerold monster: in een lus plus de rondes die de motor al speelde (zie `unwrapNear`). */
+  function quickAt(q: NonNullable<typeof quickRec.current>, bar: number): number {
+    const f = Math.round(q.map.sec(bar) * q.sr);
+    if (!q.loop) return f;
+    const st = engineStatus();
+    return unwrapNear(f, st ? st.frame + st.laps * q.loop.len : f, q.loop);
   }
   async function finishQuickPunch(q: NonNullable<typeof quickRec.current>, stopAt: number, pending: Promise<EngineRecording | null> | null) {
     const r = (pending ? await pending.catch(() => null) : null) ?? (await engine.recordStop().catch(() => null));
-    const pairs = quickPairs(q.toggles, stopAt);
-    if (!r || !pairs.length) return;
-    const segs = pairs.flatMap(([A, B]) => {
-      const seg = punchSegment(A, B, r.startFrame, r.frames, q.sr, QUICK_HANDLE_SEC);
-      return seg ? [{ seg, at: q.map.bar(A / q.sr) }] : [];
+    const pieces = quickPieces(q.toggles, stopAt, q.loop ?? null);
+    if (!r || !pieces.length) return;
+    const segs = pieces.flatMap(({ a, b, at }) => {
+      const seg = punchSegment(a, b, r.startFrame, r.frames, q.sr, QUICK_HANDLE_SEC);
+      return seg ? [{ seg, at: q.map.bar(at / q.sr) }] : [];
     });
     if (!segs.length) return setNotice(PUNCH.nothing);
     await savePunchSegments(r.path, q.union, q.armed, segs, q.sr, q.map);
@@ -6573,6 +6601,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const punchItems = (): MenuItem[] => [
     { label: PUNCH.autoPunch, checked: autoPunch, hint: hot.label("autoPunch") || undefined, onClick: () => toggleAutoPunch() },
     { label: PUNCH.quickPunch, checked: quickPunch, hint: hot.label("quickPunch") || undefined, onClick: () => setQuickPunch((v) => !v) },
+    { label: PUNCH.autoInput, checked: autoInput, hint: PUNCH.autoInputHint, onClick: () => setAutoInput((v) => !v) },
     { label: PUNCH.fromSel, disabled: !selNow, hint: hot.label("punchFromSel") || undefined, onClick: () => punchFromSelection() },
     ...(punch ? [{ label: PUNCH.clear, onClick: () => { setPunch(null); setAutoPunch(false); } }] : []),
   ];
@@ -6751,7 +6780,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, preRollSec, recMode, punch, autoPunch: autoPunch || undefined, quickPunch: quickPunch || undefined, postRollSec: postRollSec || undefined, drumFloat, midiFloat, export: exportSet, beeps, videoWin, transients: showTransients || undefined,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, preRollSec, recMode, punch, autoPunch: autoPunch || undefined, quickPunch: quickPunch || undefined, autoInput: autoInput || undefined, postRollSec: postRollSec || undefined, drumFloat, midiFloat, export: exportSet, beeps, videoWin, transients: showTransients || undefined,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -8069,7 +8098,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   }, [detached]);
   // ---------------------------------------------------------------- meer vensters (docs/vensters.md)
   /** De studiostand die alle vensters van dit project delen; zoom, scroll, panelen en weergave zijn per venster. */
-  const shared: SharedStudio = { cursor, sel, click, countIn, loop, loopRange, mute, solo, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, autoArm, armFollows, preRollSec, recMode, beeps, punch, autoPunch, quickPunch, postRollSec };
+  const shared: SharedStudio = { cursor, sel, click, countIn, loop, loopRange, mute, solo, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, autoArm, armFollows, preRollSec, recMode, beeps, punch, autoPunch, quickPunch, autoInput, postRollSec };
   function applyShared(x: SharedStudio) {
     const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
     if (x.cursor !== undefined && x.cursor !== cursorRef.current) setCursor(x.cursor);
@@ -8094,6 +8123,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (x.punch !== undefined && !same(x.punch, punch)) setPunch(cleanPunch(x.punch));
     if (x.autoPunch !== undefined) setAutoPunch(!!x.autoPunch);
     if (x.quickPunch !== undefined) setQuickPunch(!!x.quickPunch);
+    if (x.autoInput !== undefined) setAutoInput(!!x.autoInput);
     if (x.postRollSec !== undefined) setPostRollSec(x.postRollSec);
     sharedAt.current = Date.now();
   }
@@ -8588,7 +8618,7 @@ tb("grid") && (
   chosenRef.current = chosen;
   const [chosenLive] = useState(() => liveSet(() => chosenRef.current));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, detached, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, postRollSec, beeps, videoWin, preKind, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, showExport, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, midiFxWin, artWin, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, undoOpen, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, openRegionFx, sessOpen, launches, sessRec, samplerOpen, headDrop, modOpen, anOpen, sttP, pitchWin, tapMode, tapped, loopEdit, tbDrag, openFx, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
+  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, detached, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, autoInput, postRollSec, beeps, videoWin, preKind, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, showExport, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, midiFxWin, artWin, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, undoOpen, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, openRegionFx, sessOpen, launches, sessRec, samplerOpen, headDrop, modOpen, anOpen, sttP, pitchWin, tapMode, tapped, loopEdit, tbDrag, openFx, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
   // Eén baan (docs/lanes-memo.md): getekend door TrackLane, gememoïseerd. De functies komen via `laneFwd` (altijd de
   // nieuwste), `chosen` is een levende set: zo lezen handlers van een baan die niet opnieuw rendert toch de stand van nu.
   function renderLane({ tr, i, depth }: (typeof editRows)[number], rowIx: number): React.ReactNode {

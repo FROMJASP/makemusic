@@ -1,6 +1,6 @@
 // Punch in/out (docs/punch.md) headless met een nagebootste motor: auto punch uit de selectie zet de balk op de
 // liniaal, opnemen speelt vanaf het punch-bereik en de opname wordt monster-exact een region op het bereik; quick punch
-// zet de punten tijdens het afspelen. DEVLOG=1 maakt public/devlog/punch.jpg.
+// zet de punten tijdens het afspelen. DEVLOG=1 maakt public/devlog/punch.jpg en auto-input.jpg.
 import { chromium } from "playwright";
 const BASE = process.env.BASE ?? "http://localhost:4027";
 const b = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
@@ -18,7 +18,7 @@ await p.waitForTimeout(800);
 await ctx.addInitScript(() => {
   const SR = 48000;
   const log = (window.__calls = []);
-  let playing = false, frame = 0, t0 = 0, start = 0, rec = null;
+  let playing = false, frame = 0, t0 = 0, start = 0, rec = null, loop = null, laps = 0;
   window.__rec = { startFrame: 48000, frames: 400000 };
   const info = { sampleRate: SR, bufferFrames: 256, inputChannels: 2, outputChannels: 2, inputName: "Fake", outputName: "Fake" };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
@@ -34,7 +34,7 @@ await ctx.addInitScript(() => {
         case "engine_ensure": case "engine_start": return info;
         case "engine_devices": case "engine_missing_samples": case "engine_midi_ports": case "engine_midi_outputs": return [];
         case "engine_record_start": rec = "takes/take-1"; return rec;
-        case "engine_play_range": playing = true; t0 = performance.now(); start = frame = args.start; return null;
+        case "engine_play_range": playing = true; t0 = performance.now(); start = frame = args.start; loop = args.loopStart != null ? [args.loopStart, args.loopEnd] : null; laps = 0; return null;
         case "engine_stop": case "engine_record_stop": {
           playing = false;
           if (!rec) return null;
@@ -52,8 +52,13 @@ await ctx.addInitScript(() => {
         }
         case "engine_status_bin": return null;
         case "engine_status": {
-          if (playing) frame = start + Math.round(((performance.now() - t0) / 1000) * SR);
-          return { playing, frame, position: { bar: 0, beat: 0, fraction: 0 }, recording: !!rec, peaks: [0, 0], trackPeaks: [[0, 0]], masterPeaks: [0, 0], outputLatencyMs: null, inputLatencyMs: null, dropouts: 0, laps: 0, sampleRate: SR };
+          if (playing) {
+            // Een lus: de plek springt terug, de rondes tellen op (zoals de motor).
+            const u = start + Math.round(((performance.now() - t0) / 1000) * SR);
+            if (loop && u >= loop[0]) { const L = loop[1] - loop[0]; laps = Math.floor((u - loop[0]) / L); frame = loop[0] + ((u - loop[0]) % L); }
+            else frame = u;
+          }
+          return { playing, frame, position: { bar: 0, beat: 0, fraction: 0 }, recording: !!rec, laps, peaks: [0, 0], trackPeaks: [[0, 0]], masterPeaks: [0, 0], outputLatencyMs: null, inputLatencyMs: null, dropouts: 0, sampleRate: SR };
         }
         default: return null;
       }
@@ -89,6 +94,20 @@ ok("punch-balk op de liniaal", (await p.locator(".punchbar.on").count()) >= 1);
 const pb = await p.locator(".punchbar").first().boundingBox();
 ok("balk ligt op maat 2", !!pb && Math.abs(pb.x - (tl.x + bw)) < 3 && Math.abs(pb.width - bw) < 3, JSON.stringify({ pb, bw }));
 
+// Auto input monitoring aan (rechtsklik op opnemen): het scherpe spoor luistert mee met auto.
+await p.locator(".tools .b.rec, .transport .b.rec").first().click({ button: "right" });
+if (process.env.DEVLOG) {
+  const m = await p.locator(".ctxmenu").first().boundingBox();
+  await p.locator(".ctxmenu button", { hasText: "Auto input monitoring" }).hover();
+  await p.screenshot({ path: "public/devlog/auto-input.jpg", type: "jpeg", quality: 85, clip: { x: Math.max(0, m.x - 40), y: Math.max(0, m.y - 40), width: m.width + 80, height: m.height + 80 } });
+}
+await p.locator(".ctxmenu button", { hasText: "Auto input monitoring" }).click();
+await p.waitForTimeout(300);
+if (await p.locator(".ctxmenu").count()) await p.keyboard.press("Escape");
+await p.waitForTimeout(600);
+const mon = (await calls("engine_set_monitors")).at(-1);
+ok("auto input: scherp spoor luistert mee met auto", mon?.list?.length === 1 && mon.list[0].auto === true, JSON.stringify(mon));
+
 // Opnemen: de motor speelt vanaf het bereik (geen pre-roll), neemt op en stopt na het punch-out-punt.
 await p.locator(".tools .b.rec, .transport .b.rec").first().click();
 await p.waitForTimeout(1200);
@@ -103,6 +122,8 @@ ok("take uit de hele opname", !!tk && tk.from === 0 && tk.to === 400000, JSON.st
 let d = await project();
 const bpm = d?.bpm, barF = Math.round((240 / bpm) * 48000);
 const pr = (await calls("engine_play_range")).at(-1);
+const gate = (await calls("engine_monitor_gate")).at(-1);
+ok("auto input: venster maat 2 tot 3", !!gate && gate.from === barF && gate.to === Math.round((480 / bpm) * 48000) && !gate.closed, JSON.stringify(gate));
 ok("afspelen vanaf maat 2 tot maat 3", !!pr && pr.start === barF && pr.end === Math.round((480 / bpm) * 48000), JSON.stringify({ bpm, pr }));
 let rg = (d?.regions?.[trackId] ?? []).at(-1);
 ok("region precies op het bereik", !!rg && Math.abs(rg.start - 1) < 1e-9 && Math.abs(rg.offset - ((240 / bpm) * 48000 - 48000) / 48000) < 1e-4 && Math.abs(rg.length - 240 / bpm) < 1e-4, JSON.stringify(rg));
@@ -129,6 +150,8 @@ await p.waitForTimeout(1000);
 await recBtn.click();
 await p.waitForTimeout(500);
 ok("opnemen gaat niet nog eens aan", (await calls("engine_record_start")).length === 1);
+const gates = await calls("engine_monitor_gate");
+ok("auto input bij quick punch: dicht, open bij punch-in, weer dicht", gates.length === 3 && gates[0].closed && !gates[1].closed && gates[1].from === 0 && gates[1].to === null && gates[2].closed, JSON.stringify(gates));
 await p.keyboard.press("Space");
 await p.waitForTimeout(2500);
 d = await project();
@@ -136,6 +159,35 @@ const all = d?.regions?.[trackId] ?? [];
 rg = all.find((x) => x.takeId !== tk.take);
 ok("quick punch: tweede region", all.length === 2, String(all.length));
 ok("quick punch: ongeveer 1 s, handle ervoor", !!rg && rg.length > 0.8 && rg.length < 1.4 && rg.offset > 0.5 && rg.offset <= 2 + 1e-9, JSON.stringify(rg));
+
+// Quick punch in een lus (maat 2): in op 70% van ronde 0, uit op 30% van ronde 1. Twee stukken: het eind van ronde 0 en
+// het begin van ronde 1 (dat op het begin van de lus ligt).
+const oldTakes = new Set((d?.regions?.[trackId] ?? []).map((x) => x.takeId));
+const L = (240 / bpm) * 1000;
+await p.evaluate((bf) => { window.__calls.length = 0; window.__rec = { startFrame: bf, frames: 48000 * 12 }; }, barF);
+await p.mouse.move(tl.x + bw * 1.02, tl.y + 6);
+await p.mouse.down();
+await p.mouse.move(tl.x + bw * 1.98, tl.y + 6, { steps: 6 });
+await p.mouse.up();
+await p.keyboard.press("ControlOrMeta+l");
+await p.waitForTimeout(400);
+await p.keyboard.press("Space");
+await p.waitForTimeout(L * 0.7);
+await recBtn.click();
+await p.waitForTimeout(L * 0.6);
+await recBtn.click();
+await p.waitForTimeout(300);
+await p.keyboard.press("Space");
+await p.waitForTimeout(2500);
+const lp = (await calls("engine_play_range")).at(-1);
+ok("lus: afspelen in een lus", lp?.loopStart != null, JSON.stringify(lp));
+d = await project();
+// Nieuw zijn de regions met een take van deze opname (de lijst is op plek gesorteerd, oude worden geknipt).
+const fresh = (d?.regions?.[trackId] ?? []).filter((x) => !oldTakes.has(x.takeId));
+const sorted = [...fresh].sort((x, y) => x.start - y.start);
+ok("lus: twee stukken", fresh.length === 2, JSON.stringify(fresh.map((x) => [x.start, x.length, x.offset])));
+ok("lus: ronde 1 begint op de lus", !!sorted[0] && Math.abs(sorted[0].start - 1) < 1e-4 && sorted[0].length > 0.25 * L / 1000 && sorted[0].length < 0.45 * L / 1000, JSON.stringify(sorted[0]));
+ok("lus: ronde 0 loopt tot het eind van de lus", !!sorted[1] && sorted[1].start > 1.5 && sorted[1].start < 1.85 && Math.abs(sorted[1].start + (sorted[1].length * bpm) / 240 - 2) < 0.02, JSON.stringify(sorted[1]));
 
 await b.close();
 console.log(fails ? `${fails} FOUT` : "alles goed");

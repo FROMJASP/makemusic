@@ -72,6 +72,8 @@ export type MonitorSpec = {
   /** Cue-mixen (vanaf 0.187.0, docs/cue.md): vals als het spoor in een cue speelt in plaats van de master. */
   main?: boolean;
   cues?: { ch: number; volumeDb: number; pan: number }[];
+  /** Auto input (vanaf 0.190.0, docs/punch.md): de ingang alleen bij stilstand en binnen het punch-venster tijdens opnemen. */
+  auto?: boolean;
 };
 
 /** Een ingebouwd effect zoals de motor hem krijgt: alle parameters, en de lijnen in seconden. */
@@ -278,6 +280,8 @@ export const engine = {
     call<void>("engine_set_monitor_pair", { channel, right, gain }),
   /** Meeluisteren naar alle sporen tegelijk (vanaf 0.9.0); een lege lijst zet het uit. */
   setMonitors: (list: MonitorSpec[], masterDb: number) => call<void>("engine_set_monitors", { list, masterDb }),
+  /** Het punch-venster voor auto input in monsters van de tijdbalk (null: geen grens); `closed` houdt de ingang dicht tijdens opnemen. */
+  monitorGate: (from: number | null, to: number | null, closed = false) => call<void>("engine_monitor_gate", { from, to, closed }),
   /** Een take uit een opname; de motor houdt het geluid meteen onder `take`. Geeft een wav terug. */
   takeFromRecording: (path: string, channels: number[], from: number, to: number, take: string) =>
     call<ArrayBuffer>("engine_take_from_recording", { path, channels, from, to, take }),

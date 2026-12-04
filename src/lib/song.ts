@@ -301,6 +301,8 @@ export interface StudioState {
   punch?: { from: number; to: number } | null;
   autoPunch?: boolean;
   quickPunch?: boolean;
+  /** Auto input monitoring (docs/punch.md): scherpe sporen horen de ingang bij stilstand en binnen het punch-bereik. */
+  autoInput?: boolean;
   postRollSec?: number;
   /** Opnemen als nieuwe take (standaard) of over wat er lag heen (`replace`). */
   recMode?: "takes" | "replace";

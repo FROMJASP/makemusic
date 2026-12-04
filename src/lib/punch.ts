@@ -71,6 +71,46 @@ export function quickPairs(toggles: number[], stopAt: number): [number, number][
   return out;
 }
 
+/** Een lus in monsters van de tijdbalk: begin en lengte. */
+export interface LoopFrames {
+  start: number;
+  len: number;
+}
+
+/**
+ * Quick punch in een lus: de tijdbalk springt elke ronde terug, het opnamebestand loopt door. Een plek `f` (op de tijdbalk)
+ * wordt "uitgerold": f plus een aantal hele lusrondes, het dichtst bij `ref` (de uitgerolde plek uit de status van de motor:
+ * frame plus rondes maal de lengte). Zonder lus is het `f`.
+ */
+export function unwrapNear(f: number, ref: number, loop: LoopFrames | null): number {
+  if (!loop || loop.len <= 0) return f;
+  return f + Math.round((ref - f) / loop.len) * loop.len;
+}
+
+/**
+ * De stukken van een quick punch (uitgerolde monsters, zie `unwrapNear`): elk paar van `quickPairs`, in een lus geknipt op
+ * elke rondegrens. `a` en `b` zijn uitgerold (dus plekken in het opnamebestand plus het begin), `at` is waar het stuk op de
+ * tijdbalk begint.
+ */
+export function quickPieces(toggles: number[], stopAt: number, loop: LoopFrames | null): { a: number; b: number; at: number }[] {
+  const out: { a: number; b: number; at: number }[] = [];
+  for (const [a, b] of quickPairs(toggles, stopAt)) {
+    if (!loop || loop.len <= 0) {
+      out.push({ a, b, at: a });
+      continue;
+    }
+    let p = a;
+    while (p < b) {
+      const lap = Math.floor((p - loop.start) / loop.len);
+      const lapEnd = loop.start + (lap + 1) * loop.len;
+      const q = Math.min(b, lapEnd);
+      out.push({ a: p, b: q, at: p - Math.max(0, lap) * loop.len });
+      p = q;
+    }
+  }
+  return out;
+}
+
 /** Een punch-bereik dat klopt: hooguit binnen het stuk, minstens een 1/64 maat. Null als het niets is. */
 export function cleanPunch(x: unknown): PunchRange | null {
   if (!x || typeof x !== "object") return null;

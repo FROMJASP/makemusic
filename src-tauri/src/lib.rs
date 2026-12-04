@@ -288,6 +288,17 @@ fn engine_set_monitors(audio: State<Audio>, list: Vec<MonitorSpec>, master_db: f
     })
 }
 
+/// Het punch-venster voor auto input (docs/punch.md), in monsters van de tijdbalk; null is geen grens. `closed` houdt
+/// de ingang dicht tijdens het opnemen (quick punch voor het punch-in).
+#[tauri::command(async)]
+fn engine_monitor_gate(audio: State<Audio>, from: Option<u64>, to: Option<u64>, closed: Option<bool>) -> Result<(), String> {
+    use ohmydaw_engine::monitor::GATE_NONE;
+    with(&audio, |e| {
+        e.set_monitor_gate(if closed.unwrap_or(false) { GATE_NONE } else { from.unwrap_or(0) }, to.unwrap_or(GATE_NONE));
+        Ok(())
+    })
+}
+
 /// Ruwe opnames blijven 14 dagen staan, ook als er takes uit geknipt zijn: ging
 /// er bij het knippen iets mis, dan is je spel nog terug te halen.
 fn prune_recordings(dir: &std::path::Path) {
@@ -929,6 +940,7 @@ pub fn run() {
             engine_set_input_gain,
             engine_set_monitor_pair,
             engine_set_monitors,
+            engine_monitor_gate,
             engine_capture_set,
             engine_capture_peaks,
             engine_loudness,
