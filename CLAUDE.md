@@ -1288,6 +1288,17 @@ nooit een tweede.
   `WebviewWindow::print`: printvenster van het systeem met "Bewaar als PDF"), anders `window.print`. Testen:
   `verify-pages.ts`, `.qa-out/site/print.mjs` (`DEVLOG=1`; telt de pagina's van `page.pdf`). Nog niet: alle partijen in
   één systeem, paginanummers, in het macOS-menu.
+  Drums (app 0.169.0, stap 5, uitleg in docs/notatie.md onder Drums): sleutel `perc` en balk `drums` (layout.ts; geen
+  voortekening). `src/lib/notation/drums.ts`: `DRUM_PLACES` (GM-noot naar plek, kop x/circleX/diamond, open hihat,
+  stem 2 voor de voeten), `drumAtStep` (plek naar klank, gelijk: de hogere), `drumStepMove`. `buildScore` zet op een
+  percussiebalk plek en kop (`Head.drum`), stemmen uit de map (een eigen `Note.voice` wint), geen voortekens; een maat
+  met alleen handen houdt de steeltjes omhoog. ScoreEditor: een spoor met de kit krijgt de balk vanzelf, knop Drums,
+  koppen `DRUM_HEAD`, rondje `[data-open]`, klikken en pijltjes per klank. MusicXML: `<unpitched>`, `<instrument>` per
+  klank, `midi-unpitched` op kanaal 10, `<notehead>`, `<open/>`; lezen via het instrument of de plek. Guitar Pro:
+  percussiesporen via `realValue` van alphaTab. `songToXml` neemt kit-sporen mee met hun patroonblokken (`drumNotes`,
+  zestienden), dus ook export en afdrukken; een geïmporteerde drumpartij komt op een spoor met de kit
+  (`defaultKit`). Testen: `verify-drumscore.ts`, `verify-musicxml.ts`, `verify-gp.ts`, `.qa-out/site/drumscore.mjs`
+  (`DEVLOG=1`).
   **MusicXML** (app 0.158.0, stap 4): `src/lib/notation/musicxml.ts` (`writeMusicXml`, `readMusicXml`, `readMxl`; divisions
   48; schrijft wat `buildScore` tekent, tab als `technical` met stemming en capo in `staff-details`, fret vanaf de capo)
   en `songXml.ts` (`songToXml`: sporen met MIDI-blokken zonder drumkit, maten en tempo uit de kaart, geen ramps;

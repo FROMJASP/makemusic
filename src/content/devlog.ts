@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-04",
+    version: "0.169.0",
+    title: "Drum notation",
+    items: [
+      "A track with the drum kit now shows a percussion staff: hi-hats and cymbals with x heads, a circle on an open hi-hat, kick and pedal hi-hat in their own voice with stems down.",
+      "Click a line or space to place the drum that lives there; the arrow keys step to the next drum.",
+      "Drum parts from Guitar Pro and MusicXML files come in on a drum kit track, and drums go out again in MusicXML, Guitar Pro and when you print.",
+    ],
+    media: [{ src: "/devlog/drumscore.jpg", alt: "A drum beat on a percussion staff with hi-hat, snare, kick and a crash" }],
+  },
+  {
+    date: "2026-12-04",
     version: "0.167.0",
     title: "Print the score",
     items: [

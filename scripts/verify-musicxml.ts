@@ -278,6 +278,68 @@ check(".mxl uitpakken", readMxl(zip), handXml);
   check("lezen: begin, middle, end en een tweede couplet dat niet telt", mid.parts[0].notes.map((n) => n.lyric ?? null), ["ev-", "ery-", "one", null]);
 }
 
+// Drums (stap 9): hihat op elke tel (de laatste open), snare op 2 en 4, bassdrum een halve op 1; in G (de
+// percussiebalk heeft geen voortekening). Stem 1 de handen, stem 2 de voeten met een halve rust erachter.
+const drumPart: XmlPartIn = {
+  id: "d",
+  name: "Drums",
+  score: { staff: "drums" },
+  notes: [nt("k", 36, 0, 2), nt("h0", 42, 0, 1), nt("h1", 42, 1, 1), nt("h2", 42, 2, 1), nt("h3", 46, 3, 1), nt("s1", 38, 1, 1), nt("s3", 38, 3, 1)],
+};
+xml = writeMusicXml(song([drumPart], G));
+const drumSummary = (x: string) =>
+  [...x.matchAll(/<note[ >][\s\S]*?<\/note>/g)].map(([n]) =>
+    [
+      n.includes("<chord/>") ? "+" : "",
+      n.includes("<rest") ? "rest" : `${tag(n, "display-step")}${tag(n, "display-octave")}`,
+      tag(n, "duration"),
+      n.match(/<instrument id="([^"]+)"\/>/)?.[1] ?? "",
+      tag(n, "notehead") ?? "",
+      n.includes("<open/>") ? "open" : "",
+      `v${tag(n, "voice")}`,
+    ].filter(Boolean).join(" "),
+  );
+check("drums: percussiesleutel", xml.includes("<clef><sign>percussion</sign><line>2</line></clef>"), true);
+check("drums: geen voortekening, ook in G", xml.includes("<key><fifths>0</fifths></key>"), true);
+check("drums: noten", drumSummary(xml), [
+  "G5 48 P1-I43 x v1",
+  "C5 48 P1-I39 v1",
+  "+ G5 48 P1-I43 x v1",
+  "G5 48 P1-I43 x v1",
+  "C5 48 P1-I39 v1",
+  "+ G5 48 P1-I47 x open v1",
+  "F4 96 P1-I37 v2",
+  "rest 96 v2",
+]);
+check(
+  "drums: instrumenten op kanaal 10",
+  xml.includes(
+    '<score-part id="P1"><part-name>Drums</part-name>' +
+      '<score-instrument id="P1-I37"><instrument-name>Bass Drum</instrument-name></score-instrument>' +
+      '<score-instrument id="P1-I39"><instrument-name>Snare</instrument-name></score-instrument>' +
+      '<score-instrument id="P1-I43"><instrument-name>Closed Hi-Hat</instrument-name></score-instrument>' +
+      '<score-instrument id="P1-I47"><instrument-name>Open Hi-Hat</instrument-name></score-instrument>' +
+      '<midi-instrument id="P1-I37"><midi-channel>10</midi-channel><midi-unpitched>37</midi-unpitched></midi-instrument>',
+  ),
+  true,
+);
+read = readMusicXml(xml);
+const drumBrief = (ns: XmlNote[]) => ns.map((n) => [n.pitch, n.start, n.length]);
+check("drums: heen en terug", [drumBrief(read.parts[0].notes), read.parts[0].score], [
+  [[36, 0, 2], [42, 0, 1], [38, 1, 1], [42, 1, 1], [42, 2, 1], [38, 3, 1], [46, 3, 1]],
+  { staff: "drums" },
+]);
+// Zonder instrumenten (een eenvoudig programma): de klank volgt uit de plek. F4 bassdrum, C5 snare, G5 hihat, A5 crash.
+const handDrums = `<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>Kit</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>percussion</sign></clef></attributes>
+<note><unpitched><display-step>A</display-step><display-octave>5</display-octave></unpitched><duration>1</duration><voice>1</voice><notehead>x</notehead></note>
+<note><chord/><unpitched><display-step>F</display-step><display-octave>4</display-octave></unpitched><duration>1</duration><voice>1</voice></note>
+<note><unpitched><display-step>C</display-step><display-octave>5</display-octave></unpitched><duration>1</duration><voice>1</voice></note>
+<note><unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched><duration>2</duration><voice>1</voice><notehead>x</notehead></note>
+</measure></part></score-partwise>`;
+read = readMusicXml(handDrums);
+check("drums lezen zonder instrumenten", [drumBrief(read.parts[0].notes), read.parts[0].score], [[[36, 0, 1], [49, 0, 1], [38, 1, 1], [42, 2, 2]], { staff: "drums" }]);
+
 if (failures) {
   console.log(`\nmusicxml: ${failures} FOUT`);
   process.exit(1);

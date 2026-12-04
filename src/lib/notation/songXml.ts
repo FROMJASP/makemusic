@@ -6,17 +6,27 @@ import type { SongData } from "../song";
 import { totalBars } from "../song";
 import { timeMap } from "../tempoMap";
 import { keyAtBeat, keySegments } from "../keySnap";
+import { drumNotes } from "../drums";
 import type { XmlIn, XmlNote, XmlOut, XmlPartOut } from "./musicxml";
 
-/** Alle sporen met MIDI-blokken (geen drumkit) als parts; null als er geen noten zijn. */
+/**
+ * Alle sporen met MIDI-blokken als parts; een spoor met de drumkit als percussiebalk, met zijn patroonblokken erbij
+ * (elke slag een zestiende). Null als er geen noten zijn.
+ */
 export function songToXml(d: SongData, title: string): XmlIn | null {
   const map = timeMap(d);
   const parts: XmlIn["parts"] = [];
   let lastBar = totalBars(d);
   for (const tr of d.tracks ?? []) {
     const clips: MidiClip[] = d.midiClips?.[tr.id] ?? [];
-    if (!clips.length || playsKit(tr, d)) continue;
+    const kit = playsKit(tr, d) || (tr.kind === "drums" && !!tr.drums);
+    const patterns = kit && tr.drums ? (d.drumClips?.[tr.id] ?? []) : [];
+    if (!clips.length && !patterns.length) continue;
     const notes: XmlNote[] = [];
+    if (patterns.length && tr.drums) {
+      drumNotes(tr.drums, patterns, map).forEach((h, i) => notes.push({ id: `p${i}`, pitch: h.pitch, start: map.qOfSec(h.start), length: 0.25, vel: h.vel }));
+      for (const c of patterns) lastBar = Math.max(lastBar, Math.ceil(c.start + c.bars - 1e-9));
+    }
     for (const c of clips) {
       const base = map.qAt(c.start);
       const byId = new Map(c.notes.map((n) => [n.id, n]));
@@ -38,7 +48,9 @@ export function songToXml(d: SongData, title: string): XmlIn | null {
       }
       lastBar = Math.max(lastBar, Math.ceil(c.start + c.bars - 1e-9));
     }
-    if (notes.length) parts.push({ id: tr.id, name: tr.name || "Track", notes, score: tr.score, ...(tr.artMap ? { artMap: tr.artMap } : {}) });
+    notes.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
+    const score = kit && !tr.score?.staff ? { ...tr.score, staff: "drums" as const } : tr.score;
+    if (notes.length) parts.push({ id: tr.id, name: tr.name || "Track", notes, score, ...(tr.artMap ? { artMap: tr.artMap } : {}) });
   }
   if (!parts.length) return null;
   const bars = Array.from({ length: Math.max(1, lastBar) }, (_, b) => ({ start: map.qAt(b), len: map.quartersIn(b), ...map.meterAt(b) }));

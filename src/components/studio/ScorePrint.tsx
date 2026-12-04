@@ -9,6 +9,7 @@ import type { StudioDict } from "@/i18n/studio";
 import type { SongData } from "@/lib/song";
 import type { MidiClip, Note } from "@/lib/midi";
 import type { RollView } from "@/lib/rollView";
+import type { TrackScore as SongTrackScore } from "@/lib/notation/score";
 import { timeMap } from "@/lib/tempoMap";
 import { keyAtBeat, keySegments } from "@/lib/keySnap";
 import { clipBars, keySigSteps } from "@/lib/notation/layout";
@@ -27,10 +28,12 @@ export interface PrintPart {
   id: string;
   name: string;
   clip: MidiClip;
+  /** De notatie-instellingen (een drumkit krijgt de percussiebalk). */
+  score: SongTrackScore;
   systems: { from: number; to: number; ppq: number }[];
 }
 
-/** De partijen van een stuk met hun systemen (alles wat een notatie kan hebben: MIDI-blokken zonder drumkit). */
+/** De partijen van een stuk met hun systemen (alles wat een notatie kan hebben: MIDI-blokken, een drumkit met zijn patronen). */
 export function printParts(d: SongData, title: string): PrintPart[] {
   const inp = songToXml(d, title);
   if (!inp) return [];
@@ -54,13 +57,14 @@ export function printParts(d: SongData, title: string): PrintPart[] {
     }));
     const clip: MidiClip = { id: `print-${p.id}`, start: 0, bars: barCount, offset: 0, notes };
     const bars = clipBars(clip, map);
+    const drums = p.score?.staff === "drums";
     const keyOf = (i: number) => keyAtBeat(keys, Math.max(0, bars[i].start));
     const spans = bars.map((b, i) => {
       const k = keyOf(i);
       const prev = i ? keyOf(i - 1) : null;
       return {
         len: b.len,
-        sig: keySigSteps(k, "treble").steps.length,
+        sig: drums ? 0 : keySigSteps(k, "treble").steps.length,
         keyNew: !prev || prev.tonic !== k.tonic || prev.mode !== k.mode,
         meterNew: i === 0 || bars[i - 1].num !== b.num || bars[i - 1].den !== b.den,
       };
@@ -68,7 +72,7 @@ export function printParts(d: SongData, title: string): PrintPart[] {
     const shortest = Math.min(1, ...notes.map((n) => n.length).filter((l) => l >= 1 / 32 - 1e-9));
     // Binnen het systeem begint de eerste maat op SP en houdt de laatste SP over.
     const systems = breakSystems(spans, PRINT_WIDTH - 2 * SP, printPpq(shortest, SP), SP);
-    return { id: p.id, name: p.name, clip, systems };
+    return { id: p.id, name: p.name, clip, score: p.score ?? {}, systems };
   });
 }
 
@@ -89,7 +93,7 @@ function ScorePages({ d, title, s, parts }: { d: SongData; title: string; s: Stu
             {p.systems.map((sy) => (
               <div key={sy.from} className="scsysrow">
                 <ScoreEditor
-                  track={track}
+                  track={{ ...track, score: p.score }}
                   clip={p.clip}
                   s={s}
                   float={null}

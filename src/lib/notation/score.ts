@@ -5,7 +5,8 @@
 import type { Key } from "../theory";
 import { barEvents, DEFAULT_SCORE, type BarEvent, type ScoreBar, type ScoreNote, type ScoreSettings } from "./rhythm";
 import { accidentalsInBar, signatureAlters, spellChord, spellPitch, type Accidental, type Spelled } from "./spell";
-import { clefsFor, GRAND_SPLIT, staffStep, stemDown, type Clef, type StaffKind } from "./layout";
+import { clefsFor, GRAND_SPLIT, staffStep, stemDown, stepLetter, type Clef, type StaffKind } from "./layout";
+import { drumPlace, type DrumPlace } from "./drums";
 
 /** Notatie per spoor (`TrackSpec.score`). */
 export interface TrackScore extends Partial<ScoreSettings> {
@@ -43,6 +44,8 @@ export interface Head {
   acc: Accidental;
   /** Naast de stok gezet (secunde in een akkoord). */
   side: boolean;
+  /** Op een percussiebalk: de kop en plek van de klank. */
+  drum?: DrumPlace;
 }
 
 export interface StaffEvent extends BarEvent {
@@ -115,13 +118,18 @@ export function buildScore(
   const byId = new Map(notes.map((n) => [n.id, n]));
   return clefs.map((clef, i) => {
     const mine = clefs.length === 2 ? notes.filter((n) => (i === 0 ? n.pitch >= GRAND_SPLIT : n.pitch < GRAND_SPLIT)) : notes;
-    const vOf = splitVoices(mine, !!opts.voices, set.q);
+    // Drums: de voeten in stem 2, de handen in stem 1 (een eigen keuze per noot geldt ook hier).
+    const vOf =
+      clef === "perc"
+        ? new Map(mine.map((n) => [n.id, (n.voice === 1 || n.voice === 2 ? n.voice : drumPlace(n.pitch).voice) as 1 | 2]))
+        : splitVoices(mine, !!opts.voices, set.q);
     const second = mine.filter((n) => vOf.get(n.id) === 2);
     const lines = second.length ? [mine.filter((n) => vOf.get(n.id) !== 2), second] : [mine];
     const perVoice = lines.map((list) => voiceEvents(list, bars, keyAt, clef, set, byId));
     // Een maat met noten in stem 2: beide stemmen, steeltjes vast omhoog en omlaag. Anders alleen stem 1.
     const out: StaffEvent[][] = bars.map((_, bi) => {
-      if (perVoice.length < 2 || !perVoice[1][bi].some((e) => e.heads.length)) return perVoice[0][bi];
+      if (perVoice.length < 2 || !perVoice[1][bi].some((e) => e.heads.length))
+        return clef === "perc" ? perVoice[0][bi].map((e) => ({ ...e, down: false })) : perVoice[0][bi];
       const one = perVoice[0][bi].map((e) => ({ ...e, voice: 1 as const, down: false }));
       const two = perVoice[1][bi].map((e) => ({ ...e, voice: 2 as const, down: true }));
       return [...one, ...two].sort((a, b) => a.at - b.at || a.voice - b.voice);
@@ -134,7 +142,7 @@ export function buildScore(
       let k = 0;
       for (const e of bar)
         for (const h of e.heads) {
-          h.acc = e.cont ? null : accs[k];
+          h.acc = e.cont || clef === "perc" ? null : accs[k];
           k++;
         }
     });
@@ -152,7 +160,13 @@ function voiceEvents(mine: ScoreNoteIn[], bars: ScoreBar[], keyAt: (q: number) =
   flat.forEach(({ e, bi }, k) => {
     const key = keyAt(bars[bi].start + e.at);
     let heads: Head[] = [];
-    if (e.ids.length === 1) {
+    if (clef === "perc") {
+      // Geen toon maar een klank: de plek uit de GM-map, de letter alleen om te tekenen (geen voortekens).
+      heads = e.ids.map((id, j) => {
+        const drum = drumPlace(e.pitches[j]);
+        return { id, pitch: e.pitches[j], spelled: { ...stepLetter(drum.step, "perc"), alter: 0 }, step: drum.step, acc: null, side: false, drum };
+      });
+    } else if (e.ids.length === 1) {
       let next: number | undefined;
       for (let j = k + 1; j < flat.length; j++) {
         const p = flat[j].e.pitches[0];

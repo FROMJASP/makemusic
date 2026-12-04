@@ -8,6 +8,9 @@
 // <staff-details>; de fret telt vanaf de capo, zoals in de editor.
 // Lezen: score-partwise (ook uit .mxl), noten met hun spelling (`spell`), bogen worden één noot, akkoorden, backup en
 // forward, meerdere balken, sleutel, voortekening, maatsoort en tempo. Versieringsnoten (grace) vallen weg.
+// Drums (stap 9): een percussiebalk met <unpitched> (de plek op de balk), per klank een <instrument> met zijn GM-noot
+// in <midi-unpitched> (plus een) op kanaal 10, en de kop in <notehead>. Lezen neemt de GM-noot van het instrument,
+// anders de klank op die plek (drums.ts).
 
 import { unzipSync, strFromU8 } from "fflate";
 import type { Key } from "../theory";
@@ -21,6 +24,7 @@ import { parseXml, type El } from "../dawproject";
 import { artMark, artTexts, dynamicsOf, DYNS, DYN_VEL, type ArtMark, type Dyn } from "./dynamics";
 import type { ArtMap } from "../articulation";
 import { lyricText, syllabicOf } from "./lyrics";
+import { drumAtStep, DRUM_NAMES } from "./drums";
 
 export const DIVISIONS = 48;
 const LETTERS = "CDEFGAB";
@@ -92,18 +96,20 @@ const CLEF: Record<string, [string, number, number]> = {
   bass: ["F", 4, 0],
   treble8vb: ["G", 2, -1],
   bass8vb: ["F", 4, -1],
+  perc: ["percussion", 2, 0],
 };
+const NOTEHEAD: Record<string, string> = { x: "x", circleX: "circle-x", diamond: "diamond" };
 const dur = (q: number) => String(Math.round(q * DIVISIONS));
 
 const ART_XML: Partial<Record<ArtMark, string>> = { staccato: "<staccato/>", staccatissimo: "<staccatissimo/>", accent: "<accent/>", marcato: "<strong-accent/>", tenuto: "<tenuto/>" };
 
 /** <notations> van een noot: bogen, snaar en fret, articulatie of tremolo; leeg als er niets is. */
-function notationsOf(tied: string, pos: TabPos | null | undefined, mark: ArtMark | null): string {
+function notationsOf(tied: string, pos: TabPos | null | undefined, mark: ArtMark | null, open = false): string {
   const kids = [
     tied,
     mark && ART_XML[mark] ? el("articulations", ART_XML[mark]!) : "",
     mark === "tremolo" ? el("ornaments", el("tremolo", "3", ' type="single"')) : "",
-    pos ? el("technical", [el("string", String(pos.s)), el("fret", String(pos.f))]) : "",
+    pos ? el("technical", [el("string", String(pos.s)), el("fret", String(pos.f))]) : open ? el("technical", "<open/>") : "",
   ].join("");
   return kids ? el("notations", kids) : "";
 }
@@ -157,7 +163,9 @@ export function writeMusicXml(inp: XmlIn): string {
       const meterNew = !bi || inp.bars[bi - 1].num !== b.num || inp.bars[bi - 1].den !== b.den;
       const attrs: string[] = [];
       if (!bi) attrs.push(el("divisions", String(DIVISIONS)));
-      if (keyNew) attrs.push(el("key", [el("fifths", String(fifthsOf(key))), el("mode", key.mode)]));
+      // Een percussiebalk heeft geen voortekening: één keer fifths 0.
+      const perc = staves[0]?.clef === "perc";
+      if (keyNew && !(perc && bi)) attrs.push(el("key", perc ? el("fifths", "0") : [el("fifths", String(fifthsOf(key))), el("mode", key.mode)]));
       if (meterNew) attrs.push(el("time", [el("beats", String(b.num)), el("beat-type", String(b.den))]));
       if (!bi) {
         if (all.length > 1) attrs.push(el("staves", String(all.length)));
@@ -247,16 +255,20 @@ export function writeMusicXml(inp: XmlIn): string {
               out.push(
                 el("note", [
                   j ? "<chord/>" : "",
-                  el("pitch", [el("step", LETTERS[h.spelled.letter]), h.spelled.alter ? el("alter", String(h.spelled.alter)) : "", el("octave", String(h.spelled.octave))]),
+                  h.drum
+                    ? el("unpitched", [el("display-step", LETTERS[h.spelled.letter]), el("display-octave", String(h.spelled.octave))])
+                    : el("pitch", [el("step", LETTERS[h.spelled.letter]), h.spelled.alter ? el("alter", String(h.spelled.alter)) : "", el("octave", String(h.spelled.octave))]),
                   el("duration", dur(e.len)),
                   ties,
+                  h.drum ? `<instrument id="P${pi + 1}-I${h.pitch + 1}"/>` : "",
                   el("voice", voice),
                   el("type", typeOf(e.dur)),
                   isDotted(e.dur) ? "<dot/>" : "",
                   h.acc ? el("accidental", ACC[h.acc]) : "",
                   e.tuplet !== undefined ? el("time-modification", [el("actual-notes", "3"), el("normal-notes", "2")]) : "",
+                  h.drum && NOTEHEAD[h.drum.head] ? el("notehead", NOTEHEAD[h.drum.head]) : "",
                   staffTag,
-                  notationsOf(tied, pos, j === 0 && !e.cont && !isTab ? markOf(h.id) : null),
+                  notationsOf(tied, pos, j === 0 && !e.cont && !isTab ? markOf(h.id) : null, !!h.drum?.open && !e.cont),
                   !e.cont && !isTab ? (lyricOf.get(h.id) ?? "") : "",
                 ], n?.vel && n.vel !== 90 && !e.cont ? ` dynamics="${Math.round((n.vel / 90) * 10000) / 100}"` : ""),
               );
@@ -271,6 +283,20 @@ export function writeMusicXml(inp: XmlIn): string {
   // Het MIDI-instrument (1 is de vleugel, 26 de staalsnarige gitaar, 34 de basgitaar), zodat een ander programma
   // het juiste geluid kiest.
   const list = inp.parts.map((p, pi) => {
+    if (effectiveStaff(p.score) === "drums") {
+      // Een instrument per klank, op kanaal 10 met zijn GM-noot (midi-unpitched telt vanaf 1).
+      const used = [...new Set(p.notes.map((n) => n.pitch))].sort((a, b) => a - b);
+      const ids = used.map((m) => `P${pi + 1}-I${m + 1}`);
+      return el(
+        "score-part",
+        [
+          el("part-name", esc(p.name)),
+          ...used.map((m, k) => el("score-instrument", el("instrument-name", esc(DRUM_NAMES[m] ?? `Drum ${m}`)), ` id="${ids[k]}"`)),
+          ...used.map((m, k) => el("midi-instrument", [el("midi-channel", "10"), el("midi-unpitched", String(m + 1))], ` id="${ids[k]}"`)),
+        ],
+        ` id="P${pi + 1}"`,
+      );
+    }
     const inst = p.score?.tab ? (tuningById(p.score.tuning ?? defaultTuning(p.score.staff)).instrument === "bass" ? 34 : 26) : 1;
     const id = `P${pi + 1}-I1`;
     return el(
@@ -361,6 +387,7 @@ const staffOfClefs = (clefs: { sign: string; oct: number }[]): StaffKind | undef
   if (!c) return undefined;
   if (c.sign === "G") return c.oct === -1 ? "guitar" : "treble";
   if (c.sign === "F") return c.oct === -1 ? "bassGuitar" : "bass";
+  if (c.sign === "percussion") return "drums";
   return undefined;
 };
 
@@ -369,7 +396,12 @@ export function readMusicXml(src: string): XmlOut {
   const root = parseXml(withText(src));
   if (root.tag !== "score-partwise") throw new Error(root.tag === "score-timewise" ? "score-timewise is not supported" : "not MusicXML");
   const names = new Map<string, string>();
-  for (const sp of kids(kid(root, "part-list"), "score-part")) names.set(sp.a.id, text(kid(sp, "part-name")) || sp.a.id);
+  // Drums: de GM-noot per instrument (midi-unpitched telt vanaf 1).
+  const unpitched = new Map<string, number>();
+  for (const sp of kids(kid(root, "part-list"), "score-part")) {
+    names.set(sp.a.id, text(kid(sp, "part-name")) || sp.a.id);
+    for (const mi of kids(sp, "midi-instrument")) if (kid(mi, "midi-unpitched")) unpitched.set(mi.a.id, numOf(kid(mi, "midi-unpitched")) - 1);
+  }
   const title = text(kid(kid(root, "work"), "work-title")) || text(kid(root, "movement-title")) || undefined;
   const out: XmlOut = { title, meters: [], keys: [], parts: [] };
 
@@ -448,13 +480,15 @@ export function readMusicXml(src: string): XmlOut {
             far = Math.max(far, pos);
           }
           const p = kid(c, "pitch");
-          if (!p) continue;
-          const step = text(kid(p, "step")).toUpperCase();
+          const un = kid(c, "unpitched");
+          if (!p && !un) continue;
+          const step = text(kid(p ?? un, p ? "step" : "display-step")).toUpperCase();
           const letter = LETTERS.indexOf(step);
           if (letter < 0) continue;
-          const alter = Math.round(numOf(kid(p, "alter")));
-          const octave = numOf(kid(p, "octave"), 4);
-          const pitch = (octave + 1) * 12 + LETTER_PC[letter] + alter;
+          const alter = p ? Math.round(numOf(kid(p, "alter"))) : 0;
+          const octave = numOf(kid(p ?? un, p ? "octave" : "display-octave"), 4);
+          // Een drumnoot: de GM-noot van zijn instrument, anders de klank op die plek van de balk (0 is E4).
+          const pitch = p ? (octave + 1) * 12 + LETTER_PC[letter] + alter : (unpitched.get(kid(c, "instrument")?.a.id ?? "") ?? drumAtStep(octave * 7 + letter - 30));
           const voice = text(kid(c, "voice")) || "1";
           const staffNo = numOf(kid(c, "staff"), 1);
           if (!firstVoice.has(staffNo)) firstVoice.set(staffNo, voice);
@@ -483,7 +517,7 @@ export function readMusicXml(src: string): XmlOut {
             start: q(start),
             length: q(d),
             vel: Number.isFinite(dyn) && dyn > 0 ? Math.max(1, Math.min(127, Math.round((dyn / 100) * 90))) : 90,
-            spell: letter,
+            ...(p ? { spell: letter } : {}),
             ...(s > 0 && f >= 0 ? { tab: { s, f } } : {}),
             ...(second ? { voice: 2 } : {}),
             ...(lyTxt ? { lyric: lySyl === "begin" || lySyl === "middle" ? `${lyTxt}-` : lyTxt } : {}),

@@ -4,7 +4,7 @@ export const SC = {
   score: "Score",
   roll: "Piano roll",
   staff: "Staff",
-  staffs: { auto: "Auto", treble: "Treble", bass: "Bass", grand: "Piano", guitar: "Guitar", bassGuitar: "Bass guitar" } as Record<string, string>,
+  staffs: { auto: "Auto", treble: "Treble", bass: "Bass", grand: "Piano", guitar: "Guitar", bassGuitar: "Bass guitar", drums: "Drums" } as Record<string, string>,
   display: "Display quantize",
   triplets: "Triplets",
   clean: "Clean lengths",

@@ -31,14 +31,14 @@ export function readGuitarPro(bytes: Uint8Array): XmlOut {
   });
   let seq = 0;
   for (const track of score.tracks) {
-    // Drums lezen we (nog) niet: die hebben geen toonhoogte maar een klank per noot.
-    if (track.staves.some((s) => s.isPercussion)) continue;
+    // Drums: alphaTab geeft van een drumnoot de GM-noot van zijn klank als `realValue` (stap 9 van docs/notatie.md).
+    const perc = track.staves.some((s) => s.isPercussion);
     const notes: XmlNote[] = [];
     const mine = new Map<unknown, XmlNote>();
     let tabStaff: (typeof track.staves)[number] | null = null;
     for (const staff of track.staves) {
       // Guitar Pro geeft elke balk een stemming (ook een piano); tab is het alleen als hij getoond wordt.
-      const strings = staff.isStringed && staff.showTablature ? staff.tuning : [];
+      const strings = !perc && staff.isStringed && staff.showTablature ? staff.tuning : [];
       if (strings.length && !tabStaff) tabStaff = staff;
       for (const bar of staff.bars)
         bar.voices.forEach((voice, vi) => {
@@ -76,7 +76,8 @@ export function readGuitarPro(bytes: Uint8Array): XmlOut {
     }
     if (!notes.length) continue;
     const sc: TrackScore = {};
-    if (tabStaff) {
+    if (perc) sc.staff = "drums";
+    else if (tabStaff) {
       const strings = tabStaff.tuning;
       sc.staff = Math.min(...strings) < 36 ? "bassGuitar" : "guitar";
       sc.tab = "with";

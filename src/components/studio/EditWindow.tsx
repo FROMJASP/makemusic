@@ -3942,10 +3942,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       let target = tracksOf(d).find((t) => t.id === trackId);
       parts.forEach((part, k) => {
         const score = Object.keys(part.score).length ? part.score : undefined;
-        if (k > 0 || !hasRegions(target)) {
+        // Een drumpartij (percussiebalk) speelt op de drumkit; een spoor met een ander instrument krijgt hem niet.
+        const kit = part.score.staff === "drums";
+        if (k > 0 || !hasRegions(target) || (kit && !playsKit(target!, d))) {
           const list = tracksOf(d);
           const at2 = target ? list.indexOf(target) + 1 : list.length;
-          const fresh: TrackSpec = { id: crypto.randomUUID(), name: part.name, channel: 0, armed: false, instrument: { ...DEFAULT_INSTRUMENT }, ...(score ? { score } : {}) };
+          const fresh: TrackSpec = {
+            id: crypto.randomUUID(),
+            name: part.name,
+            channel: 0,
+            armed: false,
+            ...(kit ? { instrument: { type: "drums" }, drums: defaultKit("Pattern 1") } : { instrument: { ...DEFAULT_INSTRUMENT } }),
+            ...(score ? { score } : {}),
+          };
           d.tracks = [...list.slice(0, at2), fresh, ...list.slice(at2)];
           target = fresh;
         } else if (score && !target!.score) {

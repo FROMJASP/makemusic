@@ -9,16 +9,19 @@ import type { TimeMap } from "../tempoMap";
 import { signatureAlters, type Spelled } from "./spell";
 import type { ScoreBar } from "./rhythm";
 
-/** Sleutels: G, F, en voor gitaar en basgitaar dezelfde met een 8 eronder (klinkt een octaaf lager dan genoteerd). */
-export type Clef = "treble" | "bass" | "treble8vb" | "bass8vb";
+/**
+ * Sleutels: G, F, en voor gitaar en basgitaar dezelfde met een 8 eronder (klinkt een octaaf lager dan genoteerd).
+ * `perc` is de percussiesleutel: plekken zoals op de G-sleutel, maar elke plek is een klank (drums.ts), geen toon.
+ */
+export type Clef = "treble" | "bass" | "treble8vb" | "bass8vb" | "perc";
 
 /** Wat een spoor laat zien: één balk (automatisch of vast), twee voor piano, of gitaar en basgitaar. */
-export type StaffKind = "auto" | "treble" | "bass" | "grand" | "guitar" | "bassGuitar";
+export type StaffKind = "auto" | "treble" | "bass" | "grand" | "guitar" | "bassGuitar" | "drums";
 
 /** Diatonisch nummer (octaaf * 7 + letter) van de onderste lijn, zoals genoteerd. */
-const BOTTOM: Record<Clef, number> = { treble: 4 * 7 + 2, bass: 2 * 7 + 4, treble8vb: 4 * 7 + 2, bass8vb: 2 * 7 + 4 };
+const BOTTOM: Record<Clef, number> = { treble: 4 * 7 + 2, bass: 2 * 7 + 4, treble8vb: 4 * 7 + 2, bass8vb: 2 * 7 + 4, perc: 4 * 7 + 2 };
 /** Hoeveel octaven hoger genoteerd dan het klinkt. */
-export const CLEF_SHIFT: Record<Clef, number> = { treble: 0, bass: 0, treble8vb: 1, bass8vb: 1 };
+export const CLEF_SHIFT: Record<Clef, number> = { treble: 0, bass: 0, treble8vb: 1, bass8vb: 1, perc: 0 };
 
 /** Een gespelde noot (zoals hij klinkt) op de balk. */
 export function staffStep(s: Spelled, clef: Clef): number {
@@ -52,6 +55,8 @@ export function clefsFor(kind: StaffKind | undefined, pitches: number[]): Clef[]
       return ["treble8vb"];
     case "bassGuitar":
       return ["bass8vb"];
+    case "drums":
+      return ["perc"];
     default: {
       if (!pitches.length) return ["treble"];
       const avg = pitches.reduce((a, b) => a + b, 0) / pitches.length;
@@ -65,6 +70,8 @@ export const GRAND_SPLIT = 60;
 
 /** Plekken van de voortekening op de balk, in volgorde (kruisen F C G D A E B, mollen B E A D G C F). */
 export function keySigSteps(key: Key, clef: Clef): { steps: number[]; sharps: boolean } {
+  // Een percussiebalk heeft geen voortekening.
+  if (clef === "perc") return { steps: [], sharps: false };
   const alters = signatureAlters(key);
   const sharps = alters.some((a) => a > 0);
   const order = sharps ? [3, 0, 4, 1, 5, 2, 6] : [6, 2, 5, 1, 4, 0, 3];

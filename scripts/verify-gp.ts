@@ -86,6 +86,16 @@ check("dynamiek terug zonder tab", read.parts[0].notes.map((n) => n.vel), [49, 4
 read = readGuitarPro(gp([{ id: "v", name: "Voice", notes: [nt("a", 67, 0, 1), nt("b", 67, 1, 1), nt("c", 69, 2, 1), nt("c2", 60, 2, 1), nt("d", 67, 3, 1)].map((n) => ({ ...n, ...({ a: { lyric: "Hap-" }, b: { lyric: "py" }, c: { lyric: "birth-" }, d: { lyric: "day" } } as Record<string, { lyric: string }>)[n.id] })) }]));
 check("liedtekst terug", read.parts[0].notes.map((n) => [n.pitch, n.lyric ?? null]), [[67, "Hap-"], [67, "py"], [60, null], [69, "birth-"], [67, "day"]]);
 
+// 11. Drums heen en terug: hihat op elke tel (de laatste open), snare op 2 en 4, bassdrum een halve, in maat 2 een hele
+// crash. Een percussiebalk; de voeten in stem 2.
+read = readGuitarPro(
+  gp([{ id: "d", name: "Drums", score: { staff: "drums" }, notes: [nt("k", 36, 0, 2), nt("h0", 42, 0, 1), nt("h1", 42, 1, 1), nt("h2", 42, 2, 1), nt("h3", 46, 3, 1), nt("s1", 38, 1, 1), nt("s3", 38, 3, 1), nt("c", 49, 4, 4)] }]),
+);
+check("drums terug", [read.parts[0].score, read.parts[0].notes.map((n) => [n.pitch, n.start, n.length, n.voice ?? 1])], [
+  { staff: "drums" },
+  [[36, 0, 2, 2], [42, 0, 1, 1], [38, 1, 1, 1], [42, 1, 1, 1], [42, 2, 1, 1], [38, 3, 1, 1], [46, 3, 1, 1], [49, 4, 4, 1]],
+]);
+
 if (failures) {
   console.log(`\ngp: ${failures} FOUT`);
   process.exit(1);

@@ -134,7 +134,7 @@ Guitar Pro (alphaTab) kent alleen de tekst per slag: het streepje gaat in de tek
 
 ## Afdrukken en PDF
 
-Titelmenu "Print score…" (`ScorePrint.tsx`): alle partijen met noten (MIDI-blokken zonder drumkit, via `songToXml`)
+Titelmenu "Print score…" (`ScorePrint.tsx`): alle partijen met noten (MIDI-blokken en drumkits, via `songToXml`)
 als één doorlopend blok per partij, tot de laatste maat met muziek. A4 staand, marges 15 mm, schaal 0,7 (een
 notenbalk ruim 7 mm). De titel van het project boven de eerste partij, elke partij op een nieuwe pagina met zijn naam.
 Maten per regel (`breakSystems` in `src/lib/notation/pages.ts`): een maat is vaste ruimte (sleutel en voortekening aan
@@ -145,6 +145,28 @@ een systeem breekt niet, een partij begint op een nieuwe pagina). ScoreEditor te
 (alleen die maten, eigen ruimte, geen knoppen). In de app opent het commando `print_window` (`WebviewWindow::print`) het
 printvenster van het systeem, met "Bewaar als PDF"; een oudere app of de browser `window.print`. Nog niet: een partituur
 met alle partijen onder elkaar in één systeem, paginanummers.
+
+## Drums
+
+Een percussiebalk (`Clef` `perc`, `StaffKind` `drums`): plekken zoals op de G-sleutel, maar elke plek is een klank uit
+de General MIDI-map, met de kop en plek die Guitar Pro, MuseScore en Sibelius standaard gebruiken
+(`src/lib/notation/drums.ts`, `DRUM_PLACES`): bassdrum F4 (35, 36), snare en side stick C5, toms G4 A4 B4 D5 E5,
+hihat G5 met een x (open: een rondje erboven), hihat met de voet D4 met een x, ride F5 met een x (bell een ruit),
+crash A5 met een x, china en splash B5. Een klank zonder plek staat in het midden met een x. Geen voortekening en
+geen voortekens. De voeten (bassdrum, hihat met de voet) in stem 2 met de steeltjes omlaag, de handen in stem 1
+omhoog; een eigen keuze per noot (`Note.voice`) geldt ook hier. Een maat met alleen handen houdt de steeltjes
+omhoog, ook boven de middelste lijn.
+
+Een spoor met de drumkit krijgt de percussiebalk vanzelf (knop Drums in de kop kiest hem ook). Klikken op de balk
+zet de klank van die plek (`drumAtStep`; tussen twee plekken de hogere), pijl op en neer gaat naar de volgende plek
+met een klank (`drumStepMove`), slepen ook.
+
+MusicXML: percussiesleutel, `<unpitched>` met de plek, per klank een `<score-instrument>` en `<midi-instrument>`
+op kanaal 10 met `<midi-unpitched>` (GM-noot plus een), de kop in `<notehead>` (x, circle-x, diamond) en de open
+hihat als `<technical><open/>`. Lezen neemt de GM-noot van het instrument, anders de klank op die plek. Guitar Pro:
+alphaTab geeft per drumnoot de GM-noot van zijn articulatie; schrijven gaat via ons MusicXML. Export en afdrukken
+nemen een drumkit mee, met zijn patroonblokken (elke slag een zestiende). Een geïmporteerde drumpartij komt op een
+spoor met de drumkit (een nieuw spoor als het doelspoor een ander instrument heeft).
 
 ## Tab
 
@@ -172,7 +194,8 @@ met alle partijen onder elkaar in één systeem, paginanummers.
 
 - **MusicXML 4.0** (W3C Community Final Specification Agreement: vrij te implementeren; gebouwd, zie CLAUDE.md).
   Eigen schrijver en lezer (`src/lib/notation/musicxml.ts`, de XML-lezer van `dawproject.ts`; tekst van bladeren via
-  `withText`). Export (titelmenu, "Export as MusicXML…"): een part per spoor met MIDI-blokken (geen drumkit), precies
+  `withText`). Export (titelmenu, "Export as MusicXML…"): een part per spoor met MIDI-blokken (een drumkit als
+  percussiebalk, zie Drums), precies
   zoals de editor het tekent (`buildScore`: spelling, weergave-kwantiseren, bogen, rusten, triolen), `divisions` 48
   (dekt 1/64, triolen tot 1/32 en punten), sleutel, voortekening en maatsoort met hun wisselingen, tempo (geen ramps),
   aanslag als `dynamics`, het MIDI-instrument (vleugel, gitaar, bas). Tab als een eigen TAB-balk onder de notenbalk,
@@ -194,7 +217,7 @@ met alle partijen onder elkaar in één systeem, paginanummers.
   toonsoort, piano naast gitaar). Gebouwd in `src/lib/notation/gp.ts`: lezen zet het model van alphaTab om naar
   dezelfde parts als MusicXML (alphaTab telt snaar 1 als de laagste; tab alleen als de balk hem toont, want Guitar Pro
   geeft elke balk een stemming), schrijven gaat via ons MusicXML (alphaTab leest het, notenbalk plus TAB-balk wordt
-  één gitaarbalk, `Gp7Exporter`). Drums uit Guitar Pro lezen we nog niet. De vermelding "alphaTab.net" geldt voor
+  één gitaarbalk, `Gp7Exporter`). Drums: zie Drums. De vermelding "alphaTab.net" geldt voor
   partituren die alphaTab tekent; wij gebruiken alleen de lezer en schrijver.
 
 ## Stappen
@@ -211,5 +234,6 @@ met alle partijen onder elkaar in één systeem, paginanummers.
 7. Dynamiek, articulaties en liedtekst (gebouwd). Tests: `verify-dynamics.ts`, `verify-lyrics.ts`, `verify-musicxml.ts`,
    `verify-gp.ts`, headless `dynamics.mjs` en `lyrics.mjs`.
 8. Afdrukken en PDF (gebouwd). Tests: `verify-pages.ts`, headless `print.mjs`.
-9. Drums uit Guitar Pro en MusicXML (percussiebalk, GM-map) en drumnotatie in de editor.
+9. Drums uit Guitar Pro en MusicXML (percussiebalk, GM-map) en drumnotatie in de editor (gebouwd). Tests:
+   `verify-drumscore.ts`, `verify-musicxml.ts`, `verify-gp.ts`, headless `drumscore.mjs`.
 10. Waarschuwingsvoortekens en schuine waardestrepen.

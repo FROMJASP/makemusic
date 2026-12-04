@@ -18,6 +18,7 @@ import { SC } from "@/i18n/score";
 import { PR } from "@/i18n/pianoroll";
 import { ContextMenu, useContextMenu, type MenuItem } from "./ContextMenu";
 import { clipBars, keySigSteps, ledgers, pitchAtStep, type Clef, type StaffKind } from "@/lib/notation/layout";
+import { drumAtStep, drumPlace, drumStepMove } from "@/lib/notation/drums";
 import { buildScore, moveDiatonic, Q_CHOICES, scoreSettings, type StaffEvent, type TrackScore } from "@/lib/notation/score";
 import { spellPitch, spelledName, withLetter } from "@/lib/notation/spell";
 import { assignTab, defaultTuning, effectiveStaff, MAX_FRET, otherString, stringPitches } from "@/lib/notation/tab";
@@ -42,6 +43,7 @@ const GLYPH = {
   treble8vb: "",
   bass: "",
   bass8vb: "",
+  perc: "\ue069",
   whole: "",
   half: "",
   black: "",
@@ -72,7 +74,13 @@ const levels = (d: number) => {
   const b = baseOf(d);
   return b <= 0.125 + 1e-6 ? 3 : b <= 0.25 + 1e-6 ? 2 : b <= 0.5 + 1e-6 ? 1 : 0;
 };
-const clefStep = (c: Clef) => (c === "bass" || c === "bass8vb" ? 6 : 2);
+const clefStep = (c: Clef) => (c === "bass" || c === "bass8vb" ? 6 : c === "perc" ? 4 : 2);
+/** Koppen van drumklanken (SMuFL): hele, halve, zwarte. */
+const DRUM_HEAD: Record<string, [string, string, string]> = {
+  x: ["\ue0a7", "\ue0a8", "\ue0a9"],
+  circleX: ["\ue0b3", "\ue0b3", "\ue0b3"],
+  diamond: ["\ue0d8", "\ue0d9", "\ue0db"],
+};
 /** Lengte per cijfertoets, zoals Dorico: 7 hele, 6 halve, 5 kwart, 4 achtste, 3 zestiende, 2 32ste. */
 const LEN_KEYS: Record<string, number> = { "7": 4, "6": 2, "5": 1, "4": 0.5, "3": 0.25, "2": 0.125 };
 
@@ -150,7 +158,10 @@ export function ScoreEditor({
   const tabMode = score.tab;
   const tuning = score.tuning ?? defaultTuning(score.staff);
   // Met tab en een balk op Auto: de sleutel van het instrument (gitaar en bas klinken een octaaf lager), zoals Guitar Pro.
-  const staffKind = effectiveStaff(score);
+  // Een spoor met de drumkit: een percussiebalk (stap 9), tenzij er zelf een balk gekozen is.
+  const kit = track.instrument?.type === "drums" || track.kind === "drums";
+  const staffKind = kit && !score.staff ? "drums" : effectiveStaff(score);
+  const drums = staffKind === "drums";
   const staves = buildScore(scoreIn, bars, keyAt, staffKind, set, { voices: score.voices });
   const strings = stringPitches(tuning);
   const capo = score.capo ?? 0;
@@ -324,7 +335,8 @@ export function ScoreEditor({
     const p = svgPoint(e);
     const q = Math.max(from, Math.floor(qOfX(p.x) / set.q + 1e-6) * set.q);
     const step = Math.round(8 - ((p.y - TOP - staff * gap) * 2) / SP);
-    const n: Note = { id: noteId(), pitch: Math.max(0, Math.min(127, pitchAtStep(step, clef, keyAt(q)))), start: q, length: lastLen.current, vel: 100 };
+    const pitch = clef === "perc" ? drumAtStep(step) : pitchAtStep(step, clef, keyAt(q));
+    const n: Note = { id: noteId(), pitch: Math.max(0, Math.min(127, pitch)), start: q, length: lastLen.current, vel: 100 };
     setSel(new Set([n.id]));
     commit([...clip.notes, n]);
   };
@@ -340,7 +352,7 @@ export function ScoreEditor({
       drag.orig.map((n) => {
         if (!drag.ids.has(n.id)) return n;
         const start = Math.max(0, n.start + dq);
-        const pitch = steps ? moveDiatonic(n.pitch, steps, keyAt(n.start), keyAt(start), n.spell) : n.pitch;
+        const pitch = !steps ? n.pitch : drums ? drumAtStep(drumPlace(n.pitch).step + steps) : moveDiatonic(n.pitch, steps, keyAt(n.start), keyAt(start), n.spell);
         return pitch !== n.pitch ? { ...unspell(n), start, pitch } : { ...n, start };
       }),
     );
@@ -385,6 +397,7 @@ export function ScoreEditor({
       const d = e.key === "ArrowUp" ? 1 : -1;
       edit((n) => {
         const rest = unspell(n);
+        if (drums && !mod && !e.altKey) return { ...rest, pitch: drumStepMove(n.pitch, d) };
         if (mod) return { ...rest, pitch: n.pitch + 12 * d };
         if (e.altKey) return { ...rest, pitch: n.pitch + d };
         return { ...rest, pitch: moveDiatonic(n.pitch, d, keyAt(n.start), keyAt(n.start), n.spell) };
@@ -783,7 +796,8 @@ export function ScoreEditor({
     }
     for (const g of groups.values()) {
       const all = g.flatMap((e) => e.heads.map((h) => h.step));
-      const down = g[0].voice ? g[0].voice === 2 : (Math.min(...all) + Math.max(...all)) / 2 >= 4;
+      // Drums met één stem: altijd omhoog (de handen).
+      const down = g[0].voice ? g[0].voice === 2 : drums ? false : (Math.min(...all) + Math.max(...all)) / 2 >= 4;
       let end = down ? -Infinity : Infinity;
       for (const e of g) {
         const G = geo.get(e)!;
@@ -836,7 +850,8 @@ export function ScoreEditor({
       }
       const G = geo.get(e)!;
       const bv = baseOf(e.dur);
-      const glyph = bv >= 4 - 1e-6 ? GLYPH.whole : bv >= 2 - 1e-6 ? GLYPH.half : GLYPH.black;
+      const shape = bv >= 4 - 1e-6 ? 0 : bv >= 2 - 1e-6 ? 1 : 2;
+      const plain = [GLYPH.whole, GLYPH.half, GLYPH.black][shape];
       const hw = bv >= 4 - 1e-6 ? 1.69 * SP : HEAD;
       // Voortekens van boven naar beneden, elk een kolom verder naar links.
       let col = 0;
@@ -855,10 +870,11 @@ export function ScoreEditor({
             data-n={spelledName(h.spelled)}
             data-acc={h.acc ?? ""}
             data-voice={e.voice ?? ""}
+            data-drum={h.drum?.head ?? ""}
             x={hx}
             y={yOf(si, h.step)}
           >
-            {glyph}
+            {h.drum && h.drum.head !== "normal" ? DRUM_HEAD[h.drum.head][shape] : plain}
           </text>,
           // Klikvlak zo groot als de kop: het tekstvak van een glyph is veel hoger en ving klikken op andere koppen.
           <rect
@@ -874,6 +890,11 @@ export function ScoreEditor({
           />,
         );
         if (isDotted(e.dur)) drawn.push(<text key={`d${key}:${h.id}`} className="scg" x={x + hw + 0.4 * SP} y={yOf(si, h.step % 2 === 0 ? h.step + 1 : h.step)}>{GLYPH.dot}</text>);
+      }
+      // Open hihat: een rondje boven de noot, boven het steeltje als dat omhoog staat.
+      if (!e.cont && e.heads.some((h) => h.drum?.open)) {
+        const top = Math.min(yOf(si, 10), yOf(si, G.hi) - SP, G.down ? Infinity : G.end - 0.4 * SP);
+        drawn.push(<text key={`op${key}`} className="scg small" data-open="1" x={x + hw / 2} y={top} textAnchor="middle">{"\ue5e7"}</text>);
       }
       // Articulatie (stap 7): aan de kant van de kop, weg van het steeltje; marcato altijd erboven.
       const mk = e.cont ? null : markOf(e.heads[0].id);
@@ -911,7 +932,7 @@ export function ScoreEditor({
     });
   }
 
-  const STAFFS: StaffKind[] = ["auto", "treble", "bass", "grand", "guitar", "bassGuitar"];
+  const STAFFS: StaffKind[] = ["auto", "treble", "bass", "grand", "guitar", "bassGuitar", "drums"];
   const Q_LABEL: Record<number, string> = { 1: "1/4", 0.5: "1/8", 0.25: "1/16", 0.125: "1/32" };
 
   if (print) {
