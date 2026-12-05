@@ -1,5 +1,5 @@
-import { RemoteMix } from "@/components/studio/RemoteMix";
+import { OldMixer } from "@/components/studio/OldMixer";
 
 export default function Page() {
-  return <RemoteMix lang="en" />;
+  return <OldMixer />;
 }

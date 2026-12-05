@@ -1,7 +1,8 @@
-// Het Mix-venster in een eigen venster (voor een tweede scherm). Het hoofdvenster
-// blijft de baas over het project: het stuurt de stand van de stroken en de
-// meters, het losse venster stuurt terug wat je doet. In de app via Tauri-events
-// (die bereiken elk venster), in de browser via een BroadcastChannel.
+// Het kanaal tussen de vensters van een project (`openLink`, gebruikt door winLink.ts) en de stroken en
+// handelingen die telefoon, tablet en MIDI-bediening met het hoofdvenster delen (`RemoteStrip`, `MixAction`).
+// Het oude losse Mix-venster dat hier begon (/studio/mixer, RemoteMix) is sinds 0.207.0 weg: New Mix window
+// is het volledige volgvenster. In de app via Tauri-events (die bereiken elk venster), in de browser via een
+// BroadcastChannel.
 
 import { hasEngine } from "./engine";
 
@@ -61,39 +62,10 @@ export type MixAction =
   | { kind: "instrument"; id: string }
   | { kind: "send"; id: string; op: import("@/components/studio/sendMenu").SendOp }
   | { kind: "cmd"; cmd: string }
-  /** Een insertmenu vragen (add: een effect erbij; fx: het menu van een effect) en een regel kiezen. */
-  | { kind: "menu"; id: string; which: "add" | "fx" | "track" | "inst" | "out"; fx?: string; req: number }
-  | { kind: "pick"; id: string; which: "add" | "fx" | "track" | "inst" | "out"; fx?: string; index: number }
-  /** Een effect bijwerken (null: weghalen) vanuit het effectvenster in het losse venster. */
+  /** Een effect bijwerken (null: weghalen), bijvoorbeeld een knop via MIDI-bediening. */
   | { kind: "fxSet"; id: string; fx: string; effect: import("./effects").Effect | null };
 
-export type MixMsg =
-  | { t: "hello"; song: string }
-  /** Elke seconde vanuit het losse venster: zolang dit komt, staat het open. */
-  | { t: "ping"; song: string }
-  | { t: "bye"; song: string }
-  /** Vanuit het hoofdvenster: het losse venster gaat dicht (de Mix komt terug). */
-  | { t: "close"; song: string }
-  | { t: "state"; song: string; title: string; strips: RemoteStrip[]; recording: boolean }
-  | { t: "meters"; song: string; m: Record<string, number[]>; at?: [number, boolean] }
-  | { t: "action"; song: string; a: MixAction }
-  /** Het antwoord op een menuvraag: de regels, in dezelfde volgorde als hier. */
-  | { t: "menu"; song: string; req: number; items: RemoteItem[] };
-
-const EVENT = "ohmydaw-mix";
 const me = Math.random().toString(36).slice(2);
-
-export interface MixLink {
-  send(msg: MixMsg): void;
-  /** Sturen en wachten tot het weg is (voor het afscheid vlak voor het sluiten). */
-  sendNow(msg: MixMsg): Promise<void>;
-  close(): void;
-}
-
-/** Luisteren en sturen; berichten van dit venster zelf komen niet terug. */
-export function openMixLink(onMsg: (msg: MixMsg) => void): MixLink {
-  return openLink<MixMsg>(EVENT, onMsg);
-}
 
 /** Een ander kanaal voor alle vensterberichten: de tablet zet hier de WebSocket van Remote (remoteLink.ts). */
 export interface LinkTransport {
@@ -149,24 +121,4 @@ export function openLink<T>(event: string, onMsg: (msg: T) => void): { send(msg:
     sendNow: async (msg) => ch.postMessage(msg),
     close: () => ch.close(),
   };
-}
-
-/** Het losse venster openen (of naar voren halen). */
-export async function openMixWindow(song: string, title: string): Promise<void> {
-  const url = `${window.location.origin}/studio/mixer?song=${encodeURIComponent(song)}`;
-  if (!hasEngine()) {
-    window.open(url, `ohmydaw-mix-${song}`, "popup,width=1180,height=720");
-    return;
-  }
-  const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
-  const existing = await WebviewWindow.getByLabel("mix");
-  if (existing) {
-    await existing.setFocus();
-    return;
-  }
-  const w = new WebviewWindow("mix", { url, title, width: 1180, height: 720, minWidth: 480, minHeight: 360, acceptFirstMouse: true });
-  await new Promise<void>((resolve, reject) => {
-    void w.once("tauri://created", () => resolve());
-    void w.once("tauri://error", (e) => reject(new Error(String(e.payload))));
-  });
 }

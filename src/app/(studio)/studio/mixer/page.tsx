@@ -1,8 +1,6 @@
-import { getLang } from "@/i18n/server";
-import { RemoteMix } from "@/components/studio/RemoteMix";
+import { OldMixer } from "@/components/studio/OldMixer";
 
-/** Het Mix-venster als los venster, voor een tweede scherm. Het project zelf staat in het hoofdvenster. */
-export default async function MixerPage() {
-  const lang = await getLang();
-  return <RemoteMix lang={lang} />;
+/** Het oude losse Mix-venster: stuurt door naar New Mix window (zie OldMixer). */
+export default function MixerPage() {
+  return <OldMixer />;
 }

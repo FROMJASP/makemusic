@@ -1,5 +1,5 @@
 // Modulatoren in het losse Mix-venster (docs/modulators.md): een LFO op pan in het hoofdvenster, en de pan-knop van
-// dezelfde strook in /studio/mixer draait mee met de cursor (-0,8 op een kwart maat, +0,8 op driekwart). Zonder geluid.
+// dezelfde strook in het Mix-venster (New Mix window) draait mee met de cursor (-0,8 op een kwart maat, +0,8 op driekwart). Zonder geluid.
 // node .qa-out/site/modremote.mjs [basis-url]   (DEVLOG=1 maakt public/devlog/modremote.jpg)
 import { chromium } from "playwright";
 import { writeFileSync, mkdtempSync } from "node:fs";
@@ -84,7 +84,7 @@ ok("knop beweegt mee", Math.abs(a1 + 108) < 3 && Math.abs(a2 - 108) < 3, `${a1} 
 const song = p.url().split("/").pop().split("?")[0];
 const r = await ctx.newPage();
 r.on("pageerror", (e) => console.log("FOUT los venster", e.message));
-await r.goto(`${BASE}/studio/mixer?song=${song}`, { waitUntil: "networkidle" });
+await r.goto(`${BASE}/studio/window?song=${song}&win=mix-2`, { waitUntil: "networkidle" });
 await r.waitForSelector(".mixer .strip", { timeout: 15000 });
 await r.addStyleTag({ content: "nextjs-portal{display:none!important}" });
 const strip = r.locator(".mixer .strip", { has: r.locator(".plate span", { hasText: /^Guitar$/ }) }).first();

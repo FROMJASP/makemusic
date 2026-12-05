@@ -185,9 +185,11 @@ nooit een tweede.
   strook een instrument heeft (dan bij allemaal, zodat de vakken gelijk lopen). Klik: plug-in-venster of drumsequencer
   (`instrumentClick`), anders het menu (`instrumentItems`); rechtsklik kiest een ander. De ingang toont dan MIDI.
   Los Mix-venster: `RemoteStrip.instrument` (`opens`), actie `instrument`, menu `which: "inst"`. Test: `toolbar3.mjs`.
-- **Los Mix-venster** (tweede scherm, vanaf 0.10.0; sinds 0.206.0 opent niets het meer: "Mix in own window" en "New Mix window"
-  waren twee namen voor hetzelfde, nu is er alleen New Mix window, het volledige volgvenster; `/studio/mixer` en `RemoteMix`
-  staan er nog voor een venster dat al open was, `mixLink` blijft voor tablet en Remote): knop naast Edit|Mix opende
+- **Los Mix-venster** (tot 0.206.0; sinds 0.207.0 weg: `RemoteMix.tsx` en het sturen van `state` en `meters` in EditWindow
+  bestaan niet meer, New Mix window is het enige Mix-venster. `/studio/mixer` toont `OldMixer.tsx`: in de app sluit het
+  venster zich, in de browser gaat het naar `/studio/window?song=&win=mix-2`. Van `mixLink.ts` blijven `openLink`,
+  `setLinkTransport`, `RemoteStrip` en `MixAction` voor tablet, Remote en MIDI. Tests `remotefx.mjs`, `sends.mjs`,
+  `modremote.mjs` openen New Mix window. Hieronder hoe het was): knop naast Edit|Mix opende
   `/studio/mixer?song=` (`RemoteMix.tsx`) als Tauri-venster `mix` (in de browser een
   popup). `src/lib/mixLink.ts`: Tauri-events of BroadcastChannel. Het hoofdvenster
   is de baas: stuurt `state` (stroken) en `meters` (25/s), krijgt `action` terug
@@ -1752,6 +1754,10 @@ nooit een tweede.
   (`setMidiPorts` vergelijkt eerst; elke 3 s een nieuwe lijst gaf taken van 1,1 s), en bouw lijsten die elke kop deelt
   één keer (`inputOptions`, `Select` leest zijn kinderen via useMemo). Meten met vensters (palette, analyzer, Mix, EQ,
   sampler, versies): `.qa-out/site/heavywindows.mjs` (`PROF=1` geeft een profiel van 7 s rust, `WHY=1` de lange taken).
+  **Mixerstroken lui** (0.207.0): de stroken (`buildStrips`, `buildRemoteStrips`) worden pas gebouwd als iemand ze vraagt
+  (`stripsNow()`, `remoteStripsNow()` via `useLazyPerRender`: hooguit één keer per render), dus niet in Edit zonder Mix of
+  inspector. Bij 150 sporen: zoomen 550 naar 100 ms (95%), spoor kiezen 433 naar 133 ms, analyzer openen 758 naar 397 ms.
+  Iets nieuws dat stroken leest: `stripsNow()`, nooit een ref die elke render gevuld wordt.
 - **Tijdlijn op canvas** (3-12-2026, 0.38.0, stap 8 van `docs/zware-sessies.md`): `LaneCanvas.tsx` tekent per
   baan regions, golfvormen, fades, drumblokken en het groepsoverzicht op één canvas zo breed als het beeld
   (`.lanecv`, sticky), alleen voor banen in beeld. RegionClip en DrumClipView krijgen `canvas`: alleen een

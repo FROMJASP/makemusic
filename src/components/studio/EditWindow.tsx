@@ -79,7 +79,7 @@ import { MeterFader } from "./MeterFader";
 
 /** Elders (mixer, inspector) staan alle knoppen er altijd. */
 const ALL_PARTS: Partial<Record<TrackPart, boolean>> = { rec: true, monitor: true, solo: true, mute: true };
-import { openMixLink, openMixWindow, type MixAction, type MixLink, type RemoteItem, type RemoteStrip } from "@/lib/mixLink";
+import type { MixAction, RemoteStrip } from "@/lib/mixLink";
 import { closeThisWindow, openProjectWindow, type SharedStudio, type WinFull, type WinTx } from "@/lib/winLink";
 import { awayPanels, panelCss, panelLabel, panelLayout, panelOfHeader, soloPanelOf } from "@/lib/panelWindows";
 import { applyShallow, FollowerConn, peaksOf, remoteSources, sendEdit, useWindowSync } from "./windowSync";
@@ -648,13 +648,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       void pullWorkspaces();
     }
   }, [account]);
-  // Het Mix-venster in een eigen venster (zie "los Mix-venster" verderop).
-  const [detached, setDetached] = useState(false);
-  const detachedRef = useRef(false);
-  const lastPing = useRef(0);
-  useEffect(() => {
-    detachedRef.current = detached;
-  }, [detached]);
   /** Het kleurenpalet voor een spoor, bij de muis. */
   const [colorPick, setColorPick] = useState<{ id: string; x: number; y: number } | null>(null);
   /** Net dichtgegaan door een klik op hetzelfde vakje: die klik opent hem niet opnieuw. */
@@ -2812,10 +2805,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...pairs.map((ch) => ({ label: outLabel(ch), checked: cur === ch, onClick: () => set(ch) })),
     ];
   };
-  const outputItemsRef = useRef(outputItems);
-  useEffect(() => {
-    outputItemsRef.current = outputItems;
-  });
   /** De sporen zoals het scherm ze toont: een groep met zijn leden eronder (ingeklapt: verborgen). */
   const ordered = orderOf(tracks);
   /** Verborgen: het spoor zelf, of de groep waar het in zit. */
@@ -6222,9 +6211,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       countIn: () => toggleCountIn(),
       preRoll: () => { if (native) togglePreRoll(); },
       tapTempo: (e) => tap(e.timeStamp),
-      toggleEditMix: () => (mixWinsRef.current.length || detachedRef.current ? showMixWin() : setView((v) => (v === "edit" ? "mix" : "edit"))),
+      toggleEditMix: () => (mixWinsRef.current.length ? showMixWin() : setView((v) => (v === "edit" ? "mix" : "edit"))),
       showEdit: () => setView("edit"),
-      showMix: () => (mixWinsRef.current.length || detachedRef.current ? showMixWin() : setView("mix")),
+      showMix: () => (mixWinsRef.current.length ? showMixWin() : setView("mix")),
       inspector: () => setLayout(togglePanel(layoutNow(), "inspector")),
       lowLatency: () => nativeAvailable && setLowLatency(!lowLatency),
       groupTracks: () => groupSelected(),
@@ -7362,8 +7351,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           onClick: () => {
             const fx = newEffect(t);
             editInserts(strip, (l) => [...l, fx].slice(0, MAX_INSERTS));
-            // Vanuit het losse Mix-venster opent het effect daar, niet hier.
-            if (!fromRemote.current) setOpenFx({ strip, id: fx.id });
+            setOpenFx({ strip, id: fx.id });
           },
         })),
         { kind: "sep" },
@@ -7373,7 +7361,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           onClick: () => {
             const fx = newEffect(t);
             editInserts(strip, (l) => [...l, fx].slice(0, MAX_INSERTS));
-            if (!fromRemote.current) setOpenFx({ strip, id: fx.id });
+            setOpenFx({ strip, id: fx.id });
           },
         })),
         // Eén klik: gate, EQ, de-esser, compressor en limiter achter wat er al zit.
@@ -7386,7 +7374,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               onClick: () => {
                 const fx = newEffect("hwinsert");
                 editInserts(strip, (l) => [...l, fx].slice(0, MAX_INSERTS));
-                if (!fromRemote.current) setOpenFx({ strip, id: fx.id });
+                setOpenFx({ strip, id: fx.id });
               },
             }]
           : []),
@@ -7692,15 +7680,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }))];
     setTimeout(() => ctx.open(at as unknown as React.MouseEvent, items), 0);
   }
-  const instrumentItemsRef = useRef(instrumentItems);
   const instrumentClickRef = useRef((tr: TrackSpec) => instrumentClick(tr));
   useEffect(() => {
-    instrumentItemsRef.current = instrumentItems;
     instrumentClickRef.current = (tr) => instrumentClick(tr);
-  });
-  const stripMenuRef = useRef(stripMenuItems);
-  useEffect(() => {
-    stripMenuRef.current = stripMenuItems;
   });
   const sendProps = (tr: TrackSpec): Partial<StripSpec> => ({
     frozen: freezeState(tr) ?? undefined,
@@ -7732,7 +7714,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
 
   /** Verborgen sporen staan ook niet in de mixer. */
   const hiddenIds = new Set(tracks.filter((t) => isHiddenTrack(t)).map((t) => t.id));
-  const strips: StripSpec[] = [
+  // De stroken van de mixer worden pas gebouwd als iemand ze vraagt, en dan één keer per render (stripsNow):
+  // bij 150 sporen kostte het bouwen in elke render van Edit ruim de helft van de tijd (5-12-2026).
+  const buildStrips = (): StripSpec[] => [
     {
       id: "__click", name: s.clickTrack, color: data.mix?.click?.color ?? "#8c8c8c", output: s.master,
       db: data.mix?.click?.volumeDb ?? 0, pan: data.mix?.click?.pan ?? 0,
@@ -8159,7 +8143,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // ---------------------------------------------------------------- los Mix-venster
   // Het losse venster (tweede scherm) krijgt de stand van de stroken en de meters,
   // en stuurt terug wat je daar doet. Het project blijft hier.
-  const remoteStrips: RemoteStrip[] = [
+  const buildRemoteStrips = (): RemoteStrip[] => [
     { id: "__click", name: s.clickTrack, color: "#8c8c8c", db: data.mix?.click?.volumeDb ?? 0, pan: data.mix?.click?.pan ?? 0, kind: "click", output: s.master, muted: !click, soloed: !!solo.__click },
     ...mixOrder.map(({ tr, i }): RemoteStrip => ({
       id: tr.id, name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length], db: tr.volumeDb ?? 0, pan: tr.pan ?? 0,
@@ -8182,17 +8166,16 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       ...(vcaDisplay.lanes.__master ? { shown: vcaDisplay.lanes.__master } : {}),
     },
   ];
-  const remoteKey = JSON.stringify([title, recording, remoteStrips]);
   const remoteAct = useRef<(a: MixAction) => void>(() => {});
   const runSendOpRef = useRef(runSendOp);
   useEffect(() => {
     runSendOpRef.current = runSendOp;
   });
-  const stripsRef = useRef<StripSpec[]>([]);
+  const stripsNow = useLazyPerRender(buildStrips);
+  const remoteStripsNow = useLazyPerRender(buildRemoteStrips);
   useEffect(() => {
-    stripsRef.current = strips;
     remoteAct.current = (a) => {
-      const st = stripsRef.current.find((x) => "id" in a && x.id === a.id);
+      const st = stripsNow().find((x) => "id" in a && x.id === a.id);
       if (a.kind === "db") st?.onDb(a.value);
       else if (a.kind === "pan") st?.onPan?.(a.value);
       else if (a.kind === "rename") st?.onRename?.(a.value);
@@ -8220,35 +8203,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       else if (a.kind === "fxSet") {
         if (a.effect) { const next = a.effect; editInserts(a.id, (l) => l.map((x) => (x.id === a.fx ? next : x))); }
         else editInserts(a.id, (l) => l.filter((x) => x.id !== a.fx));
-      } else if (a.kind === "menu" || a.kind === "pick") {
-        // Het menu van de strook, of (bevroren) dat in plaats van het insertmenu.
-        const frozenHere = (() => {
-          const t = tracksOf(dataRef.current).find((x) => x.id === a.id);
-          return !!t && !!frozenOf(dataRef.current, t);
-        })();
-        const instTrack = a.which === "inst" ? tracksOf(dataRef.current).find((x) => x.id === a.id) : undefined;
-        const items = a.which === "inst" ? (instTrack ? instrumentItemsRef.current(instTrack) : []) : a.which === "out" ? outputItemsRef.current(a.id) : a.which === "track" || frozenHere ? stripMenuRef.current(a.id) : a.which === "add" ? addInsertItemsRef.current(a.id) : insertItemsRef.current(a.id, a.fx ?? "");
-        if (a.kind === "pick") {
-          const it = items[a.index];
-          fromRemote.current = true;
-          try {
-            if (it && (it.kind ?? "item") === "item" && "onClick" in it && !it.disabled) it.onClick();
-          } finally {
-            fromRemote.current = false;
-          }
-          // Een nieuw effect opent zijn venster hier; in het losse venster zie je het in de strook.
-          return;
-        }
-        const out: RemoteItem[] = items.map((it) =>
-          it.kind === "sep" ? { kind: "sep" } : it.kind === "title" ? { kind: "title", label: it.label } : "onClick" in it ? { label: it.label, hint: it.hint, checked: it.checked, disabled: it.disabled } : { kind: "sep" },
-        );
-        mixLink.current?.send({ t: "menu", song: song.id, req: a.req, items: out });
       }
     };
   });
   // MIDI-bediening (MidiControl.tsx): MIDI learn, Mackie Control en HUI vinden de studio hier.
-  const remoteStripsRef = useRef(remoteStrips);
-  remoteStripsRef.current = remoteStrips;
   /** Telefoon en tablet (docs/remote.md): naar een maat, en tijdens afspelen daarvandaan verder. */
   function remoteLocate(bar: number) {
     if (recordingRef.current) return;
@@ -8274,13 +8232,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const ev = { shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {}, stopPropagation() {} } as unknown as React.MouseEvent;
     setControlHost({
       strips: () =>
-        remoteStripsRef.current
+        remoteStripsNow()
           .filter((x) => x.kind === "track" || x.kind === "group")
-          .map((x) => ({ ...x, selected: !!stripsRef.current.find((y) => y.id === x.id)?.selected })),
-      master: () => remoteStripsRef.current.find((x) => x.kind === "master") ?? null,
+          .map((x) => ({ ...x, selected: !!stripsNow().find((y) => y.id === x.id)?.selected })),
+      master: () => remoteStripsNow().find((x) => x.kind === "master") ?? null,
       act: (a) => remoteAct.current(a),
-      select: (id) => stripsRef.current.find((y) => y.id === id)?.onSelect?.(ev),
-      sendDb: (strip, send, db) => stripsRef.current.find((y) => y.id === strip)?.onSendDb?.(send, db),
+      select: (id) => stripsNow().find((y) => y.id === id)?.onSelect?.(ev),
+      sendDb: (strip, send, db) => stripsNow().find((y) => y.id === strip)?.onSendDb?.(send, db),
       tempo: () => hostNow.current.cursorBpm,
       setTempo: (n) => n !== hostNow.current.cursorBpm && hostNow.current.setTempoAtCursor(n),
       transport: () => ({ playing: hostNow.current.playing, recording: hostNow.current.recording, loop: hostNow.current.loop, click: hostNow.current.click }),
@@ -8302,7 +8260,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       },
       meters: () => {
         const m: Record<string, number[]> = {};
-        for (const st of stripsRef.current) {
+        for (const st of stripsNow()) {
           m[st.id] = st.meter().map((node) => {
             if (!node) return 0;
             const buf = new Float32Array(node.fftSize);
@@ -8360,26 +8318,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     });
   });
   useEffect(() => () => dropMenuOwner("studio"), []);
-  const addInsertItemsRef = useRef(addInsertItems);
-  /** Een handeling uit het losse Mix-venster: een nieuw effect opent dan daar. */
-  const fromRemote = useRef(false);
-  const insertItemsRef = useRef(insertItems);
-  useEffect(() => {
-    addInsertItemsRef.current = addInsertItems;
-    insertItemsRef.current = insertItems;
-  });
 
-  // Geen hartslag meer: het losse venster is dicht, ook als het afscheid niet aankwam.
-  useEffect(() => {
-    if (!detached) return;
-    const id = setInterval(() => {
-      if (Date.now() - lastPing.current > 3000) {
-        detachedRef.current = false;
-        setDetached(false);
-      }
-    }, 1000);
-    return () => clearInterval(id);
-  }, [detached]);
   // ---------------------------------------------------------------- meer vensters (docs/vensters.md)
   /** De studiostand die alle vensters van dit project delen; zoom, scroll, panelen en weergave zijn per venster. */
   const shared: SharedStudio = { cursor, sel, click, countIn, loop, loopRange, mute, solo, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, autoArm, armFollows, preRollSec, recMode, beeps, punch, autoPunch, quickPunch, autoInput, postRollSec };
@@ -8460,7 +8399,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       else go();
     },
     position: () => (playing ? autoBar() : null),
-    meters: () => peaksOf(stripsRef.current),
+    meters: () => peaksOf(stripsNow()),
     onTakes: (list) =>
       follower
         ? setTakes(list)
@@ -8532,62 +8471,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   function showMixWin() {
     const label = mixWinsRef.current[0];
     if (label) void openProjectWindow(song.id, "mix", `${s.mix}: ${title}`, { label }).catch(() => {});
-    else if (detachedRef.current) void openMixWindow(song.id, `${s.mix}: ${title}`);
   }
 
-  const mixLink = useRef<MixLink | null>(null);
-  const remoteKeyRef = useRef(remoteKey);
-  useEffect(() => {
-    if (follower) return;
-    const l = openMixLink((msg) => {
-      if (!("song" in msg) || msg.song !== song.id) return;
-      if (msg.t === "hello" || msg.t === "ping") {
-        lastPing.current = Date.now();
-        // Nieuw (of het hoofdvenster is net herladen): de hele stand sturen.
-        if (msg.t === "hello" || !detachedRef.current) {
-          const [t, rec, list] = JSON.parse(remoteKeyRef.current) as [string, boolean, RemoteStrip[]];
-          l.send({ t: "state", song: song.id, title: t, recording: rec, strips: list });
-        }
-        detachedRef.current = true;
-        setDetached(true);
-      } else if (msg.t === "bye") {
-        detachedRef.current = false;
-        setDetached(false);
-      }
-      else if (msg.t === "action") remoteAct.current(msg.a);
-    });
-    mixLink.current = l;
-    return () => l.close();
-  }, [song.id]);
-  useEffect(() => {
-    remoteKeyRef.current = remoteKey;
-    if (!detached) return;
-    const [t, rec, list] = JSON.parse(remoteKey) as [string, boolean, RemoteStrip[]];
-    mixLink.current?.send({ t: "state", song: song.id, title: t, recording: rec, strips: list });
-  }, [remoteKey, detached, song.id]);
-  // De meters, 25 keer per seconde: de hoogste uitslag per kanaal.
-  useEffect(() => {
-    if (!detached) return;
-    let buf = new Float32Array(32);
-    const id = setInterval(() => {
-      const m: Record<string, number[]> = {};
-      for (const st of stripsRef.current) {
-        m[st.id] = st.meter().map((node) => {
-          if (!node) return 0;
-          if (buf.length !== node.fftSize) buf = new Float32Array(node.fftSize);
-          node.getFloatTimeDomainData(buf);
-          let p = 0;
-          for (const v of buf) p = Math.max(p, Math.abs(v));
-          return Math.round(p * 1000) / 1000;
-        });
-      }
-      mixLink.current?.send({ t: "meters", song: song.id, m, at: [autoBar(), autoPlaying()] });
-    }, 40);
-    return () => clearInterval(id);
-  }, [detached, song.id]);
   // De blokken van de gereedschapsbalk; welke in welke zone en in welke volgorde staat in Layout.toolbar.zones.
-  /** De Mix staat in een eigen venster (een volgvenster, of het oude losse venster van voor 0.206.0). */
-  const mixAway = !follower && (mixWins.length > 0 || detached);
+  /** De Mix staat in een eigen venster (een volgvenster `mix-n`). */
+  const mixAway = !follower && mixWins.length > 0;
   const toolBlocks: Record<ToolBlock, React.ReactNode> = {
     views: (
 tb("views") && (
@@ -8901,7 +8789,7 @@ tb("grid") && (
   chosenRef.current = chosen;
   const [chosenLive] = useState(() => liveSet(() => chosenRef.current));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, detached, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, autoInput, postRollSec, beeps, videoWin, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, showExport, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, midiFxWin, artWin, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, undoOpen, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, openRegionFx, sessOpen, launches, sessRec, samplerOpen, headDrop, modOpen, anOpen, sttP, pitchWin, tapMode, tapped, loopEdit, tbDrag, openFx, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
+  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, autoInput, postRollSec, beeps, videoWin, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, showExport, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, midiFxWin, artWin, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, undoOpen, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, openRegionFx, sessOpen, launches, sessRec, samplerOpen, headDrop, modOpen, anOpen, sttP, pitchWin, tapMode, tapped, loopEdit, tbDrag, openFx, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
   // Eén baan (docs/lanes-memo.md): getekend door TrackLane, gememoïseerd. De functies komen via `laneFwd` (altijd de
   // nieuwste), `chosen` is een levende set: zo lezen handlers van een baan die niet opnieuw rendert toch de stand van nu.
   function renderLane({ tr, i, depth }: (typeof editRows)[number], rowIx: number): React.ReactNode {
@@ -9786,7 +9674,7 @@ tb("grid") && (
           {!customizing && <PanelRail side="left" s={s} start={panelDrag.start} only={["browser", "notes"]} />}
           {browserPanel}
           {notesPanel}
-          <MixWindow strips={strips} s={s} onAdd={recording ? undefined : openAddMenu} onReorder={reorderTrack} canDrop={droppable} onDropOn={dropOnStrip} />
+          <MixWindow strips={stripsNow()} s={s} onAdd={recording ? undefined : openAddMenu} onReorder={reorderTrack} canDrop={droppable} onDropOn={dropOnStrip} />
           {!customizing && <PanelRail side="right" s={s} start={panelDrag.start} only={["browser", "notes"]} />}
         </div>
       ) : (
@@ -9817,7 +9705,7 @@ tb("grid") && (
               const sp = spotRows();
               return <SpotPanel head={sp.head} rows={sp.rows} view={spotView} onView={setSpotView} nudge={nudgeLabel(nudge)} nudgeTitle={[hot.label("nudgeLeft"), hot.label("nudgeRight")].filter(Boolean).join("  ")} onNudge={nudgeMenu} />;
             })()}
-            <Inspector strips={strips} selected={selected} s={s} />
+            <Inspector strips={stripsNow()} selected={selected} s={s} />
           </div>
         )}
         {/* lijst met sporen */}
@@ -10143,7 +10031,7 @@ tb("grid") && (
               muted={!click} soloed={!!solo.__click}
               onMute={() => setClick((c) => !c)}
               onSolo={() => setSolo((m) => ({ ...m, __click: !m.__click }))}
-              meter={strips[0].meter} />}
+              meter={() => [mixerNow()?.meter("__click") ?? null]} />}
             {/* Always recording: een vast spoor met wat er op je ingangen binnenkwam (alleen in de app). */}
             {native && (
               <CaptureStrip s={s} channels={captureChannels} dropAt={captureDropAt} onPlace={placeCapture} openMenu={(e, items) => ctx.open(e, items)}
@@ -11235,4 +11123,21 @@ function Eye({ on, title, onToggle }: { on: boolean; title: string; onToggle(): 
       </svg>
     </button>
   );
+}
+
+/**
+ * Een lijst die alleen gebouwd wordt als iemand hem vraagt, en hoogstens één keer per render: de functie
+ * van de laatste render, onthouden tot er een nieuwe render is (dan is er een nieuwe functie).
+ */
+function useLazyPerRender<T>(build: () => T): () => T {
+  const latest = useRef(build);
+  // De functie van deze render, ook voor wie hem tijdens deze render al aanroept (Mix, inspector).
+  // eslint-disable-next-line react-hooks/refs
+  latest.current = build;
+  const memo = useRef<{ f: () => T; v: T } | null>(null);
+  return useCallback(() => {
+    const f = latest.current;
+    if (memo.current?.f !== f) memo.current = { f, v: f() };
+    return memo.current.v;
+  }, []);
 }

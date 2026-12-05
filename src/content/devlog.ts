@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.207.0",
+    title: "Faster Edit window in big sessions",
+    items: [
+      "With 150 tracks the Edit window no longer prepares every mixer strip while the Mix is not on screen. Zooming, selecting a track and opening windows respond up to five times faster.",
+      "The old separate mixer window is gone. New Mix window is the one way to put the Mix on a second screen, with everything the main Mix can do.",
+    ],
+    media: [{ src: "/devlog/heavy-150.jpg", alt: "An Edit window with 150 tracks" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.206.0",
     title: "Count In and Pre-roll together, one Mix window",
     items: [
