@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.221.0",
+    title: "Chains: save a whole effect chain, share it as a file",
+    items: [
+      "Click Chain at the top of the chain view (or at the bottom of the menu of an empty insert slot) and Save chain… keeps every effect of the track with all its settings, A/B and plug-in settings included. Load it on any track: Replace swaps the effects, Add puts them after what is there.",
+      "Your chains are also in the Browser under Chains: drag one onto a track or a mixer strip. With an account they are on every computer you use.",
+      "Export .omdchain… gives a small file to send to someone else; Import .omdchain loads it. Only settings go in the file, never your audio or anything from your computer. A plug-in they don't have stays in the chain with its settings, so nothing is lost when the file comes back.",
+    ],
+    media: [{ src: "/devlog/chains.jpg", alt: "The Chain menu with three saved chains, and the same chains in the Browser" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.219.0",
     title: "Chain view: every insert of a track side by side",
     items: [

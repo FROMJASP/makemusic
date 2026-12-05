@@ -9,6 +9,8 @@
 // links en rechts klappen in en uit of wisselen tussen plekken en lijst, een letter zoekt.
 // De mappen zelf staan in src/lib/sampleLibrary.ts (ook schijfmappen van de app).
 
+import { CHAIN } from "@/i18n/rack";
+import { useChains } from "@/lib/presets";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Take } from "@/db/schema";
 import type { StudioDict } from "@/i18n/studio";
@@ -31,7 +33,7 @@ import type { MenuItem } from "./ContextMenu";
 import { askText } from "./Dialog";
 
 type Perm = "granted" | "denied" | "prompt";
-type Place = "clips" | "instruments" | "effects" | "plugins" | `root:${string}` | `col:${number}`;
+type Place = "clips" | "instruments" | "effects" | "plugins" | "chains" | `root:${string}` | `col:${number}`;
 type Info = { seconds: number; rate: number; channels: number; peaks: Float32Array };
 
 interface Row {
@@ -435,13 +437,17 @@ export function Browser({ s, clipsList, plugins, onAddFile, onPlaceClip, onDevic
   }
 
   // ---------------------------------------------------------------- rijen
+  const chains = useChains();
   const allPlugins = useMemo(() => groupPlugins(lib.lib?.plugins ?? []), [lib.lib]);
 
   const deviceRows = useCallback(
-    (which: "instruments" | "effects" | "plugins", needle?: string): Row[] => {
+    (which: "instruments" | "effects" | "plugins" | "chains", needle?: string): Row[] => {
       const has = (name: string, extra = "") => !needle || `${name} ${extra}`.toLowerCase().includes(needle);
       const out: Row[] = [];
-      if (which === "instruments") {
+      if (which === "chains") {
+        // Chains (docs/rack.md): je eigen lijst; slepen of Enter zet ze achter de inserts van het spoor.
+        for (const c of chains) if (has(c.name, "chain")) out.push({ key: `ch:${c.id}`, kind: "device", name: c.name, depth: 0, meta: String(c.chain.inserts.length), device: { kind: "chain", id: c.id } });
+      } else if (which === "instruments") {
         for (const p of SYNTH_PRESETS) if (has(PRESET_NAMES[p], "synth")) out.push({ key: `i:${p}`, kind: "device", name: PRESET_NAMES[p], depth: 0, device: { kind: "synth", preset: p } });
         const kit = instrumentName(DRUM_KIT);
         if (has(kit, "drums")) out.push({ key: "i:kit", kind: "device", name: kit, depth: 0, device: { kind: "kit" } });
@@ -485,7 +491,7 @@ export function Browser({ s, clipsList, plugins, onAddFile, onPlaceClip, onDevic
       }
       return out;
     },
-    [s.fxNames, open, allPlugins, fmtPick],
+    [s.fxNames, open, allPlugins, fmtPick, chains],
   );
 
   const clipRows = useCallback(
@@ -577,10 +583,11 @@ export function Browser({ s, clipsList, plugins, onAddFile, onPlaceClip, onDevic
       section("instruments", B.instruments, deviceRows("instruments", needle));
       section("effects", B.effects, deviceRows("effects", needle));
       if (plugins) section("plugins", B.plugins, deviceRows("plugins", needle));
+      section("chains", CHAIN.place, deviceRows("chains", needle));
       return out;
     }
     if (place === "clips") return clipRows();
-    if (place === "instruments" || place === "effects" || place === "plugins") return deviceRows(place);
+    if (place === "instruments" || place === "effects" || place === "plugins" || place === "chains") return deviceRows(place);
     if (place.startsWith("col:")) return colRows(Number(place.slice(4)));
     return treeRows;
   }, [searching, needle, found, roots, info, place, clipRows, deviceRows, treeRows, colRows, plugins]);
@@ -694,6 +701,7 @@ export function Browser({ s, clipsList, plugins, onAddFile, onPlaceClip, onDevic
     { id: "instruments", name: B.instruments, icon: Ico.inst },
     { id: "effects", name: B.effects, icon: Ico.fx },
     ...(plugins ? [{ id: "plugins" as Place, name: B.plugins, icon: Ico.plug }] : []),
+    { id: "chains", name: CHAIN.place, icon: Ico.fx },
     ...roots.map((r) => ({ id: `root:${r.id}` as Place, name: r.name, icon: r.kind === "disk" ? Ico.dir : Ico.dir })),
   ];
   const focusList = () => (listRef.current?.querySelector<HTMLElement>(".clipslist") ?? listRef.current)?.focus();

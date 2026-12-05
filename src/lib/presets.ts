@@ -11,6 +11,7 @@ import { cleanPresetSync, fullParams, matchPreset, mergePresets, type FxPreset, 
 
 import { notePrefsResponse, prefsAllowed } from "./prefsAccount";
 import { cleanStrips, type StripData, type StripPreset } from "./stripPreset";
+import { cleanChains, type ChainData, type ChainPreset } from "./chainClean";
 
 export type { FxPreset } from "./presetClean";
 
@@ -113,13 +114,15 @@ const OWN = "ohmydaw-presets";
 const DELETED = "ohmydaw-presets-deleted";
 /** Strook-presets (stripPreset.ts): naast de effectpresets, met dezelfde lijst weggegooide id's. */
 const STRIPS = "ohmydaw-strip-presets";
+/** Chains (chainClean.ts): ook naast de effectpresets. */
+const CHAINS = "ohmydaw-chains";
 const listeners = new Set<() => void>();
 let snap: PresetSync | null = null;
 
 function read(): PresetSync {
   if (snap) return snap;
   try {
-    snap = cleanPresetSync({ own: JSON.parse(localStorage.getItem(OWN) ?? "[]"), strips: JSON.parse(localStorage.getItem(STRIPS) ?? "[]"), deleted: JSON.parse(localStorage.getItem(DELETED) ?? "[]") });
+    snap = cleanPresetSync({ own: JSON.parse(localStorage.getItem(OWN) ?? "[]"), strips: JSON.parse(localStorage.getItem(STRIPS) ?? "[]"), chains: JSON.parse(localStorage.getItem(CHAINS) ?? "[]"), deleted: JSON.parse(localStorage.getItem(DELETED) ?? "[]") });
   } catch {
     snap = { own: [], deleted: [] };
   }
@@ -136,6 +139,7 @@ function write(next: PresetSync, opts: { fromServer?: boolean } = {}): boolean {
     localStorage.setItem(OWN, JSON.stringify(next.own));
     localStorage.setItem(DELETED, JSON.stringify(next.deleted));
     localStorage.setItem(STRIPS, JSON.stringify(next.strips ?? []));
+    localStorage.setItem(CHAINS, JSON.stringify(next.chains ?? []));
   } catch {
     ok = false;
   }
@@ -253,4 +257,45 @@ export function saveStripPreset(name: string, strip: StripData): StripPreset | n
 export function deleteStripPreset(id: string) {
   const cur = read();
   write({ ...cur, strips: (cur.strips ?? []).filter((p) => p.id !== id), deleted: [...cur.deleted.filter((d) => d !== id), id] });
+}
+
+// ---------------------------------------------------------------- chains (docs/rack.md)
+
+const NO_CHAINS: ChainPreset[] = [];
+export function useChains(): ChainPreset[] {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => void listeners.delete(l);
+    },
+    () => read().chains ?? NO_CHAINS,
+    () => NO_CHAINS,
+  );
+}
+/** Alleen lezen, buiten React (menu's, de Browser). */
+export const chainList = () => read().chains ?? NO_CHAINS;
+
+/** Een chain in je lijst. Null als hij te groot is (dan alleen als bestand) of deze computer vol is. */
+export function saveChain(name: string, chain: ChainData): ChainPreset | null {
+  const p = { id: newPresetId(), name: name.trim().slice(0, 60), chain: { ...chain, name: name.trim().slice(0, 60) } };
+  const [clean] = cleanChains([p]);
+  if (!clean) return null;
+  const cur = read();
+  if (!write({ ...cur, chains: [...(cur.chains ?? []), clean] })) {
+    write(cur);
+    return null;
+  }
+  return clean;
+}
+
+export function renameChain(id: string, name: string) {
+  const n = name.trim().slice(0, 60);
+  if (!n) return;
+  const cur = read();
+  write({ ...cur, chains: (cur.chains ?? []).map((p) => (p.id === id ? { ...p, name: n, chain: { ...p.chain, name: n } } : p)) });
+}
+
+export function deleteChain(id: string) {
+  const cur = read();
+  write({ ...cur, chains: (cur.chains ?? []).filter((p) => p.id !== id), deleted: [...cur.deleted.filter((d) => d !== id), id] });
 }

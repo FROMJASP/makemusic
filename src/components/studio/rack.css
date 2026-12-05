@@ -43,3 +43,8 @@
 .studio .rack .rkadd { flex: none; width: 44px; align-self: stretch; border: 1px dashed var(--ink3); border-radius: 5px; background: none; color: var(--ink3); font-size: 18px; }
 .studio .rack.vert .rkadd { width: auto; height: 34px; }
 .studio .rack .rkadd:hover { color: var(--ink); border-color: var(--ink2); }
+.studio .rack .rkh .fxpre { min-width: 0; max-width: 96px; display: inline-flex; }
+.studio .rack .rkh .fxpre button { min-width: 0; max-width: 100%; }
+.studio .rack .rkh .fxpre button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .rack .rkt { min-width: 48px; }
+.studio .rack .rkchain { gap: 5px; }

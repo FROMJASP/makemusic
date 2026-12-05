@@ -190,6 +190,12 @@ nooit een tweede.
   "Open" in het insertmenu blijft het eigen venster, `openInsert(..., own)`), `mixer` view|window (`mixOwnWindow`:
   showMix en Tab openen New Mix window). View-menu en macOS-menu (`view:insertRack`, `view:mixerWindow`). Meting en proef:
   `cargo run -p ohmydaw-plugins --example rack` (WINLIST voor plekken). Test: `tests/e2e/rack.mjs`.
+- **Chains als bestand** (5-12-2026, alles in `docs/rack.md` onder "Gebouwd (stap 3)"): `.omdchain` (JSON, `CHAIN_FORMAT`,
+  versie 1). Alles wat binnenkomt door `cleanChain` (`src/lib/chainClean.ts`, zonder React, ook voor de server): nooit een
+  pad (plug-in op formaat en id, `resolvePlugin` in `chainActions.ts`), geen code of tags, base64-toestand, 8 MB per
+  bestand, 2 MB in je lijst. Opslag `PresetSync.chains` (`ohmydaw-chains`, `users.prefs.presets`). Menu `chainItems`: knop
+  Chain in het rack en onder een leeg insertvak; Browser-plek Chains. Een nieuw veld op `Effect` dat mee moet: in `insert()`
+  en `chainFrom`/`applyChain`. Test: `verify-chains.ts`, `tests/e2e/chains.mjs`.
 - **Inspector** (`Inspector` in `MixWindow.tsx`): de strook van het gekozen spoor en
   de master, zoals in Logic; een paneel van de indeling. Commando `inspector` (Logic: I).
 - **Instrument bovenaan de strook** (3-12-2026, Jasper: "het eerste in je signal pad"): `StripSpec.instrument`

@@ -11,7 +11,9 @@ export type BrowserDevice =
   | { kind: "kit" }
   | { kind: "fx"; fx: Exclude<EffectType, "plugin"> }
   | { kind: "voiceChain" }
-  | { kind: "plugin"; plugin: PluginInfo; instrument: boolean };
+  | { kind: "plugin"; plugin: PluginInfo; instrument: boolean }
+  /** Een chain uit je lijst (docs/rack.md): komt achter de inserts van het spoor. */
+  | { kind: "chain"; id: string };
 
 /** Het datatype bij slepen van een instrument of effect naar een spoor. */
 export const DEVICE_DRAG = "application/x-ohmydaw-device";

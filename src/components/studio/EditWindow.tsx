@@ -268,7 +268,9 @@ import { ALL_KEYS, keyFromId, keyId } from "@/lib/keys";
 import { RackPanel } from "./RackPanel";
 import { cleanOpens, cleanRack, moveInsert, rackStrip, type RackState } from "@/lib/rack";
 import { usePluginRack } from "@/lib/usePluginRack";
-import { RACK } from "@/i18n/rack";
+import { RACK, CHAIN } from "@/i18n/rack";
+import { chainItems, loadChain, type ChainHost } from "./chainActions";
+import { chainList } from "@/lib/presets";
 import { parseNote, transposeChord } from "@/lib/theory";
 
 // Standaardkleuren per plek; geel en oranje niet meer vooraan (Jasper, 3-12-2026: "lelijk").
@@ -7362,6 +7364,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     else if (dev.kind === "fx") editInserts(trackId, (l) => [...l, newEffect(dev.fx)].slice(0, MAX_INSERTS));
     else if (dev.kind === "voiceChain") editInserts(trackId, (l) => withVoiceChain(l).slice(0, MAX_INSERTS));
     else if (dev.kind === "plugin" && native && enginePlugins()) pickPlugin(dev.plugin, { mode: inst ? "instrument" : "effect", strip: trackId });
+    else if (dev.kind === "chain") {
+      const c = chainList().find((p) => p.id === dev.id);
+      if (c) loadChain(chainHost, trackId, c.chain, "append");
+    }
     if (tr) setSelected(tr.id);
   }
   const applyDeviceRef = useRef(applyDevice);
@@ -7512,7 +7518,36 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
               },
             }]
           : []),
+        // Chains (docs/rack.md): een hele keten laden of de keten bewaren.
+        { kind: "sep" },
+        ...chainItems(chainHost, strip),
   ];
+  // Chains (docs/rack.md, chainActions.ts): de keten van een spoor bewaren, laden, als bestand.
+  const chainHost: ChainHost = {
+    track: (strip) =>
+      strip === "__master" ? ({ id: "__master", name: s.master, channel: 0, armed: false, inserts: dataRef.current.mix?.masterInserts ?? [] } as TrackSpec) : (tracksOf(dataRef.current).find((t) => t.id === strip) ?? null),
+    tracks: () => tracksOf(dataRef.current),
+    isInstrument: (strip) => {
+      const tr = tracksOf(dataRef.current).find((t) => t.id === strip);
+      return !!tr && !!instrumentOf(tr, dataRef.current);
+    },
+    freshStates: async (strip) => {
+      const out: Record<string, string> = {};
+      if (!native || !enginePlugins()) return out;
+      for (const e of insertsOf(strip)) {
+        if (e.type !== "plugin") continue;
+        const st = await engine.pluginState(e.id).catch(() => null);
+        if (st) out[e.id] = st;
+      }
+      return out;
+    },
+    put: (strip, next, label) =>
+      strip === "__master"
+        ? update((d) => void (d.mix = { ...(d.mix ?? {}), masterInserts: next.inserts ?? [] }), label)
+        : update((d) => void (d.tracks = tracksOf(d).map((t) => (t.id === strip ? next : t))), label),
+    notice: setNotice,
+    maxInserts: MAX_INSERTS,
+  };
   /**
    * A/B van een insert (abCompare.ts). Bij een plug-in eerst zijn toestand van nu uit de motor,
    * daarna zet de undo-synchronisatie hieronder de andere stand in de plug-in.
@@ -10623,6 +10658,7 @@ tb("grid") && (
           float={rackSt.float ?? null}
           height={rackSt.h ?? 300}
           pinned={!!rackSt.strip}
+          chain={<button className="b dark rkchain" onClick={(e) => ctx.open(e, chainItems(chainHost, rackId))}>{CHAIN.menu}<svg viewBox="0 0 8 8" width="7" height="7" aria-hidden><path d="M1 2.5 4 5.5 7 2.5" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg></button>}
           status={(id) => pluginStatus?.plugins.find((p) => p.id === id) ?? null}
           auto={rackId}
           keys={rackId === "__master" ? undefined : tracks.filter((t) => t.id !== rackId).map((t) => ({ id: t.id, name: t.name, ok: canKey(data, rackId, t.id) }))}

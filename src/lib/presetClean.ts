@@ -5,6 +5,7 @@
 
 import { EFFECTS, type Effect, type EffectType } from "./effects";
 import { cleanStrips, MAX_STRIPS, type StripPreset } from "./stripPreset";
+import { cleanChains, MAX_CHAINS, type ChainPreset } from "./chainClean";
 
 /** Zoveel eigen presets hoogstens (alle effecten samen). */
 export const MAX_PRESETS = 500;
@@ -23,6 +24,8 @@ export interface PresetSync {
   own: FxPreset[];
   /** Strook-presets (stripPreset.ts): op dezelfde opslag, dezelfde lijst weggegooide id's. */
   strips?: StripPreset[];
+  /** Chains (chainClean.ts, docs/rack.md): ook hier, met dezelfde lijst weggegooide id's. */
+  chains?: ChainPreset[];
   /** Id's die op een computer zijn weggegooid; die komen nergens meer terug. */
   deleted: string[];
 }
@@ -95,7 +98,8 @@ export function cleanPresetSync(x: unknown): PresetSync {
   const o = obj(x) ? x : {};
   const deleted = Array.isArray(o.deleted) ? (o.deleted as unknown[]).filter((d): d is string => typeof d === "string").map((d) => d.slice(0, 40)).slice(-MAX_DELETED) : [];
   const strips = cleanStrips(o.strips);
-  return { own: cleanPresets(o.own), ...(strips.length ? { strips } : {}), deleted };
+  const chains = cleanChains(o.chains);
+  return { own: cleanPresets(o.own), ...(strips.length ? { strips } : {}), ...(chains.length ? { chains } : {}), deleted };
 }
 
 /** Samenvoegen zonder iets kwijt te raken; bij hetzelfde id wint `b`, weggooien telt overal. */
@@ -106,5 +110,12 @@ export function mergePresets(a: PresetSync, b: PresetSync): PresetSync {
   for (const p of [...a.own, ...b.own]) if (!gone.has(p.id)) byId.set(p.id, p);
   const strips = new Map<string, StripPreset>();
   for (const p of [...(a.strips ?? []), ...(b.strips ?? [])]) if (!gone.has(p.id)) strips.set(p.id, p);
-  return { own: [...byId.values()].slice(0, MAX_PRESETS), ...(strips.size ? { strips: [...strips.values()].slice(0, MAX_STRIPS) } : {}), deleted };
+  const chains = new Map<string, ChainPreset>();
+  for (const p of [...(a.chains ?? []), ...(b.chains ?? [])]) if (!gone.has(p.id)) chains.set(p.id, p);
+  return {
+    own: [...byId.values()].slice(0, MAX_PRESETS),
+    ...(strips.size ? { strips: [...strips.values()].slice(0, MAX_STRIPS) } : {}),
+    ...(chains.size ? { chains: [...chains.values()].slice(0, MAX_CHAINS) } : {}),
+    deleted,
+  };
 }

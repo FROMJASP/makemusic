@@ -128,6 +128,22 @@ Een chain is de keten van een spoor, los van het project, om te bewaren, te lade
 - Opslag: per computer (`ohmydaw-chains`) en met een account in `users.prefs.chains`, met hetzelfde
   samenvoegen en weggooien als de strook-presets (`mergePresets`).
 
+### Gebouwd (stap 3)
+
+- `src/lib/chainClean.ts`: `cleanChain` (vaste velden, effectsoorten uit `EFFECTS`, getallen begrensd, `plain` haalt
+  stuurtekens, richtingstekens en `<>` weg, toestand alleen geldige base64 tot 6 MB, profiel alleen 513 getallen, MIDI-effecten
+  alleen bij `kind: "instrument"`), `chainFrom` (geen pad, geen ARA-archief, sidechain als `fromName`), `applyChain`
+  (vervangen of erbij, nieuwe id's, pad via `resolve`, anders leeg pad = ontbrekend; bij vervangen gaat automation van
+  oude inserts weg), `readChainFile`/`writeChainFile`, `missingIn`, `cleanChains` (lijst, 2 MB per chain, 100 stuks).
+- Opslag: `PresetSync.chains` naast de strook-presets (`ohmydaw-chains`, `users.prefs.presets` via `/api/prefs`, zelfde
+  `mergePresets` en weggegooide lijst); de server hoefde niet te veranderen.
+- Scherm: `chainActions.ts` (`chainItems`, `loadChain`, `importChainFile`, `resolvePlugin` op formaat en id): knop Chain in
+  het rack en onderaan het menu van een leeg insertvak: Save chain…, Export .omdchain…, Import .omdchain (Replace/Add),
+  MY CHAINS met per chain Replace, Add, Rename, Delete (rode vraag). Een geïmporteerde chain komt ook in je lijst.
+  Browser: plek Chains (`deviceRows("chains")`, `BrowserDevice` `{ kind: "chain" }`): slepen op een spoor of strook, of
+  Enter, zet hem achter de inserts. Melding na laden met de plug-ins die hier ontbreken.
+- Testen: `scripts/verify-chains.ts` (ook kwaad bedoelde bestanden), `tests/e2e/chains.mjs`.
+
 ## Ontbrekende plug-ins
 
 - Een insert met een plug-in die hier niet is, blijft staan: grijs vak met naam en formaat ("Missing:
