@@ -17,6 +17,7 @@ en push die claim meteen (alleen dit bestand). Haal je regel weg als je klaar be
 | Chat Mini (customize) | Browser: Clips uit het zijpaneel, samplemappen via rechtsklik, favorieten (kleurlabels); één Customize-venster; uitlegvak per onderdeel; werkt in worktree `~/Projects/ohmydaw-custom` | Browser.tsx, browserItems.ts, sampleLibrary.ts, ClipsList.tsx (tab), ToolbarCustomizer.tsx, HeaderCustomizer.tsx, LayoutUI.tsx, MouseMappings.tsx, Customize*.tsx, explain*.ts | vul in | 5-12 |
 | Chat Mini (thema's) | thema's en uiterlijk per DAW (`docs/themes.md`): kleuren als tokens, ingebouwde en eigen thema's, editor, stijlen voor regions, piano roll en spoorkoppen; werkt in worktree `~/Projects/ohmydaw-thema`. Raakt alle studio-CSS (vaste kleuren worden tokens) | theme*.ts, ThemeEditor.tsx, themes.css, scripts/verify-themes.ts, alle kleuren in `*.css` van de studio | vul in | 5-12 |
 | Chat Mini (workspaces delen) | workspaces delen, stemmen en reacties (`docs/workspace-share.md`); werkt in worktree `~/Projects/ohmydaw-share` | workspaceShare.ts, sharedTry.ts, SharedWorkspaces.tsx, WorkspacePreview.tsx, src/app/api/shared-workspaces, drizzle/0010 | vul in | 5-12 |
+| Chat Mini (rack en chains) | plug-ins naast elkaar (rack), chains als bestand (`.omdchain`), ontbrekende plug-ins (`docs/rack.md`); werkt in worktree `~/Projects/ohmydaw-rack` | rack*.ts, Rack*.tsx, chain*.ts, plugins/src/rack.rs, docs/rack.md | vul in | 5-12 |
 
 Klopt een regel niet meer, pas hem dan aan. Weet je het niet zeker, vraag het Jasper.
 
