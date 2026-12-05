@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.223.0",
+    title: "Plug-ins you don't have stay in the chain",
+    items: [
+      "Open a project or a chain from someone else with a plug-in that is not on your computer, and it stays where it was: a grey, striped slot with its name and format, like \"Missing: Pro-Q 3 (VST3)\". You get one message with the list, the sound passes straight through, and its settings are kept, so the project sounds the same again on the computer that has it.",
+      "Install the plug-in (or let OhMyDAW scan again) and it simply works: it is found by name and maker, even when it lives in another folder than on the other computer.",
+      "Right-click the grey slot to replace it: the same plug-in in another format, a plug-in of the same kind you do have, or our own effect (an EQ for an EQ). Undo brings the original back.",
+    ],
+    media: [{ src: "/devlog/missing-plugin.jpg", alt: "A missing Pro-Q 3 shown as a grey slot in the mixer, with Replace with Pro-Q 3 (CLAP) and EQ (OhMyDAW)" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.222.0",
     title: "Export: see and hear what you bounce",
     items: [

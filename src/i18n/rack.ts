@@ -43,3 +43,11 @@ export const CHAIN = {
   missing: (list: string[]) => `${list.length === 1 ? "1 plug-in is" : `${list.length} plug-ins are`} not on this computer: ${list.join(", ")}. The sound passes through them; their settings are kept.`,
   place: "Chains",
 };
+
+// Ontbrekende plug-ins.
+export const MISSING = {
+  notice: (list: string[]) => `${list.length === 1 ? "1 plug-in is" : `${list.length} plug-ins are`} not on this computer: ${list.join(", ")}. The sound passes through; their settings are kept and they work again once installed.`,
+  replaceTitle: "REPLACE WITH",
+  ownName: (name: string) => `${name} (OhMyDAW)`,
+  slot: (label: string) => `Missing: ${label}`,
+};

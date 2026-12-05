@@ -164,3 +164,18 @@ Een chain is de keten van een spoor, los van het project, om te bewaren, te lade
 2. Rack: paneel, kolommen, slepen, A/B, bypass, toevoegen; gekoppeld rack in de host; `Layout.opens`.
 3. Chains: bestand, schoonmaak, opslag, laden, Browser.
 4. Ontbrekende plug-ins: opzoeken, grijs vak, melding, vervanger.
+
+### Gebouwd (stap 4)
+
+- `src/lib/missingPlugins.ts`: `setKnownPlugins` (de lijst van het scannen, gezet door het Edit-venster; zonder lijst
+  verandert er niets), `localPath` (zelfde formaat en id, ander pad mag), `isMissing`, `missingLabel`, `guessKind` (soort uit
+  de naam of de features) en `replacements` (zelfde plug-in in een ander formaat, hooguit zes van dezelfde soort zonder
+  instrumenten, ons eigen effect).
+- Motor en export: `insertSpecs` in nativeSpec.ts slaat een ontbrekende plug-in over (geluid erlangs) en geeft een
+  aanwezige het pad van deze computer; ook het instrument krijgt het lokale pad. Zonder lijst (browser, `verify:parity`)
+  precies als vroeger. `pluginPlan` kent het lokale pad, dus na een scan laadt de motor hem vanzelf.
+- Scherm: grijs gestreept vak (`.slot.fx.on.missing`) in de Mix en de spoorkop, kolom `missing` in het rack met
+  "Missing: Naam (FORMAAT)", het eigen venster zegt "Not on this computer". Eén melding per project met de lijst; dan één
+  keer opnieuw scannen (misschien net geïnstalleerd). Het insertmenu heeft REPLACE WITH; Undo zet de oude terug met zijn
+  toestand.
+- Testen: `scripts/verify-missing.ts` (ook dat de motor hem overslaat en na een scan terugkrijgt), `tests/e2e/missingplug.mjs`.

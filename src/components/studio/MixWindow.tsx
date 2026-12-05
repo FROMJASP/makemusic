@@ -5,6 +5,7 @@
 // Rechts de master. Alles werkt meteen, ook tijdens het afspelen: elk kanaal is
 // een vaste weg in het mengpaneel (src/lib/mixer.ts).
 
+import { MISSING } from "@/i18n/rack";
 import { FrozenMark } from "./FrozenMark";
 import { PinMark } from "./PinMark";
 import { usePinOffsets } from "./usePinOffsets";
@@ -47,6 +48,8 @@ export interface StripSpec {
   onInstrumentMenu?(e: React.MouseEvent): void;
   /** De effecten in de inserts; zonder dit veld heeft de strook geen inserts. */
   inserts?: Effect[];
+  /** Plug-ins die op deze computer niet zijn (docs/rack.md): id naar "Naam (FORMAAT)". */
+  missingFx?: ReadonlyMap<string, string>;
   /** Een leeg vakje aangeklikt: kies een effect. */
   onAddInsert?(e: React.MouseEvent): void;
   /** Een effect aangeklikt: open het. */
@@ -291,8 +294,8 @@ const Strip = memo(function Strip({ st, s, rows, inst = false, dx = 0, dropOver 
           return (
             <button
               key={x}
-              className={`slot fx on ${fx.bypass ? "bypass" : ""}`}
-              title={`${effectName(fx, s.fxNames)}${fx.bypass ? ` (${s.fxBypass})` : ""}`}
+              className={`slot fx on ${fx.bypass ? "bypass" : ""}${st.missingFx?.has(fx.id) ? " missing" : ""}`}
+              title={st.missingFx?.has(fx.id) ? MISSING.slot(st.missingFx.get(fx.id)!) : `${effectName(fx, s.fxNames)}${fx.bypass ? ` (${s.fxBypass})` : ""}`}
               onClick={(e) => st.onOpenInsert?.(fx.id, e)}
               onContextMenu={(e) => st.onInsertMenu?.(fx.id, e)}
             >

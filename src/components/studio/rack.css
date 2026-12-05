@@ -48,3 +48,5 @@
 .studio .rack .rkh .fxpre button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio .rack .rkt { min-width: 48px; }
 .studio .rack .rkchain { gap: 5px; }
+/* Een plug-in die op deze computer niet is: grijs en gestreept, overal waar inserts staan (docs/rack.md). */
+.studio .slot.fx.on.missing { background: repeating-linear-gradient(135deg, var(--win2) 0 6px, var(--well) 6px 12px); color: var(--ink3); text-decoration: line-through; font-weight: 500; }

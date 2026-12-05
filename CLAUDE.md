@@ -196,6 +196,12 @@ nooit een tweede.
   bestand, 2 MB in je lijst. Opslag `PresetSync.chains` (`ohmydaw-chains`, `users.prefs.presets`). Menu `chainItems`: knop
   Chain in het rack en onder een leeg insertvak; Browser-plek Chains. Een nieuw veld op `Effect` dat mee moet: in `insert()`
   en `chainFrom`/`applyChain`. Test: `verify-chains.ts`, `tests/e2e/chains.mjs`.
+- **Ontbrekende plug-ins** (5-12-2026, docs/rack.md stap 4): `src/lib/missingPlugins.ts`. Een plug-in wordt op deze
+  computer opgezocht op formaat en id (`localPath`, het pad mag anders zijn); staat hij niet in de lijst van het scannen,
+  dan slaat `insertSpecs` hem over (geluid erlangs), blijft hij grijs in de keten (`missingFx` in EditWindow, Mix,
+  spoorkop, rack), één melding, en REPLACE WITH in het insertmenu (`replaceItems`). Zonder lijst (browser, tests) verandert
+  er niets. Een nieuwe plek die een plug-in aan de motor geeft: `localPath`/`isMissing` gebruiken. Test: `verify-missing.ts`,
+  `tests/e2e/missingplug.mjs`.
 - **Inspector** (`Inspector` in `MixWindow.tsx`): de strook van het gekozen spoor en
   de master, zoals in Logic; een paneel van de indeling. Commando `inspector` (Logic: I).
 - **Instrument bovenaan de strook** (3-12-2026, Jasper: "het eerste in je signal pad"): `StripSpec.instrument`

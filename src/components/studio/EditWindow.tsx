@@ -269,7 +269,8 @@ import { ALL_KEYS, keyFromId, keyId } from "@/lib/keys";
 import { RackPanel } from "./RackPanel";
 import { cleanOpens, cleanRack, moveInsert, rackStrip, type RackState } from "@/lib/rack";
 import { usePluginRack } from "@/lib/usePluginRack";
-import { RACK, CHAIN } from "@/i18n/rack";
+import { RACK, CHAIN, MISSING } from "@/i18n/rack";
+import { isMissing, localPath, missingLabel, replacements, setKnownPlugins } from "@/lib/missingPlugins";
 import { chainItems, loadChain, type ChainHost } from "./chainActions";
 import { chainList } from "@/lib/presets";
 import { parseNote, transposeChord } from "@/lib/theory";
@@ -7290,7 +7291,26 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Een plug-in erbij of eraf terwijl er niet gespeeld wordt: de motor laadt hem
   // meteen (en zo kan zijn venster open), in plaats van pas bij Play.
   // ARA (docs/ara.md): ook de regions van een ARA-spoor, zodat de plug-in een verschoven region meteen ziet.
-  const pluginPlan = JSON.stringify(pluginInserts(data).map(([strip, e]) => [strip, e.id, e.plugin?.path, e.plugin?.id, ...(isAraEffect(e) ? [data.regions?.[strip] ?? null] : [])]));
+  // Ontbrekende plug-ins (docs/rack.md, missingPlugins.ts): opzoeken op deze computer op formaat en id. Wat er niet
+  // is staat grijs in de keten, de motor slaat hem over, en na een scan werkt hij vanzelf weer.
+  setKnownPlugins(native && enginePlugins() ? (plugins.lib?.plugins ?? pluginLibrary()?.plugins ?? null) : null);
+  const missingFx = new Map<string, string>();
+  for (const [, e] of pluginInserts(data)) if (e.plugin && isMissing(e.plugin)) missingFx.set(e.id, missingLabel(e.plugin));
+  const missingKey = [...missingFx.keys()].join();
+  const missingTold = useRef("");
+  const missingScan = useRef(false);
+  useEffect(() => {
+    if (!missingKey || missingTold.current === missingKey || follower) return;
+    missingTold.current = missingKey;
+    setNotice(MISSING.notice([...new Set(missingFx.values())]));
+    // Misschien net geïnstalleerd: één keer opnieuw zoeken (wat al gescand is slaat het zoeken over).
+    if (!missingScan.current) {
+      missingScan.current = true;
+      void scanPlugins().catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [missingKey]);
+  const pluginPlan = JSON.stringify(pluginInserts(data).map(([strip, e]) => [strip, e.id, e.plugin ? localPath(e.plugin) : null, e.plugin?.id, ...(isAraEffect(e) ? [data.regions?.[strip] ?? null] : [])]));
   useEffect(() => {
     if (!native || !enginePlugins() || nativeRun.current || recordingRef.current || pluginPlan === "[]") return;
     void ensureEngine(false)
@@ -7476,7 +7496,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       return;
     }
     const fx = insertsOf(strip).find((x) => x.id === id);
-    if (fx?.type !== "plugin" || !native || !enginePlugins()) return setOpenFx({ strip, id });
+    if (fx?.type !== "plugin" || !native || !enginePlugins() || missingFx.has(id)) return setOpenFx({ strip, id });
     const where = strip === "__master" ? s.master : (tracks.find((t) => t.id === strip)?.name ?? "");
     // Net toegevoegd of de host start nog: een paar keer opnieuw proberen, dan pas ons eigen venster.
     const tryOpen = (left: number) =>
@@ -7616,9 +7636,25 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
             { kind: "sep" },
           ] as MenuItem[])
         : []),
+      ...(fx?.plugin && missingFx.has(id) ? replaceItems(strip, id, fx) : []),
       { label: s.fxRemove, onClick: () => editInserts(strip, (l) => l.filter((x) => x.id !== id)) },
     ];
   };
+  /** Een ontbrekende plug-in vervangen (docs/rack.md): dezelfde in een ander formaat, een van dezelfde soort, of ons eigen effect. */
+  function replaceItems(strip: string, id: string, fx: Effect): MenuItem[] {
+    const ref = fx.plugin!;
+    const rep = replacements(ref, plugins.lib?.plugins ?? pluginLibrary()?.plugins ?? []);
+    const put = (make: () => Effect) => editInserts(strip, (l) => l.map((x) => (x.id === id ? make() : x)));
+    const plug = (p: PluginInfo): MenuItem => ({
+      label: p.name,
+      hint: p.format.toUpperCase(),
+      onClick: () => put(() => newPluginEffect({ format: p.format, path: p.path, id: p.id, name: p.name, vendor: p.vendor, version: p.version })),
+    });
+    const rows: MenuItem[] = [...rep.otherFormat.map(plug), ...rep.similar.map(plug)];
+    const own = rep.own;
+    if (own && own !== "plugin" && own !== "hwinsert") rows.push({ label: MISSING.ownName(s.fxNames[own]), onClick: () => put(() => newEffect(own)) });
+    return rows.length ? [{ kind: "title", label: MISSING.replaceTitle }, ...rows, { kind: "sep" }] : [];
+  }
   const insertProps = (strip: string) => {
     // Bevroren: de inserts staan vast (zoals in Logic); een klik biedt Unfreeze aan.
     const ftr = tracks.find((t) => t.id === strip);
@@ -7626,6 +7662,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const frozenMenu = (e: React.MouseEvent) => ctx.open(e, [{ kind: "title", label: OFFLINE.frozen.toUpperCase() }, ...freezeItems(ftr!)]);
     return {
       inserts: insertsOf(strip),
+      missingFx,
       onAddInsert: (e: React.MouseEvent) => (frozen ? frozenMenu(e) : ctx.open(e, addInsertItems(strip))),
       onOpenInsert: (id: string, e?: React.MouseEvent) => (frozen ? e && frozenMenu(e) : openInsert(strip, id)),
       onInsertMenu: (id: string, e: React.MouseEvent) => (frozen ? frozenMenu(e) : ctx.open(e, insertItems(strip, id))),
@@ -10683,6 +10720,7 @@ tb("grid") && (
           float={rackSt.float ?? null}
           height={rackSt.h ?? 300}
           pinned={!!rackSt.strip}
+          missing={missingFx}
           chain={<button className="b dark rkchain" onClick={(e) => ctx.open(e, chainItems(chainHost, rackId))}>{CHAIN.menu}<svg viewBox="0 0 8 8" width="7" height="7" aria-hidden><path d="M1 2.5 4 5.5 7 2.5" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg></button>}
           status={(id) => pluginStatus?.plugins.find((p) => p.id === id) ?? null}
           auto={rackId}
@@ -10808,7 +10846,7 @@ tb("grid") && (
             if (insertsOf(openFx.strip).find((x) => x.id === openFx.id)?.type === "plugin") void fetchPluginState(openFx.id);
             setOpenFx(null);
           }}
-          plugin={pluginStatus?.plugins.find((p) => p.id === openFx.id) ?? null}
+          plugin={missingFx.has(openFx.id) ? { name: null, latency: 0, error: "not found" } : (pluginStatus?.plugins.find((p) => p.id === openFx.id) ?? null)}
         />
       )}
       <ContextMenu menu={ctx.menu} onClose={ctx.close} live={liveMenus} />
@@ -11370,16 +11408,16 @@ function TempoField({ bpm, disabled, editing, title, onEdit, onSet }: {
  * De inserts in een spoorkop, zoals in Pro Tools: de effecten van het spoor als
  * vakjes (klik opent, rechts klikken voor het menu), en een + voor het volgende.
  */
-function TrackInserts({ inserts = [], onAddInsert, onOpenInsert, onInsertMenu, s }: {
-  inserts?: Effect[]; onAddInsert(e: React.MouseEvent): void; onOpenInsert(id: string, e?: React.MouseEvent): void; onInsertMenu(id: string, e: React.MouseEvent): void; s: StudioDict;
+function TrackInserts({ inserts = [], missingFx, onAddInsert, onOpenInsert, onInsertMenu, s }: {
+  inserts?: Effect[]; missingFx?: ReadonlyMap<string, string>; onAddInsert(e: React.MouseEvent): void; onOpenInsert(id: string, e?: React.MouseEvent): void; onInsertMenu(id: string, e: React.MouseEvent): void; s: StudioDict;
 }) {
   return (
     <div className="tins" onClick={(e) => e.stopPropagation()}>
       {inserts.map((fx) => (
         <button
           key={fx.id}
-          className={`slot fx on ${fx.bypass ? "bypass" : ""}`}
-          title={`${effectName(fx, s.fxNames)}${fx.bypass ? ` (${s.fxBypass})` : ""}`}
+          className={`slot fx on ${fx.bypass ? "bypass" : ""}${missingFx?.has(fx.id) ? " missing" : ""}`}
+          title={missingFx?.has(fx.id) ? MISSING.slot(missingFx.get(fx.id)!) : `${effectName(fx, s.fxNames)}${fx.bypass ? ` (${s.fxBypass})` : ""}`}
           onClick={(e) => onOpenInsert(fx.id, e)}
           onContextMenu={(e) => onInsertMenu(fx.id, e)}
         >

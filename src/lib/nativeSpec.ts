@@ -20,6 +20,7 @@
 //   geen effecten op de master.
 
 import { araInsert, araModel } from "./ara";
+import { isMissing, localPath } from "./missingPlugins";
 import { samplerSpec } from "./sampler";
 import { withModulators } from "./modulators";
 import { gainKnots } from "./clipGain";
@@ -169,7 +170,8 @@ function fxInEngine(type: EffectType): boolean {
 /** De inserts zoals de motor ze krijgt: alle parameters ingevuld, lijnen in seconden. Uitgezette vallen weg. */
 export function insertSpecs(inserts: Effect[] | undefined, lanes: Automation | undefined, map: TimeMap): FxSpec[] {
   return (inserts ?? [])
-    .filter((e) => !e.bypass && EFFECTS[e.type] && fxInEngine(e.type))
+    // Een plug-in die op deze computer niet is (missingPlugins.ts): overslaan, het geluid gaat erlangs.
+    .filter((e) => !e.bypass && EFFECTS[e.type] && fxInEngine(e.type) && !(e.type === "plugin" && e.plugin && isMissing(e.plugin)))
     .map((e) => {
       const auto: Record<string, [number, number][]> = {};
       for (const p of EFFECTS[e.type]) {
@@ -191,7 +193,7 @@ export function insertSpecs(inserts: Effect[] | undefined, lanes: Automation | u
         type: e.type,
         params: Object.fromEntries(EFFECTS[e.type].map((p) => [p.key, e.params[p.key] ?? p.def])),
         ...(Object.keys(auto).length ? { auto } : {}),
-        ...(e.type === "plugin" && e.plugin ? { plugin: { format: e.plugin.format, path: e.plugin.path, id: e.plugin.id, ...(e.state ? { state: e.state } : {}) } } : {}),
+        ...(e.type === "plugin" && e.plugin ? { plugin: { format: e.plugin.format, path: localPath(e.plugin) ?? e.plugin.path, id: e.plugin.id, ...(e.state ? { state: e.state } : {}) } } : {}),
         // Sidechain (app 0.48.0 en later; een oudere motor kent het veld niet en negeert het).
         // Het ruisprofiel van een ruisonderdrukking (zonder profiel gaat het geluid erlangs).
         ...(e.type === "denoise" && e.profile ? { profile: e.profile } : {}),
@@ -220,7 +222,7 @@ export function instrumentSpec(i: Exclude<Instrument, { type: "drums" }>, lanes?
   if (i.type === "external") return { type: "external", port: i.port, channel: i.channel };
   if (i.type === "sampler") return samplerSpec(i);
   const auto = map ? instAuto(lanes, map) : null;
-  return { type: "plugin", plugin: { format: i.plugin.format, path: i.plugin.path, id: i.plugin.id, ...(i.state ? { state: i.state } : {}) }, ...(auto ? { auto } : {}) };
+  return { type: "plugin", plugin: { format: i.plugin.format, path: localPath(i.plugin) ?? i.plugin.path, id: i.plugin.id, ...(i.state ? { state: i.state } : {}) }, ...(auto ? { auto } : {}) };
 }
 
 /**

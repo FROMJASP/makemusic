@@ -16,7 +16,6 @@ en push die claim meteen (alleen dit bestand). Haal je regel weg als je klaar be
 | Chat Mini (regions 8+) | arranger-spoor (`docs/arranger.md`), dan Scratch Pads en toonhoogtecorrectie; werkt in worktree `~/Projects/ohmydaw-tijd` | arranger.ts, ArrangerRuler.tsx, timeEdit.ts; straks scratchpads, pitch-correctie | vul in | 4-12 |
 | Chat Mini (customize) | Browser: Clips uit het zijpaneel, samplemappen via rechtsklik, favorieten (kleurlabels); één Customize-venster; uitlegvak per onderdeel; werkt in worktree `~/Projects/ohmydaw-custom` | Browser.tsx, browserItems.ts, sampleLibrary.ts, ClipsList.tsx (tab), ToolbarCustomizer.tsx, HeaderCustomizer.tsx, LayoutUI.tsx, MouseMappings.tsx, Customize*.tsx, explain*.ts | vul in | 5-12 |
 | Chat Mini (thema's) | thema's en uiterlijk per DAW (`docs/themes.md`): kleuren als tokens, ingebouwde en eigen thema's, editor, stijlen voor regions, piano roll en spoorkoppen; werkt in worktree `~/Projects/ohmydaw-thema`. Raakt alle studio-CSS (vaste kleuren worden tokens) | theme*.ts, ThemeEditor.tsx, themes.css, scripts/verify-themes.ts, alle kleuren in `*.css` van de studio | 0.220.0 | 5-12 |
-| Chat Mini (rack en chains) | plug-ins naast elkaar (rack), chains als bestand (`.omdchain`), ontbrekende plug-ins (`docs/rack.md`); werkt in worktree `~/Projects/ohmydaw-rack` | rack*.ts, Rack*.tsx, chain*.ts, plugins/src/rack.rs, docs/rack.md | 0.219.0 (stap 2), 0.221.0 (stap 3), 0.223.0 (stap 4) | 5-12 |
 
 Klopt een regel niet meer, pas hem dan aan. Weet je het niet zeker, vraag het Jasper.
 
