@@ -6,7 +6,7 @@
 // formulier (een verborgen veld). De lijst opent onder de knop en blijft binnen
 // beeld; pijltjes kiezen, Enter zet, Esc sluit, een letter springt erheen.
 
-import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 interface Opt {
@@ -53,7 +53,8 @@ export function Select({
   onClick?: (e: React.MouseEvent) => void;
   children?: React.ReactNode;
 }) {
-  const opts = optionsOf(children);
+  // Gedeelde kinderen (dezelfde lijst voor 150 spoorkoppen) lezen we één keer.
+  const opts = useMemo(() => optionsOf(children), [children]);
   const [own, setOwn] = useState(String(defaultValue ?? opts[0]?.value ?? ""));
   const cur = value !== undefined ? String(value) : own;
   const chosen = opts.find((o) => o.value === cur);

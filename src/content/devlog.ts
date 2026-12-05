@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.205.0",
+    title: "Smoother with 150 tracks, Esc closes effect windows",
+    items: [
+      "Large sessions no longer hitch every few seconds while you do nothing. With 150 tracks the studio stayed at a steady 60 frames per second in our test, also with the EQ, analyzer, sampler or Mix open, and windows open about twice as fast.",
+      "Esc closes the effect window, EQ, analyzer and sampler, also after you clicked inside them. The topmost window closes first.",
+    ],
+    media: [{ src: "/devlog/heavy-150.jpg", alt: "The Mix window of a session with 150 tracks" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.203.0",
     title: "Modulated knobs move in the separate Mix window too",
     items: [

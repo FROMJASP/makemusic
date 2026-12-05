@@ -23,6 +23,7 @@ import { applyPreset, deletePreset, presetsFor, pullPresets, renamePreset, saveP
 import { hasPresets } from "@/lib/presetClean";
 import { PRESETS } from "@/i18n/presets";
 import { HwPanel } from "./HwPanel";
+import { useEscClose } from "./useEscClose";
 
 export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, plugin, auto, keys, onLearn, learnFromSel }: {
   effect: Effect;
@@ -43,6 +44,7 @@ export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, 
   onLearn?: () => Promise<boolean>;
   learnFromSel?: boolean;
 }) {
+  useEscClose(onClose);
   const [learning, setLearning] = useState(false);
   const fmt = (v: number, unit: string) =>
     unit === "key" ? (KEY_NAMES[Math.round(v)] ?? "") : unit === "scale" ? (SCALE_NAMES[Math.round(v)] ?? "") : unit === "satmode" ? (SAT_MODES[Math.round(v)] ?? "") : unit === "lfoshape" ? (LFO_SHAPE_NAMES[Math.round(v)] ?? "") : unit === "filtertype" ? (FILTER_NAMES[Math.round(v)] ?? "") : unit === "Q" ? v.toFixed(1) :

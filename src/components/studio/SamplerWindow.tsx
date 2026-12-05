@@ -14,6 +14,7 @@ import { rangePeaks } from "@/lib/wavePeaks";
 import { TAKE_DRAG } from "./ClipsList";
 import { useDragWindow } from "./useDragWindow";
 import "./sampler.css";
+import { useEscClose } from "./useEscClose";
 
 type Marker = "start" | "end" | "loopStart" | "loopEnd" | `slice:${number}`;
 
@@ -28,6 +29,7 @@ export function SamplerWindow({ inst, takeOf, secondsOf, onChange, onDetect, onA
   onAddZones(dt: DataTransfer): void;
   onClose(): void;
 }) {
+  useEscClose(onClose);
   const win = useDragWindow("sampler", 560);
   const cv = useRef<HTMLCanvasElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -160,7 +162,6 @@ export function SamplerWindow({ inst, takeOf, secondsOf, onChange, onDetect, onA
       role="dialog"
       aria-label={SMP.title}
       style={win.style}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
       tabIndex={-1}
       onDragOver={(e) => {
         if (!canDrop(e.dataTransfer)) return;

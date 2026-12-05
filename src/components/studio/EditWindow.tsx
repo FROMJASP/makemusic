@@ -2730,7 +2730,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       )
     : "[]";
   const midiInstKey = midiTargetKey === "[]" ? "" : JSON.stringify(tracks.map((tr) => [tr.id, instrumentOf(tr, data), tr.volumeDb ?? 0, tr.pan ?? 0, !!mute[tr.id], !!solo[tr.id]]));
-  const [midiPorts, setMidiPorts] = useState<MidiPort[]>([]);
+  const [midiPorts, setMidiPortsRaw] = useState<MidiPort[]>([]);
+  // Alleen een nieuwe lijst als er echt iets veranderde: elke 3 s een nieuwe array
+  // liet het hele venster opnieuw tekenen (1,1 s per keer bij 150 sporen).
+  const setMidiPorts = useCallback((next: MidiPort[]) => {
+    setMidiPortsRaw((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+  }, []);
   useEffect(() => {
     if (!native) return;
     const list = JSON.parse(midiTargetKey) as { track: string; port: string | null }[];
@@ -2750,7 +2755,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     return () => {
       live = false;
     };
-  }, [midiTargetKey, midiInstKey, native, engineEpoch]);
+  }, [midiTargetKey, midiInstKey, native, engineEpoch, setMidiPorts]);
   // De lijst ingangen bijhouden zolang er een instrumentspoor is (een keyboard kan er later bij komen).
   const hasInstrument = native && tracks.some((tr) => instrumentOf(tr, data));
   useEffect(() => {
@@ -2759,7 +2764,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     get();
     const t = setInterval(get, 3000);
     return () => clearInterval(t);
-  }, [hasInstrument, engineEpoch]);
+  }, [hasInstrument, engineEpoch, setMidiPorts]);
 
   function toggleMonitor(id: string) {
     setMonitoring((prev) => {
@@ -6417,13 +6422,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   );
 
   /** De keuzes voor de ingang: elk kanaal los, en elk paar voor stereo. */
-  const inputChoices: { value: string; label: string }[] = [];
   // Altijd minstens 1-2, ook als de kaart nog niet verbonden is: dan kun je
   // vooraf een stereospoor neerzetten. Verbind je een kaart met meer ingangen,
   // dan komen die erbij.
   const inputCount = Math.max(2, native ? engineInputs : rec.channels, ...tracks.map((tr) => tr.channel + (tr.stereo ? 2 : 1)));
-  for (let c = 0; c < inputCount; c++) inputChoices.push({ value: `${c}`, label: s.input(c + 1, false) });
-  for (let c = 0; c + 1 < inputCount; c += 2) inputChoices.push({ value: `${c}s`, label: s.input(c + 1, true) });
+  // Eén lijst voor alle spoorkoppen: bij 150 sporen en 200 ingangen kostte
+  // een eigen lijst per kop ruim een seconde per keer dat de banen tekenden.
+  const inputOptions = useMemo(() => {
+    const out: React.ReactNode[] = [];
+    for (let c = 0; c < inputCount; c++) out.push(<option key={c} value={`${c}`}>{s.input(c + 1, false)}</option>);
+    for (let c = 0; c + 1 < inputCount; c += 2) out.push(<option key={`${c}s`} value={`${c}s`}>{s.input(c + 1, true)}</option>);
+    return out;
+  }, [inputCount, s]);
 
   /** Wat er nu geselecteerd is, voor het vak bovenin: region, drumblok of selectie. */
 
@@ -7586,9 +7596,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         });
       }}
     >
-      {inputChoices.map((c) => (
-        <option key={c.value} value={c.value}>{c.label}</option>
-      ))}
+      {inputOptions}
     </Select>
   );
 

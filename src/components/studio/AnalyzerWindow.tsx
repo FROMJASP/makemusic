@@ -12,6 +12,7 @@ import { SCOPE_MASTER, watchScope, type ScopeFrame } from "@/lib/scope";
 import { correlation, logCurve, stereoPower, stereoWidth } from "@/lib/spectrum";
 import { Select } from "./Select";
 import { useDragWindow } from "./useDragWindow";
+import { useEscClose } from "./useEscClose";
 import "./analyzer.css";
 
 const FOLLOW = "__follow";
@@ -34,6 +35,7 @@ export function AnalyzerWindow({ tracks, selected, onClose }: {
   selected: string | null;
   onClose(): void;
 }) {
+  useEscClose(onClose);
   const win = useDragWindow("analyzer", 600);
   const [source, setSource] = useState(loadSource);
   const pick = source === FOLLOW ? selected : source;

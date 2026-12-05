@@ -1740,6 +1740,10 @@ nooit een tweede.
   of als zijn spoor gekozen wordt. **Nieuwe state die een baan leest: in de lijst van `laneGen` zetten**, en een nieuwe
   functie die een baan aanroept in `laneLatest` (via `laneFwd`, `src/lib/latest.ts`). `LaneCanvas` tekent niet opnieuw
   bij gelijke stukken (`sameLook`). Meten: `.qa-out/site/heavyregions.mjs` (selecteren 95% 16,7 ms bij 150 sporen).
+  **Elke render van EditWindow kost bij 150 sporen honderden ms** (0.205.0): zet nooit periodiek state die niet veranderde
+  (`setMidiPorts` vergelijkt eerst; elke 3 s een nieuwe lijst gaf taken van 1,1 s), en bouw lijsten die elke kop deelt
+  één keer (`inputOptions`, `Select` leest zijn kinderen via useMemo). Meten met vensters (palette, analyzer, Mix, EQ,
+  sampler, versies): `.qa-out/site/heavywindows.mjs` (`PROF=1` geeft een profiel van 7 s rust, `WHY=1` de lange taken).
 - **Tijdlijn op canvas** (3-12-2026, 0.38.0, stap 8 van `docs/zware-sessies.md`): `LaneCanvas.tsx` tekent per
   baan regions, golfvormen, fades, drumblokken en het groepsoverzicht op één canvas zo breed als het beeld
   (`.lanecv`, sticky), alleen voor banen in beeld. RegionClip en DrumClipView krijgen `canvas`: alleen een
@@ -2088,6 +2092,9 @@ nooit een tweede.
   weigert een `call("x_y")`/`invoke` naar een commando dat niet in `generate_handler!` staat. Rooktest over de
   hele studio: `.qa-out/site/sweep.mjs` (elk menu-item in Edit en Mix, rechtsklik geeft een menu en een tweede
   sluit het, Esc sluit elk venster, geen paginafouten; `ENGINE=webkit` voor het venster van de Mac-app).
+  **Esc sluit een zwevend venster** (0.205.0): `useEscClose(onClose)` (`studio/useEscClose.ts`, één stapel, het bovenste gaat
+  dicht; niet in een tekstveld, niet als er een menu of vraag open is). FxWindow (ook de EQ), Analyzer en Sampler
+  gebruiken het; een nieuw zwevend venster ook. Meldingen rechtsboven sluiten met hun ×: `tests/e2e/toasts.mjs`.
 - **Stemapparaat in de app via de motor** (0.109.0): `engine/src/tap.rs` takt een ingang af, commando
   `engine_input_tap`; buiten de app `getUserMedia`. Test: `.qa-out/site/tunerengine.mjs`.
 
