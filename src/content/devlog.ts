@@ -67,7 +67,7 @@ export const DEVLOG: DevlogEntry[] = [
   },
   {
     date: "2026-12-05",
-    version: "0.212.0",
+    version: "0.220.0",
     title: "Themes, and a look that feels like home",
     items: [
       "View > Theme… sets how OhMyDAW looks. Next to OhMyDAW Dark and Light there are themes in the spirit of the DAW you know: Classic Pro (Pro Tools), Session Grey (Ableton Live), Aluminium (Logic Pro), Console Dark (Cubase), Workshop (REAPER), Slate (Studio One), Pattern (FL Studio) and Modular Dark (Bitwig Studio), most of them in dark and light.",
