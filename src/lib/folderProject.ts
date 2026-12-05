@@ -51,6 +51,8 @@ export class FolderProject {
     this.file = file;
     this.dir = dirOf(file);
     this.proj = proj;
+    // Het pad van de map voor het exportvenster (de velden hierboven bestaan pas na de initialisatie van `backend`).
+    this.backend.dir = this.dir;
   }
 
   static async open(file: string): Promise<FolderProject> {

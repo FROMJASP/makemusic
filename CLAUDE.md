@@ -820,6 +820,15 @@ nooit een tweede.
   rondgang en een handgemaakt bestand zoals Bitwigs voorbeelden), `.qa-out/site/dawproject.mjs`.
 - **Exporteren** (3-12-2026, app 0.66.0, alles in `docs/export.md`; Jasper: "export scherm moet echt flink beter",
   selectie, multitracks voor de mixer, voor mastering, final master). Menu Export of Mod+Alt+B, in Edit en Mix.
+  **Venster ronde 2** (5-12-2026, app 0.222.0, Jasper: bereik als beeld, afspelen, naam met voorbeeld, map duidelijk,
+  presets): bovenin een overzicht van het stuk (`ExportOverview.tsx`, data `exportOverviewData.ts` via useMemo, stijl
+  `export.css`): slepen in de sporen maakt een gebied, randen rekken, de balk bovenin verschuift (`dragEdge`, raster, Alt
+  vrij; de studio krijgt het pas bij loslaten), naklank gearceerd, delen klikbaar. Spatie/▶ speelt het gebied
+  (`exportPlay`, `run(false, undefined, over)`), lus per computer. `ExportSettings.syncSel` (standaard aan): slepen zet de
+  tijdselectie van het project, anders bereik `custom`. "Saves as" met de echte namen (`previewFiles`, zelfde volgorde als
+  runExport), map als kruimel met Open (`ProjectBackend.dir`), "Open folder when done". Presets (`exportPresets.ts`:
+  ingebouwd en eigen, `PresetSync.exports`, `ohmydaw-export-presets`, `users.prefs.presets`). Enter exporteert (niet in een
+  getalveld), Esc sluit. Test `tests/e2e/export.mjs`. Daarvoor:
   `ExportWindow.tsx` (stijl `.x*`, teksten `src/i18n/export.ts`): vier doelen bovenaan (Mix, Stems, Premaster, Master),
   daaronder Range (Song, Selection, Loop, Markers = delen), Tail (uit, 2, 5, Auto tot stil), stilte ervoor/erna, Format
   (WAV 16/24/32f, AIFF, FLAC, MP3; samplerate; mono; dither), per doel zijn eigen rij, naam-sjabloon met `{project}`

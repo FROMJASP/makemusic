@@ -9,7 +9,9 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanExport, effective, fileName, resolveRange, defaultExport, safeName } from "../src/lib/exportPlan";
+import { cleanExport, effective, fileName, resolveRange, defaultExport, safeName, dragEdge, previewFiles, rangeButton, sectionSpans } from "../src/lib/exportPlan";
+import { applyExportPreset, BUILT_IN_EXPORT_PRESETS, cleanExportPresets, matchExportPreset, presetFrom } from "../src/lib/exportPresets";
+import { cleanPresetSync, mergePresets } from "../src/lib/presetClean";
 import { aiffFile, flacFile, fitLength, lastSound, mp3File, normalizePeak, padSilence, peakOf, quantize, resampleTo, toDb, toMono, wavFile } from "../src/lib/audioOut";
 
 let failures = 0;
@@ -210,6 +212,75 @@ async function files() {
     near("MP3: niveau (dB)", toDb(rms(left, 10000, 120000) / (0.5 / Math.SQRT2)), 0, 0.3);
   }
   rmSync(dir, { recursive: true, force: true });
+}
+
+// --- het venster: gesleept gebied, randen, knoppen, namen, presets -------------
+{
+  const song = { sections: [{ bars: new Array(4) }, { bars: new Array(8) }, { bars: new Array(2) }] } as never;
+  check("bereik: gesleept gebied", resolveRange({ range: "custom", markers: { from: 0, to: 0 }, custom: { from: 3, to: 7.5 } }, song, 14, null, null), { from: 3, to: 7.5 });
+  check("bereik: gesleept zonder gebied is het hele stuk", resolveRange({ range: "custom", markers: { from: 0, to: 0 }, custom: null }, song, 14, null, null), { from: 0, to: 14 });
+  check("delen in maten", sectionSpans(song), [{ from: 0, to: 4 }, { from: 4, to: 12 }, { from: 12, to: 14 }]);
+  const spans = sectionSpans(song);
+  check("knop: hele stuk", rangeButton({ from: 0, to: 14 }, { from: 0, to: 14 }, null, null, spans), "song");
+  check("knop: deel 2", rangeButton({ from: 4, to: 12 }, { from: 0, to: 14 }, null, null, spans), "s1");
+  check("knop: selectie gaat voor een deel", rangeButton({ from: 4, to: 12 }, { from: 0, to: 14 }, { from: 4, to: 12 }, null, spans), "sel");
+  check("knop: niets", rangeButton({ from: 1, to: 2 }, { from: 0, to: 14 }, null, { from: 0, to: 1 }, spans), null);
+  // Randen slepen: op het raster van een kwart maat, nooit voorbij de andere rand, nooit voor 0.
+  const r = { from: 4, to: 8 };
+  check("rand begin op het raster", dragEdge(r, "from", 2.6, 0.25), { from: 2.5, to: 8 });
+  check("rand begin vrij", dragEdge(r, "from", 2.6, 0), { from: 2.6, to: 8 });
+  check("rand begin niet voorbij het eind", dragEdge(r, "from", 9, 0.25), { from: 7.75, to: 8 });
+  check("rand begin niet voor 0", dragEdge(r, "from", -3, 1), { from: 0, to: 8 });
+  check("rand eind op het raster", dragEdge(r, "to", 10.4, 1), { from: 4, to: 10 });
+  check("rand eind niet voor het begin", dragEdge(r, "to", 1, 1), { from: 4, to: 5 });
+  check("verschuiven houdt de lengte", dragEdge(r, "move", 7.3, 1, 1), { from: 6, to: 10 });
+  check("verschuiven niet voor 0", dragEdge(r, "move", 0.5, 1, 3), { from: 0, to: 4 });
+
+  // Namen zoals runExport ze maakt: bij stems eerst de mix (00), dan de sporen, de klik als laatste.
+  const date = new Date(2026, 11, 5, 9, 7);
+  const v = { project: "My Song", version: 3, date, targets: { mix: "Mix", stems: "Stems", premaster: "Premaster", master: "Master" }, mix: "Mix", click: "Click" };
+  const ex = defaultExport();
+  check("voorbeeld: mix", previewFiles(ex, v, [], false), { names: ["My Song.wav"], total: 1, sub: null });
+  const master = { ...ex, target: "master" as const, per: { ...ex.per, master: { ...ex.per.master, format: "flac" as const, name: "{project} - Master {version}" } } };
+  check("voorbeeld: master flac met versie", previewFiles(master, v, [], false), { names: ["My Song - Master v3.flac"], total: 1, sub: null });
+  const stems = { ...ex, target: "stems" as const, per: { ...ex.per, stems: { ...ex.per.stems, withMix: true, click: true } } };
+  check("voorbeeld: stems, de eerste drie en het totaal", previewFiles(stems, v, ["Kick", "Bass", "Vox", "Gtr"], false), {
+    names: ["My Song - 00 Mix.wav", "My Song - 01 Kick.wav", "My Song - 02 Bass.wav"],
+    total: 6,
+    sub: "My Song stems",
+  });
+  check("voorbeeld: stems in een zip", previewFiles(stems, v, ["Kick"], true), { names: ["My Song stems.zip"], total: 1, sub: null });
+  check("voorbeeld: tijdstempel", previewFiles({ ...ex, stamp: true }, v, [], false).names, ["My Song 2026-12-05 0907.wav"]);
+
+  // Oude projecten zonder de nieuwe velden: meenemen staat aan, geen gesleept gebied.
+  const old = cleanExport({ per: {} } as never);
+  check("nieuw veld: meenemen standaard aan", old.syncSel, true);
+  check("nieuw veld: geen gebied", old.custom, null);
+  check("gesleept gebied bewaard", cleanExport({ per: {}, range: "custom", custom: { from: 2, to: 5 } } as never).custom, { from: 2, to: 5 });
+  check("verkeerd gebied valt weg", cleanExport({ per: {}, range: "custom", custom: { from: 5, to: 2 } } as never).custom, null);
+
+  // Presets: terugzetten kiest het doel; herkennen; bewaren en schoonmaken; samenvoegen en weggooien.
+  const stream = BUILT_IN_EXPORT_PRESETS.find((p) => p.id === "x-streaming")!;
+  const applied = applyExportPreset(ex, stream);
+  check("preset: doel", applied.target, "master");
+  check("preset: luidheid", applied.per.master.loudness, { lufs: -14, ceiling: -1 });
+  check("preset: 24 bit 44,1", [applied.per.master.bits, applied.per.master.rate], [24, 44100]);
+  check("preset: de mix blijft", applied.per.mix, ex.per.mix);
+  check("preset: herkend", matchExportPreset(applied, BUILT_IN_EXPORT_PRESETS)?.id, "x-streaming");
+  check("preset: na een wijziging niet meer", matchExportPreset({ ...applied, per: { ...applied.per, master: { ...applied.per.master, bits: 16 } } }, BUILT_IN_EXPORT_PRESETS), null);
+  const podcast = applyExportPreset(ex, BUILT_IN_EXPORT_PRESETS.find((p) => p.id === "x-podcast")!);
+  check("preset podcast: mono -16", [podcast.per.master.mono, podcast.per.master.loudness.lufs], [true, -16]);
+  const mine = presetFrom({ ...applied, folder: "download" }, "pre-1", "  Club  ");
+  check("eigen preset: naam en map", [mine.name, mine.folder, mine.target], ["Club", "download", "master"]);
+  check("eigen preset: terug gelijk", matchExportPreset({ ...applied, folder: "download" }, [mine])?.id, "pre-1");
+  check("eigen preset: map anders telt", matchExportPreset({ ...applied, folder: "bounces" }, [mine]), null);
+  const cleaned = cleanExportPresets([mine, { id: "x", name: "", target: "mix", settings: {} }, { id: "y", name: "Y", target: "nope" }, { id: "z", name: "Z", target: "mix", settings: { bits: 99, format: "ogg" } }]);
+  check("schoonmaken: lege naam en onbekend doel weg", cleaned.map((p) => p.id), ["pre-1", "z"]);
+  check("schoonmaken: verkeerde waarden naar de standaard", [cleaned[1].settings.bits, cleaned[1].settings.format], [24, "wav"]);
+  const a = cleanPresetSync({ own: [], exports: [mine], deleted: [] });
+  const b = cleanPresetSync({ own: [], exports: [{ ...mine, id: "pre-2", name: "Other" }], deleted: ["pre-1"] });
+  check("samenvoegen: weggooien telt overal", mergePresets(a, b).exports?.map((p) => p.id), ["pre-2"]);
+  check("samenvoegen: beide", mergePresets(a, cleanPresetSync({ own: [], exports: [{ ...mine, id: "pre-3" }], deleted: [] })).exports?.map((p) => p.id), ["pre-1", "pre-3"]);
 }
 
 void (async () => {

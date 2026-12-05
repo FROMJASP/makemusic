@@ -108,9 +108,10 @@ import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
 import { LaneCanvas, type LaneItem } from "./LaneCanvas";
 import { renderStem, saveFile, stemParts } from "@/lib/bounce";
-import { cleanExport, resolveRange, type ExportSettings } from "@/lib/exportPlan";
+import { cleanExport, resolveRange, sectionSpans, type ExportSettings } from "@/lib/exportPlan";
 import { drySong, runExport as runExportJob, type ExportDest, type ExportProgress, type ExportResult } from "@/lib/exportJob";
 import { ExportWindow, type ExportInfo } from "./ExportWindow";
+import { buildExportOverview } from "./exportOverviewData";
 import { EXPORT } from "@/i18n/export";
 import { learnProfile, quietestPart } from "@/lib/voiceFx";
 import { DrumEditor, type FloatBox } from "./DrumEditor";
@@ -275,7 +276,6 @@ import { parseNote, transposeChord } from "@/lib/theory";
 
 // Standaardkleuren per plek; geel en oranje niet meer vooraan (Jasper, 3-12-2026: "lelijk").
 /** Seconden als m:ss.s. */
-const fmtSecs = (sec: number) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, "0")}`;
 const TRACK_COLORS = ["#3aa0c9", "#3fbf9f", "#7b7bf0", "#e0629a", "#a8c94f", "#b58ae8", "#5b9e8f", "#6f8796", "#c9b45a"];
 const MARKER_COLORS = ["#8fb4ff", "#4fd3b5", "#b58ae8", "#e0629a", "#a8c94f", "#6f8796"];
 const ROLE_COLOR: Record<number, string> = { 1: "var(--root)", 3: "var(--third)", 5: "var(--fifth)", 7: "#b79cff" };
@@ -2934,6 +2934,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const k = Math.max(0, tracks.findIndex((t) => t.id === id));
     return tracks[k]?.color ?? TRACK_COLORS[k % TRACK_COLORS.length];
   };
+  /** Het overzicht in het exportvenster (alleen als het open is; één keer per stand van het project). */
+  const exportOverview = useMemo(
+    () => (showExport ? buildExportOverview({ data, takes, tracks: editRows.map((o) => o.tr), firstTrackId, rtime, tmap, end: songEnd(), colorOf: colorOfTrack }) : null),
+    [showExport, data, takes, rtime, tmap], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const trackQ = trackQuery.trim().toLowerCase();
   const listRows = orderOf(rowDrag?.on ? moveTo(tracks, rowDrag.id, rowDrag.k) : tracks).filter((o) =>
     trackQ
@@ -3256,11 +3261,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * staat). Bij opnemen loopt hetzelfde: je hoort de klik, de akkoorden en de
    * andere sporen, alleen niet de sporen waarop je nu speelt.
    */
-  async function run(forRecording: boolean, at?: number) {
+  async function run(forRecording: boolean, at?: number, over?: { from: number; to: number; loop: boolean }) {
     // Zonder selectie begin je precies op de cursor, ook midden in een maat. Met
     // `at` (een klik tijdens het spelen) vanaf daar, zonder selectie.
     // Met Loop aan en een lus in de liniaal speelt (en neemt) hij die lus.
-    const sel = at === undefined ? (loop && loopRange ? loopRange : selNow) : null;
+    const sel = over ?? (at === undefined ? (loop && loopRange ? loopRange : selNow) : null);
     // Precies vanaf de playhead of de selectie, ook bij opnemen via de motor. Alleen de
     // oude browseropname gaat nog op hele maten.
     const exact = native || !forRecording;
@@ -3272,7 +3277,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const to = Math.ceil(exactTo - 1e-9);
     const length = to - from;
     if (length <= 0) return false;
-    const looping = loop && !!sel;
+    const looping = over ? over.loop : loop && !!sel;
     if (native) {
       const counting = countIn && (!countInRecOnly || forRecording) ? countInBars : 0;
       // Pre-roll: het stuk speelt al eerder mee; wat je daar speelt staat verborgen in de take.
@@ -4909,18 +4914,38 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const p = exportSet.per.stems;
     const song = p.dry ? drySong(data) : data;
     const stems = stemParts({ song, takes, from: r.from, to: r.to, audible }, p.stemsBy).map((x) => ({ ...x, color: colorOfTrack(x.id) }));
+    const end = songEnd();
     return {
-      rangeText: `${+(r.from + 1).toFixed(2)} – ${+(r.to + 1).toFixed(2)} · ${fmtSecs(tmap.secBetween(r.from, r.to))}`,
-      hasSel: !!sel,
-      hasLoop: !!loopRange,
+      range: r,
+      song: { from: 0, to: end },
+      sel: sel && sel.to > sel.from ? sel : null,
+      loop: loopRange && loopRange.to > loopRange.from ? loopRange : null,
       sections: data.sections.map((x, i) => x.name || `${i + 1}`),
+      sectionSpans: sectionSpans(data),
+      overview: exportOverview ?? buildExportOverview({ data, takes, tracks: [], firstTrackId, rtime, tmap, end, colorOf: colorOfTrack }),
+      grid,
       stems,
       projectRate: data.sampleRate ?? 48000,
       bounces: !!store.saveBounce,
+      projectFolder: store.dir ? (store.dir.split(/[\\/]/).filter(Boolean).pop() ?? null) : null,
       canPick: hasEngine(),
       missing: missing.length > 0,
       project: title,
+      names: { mix: s.exportMix, click: s.clickTrack },
     };
+  }
+  /** In het exportvenster: het gebied afspelen (spatie of de knop), of stoppen als er iets speelt. */
+  function exportPlay(r: { from: number; to: number }, looping: boolean) {
+    if (transport.current || nativeRun.current) return stop();
+    const tail = exportSet.tail === 0 ? 0 : exportSet.tail < 0 ? 2 : exportSet.tail;
+    const to = looping ? r.to : Math.min(total, tmap.bar(tmap.sec(r.to) + tail));
+    void run(false, undefined, { from: r.from, to: Math.max(to, r.to), loop: looping });
+  }
+  /** De map waar de export heen gaat openen (Bounces, de gekozen map). */
+  function openExportFolder() {
+    if (exportSet.folder === "folder" && exportSet.folderPath) return void projectFiles.reveal(exportSet.folderPath).catch(() => {});
+    if (store.dir) void projectFiles.reveal(`${store.dir}/Bounces`).catch(() => void store.reveal?.());
+    else void store.reveal?.();
   }
 
   /** Hoe lang een bestand is, voor bijsnijden en crossfades. */
@@ -10824,6 +10849,10 @@ tb("grid") && (
           onClose={() => setShowExport(false)}
           onPickFolder={() => void pickExportFolder()}
           onReveal={revealExport}
+          playing={playing}
+          onPlay={exportPlay}
+          onOpenFolder={openExportFolder}
+          onSel={(r) => setSel(r)}
         />
       )}
       {cleanOpen && (

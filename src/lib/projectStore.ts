@@ -57,6 +57,8 @@ export interface ProjectBackend {
   putVideo?(video: { id: string; name: string; mime: string }, file: Blob): Promise<string>;
   /** Alleen een projectmap: een video lezen. */
   getVideo?(rel: string, mime: string): Promise<Blob | null>;
+  /** Alleen een projectmap: de map zelf (voor het pad in het exportvenster). */
+  dir?: string;
   /** Alleen een projectmap: de map in Finder of Verkenner tonen. */
   reveal?(): Promise<void>;
   /** Alleen een projectmap: een export in `Bounces` zetten en die map tonen. Geeft de naam binnen het project. */

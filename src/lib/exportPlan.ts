@@ -51,7 +51,8 @@ export interface TargetSettings {
   name: string;
 }
 
-export type RangeKind = "song" | "sel" | "loop" | "markers";
+/** `custom`: het gebied zoals in het venster gesleept (los van de selectie van het project). */
+export type RangeKind = "song" | "sel" | "loop" | "markers" | "custom";
 /** Seconden naklank; -1 is automatisch (tot het stil is, hooguit 10 s). */
 export type Tail = 0 | 2 | 5 | -1;
 
@@ -60,6 +61,10 @@ export interface ExportSettings {
   range: RangeKind;
   /** Van deel tot en met deel (index in `sections`). */
   markers: { from: number; to: number };
+  /** Het gesleepte gebied (bij `custom`), in maten. */
+  custom: BarRange | null;
+  /** Slepen in het venster zet ook de tijdselectie van het project (dan is het bereik `sel`). */
+  syncSel: boolean;
   tail: Tail;
   /** Stilte ervoor en erna, seconden. */
   pre: number;
@@ -115,6 +120,8 @@ export function defaultExport(loudness?: LoudTarget | null): ExportSettings {
     target: loudness ? "master" : "mix",
     range: "song",
     markers: { from: 0, to: 0 },
+    custom: null,
+    syncSel: true,
     tail: 2,
     pre: 0,
     post: 0,
@@ -191,8 +198,10 @@ export function cleanExport(raw: SavedExport | undefined, wsLoudness?: LoudTarge
   const per = Object.fromEntries(TARGETS.map((t) => [t, cleanTarget(t, raw.per?.[t])])) as Record<ExportTarget, TargetSettings>;
   return {
     target: TARGETS.includes(raw.target as ExportTarget) ? (raw.target as ExportTarget) : d.target,
-    range: raw.range === "sel" || raw.range === "loop" || raw.range === "markers" ? raw.range : "song",
+    range: raw.range === "sel" || raw.range === "loop" || raw.range === "markers" || raw.range === "custom" ? raw.range : "song",
     markers: { from: Math.max(0, Math.round(num(raw.markers?.from, 0, 999, 0))), to: Math.max(0, Math.round(num(raw.markers?.to, 0, 999, 0))) },
+    custom: cleanBars(raw.custom),
+    syncSel: raw.syncSel !== false,
     tail: raw.tail === 0 || raw.tail === 5 || raw.tail === -1 ? raw.tail : 2,
     pre: num(raw.pre, 0, 10, 0),
     post: num(raw.post, 0, 10, 0),
@@ -203,6 +212,14 @@ export function cleanExport(raw: SavedExport | undefined, wsLoudness?: LoudTarge
     version: Math.max(0, Math.round(num(raw.version, 0, 1e6, 0))),
     per,
   };
+}
+
+function cleanBars(x: unknown): BarRange | null {
+  const r = x as BarRange | null | undefined;
+  if (!r || typeof r.from !== "number" || typeof r.to !== "number" || !Number.isFinite(r.from) || !Number.isFinite(r.to)) return null;
+  const from = Math.max(0, Math.min(1e5, r.from));
+  const to = Math.max(0, Math.min(1e5, r.to));
+  return to > from ? { from, to } : null;
 }
 
 /** Wat een formaat toelaat: AIFF en FLAC tot 24 bit, MP3 alleen 32, 44,1 of 48 kHz. */
@@ -232,13 +249,14 @@ export interface BarRange {
  * Delen: van het begin van `markers.from` tot het eind van `markers.to`.
  */
 export function resolveRange(
-  s: Pick<ExportSettings, "range" | "markers">,
+  s: Pick<ExportSettings, "range" | "markers"> & { custom?: BarRange | null },
   song: Pick<SongData, "sections">,
   end: number,
   sel: BarRange | null,
   loop: BarRange | null,
 ): BarRange {
   if (s.range === "sel" && sel && sel.to > sel.from) return { from: sel.from, to: sel.to };
+  if (s.range === "custom" && s.custom && s.custom.to > s.custom.from) return { from: s.custom.from, to: s.custom.to };
   if (s.range === "loop" && loop && loop.to > loop.from) return { from: loop.from, to: loop.to };
   if (s.range === "markers" && song.sections.length) {
     const n = song.sections.length;
@@ -294,3 +312,62 @@ export function fileName(template: string, v: NameVars, stamp = false): string {
 }
 
 export const NAME_TOKENS = ["project", "track", "n", "date", "time", "version"] as const;
+
+/** Het begin en eind van elk deel in maten (de knoppen boven het overzicht, en Markers). */
+export function sectionSpans(song: Pick<SongData, "sections">): BarRange[] {
+  const out: BarRange[] = [];
+  let at = 0;
+  for (const s of song.sections) {
+    const to = at + s.bars.length;
+    out.push({ from: at, to });
+    at = to;
+  }
+  return out;
+}
+
+/** Welke snelknop het gebied nu precies is (om hem te laten oplichten), of null. */
+export function rangeButton(r: BarRange, song: BarRange, sel: BarRange | null, loop: BarRange | null, sections: BarRange[]): string | null {
+  const same = (a: BarRange | null) => !!a && Math.abs(a.from - r.from) < 1e-6 && Math.abs(a.to - r.to) < 1e-6;
+  if (same(song)) return "song";
+  if (same(sel)) return "sel";
+  if (same(loop)) return "loop";
+  const i = sections.findIndex((x) => same(x));
+  return i >= 0 ? `s${i}` : null;
+}
+
+/**
+ * Een rand van het gebied verslepen: op het raster (`step` maten; 0 is vrij), nooit voorbij de andere rand
+ * (minstens een rasterstap, of 1/64 maat vrij) en nooit voor 0.
+ */
+export function dragEdge(r: BarRange, edge: "from" | "to" | "move", at: number, step: number, grab = 0): BarRange {
+  const snap = (x: number) => (step > 0 ? Math.round(x / step) * step : x);
+  const min = step > 0 ? step : 1 / 64;
+  if (edge === "move") {
+    const len = r.to - r.from;
+    const from = Math.max(0, snap(at - grab));
+    return { from, to: from + len };
+  }
+  if (edge === "from") return { from: Math.max(0, Math.min(snap(at), r.to - min)), to: r.to };
+  return { from: r.from, to: Math.max(snap(at), r.from + min) };
+}
+
+/**
+ * Wat het venster laat zien als bestandsnamen: de eerste paar en hoeveel het er samen zijn. Dezelfde volgorde en
+ * nummers als runExport (exportJob.ts): bij stems eerst de mix (nummer 00), dan de sporen, de klik als laatste.
+ */
+export function previewFiles(
+  s: ExportSettings,
+  v: { project: string; version: number; date: Date; targets: Record<ExportTarget, string>; mix: string; click: string },
+  stems: string[],
+  zipped: boolean,
+  max = 3,
+): { names: string[]; total: number; sub: string | null } {
+  const t = s.per[s.target];
+  const ext = EXT[t.format];
+  const vars: NameVars = { project: v.project, target: v.targets[s.target], version: v.version, date: v.date };
+  if (s.target !== "stems") return { names: [`${fileName(t.name, vars, s.stamp)}.${ext}`], total: 1, sub: null };
+  const sub = fileName("{project} stems", vars, s.stamp);
+  if (zipped) return { names: [`${sub}.zip`], total: 1, sub: null };
+  const parts = [...(t.withMix ? [{ track: v.mix, n: 0 }] : []), ...stems.map((track, i) => ({ track, n: i + 1 })), ...(t.click ? [{ track: v.click, n: stems.length + 1 }] : [])];
+  return { names: parts.slice(0, max).map((x) => `${fileName(t.name, { ...vars, ...x }, s.stamp)}.${ext}`), total: parts.length, sub };
+}

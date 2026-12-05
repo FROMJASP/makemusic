@@ -12,6 +12,8 @@ import { cleanPresetSync, fullParams, matchPreset, mergePresets, type FxPreset, 
 import { notePrefsResponse, prefsAllowed } from "./prefsAccount";
 import { cleanStrips, type StripData, type StripPreset } from "./stripPreset";
 import { cleanChains, type ChainData, type ChainPreset } from "./chainClean";
+import { presetFrom, type ExportPreset } from "./exportPresets";
+import type { ExportSettings } from "./exportPlan";
 
 export type { FxPreset } from "./presetClean";
 
@@ -116,13 +118,15 @@ const DELETED = "ohmydaw-presets-deleted";
 const STRIPS = "ohmydaw-strip-presets";
 /** Chains (chainClean.ts): ook naast de effectpresets. */
 const CHAINS = "ohmydaw-chains";
+/** Export-presets (exportPresets.ts), ook met dezelfde lijst weggegooide id's. */
+const EXPORTS = "ohmydaw-export-presets";
 const listeners = new Set<() => void>();
 let snap: PresetSync | null = null;
 
 function read(): PresetSync {
   if (snap) return snap;
   try {
-    snap = cleanPresetSync({ own: JSON.parse(localStorage.getItem(OWN) ?? "[]"), strips: JSON.parse(localStorage.getItem(STRIPS) ?? "[]"), chains: JSON.parse(localStorage.getItem(CHAINS) ?? "[]"), deleted: JSON.parse(localStorage.getItem(DELETED) ?? "[]") });
+    snap = cleanPresetSync({ own: JSON.parse(localStorage.getItem(OWN) ?? "[]"), strips: JSON.parse(localStorage.getItem(STRIPS) ?? "[]"), chains: JSON.parse(localStorage.getItem(CHAINS) ?? "[]"), exports: JSON.parse(localStorage.getItem(EXPORTS) ?? "[]"), deleted: JSON.parse(localStorage.getItem(DELETED) ?? "[]") });
   } catch {
     snap = { own: [], deleted: [] };
   }
@@ -140,6 +144,7 @@ function write(next: PresetSync, opts: { fromServer?: boolean } = {}): boolean {
     localStorage.setItem(DELETED, JSON.stringify(next.deleted));
     localStorage.setItem(STRIPS, JSON.stringify(next.strips ?? []));
     localStorage.setItem(CHAINS, JSON.stringify(next.chains ?? []));
+    localStorage.setItem(EXPORTS, JSON.stringify(next.exports ?? []));
   } catch {
     ok = false;
   }
@@ -214,7 +219,7 @@ export function renamePreset(id: string, name: string) {
 
 export function deletePreset(id: string) {
   const cur = read();
-  write({ own: cur.own.filter((p) => p.id !== id), deleted: [...cur.deleted.filter((d) => d !== id), id] });
+  write({ ...cur, own: cur.own.filter((p) => p.id !== id), deleted: [...cur.deleted.filter((d) => d !== id), id] });
 }
 
 /** Ingebouwd en eigen van één effectsoort, en welke precies de instelling van nu is. */
@@ -272,6 +277,7 @@ export function useChains(): ChainPreset[] {
     () => NO_CHAINS,
   );
 }
+
 /** Alleen lezen, buiten React (menu's, de Browser). */
 export const chainList = () => read().chains ?? NO_CHAINS;
 
@@ -298,4 +304,39 @@ export function renameChain(id: string, name: string) {
 export function deleteChain(id: string) {
   const cur = read();
   write({ ...cur, chains: (cur.chains ?? []).filter((p) => p.id !== id), deleted: [...cur.deleted.filter((d) => d !== id), id] });
+}
+
+// ---------------------------------------------------------------- export-presets
+
+const NO_EXPORTS: ExportPreset[] = [];
+export function useExportPresets(): ExportPreset[] {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => void listeners.delete(l);
+    },
+    () => read().exports ?? NO_EXPORTS,
+    () => NO_EXPORTS,
+  );
+}
+
+/** Wat er nu in het exportvenster staat (het gekozen doel) als eigen preset. Null als deze computer vol is. */
+export function saveExportPreset(name: string, s: ExportSettings): ExportPreset | null {
+  const p = presetFrom(s, newPresetId(), name);
+  const cur = read();
+  if (!write({ ...cur, exports: [...(cur.exports ?? []), p] })) {
+    write(cur);
+    return null;
+  }
+  return p;
+}
+
+export function renameExportPreset(id: string, name: string) {
+  const cur = read();
+  write({ ...cur, exports: (cur.exports ?? []).map((p) => (p.id === id ? { ...p, name: name.trim().slice(0, 60) } : p)) });
+}
+
+export function deleteExportPreset(id: string) {
+  const cur = read();
+  write({ ...cur, exports: (cur.exports ?? []).filter((p) => p.id !== id), deleted: [...cur.deleted.filter((d) => d !== id), id] });
 }

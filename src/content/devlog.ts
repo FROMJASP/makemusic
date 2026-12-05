@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.222.0",
+    title: "Export: see and hear what you bounce",
+    items: [
+      "The export window now shows your song from above, with its sections, markers and tracks. The part you export is outlined: drag a new range across the tracks, drag the edges to make it longer or shorter, or drag the bar on top to move it. It snaps to your grid; hold Alt to go off the grid. Song, Selection, Loop and every section are one click.",
+      "Press Space (or the play button) to hear exactly that part, with its tail, or loop it while you decide. Dragging also sets the time selection in your project, so what you chose is still there when you come back; turn that off with the link button.",
+      "Under the name you see the real file name, and for stems the first few plus how many files you get. The folder shows as a path, like My Song ▸ Bounces ▸ My Song.wav: Bounces is a folder inside your project folder. Open takes you there, and Open folder when done does that after the export.",
+      "Presets: Streaming (-14 LUFS), Podcast (-16 LUFS mono), Mastering premaster, Stems for mixer and Demo MP3 are built in. Save your own from the Presets button; with an account they follow you to every computer. Enter exports, Esc closes.",
+    ],
+    media: [{ src: "/devlog/export-range.jpg", alt: "The export window with the song overview, bars 6 to 12 outlined for export and the tail hatched" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.221.0",
     title: "Chains: save a whole effect chain, share it as a file",
     items: [
