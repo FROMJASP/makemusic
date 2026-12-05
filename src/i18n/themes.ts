@@ -70,6 +70,8 @@ export const TH = {
     playhead: "Playhead", cursor: "Edit cursor", selRange: "Time selection", gridBar: "Bar lines", gridBeat: "Beat lines", header: "Track header",
   } as Record<TokenName, string>,
   velBar: "Bar",
+  readFixed: (what: string) => `Made readable: ${what}`,
+  readTip: "These colors had too little contrast on the panels, so text uses a slightly lighter or darker version (at least 4.5:1, labels 3:1).",
   auto: "Auto",
   autoTip: "Follows the theme's other colors. Click to set your own.",
   hex: "Hex",

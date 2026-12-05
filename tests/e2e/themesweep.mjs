@@ -1,9 +1,12 @@
 // Elk ingebouwd thema in de bevroren app (5-12-2026, kwaliteitsronde): wisselen geeft geen paginafout, en tekst blijft
 // leesbaar op zijn achtergrond (contrast minstens 3:1, zoals WCAG voor grote tekst en bedieningselementen) in Edit, Mix,
-// het stemapparaat, het Remote-paneel en een menu. Gedimde of uitgeschakelde tekst telt niet mee. Onder 2:1 (onleesbaar,
-// letters en cijfers, geen tekens als ● die een kleur als betekenis hebben) is een fout; tussen 2 en 3 alleen met LIST=1.
+// het stemapparaat, het Remote-paneel en een menu. Gedimde of uitgeschakelde tekst telt niet mee. Onder 3:1 (letters en
+// cijfers, geen tekens als ● die een kleur als betekenis hebben) is een fout; LIST=1 toont alles onder 3. De afleiding in
+// themeClean.ts (`readable`) zorgt voor 4,5:1 bij gewone tekst en 3:1 bij labels en schalen, ook in een eigen thema.
 import { appInit, done, newProject, ok, open } from "./lib.mjs";
 
+/** Het themavenster: los (tot 0.224.0) of het onderdeel Theme van Customize. */
+const WIN = ".thmwin, .czwin[data-section=theme]";
 const { ctx, p, errors } = await open({ width: 1440, height: 860 });
 const { url } = await newProject(p);
 await ctx.addInitScript(appInit);
@@ -59,16 +62,16 @@ const weak = () =>
   });
 
 await p.evaluate(() => window.dispatchEvent(new Event("studio:theme")));
-await p.locator(".czwin[data-section=theme]").waitFor();
-const names = await p.locator(".czwin .thm-row").evaluateAll((els) => els.map((e) => e.querySelector("b, .thm-name")?.textContent?.trim() || e.textContent.trim()));
+await p.locator(WIN).first().waitFor();
+const names = await p.locator(`:is(${WIN}) .thm-row`).evaluateAll((els) => els.map((e) => e.querySelector("b, .thm-name")?.textContent?.trim() || e.textContent.trim()));
 await p.keyboard.press("Escape");
 ok(names.length >= 10, "ingebouwde thema's", String(names.length));
 
 const report = [];
 for (let i = 0; i < names.length; i++) {
   await p.evaluate(() => window.dispatchEvent(new Event("studio:theme")));
-  await p.locator(".czwin[data-section=theme]").waitFor();
-  await p.locator(".czwin .thm-row").nth(i).click();
+  await p.locator(WIN).first().waitFor();
+  await p.locator(`:is(${WIN}) .thm-row`).nth(i).click();
   await p.waitForTimeout(250);
   await p.keyboard.press("Escape");
   await p.waitForTimeout(250);
@@ -98,7 +101,7 @@ for (let i = 0; i < names.length; i++) {
   const uniq = [...new Map(all.map((x) => [`${x[0]}|${x[1]}`, x])).values()];
   report.push([names[i], uniq]);
   ok(errors.length === before, `${names[i]}: geen paginafout`);
-  const unreadable = uniq.filter((x) => x[2] < 2).sort((a, b) => a[2] - b[2]);
+  const unreadable = uniq.filter((x) => x[2] < 3).sort((a, b) => a[2] - b[2]);
   ok(unreadable.length === 0, `${names[i]}: tekst leesbaar`, unreadable.map((x) => `${x[0]} "${x[1]}" ${x[2]}`).join(", "));
   if (process.env.LIST) for (const x of uniq) console.log("   ", x.join("  "));
 }

@@ -28,6 +28,7 @@
 .thm-ed { border-top: 1px solid var(--ln7); padding-top: 10px; }
 .thm-edh { display: flex; align-items: center; gap: 8px; }
 .thm-name { all: unset; cursor: var(--cur-text); font-size: 14px; font-weight: 700; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thm-read { margin: 6px 0 2px; font-size: 11.5px; color: var(--yellow68); }
 .thm-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 18px; }
 .thm-c { position: relative; display: grid; grid-template-columns: 20px 1fr 70px auto; align-items: center; gap: 7px; height: 25px; font-size: 12px; }
 .thm-cs { all: unset; cursor: var(--cur-pointer); width: 18px; height: 18px; border-radius: 4px; border: 1px solid var(--ln0); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ovl) 14%, transparent); }

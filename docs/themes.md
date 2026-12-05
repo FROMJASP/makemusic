@@ -62,6 +62,20 @@ volgen via het `storage`-event. Als bestand: `.omdtheme` (de JSON), importeren g
 **Delen (workspace-share).** Het formaat is het thema-object zelf; een gedeelde workspace kan het hele
 object meenemen.
 
+## Leesbaarheid (kwaliteitsronde 5-12-2026)
+
+De sweep `tests/e2e/themesweep.mjs` vond in 14 van de 15 thema's tekst onder 2:1: de panwaarde, de faderschaal, de
+randlabels van de panelen, het LCD-groen op een licht vlak, en de sectiekoppen in de mixer. Allemaal `--ink3` (of een
+familiekleur als tekst) op een vlak waar die afleiding nooit naar keek. Opgelost in de afleiding zelf (`readable` in
+`themeVars`), niet per element: elke tekst-token van lichtheid 50 en hoger wordt zo weinig mogelijk lichter (donker
+thema) of donkerder (licht thema) tot hij op elk vlak waar tekst staat (de vlak-tokens van lichtheid 5 tot 30, de
+spoorkop, de geselecteerde spoorkop en rij) 3:1 haalt, en vanaf lichtheid 65 (tweede en gewone tekst) 4,5:1. De
+LCD-cijfers krijgen eigen rollen (`--lcd-1..3`) die op hun schermpje 4,5:1 halen; de rode minuten van Always recording
+`--rec-text`. Ook OhMyDAW Dark verandert daardoor een fractie: de derde tekst ging van 2,7 naar 3:1 op een
+geselecteerde spoorkop. Een eigen thema met slechte keuzes wordt net zo bijgesteld; de editor meldt welke kleuren
+("Made readable: ..."). `verify-themes.ts` controleert het voor elk ingebouwd thema en een opzettelijk lelijk eigen
+thema; `themesweep` (in `run.mjs`, dus in CI) faalt op tekst onder 3:1 in Edit, Mix, stemapparaat, Remote en een menu.
+
 ## De controle
 
 `scripts/verify-themes.ts` (in `verify:theory`):

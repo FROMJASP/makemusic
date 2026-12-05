@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.226.0",
+    title: "Every theme is easy to read",
+    items: [
+      "Pan values, fader scales, panel labels and the green counters were too faint in most themes, and almost invisible in the light ones. Every theme now keeps small labels at a contrast of at least 3:1 and regular text at 4.5:1, while keeping its own character.",
+      "Your own themes get the same care: pick a color that is too faint and OhMyDAW uses a slightly lighter or darker version for text, and the theme editor tells you which colors it adjusted.",
+    ],
+    media: [{ src: "/devlog/readable.jpg", alt: "The Mix window in the light Classic Pro theme with clear pan values, fader scales and counters" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.224.0",
     title: "Explanations when you point at a button",
     items: [

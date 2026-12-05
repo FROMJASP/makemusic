@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TH } from "@/i18n/themes";
-import { BASE, ROLES, TOKENS, cleanColor, resolved, slotColor, type Theme, type TokenName } from "@/lib/themeClean";
+import { BASE, ROLES, TOKENS, cleanColor, readabilityFixes, resolved, slotColor, type Theme, type TokenName } from "@/lib/themeClean";
 import { BUILT_IN_THEMES, type BuiltInTheme } from "@/lib/themes";
 import { activeThemeId, deleteTheme, newThemeId, previewTheme, saveTheme, setActiveTheme, themeFile, themeFromFile, useThemes } from "@/lib/theme";
 import { BUTTON_SHAPES, CLIP_LOOKS, DEFAULT_LOOK, DENSITIES, PLAYHEADS, SCROLLS, SELECTIONS, VELOCITY_LOOKS, cleanLook, type Look } from "@/lib/look";
@@ -178,6 +178,8 @@ function LookPicker({ look, set }: { look: Look; set: <K extends keyof Look>(k: 
 
 function ThemeEditor({ t, onChange }: { t: Theme; onChange(t: Theme): void }) {
   const tk = useMemo(() => resolved(t), [t]);
+  // Kleuren die te weinig contrast gaven: het thema zet ze zelf leesbaar, de editor zegt welke.
+  const fixes = useMemo(() => readabilityFixes(t), [t]);
   const setTok = (k: TokenName, v: string | null) => {
     const tokens = { ...t.tokens };
     if (v === null) delete tokens[k];
@@ -198,6 +200,7 @@ function ThemeEditor({ t, onChange }: { t: Theme; onChange(t: Theme): void }) {
         </span>
         <button className="b dark" onClick={() => download(t)}>{TH.exportFile}</button>
       </div>
+      {fixes.length > 0 && <p className="thm-read" title={TH.readTip}>{TH.readFixed(fixes.map((k) => TH.tokens[k]).join(", "))}</p>}
       <div className="thm-groups">
         {GROUPS.map((g) => (
           <div key={g.id} className="thm-g">

@@ -209,6 +209,17 @@ async function voiceProject(p) {
 }
 
 const SHOTS = {
+  // 2026-12-05: leesbaarheid in elk thema: de Mix in Classic Pro (licht), met panwaarden, schaal en LCD-getallen.
+  readable: () =>
+    still("readable", async (p) => {
+      await project(p, { tracks: 4, drums: true });
+      await p.evaluate(() => window.dispatchEvent(new Event("studio:theme")));
+      await p.locator(".thmwin, .czwin[data-section=theme]").first().waitFor();
+      await p.locator(".thm-row", { hasText: "Classic Pro" }).nth(1).click();
+      await p.keyboard.press("Escape");
+      await p.locator(".views.seg button", { hasText: /^Mix$/ }).first().click();
+      await p.waitForTimeout(900);
+    }),
   // 2026-12-05: thema's (docs/themes.md): het themavenster open, de studio in Classic Pro (licht).
   themes: () =>
     still("themes", async (p) => {

@@ -280,6 +280,10 @@ nooit een tweede.
   of gecentreerd, in `keepInView`; Follow in het Play-menu blijft aan/uit), selectie (tint of sterk); de indelingen Pro
   Tools/Logic/Ableton nemen hun look mee. **Nieuwe kleur in CSS: een bestaand token**,
   iets met een eigen betekenis wordt een rol. Test: `tests/e2e/themes.mjs`.
+  **Leesbaarheid** (0.226.0): `readable` in `themeVars` stelt elke tekst-token (lichtheid 50+) bij tot 3:1 op elk vlak
+  (65+: 4,5:1), LCD-cijfers via `--lcd-1..3`, rode labeltekst via `--rec-text`; ook eigen thema's, de editor meldt het.
+  Tekst als familiekleur (rood, groen) op een vlak: maak er een rol van in `readable`, niet de familie zelf. CI:
+  `tests/e2e/themesweep.mjs` (alle thema's, fout onder 3:1).
 - **Kleur per spoor**: klik op het kleurvakje in de sporenlijst of de spoorkop
   (`ColorPicker.tsx`, `TrackSpec.color`).
 - **Fader en pan**: dubbelklik of Alt-klik zet terug op 0 dB of het midden.

@@ -8,7 +8,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { SLOTS } from "../src/lib/themeSlots";
-import { DARK, type BaseName, cleanTheme, cleanThemeSync, contrast, mergeThemes, resolved, slotColor, themeCss, type Theme } from "../src/lib/themeClean";
+import { DARK, type BaseName, readabilityFixes, themeVars, cleanTheme, cleanThemeSync, contrast, mergeThemes, resolved, slotColor, themeCss, type Theme } from "../src/lib/themeClean";
 import { BUILT_IN_THEMES, DEFAULT_THEME_CSS } from "../src/lib/themes";
 
 let fails = 0;
@@ -79,6 +79,22 @@ for (const th of BUILT_IN_THEMES) {
   // Lijnen moeten van hun vlak te onderscheiden zijn.
   ok(contrast(k.line, k.panel) >= 1.1, `${th.name}: lijnen vallen weg tegen het paneel (${contrast(k.line, k.panel).toFixed(2)})`);
 }
+// Leesbaarheid na de afleiding (themeVars): elke leestekst haalt zijn drempel op elk vlak, ook in een eigen thema met
+// slechte keuzes (lichtgrijze tekst op een lichtgrijs paneel).
+const awful: Theme = { v: 1, id: "awful", name: "Awful", mode: "light", tokens: { panel: "#b0b0b0", window: "#a8a8a8", ink: "#c0c0c0", ink2: "#b8b8b8", ink3: "#b4b4b4", green: "#9cff9c" } };
+for (const th of [...BUILT_IN_THEMES, awful]) {
+  const v = themeVars(th);
+  const grounds = Object.keys(SLOTS).filter((n) => SLOTS[n][1] === "bg" && Number(n.slice(2)) >= 5 && Number(n.slice(2)) <= 30).map((n) => v["--" + n]);
+  for (const n of Object.keys(SLOTS)) {
+    if (SLOTS[n][1] !== "tx" || Number(n.slice(2)) < 50) continue;
+    const min = Number(n.slice(2)) >= 65 ? 4.5 : 3;
+    const worst = Math.min(...grounds.map((g) => contrast(v["--" + n], g)));
+    ok(worst >= min - 0.01, `${th.name}: --${n} haalt ${worst.toFixed(2)} op het slechtste vlak, minder dan ${min}`);
+  }
+  ok(contrast(v["--lcd-1"], v["--bg3"]) >= 4.5, `${th.name}: LCD-cijfers onleesbaar (${contrast(v["--lcd-1"], v["--bg3"]).toFixed(2)})`);
+}
+ok(readabilityFixes(awful).includes("ink3"), "de editor meldt een bijgestelde kleur");
+
 ok(new Set(BUILT_IN_THEMES.map((x) => x.id)).size === BUILT_IN_THEMES.length, "ingebouwde thema's met hetzelfde id");
 
 // TypeScript: niet meer vaste kleuren dan er waren (een spoorkleur of een kleur van de gebruiker mag, maar zet hem dan in de baseline met reden).

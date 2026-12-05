@@ -245,7 +245,67 @@ export function themeVars(t: Theme): Record<string, string> {
   out["--ovl"] = tk.overlay;
   out["--shd"] = tk.shadow;
   Object.assign(out, roleVars(tk, (n) => out["--" + n]));
+  readable(out, t.mode, tk);
   return out;
+}
+
+/** Drempels (WCAG): gewone tekst 4,5:1, labels, schalen en derde tekst 3:1. */
+export const READ_TEXT = 4.5;
+export const READ_LABEL = 3;
+
+/** De vlakken waar tekst op staat: vensters, panelen, koppen, putjes (lichtheid 5 tot 30 in OhMyDAW Dark) en de selectie. */
+function textGrounds(out: Record<string, string>, tk: Tokens): string[] {
+  const g = Object.keys(SLOTS)
+    .filter((n) => SLOTS[n][1] === "bg" && Number(n.slice(2)) >= 5 && Number(n.slice(2)) <= 30)
+    .map((n) => out["--" + n]);
+  return [...g, out["--trk-hd"], tk.seltrk, tk.selbg];
+}
+
+/** Zo weinig mogelijk lichter (donker thema) of donkerder (licht thema) tot `min` contrast op elk vlak. */
+function ensureOn(c: string, grounds: string[], min: number, toward: string): string {
+  for (let t = 0; t <= 1.0001; t += 0.02) {
+    const v = t ? mix(c, toward, t) : c;
+    if (grounds.every((g) => contrast(v, g) >= min)) return v;
+  }
+  return toward;
+}
+
+/**
+ * Leesbaarheid (kwaliteitsronde 5-12-2026): elke tekst-token die gelezen moet worden (lichtheid 50 en hoger in
+ * OhMyDAW Dark: derde, tweede en gewone tekst) haalt zijn drempel op elk vlak, en de LCD-cijfers op hun scherm.
+ * Zo weinig mogelijk bijgesteld, dus een thema houdt zijn karakter; geldt ook voor een eigen thema.
+ */
+function readable(out: Record<string, string>, mode: ThemeMode, tk: Tokens) {
+  const toward = mode === "dark" ? WHITE : BLACK;
+  const grounds = textGrounds(out, tk);
+  for (const n of Object.keys(SLOTS)) {
+    if (SLOTS[n][1] !== "tx") continue;
+    const L = Number(n.slice(2));
+    if (L < 50) continue;
+    out["--" + n] = ensureOn(out["--" + n], grounds, L >= 65 ? READ_TEXT : READ_LABEL, toward);
+  }
+  // Rode tekst (de minuten van Always recording): leesbaar als label.
+  out["--rec-text"] = ensureOn(out["--red52"], grounds, READ_LABEL, toward);
+  // LCD: de cijfers op hun eigen donkere (of in een licht thema lichte) schermpje.
+  const lcdGround = [out["--bg3"], out["--bg8"]];
+  const lcdTo = contrast(out["--bg3"], WHITE) > contrast(out["--bg3"], BLACK) ? WHITE : BLACK;
+  out["--lcd-1"] = ensureOn(out["--green64"], lcdGround, READ_TEXT, lcdTo);
+  out["--lcd-2"] = ensureOn(out["--green78"], lcdGround, READ_TEXT, lcdTo);
+  out["--lcd-3"] = ensureOn(out["--green71"], lcdGround, READ_LABEL, lcdTo);
+}
+
+/** Welke tekstkleuren van een thema voor de leesbaarheid zijn bijgesteld (voor een melding in de editor). */
+export function readabilityFixes(t: Theme): TokenName[] {
+  const tk = resolved(t);
+  const raw: Record<string, string> = {};
+  for (const name of Object.keys(SLOTS)) raw["--" + name] = slotColor(name, tk);
+  const done = themeVars(t);
+  const fixed: TokenName[] = [];
+  if (raw["--tx54"] !== done["--tx54"]) fixed.push("ink3");
+  if (raw["--tx71"] !== done["--tx71"]) fixed.push("ink2");
+  if (raw["--tx89"] !== done["--tx89"]) fixed.push("ink");
+  if (raw["--green64"] !== done["--lcd-1"]) fixed.push("green");
+  return fixed;
 }
 
 const WHITE = "#ffffff", BLACK = "#000000";
