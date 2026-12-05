@@ -18,6 +18,7 @@ import { TunerWindow } from "./TunerViews";
 import { TriadTrainer } from "@/components/TriadTrainer";
 import { EngineSettings } from "./EngineSettings";
 import { RemoteSetup } from "@/components/remote/RemoteSetup";
+import { openRemotePanel } from "@/lib/remoteStatus";
 import { hasEngine } from "@/lib/engine";
 import { AudioSettings } from "@/components/AudioSettings";
 import { UpdateSettings } from "@/components/UpdateCheck";
@@ -133,7 +134,7 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
     const via = (cmd: CommandId) => () => void winKeys.current(cmd);
     setMenuOwner(
       "studiomenus",
-      { "cmd:tuner": via("tuner"), "cmd:triads": via("triads"), "cmd:preferences": via("preferences"), "cmd:hotkeys": via("hotkeys"), "cmd:mapping": via("mapping"), "setup:audio": () => { setMenu(null); setWin("engine"); }, "setup:remote": () => { setMenu(null); setWin("remote"); } },
+      { "cmd:tuner": via("tuner"), "cmd:triads": via("triads"), "cmd:preferences": via("preferences"), "cmd:hotkeys": via("hotkeys"), "cmd:mapping": via("mapping"), "setup:audio": () => { setMenu(null); setWin("engine"); }, "setup:remote": () => { setMenu(null); if (!openRemotePanel()) setWin("remote"); } },
       { "cmd:mapping": hot.mapping },
     );
   });
@@ -194,7 +195,7 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
             <span className="drop" data-menu="setup" onClick={(e) => (e.target as Element).closest("[data-close]") && setMenu(null)}>
               {setupItems && <>{setupItems}<hr /></>}
               <button onClick={() => open("engine")}>{s.audioSetup}</button>
-              {hasEngine() && <button onClick={() => open("remote")}>Remote…</button>}
+              {hasEngine() && <button onClick={() => { if (openRemotePanel()) setMenu(null); else open("remote"); }}>Remote…</button>}
               <button {...hot.hk("hotkeys")} onClick={() => open("hotkeys")}>{s.cmds.hotkeys}<kbd>{hot.label("hotkeys")}</kbd></button>
               <button {...hot.hk("preferences")} onClick={() => open("prefs")}>{s.preferences}<kbd>{hot.label("preferences")}</kbd></button>
               {!account && (

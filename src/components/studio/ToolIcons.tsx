@@ -45,3 +45,13 @@ export function TunerIcon() {
     </svg>
   );
 }
+
+/** Remote: een telefoon. */
+export function PhoneIcon() {
+  return (
+    <svg className="ico" viewBox="0 0 14 14" width="14" height="14" aria-hidden>
+      <rect x="3.75" y="1" width="6.5" height="12" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M6 10.9h2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}

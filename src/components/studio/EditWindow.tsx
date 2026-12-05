@@ -102,6 +102,7 @@ import { engine, stt, hasEngine, type PluginInfo, type EditOp, type ArrangementS
 import { StudioMenus, toggleStudioWindow, useOpenWindow, type Account } from "./StudioMenus";
 import { AutoIcon, EyeIcon, LowLatencyIcon, PlusIcon } from "./ToolIcons";
 import { InlineTuner, tunerMenu } from "./TunerViews";
+import { RemoteButton } from "./RemoteButton";
 import { setTunerInputs, setTunerTrackChannel } from "@/lib/tunerFeed";
 import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
@@ -8940,6 +8941,14 @@ tb("grid") && (
         <div className="row">
           {/* Altijd aan in de balk (5-12-2026, zoals de FM9): stemmen zonder iets te openen. */}
           <InlineTuner hk={hot.hk("tuner")} active={openWin === "tuner"} open={() => toggleStudioWindow("tuner")} onMenu={(e) => ctx.open(e, tunerMenu(() => toggleStudioWindow("tuner")))} />
+        </div>
+      </div>
+    ),
+    // Remote (telefoon en tablet): alleen in de app, en alleen in het hoofdvenster (de server hoort bij de app).
+    remote: tb("remote") && hasEngine() && !follower && (
+      <div className="col">
+        <div className="row">
+          <RemoteButton onMenu={(e, items) => ctx.open(e, items)} />
         </div>
       </div>
     ),

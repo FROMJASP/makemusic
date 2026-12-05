@@ -102,14 +102,14 @@ await p.waitForTimeout(400);
 ok((await ll.getAttribute("class")).includes("on"), "LL aan");
 ok((await p.locator(".tools .lltag").count()) === 0, "geen oranje LL-label naast de knop");
 await ll.click();
-const tuner = p.locator(".tools .tunerbtn");
+const tuner = p.locator(".tools .tnblock");
 await tuner.click();
 await p.waitForTimeout(500);
-ok((await p.locator(".win").filter({ hasText: /Tuner/ }).count()) >= 1, "stemapparaat opent");
+ok((await p.locator(".tunwin").count()) === 1, "stemapparaat opent, zwevend");
 ok((await tuner.getAttribute("class")).includes("on"), "knop licht op zolang het open is");
 { const bb = await tuner.boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
 await p.waitForTimeout(400);
-ok((await p.locator(".win").filter({ hasText: /Tuner/ }).count()) === 0, "tweede klik sluit het");
+ok((await p.locator(".tunwin").count()) === 0, "tweede klik sluit het");
 ok(!(await tuner.getAttribute("class")).includes(" on"), "knop weer uit");
 await p.screenshot({ path: `${out}/toolbar3-balk.png`, clip: { x: 0, y: 30, width: 1500, height: 60 } });
 

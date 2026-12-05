@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.218.0",
+    title: "Remote from the toolbar",
+    items: [
+      "A phone button in the toolbar connects your phone or tablet: click it, scan the code with your camera, done. It turns green and counts the devices that are connected.",
+      "Right-click it to see your devices, revoke one or turn Remote off. Off means no open port on your computer.",
+    ],
+    media: [{ src: "/devlog/remote-button.jpg", alt: "The Remote button with its pairing code under it" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.217.0",
     title: "Shared workspaces bring their colors",
     items: [

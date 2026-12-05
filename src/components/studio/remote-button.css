@@ -1,0 +1,17 @@
+/* Remote in de balk (RemoteButton.tsx, 5-12-2026). Verbonden: groen zoals de lampjes in Setup > Remote. Alleen tokens. */
+.studio .tools .row .b.rmbtn { gap: 4px; min-width: 30px; padding: 0 8px; justify-content: center; color: var(--ink3); }
+.studio .tools .row .b.rmbtn.up { color: var(--ink2); }
+.studio .tools .row .b.rmbtn.live { color: var(--hl); background: color-mix(in srgb, var(--hl) 12%, transparent); }
+.studio .tools .row .b.rmbtn.on { background: var(--tb-on); }
+.studio .tools .row .b.rmbtn .rmcount { font-size: 9.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.studio .rmpop { position: fixed; z-index: 70; width: 224px; padding: 14px 14px 12px; display: grid; justify-items: center; gap: 4px; background: var(--well); border: 1px solid var(--deep); border-radius: 8px; box-shadow: 0 12px 40px color-mix(in srgb, var(--shd) 55%, transparent); }
+.studio .rmpop .rm-qr { width: 176px; height: 176px; border-radius: 6px; overflow: hidden; margin-bottom: 6px; }
+.studio .rmpop .rm-qr svg { width: 100%; height: 100%; display: block; }
+.studio .rmpop .rm-code { font-size: 28px; font-weight: 700; letter-spacing: 3px; font-variant-numeric: tabular-nums; color: var(--hl); user-select: text; }
+.studio .rmpop .rm-hint { font-size: 11px; color: var(--ink2); text-align: center; }
+.studio .rmpop .rm-hint.dim { color: var(--ink3); }
+.studio .rmpop .rm-err { font-size: 11px; color: var(--red); text-align: center; }
+.studio .rmpop .rm-devs { list-style: none; margin: 8px 0 0; padding: 8px 0 0; width: 100%; border-top: 1px solid var(--deep); display: grid; gap: 4px; font-size: 11px; color: var(--ink2); }
+.studio .rmpop .rm-devs li { display: flex; align-items: center; gap: 6px; }
+.studio .rmpop .rm-devs i { width: 7px; height: 7px; border-radius: 50%; background: var(--hl); flex: none; }

@@ -8,7 +8,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { StudioDict } from "@/i18n/studio";
-import { AutoIcon, EyeIcon, LowLatencyIcon, PlusIcon, TunerIcon } from "./ToolIcons";
+import { AutoIcon, EyeIcon, LowLatencyIcon, PhoneIcon, PlusIcon, TunerIcon } from "./ToolIcons";
 import { cleanZones, DEFAULT_ZONES, HEAD_ITEMS, layoutNow, setLayout, TOOL_HIDDEN, TOOLBAR_PLACES, type ToolBlock, type ToolbarPlace, type ToolItem, type ToolZone, type ToolZones } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
 import { useDragWindow } from "./useDragWindow";
@@ -184,6 +184,11 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
     tuner: (
       <div className="row">
         {item("tuner", <button className="b cibtn tunerbtn"><TunerIcon /></button>)}
+      </div>
+    ),
+    remote: (
+      <div className="row">
+        {item("remote", <button className="b cibtn rmbtn"><PhoneIcon /></button>)}
       </div>
     ),
   };
