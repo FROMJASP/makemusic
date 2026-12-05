@@ -10,7 +10,7 @@ import { TH } from "@/i18n/themes";
 import { BASE, ROLES, TOKENS, cleanColor, resolved, slotColor, type Theme, type TokenName } from "@/lib/themeClean";
 import { BUILT_IN_THEMES, type BuiltInTheme } from "@/lib/themes";
 import { activeThemeId, deleteTheme, newThemeId, previewTheme, saveTheme, setActiveTheme, themeFile, themeFromFile, useThemes } from "@/lib/theme";
-import { BUTTON_SHAPES, CLIP_LOOKS, DEFAULT_LOOK, DENSITIES, VELOCITY_LOOKS, cleanLook, type Look } from "@/lib/look";
+import { BUTTON_SHAPES, CLIP_LOOKS, DEFAULT_LOOK, DENSITIES, PLAYHEADS, SCROLLS, SELECTIONS, VELOCITY_LOOKS, cleanLook, type Look } from "@/lib/look";
 import { layoutNow, setLayout } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
 import { askConfirm, askText } from "./Dialog";
@@ -168,6 +168,9 @@ function LookPicker({ look, set }: { look: Look; set: <K extends keyof Look>(k: 
       {line("velocity", VELOCITY_LOOKS)}
       {line("density", DENSITIES)}
       {line("buttons", BUTTON_SHAPES)}
+      {line("playhead", PLAYHEADS)}
+      {line("scroll", SCROLLS)}
+      {line("selection", SELECTIONS)}
       {JSON.stringify(look) !== JSON.stringify(DEFAULT_LOOK) && (
         <button className="b dark thm-reset" onClick={() => setLayout({ ...layoutNow(), look: DEFAULT_LOOK })}>{TH.reset}</button>
       )}

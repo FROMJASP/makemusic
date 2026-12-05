@@ -2451,7 +2451,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       if (x > el.scrollTop + viewH - 24 || x < el.scrollTop) el.scrollTop = Math.max(0, x - 24);
       return;
     }
-    if (x > el.scrollLeft + viewW - 24 || x < el.scrollLeft) el.scrollLeft = Math.max(0, x - 24);
+    // Uiterlijk (docs/themes.md): de playhead in het midden en de tijdlijn schuift, of per pagina.
+    if (playingRef.current && document.documentElement.dataset.scroll === "center") el.scrollLeft = Math.max(0, x - viewW / 2);
+    else if (x > el.scrollLeft + viewW - 24 || x < el.scrollLeft) el.scrollLeft = Math.max(0, x - 24);
   }
   // De tijdlijn wordt breder of smaller (een paneel open of dicht, de koppen naar de andere kant) terwijl
   // er niet gespeeld wordt: cursor en playhead opnieuw neerzetten en in beeld houden. Anders stonden ze

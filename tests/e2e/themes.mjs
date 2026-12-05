@@ -23,6 +23,13 @@ await p.getByRole("button", { name: "Edit a copy" }).click();
 await p.locator(".thm-c", { hasText: "Timeline" }).locator(".thm-hex").fill("#123456");
 await p.waitForTimeout(200);
 ok((await bgOf(".studio .edit")) === "rgb(18, 52, 86)", "een kleur in de editor is meteen te zien");
+// Uiterlijk: per keuze een attribuut op html, bewaard in de indeling (dus per workspace).
+for (const [row, btn, attr, val] of [["Clips", "Title bar", "clips", "bar"], ["Playhead", "With head", "playhead", "head"], ["Scrolling", "Centered", "scroll", "center"], ["Density", "Compact", "density", "compact"]]) {
+  await p.locator(".thm-look", { hasText: row }).getByRole("button", { name: btn, exact: true }).click();
+  ok((await p.evaluate((a) => document.documentElement.dataset[a], attr)) === val, `uiterlijk ${row}: ${btn}`);
+}
+const saved = await p.evaluate(() => JSON.parse(localStorage.getItem("ohmydaw-layout") ?? "{}").look);
+ok(saved?.clips === "bar" && saved?.playhead === "head", "het uiterlijk staat in de indeling", JSON.stringify(saved));
 await p.locator(".thmwin .tbwin-h b").click();
 await p.keyboard.press("Escape");
 await p.waitForTimeout(600);
@@ -36,5 +43,6 @@ await p.waitForTimeout(1500);
 ok((await bgOf(".studio .edit")) === "rgb(18, 52, 86)", "na herladen het eigen thema");
 const own = await p.evaluate(() => JSON.parse(localStorage.getItem("ohmydaw-themes") ?? "[]").length);
 ok(own === 1, "het eigen thema is bewaard", String(own));
+ok((await p.evaluate(() => document.documentElement.dataset.clips)) === "bar", "na herladen hetzelfde uiterlijk");
 
 await done(ctx, errors);

@@ -82,7 +82,7 @@ demp of de playhead) wordt een rol.
 
 Naast de kleuren: `Layout.look` (`src/lib/look.ts`, `cleanLook`), dus per workspace en met het account mee,
 gekozen in het themavenster onder Look. Op `<html>` als `data-clips`, `data-vel`, `data-density`,
-`data-buttons` (`applyLook`, en al in `ACCENT_SCRIPT` voor de eerste tekening); de CSS staat in
+`data-buttons`, `data-playhead`, `data-scroll`, `data-selection` (`applyLook`, en al in `ACCENT_SCRIPT` voor de eerste tekening); de CSS staat in
 `src/components/studio/themes.css`.
 
 | Keuze | Waarden | Wat het doet | Zoals |
@@ -91,6 +91,12 @@ gekozen in het themavenster onder Look. Op `<html>` als `data-clips`, `data-vel`
 | Velocity | Shade, Bar | Shade: een zachte aanslag is een lichtere noot. Bar: de noot vol, met een balkje onderin zo lang als de aanslag | Ableton, Logic; Cubase |
 | Density | Compact, Normal, Roomy | Knoppen in de spoorkoppen en rijen in lijsten kleiner of groter | Ableton en REAPER compact; Studio One ruim |
 | Buttons | Square, Round, Pill | De vorm van ●, I, S, M in de spoorkop | de meeste; FL Studio (lampjes) |
+| Playhead | Line, Thick, With head | Een dunne of dikke lijn, of een lijn met een driehoek net onder de linialen (sticky, `--rulers-h`) | Pro Tools, Ableton; REAPER; Logic, Studio One |
+| Scrolling | By page, Centered | Tijdens afspelen een pagina verder als de playhead de rand haalt, of de playhead in het midden en de tijdlijn schuift (`keepInView` in EditWindow). Of het beeld meegaat blijft Follow in het Play-menu | Pro Tools; Logic en Ableton met scrollen tijdens afspelen |
+| Selection | Tint, Strong | Een tijdselectie als zachte tint, of als licht vlak met randen | de meeste; Ableton |
+
+Jasper (5-12-2026): "hoe de playhead eruit ziet is trouwens ook een belangrijke voor veel mensen". De kleur van playhead,
+cursor en selectie zijn rollen van het thema (`playhead`, `cursor`, `selRange`); de vorm hoort bij het uiterlijk.
 
 Kleur naar aanslag of toonhoogte in de piano roll blijft een keuze van de piano roll zelf (het oogje),
 niet van het uiterlijk: één handeling, één naam.

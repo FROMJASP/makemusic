@@ -68,3 +68,13 @@ html[data-density="compact"] .studio .hd.th .th-btns .b { width: 21px; height: 1
 html[data-density="compact"] .studio .list div { height: 18px; }
 html[data-density="roomy"] .studio .hd.th .th-btns .b { width: 27px; height: 25px; font-size: 12px; }
 html[data-density="roomy"] .studio .list div { height: 25px; }
+
+/* Playhead (Layout.look.playhead): dun, dik, of met een driehoek bovenaan (de positie zet EditWindow, dit is alleen de vorm). */
+html[data-playhead="thick"] .studio .playhead { width: 2px; margin-left: -0.5px; }
+html[data-playhead="thick"] .studio .vplayhead { height: 2px; }
+/* De driehoek blijft net onder de linialen staan (sticky in de scroll van het Edit-venster), want de linialen liggen erboven. */
+html[data-playhead="head"] .studio .playhead::before { content: ""; position: sticky; display: block; top: var(--rulers-h, 0px); width: 0; height: 0; margin-left: -5.5px; border: 6px solid transparent; border-top: 9px solid var(--playhead); border-bottom: 0; }
+html[data-playhead="head"] .studio .vplayhead::before { content: ""; position: absolute; left: 0; top: -5.5px; border: 6px solid transparent; border-left: 9px solid var(--playhead); border-right: 0; }
+
+/* Tijdselectie (Layout.look.selection): een zachte tint, of een duidelijk licht vlak zoals in Ableton. */
+html[data-selection="strong"] .studio .selr { background: color-mix(in srgb, var(--sel-range) 34%, transparent); box-shadow: inset 1px 0 0 var(--sel-range), inset -1px 0 0 var(--sel-range); }

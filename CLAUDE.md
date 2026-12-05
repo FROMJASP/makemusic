@@ -264,7 +264,9 @@ nooit een tweede.
   `onThemeChange`. Venster: View > Theme… (`ThemeWindow.tsx`, `ThemeSection` voor het Customize-venster; `view:theme`,
   event `studio:theme`). Uiterlijk (`look.ts`, `themes.css`, `data-clips`/`data-vel`/`data-density`/`data-buttons` op
   html): clips Filled/Title bar/Outline (`clipLook` in LaneCanvas, DOM-clips met `--tc`), aanslag Shade/Bar, dichtheid,
-  knopvorm; de indelingen Pro Tools/Logic/Ableton nemen hun look mee. **Nieuwe kleur in CSS: een bestaand token**,
+  knopvorm, playhead (lijn, dik, met kop: sticky onder de linialen via `--rulers-h`), meeschuiven (`data-scroll`: per pagina
+  of gecentreerd, in `keepInView`; Follow in het Play-menu blijft aan/uit), selectie (tint of sterk); de indelingen Pro
+  Tools/Logic/Ableton nemen hun look mee. **Nieuwe kleur in CSS: een bestaand token**,
   iets met een eigen betekenis wordt een rol. Test: `tests/e2e/themes.mjs`.
 - **Kleur per spoor**: klik op het kleurvakje in de sporenlijst of de spoorkop
   (`ColorPicker.tsx`, `TrackSpec.color`).

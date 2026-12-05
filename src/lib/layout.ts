@@ -118,9 +118,9 @@ export const LAYOUT_TEMPLATES: Record<LayoutTemplate, { name: string; parts: Omi
   // Pro Tools: de Tracks-lijst links, geen inspector, rechts niets.
   protools: { name: "Pro Tools", parts: T(["tracks"], [], "left", { density: "compact" }) },
   // Logic: de inspector links, rechts de bibliotheek en browsers.
-  logic: { name: "Logic Pro", parts: T(["inspector"], ["panel"], "left", { clips: "bar" }) },
+  logic: { name: "Logic Pro", parts: T(["inspector"], ["panel"], "left", { clips: "bar", playhead: "head", scroll: "center" }) },
   // Ableton: de browser links, de spoorkoppen rechts van de clips.
-  ableton: { name: "Ableton Live", parts: T(["browser"], [], "right", { density: "compact" }) },
+  ableton: { name: "Ableton Live", parts: T(["browser"], [], "right", { density: "compact", selection: "strong" }) },
 };
 
 /** Waar een paneel komt als je het voor het eerst opent: de inspector en de browser (zoals Ableton) links, de rest rechts. */
@@ -287,7 +287,7 @@ export function applyAccent(a: Accent) {
 }
 
 /** Voor in <head>: de accentkleur zetten voor de eerste tekening. */
-export const ACCENT_SCRIPT = `try{var l=JSON.parse(localStorage.getItem(${JSON.stringify(KEY)})||"null");if(l&&${JSON.stringify(ACCENTS.slice(1))}.indexOf(l.accent)>=0)document.documentElement.dataset.accent=l.accent;var k=l&&l.look,d=document.documentElement.dataset;if(k){d.clips=k.clips;d.vel=k.velocity;d.density=k.density;d.buttons=k.buttons}}catch(e){}`;
+export const ACCENT_SCRIPT = `try{var l=JSON.parse(localStorage.getItem(${JSON.stringify(KEY)})||"null");if(l&&${JSON.stringify(ACCENTS.slice(1))}.indexOf(l.accent)>=0)document.documentElement.dataset.accent=l.accent;var k=l&&l.look,d=document.documentElement.dataset;if(k){d.clips=k.clips;d.vel=k.velocity;d.density=k.density;d.buttons=k.buttons;d.playhead=k.playhead;d.scroll=k.scroll;d.selection=k.selection}}catch(e){}`;
 
 // ---------------------------------------------------------------- account
 

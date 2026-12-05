@@ -4,7 +4,7 @@
 // tekening, geen kopie van een merk.
 
 import { contrast, mix, themeCss, type Theme, type TokenName } from "./themeClean";
-import type { Look } from "./look";
+import { DEFAULT_LOOK, type Look } from "./look";
 
 const T = (id: string, name: string, mode: Theme["mode"], tokens: Theme["tokens"] = {}): Theme => ({ v: 1, id, name, mode, tokens, builtIn: true });
 
@@ -25,13 +25,13 @@ interface DawPalette {
   name: string;
   like: string;
   mode: Theme["mode"];
-  look: Look;
+  look: Partial<Look>;
   p: Record<"bg" | "panel" | "raised" | "timeline" | "header" | "headerSel" | "line" | "ink" | "ink2" | "ink3" | "accent" | "selection" | "playhead" | "gridBar" | "gridBeat" | "rec" | "solo" | "mute" | "input" | "meterLo" | "meterMid" | "meterHi", string>;
 }
 const DAW: DawPalette[] = [
-  { id: "session-grey", name: "Session Grey", like: "Ableton Live", mode: "dark", look: { clips: "fill", velocity: "shade", density: "compact", buttons: "square" },
+  { id: "session-grey", name: "Session Grey", like: "Ableton Live", mode: "dark", look: { clips: "fill", velocity: "shade", density: "compact", buttons: "square", selection: "strong" },
     p: { bg: "#2a2a2a", panel: "#363636", raised: "#464646", timeline: "#242424", header: "#363636", headerSel: "#b0ddeb", line: "#1e1e1e", ink: "#b5b5b5", ink2: "#919191", ink3: "#757575", accent: "#ffad56", selection: "#b0ddeb", playhead: "#d0d0d0", gridBar: "#1c1c1c", gridBeat: "#2c2c2c", rec: "#ff5559", solo: "#03c3d5", mute: "#ffad56", input: "#ffad56", meterLo: "#00f758", meterMid: "#ffd100", meterHi: "#ff0a0a" } },
-  { id: "session-light", name: "Session Light", like: "Ableton Live", mode: "light", look: { clips: "fill", velocity: "shade", density: "compact", buttons: "square" },
+  { id: "session-light", name: "Session Light", like: "Ableton Live", mode: "light", look: { clips: "fill", velocity: "shade", density: "compact", buttons: "square", selection: "strong" },
     p: { bg: "#818181", panel: "#a5a5a5", raised: "#bcbcbc", timeline: "#6e6e6e", header: "#a5a5a5", headerSel: "#cdf8ff", line: "#5b5b5b", ink: "#121212", ink2: "#3d3d3d", ink3: "#6e6e6e", accent: "#ffb901", selection: "#cdf8ff", playhead: "#121212", gridBar: "#5e5e5e", gridBeat: "#676767", rec: "#ff595f", solo: "#00eeff", mute: "#ffb901", input: "#ffb901", meterLo: "#00f758", meterMid: "#ffd100", meterHi: "#ff0a0a" } },
   { id: "workshop-dark", name: "Workshop Dark", like: "REAPER", mode: "dark", look: { clips: "fill", velocity: "shade", density: "compact", buttons: "square" },
     p: { bg: "#333333", panel: "#3c3c3c", raised: "#4a4a4a", timeline: "#454545", header: "#424242", headerSel: "#818989", line: "#2a2a2a", ink: "#c8c8c8", ink2: "#8c8c8c", ink3: "#6f6f6f", accent: "#1abc98", selection: "#6a6a6a", playhead: "#efc852", gridBar: "#111111", gridBeat: "#2e2e2e", rec: "#d23c3c", solo: "#e0c341", mute: "#d24b3c", input: "#5cb85c", meterLo: "#00bfbf", meterMid: "#00fe95", meterHi: "#bb2500" } },
@@ -41,13 +41,13 @@ const DAW: DawPalette[] = [
     p: { bg: "#232323", panel: "#2c2c2c", raised: "#3a3a3a", timeline: "#343434", header: "#2b2b2b", headerSel: "#d6d6d6", line: "#1a1a1a", ink: "#d8d8d8", ink2: "#9a9a9a", ink3: "#5e5e5e", accent: "#4a8fe0", selection: "#3f6fb5", playhead: "#f2f2f2", gridBar: "#5a5a5a", gridBeat: "#444444", rec: "#e0383c", solo: "#d8e03a", mute: "#f0a030", input: "#5cc95c", meterLo: "#34c934", meterMid: "#e6d22e", meterHi: "#e53030" } },
   { id: "classic-pro", name: "Classic Pro", like: "Pro Tools Classic", mode: "light", look: { clips: "fill", velocity: "shade", density: "compact", buttons: "square" },
     p: { bg: "#a9a9a9", panel: "#bdbdbd", raised: "#d4d4d4", timeline: "#b9b9b9", header: "#c4c4c4", headerSel: "#ffffff", line: "#8c8c8c", ink: "#111111", ink2: "#4a4a4a", ink3: "#8a8a8a", accent: "#2f6fc9", selection: "#4a5f8a", playhead: "#000000", gridBar: "#7a7a7a", gridBeat: "#9a9a9a", rec: "#d82b2b", solo: "#e0e83c", mute: "#f09a28", input: "#4dbb4d", meterLo: "#34c934", meterMid: "#e6d22e", meterHi: "#e53030" } },
-  { id: "aluminium", name: "Aluminium", like: "Logic Pro", mode: "dark", look: { clips: "bar", velocity: "shade", density: "normal", buttons: "square" },
+  { id: "aluminium", name: "Aluminium", like: "Logic Pro", mode: "dark", look: { clips: "bar", velocity: "shade", density: "normal", buttons: "square", playhead: "head" },
     p: { bg: "#1c1c1e", panel: "#2a2a2c", raised: "#3c3c3e", timeline: "#2b2b2b", header: "#3a3a3a", headerSel: "#575757", line: "#151515", ink: "#e6e6e6", ink2: "#a0a0a0", ink3: "#636363", accent: "#3b9bff", selection: "#5a5a5a", playhead: "#ffffff", gridBar: "#3f3f3f", gridBeat: "#333333", rec: "#ff3b30", solo: "#f5c400", mute: "#3aa0f0", input: "#f39a1c", meterLo: "#3fd04a", meterMid: "#f2d33a", meterHi: "#ff3b30" } },
   { id: "console-dark", name: "Console Dark", like: "Cubase", mode: "dark", look: { clips: "fill", velocity: "shade", density: "compact", buttons: "square" },
     p: { bg: "#121212", panel: "#252525", raised: "#363636", timeline: "#2c2c2c", header: "#2f2f2f", headerSel: "#4a4f57", line: "#1a1a1a", ink: "#e0e0e0", ink2: "#9a9a9a", ink3: "#5e5e5e", accent: "#3c8fe0", selection: "#4f7fbf", playhead: "#ffffff", gridBar: "#4a4a4a", gridBeat: "#363636", rec: "#e2352d", solo: "#e2352d", mute: "#e8c034", input: "#f08a24", meterLo: "#35c14c", meterMid: "#e8d23a", meterHi: "#e5352d" } },
-  { id: "slate-dark", name: "Slate Dark", like: "Studio One", mode: "dark", look: { clips: "fill", velocity: "shade", density: "normal", buttons: "square" },
+  { id: "slate-dark", name: "Slate Dark", like: "Studio One", mode: "dark", look: { clips: "fill", velocity: "shade", density: "normal", buttons: "square", playhead: "head" },
     p: { bg: "#24272b", panel: "#2e3237", raised: "#3b4047", timeline: "#2a2e33", header: "#33383e", headerSel: "#4a5462", line: "#1b1e21", ink: "#e3e6ea", ink2: "#9aa3ad", ink3: "#5f666e", accent: "#2f8fea", selection: "#3c7dd0", playhead: "#ffffff", gridBar: "#41474e", gridBeat: "#33383e", rec: "#e63b3b", solo: "#f2c230", mute: "#3b8ee6", input: "#3fb3e3", meterLo: "#38c45a", meterMid: "#e8d03a", meterHi: "#e8443a" } },
-  { id: "slate-light", name: "Slate Light", like: "Studio One", mode: "light", look: { clips: "fill", velocity: "shade", density: "normal", buttons: "square" },
+  { id: "slate-light", name: "Slate Light", like: "Studio One", mode: "light", look: { clips: "fill", velocity: "shade", density: "normal", buttons: "square", playhead: "head" },
     p: { bg: "#c9ccd0", panel: "#d7dade", raised: "#e6e8eb", timeline: "#dfe2e6", header: "#e1e4e8", headerSel: "#b9c6d8", line: "#a9aeb5", ink: "#15181b", ink2: "#4c535b", ink3: "#8f959c", accent: "#1f7ad6", selection: "#9fbde6", playhead: "#111111", gridBar: "#b5bac0", gridBeat: "#c8ccd1", rec: "#e63b3b", solo: "#e6b31e", mute: "#2f80d8", input: "#2aa2d6", meterLo: "#38c45a", meterMid: "#e8d03a", meterHi: "#e8443a" } },
   { id: "pattern-dark", name: "Pattern Dark", like: "FL Studio", mode: "dark", look: { clips: "bar", velocity: "shade", density: "normal", buttons: "round" },
     p: { bg: "#262c31", panel: "#313940", raised: "#434c55", timeline: "#343e45", header: "#3b444c", headerSel: "#56626d", line: "#1f2529", ink: "#dfe6ec", ink2: "#93a0aa", ink3: "#5d6870", accent: "#f2932e", selection: "#e2584f", playhead: "#9be564", gridBar: "#4b565f", gridBeat: "#3c464e", rec: "#e8453c", solo: "#8ddc4a", mute: "#3a4248", input: "#e8453c", meterLo: "#4fd04f", meterMid: "#e6d23a", meterHi: "#e8453c" } },
@@ -102,12 +102,12 @@ function fromDaw(d: DawPalette): BuiltInTheme {
     rec: p.rec, solo: p.solo, mute: p.mute, input: p.input, meterLo: p.meterLo, meterMid: p.meterMid, meterHi: p.meterHi,
     playhead: p.playhead, selRange: p.selection, gridBar: p.gridBar, gridBeat: p.gridBeat, header: p.header,
   });
-  return { ...T(d.id, d.name, d.mode, t), like: d.like, look: d.look };
+  return { ...T(d.id, d.name, d.mode, t), like: d.like, look: { ...DEFAULT_LOOK, ...d.look } };
 }
 
 export const BUILT_IN_THEMES: BuiltInTheme[] = [
-  { ...DEFAULT_THEME, look: { clips: "fill", velocity: "shade", density: "normal", buttons: "square" } },
-  { ...T("ohmydaw-light", "OhMyDAW Light", "light"), look: { clips: "fill", velocity: "shade", density: "normal", buttons: "square" } },
+  { ...DEFAULT_THEME, look: DEFAULT_LOOK },
+  { ...T("ohmydaw-light", "OhMyDAW Light", "light"), look: DEFAULT_LOOK },
   ...DAW.map(fromDaw),
 ];
 
