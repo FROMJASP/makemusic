@@ -84,16 +84,39 @@ export function appInit() {
   window.__calls = [];
   try { Object.defineProperty(navigator, "mediaDevices", { value: undefined, configurable: true }); } catch {}
   const info = { sampleRate: SR, bufferFrames: 256, inputChannels: 2, outputChannels: 2, inputName: "Fake", outputName: "Fake" };
+  // Remote (telefoon en tablet): een server die aan en uit kan, met een koppelcode en apparaten (window.__remote).
+  const rm = (window.__remote = { enabled: false, running: false, open: false, devices: [] });
+  const qr = '<svg viewBox="0 0 21 21" xmlns="http://www.w3.org/2000/svg"><path d="M1 1h7v7H1zM13 1h7v7h-7zM1 13h7v7H1z"/></svg>';
+  const remote = () => ({ enabled: rm.enabled, running: rm.running, port: 4848, urls: ["http://192.168.1.20:4848/"], error: null, pairing: rm.running && rm.open ? { code: "482913", until: Date.now() + 6e5, url: "x", qr } : null, devices: rm.devices });
+  const sm = (window.__samples = { roots: [], revealed: null });
+  const kick = () => {
+    const n = 4410, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), s = (o, x) => [...x].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    s(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); s(8, "WAVE"); s(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, "data"); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(Math.sin(i / 20) * 8000 * (1 - i / n)), true);
+    return b;
+  };
   const invoke = async (cmd, args) => {
     window.__calls.push(cmd);
     switch (cmd) {
+      // Samplemappen op schijf (Browser): samples_pick kiest /Samples met Kick.wav (window.__samples).
+      case "samples_roots": return [...sm.roots];
+      case "samples_pick": if (!sm.roots.includes("/Samples")) sm.roots.push("/Samples"); return "/Samples";
+      case "samples_forget": sm.roots = sm.roots.filter((r) => r !== args.path); return null;
+      case "samples_list": return args.dir === "/Samples" ? [{ name: "Kick.wav", dir: false }] : [];
+      case "samples_read": return kick();
+      case "samples_reveal": sm.revealed = args.path; return null;
+      case "remote_get": return remote();
+      case "remote_set": rm.enabled = rm.running = !!args.enabled; if (!rm.running) rm.open = false; return remote();
+      case "remote_pair": rm.open = !!args.open; return remote();
+      case "remote_revoke": rm.devices = rm.devices.filter((d) => d.id !== args.id); return remote();
       case "plugin:app|version": return "0.14.0";
       case "engine_start": case "engine_ensure": return info;
       case "engine_missing_samples": return [];
       case "engine_devices": return [{ id: "coreaudio:x", host: "CoreAudio", name: "Fake", inputChannels: 2, outputChannels: 2, sampleRates: [48000], bufferMin: 15, bufferMax: 4096, defaultInput: true, defaultOutput: true }];
       case "engine_midi_ports": case "engine_midi_outputs": return [];
       // Lijsten die de echte app altijd geeft (nooit null).
-      case "samples_roots": case "plugins_list": case "recordings_list": return [];
+      case "plugins_list": case "recordings_list": return [];
       case "engine_capture_peaks": return { sampleRate: SR, hop: 480, total: 0, oldest: 0, first: 0, peaks: [], channels: [], keepSeconds: 0 };
       case "engine_status": return { playing: false, frame: 0, position: { bar: 0, beat: 0, fraction: 0 }, recording: false, peaks: [0, 0], trackPeaks: [], masterPeaks: [0, 0], outputLatencyMs: 6, inputLatencyMs: 6, dropouts: 0, bufferFrames: 256, laps: 0 };
       case "engine_input_tap": {

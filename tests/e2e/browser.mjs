@@ -4,11 +4,19 @@
 import { mkdtempSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ENGINE, done, importWav, newProject, ok, open, wav } from "./lib.mjs";
+import { ENGINE, appInit, done, importWav, newProject, ok, open, wav } from "./lib.mjs";
+
+// In WebKit als de bevroren app (WKWebView): samplemappen op schijf via samples_*. APP=0/1 kiest zelf.
+const APP = process.env.APP ? process.env.APP === "1" : ENGINE === "webkit";
 
 const { ctx, p, errors } = await open({ width: 1600, height: 950 });
 await ctx.addInitScript(() => localStorage.setItem("ohmydaw-test", "1"));
-await newProject(p);
+const { url } = await newProject(p);
+if (APP) {
+  await ctx.addInitScript(appInit);
+  await p.goto(url, { waitUntil: "networkidle" });
+  await p.waitForTimeout(2000);
+}
 await importWav(p);
 const cmd = (id) => p.evaluate((x) => window.__ohmydawTest.cmd(x), id);
 
@@ -66,8 +74,30 @@ await p.keyboard.press("Enter");
 await p.waitForTimeout(300);
 ok((await p.locator('.brw .pl[data-place="col:1"]').textContent()).includes("Keepers"), "label hernoemd");
 
+// Een samplemap in de app (op schijf): + kiest hem, rechtsklik Show in Finder, Remove from Browser met Undo.
+if (APP) {
+  await p.locator(".brw .pl.add").click();
+  await p.waitForTimeout(800);
+  const roots = () => p.locator('.brw .pl[data-place^="root:"]').count();
+  ok((await roots()) === 1, "app: map toegevoegd");
+  await p.locator('.brw .pl[data-place^="root:"]').click();
+  await p.waitForTimeout(600);
+  ok((await p.locator(".brw .blist", { hasText: "Kick.wav" }).count()) === 1, "app: de map toont Kick.wav");
+  await p.locator('.brw .pl[data-place^="root:"]').click({ button: "right" });
+  await p.locator(".ctxmenu").getByText(/Show in (Finder|Explorer)/).click();
+  await p.waitForTimeout(200);
+  ok((await p.evaluate(() => window.__samples.revealed)) === "/Samples", "app: Show in Finder");
+  await p.locator('.brw .pl[data-place^="root:"]').click({ button: "right" });
+  await p.locator(".ctxmenu").getByText("Remove from Browser").click();
+  await p.waitForTimeout(300);
+  ok((await roots()) === 0, "app: map weg uit de browser");
+  await p.locator(".toast", { hasText: "removed from Browser" }).getByRole("button", { name: "Undo" }).click();
+  await p.waitForTimeout(500);
+  ok((await roots()) === 1, "app: Undo zet de map terug");
+}
+
 // Een samplemap (gewoon mapvenster): geen kruisje, rechtsklik weghalen met Undo.
-if (ENGINE === "chromium") {
+if (ENGINE === "chromium" && !APP) {
   const dir = mkdtempSync(join(tmpdir(), "smp-"));
   copyFileSync(wav(1), join(dir, "Kick.wav"));
   await p.locator(".brw input[type=file]").setInputFiles(dir);

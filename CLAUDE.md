@@ -2224,6 +2224,13 @@ nooit een tweede.
   **Esc sluit een zwevend venster** (0.205.0): `useEscClose(onClose)` (`studio/useEscClose.ts`, één stapel, het bovenste gaat
   dicht; niet in een tekstveld, niet als er een menu of vraag open is). FxWindow (ook de EQ), Analyzer en Sampler
   gebruiken het; een nieuw zwevend venster ook. Meldingen rechtsboven sluiten met hun ×: `tests/e2e/toasts.mjs`.
+  **Kwaliteitsronde 5-12-2026** (0.225.0): `appInit` in `tests/e2e/lib.mjs` kent ook Remote (`window.__remote`) en samplemappen
+  op schijf (`window.__samples`, `samples_*`). `browser.mjs` draait in WebKit als bevroren app (mappen via +, Show in Finder,
+  weghalen met Undo), `toolbar-app.mjs` doet stemapparaat en Remote-knop. `themesweep.mjs` (nog niet in run.mjs) wisselt elk
+  ingebouwd thema in de bevroren app en meet het contrast van alle zichtbare tekst in Edit, Mix, stemapparaat, Remote en een
+  menu: onder 2:1 is een fout, `LIST=1` toont alles onder 3:1. **Tekst in een kleur leesbaar op elk thema**: neem een
+  familie (`--green`), niet het accent (`--hl` is in sommige thema's oranje), en meng met de tekstkleur
+  (`color-mix(in srgb, var(--green) 45%, var(--ink))`); op een mid-grijze balk liever het vak kleuren dan de tekst.
 - **Stemapparaat in de app via de motor** (0.109.0): `engine/src/tap.rs` takt een ingang af, commando
   `engine_input_tap`; buiten de app `getUserMedia`. Test: `.qa-out/site/tunerengine.mjs`.
 - **Stemapparaat in de balk** (0.216.0, Jasper: "zonder tuner te openen ook gewoon kan tunen", zoals de FM9): het blok

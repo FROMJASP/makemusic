@@ -33,7 +33,7 @@ await ctx.addInitScript(() => {
         case "engine_ensure": case "engine_start": return info;
         case "engine_missing_samples": return [];
         case "engine_status": return { playing: false, frame: 0, position: { bar: 0, beat: 0, tick: 0 }, recording: false, peaks: [0, 0], trackPeaks: [], masterPeaks: [0, 0], outputLatencyMs: null, inputLatencyMs: null, dropouts: 0, laps: 0 };
-        case "engine_devices": case "engine_midi_ports": case "engine_midi_outputs": return [];
+        case "engine_devices": case "engine_midi_ports": case "engine_midi_outputs": case "samples_roots": case "plugins_list": case "recordings_list": return [];
         default: return null;
       }
     },
@@ -44,7 +44,7 @@ await ctx.addInitScript(() => {
   try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push([Math.round(e.startTime), Math.round(e.duration)]); }).observe({ type: "longtask", buffered: true }); } catch {}
 });
 const p = await ctx.newPage();
-p.on("pageerror", (e) => errs.push(e.message));
+p.on("pageerror", (e) => errs.push(`${e.message} @ ${(e.stack ?? "").split("\n")[1]?.trim()}`));
 await p.goto(`${BASE}/studio`, { waitUntil: "networkidle" });
 const data = { ...bigData(N, REG), key: { tonic: "C", mode: "major" }, bpm: 120 };
 // Spoor 2: een sampler met vier zones (de takes ontbreken hier; het venster tekent zonder golfvorm).
@@ -155,6 +155,24 @@ if (process.env.PROF) {
 results.push(`zonder venster, scrollen: ${await frames(scroll)}`);
 await run("command palette", () => p.keyboard.press(`${mod}+Shift+P`), ".cpal", () => p.keyboard.press("Escape"));
 await run("analyzer", () => p.keyboard.press(`${mod}+Alt+y`), ".anwin", () => p.keyboard.press(`${mod}+Alt+y`));
+// Wat de andere sessies op 5-12-2026 uitbrachten: stemapparaat, Remote, thema's, radial menu, Browser, gedeelde workspaces.
+await run("stemapparaat", () => p.locator(".tools .tnblock").click(), ".tunwin", () => p.keyboard.press("Escape"));
+await run("Remote-paneel", () => p.locator(".tools .rmbtn").click(), ".rmpop", () => p.keyboard.press("Escape"));
+await run("themavenster", () => p.evaluate(() => window.dispatchEvent(new Event("studio:theme"))), ".thmwin", () => p.keyboard.press("Escape"));
+{
+  const s = Date.now();
+  await p.evaluate(() => window.dispatchEvent(new Event("studio:theme")));
+  await p.waitForSelector(".thmwin");
+  const ft = await frames(async () => {
+    for (const name of ["OhMyDAW Light", "Session Grey", "OhMyDAW Dark"]) { await p.locator(".thm-row", { hasText: name }).first().click(); await p.waitForTimeout(400); }
+  });
+  results.push(`thema drie keer wisselen: ${Date.now() - s} ms (${ft})`);
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(400);
+}
+await run("radial menu", () => p.evaluate(() => window.dispatchEvent(new Event("ohmydaw:radial"))), ".radial", () => p.keyboard.press("Escape"));
+await run("browser", () => p.keyboard.press(`${mod}+b`), ".brw", () => p.keyboard.press(`${mod}+b`));
+await run("gedeelde workspaces", () => p.evaluate(() => window.dispatchEvent(new CustomEvent("studio:shared-ws", { detail: "browse" }))), ".sws", () => p.keyboard.press("Escape"));
 // EQ en sampler via de Mix.
 await p.keyboard.press(`${mod}+=`);
 await p.waitForSelector(".mixer:not(.inspector) .strip", { timeout: 20000 });

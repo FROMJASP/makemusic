@@ -42,7 +42,7 @@ async function midiSetup() {
 }
 await midiSetup();
 
-const SHOWN = ".ctxmenu, .drop, .selmenu, .colorpick, .win-overlay, .win, .xwin, .fxwin, .askover, [role=dialog]";
+const SHOWN = ".ctxmenu, .rack, .drop, .selmenu, .colorpick, .win-overlay, .win, .xwin, .fxwin, .askover, [role=dialog]";
 const shown = () => p.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.getBoundingClientRect().height > 0 && !e.closest(".prbody")).map((e) => e.className.toString().split(" ")[0] || e.getAttribute("role")), SHOWN);
 // Wat er al vast staat (een zijpaneel met role=dialog) hoort niet bij een handeling.
 const baseline = new Set(await shown());

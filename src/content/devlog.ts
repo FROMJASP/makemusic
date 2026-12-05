@@ -14,6 +14,15 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.225.0",
+    title: "Tuner and Remote readable in every theme",
+    items: [
+      "The in-tune green of the tuner and the Remote pairing code now stay readable on light and colored themes. In the toolbar the whole tuner turns green when you are in tune, like a pedalboard tuner.",
+    ],
+    media: [{ src: "/devlog/tuner-themes.jpg", alt: "The toolbar tuner in tune on a light theme" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.223.0",
     title: "Plug-ins you don't have stay in the chain",
     items: [
