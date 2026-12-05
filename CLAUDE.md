@@ -259,6 +259,23 @@ nooit een tweede.
   scherp, de rest niet, zonder undo-stap; record safe en groepen niet. Voice-over zet hem aan. **View-menu** in
   groepen Workspace, Show, Display, Customize (3-12-2026, Jasper: "onduidelijk verdeeld"): spoorkoppen links of
   rechts staat alleen in Customize layout, inserts in de kop in Customize track headers. Test: `.qa-out/site/armfollow.mjs`.
+- **Workspaces delen** (5-12-2026, app 0.213.0, alles in `docs/workspace-share.md`; Jasper: "al je dingen customised samen
+  noemen we je workspace", delen, stemmen, reageren, veilig en zonder prestatieverlies). View > "Share this workspace…" en
+  "Browse shared workspaces…" (`openSharedWorkspaces(mode)` in `src/lib/sharedTry.ts`, ook voor het Customize-venster),
+  venster `SharedWorkspaces.tsx` (`SharedWorkspacesHost` in HotkeysProvider, portal in `.studio`), tekening
+  `WorkspacePreview.tsx` uit `preview` (geen schermafdruk), stijl `sharedws.css`, teksten `src/i18n/workspaceShare.ts`.
+  Inhoud: indeling, studio (linialen, raster, Click), capture, startsporen, luidheid, en naar keuze sneltoetsen (set) en
+  muis; nooit geluid of e-mail. **Alles door `cleanSharedPayload`** (`src/lib/workspaceShare.ts`, ook op de server en bij
+  toepassen): vaste velden, `plainText` (geen tags, markdown-links, adressen, richtingstekens), toetsen via `comboValid`
+  (`isKeyName` in hotkeys.ts), hoogstens 32 KB; verzoeken alleen JSON tot 256 KB (`readJson`). Een nieuw deel van de
+  workspace (het thema van themes-look): in `cleanSharedPayload`, `currentPayload`, `apply` in sharedTry.ts en de docs.
+  Server: `/api/shared-workspaces` (galerij per 30 met keyset-cursor, zonder `data`), `[id]` (GET, PATCH maker/beheer,
+  DELETE), `[id]/vote`, `[id]/comments`, `[id]/comments/[cid]`, `[id]/report`, `mine`, `reports` (beheer); hulp in
+  `sharedWorkspacesServer.ts` (`who` met rol, limieten `LIMITS`, `HIDE_AT_REPORTS` 3). Tabellen in drizzle/0010 (op prod,
+  dev en mini gedraaid) plus `users.role` ("admin" mag alles weghalen; zet Jasper zelf met SQL). Try onthoudt je stand in
+  `ohmydaw-ws-try` (ook na herladen), balk Keep/Revert; Save as my workspace = toepassen en `addOwnWorkspace`.
+  Testen: `verify-workspaceshare.ts` (verify:theory), `tests/e2e/workspaceshare-api.mjs` en `tests/e2e/workspaceshare.mjs`
+  tegen een server met database (`next dev --webpack` in een worktree: Turbopack weigert een gelinkte node_modules).
 - **Projecttemplates** (3-12-2026, app 0.48.0, Jasper: een template is wat er in een project zit, een workspace hoe het
   eruitziet). Regels zonder React in `src/lib/templateClean.ts` (ook op de server): `templateFromSong` bewaart sporen met
   al hun instellingen (ingangen, kleuren, groepen, sends, inserts met plug-in-toestand, instrumenten), master (`mix`),

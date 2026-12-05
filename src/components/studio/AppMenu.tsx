@@ -6,6 +6,7 @@
 // gaan op de Mac weg (`html.native-menu`). Wat een item doet staat bij wie het kent (zie
 // src/lib/appMenu.ts); hier alleen de indeling, de namen en de sneltoetsen uit jouw set.
 
+import { WS } from "@/i18n/workspaceShare";
 import { NOTES } from "@/i18n/notes";
 import { SC } from "@/i18n/score";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -223,6 +224,8 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
       items: [
         ...workspaces.map((w): Item => ({ id: `ws:${w.id}`, text: w.builtIn ? (s.wsNames as Record<string, string>)[w.id] ?? w.name : w.name, check: true })),
         { id: "ws:save", text: `${s.wsSaveAs}…` },
+        { id: "ws:shareThis", text: WS.shareThis },
+        { id: "ws:browseShared", text: WS.browseShared },
         { sep: true },
         { id: "view:tracks", text: s.layTracks, accel: keyOf("toggleTracks"), check: true },
         { id: "view:inspector", text: s.viewInspector, accel: keyOf("inspector"), check: true },

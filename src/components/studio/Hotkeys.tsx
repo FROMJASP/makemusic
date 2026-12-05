@@ -12,6 +12,7 @@ import { RadialSection } from "./RadialSettings";
 import { AppMenu } from "./AppMenu";
 import { Select } from "./Select";
 import { askConfirm, DialogHost } from "./Dialog";
+import { SharedWorkspacesHost } from "./SharedWorkspaces";
 import { EmojiInputs, EmojiPicker } from "./EmojiPicker";
 import { installKeepInView } from "@/lib/keepInView";
 import { installErrorWatch, installHangWatch } from "@/lib/hangWatch";
@@ -108,6 +109,21 @@ const subscribe = (l: () => void) => {
   return () => void listeners.delete(l);
 };
 const SERVER: Stored = fresh(false);
+
+/** De sets zoals ze nu zijn (gedeelde workspaces: onthouden voor Try, `sharedTry.ts`). */
+export type HotkeyStore = Stored;
+export function hotkeysNow(): HotkeyStore {
+  return read();
+}
+/** Alles terug zoals het was (Revert na Try). */
+export function restoreHotkeys(s: HotkeyStore): void {
+  write(s);
+}
+/** Een set erbij (of vervangen met dezelfde id) en meteen actief. */
+export function addHotkeySet(set: HotkeySet): void {
+  const cur = read();
+  write({ ...cur, active: set.id, sets: [...cur.sets.filter((x) => x.id !== set.id), set] });
+}
 
 // ---------------------------------------------------------------- context
 
@@ -366,6 +382,7 @@ export function HotkeysProvider({ lang, children }: { lang: Lang; children: Reac
     <Ctx.Provider value={api}>
       {children}
       <DialogHost />
+      <SharedWorkspacesHost />
       <EmojiPicker />
       <EmojiInputs keys={() => bindings.emoji ?? []} mac={mac} />
       <AppMenu s={s} hot={api} />

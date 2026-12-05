@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.213.0",
+    title: "Share your workspace",
+    items: [
+      "Everything you set up the way you like it, together, is your workspace: layout, toolbar, track headers, rulers and grid, and if you want your keyboard shortcuts and mouse modifiers too. View > Share this workspace… puts it in a gallery for everyone.",
+      "View > Browse shared workspaces… shows what others made. Sort by Popular or New, filter on what it looks like (Pro Tools, Logic, Ableton, Cubase, REAPER), vote for the ones you like and leave a comment.",
+      "Try puts a workspace on your studio right away and keeps yours aside: Keep saves it as your own, Revert puts everything back, even after a reload. Save as my workspace keeps it straight away.",
+      "Only text is shared, never audio or projects, and never your email address. You need an account to share, vote or comment; you can hide or delete what you shared at any time.",
+    ],
+    media: [{ src: "/devlog/workspace-share.jpg", alt: "The gallery of shared workspaces with a drawing of each layout" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.211.0",
     title: "Big sessions respond instantly",
     items: [

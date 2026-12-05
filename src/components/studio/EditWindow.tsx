@@ -69,6 +69,7 @@ import { ToolbarCustomizer } from "./ToolbarCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
 import { VOICE } from "@/i18n/voice";
 import { activeWorkspace, allWorkspaces, applyWorkspace, pullWorkspaces, saveWorkspace, useWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
+import { openSharedWorkspaces } from "@/lib/sharedOpen";
 import { dropMenuOwner, runMenu, setMenuOwner } from "@/lib/appMenu";
 import { setControlHost } from "@/lib/controlHost";
 import { midiStatusNow } from "./MidiControl";
@@ -8402,6 +8403,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const w = allWorkspaces().find((x) => x.id === id.slice(3));
       if (w) applyWorkspace(w, applyWsStudio);
     };
+    handlers["ws:shareThis"] = () => openSharedWorkspaces("share");
+    handlers["ws:browseShared"] = () => openSharedWorkspaces("browse");
     handlers["ws:save"] = () =>
       void askText(s.wsSaveAsk, { title: s.wsSaveTitle, ok: s.wsSave, cancel: s.askCancel }).then((name) => name && saveWorkspace(name, wsStudioNow(), captureNow()));
     handlers["file:template"] = () => void askSaveTemplate(dataRef.current, title, setNotice);

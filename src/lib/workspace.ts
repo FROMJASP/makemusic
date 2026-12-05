@@ -166,3 +166,18 @@ export function deleteWorkspace(id: string) {
   const cur = read();
   write({ active: cur.active === id ? "default" : cur.active, own: cur.own.filter((w) => w.id !== id), deleted: [...cur.deleted.filter((d) => d !== id), id] });
 }
+
+/** Welke workspace actief is (gedeelde workspaces: onthouden voor Try en terugzetten). */
+export function activeWorkspaceId(): string {
+  return read().active;
+}
+export function setActiveWorkspaceId(id: string): void {
+  write({ ...read(), active: id });
+}
+
+/** Een gedeelde workspace bewaren als eigen workspace (zonder hem te kiezen). */
+export function addOwnWorkspace(w: Omit<Workspace, "id" | "builtIn">): Workspace {
+  const own: Workspace = { ...w, id: `own-${Date.now().toString(36)}`, name: w.name.slice(0, 60) };
+  write({ ...read(), own: [...read().own, own] });
+  return own;
+}

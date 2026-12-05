@@ -21,6 +21,8 @@ import { announceMenu, onOtherMenu } from "@/lib/menus";
 import { applyWorkspace, BUILT_IN, deleteWorkspace, saveWorkspace, useWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
 import { captureNow } from "@/lib/captureSettings";
 import { askText } from "./Dialog";
+import { openSharedWorkspaces, setStudioHost } from "@/lib/sharedOpen";
+import { WS } from "@/i18n/workspaceShare";
 
 const SERVER = defaultLayout();
 export function useLayout(): Layout {
@@ -59,6 +61,16 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, windows, captur
   };
   const cz = hk("customizeLayout");
   const ws = useWorkspaces();
+  // Gedeelde workspaces zetten ook linialen, raster en Click van het project (sharedTry.ts).
+  const wsRef = useRef(workspace);
+  useEffect(() => {
+    wsRef.current = workspace;
+  });
+  useEffect(() => {
+    if (!wsRef.current) return;
+    setStudioHost({ apply: (st) => wsRef.current?.apply(st), now: () => wsRef.current!.now() });
+    return () => setStudioHost(null);
+  }, [!!workspace]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveAs = async () => {
     if (!workspace) return;
     const name = await askText(s.wsSaveAsk, { title: s.wsSaveTitle, ok: s.wsSave, cancel: s.askCancel });
@@ -93,6 +105,14 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, windows, captur
               <button onClick={() => void saveAs()}>
                 <span className="chk" />
                 {s.wsSaveAs}…
+              </button>
+              <button onClick={() => openSharedWorkspaces("share")}>
+                <span className="chk" />
+                {WS.shareThis}
+              </button>
+              <button onClick={() => openSharedWorkspaces("browse")}>
+                <span className="chk" />
+                {WS.browseShared}
               </button>
               <hr />
             </>
