@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.206.0",
+    title: "Count In and Pre-roll together, one Mix window",
+    items: [
+      "Count In and Pre-roll are two buttons again and can be on at the same time: you hear the count-in, then the pre-roll plays before the recording point. Each one can be added to or removed from the toolbar on its own.",
+      "When they are on they light up in their own color, like Play and Record. 1234 colors as many digits as bars it counts in; Pre-roll shows its seconds. Click turns one on or off, right-click picks the value. Low Latency Mode lights up blue.",
+      "There is now one way to put the Mix on a second screen: New Mix window. The first one takes the Mix out of the main window, and the Mix button brings it to the front.",
+    ],
+    media: [{ src: "/devlog/countin-preroll.png", alt: "Count In with two bars and Pre-roll at 3 seconds, both on" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.205.0",
     title: "Smoother with 150 tracks, Esc closes effect windows",
     items: [

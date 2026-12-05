@@ -251,7 +251,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
     },
     {
       text: M.transport,
-      items: [c("play"), c("toStart"), c("record"), c("loop", undefined, true), { sep: true }, c("click", undefined, true), c("countIn", undefined, true), c("tapTempo"), { sep: true }, { id: "rec:armFollows", text: s.armFollows, check: true }, c("lowLatency", undefined, true)],
+      items: [c("play"), c("toStart"), c("record"), c("loop", undefined, true), { sep: true }, c("click", undefined, true), c("countIn", undefined, true), c("preRoll", undefined, true), c("tapTempo"), { sep: true }, { id: "rec:armFollows", text: s.armFollows, check: true }, c("lowLatency", undefined, true)],
     },
     {
       text: s.tools,
@@ -264,7 +264,6 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         c("showMix"),
         c("newEditWindow"),
         c("newMixWindow"),
-        { id: "view:mixWindow", text: s.viewMixWindow, check: true },
         c("videoWindow"),
         { sep: true },
         { pre: "Minimize" },

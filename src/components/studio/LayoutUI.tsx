@@ -34,7 +34,7 @@ function panelName(p: PanelId, s: StudioDict) {
 }
 
 /** Het View-menu in de kopbalk. */
-export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, windows, capture, workspace, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; onToolbar(): void; mixWindow?: { on: boolean; toggle(): void }; windows?: { edit(): void; mix(): void }; capture?: { on: boolean; toggle(): void }; workspace?: { apply(w: WorkspaceStudio): void; now(): WorkspaceStudio }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "toggleBrowser" | "toggleNotes" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
+export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, windows, capture, workspace, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; onToolbar(): void; windows?: { edit(): void; mix(): void }; capture?: { on: boolean; toggle(): void }; workspace?: { apply(w: WorkspaceStudio): void; now(): WorkspaceStudio }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "toggleBrowser" | "toggleNotes" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
   const l = useLayout();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -107,12 +107,6 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, mixWindow, wind
             <button onClick={capture.toggle}>
               <span className="chk">{capture.on ? "✓" : ""}</span>
               {s.captureShow}
-            </button>
-          )}
-          {mixWindow && (
-            <button onClick={mixWindow.toggle}>
-              <span className="chk">{mixWindow.on ? "✓" : ""}</span>
-              {s.viewMixWindow}
             </button>
           )}
           {windows && (

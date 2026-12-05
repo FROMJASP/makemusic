@@ -2428,7 +2428,21 @@ html.native-menu .studio .appbar .menus { display: none; }
 .studio .tools .tblbl { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; line-height: 1; }
 .studio .tools .tblbl.num { letter-spacing: .1em; }
 .studio .tools .row .b.cibtn .cnt.num { font-size: 10.5px; }
-.studio .tools .row .b.llbtn.refused { background: var(--tb-bg); box-shadow: inset 0 0 0 1px var(--warn, #c9a43a); color: var(--ink); }
+/* Aan heeft een eigen kleur, zoals Play (groen) en Record (rood) (5-12-2026, Jasper): Count In lila, Pre-roll
+   turquoise, Low Latency elektrisch blauw. Nooit oranje. Uit is grijs. */
+.studio .tools { --c-count: #c3a6ff; --c-pre: #5fd8c6; --c-ll: #6cc4ff; }
+.studio .tools .row .b.cibtn.cntin, .studio .tools .row .b.cibtn.preroll, .studio .tools .row .b.llbtn { color: var(--ink3); }
+.studio .tools .row .b.cibtn.cntin.on { color: var(--c-count); background: rgba(195,166,255,.12); }
+.studio .tools .row .b.cibtn.preroll.on { color: var(--c-pre); background: rgba(95,216,198,.12); }
+.studio .tools .row .b.llbtn.on { color: var(--c-ll); background: rgba(108,196,255,.12); }
+/* De kaart weigerde de kleine buffer: zelfde kleur, maar gestippeld omlijnd en zonder vlak. */
+.studio .tools .row .b.llbtn.refused { background: var(--tb-bg); box-shadow: none; outline: 1px dashed var(--c-ll); outline-offset: -3px; color: var(--c-ll); }
+/* 1234: zoveel cijfers in kleur als er maten aftellen, de rest gedimd. */
+.studio .tools .b.cntin .digits { display: inline-flex; gap: 1px; }
+.studio .tools .b.cntin .digits i { font-style: normal; opacity: .38; }
+.studio .tools .b.cntin .digits i.lit { opacity: 1; }
+.studio .tools .b.cntin:not(.on) .digits i.lit { opacity: .8; }
+.studio .tools .row .b.cibtn.preroll { gap: 5px; }
 .studio .tools .row .b.tunerbtn { min-width: 30px; padding: 0 8px; justify-content: center; }
 /* Ableton Link (docs/link.md): LINK met het aantal andere apps als klein getal erachter. */
 .studio .tools .row .b.linkbtn { gap: 4px; padding: 0 8px; justify-content: center; }
@@ -2477,13 +2491,7 @@ html.native-menu .studio .appbar .menus { display: none; }
 .studio .ruler .ch.sub { font-weight: 600; box-shadow: inset 1px 0 0 color-mix(in srgb, var(--ink3) 55%, transparent); }
 
 /* Count In en Pre-roll als één knop met een pijltje voor het menu (4-12-2026); Low Latency als bliksem. */
-.studio .tools .cisplit { display: inline-flex; align-items: stretch; }
-.studio .tools .cisplit > .b.cibtn { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.studio .tools .cisplit > .b.cichev { min-width: 0; width: 18px; padding: 0; justify-content: center; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; box-shadow: inset 1px 0 0 var(--tb-line), inset 0 1px 0 rgba(255,255,255,.05); color: var(--ink3); }
-.studio .tools .cisplit > .b.cichev:hover { color: var(--ink); }
-.studio .tools .cisplit.on > .b.cichev { background: var(--tb-on); color: #fff; }
 .studio .tools .row .b.llbtn { min-width: 30px; padding: 0 8px; justify-content: center; }
-.studio .tools.vert .cisplit > .b.cibtn { flex: 1; }
 
 /* Hoogtegreep onderaan een spoorkop: de kop heeft overflow hidden, dus een greep die half eronder
    hing (bottom -3px) was maar 2 px te pakken (bugjacht 4-12-2026). Binnen de kop, in de 4 px onder de

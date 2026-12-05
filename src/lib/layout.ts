@@ -16,32 +16,41 @@ export type Accent = (typeof ACCENTS)[number];
  * Wat in de gereedschapsbalk staat; elk deel aan of uit (afspelen staat er altijd). De laatste drie
  * zijn de knoppen boven de spoorkoppen (`HEAD_ITEMS`): een eigen balkje, in dezelfde lijst `hide`.
  */
-export const TOOL_ITEMS = ["views", "grid", "tempo", "tap", "record", "loop", "countIn", "lowLatency", "tuner", "link", "addTrack", "showHidden", "automation"] as const;
+export const TOOL_ITEMS = ["views", "grid", "tempo", "tap", "record", "loop", "countIn", "preRoll", "lowLatency", "tuner", "link", "addTrack", "showHidden", "automation"] as const;
 /** De knoppen boven de spoorkoppen (3-12-2026): spoor erbij, verborgen sporen, automation. */
 export const HEAD_ITEMS = ["addTrack", "showHidden", "automation"] as const satisfies readonly ToolItem[];
 export type ToolItem = (typeof TOOL_ITEMS)[number];
 export const TOOLBAR_PLACES = ["top", "bottom", "left", "right"] as const;
 /** De blokken van de balk, te verslepen tussen drie zones (liggend links/midden/rechts, staand boven/midden/onder). */
-export const TOOL_BLOCKS = ["views", "grid", "tempo", "transport", "lowLatency", "countIn", "tuner", "link"] as const;
+export const TOOL_BLOCKS = ["views", "grid", "tempo", "transport", "lowLatency", "countIn", "preRoll", "tuner", "link"] as const;
 export type ToolBlock = (typeof TOOL_BLOCKS)[number];
 export type ToolZone = "left" | "mid" | "right";
 export type ToolZones = Record<ToolZone, ToolBlock[]>;
-export const DEFAULT_ZONES: ToolZones = { left: ["views", "grid", "tempo", "link"], mid: ["transport", "lowLatency"], right: ["countIn", "tuner"] };
+export const DEFAULT_ZONES: ToolZones = { left: ["views", "grid", "tempo", "link"], mid: ["transport", "lowLatency"], right: ["countIn", "preRoll", "tuner"] };
 /** Wat standaard uit de balk is. De luidheidsmeter zat hier tot 3-12-2026 (Jasper: "Laat hem weg"); oude indelingen met dat blok openen gewoon (cleanZones en cleanLayout laten onbekende delen vallen). */
 export const TOOL_HIDDEN: ToolItem[] = [];
 /**
- * Elk blok precies één keer; wat ontbreekt komt op zijn standaardplek. Pre-roll was tot 4-12-2026 een los blok
- * (`preRoll`); het zit nu in het blok `countIn` (één knop voor beide) en valt uit oude indelingen weg.
+ * Elk blok precies één keer; wat ontbreekt komt op zijn standaardplek. Count In en Pre-roll waren van 4-12 tot
+ * 5-12-2026 één blok `countIn`; een indeling uit die tijd krijgt `preRoll` direct achter `countIn` (zie ook `hide`).
  */
 export function cleanZones(x: unknown): ToolZones {
   const o = (x && typeof x === "object" ? x : {}) as Partial<Record<ToolZone, unknown>>;
   const seen = new Set<ToolBlock>();
   const list = (a: unknown) => (Array.isArray(a) ? a : []).filter((b): b is ToolBlock => (TOOL_BLOCKS as readonly string[]).includes(b) && !seen.has(b) && !!seen.add(b));
   const z: ToolZones = { left: list(o.left), mid: list(o.mid), right: list(o.right) };
+  if (!seen.has("preRoll")) for (const zone of ["left", "mid", "right"] as const) {
+    const i = z[zone].indexOf("countIn");
+    if (i >= 0) { z[zone].splice(i + 1, 0, "preRoll"); seen.add("preRoll"); }
+  }
   for (const zone of ["left", "mid", "right"] as const) for (const b of DEFAULT_ZONES[zone]) if (!seen.has(b)) { z[zone].push(b); seen.add(b); }
   return z;
 }
 export type ToolbarPlace = (typeof TOOLBAR_PLACES)[number];
+/** Of een bewaarde indeling dit blok al kende. */
+function hasBlock(zones: unknown, b: ToolBlock): boolean {
+  if (!zones || typeof zones !== "object") return false;
+  return Object.values(zones as Record<string, unknown>).some((a) => Array.isArray(a) && a.includes(b));
+}
 
 /** Wat er in een spoorkop van het Edit-venster staat; elk deel aan of uit. */
 export const TRACK_PARTS = ["rec", "monitor", "solo", "mute", "phase", "lanes", "input", "takeCount", "volume", "pan", "inserts"] as const;
@@ -159,6 +168,8 @@ export function cleanLayout(x: unknown): Layout {
         ...(Array.isArray(o.toolbar?.hide) ? o.toolbar!.hide : []).filter((k): k is ToolItem => (TOOL_ITEMS as readonly string[]).includes(k)),
         // Een indeling van voor rev 3 (of zonder balk) kende de luidheidsmeter niet: die staat dan uit.
         ...((o.rev ?? 1) < 3 || !o.toolbar ? TOOL_HIDDEN.filter((k) => !o.toolbar?.hide?.includes(k)) : []),
+        // Het gecombineerde blok van voor 5-12-2026 verborgen: dan ook Pre-roll (een indeling met preRoll kent het al).
+        ...(o.toolbar?.hide?.includes("countIn") && !o.toolbar.hide.includes("preRoll" as ToolItem) && !hasBlock(o.toolbar.zones, "preRoll") ? ["preRoll" as const] : []),
       ],
       zones: cleanZones(o.toolbar?.zones),
     },

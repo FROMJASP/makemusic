@@ -156,8 +156,10 @@ nooit een tweede.
   sporenkoppen verticaal; Shift en zijwaarts vegen blijven gewoon, Ctrl/Cmd zoomt.
 - **Click is de M van het clickspoor**: één schakelaar (`click`), geen `mute.__click` meer.
 - **Meer vensters** (4-12-2026, app 0.78.0, alles in `docs/vensters.md`; Jasper: "edit in nieuw scherm", ook meerdere):
-  Window > New Edit window / New Mix window (commando's `newEditWindow`, `newMixWindow`, knop `.newwin` naast Edit|Mix,
-  rechtsklik op Edit|Mix, View-menu). Een extra venster is `/studio/window?song=&win=edit-2` (`RemoteEdit.tsx`): het
+  Window > New Edit window / New Mix window (commando's `newEditWindow`, `newMixWindow`, rechtsklik op Edit|Mix,
+  View-menu; sinds 0.206.0 geen knop `.newwin` meer in de balk, Jasper: "niet nodig"). Het eerste Mix-venster haalt de Mix
+  uit het hoofdvenster (dat wordt Edit, `newWindow`); zolang er een `mix-n` open is (`mixWins` uit `onWindows`) brengt
+  de knop Mix, `showMix` en Tab dat venster naar voren (`showMixWin`, knop `.away`). Test: `.qa-out/site/mixwin.mjs`. Een extra venster is `/studio/window?song=&win=edit-2` (`RemoteEdit.tsx`): het
   volledige `EditWindow` met prop `follower` (`FollowerConn`), het project krijgt het van het hoofdvenster (`full`).
   Het hoofdvenster (`main`) blijft de baas: motor, opslaan en undo. `update()` in een extra venster stuurt alleen het
   verschil (`sendEdit`, songPatch zonder `studio`), het hoofdvenster legt het vast met undo en stuurt zijn verschil eens
@@ -183,7 +185,9 @@ nooit een tweede.
   strook een instrument heeft (dan bij allemaal, zodat de vakken gelijk lopen). Klik: plug-in-venster of drumsequencer
   (`instrumentClick`), anders het menu (`instrumentItems`); rechtsklik kiest een ander. De ingang toont dan MIDI.
   Los Mix-venster: `RemoteStrip.instrument` (`opens`), actie `instrument`, menu `which: "inst"`. Test: `toolbar3.mjs`.
-- **Los Mix-venster** (tweede scherm, vanaf 0.10.0): knop naast Edit|Mix opent
+- **Los Mix-venster** (tweede scherm, vanaf 0.10.0; sinds 0.206.0 opent niets het meer: "Mix in own window" en "New Mix window"
+  waren twee namen voor hetzelfde, nu is er alleen New Mix window, het volledige volgvenster; `/studio/mixer` en `RemoteMix`
+  staan er nog voor een venster dat al open was, `mixLink` blijft voor tablet en Remote): knop naast Edit|Mix opende
   `/studio/mixer?song=` (`RemoteMix.tsx`) als Tauri-venster `mix` (in de browser een
   popup). `src/lib/mixLink.ts`: Tauri-events of BroadcastChannel. Het hoofdvenster
   is de baas: stuurt `state` (stroken) en `meters` (25/s), krijgt `action` terug
@@ -243,7 +247,7 @@ nooit een tweede.
   actieve workspace. Een template (sporen, routing, plug-ins) is iets anders: zie **Projecttemplates**.
   **De standaard** (wat een nieuwe gebruiker ziet, Jasper wil dit altijd precies weten): alle panelen dicht
   (rand: inspector links, Tracks en Panel rechts, `PANEL_HOME`), spoorkoppen rechts, balk bovenaan compleet
-  (links Edit|Mix, raster, tempo; midden transport en LL; rechts Count In / Pre-roll als één knop, stemapparaat; Pre-roll en LL
+  (links Edit|Mix, raster, tempo; midden transport en LL; rechts Count In en Pre-roll (twee knoppen), stemapparaat; Pre-roll en LL
   alleen in de app), boven de koppen +, oogje en Automation, Bars|Beats bovenaan en de tijd onderaan (Key, Chords en Markers uit), raster 1 maat, Click aan, Click en
   Master 34 px (`PSEUDO_LOW`, één rij met liggende fader), Always recording 10 min zichtbaar, eerste spoor
   "Guitar". Dubbelklik op een lege plek in een spoorkop opent of sluit de inspector (groep: in- en uitklappen).
@@ -527,11 +531,15 @@ nooit een tweede.
   (`Layout.toolbar.zones`, `cleanZones`); in EditWindow `toolBlocks` per blok, in het venster te slepen
   (streep waar hij landt, kopie volgt de muis). Een nieuw onderdeel: `TOOL_ITEMS`, `toolItems`, `tb("...")`,
   en een blok in `TOOL_BLOCKS`/`DEFAULT_ZONES` plus `toolBlocks` en `blocks` in ToolbarCustomizer.
-  **Ronde 3** (3-12-2026): Count In heet "1234" (aan: "×maten"), Pre-roll "PRE" (aan: "2s"). Sinds 4-12-2026
-  (Jasper: "count in knop kan beter samen met pre knop als 1 knop") één blok `countIn` (`.cisplit`): klik zet het
-  laatst gekozene (`preKind`) aan of uit, het pijltje (`.cichev`) of rechtsklik opent één menu met Count In en
-  Pre-roll (`countInChoice`, `preRollChoice`, sluiten elkaar uit); het losse blok `preRoll` bestaat niet meer en valt
-  uit oude indelingen. Low Latency is een bliksem (`LowLatencyIcon`, `lowLatencyItems`; het oranje `LowLatencyTag`
+  **Ronde 3** (3-12-2026). **Count In en Pre-roll** (sinds 0.206.0, Jasper: "je moet count in en pre roll ook beide
+  tegelijk kunnen doen ... en ze ook individueel in je toolbar kunnen kiezen"): twee blokken `countIn` en `preRoll`
+  (van 4-12 tot 0.206.0 één blok; `cleanZones` zet `preRoll` dan direct achter `countIn`, een verborgen `countIn` verbergt
+  ook `preRoll`), twee commando's (`preRoll` zonder standaardtoets, macOS-menu Transport). Ze mogen samen aan: de motor
+  telt eerst af en speelt dan vanaf de pre-roll (`runNative(begin - pre, ..., counting)`). Klik zet aan of uit,
+  rechtsklik kiest de waarde (`countInMenu`, `preRollMenu`). Aan heeft een eigen kleur zoals Play en Record (`--c-count`
+  lila, `--c-pre` turquoise, `--c-ll` blauw op `.tools`; nooit oranje): 1234 met zoveel cijfers in kleur als er maten
+  aftellen (`.digits i.lit`), Pre-roll een streep met pijl terug en de seconden (uit: de laatst gekozen waarde, grijs).
+  Low Latency aan is blauw, door de kaart geweigerd blauw met een gestippelde rand. Low Latency is een bliksem (`LowLatencyIcon`, `lowLatencyItems`; het oranje `LowLatencyTag`
   alleen nog als hij niet in de balk staat) en het stemapparaat (stemvork, `toggleStudioWindow("tuner")`, licht op via
   `useOpenWindow` uit StudioMenus; event `studio:toggle`). PRE en LL alleen met de motor. Voice-over zonder 1234 en
   stemapparaat. "Save current setup as workspace…" met één regel uitleg in het naamvenster (`wsSaveAsk`).
@@ -2092,6 +2100,9 @@ nooit een tweede.
   weigert een `call("x_y")`/`invoke` naar een commando dat niet in `generate_handler!` staat. Rooktest over de
   hele studio: `.qa-out/site/sweep.mjs` (elk menu-item in Edit en Mix, rechtsklik geeft een menu en een tweede
   sluit het, Esc sluit elk venster, geen paginafouten; `ENGINE=webkit` voor het venster van de Mac-app).
+  **Eén handeling, één naam** (0.206.0): `scripts/verify-labels.ts` (verify:theory) weigert twee commando's met dezelfde of
+  bijna dezelfde naam (behalve cijfers en tegenstellingen; echte uitzonderingen in `ALLOW` met de reden), een id twee keer
+  in het macOS-menu, en een menu-item dat heet als een commando zonder dat commando te zijn.
   **Esc sluit een zwevend venster** (0.205.0): `useEscClose(onClose)` (`studio/useEscClose.ts`, één stapel, het bovenste gaat
   dicht; niet in een tekstveld, niet als er een menu of vraag open is). FxWindow (ook de EQ), Analyzer en Sampler
   gebruiken het; een nieuw zwevend venster ook. Meldingen rechtsboven sluiten met hun ×: `tests/e2e/toasts.mjs`.

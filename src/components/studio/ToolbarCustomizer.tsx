@@ -157,10 +157,17 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
     countIn: (
       <div className="row">
         {item("countIn", (
-          <span className="cisplit">
-            <button className="b cibtn"><span className="tblbl num">1234</span></button>
-            <button className="b cichev">{chev}</button>
-          </span>
+          <button className="b cibtn cntin"><span className="tblbl num digits">{[1, 2, 3, 4].map((n) => <i key={n} className={n <= 2 ? "lit" : ""}>{n}</i>)}</span></button>
+        ))}
+      </div>
+    ),
+    preRoll: (
+      <div className="row">
+        {item("preRoll", (
+          <button className="b cibtn preroll">
+            <svg className="ico" viewBox="0 0 14 12" width="13" height="11" aria-hidden><path d="M11.5 1.5v9M10 6H2.5m0 0L5.5 3m-3 3 3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <span className="tblbl num">2s</span>
+          </button>
         ))}
       </div>
     ),

@@ -34,6 +34,7 @@ export const COMMANDS = [
   { id: "goToMarker9", group: "transport" },
   { id: "click", group: "transport" },
   { id: "countIn", group: "transport" },
+  { id: "preRoll", group: "transport" },
   { id: "tapTempo", group: "transport" },
   { id: "lowLatency", group: "transport" },
   // vensters

@@ -620,6 +620,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Een paneel in een eigen venster (panelWindows.ts): dit venster is dat paneel, of (hoofdvenster) welke panelen los staan. */
   const soloPanel = soloPanelOf(follower?.win);
   const [away, setAway] = useState<PanelId[]>([]);
+  /** Open Mix-vensters (`mix-2` ...): de knop Mix brengt dan dat venster naar voren in plaats van hier te wisselen. */
+  const [mixWins, setMixWins] = useState<string[]>([]);
+  const mixWinsRef = useRef(mixWins);
+  mixWinsRef.current = mixWins;
   const layout = soloPanel ? panelLayout(panelDrag.preview ?? layoutSaved, soloPanel) : (panelDrag.preview ?? layoutSaved);
   useSlidePanels(`${layout.left.join()}|${layout.right.join()}`);
   const layoutRef = useRef(layout);
@@ -700,16 +704,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
    * verborgen op. Het een aanzetten zet het ander uit.
    */
   function toggleCountIn() {
-    setPreKind("count");
-    setCountIn((v) => {
-      if (!v) setPreRollSec(0);
-      return !v;
-    });
+    setCountIn((v) => !v);
   }
   /** De laatst gekozen pre-roll, zodat aanzetten in het menu die lengte terugzet. */
   const lastPreRoll = useRef(preRollSec || 1);
-  /** Wat de knop Count In / Pre-roll aanzet: het laatst gekozene (4-12-2026, één knop voor beide). */
-  const [preKind, setPreKind] = useState<"count" | "pre">(preRollSec > 0 ? "pre" : "count");
   /** Opnemen als nieuwe take (de oude blijven in de takebanen) of over wat er lag heen. */
   const [recMode, setRecMode] = useState<"takes" | "replace">(saved0.recMode ?? "takes");
   const recModeRef = useRef(recMode);
@@ -6222,10 +6220,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       duplicate: () => void (razorAct("dup") || duplicateSelection()),
       click: () => setClick((v) => !v),
       countIn: () => toggleCountIn(),
+      preRoll: () => { if (native) togglePreRoll(); },
       tapTempo: (e) => tap(e.timeStamp),
-      toggleEditMix: () => (detachedRef.current ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView((v) => (v === "edit" ? "mix" : "edit"))),
+      toggleEditMix: () => (mixWinsRef.current.length || detachedRef.current ? showMixWin() : setView((v) => (v === "edit" ? "mix" : "edit"))),
       showEdit: () => setView("edit"),
-      showMix: () => (detachedRef.current ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView("mix")),
+      showMix: () => (mixWinsRef.current.length || detachedRef.current ? showMixWin() : setView("mix")),
       inspector: () => setLayout(togglePanel(layoutNow(), "inspector")),
       lowLatency: () => nativeAvailable && setLowLatency(!lowLatency),
       groupTracks: () => groupSelected(),
@@ -6818,18 +6817,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ),
   ];
   // Net als Count In: de naam zet aan of uit (met de vorige lengte), een lengte kiezen zet hem aan.
-  const togglePreRoll = () => {
-    if (preRollSec > 0) setPreRollSec(0);
-    else {
-      setPreRollSec(lastPreRoll.current);
-      setPreKind("pre");
-      setCountIn(false);
-    }
-  };
+  // Count In en Pre-roll mogen samen aan (5-12-2026): eerst aftellen, dan speelt de pre-roll.
+  const togglePreRoll = () => setPreRollSec((v) => (v > 0 ? 0 : lastPreRoll.current));
   const preRollChoice: MenuItem = {
     kind: "choice", label: s.preRoll, title: s.preRollHint, checked: preRollSec > 0, value: preRollSec || null,
     onToggle: togglePreRoll,
-    onPick: (v: number | string) => { lastPreRoll.current = Number(v); setPreRollSec(Number(v)); setPreKind("pre"); setCountIn(false); },
+    onPick: (v: number | string) => { lastPreRoll.current = Number(v); setPreRollSec(Number(v)); },
     options: [1, 2, 3, 5].map((n) => ({ value: n, label: `${n} s` })),
   };
   // Post-roll (docs/punch.md): na het punch-out-punt (of het eind van de selectie) speelt hij nog zoveel door.
@@ -6918,19 +6911,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     setPunch({ from: selNow.from, to: selNow.to });
     setAutoPunch(true);
   }
-  // Eén menu voor Count In en Pre-roll (ze sluiten elkaar uit); Pre-roll alleen met de motor.
+  // Rechtsklik op Count In en op Pre-roll: elk zijn eigen keuze (ze mogen samen aan).
   const countInMenu = (): MenuItem[] => [
-                  { kind: "title", label: native ? s.toolItems.countIn.toUpperCase() : s.countInSettings },
+                  { kind: "title", label: s.countInSettings },
                   countInChoice,
-                  ...(native ? [preRollChoice] : []),
                   { kind: "sep" as const },
                   { label: s.onlyRecording, checked: countInRecOnly, onClick: () => setCountInRecOnly((v) => !v) },
                 ];
-  const liveMenus: Record<string, () => MenuItem[]> = { record: recordMenu, countIn: countInMenu, lowLatency: () => lowLatencyItems() };
+  const preRollMenu = (): MenuItem[] => [{ kind: "title", label: s.preRoll.toUpperCase() }, preRollChoice];
+  const liveMenus: Record<string, () => MenuItem[]> = { record: recordMenu, countIn: countInMenu, preRoll: preRollMenu, lowLatency: () => lowLatencyItems() };
   /** Count In als één menuregel: de naam zet hem aan of uit, de maten staan ernaast (kiezen zet hem ook aan). */
   const countInChoice: MenuItem = {
     kind: "choice", label: s.countIn, checked: countIn, onToggle: () => toggleCountIn(), value: countIn ? countInBars : null,
-    onPick: (v) => { setCountInBars(Number(v)); setCountIn(true); setPreKind("count"); setPreRollSec(0); },
+    onPick: (v) => { setCountInBars(Number(v)); setCountIn(true); },
     options: [1, 2, 4].map((n) => ({ value: n, label: s.countInBarsN(n) })),
   };
   /** Knoppen boven de spoorkoppen, in de kop van de linialen: spoor erbij, verborgen sporen tonen. */
@@ -8341,7 +8334,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     handlers["file:printScore"] = () => void import("./ScorePrint").then((m) => m.printScore(dataRef.current, title, s));
     if (store.reveal) handlers["file:reveal"] = () => void store.reveal?.();
     if (native) handlers["view:capture"] = () => setCapture({ visible: !captureCfg.visible });
-    handlers["view:mixWindow"] = () => void detachMix();
     handlers["view:layout"] = () => {
       setView("edit");
       setCustomizing(true);
@@ -8353,6 +8345,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       "cmd:loop": loop,
       "cmd:click": click,
       "cmd:countIn": countIn,
+      "cmd:preRoll": preRollSec > 0,
       "cmd:lowLatency": lowLatency,
       "cmd:showAutomation": autoShown,
       "cmd:autoFocus": !!autoFocusSt,
@@ -8364,7 +8357,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       "cmd:musicalTyping": typingOn,
       "rec:armFollows": armFollows,
       "view:capture": captureCfg.visible,
-      "view:mixWindow": detached,
     });
   });
   useEffect(() => () => dropMenuOwner("studio"), []);
@@ -8497,7 +8489,11 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       if (followRef.current) keepInView(at);
     },
     onMenu: (id) => void runMenu(id),
-    onWindows: (labels) => setAway(awayPanels(labels)),
+    onWindows: (labels) => {
+      setAway(awayPanels(labels));
+      const m = labels.filter((l) => l.startsWith("mix-"));
+      setMixWins((x) => (x.join() === m.join() ? x : m));
+    },
   });
   // Extra venster in de app: playhead en meters uit de status van de motor, door dit venster zelf gelezen.
   const anyArmed = tracks.some((t) => t.armed) || monitoring.size > 0;
@@ -8524,9 +8520,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
         : { label: WIN.panelOwn, onClick: () => void openProjectWindow(song.id, "edit", title, { label: panelLabel(p), w: 400, h: 760 }).catch(() => setNotice(s.mixDetachOld)) },
     ]);
   }
-  /** Een nieuw venster van dit project. */
+  /**
+   * Een nieuw venster van dit project. Het eerste Mix-venster haalt de Mix uit dit venster: dat wordt Edit
+   * (5-12-2026, Jasper: "Mix in own window" en "New Mix window" waren twee namen voor hetzelfde).
+   */
   function newWindow(kind: "edit" | "mix") {
+    if (kind === "mix" && !follower && view === "mix") setView("edit");
     void openProjectWindow(song.id, kind, `${kind === "mix" ? s.mix : s.edit}: ${title}`).catch(() => setNotice(s.mixDetachOld));
+  }
+  /** Het (eerste) losse Mix-venster naar voren. */
+  function showMixWin() {
+    const label = mixWinsRef.current[0];
+    if (label) void openProjectWindow(song.id, "mix", `${s.mix}: ${title}`, { label }).catch(() => {});
+    else if (detachedRef.current) void openMixWindow(song.id, `${s.mix}: ${title}`);
   }
 
   const mixLink = useRef<MixLink | null>(null);
@@ -8579,22 +8585,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     }, 40);
     return () => clearInterval(id);
   }, [detached, song.id]);
-  async function detachMix() {
-    // Staat hij al los, dan komt de Mix terug in dit venster.
-    if (detached) {
-      mixLink.current?.send({ t: "close", song: song.id });
-      setDetached(false);
-      return;
-    }
-    try {
-      await openMixWindow(song.id, `${s.mix}: ${title}`);
-      if (view === "mix") setView("edit");
-    } catch {
-      setNotice(s.mixDetachOld);
-    }
-  }
-
   // De blokken van de gereedschapsbalk; welke in welke zone en in welke volgorde staat in Layout.toolbar.zones.
+  /** De Mix staat in een eigen venster (een volgvenster, of het oude losse venster van voor 0.206.0). */
+  const mixAway = !follower && (mixWins.length > 0 || detached);
   const toolBlocks: Record<ToolBlock, React.ReactNode> = {
     views: (
 tb("views") && (
@@ -8603,30 +8596,26 @@ tb("views") && (
           onContextMenu={(e) => {
             e.preventDefault();
             ctx.open(e, [
-              { label: s.edit, checked: view === "edit" && !detached, onClick: () => setView("edit") },
-              { label: s.mix, checked: view === "mix" || detached, onClick: () => (detached ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView("mix")) },
+              { label: s.edit, checked: view === "edit" && !mixAway, onClick: () => setView("edit") },
+              { label: s.mix, checked: view === "mix" || mixAway, onClick: () => (mixAway ? showMixWin() : setView("mix")) },
               { kind: "sep" },
-              { label: WIN.newEdit, onClick: () => newWindow("edit") },
-              { label: WIN.newMix, onClick: () => newWindow("mix") },
-              ...(follower ? [] : [{ label: s.mixOwnWindow, checked: detached, hint: s.mixOwnWindowHint, onClick: () => void detachMix() }]),
+              { label: WIN.newEdit, hint: hot.label("newEditWindow") || undefined, onClick: () => newWindow("edit") },
+              { label: WIN.newMix, hint: hot.label("newMixWindow") || undefined, onClick: () => newWindow("mix") },
             ]);
           }}
           title={s.viewsHint}
         >
           <button className={`b dark ${view === "edit" ? "on" : ""}`} {...hot.hk("showEdit")} onClick={() => setView("edit")}>{s.edit}</button>
           <button
-            className={`b dark ${view === "mix" || detached ? "on" : ""} ${detached ? "away" : ""}`}
+            className={`b dark ${view === "mix" || mixAway ? "on" : ""} ${mixAway ? "away" : ""}`}
             {...hot.hk("showMix")}
-            title={detached ? s.mixFocus : undefined}
-            onClick={() => (detached ? void openMixWindow(song.id, `${s.mix}: ${title}`) : setView("mix"))}
+            title={mixAway ? s.mixFocus : undefined}
+            onClick={() => (mixAway ? showMixWin() : setView("mix"))}
           >
             {s.mix}
-            {detached && (
+            {mixAway && (
               <svg className="away-ico" viewBox="0 0 12 12" width="10" height="10" aria-hidden><rect x="1" y="3.5" width="7.5" height="7.5" rx="1" fill="none" stroke="currentColor" /><path d="M5 1h6v6M11 1 6 6" fill="none" stroke="currentColor" /></svg>
             )}
-          </button>
-          <button className="b dark newwin" {...hot.hk(view === "mix" ? "newMixWindow" : "newEditWindow")} title={view === "mix" ? WIN.newMix : WIN.newEdit} onClick={() => newWindow(view === "mix" ? "mix" : "edit")}>
-            <svg viewBox="0 0 14 12" width="13" height="11" aria-hidden><rect x="0.5" y="2.5" width="9" height="9" rx="1" fill="none" stroke="currentColor" /><path d="M4 2.5V1h9.5v8H9.5" fill="none" stroke="currentColor" /></svg>
           </button>
         </span>
 )
@@ -8818,43 +8807,45 @@ tb("grid") && (
         <LowLatencyTag s={s} show={nativeAvailable && !tb("lowLatency")} />
         </>
     ),
-    // Count In en Pre-roll als één knop (4-12-2026, Jasper): klik zet het laatst gekozene aan of uit, het
-    // pijltje of rechtsklik opent het menu met allebei. 1234 met de maten, of PRE met de seconden.
-    countIn: tb("countIn") && (() => {
-      const pre = native && (preRollSec > 0 || (!countIn && preKind === "pre"));
-      const on = countIn || preRollSec > 0;
-      // Het menu onder de knop (niet op de muis), zodat het pijltje vrij blijft en een tweede klik sluit.
-      const menu = (e: React.MouseEvent) => {
-        e.preventDefault();
-        const el = e.currentTarget as HTMLElement;
-        const r = (el.closest(".cisplit") ?? el).getBoundingClientRect();
-        const at = { type: e.type, currentTarget: el, clientX: r.left, clientY: r.bottom + 4, timeStamp: e.timeStamp, preventDefault() {}, stopPropagation() {} } as unknown as React.MouseEvent;
-        ctx.open(at, countInMenu(), undefined, "countIn");
-      };
-      const toggle = () => (countIn ? toggleCountIn() : preRollSec > 0 ? setPreRollSec(0) : pre ? togglePreRoll() : toggleCountIn());
-      return (
-        <div className="col">
-          <div className="row">
-            <span className={`cisplit ${on ? "on" : ""}`} onContextMenu={menu}>
-              <button
-                className={`b cibtn ${on ? "on" : ""} ${countIn && countInRecOnly ? "reconly" : ""}`}
-                {...hot.hk("countIn")}
-                title={pre ? s.preRoll : countIn && countInRecOnly ? `${s.countIn}: ${s.onlyRecording.toLowerCase()}` : s.countIn}
-                onClick={toggle}
-              >
-                {pre ? <span className="tblbl">PRE</span> : <span className="tblbl num">1234</span>}
-                {countIn && <span className="cnt">×{countInBars}</span>}
-                {preRollSec > 0 && <span className="cnt num">{preRollSec}s</span>}
-                {countIn && countInRecOnly && <i className="recdot" />}
-              </button>
-              <button className="b cichev" title={s.rightClickHint} onClick={menu}>
-                <svg className="schev" viewBox="0 0 10 10" width="8" height="8" aria-hidden><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
-              </button>
+    // Count In en Pre-roll los (5-12-2026, Jasper: "je moet count in en pre roll ook beide tegelijk kunnen doen").
+    // Elk een eigen blok en een eigen kleur als hij aan staat (zoals Play en Record); klik zet aan of uit,
+    // rechtsklik kiest de waarde. Count In: 1234 met zoveel cijfers in kleur als er maten aftellen.
+    countIn: tb("countIn") && (
+      <div className="col">
+        <div className="row">
+          <button
+            className={`b cibtn cntin ${countIn ? "on" : ""}`}
+            {...hot.hk("countIn")}
+            title={`${s.countIn}: ${s.countInBarsN(countInBars)}${countInRecOnly ? `, ${s.onlyRecording.toLowerCase()}` : ""}. ${s.rightClickHint}`}
+            data-bars={countInBars}
+            onClick={() => toggleCountIn()}
+            onContextMenu={(e) => { e.preventDefault(); ctx.open(e, countInMenu(), undefined, "countIn"); }}
+          >
+            <span className="tblbl num digits" aria-hidden>
+              {[1, 2, 3, 4].map((n) => <i key={n} className={n <= countInBars ? "lit" : ""}>{n}</i>)}
             </span>
-          </div>
+            {countIn && countInRecOnly && <i className="recdot" />}
+          </button>
         </div>
-      );
-    })(),
+      </div>
+    ),
+    // Pre-roll (alleen met de motor): een streep met een pijl terug en de seconden.
+    preRoll: tb("preRoll") && native && (
+      <div className="col">
+        <div className="row">
+          <button
+            className={`b cibtn preroll ${preRollSec > 0 ? "on" : ""}`}
+            {...hot.hk("preRoll")}
+            title={`${s.preRoll}: ${preRollSec || lastPreRoll.current} s. ${s.rightClickHint}`}
+            onClick={togglePreRoll}
+            onContextMenu={(e) => { e.preventDefault(); ctx.open(e, preRollMenu(), undefined, "preRoll"); }}
+          >
+            <svg className="ico" viewBox="0 0 14 12" width="13" height="11" aria-hidden><path d="M11.5 1.5v9M10 6H2.5m0 0L5.5 3m-3 3 3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <span className="tblbl num">{preRollSec || lastPreRoll.current}s</span>
+          </button>
+        </div>
+      </div>
+    ),
     // Low Latency Mode: een bliksem, licht op zolang hij aan staat (omlijnd als de kaart hem weigerde).
     lowLatency: tb("lowLatency") && nativeAvailable && (
       <div className="col">
@@ -8910,7 +8901,7 @@ tb("grid") && (
   chosenRef.current = chosen;
   const [chosenLive] = useState(() => liveSet(() => chosenRef.current));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, detached, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, autoInput, postRollSec, beeps, videoWin, preKind, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, showExport, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, midiFxWin, artWin, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, undoOpen, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, openRegionFx, sessOpen, launches, sessRec, samplerOpen, headDrop, modOpen, anOpen, sttP, pitchWin, tapMode, tapped, loopEdit, tbDrag, openFx, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
+  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, detached, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, autoInput, postRollSec, beeps, videoWin, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, showExport, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, midiFxWin, artWin, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, undoOpen, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, openRegionFx, sessOpen, launches, sessRec, samplerOpen, headDrop, modOpen, anOpen, sttP, pitchWin, tapMode, tapped, loopEdit, tbDrag, openFx, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
   // Eén baan (docs/lanes-memo.md): getekend door TrackLane, gememoïseerd. De functies komen via `laneFwd` (altijd de
   // nieuwste), `chosen` is een levende set: zo lezen handlers van een baan die niet opnieuw rendert toch de stand van nu.
   function renderLane({ tr, i, depth }: (typeof editRows)[number], rowIx: number): React.ReactNode {
@@ -9733,7 +9724,7 @@ tb("grid") && (
         <Brand />
         <StudioMenus lang={lang} account={account} setupItems={<button data-close onClick={() => setCleanOpen(true)}>{s.cleanup}…</button>}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
-          <ViewMenu s={s} onCustomize={() => { setView("edit"); setCustomizing(true); }} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} mixWindow={follower ? undefined : { on: detached, toggle: () => void detachMix() }} windows={{ edit: () => newWindow("edit"), mix: () => newWindow("mix") }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} workspace={{ apply: applyWsStudio, now: wsStudioNow }} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
+          <ViewMenu s={s} onCustomize={() => { setView("edit"); setCustomizing(true); }} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} windows={{ edit: () => newWindow("edit"), mix: () => newWindow("mix") }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} workspace={{ apply: applyWsStudio, now: wsStudioNow }} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
         </StudioMenus>
         {meta === "title" ? (
           <input
