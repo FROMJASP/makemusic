@@ -8,6 +8,8 @@
 
 import { WS } from "@/i18n/workspaceShare";
 import { TH } from "@/i18n/themes";
+import { cleanOpens, type Opens } from "@/lib/rack";
+import { RACK } from "@/i18n/rack";
 import { NOTES } from "@/i18n/notes";
 import { SC } from "@/i18n/score";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -55,6 +57,12 @@ function own(id: string, go: (href: string) => void): boolean {
   const panel = id === "view:tracks" ? "tracks" : id === "view:inspector" ? "inspector" : id === "view:panel" ? "panel" : id === "view:browser" ? "browser" : id === "view:notes" ? "notes" : null;
   if (panel) return void setLayout(togglePanel(layoutNow(), panel)), true;
   if (id === "view:vertical") return void setLayout({ ...layoutNow(), vertical: !layoutNow().vertical }), true;
+  // Hoe inserts en de mixer opengaan (docs/rack.md), per workspace.
+  if (id === "view:insertRack" || id === "view:mixerWindow") {
+    const o = cleanOpens(layoutNow().opens);
+    const next = id === "view:insertRack" ? { ...o, insert: o.insert === "rack" ? "window" : "rack" } : { ...o, mixer: o.mixer === "window" ? "view" : "window" };
+    return void setLayout({ ...layoutNow(), opens: next as Opens }), true;
+  }
   if (id === "view:waveDb") {
     const l = layoutNow();
     return void setLayout({ ...l, waveform: (l.waveform ?? "db") === "db" ? "linear" : "db" }), true;
@@ -79,7 +87,7 @@ async function focusedExtra(id: string): Promise<boolean> {
 }
 
 /** Ids die het menu zelf afhandelt en die in de studio aan moeten staan. */
-const STUDIO_ONLY = new Set(["view:tracks", "view:inspector", "view:panel", "view:browser", "view:notes", "view:vertical", "view:waveDb"]);
+const STUDIO_ONLY = new Set(["view:tracks", "view:inspector", "view:panel", "view:browser", "view:notes", "view:vertical", "view:waveDb", "view:insertRack", "view:mixerWindow"]);
 
 export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
   const [on, setOn] = useState(false);
@@ -234,6 +242,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         { id: "view:notes", text: NOTES.title, accel: keyOf("toggleNotes"), check: true },
         c("modulators"),
         c("analyzer"),
+        c("rack"),
         c("markerList"),
         c("sessionView"),
         c("commandPalette"),
@@ -247,6 +256,8 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         { sep: true },
         { id: "view:vertical", text: s.viewVertical, check: true },
         { id: "view:waveDb", text: s.viewWaveDb, check: true },
+        { id: "view:insertRack", text: RACK.insertRack, check: true },
+        { id: "view:mixerWindow", text: RACK.mixerWindow, check: true },
         c("zoomIn"),
         c("zoomOut"),
         { sep: true },
@@ -354,6 +365,8 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         if (id === "view:notes") v = layout.left.includes("notes") || layout.right.includes("notes");
         if (id === "view:vertical") v = !!layout.vertical;
         if (id === "view:waveDb") v = (layout.waveform ?? "db") === "db";
+        if (id === "view:insertRack") v = cleanOpens(layout.opens).insert === "rack";
+        if (id === "view:mixerWindow") v = cleanOpens(layout.opens).mixer === "window";
         void ref.setChecked(!!v).catch(() => {});
       }
     };

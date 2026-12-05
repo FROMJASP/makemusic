@@ -178,6 +178,18 @@ nooit een tweede.
   blijft. Een nieuw paneel krijgt het vanzelf (id in `PANELS`, `data-panel`, kop `.ph`). Test: `.qa-out/site/panelwin.mjs`.
   **Elk nieuw venster in de capabilities** (`src-tauri/capabilities/default.json`), anders blijft het leeg; `scripts/verify-windows.ts`
   (in `verify:native`) controleert het. Cursor en playhead volgen een andere indeling in stilstand (`placedFor` in EditWindow).
+- **Rack (Chain)** (5-12-2026, app 0.219.0, alles in `docs/rack.md`; Jasper: "meerdere plugins op een track ... in een
+  horizontaal of verticaal scherm ... echt geopend"): `RackPanel.tsx` (`rack.css`, teksten `src/i18n/rack.ts`) onderin het
+  Edit-venster of los, toont de inserts van het gekozen spoor (volgt de selectie, speldje zet vast), elke insert een kolom
+  met `FxBody` (uit FxWindow.tsx, ook het losse venster), A/B, bypass, ×, volgorde slepen aan de greep (`moveInsert`), + aan
+  het eind. Stand in `StudioState.rack` (`cleanRack`, `src/lib/rack.ts`, `verify-rack.ts`). Plug-ins van anderen: hun
+  vensters openen tegelijk als **gekoppeld rack** in de host (`usePluginRack.ts`, `engine_plugin_rack`, `Command::Rack`,
+  `plugins/src/rack.rs`: naast of onder elkaar, nieuwe rij als het scherm vol is, één venster slepen neemt de rest mee,
+  na een crash terug), ander spoor of dicht sluit ze. Commando `rack` (OhMyDAW Mod+Alt+C, TEMPLATE_REV 31), regel Chain in het
+  insertmenu. **Per workspace** `Layout.opens` (`cleanOpens`): `insert` window|rack (een klik op een insert opent het rack;
+  "Open" in het insertmenu blijft het eigen venster, `openInsert(..., own)`), `mixer` view|window (`mixOwnWindow`:
+  showMix en Tab openen New Mix window). View-menu en macOS-menu (`view:insertRack`, `view:mixerWindow`). Meting en proef:
+  `cargo run -p ohmydaw-plugins --example rack` (WINLIST voor plekken). Test: `tests/e2e/rack.mjs`.
 - **Inspector** (`Inspector` in `MixWindow.tsx`): de strook van het gekozen spoor en
   de master, zoals in Logic; een paneel van de indeling. Commando `inspector` (Logic: I).
 - **Instrument bovenaan de strook** (3-12-2026, Jasper: "het eerste in je signal pad"): `StripSpec.instrument`

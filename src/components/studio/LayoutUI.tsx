@@ -6,6 +6,8 @@
 
 import { TH } from "@/i18n/themes";
 import { openThemeWindow } from "./ThemeHost";
+import { cleanOpens } from "@/lib/rack";
+import { RACK } from "@/i18n/rack";
 import { WIN } from "@/i18n/windows";
 import { NOTES } from "@/i18n/notes";
 import { Select } from "./Select";
@@ -152,6 +154,15 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, windows, captur
           <button onClick={() => setLayout({ ...l, waveform: (l.waveform ?? "db") === "db" ? "linear" : "db" })}>
             <span className="chk">{(l.waveform ?? "db") === "db" ? "✓" : ""}</span>
             {s.viewWaveDb}
+          </button>
+          {/* Hoe inserts en de mixer opengaan (docs/rack.md), per workspace. */}
+          <button onClick={() => setLayout({ ...l, opens: { ...cleanOpens(l.opens), insert: cleanOpens(l.opens).insert === "rack" ? "window" : "rack" } })}>
+            <span className="chk">{cleanOpens(l.opens).insert === "rack" ? "✓" : ""}</span>
+            {RACK.insertRack}
+          </button>
+          <button onClick={() => setLayout({ ...l, opens: { ...cleanOpens(l.opens), mixer: cleanOpens(l.opens).mixer === "window" ? "view" : "window" } })}>
+            <span className="chk">{cleanOpens(l.opens).mixer === "window" ? "✓" : ""}</span>
+            {RACK.mixerWindow}
           </button>
           <hr />
           <span className="dtitle">{s.viewCustomize}</span>

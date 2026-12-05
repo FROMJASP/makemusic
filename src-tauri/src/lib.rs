@@ -225,6 +225,12 @@ fn engine_plugin_editor(audio: State<Audio>, id: String, open: bool, title: Stri
     with(&audio, |e| e.plugin_editor(&id, open, &title))
 }
 
+/// Het gekoppelde rack (docs/rack.md): `list` is [insert-id, titel] op volgorde; leeg laat los.
+#[tauri::command(async)]
+fn engine_plugin_rack(audio: State<Audio>, list: Vec<(String, String)>, vertical: bool) -> Result<(), String> {
+    with(&audio, |e| e.plugin_rack(&list, vertical))
+}
+
 #[tauri::command(async)]
 fn engine_plugin_set_state(audio: State<Audio>, id: String, state: String) -> Result<bool, String> {
     with(&audio, |e| Ok(e.plugin_set_state(&id, &state)))
@@ -937,6 +943,7 @@ pub fn run() {
             engine_ara_select,
             engine_plugin_set_state,
             engine_plugin_editor,
+            engine_plugin_rack,
             engine_bounce,
             engine_plugin_status,
             engine_plugin_params,

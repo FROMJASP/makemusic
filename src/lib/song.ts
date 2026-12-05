@@ -330,6 +330,8 @@ export interface StudioState {
   drumFloat?: { x: number; y: number; w: number; h: number } | null;
   /** De piano roll los (plek en grootte) of onderin (null). */
   midiFloat?: { x: number; y: number; w: number; h: number } | null;
+  /** Het rack (docs/rack.md): open, vast op een spoor of volgend, richting, los of onderin. */
+  rack?: { open: boolean; strip?: string | null; vertical?: boolean; float?: { x: number; y: number; w: number; h: number } | null; h?: number };
   /** Piano roll op de toonsoort (snappen, rijen gemarkeerd, noten erbuiten gedimd). */
   midiKeySnap?: boolean;
   /** Het videovenster: zwevend, in het zijpaneel (tab Video) of dicht. */

@@ -563,6 +563,12 @@ struct Editor {
     gui: Option<PluginGui>,
 }
 
+struct Rack {
+    slots: Vec<usize>,
+    vertical: bool,
+    expect: HashMap<usize, (i32, i32)>,
+}
+
 struct App {
     shm: Arc<Shm>,
     signal: Arc<Signal>,
@@ -578,6 +584,9 @@ struct App {
     #[cfg(target_os = "macos")]
     aus: HashMap<usize, crate::auhost::Inst>,
     editors: HashMap<usize, Editor>,
+    /// Het gekoppelde rack: de vakken op volgorde, de richting, en de plekken die we zelf zetten
+    /// (een `Moved` daarvan is geen sleep van de gebruiker).
+    rack: Option<Rack>,
     /// Waar een venster van een plug-in (per id) het laatst stond en hoe groot het was,
     /// ook over herstarts heen (`places.rs`). `order`: laatst gebruikt achteraan.
     places: HashMap<String, Place>,
@@ -651,6 +660,13 @@ impl App {
         self.remember(slot);
         self.save_places();
         let Some(ed) = self.editors.remove(&slot) else { return };
+        if let Some(r) = &mut self.rack {
+            if r.slots.contains(&slot) {
+                r.slots.retain(|s| *s != slot);
+                r.expect.remove(&slot);
+                self.layout_rack(None);
+            }
+        }
         match (&ed.gui, self.insts.get_mut(&slot)) {
             (Some(gui), Some(inst)) => gui.destroy(&mut inst.instance.plugin_handle()),
             _ => {
@@ -667,6 +683,86 @@ impl App {
         if tell {
             send(&Reply::EditorClosed { slot: slot as u32 });
         }
+    }
+
+    /// Het gekoppelde rack (docs/rack.md): elk vak openen, dan op volgorde schikken vanaf het eerste.
+    fn open_rack(&mut self, el: &ActiveEventLoop, slots: &[u32], titles: &[String], vertical: bool) {
+        if slots.is_empty() {
+            self.rack = None;
+            return;
+        }
+        let mut list = vec![];
+        for (i, s) in slots.iter().enumerate() {
+            let slot = *s as usize;
+            let title = titles.get(i).map(String::as_str).unwrap_or("");
+            match self.open_editor(el, slot, title) {
+                Ok(()) => list.push(slot),
+                Err(e) => log(&format!("rack: vak {slot} geen venster: {e}")),
+            }
+        }
+        self.rack = Some(Rack { slots: list, vertical, expect: HashMap::new() });
+        self.layout_rack(None);
+        // Allemaal naar voren, het eerste bovenop.
+        if let Some(r) = &self.rack {
+            for s in r.slots.iter().rev() {
+                if let Some(Some(w)) = self.editors.get(s).map(|e| &e.window) {
+                    w.focus_window();
+                }
+            }
+        }
+    }
+
+    /// De vensters van het rack met een eigen venster (zwevende CLAP-gui's schikken we niet), op volgorde.
+    fn rack_windows(&self) -> Vec<(usize, &winit::window::Window)> {
+        let Some(r) = &self.rack else { return vec![] };
+        r.slots.iter().filter_map(|s| self.editors.get(s).and_then(|e| e.window.as_ref()).map(|w| (*s, w))).collect()
+    }
+
+    /// Opnieuw schikken. `moved`: het venster dat de gebruiker versleepte en waar het nu staat;
+    /// zonder blijft het eerste venster staan.
+    fn layout_rack(&mut self, moved: Option<(usize, (i32, i32))>) {
+        let wins = self.rack_windows();
+        let Some((_, first)) = wins.first() else { return };
+        let vertical = self.rack.as_ref().is_some_and(|r| r.vertical);
+        let sizes: Vec<(u32, u32)> = wins.iter().map(|(_, w)| { let s = w.outer_size(); (s.width, s.height) }).collect();
+        let screen = first.current_monitor().map(|m| m.size());
+        let limit = screen.map(|s| if vertical { s.height } else { s.width });
+        let origin = match moved.and_then(|(slot, pos)| wins.iter().position(|(s, _)| *s == slot).map(|k| (k, pos))) {
+            Some((k, pos)) => crate::rack::origin_from(&sizes, vertical, limit, k, pos),
+            None => match first.outer_position() {
+                Ok(p) => (p.x, p.y),
+                Err(_) => return,
+            },
+        };
+        let spots = crate::rack::place(&sizes, vertical, limit, origin);
+        let mut expect = HashMap::new();
+        for ((slot, w), (x, y)) in wins.iter().zip(spots) {
+            let here = w.outer_position().map(|p| (p.x, p.y)).ok();
+            if here.is_some_and(|h| crate::rack::is_expected((x, y), h)) {
+                continue;
+            }
+            w.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
+            expect.insert(*slot, (x, y));
+        }
+        if let Some(r) = &mut self.rack {
+            r.expect.extend(expect);
+        }
+    }
+
+    /// Een venster van het rack bewoog: was dat ons eigen schikken, dan niets; anders gaat de rest mee.
+    fn rack_moved(&mut self, slot: usize, pos: (i32, i32)) {
+        let Some(r) = &mut self.rack else { return };
+        if !r.slots.contains(&slot) {
+            return;
+        }
+        if let Some(want) = r.expect.get(&slot).copied() {
+            if crate::rack::is_expected(want, pos) {
+                r.expect.remove(&slot);
+                return;
+            }
+        }
+        r.expect.remove(&slot);
+        self.layout_rack(Some((slot, pos)));
     }
 
     fn open_editor(&mut self, el: &ActiveEventLoop, slot: usize, title: &str) -> Result<(), String> {
@@ -1175,6 +1271,10 @@ impl App {
                 };
                 send(&if ok { Reply::Done { req } } else { Reply::Error { req, message: "toestand niet gezet".into() } });
             }
+            Command::Rack { req, slots, titles, vertical } => {
+                self.open_rack(el, &slots, &titles, vertical);
+                send(&Reply::Done { req });
+            }
             Command::OpenEditor { req, slot, title } => match self.open_editor(el, slot as usize, &title) {
                 Ok(()) => send(&Reply::Done { req }),
                 Err(message) => send(&Reply::Error { req, message }),
@@ -1231,6 +1331,15 @@ impl ApplicationHandler<HostEvent> for App {
         if matches!(ev, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
             // Ook onthouden als de host later crasht en het venster nooit netjes dichtgaat.
             self.remember(slot);
+        }
+        match &ev {
+            WindowEvent::Moved(p) => self.rack_moved(slot, (p.x, p.y)),
+            WindowEvent::Resized(_) => {
+                if self.rack.as_ref().is_some_and(|r| r.slots.contains(&slot)) {
+                    self.layout_rack(None);
+                }
+            }
+            _ => {}
         }
         match ev {
             WindowEvent::CloseRequested => self.close_editor(slot, true),
@@ -1588,6 +1697,7 @@ pub fn run(shm_path: &Path, signal_name: &str) -> i32 {
         #[cfg(target_os = "macos")]
         aus: HashMap::new(),
         editors: HashMap::new(),
+        rack: None,
         places: places::load(),
         order: vec![],
         places_dirty: None,

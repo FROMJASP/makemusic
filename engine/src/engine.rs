@@ -1375,6 +1375,34 @@ impl Engine {
         }
     }
 
+    /// Het gekoppelde rack (docs/rack.md): de vensters van deze inserts naast (of onder) elkaar. Inserts in
+    /// verschillende hosts krijgen elk een eigen rack (de plug-ins van één spoor zitten in één host).
+    /// Een lege lijst laat de racks los.
+    pub fn plugin_rack(&self, list: &[(String, String)], vertical: bool) -> Result<(), String> {
+        let fx = self.fx.lock().unwrap();
+        let mut by: Vec<(Arc<ohmydaw_plugins::bridge::Bridge>, Vec<(usize, String)>)> = vec![];
+        for (id, title) in list {
+            let Some((b, l)) = fx.0.plugin(id) else { continue };
+            match by.iter_mut().find(|(x, _)| Arc::ptr_eq(x, &b)) {
+                Some((_, v)) => v.push((l.slot, title.clone())),
+                None => by.push((b, vec![(l.slot, title.clone())])),
+            }
+        }
+        let all = fx.0.bridges();
+        drop(fx);
+        let mut err = None;
+        for b in all {
+            let mine = by.iter().find(|(x, _)| Arc::ptr_eq(x, &b)).map(|(_, v)| v.clone()).unwrap_or_default();
+            if let Err(e) = b.rack(&mine, vertical) {
+                err = Some(e);
+            }
+        }
+        match err {
+            Some(e) if !list.is_empty() => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     /// Een toestand terugzetten (undo, preset).
     pub fn plugin_set_state(&self, effect_id: &str, state: &str) -> bool {
         let found = self.fx.lock().unwrap().0.plugin(effect_id);

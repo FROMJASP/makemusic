@@ -52,12 +52,18 @@ voor Mac (scrollen in één venster) als blijkt dat 1 te los voelt.
 **Wat kost een open venster?** Gemeten met `cargo run -p ohmydaw-plugins --example rack` (Surge XT
 Effects als CLAP, VST3 en AU, de AU's van Apple), CPU van het hostproces over 5 s met `ps`:
 
-| Situatie | CPU host |
+| Situatie (Mac mini, 5-12-2026) | CPU host |
 |---|---|
-| zie de meting onderaan (stap 2) | |
+| vijf plug-ins geladen, geen venster open | 0,8% van één kern |
+| één venster open (Surge XT Effects CLAP of VST3) | 1,8% |
+| één venster open (AUBandpass, AUDelay, AUDistortion) | 1,3 tot 1,5% |
+| alle vijf tegelijk open als rack | 2,0% |
+| weer dicht | 0,8% |
 
 Een editor die open staat tekent zichzelf (timers, vaak 30 tot 60 keer per seconde), ook als hij achter
-een ander venster ligt. Daarom: het rack opent de vensters van één spoor, niet van alle sporen; wisselen
+een ander venster ligt; bij deze plug-ins is dat weinig (een half tot een procent per venster, en bij
+meer vensters tegelijk minder per venster omdat de host één lus heeft). Zware grafische plug-ins
+(analyzers met spectrum, amp-sims met 3D) kosten meer. Daarom: het rack opent de vensters van één spoor, niet van alle sporen; wisselen
 van spoor sluit die van het vorige (Ableton: "Auto-Hide"). Het geluid kost niets extra: een plug-in rekent
 toch al, open of dicht.
 
@@ -71,14 +77,16 @@ kolom per effect in een paneel onderin het Edit-venster, zoals Bitwig en Ableton
   ziet zijn keten.
 - Elke insert is een kolom: kop met naam, A/B, bypass, × en een greep om te slepen (volgorde). Onze
   effecten tonen hun knoppen in de kolom zelf (dezelfde `FxBody` als het losse venster). Een plug-in van
-  anderen toont zijn naam, formaat, status, en een knop "Window"; zijn parameters als schuiven zodra de
-  host ze kent (`pluginParams.ts`).
+  anderen toont zijn naam, formaat, status, en een knop "Window" (later ook zijn parameters als schuiven,
+  uit `pluginParams.ts`).
 - Een + aan het eind voegt een effect of plug-in toe (zelfde menu als een leeg insertvak).
 - Horizontaal of vertikaal (knop in de kop), met scrollen als het niet past.
 - **Plug-ins van anderen** openen tegelijk als **gekoppeld rack** in de host (keuze 1 hierboven), in
-  dezelfde richting. Sluiten van het rack sluit die vensters en haalt hun toestand op (undo).
-- Commando `rack` (OhMyDAW Mod+Alt+I) opent of sluit het rack van het gekozen spoor; ook in het
-  insertmenu ("Show chain") en het View-menu.
+  dezelfde richting, de instrument-plug-in van het spoor voorop. Ander spoor of het rack dicht: die vensters
+  gaan dicht en hun toestand gaat het project in (undo). Na een crash zet de host het rack terug.
+- Commando `rack` (Chain, OhMyDAW Mod+Alt+C) opent of sluit het rack van het gekozen spoor; ook in het
+  insertmenu (regel "Chain") en het View-menu. Gebouwd: `RackPanel.tsx`, `rack.css`, `src/lib/rack.ts`,
+  `usePluginRack.ts`, in de host `plugins/src/rack.rs` en `Command::Rack`, commando `engine_plugin_rack`.
 
 ### Per workspace instelbaar
 
@@ -89,7 +97,9 @@ kolom per effect in een paneel onderin het Edit-venster, zoals Bitwig en Ableton
 - `mixer`: hoe de Mix opent. `"view"` (wisselen in hetzelfde venster, zoals nu) of `"window"` (een eigen
   Mix-venster, New Mix window).
 
-Te kiezen in View > Opening, en in Customize layout zodra die sessie dat venster heeft.
+Te kiezen in het View-menu (regels "Insert opens the chain" en "Mix in its own window", ook in het
+macOS-menu), en in Customize layout zodra die sessie dat venster heeft. In het insertmenu opent "Open"
+altijd het eigen venster.
 
 ## Chains als bestand (`.omdchain`)
 

@@ -265,6 +265,10 @@ import { fileSec } from "@/lib/regions";
 import { captureNames, captureRange as captureParts, captureRegion, clipPart, clipUsed, makeClips, suggestName } from "@/lib/capture";
 import { addSendMenu, sendMenu, type SendOp, type SendView } from "./sendMenu";
 import { ALL_KEYS, keyFromId, keyId } from "@/lib/keys";
+import { RackPanel } from "./RackPanel";
+import { cleanOpens, cleanRack, moveInsert, rackStrip, type RackState } from "@/lib/rack";
+import { usePluginRack } from "@/lib/usePluginRack";
+import { RACK } from "@/i18n/rack";
 import { parseNote, transposeChord } from "@/lib/theory";
 
 // Standaardkleuren per plek; geel en oranje niet meer vooraan (Jasper, 3-12-2026: "lelijk").
@@ -953,6 +957,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** De piano roll: welk MIDI-blok open staat, en of hij los zweeft. */
   const [midiEdit, setMidiEdit] = useState<{ trackId: string; clipId: string } | null>(null);
   const [midiFloat, setMidiFloat] = useState<FloatBox | null>(saved0.midiFloat ?? null);
+  // Het rack (docs/rack.md): alle inserts van één spoor naast elkaar; volgt het gekozen spoor tenzij vast.
+  const [rackSt, setRackSt] = useState<RackState>(() => cleanRack(saved0.rack) ?? { open: false });
+  const [rackFocus, setRackFocus] = useState<string | null>(null);
   const [midiKeySnap, setMidiKeySnap] = useState(!!saved0.midiKeySnap);
   const midiFollow = useRef<((bar: number | null) => void) | null>(null);
   const drumFollow = useRef<((bar: number | null) => void) | null>(null);
@@ -6320,9 +6327,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       countIn: () => toggleCountIn(),
       preRoll: () => { if (native) togglePreRoll(); },
       tapTempo: (e) => tap(e.timeStamp),
-      toggleEditMix: () => (mixWinsRef.current.length ? showMixWin() : setView((v) => (v === "edit" ? "mix" : "edit"))),
+      toggleEditMix: () => (mixWinsRef.current.length ? showMixWin() : mixOwnWindow() && view === "edit" ? newWindow("mix") : setView((v) => (v === "edit" ? "mix" : "edit"))),
       showEdit: () => setView("edit"),
-      showMix: () => (mixWinsRef.current.length ? showMixWin() : setView("mix")),
+      showMix: () => (mixWinsRef.current.length ? showMixWin() : mixOwnWindow() ? newWindow("mix") : setView("mix")),
       inspector: () => setLayout(togglePanel(layoutNow(), "inspector")),
       lowLatency: () => nativeAvailable && setLowLatency(!lowLatency),
       groupTracks: () => groupSelected(),
@@ -6398,6 +6405,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       newScratchPad: () => view === "edit" && padNew(),
       modulators: () => setModOpen((v) => !v),
       analyzer: () => setAnOpen((v) => !v),
+      rack: () => (rackSt.open ? setRackSt((r) => ({ ...r, open: false })) : openRack(selected)),
       sessionView: () => setSessOpen((v) => !v),
       transposeUp: () => transposeBy(1),
       transposeDown: () => transposeBy(-1),
@@ -7115,7 +7123,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // korte pauze na de laatste wijziging gaat het mee met het gewone opslaan,
   // zonder een stap voor ongedaan maken te worden.
   const studioState = JSON.stringify({
-    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, preRollSec, recMode, punch, autoPunch: autoPunch || undefined, quickPunch: quickPunch || undefined, autoInput: autoInput || undefined, postRollSec: postRollSec || undefined, drumFloat, midiFloat, export: exportSet, beeps, videoWin, transients: showTransients || undefined,
+    zoom: barW, cursor, sel, click, countIn, loop, loopRange, rulers, pseudoHeights, hiddenLanes, view, tab, selected, grid, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, preRollSec, recMode, punch, autoPunch: autoPunch || undefined, quickPunch: quickPunch || undefined, autoInput: autoInput || undefined, postRollSec: postRollSec || undefined, drumFloat, midiFloat, rack: rackSt.open || rackSt.float || rackSt.vertical || rackSt.h ? rackSt : undefined, export: exportSet, beeps, videoWin, transients: showTransients || undefined,
     mute: Object.fromEntries(Object.entries(mute).filter(([, v]) => v)),
     solo: Object.fromEntries(Object.entries(solo).filter(([, v]) => v)),
     openTakes: Object.fromEntries(Object.entries(openTakes).filter(([, v]) => v)),
@@ -7415,7 +7423,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // Een plug-in van anderen opent zijn eigen venster (in het hostproces); lukt dat
   // niet (geen venster, nog niet geladen), dan ons eigen effectvenster.
   /** `auto`: vanzelf na het toevoegen; mislukt het dan, dan geen eigen venster (een klik later opent het echte). */
-  function openInsert(strip: string, id: string, auto = false) {
+  /** De workspace zegt: de Mix in een eigen venster (docs/rack.md). Niet in een extra venster. */
+  const mixOwnWindow = () => !follower && cleanOpens(layout.opens).mixer === "window";
+  /** Het rack openen op dit spoor (de master blijft vast staan; een spoor wordt gekozen, het rack volgt). */
+  function openRack(strip: string | null, focus?: string) {
+    if (!strip) return;
+    if (strip !== "__master" && !rackSt.strip) setSelected(strip);
+    setRackSt((r) => ({ ...r, open: true, strip: strip === "__master" || r.strip ? strip : null }));
+    setRackFocus(focus ?? null);
+  }
+  /** `own`: het eigen venster, ook als de workspace inserts in het rack opent (de knop Window in het rack). */
+  function openInsert(strip: string, id: string, auto = false, own = false) {
+    if (!auto && !own && !follower && cleanOpens(layout.opens).insert === "rack") return openRack(strip, id);
     // Plug-ins van anderen opent het hoofdvenster (de motor); onze eigen effecten opent dit venster zelf.
     if (follower && (id.startsWith("inst:") || insertsOf(strip).find((x) => x.id === id)?.type === "plugin")) return follower.call("openInsert", strip, id);
     if (id.startsWith("inst:")) {
@@ -7524,7 +7543,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const fx = insertsOf(strip).find((x) => x.id === id);
     return [
       { kind: "title", label: s.fxMenu },
-      { label: s.fxOpen, onClick: () => openInsert(strip, id) },
+      { label: s.fxOpen, onClick: () => openInsert(strip, id, false, true) },
+      { label: s.appMenu.short.rack, hint: hot.label("rack") || undefined, onClick: () => openRack(strip, id) },
       { label: s.fxBypassAction, checked: !!fx?.bypass, onClick: () => editInserts(strip, (l) => l.map((x) => (x.id === id ? { ...x, bypass: !x.bypass } : x))) },
       { kind: "sep" },
       ...(fx
@@ -7549,6 +7569,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       onInsertMenu: (id: string, e: React.MouseEvent) => (frozen ? frozenMenu(e) : ctx.open(e, insertItems(strip, id))),
     };
   };
+
+  // Het rack (docs/rack.md): welk spoor het toont, en de vensters van zijn plug-ins naast elkaar in de host.
+  const rackId = follower ? null : rackStrip(rackSt, selected, (id) => id === "__master" || tracks.some((t) => t.id === id && !isBox(t)));
+  const rackName = rackId === "__master" ? s.master : (tracks.find((t) => t.id === rackId)?.name ?? "");
+  const rackPlugins = (() => {
+    if (!rackId || !native || !enginePlugins() || !pluginStatus) return [];
+    const ok = (id: string) => pluginStatus.plugins.some((p) => p.id === id && p.name && !p.error);
+    const tr = tracks.find((t) => t.id === rackId);
+    const inst = tr?.instrument?.type === "plugin" && ok(`inst:${tr.id}`) ? [{ id: `inst:${tr.id}`, title: `${rackName}: ${tr.instrument.plugin.name}` }] : [];
+    return [...inst, ...insertsOf(rackId).filter((e) => e.type === "plugin" && !e.bypass && ok(e.id)).map((e) => ({ id: e.id, title: `${rackName}: ${effectName(e, s.fxNames)}` }))];
+  })();
+  usePluginRack(!!rackId, rackPlugins, !!rackSt.vertical, (id) => void fetchPluginState(id));
 
   function setMix(part: "click" | "chords", fn: (x: { volumeDb?: number; pan?: number }) => void) {
     update((d) => {
@@ -10580,6 +10612,33 @@ tb("grid") && (
           />
         );
       })()}
+      {rackId && (
+        <RackPanel
+          title={rackName}
+          inserts={insertsOf(rackId)}
+          s={s}
+          vertical={!!rackSt.vertical}
+          float={rackSt.float ?? null}
+          height={rackSt.h ?? 300}
+          pinned={!!rackSt.strip}
+          status={(id) => pluginStatus?.plugins.find((p) => p.id === id) ?? null}
+          auto={rackId}
+          keys={rackId === "__master" ? undefined : tracks.filter((t) => t.id !== rackId).map((t) => ({ id: t.id, name: t.name, ok: canKey(data, rackId, t.id) }))}
+          focus={rackFocus}
+          onChange={(fx) => editInserts(rackId, (l) => l.map((x) => (x.id === fx.id ? fx : x)))}
+          onAb={(id, op) => void abInsert(rackId, id, op)}
+          onRemove={(id) => editInserts(rackId, (l) => l.filter((x) => x.id !== id))}
+          onMove={(from, to) => editInserts(rackId, (l) => moveInsert(l, from, to))}
+          onAdd={(e) => insertProps(rackId).onAddInsert(e)}
+          onMenu={(id, e) => insertProps(rackId).onInsertMenu(id, e)}
+          onOpen={(id) => openInsert(rackId, id, false, true)}
+          onVertical={(v) => setRackSt((r) => ({ ...r, vertical: v }))}
+          onFloat={(f) => setRackSt((r) => ({ ...r, float: f }))}
+          onHeight={(h) => setRackSt((r) => ({ ...r, h }))}
+          onPin={() => setRackSt((r) => ({ ...r, strip: r.strip ? null : rackId }))}
+          onClose={() => setRackSt((r) => ({ ...r, open: false }))}
+        />
+      )}
       {!follower && <ScriptHost run={(sc) => void runUserScript(sc)} />}
       {samplerOpen && (() => {
         const tr = tracks.find((t) => t.id === samplerOpen);

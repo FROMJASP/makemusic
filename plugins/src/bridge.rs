@@ -79,6 +79,8 @@ pub struct Bridge {
     /// Welke vensters open staan (vak, titel): na een crash gaan die weer open, op hun
     /// bewaarde plek. De host meldt zelf als de gebruiker er een sluit.
     editors: Arc<Mutex<HashMap<usize, String>>>,
+    /// Het gekoppelde rack (docs/rack.md), om het na een crash terug te zetten.
+    racked: Mutex<Option<(Vec<(usize, String)>, bool)>>,
     /// De host is weg of start opnieuw: niet wachten, geluid ongemoeid door.
     down: AtomicBool,
     closing: AtomicBool,
@@ -119,6 +121,7 @@ impl Bridge {
             next_req: AtomicU64::new(1),
             slots: Mutex::new(HashMap::new()),
             editors: Arc::new(Mutex::new(HashMap::new())),
+            racked: Mutex::new(None),
             down: AtomicBool::new(true),
             closing: AtomicBool::new(false),
             gen: AtomicU32::new(0),
@@ -173,6 +176,13 @@ impl Bridge {
                             b.editors.lock().unwrap().remove(&slot);
                             b.events.lock().unwrap().push(Event::EditorClosed(slot));
                         }
+                    }
+                    // En het rack weer vast, met wat er nog open is.
+                    let racked = b.racked.lock().unwrap().clone();
+                    if let Some((list, vertical)) = racked {
+                        let open = b.editors.lock().unwrap().clone();
+                        let list: Vec<(usize, String)> = list.into_iter().filter(|(s, _)| open.contains_key(s)).collect();
+                        let _ = b.rack(&list, vertical);
                     }
                     b.events.lock().unwrap().push(Event::Restarted);
                 }
@@ -370,6 +380,20 @@ impl Bridge {
     pub fn open_editor(&self, slot: usize, title: &str) -> Result<(), String> {
         self.ask(|req| Command::OpenEditor { req, slot: slot as u32, title: title.to_string() }, Duration::from_secs(15))?;
         self.editors.lock().unwrap().insert(slot, title.to_string());
+        Ok(())
+    }
+
+    /// Het gekoppelde rack (docs/rack.md): deze vensters openen en naast (of onder) elkaar vastzetten.
+    /// Een lege lijst laat het rack los.
+    pub fn rack(&self, list: &[(usize, String)], vertical: bool) -> Result<(), String> {
+        let slots = list.iter().map(|(s, _)| *s as u32).collect();
+        let titles = list.iter().map(|(_, t)| t.clone()).collect();
+        self.ask(|req| Command::Rack { req, slots, titles, vertical }, Duration::from_secs(30))?;
+        *self.racked.lock().unwrap() = if list.is_empty() { None } else { Some((list.to_vec(), vertical)) };
+        let mut eds = self.editors.lock().unwrap();
+        for (s, t) in list {
+            eds.insert(*s, t.clone());
+        }
         Ok(())
     }
 

@@ -14,6 +14,18 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.219.0",
+    title: "Chain view: every insert of a track side by side",
+    items: [
+      "Press Cmd+Alt+C (Ctrl+Alt+C on Windows), or pick Chain in the menu of an insert, and all effects of the selected track open next to each other at the bottom of the Edit window. Turn the knobs right there; click another track and you see its chain.",
+      "Each effect has its own A/B, a power button for bypass and a cross to remove it. Drag the dots on the left of a name to change the order, and + adds an effect or plug-in at the end. Side by side or stacked, docked or as a floating window.",
+      "Plug-ins from other makers open their own windows at the same time, stuck to each other in the same order: move one and the rest follows, each at its own size. They close again when you switch tracks, so only the chain you are working on uses your screen.",
+      "In the View menu you choose how things open in this workspace: an insert in its own window or in the chain, and the Mix in this window or in a window of its own.",
+    ],
+    media: [{ src: "/devlog/rack.jpg", alt: "The chain of a guitar track: EQ, compressor, saturation and reverb side by side under the timeline" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.218.0",
     title: "Remote from the toolbar",
     items: [

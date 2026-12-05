@@ -1,0 +1,45 @@
+/* Het rack (docs/rack.md): de inserts van één spoor als kolommen. Alleen kleuren uit var(--...). */
+.studio .rack { display: flex; flex-direction: column; background: var(--win2); border-top: 2px solid var(--deep); min-height: 0; position: relative; }
+.studio .rack.dock { flex: none; width: 100%; align-self: stretch; }
+.studio .rack.float { position: fixed; z-index: 115; border: 1px solid var(--deep); border-radius: 6px; box-shadow: 0 20px 60px color-mix(in srgb, var(--shd) 55%, transparent); overflow: hidden; resize: both; min-width: 360px; min-height: 180px; }
+.studio .rack .rkedge { position: absolute; left: 0; right: 0; top: -4px; height: 7px; cursor: ns-resize; z-index: 2; }
+.studio .rack .rkhead { height: 28px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 10px; background: var(--win); border-bottom: 1px solid var(--deep); }
+.studio .rack.float .rkhead { cursor: var(--cur-grab); }
+.studio .rack .rkhead .sp { flex: 1; }
+.studio .rack .rkname { font-size: 12px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .rack .rkpin { width: 22px; padding: 0; }
+.studio .rack .seg.rkdir { display: inline-flex; border: 1px solid var(--deep); border-radius: 3px; overflow: hidden; }
+.studio .rack .seg.rkdir button { width: 24px; height: 20px; background: var(--well); border: 0; color: var(--ink3); display: inline-flex; align-items: center; justify-content: center; }
+.studio .rack .seg.rkdir button.on { background: var(--hi); color: var(--ink); }
+.studio .rack .rkbody { flex: 1; min-height: 0; display: flex; gap: 6px; padding: 6px; overflow: auto; align-items: stretch; }
+.studio .rack.vert .rkbody { flex-direction: column; align-items: stretch; }
+.studio .rack .rkcol { position: relative; flex: none; width: 300px; display: flex; flex-direction: column; background: var(--win); border: 1px solid var(--deep); border-radius: 5px; overflow: hidden; }
+.studio .rack .rkcol.wide { width: 560px; }
+.studio .rack.vert .rkcol { width: auto; }
+.studio .rack .rkcol.moving { z-index: 3; opacity: .85; box-shadow: 0 10px 30px color-mix(in srgb, var(--shd) 50%, transparent); }
+.studio .rack .rkcol.focus { border-color: var(--sel); }
+.studio .rack .rkcol.byp .rkb { opacity: .45; }
+.studio .rack .rkcol.missing { background: repeating-linear-gradient(135deg, var(--win2) 0 8px, var(--well) 8px 16px); }
+.studio .rack .rkcol.missing .rkt { color: var(--ink3); text-decoration: line-through; }
+.studio .rack .rkdrop { position: absolute; left: -5px; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: var(--sel); z-index: 4; }
+.studio .rack.vert .rkdrop { left: 0; right: 0; top: -5px; bottom: auto; width: auto; height: 3px; }
+.studio .rack .rkdrop.end { position: relative; left: 0; flex: none; height: auto; align-self: stretch; }
+.studio .rack .rkh { height: 26px; flex: none; display: flex; align-items: center; gap: 5px; padding: 0 4px 0 2px; border-bottom: 1px solid var(--deep); background: var(--hi); }
+.studio .rack .rkgrip { width: 12px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink3); cursor: var(--cur-grab); touch-action: none; }
+.studio .rack .rkgrip svg { fill: currentColor; }
+.studio .rack .rkpow { width: 18px; height: 18px; border: 1px solid var(--deep); border-radius: 50%; background: var(--well); color: var(--ink3); display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.studio .rack .rkpow.on { color: var(--lcd); }
+.studio .rack .rkt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.studio .rack .rkx { width: 18px; height: 18px; border: 0; background: none; color: var(--ink3); font-size: 14px; line-height: 1; padding: 0; }
+.studio .rack .rkx:hover { color: var(--ink); }
+.studio .rack .rkb { flex: 1; min-height: 0; overflow: auto; }
+.studio .rack .fxb { padding: 10px; display: grid; gap: 7px; font-size: 12px; }
+.studio .rack .fxp { display: grid; grid-template-columns: 84px 1fr 62px; align-items: center; gap: 6px; color: var(--ink2); }
+.studio .rack .fxp input { accent-color: var(--sel); min-width: 0; }
+.studio .rack .fxp .v { text-align: right; color: var(--lcd); }
+.studio .rack .rkplug { padding: 10px; display: grid; gap: 8px; justify-items: start; color: var(--ink2); }
+.studio .rack .rkfmt { font-size: 10px; letter-spacing: .06em; padding: 1px 5px; border: 1px solid var(--deep); border-radius: 3px; background: var(--well); color: var(--ink3); }
+.studio .rack .rkplug .err { color: var(--warn); line-height: 1.35; }
+.studio .rack .rkadd { flex: none; width: 44px; align-self: stretch; border: 1px dashed var(--ink3); border-radius: 5px; background: none; color: var(--ink3); font-size: 18px; }
+.studio .rack.vert .rkadd { width: auto; height: 34px; }
+.studio .rack .rkadd:hover { color: var(--ink); border-color: var(--ink2); }

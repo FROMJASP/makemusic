@@ -45,10 +45,6 @@ export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, 
   learnFromSel?: boolean;
 }) {
   useEscClose(onClose);
-  const [learning, setLearning] = useState(false);
-  const fmt = (v: number, unit: string) =>
-    unit === "key" ? (KEY_NAMES[Math.round(v)] ?? "") : unit === "scale" ? (SCALE_NAMES[Math.round(v)] ?? "") : unit === "satmode" ? (SAT_MODES[Math.round(v)] ?? "") : unit === "lfoshape" ? (LFO_SHAPE_NAMES[Math.round(v)] ?? "") : unit === "filtertype" ? (FILTER_NAMES[Math.round(v)] ?? "") : unit === "Q" ? v.toFixed(1) :
-    unit === "Hz" && v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : unit === "Hz" && v < 10 ? `${v.toFixed(2)} Hz` : unit === ":1" ? `${v.toFixed(1)}:1` : `${Number.isInteger(v) ? v : v.toFixed(1)} ${unit}`;
   const win = useDragWindow("fx", effect.type === "eq" ? 640 : 330);
   return (
     <div className={`fxwin${effect.type === "eq" ? " eqwin" : ""}`} role="dialog" aria-label={effectName(effect, s.fxNames)} style={win.style}>
@@ -58,6 +54,32 @@ export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, 
         <AbSwitch effect={effect} onAb={onAb ?? ((op) => onChange(op === "copy" ? abCopy(effect) : abSelect(effect, op)))} />
         <button className="b dark" onClick={onClose} aria-label={s.close}>×</button>
       </div>
+      <FxBody effect={effect} s={s} onChange={onChange} onRemove={onRemove} plugin={plugin} auto={auto} keys={keys} onLearn={onLearn} learnFromSel={learnFromSel} />
+    </div>
+  );
+}
+
+/**
+ * De knoppen van één insert, zonder venster: in het losse effectvenster en als kolom in het
+ * rack (RackPanel.tsx). `compact`: zonder de onderste regel (het rack heeft bypass en weghalen in de kop).
+ */
+export function FxBody({ effect, s, onChange, onRemove, plugin, auto, keys, onLearn, learnFromSel, compact }: {
+  effect: Effect;
+  s: StudioDict;
+  onChange(e: Effect): void;
+  onRemove(): void;
+  plugin?: { name: string | null; latency: number; error: string | null; sidechain?: number } | null;
+  auto?: string;
+  keys?: { id: string; name: string; ok: boolean }[];
+  onLearn?: () => Promise<boolean>;
+  learnFromSel?: boolean;
+  compact?: boolean;
+}) {
+  const [learning, setLearning] = useState(false);
+  const fmt = (v: number, unit: string) =>
+    unit === "key" ? (KEY_NAMES[Math.round(v)] ?? "") : unit === "scale" ? (SCALE_NAMES[Math.round(v)] ?? "") : unit === "satmode" ? (SAT_MODES[Math.round(v)] ?? "") : unit === "lfoshape" ? (LFO_SHAPE_NAMES[Math.round(v)] ?? "") : unit === "filtertype" ? (FILTER_NAMES[Math.round(v)] ?? "") : unit === "Q" ? v.toFixed(1) :
+    unit === "Hz" && v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : unit === "Hz" && v < 10 ? `${v.toFixed(2)} Hz` : unit === ":1" ? `${v.toFixed(1)}:1` : `${Number.isInteger(v) ? v : v.toFixed(1)} ${unit}`;
+  return (
       <div className="fxb">
         {effect.type === "plugin" && (
           <div className="fxplug">
@@ -128,15 +150,16 @@ export function FxWindow({ effect, strip, s, onChange, onAb, onRemove, onClose, 
             onChange={(v) => onChange({ ...effect, params: { ...effect.params, [p.key]: v } })}
           />
         ))}
-        <div className="fxf">
-          <label><input type="checkbox" checked={!!effect.bypass} onChange={(e) => onChange({ ...effect, bypass: e.target.checked })} /> {s.fxBypassAction}</label>
-          {effect.type !== "plugin" && (
-            <button className="b dark" onClick={() => onChange({ ...effect, params: Object.fromEntries(EFFECTS[effect.type].map((p) => [p.key, p.def])) })}>{s.fxReset}</button>
-          )}
-          <button className="b dark" onClick={onRemove}>{s.fxRemove}</button>
-        </div>
+        {!compact && (
+          <div className="fxf">
+            <label><input type="checkbox" checked={!!effect.bypass} onChange={(e) => onChange({ ...effect, bypass: e.target.checked })} /> {s.fxBypassAction}</label>
+            {effect.type !== "plugin" && (
+              <button className="b dark" onClick={() => onChange({ ...effect, params: Object.fromEntries(EFFECTS[effect.type].map((p) => [p.key, p.def])) })}>{s.fxReset}</button>
+            )}
+            <button className="b dark" onClick={onRemove}>{s.fxRemove}</button>
+          </div>
+        )}
       </div>
-    </div>
   );
 }
 
@@ -187,7 +210,7 @@ function FxParam({ label, p, value, disabled, fmt, auto, onChange }: {
 
 /** A|B en kopiëren, klein in de kop van het venster (zoals Ableton 12.3). */
 /** Presets (docs/presets.md): de naam van de preset die precies klopt, klik opent ingebouwd, eigen en bewaren. */
-function PresetButton({ effect, onChange }: { effect: Effect; onChange(e: Effect): void }) {
+export function PresetButton({ effect, onChange }: { effect: Effect; onChange(e: Effect): void }) {
   const own = useOwnPresets();
   const ctx = useContextMenu();
   useEffect(() => void pullPresets(), []);

@@ -4,6 +4,7 @@
 // de server (zodat je op een andere computer je eigen indeling hebt), en als
 // bestand te exporteren en importeren.
 
+import { cleanOpens, type Opens } from "./rack";
 import { api } from "@/lib/api";
 import { notePrefsResponse, prefsAllowed } from "@/lib/prefsAccount";
 import { DEFAULT_LOOK, applyLook, cleanLook, type Look } from "@/lib/look";
@@ -90,6 +91,8 @@ export interface Layout {
   toolbar?: { place: ToolbarPlace; hide: ToolItem[]; zones?: ToolZones };
   /** Breedte van panelen die je zelf breder of smaller sleept; zonder waarde de standaard. */
   widths?: Partial<Record<SizedPanel, number>>;
+  /** Hoe inserts en de mixer opengaan (docs/rack.md), per workspace. Zonder: los venster en wisselen. */
+  opens?: Opens;
   accent: Accent;
   /** Het thema (docs/themes.md): een id uit de ingebouwde of je eigen thema's; zonder is het OhMyDAW Dark. */
   theme?: string;
@@ -186,6 +189,7 @@ export function cleanLayout(x: unknown): Layout {
     ),
     ...(typeof o.theme === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(o.theme) ? { theme: o.theme } : {}),
     ...(o.look ? { look: cleanLook(o.look) } : {}),
+    ...(o.opens ? { opens: cleanOpens(o.opens) } : {}),
     updatedAt: typeof o.updatedAt === "number" ? o.updatedAt : 0,
   };
 }

@@ -74,6 +74,9 @@ pub enum Command {
     /// De parameters die automation kunnen hebben (antwoord `Params`).
     Params { req: u64, slot: u32 },
     CloseEditor { req: u64, slot: u32 },
+    /// Het gekoppelde rack (docs/rack.md): deze vakken openen en naast (of onder) elkaar vastzetten,
+    /// op volgorde. Een lege lijst laat het rack los (de vensters blijven open).
+    Rack { req: u64, slots: Vec<u32>, titles: Vec<String>, vertical: bool },
     Quit,
 }
 

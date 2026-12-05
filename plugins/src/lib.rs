@@ -9,6 +9,7 @@ pub mod bridge;
 pub mod host;
 pub mod places;
 pub mod proto;
+pub mod rack;
 pub mod shm;
 pub mod rt;
 pub mod signal;

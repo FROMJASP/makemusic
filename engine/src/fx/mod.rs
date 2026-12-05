@@ -1106,6 +1106,11 @@ impl FxBuilder {
         out
     }
 
+    /// Alle hosts die er nu zijn.
+    pub fn bridges(&self) -> Vec<Arc<Bridge>> {
+        self.bridges.clone()
+    }
+
     /// Alle inserts met een geladen plug-in.
     pub fn plugin_ids(&self) -> Vec<String> {
         self.plugins.keys().cloned().collect()
