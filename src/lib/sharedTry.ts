@@ -14,6 +14,8 @@ import { strip } from "./workspaceClean";
 import { cleanSharedPayload, type SharedPayload } from "./workspaceShare";
 import { addHotkeySet, hotkeysNow, restoreHotkeys, type HotkeyStore } from "@/components/studio/Hotkeys";
 import { studioHost } from "./sharedOpen";
+import { BUILT_IN_THEMES } from "./themes";
+import { deleteTheme, newThemeId, saveTheme, themeById } from "./theme";
 
 export { openSharedWorkspaces, setStudioHost } from "./sharedOpen";
 
@@ -28,17 +30,39 @@ export function currentPayload(opts: { keys: boolean; mouse: boolean }): SharedP
     workspace: { layout: strip(layoutNow()), studio: studioHost()?.now() ?? ws.studio, capture: captureNow(), starter: ws.starter, loudness: ws.loudness },
     ...(opts.keys && set ? { keys: { template: set.template, bindings: set.bindings } } : {}),
     ...(opts.mouse ? { mouse: mouseMods() } : {}),
+    ...(ownTheme() ? { theme: ownTheme() } : {}),
   });
+}
+
+/** Het eigen thema waar de indeling nu naar wijst (een ingebouwd gaat alleen als id mee). */
+function ownTheme() {
+  const id = layoutNow().theme;
+  return id && !BUILT_IN_THEMES.some((t) => t.id === id) ? themeById(id) : undefined;
 }
 
 // ---------------------------------------------------------------- toepassen
 
-function apply(p: SharedPayload, id: string, name: string) {
-  setLayout({ ...p.workspace.layout, accent: layoutNow().accent, updatedAt: 0 } as Layout);
+/**
+ * Het meegegeven thema bij je eigen thema's zetten. Heb je al een thema met dat id maar met andere kleuren, dan krijgt
+ * het gedeelde een eigen id: nooit iets van jou overschrijven. Geeft het id en of het nieuw is (voor Revert).
+ */
+function adoptTheme(p: SharedPayload): { id: string; added: boolean } | null {
+  if (!p.theme) return null;
+  const have = themeById(p.theme.id);
+  if (have && JSON.stringify({ ...have, builtIn: undefined }) === JSON.stringify({ ...p.theme, builtIn: undefined })) return { id: have.id, added: false };
+  const t = have ? { ...p.theme, id: newThemeId(p.theme.name) } : p.theme;
+  return saveTheme(t) ? { id: t.id, added: true } : null;
+}
+
+function apply(p: SharedPayload, id: string, name: string): string | null {
+  const theme = adoptTheme(p);
+  const layout = theme ? { ...p.workspace.layout, theme: theme.id } : p.workspace.layout;
+  setLayout({ ...layout, accent: layoutNow().accent, updatedAt: 0 } as Layout);
   setCapture(p.workspace.capture);
   studioHost()?.apply(p.workspace.studio);
   if (p.keys) addHotkeySet({ id: `shared-${id.slice(0, 8)}`, name: name.slice(0, 40), template: p.keys.template, bindings: p.keys.bindings });
   if (p.mouse) setMouseMods(p.mouse);
+  return theme?.added ? theme.id : null;
 }
 
 // ---------------------------------------------------------------- proberen
@@ -49,6 +73,8 @@ interface Trying {
   name: string;
   before: { layout: Layout; capture: CaptureSettings; keys: HotkeyStore; mouse: MouseMods; active: string; studio: WorkspaceStudio | null };
   payload: SharedPayload;
+  /** Thema's die Try bij je eigen thema's zette; Revert haalt ze weer weg. */
+  addedThemes?: string[];
 }
 const listeners = new Set<() => void>();
 let cache: Trying | null | undefined;
@@ -87,8 +113,11 @@ export function tryShared(id: string, name: string, raw: unknown): boolean {
   const p = cleanSharedPayload(raw);
   if (!p) return false;
   const before = readTry()?.before ?? { layout: layoutNow(), capture: captureNow(), keys: hotkeysNow(), mouse: mouseMods(), active: activeWorkspaceId(), studio: studioHost()?.now() ?? null };
-  writeTry({ id, name, before, payload: p });
-  apply(p, id, name);
+  const prev = readTry()?.addedThemes ?? [];
+  const added = apply(p, id, name);
+  // Bewaren (Keep) gebruikt het thema-id zoals het hier werd (een eigen id bij een botsing).
+  const kept = { ...p, workspace: { ...p.workspace, layout: { ...p.workspace.layout, theme: layoutNow().theme } } };
+  writeTry({ id, name, before, payload: kept, addedThemes: added ? [...prev, added] : prev });
   return true;
 }
 
@@ -102,6 +131,7 @@ export function revertTry(): void {
   setMouseMods(t.before.mouse);
   if (t.before.studio) studioHost()?.apply(t.before.studio);
   setActiveWorkspaceId(t.before.active);
+  for (const th of t.addedThemes ?? []) if (th !== t.before.layout.theme) deleteTheme(th);
   writeTry(null);
 }
 
@@ -111,6 +141,8 @@ export function keepTry(): void {
   if (!t) return;
   const own = addOwnWorkspace({ name: t.name, ...t.payload.workspace });
   setActiveWorkspaceId(own.id);
+  // Eerder geprobeerde thema's die nu niet gebruikt worden: weer weg.
+  for (const th of t.addedThemes ?? []) if (th !== t.payload.workspace.layout.theme && th !== t.before.layout.theme) deleteTheme(th);
   writeTry(null);
 }
 
@@ -120,7 +152,7 @@ export function saveShared(id: string, name: string, raw: unknown): boolean {
   if (!p) return false;
   if (readTry()) writeTry(null);
   apply(p, id, name);
-  const own = addOwnWorkspace({ name, ...p.workspace });
+  const own = addOwnWorkspace({ name, ...p.workspace, layout: { ...p.workspace.layout, theme: layoutNow().theme } });
   setActiveWorkspaceId(own.id);
   return true;
 }

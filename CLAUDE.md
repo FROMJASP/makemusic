@@ -285,7 +285,9 @@ nooit een tweede.
   muis; nooit geluid of e-mail. **Alles door `cleanSharedPayload`** (`src/lib/workspaceShare.ts`, ook op de server en bij
   toepassen): vaste velden, `plainText` (geen tags, markdown-links, adressen, richtingstekens), toetsen via `comboValid`
   (`isKeyName` in hotkeys.ts), hoogstens 32 KB; verzoeken alleen JSON tot 256 KB (`readJson`). Een nieuw deel van de
-  workspace (het thema van themes-look): in `cleanSharedPayload`, `currentPayload`, `apply` in sharedTry.ts en de docs.
+  workspace: in `cleanSharedPayload`, `currentPayload`, `apply` in sharedTry.ts en de docs (velden van `Layout` gaan via
+  `cleanLayout` vanzelf mee). Thema (0.217.0): `layout.theme`/`look` via de indeling, een eigen thema als `theme`
+  (`cleanTheme`); `adoptTheme` geeft het bij een botsing een nieuw id, Revert haalt het weer weg.
   Server: `/api/shared-workspaces` (galerij per 30 met keyset-cursor, zonder `data`), `[id]` (GET, PATCH maker/beheer,
   DELETE), `[id]/vote`, `[id]/comments`, `[id]/comments/[cid]`, `[id]/report`, `mine`, `reports` (beheer); hulp in
   `sharedWorkspacesServer.ts` (`who` met rol, limieten `LIMITS`, `HIDE_AT_REPORTS` 3). Tabellen in drizzle/0010 (op prod,

@@ -102,6 +102,18 @@ check("tekst is geen workspace", cleanSharedPayload("<script>"), null);
 const huge = { ...good, workspace: { ...good.workspace, starter: Array.from({ length: 5000 }, (_, i) => ({ name: "x".repeat(200) + i })) } };
 check("5000 startsporen worden er 16", cleanSharedPayload(huge)?.workspace.starter?.length, 16);
 
+// ---------------------------------------------------------------- thema (docs/themes.md)
+const themed = cleanSharedPayload({
+  ...good,
+  workspace: { ...good.workspace, layout: { ...layout, theme: "iets-anders" } },
+  theme: { v: 1, id: "mijn-thema", name: "<b>Nacht</b>", mode: "light", builtIn: true, tokens: { panel: "#112233", ink: "red", accent: "url(javascript:x)", onbekend: "#ffffff" } },
+});
+check("thema mee, naam platte tekst, alleen kleuren als #hex", themed?.theme, { v: 1, id: "mijn-thema", name: "Nacht", mode: "light", tokens: { panel: "#112233" } });
+check("de indeling wijst naar het meegegeven thema", themed?.workspace.layout.theme, "mijn-thema");
+check("thema met een slecht id valt weg", cleanSharedPayload({ ...good, theme: { v: 1, id: "../x", name: "a", mode: "dark", tokens: {} } })?.theme, undefined);
+check("ingebouwd thema alleen als id", cleanSharedPayload({ ...good, workspace: { ...good.workspace, layout: { ...layout, theme: "ohmydaw-dark" } } })?.workspace.layout.theme, "ohmydaw-dark");
+check("onzin als thema-id in de indeling valt weg", cleanSharedPayload({ ...good, workspace: { ...good.workspace, layout: { ...layout, theme: "<script>" } } })?.workspace.layout.theme, undefined);
+
 // ---------------------------------------------------------------- naam, uitleg, preview
 check("naam en uitleg schoon", cleanShareMeta({ name: " <i>Mijn</i> setup ", about: "Voor [VO](http://x)\nmet links", looksLike: "protools" }), { name: "Mijn setup", about: "Voor VO\nmet links", looksLike: "protools" });
 check("lege naam geweigerd", cleanShareMeta({ name: "<b></b>" }), null);

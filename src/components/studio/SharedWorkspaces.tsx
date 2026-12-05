@@ -13,6 +13,7 @@ import { WS } from "@/i18n/workspaceShare";
 import { COMMENT_MAX, LOOK_NAMES, LOOKS, looksFromTemplate, NAME_MAX, ABOUT_MAX, type LooksLike, type SharedPayload, type SharedPreview, previewOf } from "@/lib/workspaceShare";
 import { currentPayload, keepTry, revertTry, saveShared, tryShared, useTrying } from "@/lib/sharedTry";
 import { TEMPLATES, type TemplateId } from "@/lib/hotkeys";
+import { BUILT_IN_THEMES } from "@/lib/themes";
 import { WorkspacePreview } from "./WorkspacePreview";
 import { Select } from "./Select";
 import { askConfirm, askText } from "./Dialog";
@@ -241,6 +242,8 @@ function parts(p: SharedPayload | null): string[] {
   const out = [WS.partLayout, WS.partToolbar, WS.partHeaders, WS.partView];
   if (p.keys) out.push(WS.partKeys(TEMPLATES[p.keys.template]?.name ?? p.keys.template));
   if (p.mouse) out.push(WS.partMouse);
+  if (p.theme) out.push(WS.partTheme(p.theme.name));
+  else if (p.workspace.layout.theme) out.push(WS.partTheme(BUILT_IN_THEMES.find((t) => t.id === p.workspace.layout.theme)?.name ?? p.workspace.layout.theme));
   return out;
 }
 

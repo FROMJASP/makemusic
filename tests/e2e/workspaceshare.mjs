@@ -18,9 +18,9 @@ async function account(name) {
 }
 
 /** Een studio met een nieuw project, ingelogd als `who`, met een eigen indeling vooraf. */
-async function studio(who, layout) {
+async function studio(who, layout, themes = []) {
   const s = await open({
-    init: `(() => { if (!sessionStorage.getItem("wsinit")) { sessionStorage.setItem("wsinit", "1"); localStorage.removeItem("ohmydaw-ws-try"); ${layout ? `localStorage.setItem("ohmydaw-layout", ${JSON.stringify(JSON.stringify(layout))});` : `localStorage.removeItem("ohmydaw-layout");`} } })()`,
+    init: `(() => { if (!sessionStorage.getItem("wsinit")) { sessionStorage.setItem("wsinit", "1"); localStorage.removeItem("ohmydaw-ws-try"); localStorage.setItem("ohmydaw-themes", ${JSON.stringify(JSON.stringify(themes))}); ${layout ? `localStorage.setItem("ohmydaw-layout", ${JSON.stringify(JSON.stringify(layout))});` : `localStorage.removeItem("ohmydaw-layout");`} } })()`,
   });
   const u = new URL(BASE);
   await s.ctx.addCookies([{ name: "mm_session", value: who.token, domain: u.hostname, path: "/" }]);
@@ -48,7 +48,8 @@ const b = await account("Bob");
 const errors = [];
 try {
   // ---- A deelt
-  const A = await studio(a, { v: 1, rev: 3, left: ["tracks"], right: [], headers: "left" });
+  const NACHT = { v: 1, id: "nacht-test", name: "Nacht", mode: "light", tokens: { panel: "#d0e0f0" } };
+  const A = await studio(a, { v: 1, rev: 3, left: ["tracks"], right: [], headers: "left", theme: "nacht-test" }, [NACHT]);
   errors.push(...A.errors);
   ok(!(await A.p.locator(".edit.hdr-right").count()), "A: spoorkoppen links");
   await viewItem(A.p, "Share this workspace…");
@@ -60,6 +61,7 @@ try {
   const [row] = await sql`select id, data from shared_workspaces where user_id = ${a.id}`;
   ok(row?.data?.workspace?.layout?.headers === "left", "A: bewaard met koppen links");
   ok(row?.data?.keys?.template, "A: sneltoetsen mee");
+  ok(row?.data?.theme?.id === "nacht-test" && row?.data?.workspace?.layout?.theme === "nacht-test", "A: eigen thema mee", JSON.stringify(row?.data?.theme));
   await A.ctx.close();
 
   // Een reactie met HTML van iemand anders (via de API).
@@ -88,6 +90,9 @@ try {
   await B.p.waitForTimeout(800);
   ok(!(await B.p.locator(".edit.hdr-right").count()), "B: Try zet de koppen links");
   ok(await B.p.locator(".swsbar").count(), "B: balk met Keep en Revert");
+  const themesB = () => B.p.evaluate(() => JSON.parse(localStorage.getItem("ohmydaw-themes") ?? "[]").map((t) => t.id));
+  ok((await themesB()).includes("nacht-test"), "B: Try zet het thema bij de eigen thema's");
+  ok((await B.p.evaluate(() => document.documentElement.dataset.theme)) === "light", "B: en het thema staat aan");
   await B.p.reload({ waitUntil: "networkidle" });
   await B.p.waitForSelector(".edit", { timeout: 30000 });
   await B.p.waitForSelector(".swsbar", { timeout: 5000 }).catch(() => {});
@@ -96,6 +101,8 @@ try {
   await B.p.waitForTimeout(800);
   ok(await B.p.locator(".edit.hdr-right").count(), "B: Revert zet de koppen terug");
   ok(!(await B.p.locator(".swsbar").count()), "B: balk weg");
+  ok(!(await themesB()).includes("nacht-test"), "B: Revert haalt het thema weer weg");
+  ok((await B.p.evaluate(() => document.documentElement.dataset.theme)) !== "light", "B: en het oude thema staat weer aan");
 
   await viewItem(B.p, "Browse shared workspaces…");
   await B.p.locator(".sws .xseg button", { hasText: "New" }).click();

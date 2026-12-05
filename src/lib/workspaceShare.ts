@@ -9,6 +9,7 @@ import { cleanLayout, type Layout } from "./layout";
 import { ALL_OFF, strip, type RulerId, type Workspace, type WorkspaceStudio } from "./workspaceClean";
 import { COMMANDS, isKeyName, type Bindings, type CommandId, type TemplateId } from "./hotkeys";
 import { cleanMouse, type MouseMods } from "./mouseMods";
+import { cleanTheme, type Theme } from "./themeClean";
 
 /** Hoe groot het schoongemaakte object hoogstens is (JSON-tekens). */
 export const MAX_SHARED_BYTES = 32 * 1024;
@@ -36,6 +37,11 @@ export interface SharedPayload {
   keys?: { template: TemplateId; bindings: Bindings };
   /** Muis per handeling. */
   mouse?: MouseMods;
+  /**
+   * Een eigen thema (docs/themes.md), als `layout.theme` ernaar wijst. Een ingebouwd thema gaat alleen als id mee
+   * (`layout.theme`); het uiterlijk (`layout.look`) zit al in de indeling.
+   */
+  theme?: Theme;
 }
 
 /** Wat de galerij per kaart krijgt om de indeling te tekenen (geen `data`). */
@@ -128,7 +134,7 @@ export function comboValid(k: string): boolean {
  */
 export function cleanSharedPayload(x: unknown): SharedPayload | null {
   if (!x || typeof x !== "object" || Array.isArray(x)) return null;
-  const o = x as { workspace?: unknown; keys?: unknown; mouse?: unknown };
+  const o = x as { workspace?: unknown; keys?: unknown; mouse?: unknown; theme?: unknown };
   if (!o.workspace || typeof o.workspace !== "object") return null;
   const w = o.workspace as Partial<Workspace>;
   const layout = strip(cleanLayout(w.layout) as Layout);
@@ -157,6 +163,13 @@ export function cleanSharedPayload(x: unknown): SharedPayload | null {
     out.keys = { template, bindings: cleanBindings(k.bindings) };
   }
   if (o.mouse && typeof o.mouse === "object") out.mouse = cleanMouse(o.mouse);
+  const raw = cleanTheme(o.theme);
+  const theme = raw && plainText(raw.name, 60) ? { ...raw, name: plainText(raw.name, 60) } : null;
+  if (theme) {
+    out.theme = theme;
+    // De indeling wijst naar het meegegeven thema; anders klopt hij niet bij wie hem toepast.
+    out.workspace.layout = { ...out.workspace.layout, theme: theme.id };
+  }
   return JSON.stringify(out).length <= MAX_SHARED_BYTES ? out : null;
 }
 

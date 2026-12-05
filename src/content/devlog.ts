@@ -14,6 +14,14 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.217.0",
+    title: "Shared workspaces bring their colors",
+    items: [
+      "A shared workspace now includes its theme and look. If someone made their own theme, it comes along: Try shows it right away, Revert takes it away again, Keep adds it to your themes. Your own themes are never overwritten.",
+    ],
+  },
+  {
+    date: "2026-12-05",
     version: "0.216.0",
     title: "A tuner that is always there",
     items: [

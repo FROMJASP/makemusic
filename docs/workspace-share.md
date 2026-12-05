@@ -17,7 +17,8 @@ Alleen tekst (JSON), een paar KB. Nooit geluid, nooit een project, nooit iets pe
 | Luidheidsdoel van de export | `Workspace.loudness` | getallen begrensd |
 | Sneltoetsen: template en toetsen per commando | `HotkeySet` | alleen bestaande commando's, alleen toetsen die `comboValid` kent |
 | Muis per handeling | `MouseMods` | `cleanMouse` |
-| Thema en uiterlijk (later, sessie themes-look) | `theme` | wordt pas meegenomen als die sessie een `cleanTheme` heeft; tot dan valt het eraf |
+| Thema: `layout.theme` (id) en het uiterlijk `layout.look` | `Layout` | `cleanLayout` (nieuwe velden van de indeling, zoals `opens`, gaan zo vanzelf mee) |
+| Een eigen thema als hele object (alleen als `layout.theme` ernaar wijst; een ingebouwd gaat als id) | `Theme` | `cleanTheme` (alleen `#hex`-kleuren van bekende tokens), naam via `plainText`; `layout.theme` wordt het id ervan |
 
 Alles gaat bij het delen en op de server door `cleanSharedPayload` (`src/lib/workspaceShare.ts`, zonder React, dus
 scherm en server dezelfde regels). Die bouwt een nieuw object uit een vaste lijst velden: onbekende sleutels vallen
@@ -85,3 +86,9 @@ Volgorde van uitrollen: de migratie op prod, dev en de mini-DB, pas daarna de co
 - Headless `tests/e2e/workspaceshare.mjs` tegen een draaiende server met de mini-DB: delen, galerij, stemmen (twee
   keer telt één), reageren met HTML (komt terug als tekst), melden, verbergen, Try en Revert, en uploads met een
   script of 1 MB die geweigerd worden.
+
+## Thema bij toepassen
+
+Try en Save zetten een meegegeven thema bij je eigen thema's (`adoptTheme` in sharedTry.ts). Heb je al een thema met
+dat id met andere kleuren, dan krijgt het gedeelde een nieuw id: nooit iets van jou overschrijven. Revert haalt thema's
+weg die Try erbij zette; Keep houdt alleen het thema dat in gebruik is.

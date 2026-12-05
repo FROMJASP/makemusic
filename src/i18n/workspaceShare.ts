@@ -28,6 +28,7 @@ export const WS = {
   partView: "Rulers, grid, Click",
   partKeys: (t: string) => `Keys (${t})`,
   partMouse: "Mouse",
+  partTheme: (t: string) => `Theme (${t})`,
   comments: "Comments",
   noComments: "No comments yet.",
   commentPh: "Say what you like about it",
