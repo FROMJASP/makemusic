@@ -8,6 +8,7 @@
 
 import { MouseMappings } from "./MouseMappings";
 import { ScriptsSection } from "./ScriptsSection";
+import { RadialSection } from "./RadialSettings";
 import { AppMenu } from "./AppMenu";
 import { Select } from "./Select";
 import { askConfirm, DialogHost } from "./Dialog";
@@ -722,6 +723,7 @@ export function HotkeysPanel({ s }: { s: StudioDict }) {
         ))}
         <MidiMappings s={s} />
         <MouseMappings mac={api.mac} />
+        <RadialSection s={s} api={api} />
         <ScriptsSection mac={api.mac} commandFor={api.commandFor} cmdName={(c) => s.cmds[c]} />
         <section>
           <h3>{s.cmdGroups.fixed}</h3>

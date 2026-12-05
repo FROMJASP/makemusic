@@ -256,6 +256,8 @@ import { askSaveTemplate } from "./saveTemplate";
 import { exportDawprojectNow } from "./DawprojectImport";
 import { DAWP } from "@/i18n/dawproject";
 import { CAP } from "@/i18n/capture";
+import { RadialMenu, openRadial, radialPoint, radialTarget, type RadialWhere } from "./RadialMenu";
+import { fileSec } from "@/lib/regions";
 import { captureNames, captureRange as captureParts, captureRegion, clipPart, clipUsed, makeClips, suggestName } from "@/lib/capture";
 import { addSendMenu, sendMenu, type SendOp, type SendView } from "./sendMenu";
 import { ALL_KEYS, keyFromId, keyId } from "@/lib/keys";
@@ -4630,6 +4632,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     editRegions(trackId, (list, d) => place(list, { id: crypto.randomUUID(), takeId, start, offset, length, fadeIn: 0, fadeOut: 0 }, regionTime(d, takesRef.current)), [], "Place clip");
     setSelected(trackId);
   }
+  /** Radial menu: is er een tijdselectie, en welke region ligt onder de muis (anders de gekozen region)? */
+  const radialWhere: RadialWhere = (x, y) => {
+    const lane = document.elementFromPoint(x, y)?.closest<HTMLElement>(".lane.trk[data-track]");
+    const tl = lane?.querySelector<HTMLElement>(":scope > .tl");
+    const tid = lane?.dataset.track;
+    if (tl && tid && !lane!.classList.contains("special")) {
+      const bar = (x - tl.getBoundingClientRect().left) / barW;
+      const r = regionsOf(dataRef.current, takesRef.current, tid, firstTrackId).find((q) => q.start <= bar && regionEnd(q, rtime) > bar);
+      if (r) return { selection: !!sel, region: { trackId: tid, id: r.id } };
+    }
+    return { selection: !!sel, region: selRegion };
+  };
   /** Een take of een clip uit Capture bij een id uit de Clips (slepen): de clip als take met zijn eigen id. */
   const clipTakeOf = (id: string): Take | undefined => takesRef.current.find((t) => t.id === id) ?? capTakes.find((t) => t.id === id);
   /**
@@ -6337,6 +6351,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       musicalTyping: () => setTypingOn((v) => !v),
       captureMidi: () => void captureMidi(),
       capture: () => void captureSelection(),
+      radialMenu: () => openRadial(),
       joinRegions: () => void joinSelected(),
       trimToSelection: () => trimToSelection(),
       insertTime: () => void timeEdit("insert"),
@@ -8355,6 +8370,46 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     handlers["view:headers"] = () => setHeadCustom(true);
     handlers["view:toolbar"] = () => setTbCustom(true);
     handlers["rec:armFollows"] = () => setArmFollows((v) => !v);
+    // Radial menu (RadialMenu.tsx): handelingen op de region waar het voor openging, anders de gekozen region.
+    const rgn = () => {
+      const t = radialTarget() ?? selRegion;
+      const r = t ? regionsOf(data, takes, t.trackId, firstTrackId).find((x) => x.id === t.id) : undefined;
+      return t && r ? { trackId: t.trackId, r } : null;
+    };
+    const fadeTo = (kind: "in" | "out") => () => {
+      const x = rgn();
+      if (!x) return;
+      const end = regionEnd(x.r, rtime);
+      // Tot de cursor als die in de region staat (zoals Pro Tools), anders een halve seconde.
+      const inside = cursor > x.r.start + 1e-6 && cursor < end - 1e-6;
+      const len = !inside ? Math.min(0.5, x.r.length / 2) : kind === "in" ? fileSec(rtime, x.r, x.r.start, cursor) : fileSec(rtime, x.r, cursor, end);
+      editRegions(x.trackId, (l) => l.map((y) => (y.id !== x.r.id ? y : kind === "in" ? setFades(y, len, y.fadeOut) : setFades(y, y.fadeIn, len))), [], kind === "in" ? "Fade in" : "Fade out");
+    };
+    const proc = (label: string) => () => {
+      const x = rgn();
+      const it = x && processItems(x.trackId, x.r).find((i) => "label" in i && i.label === label);
+      if (!it || !("onClick" in it)) return;
+      if (it.disabled) return setNotice(it.hint ?? OFFLINE.needsApp);
+      void it.onClick();
+    };
+    const menuAt = (items: (x: { trackId: string; r: Region }) => MenuItem[]) => () => {
+      const x = rgn();
+      if (!x) return;
+      const p = radialPoint();
+      ctx.open({ preventDefault() {}, stopPropagation() {}, currentTarget: null, type: "click", clientX: p.x, clientY: p.y, timeStamp: performance.now() } as unknown as React.MouseEvent, items(x));
+    };
+    handlers["region:fadeIn"] = fadeTo("in");
+    handlers["region:fadeOut"] = fadeTo("out");
+    handlers["region:normalize"] = proc(OFFLINE.normalize);
+    handlers["region:gain"] = proc(OFFLINE.gain);
+    handlers["region:reverse"] = proc(OFFLINE.reverse);
+    handlers["region:stripSilence"] = proc(OFFLINE.stripSilence);
+    for (const [id, kind] of [["region:toMidi", "melody"], ["region:toMidiDrums", "drums"], ["region:toMidiChords", "chords"]] as const) handlers[id] = () => {
+      const x = rgn();
+      if (x) void convertToMidi(x.trackId, x.r, kind);
+    };
+    handlers["region:fx"] = menuAt((x) => regionFxItems(x.trackId, x.r));
+    handlers["region:menu"] = menuAt((x) => regionMenu(x.trackId, x.r));
     setMenuOwner("studio", handlers, {
       "cmd:loop": loop,
       "cmd:click": click,
@@ -10253,6 +10308,7 @@ tb("grid") && (
       <RazorLayer areas={razor} barW={barW} snap={(b) => (grid ? tmap.snap(b, grid) : b)} onChange={setRazor} onMove={(dBars, dRows, copy) => void razorAct("move", { dBars, dRows, copy })} keyOf={razorKey} enabled={view === "edit"} />
       {markerListOpen && <MarkerList markers={markers} current={markerNow} where={(at) => ({ bbt: formatBbt(at, tmap), time: formatMinSec(at, tmap) })}
         onGo={goMarker} onAdd={addMarkerHere} onRename={(m) => void renameMarker(m)} onMenu={(e, m) => ctx.open(e, markerItems(m))} onClose={() => setMarkerListOpen(false)} />}
+      <RadialMenu s={s} hot={hot} where={radialWhere} onRegion={(t) => { setSelected(t.trackId); setSelRegion(t); }} onNotice={setNotice} />
       {paletteOpen && (
         <CommandPalette
           placeholder={PALETTE.search}

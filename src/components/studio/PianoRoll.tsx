@@ -10,6 +10,7 @@
 // bij loslaten gaat er één wijziging naar het project (één stap voor undo).
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { dropMenuOwner, setMenuOwner } from "@/lib/appMenu";
 import type { StudioDict } from "@/i18n/studio";
 import type { TrackSpec } from "@/lib/song";
 import { BEATS_PER_BAR, isBlackKey, noteId, pitchName, type MidiClip, type Note } from "@/lib/midi";
@@ -785,6 +786,38 @@ export function PianoRoll({
   };
 
   const marquee = drag?.mode === "marquee" ? { left: Math.min(drag.x, drag.cx), top: Math.min(drag.y, drag.cy), width: Math.abs(drag.cx - drag.x), height: Math.abs(drag.cy - drag.y) } : null;
+  // Radial menu (RadialMenu.tsx): handelingen op de gekozen noten (zonder keuze meestal alle noten van het blok).
+  const transpose = (n: number) => edit((l, ids) => l.map((x) => (!ids.has(x.id) ? x : { ...x, pitch: keySnap && Math.abs(n) === 1 ? stepInKey(x.pitch, n, keyAtBeat(keys, x.start)) : Math.max(0, Math.min(127, x.pitch + n)) })), true);
+  const stamp = (kind: "triad" | "seventh" | "power") => edit((l, x) => stampChords(l, x, kind, (b) => keyAtBeat(keys, b)), true);
+  const rollActs: Record<string, () => void> = {
+    "roll:quantize": () => doQuantize(false),
+    "roll:quantizeStart": () => doQuantize(true),
+    "roll:legato": () => edit(legatoNotes, true),
+    "roll:chord": () => stamp("triad"),
+    "roll:seventh": () => stamp("seventh"),
+    "roll:power": () => stamp("power"),
+    "roll:up": () => transpose(1),
+    "roll:down": () => transpose(-1),
+    "roll:octUp": () => transpose(12),
+    "roll:octDown": () => transpose(-12),
+    "roll:duplicate": () => edit((l, ids) => duplicateNotes(l, ids, step), true),
+    "roll:join": () => edit(joinNotes, true),
+    "roll:chop": () => edit((l, ids) => chopNotes(l, ids, step), true),
+    "roll:mute": () => edit(toggleMute),
+    "roll:reverse": () => edit(reverseNotes, true),
+    "roll:invert": () => edit(invertNotes, true),
+    "roll:flam": () => edit((l, ids) => flamNotes(l, ids, step / 4), true),
+    "roll:delete": () => void (sel.size && doDelete()),
+  };
+  const rollRef = useRef(rollActs);
+  useEffect(() => {
+    rollRef.current = rollActs;
+  });
+  useEffect(() => {
+    setMenuOwner("roll", Object.fromEntries(Object.keys(rollRef.current).map((id) => [id, () => rollRef.current[id]?.()])));
+    return () => dropMenuOwner("roll");
+  }, []);
+
   const color = track.color ?? "var(--hl)";
 
   return (

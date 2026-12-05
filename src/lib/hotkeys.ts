@@ -52,6 +52,7 @@ export const COMMANDS = [
   { id: "sessionView", group: "windows" },
   { id: "analyzer", group: "windows" },
   { id: "commandPalette", group: "windows" },
+  { id: "radialMenu", group: "windows" },
   { id: "markerList", group: "windows" },
   { id: "customizeLayout", group: "windows" },
   { id: "showHidden", group: "windows" },
@@ -154,7 +155,7 @@ const CODE_NAMES: Record<string, string> = {
   ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right",
   Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", Insert: "Insert",
   Equal: "=", Minus: "-", BracketLeft: "[", BracketRight: "]", Comma: ",", Period: ".",
-  Slash: "/", Semicolon: ";", Quote: "'", Backquote: "`", Backslash: "\\",
+  Slash: "/", Semicolon: ";", Quote: "'", Backquote: "`", Backslash: "\\", IntlBackslash: "§",
   NumpadMultiply: "Num*", NumpadDivide: "Num/", NumpadAdd: "Num+", NumpadSubtract: "Num-",
   NumpadDecimal: "Num.", NumpadEnter: "NumEnter", NumpadComma: "Num,",
 };
@@ -295,7 +296,9 @@ export type TemplateId = "makemusic" | "protools" | "logic" | "ableton" | "cubas
  */
 type Raw = Partial<Record<CommandId, string | string[]>>;
 /** Wat elke template gemeen heeft: Voorkeuren onder Mod+, en wissen met Delete en Backspace, zoals op elk systeem. */
-const COMMON: Raw = { preferences: "Mod+,", clear: ["Delete", "Backspace"], undo: "Mod+Z", redo: "Mod+Shift+Z", undoHistory: "Mod+Alt+Z", copy: "Mod+C", paste: "Mod+V", mapping: "Mod+K", emoji: "Mod+Alt+E" };
+const COMMON: Raw = { preferences: "Mod+,", clear: ["Delete", "Backspace"], undo: "Mod+Z", redo: "Mod+Shift+Z", undoHistory: "Mod+Alt+Z", copy: "Mod+C", paste: "Mod+V", mapping: "Mod+K", emoji: "Mod+Alt+E",
+  // Radial menu (RadialMenu.tsx): de toets links van de 1. Op een Mac met een ISO-toetsenbord is dat § (IntlBackslash).
+  radialMenu: ["`", "§"] };
 
 const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
   makemusic: {
@@ -463,7 +466,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 29;
+export const TEMPLATE_REV = 30;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

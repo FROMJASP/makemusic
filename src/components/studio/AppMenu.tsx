@@ -233,6 +233,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         c("markerList"),
         c("sessionView"),
         c("commandPalette"),
+        c("radialMenu"),
         { id: "view:panel", text: s.viewPanel, accel: keyOf("togglePanel"), check: true },
         { id: "view:capture", text: s.captureShow, check: true },
         c("showHidden"),

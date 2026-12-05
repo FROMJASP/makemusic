@@ -25,6 +25,7 @@ import { CursorPicker } from "./CursorPicker";
 import { CURSOR_PICKER } from "@/lib/cursor";
 import { announceMenu, onOtherMenu } from "@/lib/menus";
 import { HotkeysPanel, useHotkeys } from "./Hotkeys";
+import { RadialPrefsRow } from "./RadialSettings";
 import { comboOf, type CommandId } from "@/lib/hotkeys";
 
 type WindowId = "tuner" | "triads" | "engine" | "prefs" | "hotkeys" | "remote";
@@ -265,6 +266,7 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
                 <div className="prefs">
                   <UpdateSettings />
                   {/* Indeling staat onder View > Customize layout, niet hier (Jasper, 1-12-2026). */}
+                  <RadialPrefsRow keyLabel={hot.label("radialMenu")} />
                   {CURSOR_PICKER && <CursorPicker s={s} />}
                   <p className="src">
                     OhMyDAW · <a href={SOURCE_URL}>{s.sourceCode}</a> · <a href={DISCORD_URL}>Discord</a> · AGPL-3.0

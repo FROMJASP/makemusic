@@ -1577,6 +1577,15 @@ nooit een tweede.
   lengte, naam), de tijdlijn blijft. In de lijst een kopie van de take met de id van de clip (`capTakes`, rondje
   `.cldot.cap`); slepen en Enter gaan via `clipTakeOf`/`placeTakeAt`, dat met `clipPart` het stuk neemt. Rechtsklik
   "Remove from Clips". Rekenwerk `src/lib/capture.ts` (`verify-capture.ts`), test `tests/e2e/capture.mjs`.
+- **Radial menu** (5-12-2026, Jasper: niet alle handelingen en sneltoetsen hoeven te onthouden; alles in `docs/radial.md`):
+  pie menu zoals Blender. Commando `radialMenu`, standaard `` ` `` en `§` (`IntlBackslash`) in elke set (TEMPLATE_REV 30):
+  vasthouden, naar een vak, loslaten voert uit; kort tikken laat het open (pijltjes, Enter, klik); "More" is een tweede
+  ring; elk vak toont zijn sneltoets; vast vak onderaan "Turn off radial menu", weer aan in Preferences (ook de zijknop
+  van de muis als keuze; de middelste knop blijft schuiven). Inhoud per plek (`placeOf`: piano roll, selectie, region,
+  playhead), per sneltoetsenset in te delen in het sneltoetsenvenster (`RadialSettings.tsx`, `ohmydaw-radial`). Vakken
+  zijn ids uit het menuregister: `cmd:*`, `region:*` (EditWindow, bij de menuhandlers, doel `radialTarget()`), `roll:*`
+  (PianoRoll.tsx). Rekenwerk `src/lib/radial.ts` (`verify-radial.ts`), component `RadialMenu.tsx` (`radial.css`), in
+  EditWindow alleen `<RadialMenu>`, `radialWhere` en de `region:*`-handlers. Test `tests/e2e/radial.mjs`.
 - **Undo History, sporen vastzetten, samen hernoemen** (3-12-2026, alles in `docs/undo.md`). **Undo History**: Edit >
   Undo History (macOS-menu en Edit-menu in het venster), Mod+Alt+Z (Logic: Alt+Z), `UndoHistory.tsx`; klik een stap en
   je springt erheen (`jump` in `src/lib/undoHistory.ts`, waar ook `History`, `remember`, `step` staan). `update(fn, label?)`

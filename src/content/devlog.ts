@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.209.0",
+    title: "Radial menu: hold a key, point, release",
+    items: [
+      "Hold the key left of 1 (` or §), move the mouse towards an action and let go. You don't need to remember every shortcut: each slot shows its own, so you learn them along the way. Tap the key instead and the menu stays open: pick with the mouse or the arrow keys and press Enter.",
+      "What's in it depends on where you are: with a time selection you get Split, Capture, Trim, Duplicate, Delete and Loop; on a region the fades, Normalize, Transpose, To MIDI and Region FX; in the piano roll Quantize, Legato, chords and transpose. More opens a second ring.",
+      "Make it your own in Keyboard shortcuts, per shortcut set, and change the key there too. The bottom slot turns the menu off; turn it on again in Setup > Preferences, where you can also let the side button of your mouse open it.",
+    ],
+    media: [{ src: "/devlog/radial.jpg", alt: "The radial menu over a time selection with Capture highlighted" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.208.0",
     title: "Capture: a selection becomes a clip",
     items: [
