@@ -272,7 +272,7 @@ export interface StudioState {
   mute?: Record<string, boolean>;
   solo?: Record<string, boolean>;
   view?: "edit" | "mix";
-  tab?: "theory" | "key" | "song" | "challenge" | "files";
+  tab?: "theory" | "key" | "song" | "challenge" | "files" | "clips";
   openTakes?: Record<string, boolean>;
   /** Per spoor (of `__master`) welke automationlijn open staat. */
   autoLanes?: Record<string, string>;

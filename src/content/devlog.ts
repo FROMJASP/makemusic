@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.210.0",
+    title: "Clips in the Browser, colored labels for favorites",
+    items: [
+      "Clips now lives in the Browser, with everything it could do in the side panel: rename, preview, show only what is not on the timeline, the list of regions, captured clips and selecting more than one.",
+      "Give samples, instruments, effects, plug-ins and clips a colored label, like Collections in Ableton: right-click and pick a color, or press 1 to 7 (0 clears). Each label you use gets its own place at the top of the Browser; right-click it to rename it. Labels follow your account to other computers.",
+      "Sample folders no longer have a small × that is easy to hit by accident. Right-click a folder to show it in Finder or Explorer, rescan it, or remove it from the Browser, with Undo.",
+    ],
+    media: [{ src: "/devlog/browser-labels.jpg", alt: "The Browser with three labels at the top and the label colors in the menu of a clip" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.209.0",
     title: "Radial menu: hold a key, point, release",
     items: [

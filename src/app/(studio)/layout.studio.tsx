@@ -5,6 +5,7 @@ import "./studio.css";
 import "./midi.css";
 // Hier en niet in RegionClip: verify:theory laadt RegionClip (zoneAt) zonder CSS.
 import "@/components/studio/regions.css";
+import "@/components/studio/collections.css";
 import { HotkeysProvider } from "@/components/studio/Hotkeys";
 import { StaticShell } from "@/components/studio/StaticStudio";
 import { CarryOver } from "@/components/studio/CarryOver";

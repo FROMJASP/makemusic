@@ -170,6 +170,45 @@ export async function removeRoot(id: string): Promise<void> {
   await runIn("folders", "readwrite", (s) => s.delete(id)).catch(() => {});
 }
 
+/** "Show in Finder/Explorer": alleen een map van schijf (de app). */
+export const canReveal = (id: string) => disks.has(id);
+export async function revealRoot(id: string): Promise<void> {
+  const abs = disks.get(id);
+  if (abs) await call("samples_reveal", { path: abs }).catch(() => {});
+}
+
+// Weghalen met Undo (Jasper, 5-12-2026: "per ongeluk kwijt"): eerst alleen verborgen, pas na
+// de melding echt vergeten. Wat nog wacht staat in localStorage, zodat het na sluiten van de
+// app bij de volgende keer alsnog gebeurt.
+const PENDING = "ohmydaw-sample-roots-removed";
+export function pendingRemovals(): string[] {
+  try {
+    const l = JSON.parse(localStorage.getItem(PENDING) ?? "[]");
+    return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function setPending(l: string[]) {
+  try {
+    localStorage.setItem(PENDING, JSON.stringify(l));
+  } catch {
+    // geldt dan alleen nu
+  }
+}
+export function hideRoot(id: string) {
+  setPending([...pendingRemovals().filter((x) => x !== id), id]);
+}
+export function unhideRoot(id: string) {
+  setPending(pendingRemovals().filter((x) => x !== id));
+}
+/** Wat verborgen is echt vergeten (na de melding, of bij de volgende start). */
+export async function finishRemovals(only?: string): Promise<void> {
+  const list = pendingRemovals();
+  for (const id of list) if (!only || id === only) await removeRoot(id);
+  setPending(only ? list.filter((x) => x !== only) : []);
+}
+
 /** Mag de browser in deze map kijken? Na herladen is het antwoord vaak "prompt". */
 export async function access(id: string, ask = false): Promise<PermState> {
   if (disks.has(id)) return "granted";

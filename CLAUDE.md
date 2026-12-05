@@ -1540,6 +1540,13 @@ nooit een tweede.
   (`src-tauri/src/samples.rs`, `samples_*`, `sample-roots.json`, alleen binnen gekozen mappen); Chrome/Edge onthouden de
   map (File System Access, vak `folders`), elders een gewoon mapvenster voor deze sessie. Files staat niet meer in het
   zijpaneel (een bewaard tabblad `files` opent Clips). Test: `.qa-out/site/browser.mjs` (`BASE=` voor een andere server).
+- **Browser, ronde 2** (5-12-2026, app 0.210.0, in `docs/browser.md`): Clips is de hele `ClipsList` (met het zoekveld van
+  de Browser, `query`/`onType`). Samplemappen zonder kruisje: rechtsklik Show in Finder/Explorer (`samples_reveal`),
+  Rescan, Remove from Browser (eerst verborgen, melding met Undo `actNote` in EditWindow, na 12 s of bij de volgende start
+  echt weg: `hideRoot`/`finishRemovals`). **Favorieten** zoals Collections van Ableton: zeven labels (`collectionClean.ts`,
+  ook op de server; `collections.ts`), rechtsklik of 1 tot 7 (0 alles weg), een plek per gebruikt label (rechtsklik
+  hernoemt); per computer `ohmydaw-collections`, met een account `users.prefs.collections` (nieuwste per ding en label
+  wint, weghalen blijft als merkteken). Test: `verify-collections.ts`, `tests/e2e/browser.mjs`.
 - **Notes, teleprompter en emoji overal** (4-12-2026, app 0.85.0, alles in `docs/notes.md`; Jasper: lyrics en scripts in een
   scherm "zoals inspector of als aparte scherm(en)", "notion achtige tekst editor", "je moet emojis overal kunnen gebruiken").
   Vijfde paneel `notes` (rechts, `toggleNotes` Mod+Alt+N, Logic Mod+Alt+P, TEMPLATE_REV 12, View en `view:notes`), in Edit en
@@ -1560,8 +1567,9 @@ nooit een tweede.
   `stt_transcribe`; voortgang en stoppen via statics). Model `ggml-base.bin` (meertalig, 148 MB) bij eerste gebruik naar
   `<app cache>/models`, nooit in git. Zinnen naar de notitie `transcript` met `attrs.at` (`src/lib/stt.ts`,
   `verify-stt.ts`), `SttProgress.tsx` met Annuleren. Proef met een echt model: `--example try -- <wav>`.
-- **Clips** (3-12-2026, Jasper: "een scherm met alle opnames gemaakt in de sessie zoals Pro Tools"): tab CLIPS
-  in het zijpaneel (`ClipsList.tsx`, rijen `clipRows` in EditWindow): alle takes (niet `removedTakes`), nieuwste
+- **Clips** (3-12-2026, Jasper: "een scherm met alle opnames gemaakt in de sessie zoals Pro Tools"): sinds 0.210.0
+  alleen in de Browser, plek Clips (de tab CLIPS in het zijpaneel is weg; een bewaarde tab `clips` opent de Browser op
+  Clips, `browserGoTo`). De lijst (`ClipsList.tsx`, rijen `clipRows` in EditWindow): alle takes (niet `removedTakes`), nieuwste
   bovenaan, spoor en lengte, gedimd als hij nergens op de tijdlijn ligt (teller ernaast filtert die), rood als het
   geluid hier ontbreekt. Pijltje of spatie luistert voor (`playTake`), slepen naar een spoor (`TAKE_DRAG`, drop op
   `.tl`) of dubbelklik/Enter (geselecteerd spoor, cursor) legt de hele take neer via `placeTakeAt` (zelfde take,

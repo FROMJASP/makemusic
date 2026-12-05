@@ -15,7 +15,8 @@ panelen weg en neemt geen nieuwe op). Het template Ableton zet de browser links.
 
 | Plek | Inhoud | Erin zetten |
 |---|---|---|
-| Clips | de takes van dit project (`clipRows`, dezelfde als de Clips-lijst) | `placeTakeAt` op het gekozen spoor bij de cursor |
+| labels | favorieten met dat label (zie Favorieten), alleen labels die iets hebben | zoals de plek waar het vandaan kwam |
+| Clips | de hele Clips-lijst (`ClipsList`): hernoemen, voorluisteren, filter "niet op de tijdlijn", stand "stukken", Capture-clips, meer kiezen | `placeTakeAt` op het gekozen spoor bij de cursor |
 | Instruments | de eigen synth-presets en de drumkit | `setInstrument` / `takeKit` |
 | Audio Effects | EQ, Compressor, Reverb, Delay, Limiter, en onder Voice de-esser, gate, ruisonderdrukking, stemketen | `editInserts` |
 | Plug-ins | plug-ins van anderen per maker (`groupPlugins`), alleen in de app met plug-ins | `pickPlugin` (instrument of effect, het gekozen formaat) |
@@ -23,6 +24,25 @@ panelen weg en neemt geen nieuwe op). Het template Ableton zet de browser links.
 
 Zoeken (vanaf twee tekens) kijkt overal tegelijk en toont kopjes per bron. Een letter typen in de lijst of bij de
 plekken begint het zoeken.
+
+## Clips (sinds 0.210.0 alleen hier)
+
+Jasper (5-12-2026): "we hebben in sectie panel clips zitten maar kunnen we dat niet gewoon tonen in browser". De tab CLIPS
+in het zijpaneel is weg; de plek Clips toont `ClipsList` zelf, met het zoekveld van de browser (`query`, geen eigen
+veld) en een letter in de lijst begint dat zoeken (`onType`). Een project dat met de tab Clips open bewaard was, opent de
+browser op Clips (`browserGoTo`, eenmalig bij openen in EditWindow). Zoeken (twee tekens of meer) toont clips als gewone
+rijen tussen de rest.
+
+## Favorieten (labels)
+
+Zoals de Collections van Ableton: zeven gekleurde labels (Red, Yellow, Green, Teal, Blue, Purple, Gray), te hernoemen met
+rechtsklik op hun plek. Op samples, instrumenten, effecten, plug-ins en clips: rechtsklik op een rij (bolletjes in het
+menu) of de toetsen 1 tot 7 in de lijst (0 haalt alles weg). Een label met iets erin krijgt bovenaan een eigen plek.
+Regels zonder React in `src/lib/collectionClean.ts` (ook op de server), opslag in `src/lib/collections.ts`: per computer
+in `ohmydaw-collections`, met een account in `users.prefs.collections` (`/api/prefs`). Samenvoegen zonder verlies: per
+label en per ding wint de nieuwste stand (`t`); weghalen laat een merkteken zonder labels staan, zodat het ook op een
+andere computer telt. Hoogstens 5000 dingen. Clips horen bij een project: in een ander project staan ze niet in de plek.
+Test: `scripts/verify-collections.ts` (in `verify:theory`), `tests/e2e/browser.mjs`.
 
 ## Mappen
 
@@ -33,6 +53,11 @@ plekken begint het zoeken.
   `samples_roots`, `samples_list`, `samples_read` (ruwe bytes), `samples_forget`. Code: `src-tauri/src/samples.rs`.
 - `handle` (Chrome, Edge): File System Access, de handle in IndexedDB (`folders`); na herladen eenmaal "Allow access".
 - `list` (andere browsers): een gewoon mapvenster, alleen deze sessie.
+
+Geen kruisje bij een map meer (Jasper: "per ongeluk kwijt"). Rechtsklik op een map: Show in Finder/Explorer (alleen een
+map van schijf, `samples_reveal`), Rescan (`forgetIndex` en de geladen inhoud weg), Remove from Browser. Weghalen
+verbergt eerst (`hideRoot`, `ohmydaw-sample-roots-removed`), de melding rechtsboven heeft Undo; na 12 s, of bij de
+volgende start, wordt hij echt vergeten (`finishRemovals`). De map op schijf blijft altijd staan.
 
 ## Slepen
 

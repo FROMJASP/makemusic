@@ -44,8 +44,8 @@ export interface RegionRow {
   seconds: number;
 }
 
-export function ClipsList({ s, rows, regions, onPlace, onRename, onRenameMany, onGo, openMenu, onRemove }: {
-  s: StudioDict; rows: ClipRow[]; regions: RegionRow[]; onPlace(take: Take): void; onRename(id: string, name: string): void;
+export interface ClipsListProps {
+  rows: ClipRow[]; regions: RegionRow[]; onPlace(take: Take): void; onRename(id: string, name: string): void;
   /** Een clip uit Capture uit de lijst halen (de take blijft). */
   onRemove?(id: string): void;
   /** Meer clips samen hernoemen (Shift- of Cmd/Ctrl-klik kiest er meer). */
@@ -53,12 +53,25 @@ export function ClipsList({ s, rows, regions, onPlace, onRename, onRenameMany, o
   /** Naar een stuk op de tijdlijn: kiezen en in beeld brengen. */
   onGo(r: RegionRow): void;
   openMenu(e: React.MouseEvent, items: MenuItem[]): void;
+}
+
+export function ClipsList({ s, rows, regions, onPlace, onRename, onRenameMany, onGo, openMenu, onRemove, query, onType, menuExtra, dots }: ClipsListProps & {
+  s: StudioDict;
+  /** Zoeken van buiten (de browser): dan geen eigen zoekveld. */
+  query?: string;
+  /** Een letter in de lijst: de browser begint met zoeken. */
+  onType?(ch: string, selected: string | null): void;
+  /** Iets achter de naam (de labels van de browser). */
+  dots?(id: string): React.ReactNode;
+  /** Extra regels onderaan het menu van een clip (labels van de browser). */
+  menuExtra?(id: string): MenuItem[];
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   /** Bestanden (zoals de Clips-lijst van Pro Tools met alleen hele clips) of alle stukken op de tijdlijn. */
   const [mode, setMode] = useState<"files" | "regions">("files");
   const [selR, setSelR] = useState<string | null>(null);
-  const [q, setQ] = useState("");
+  const [ownQ, setQ] = useState("");
+  const q = query ?? ownQ;
   const [sel, setSel] = useState<string | null>(null);
   /** Meer clips gekozen (Shift: reeks, Cmd/Ctrl: erbij); leeg of één is gewoon `sel`. */
   const [multi, setMulti] = useState<string[]>([]);
@@ -100,7 +113,11 @@ export function ClipsList({ s, rows, regions, onPlace, onRename, onRenameMany, o
   const onKey = (e: React.KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement) return;
     const i = shown.findIndex((r) => r.take.id === sel);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (onType && e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      onType(e.key, sel);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       e.stopPropagation();
       const n = shown[Math.max(0, Math.min(shown.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
@@ -133,7 +150,7 @@ export function ClipsList({ s, rows, regions, onPlace, onRename, onRenameMany, o
   return (
     <div className="clipslist" tabIndex={0} ref={listRef} onKeyDown={onKey}>
       <div className="clh">
-        <input className="field clq" placeholder={s.clipsSearch} value={q} onChange={(e) => setQ(e.target.value)} />
+        {query === undefined && <input className="field clq" placeholder={s.clipsSearch} value={q} onChange={(e) => setQ(e.target.value)} />}
         <span className="seg clmode">
           <button className={`b dark ${mode === "files" ? "on" : ""}`} title={s.clipsFiles} onClick={() => setMode("files")}>
             <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><path d="M2 1.5h5l3 3v6H2z" fill="none" stroke="currentColor" strokeWidth="1.2" /></svg>
@@ -214,6 +231,7 @@ export function ClipsList({ s, rows, regions, onPlace, onRename, onRenameMany, o
                   { label: s.clipsListen, disabled: r.missing, onClick: () => void listen(id) },
                   { label: s.clipsRename, hint: "F2", onClick: () => setEditing(id) },
                   ...(r.capture && onRemove ? [{ label: CAP.remove, onClick: () => onRemove(id) }] : []),
+                  ...(menuExtra?.(id) ?? []),
                 ]);
               }}
               onDragStart={(e) => {
@@ -262,6 +280,7 @@ export function ClipsList({ s, rows, regions, onPlace, onRename, onRenameMany, o
               ) : (
                 <span className="clname">{r.take.name}</span>
               )}
+              {dots?.(id)}
               <span className="cltrack">{r.track?.name ?? ""}</span>
               <span className="cllen num">{time(takeSeconds(r.take))}</span>
             </div>

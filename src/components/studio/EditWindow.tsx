@@ -226,7 +226,7 @@ import { MeterRuler, meterGrid, TempoRuler } from "./TempoRulers";
 import { useHotkeys } from "./Hotkeys";
 import { COMMANDS, comboOf, formatCombo, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
-import { Browser } from "./Browser";
+import { Browser, browserGoTo } from "./Browser";
 import { NotesPanel } from "./NotesPanel";
 import { notesOf } from "@/lib/notes";
 import { DEVICE_DRAG, isInstrumentDevice, readDevice, type BrowserDevice } from "@/lib/browserItems";
@@ -234,7 +234,7 @@ import { BROWSER } from "@/i18n/browser";
 import { NOTES } from "@/i18n/notes";
 import { fileAt, SAMPLE_DRAG } from "@/lib/sampleLibrary";
 import { PluginPicker } from "./PluginPicker";
-import { ClipsList, TAKE_DRAG, type ClipRow, type RegionRow } from "./ClipsList";
+import { TAKE_DRAG, type ClipRow, type RegionRow } from "./ClipsList";
 import { historyRows, jump, newHistory, remember, step as historyStep, type History } from "@/lib/undoHistory";
 import { pinFirst, pinOffsets, togglePins } from "@/lib/trackPin";
 import { ED } from "@/i18n/edits";
@@ -927,8 +927,18 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Welk paneel rechts open staat. */
   const [tab, setTab] = useState<"theory" | "key" | "song" | "challenge" | "files" | "clips" | "video">(
     // Files staat sinds 0.69.0 in de browser (een eigen paneel); een project dat daar stond opent op Clips.
-    saved0.tab === "files" ? "clips" : saved0.tab && (saved0.tab !== "challenge" || challenge) ? saved0.tab : challenge ? "challenge" : "theory",
+    // Clips staat sinds 0.210.0 alleen nog in de browser; een project dat daar stond opent de browser op Clips.
+    saved0.tab === "files" || saved0.tab === "clips" ? "theory" : saved0.tab && (saved0.tab !== "challenge" || challenge) ? saved0.tab : challenge ? "challenge" : "theory",
   );
+  useEffect(() => {
+    if ((saved0.tab !== "files" && saved0.tab !== "clips") || follower) return;
+    browserGoTo("clips");
+    const l = layoutNow();
+    if (!l.left.includes("browser") && !l.right.includes("browser")) setLayout(togglePanel(l, "browser"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  /** Een melding met een eigen Undo (een map uit de browser gehaald). */
+  const [actNote, setActNote] = useState<{ text: string; undo(): void } | null>(null);
   /** Welk spoor hernoemd wordt, en waar: in de sporenlijst of in de spoorkop. */
   const [renaming, setRenaming] = useState<{ id: string; at: "side" | "head" } | null>(null);
   const [addMenu, setAddMenu] = useState(false);
@@ -6174,7 +6184,26 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       </div>
       <Browser
         s={s}
-        clips={clipRows}
+        clipsList={{
+          rows: clipRows,
+          regions: regionRows,
+          onPlace: (t) => placeTakeAt(t, selected, cursor),
+          onRemove: (id) => update((d) => void (d.captured = (d.captured ?? []).filter((c) => c.id !== id)), "Remove clip"),
+          openMenu: (e, items) => ctx.open(e, items),
+          onGo: (r) => {
+            if (playing) stop();
+            setView("edit");
+            setSelected(r.trackId);
+            setSelRegion({ trackId: r.trackId, id: r.id });
+            setSel(null);
+            setCursor(r.start);
+            keepInView(r.start);
+          },
+          onRename: (id, name) => renameClips([id], [name]),
+          onRenameMany: (ids) => setRenameMany({ what: "clips", ids }),
+        }}
+        openMenu={(e, items) => ctx.open(e, items)}
+        onNote={setActNote}
         plugins={native && enginePlugins()}
         onAddFile={(f) => !recording && void importFiles([f], selected, cursor)}
         onPlaceClip={(t) => placeTakeAt(t, selected, cursor)}
@@ -10214,7 +10243,6 @@ tb("grid") && (
             <button className={tab === "theory" ? "on" : ""} onClick={() => setTab("theory")}>{s.theory}</button>
             <button className={tab === "key" ? "on" : ""} onClick={() => setTab("key")}>{s.keyTab}</button>
             <button className={tab === "song" ? "on" : ""} onClick={() => setTab("song")}>{s.songTab}</button>
-            <button className={tab === "clips" ? "on" : ""} onClick={() => setTab("clips")}>{s.clipsTab}</button>
             {video && <button className={tab === "video" ? "on" : ""} onClick={() => showVideo("dock")}>{VIDEO.tab}</button>}
             <button className="hidep" title={s.hidePanel(s.layPanel)} onClick={() => setLayout(togglePanel(layout, "panel"))}>
               <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d={panelAt("panel") === "at-right" ? "M3.5 1.5 7 5 3.5 8.5" : "M6.5 1.5 3 5l3.5 3.5"} fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
@@ -10259,27 +10287,6 @@ tb("grid") && (
           )}
           {tab === "video" && video && videoWin !== "dock" && (
             <div className="viddock"><button className="b" onClick={() => showVideo("dock")}>{VIDEO.dock}</button></div>
-          )}
-          {tab === "clips" && (
-            <ClipsList
-              s={s}
-              rows={clipRows}
-              onPlace={(t) => placeTakeAt(t, selected, cursor)}
-              onRemove={(id) => update((d) => void (d.captured = (d.captured ?? []).filter((c) => c.id !== id)), "Remove clip")}
-              openMenu={(e, items) => ctx.open(e, items)}
-              regions={regionRows}
-              onGo={(r) => {
-                if (playing) stop();
-                setView("edit");
-                setSelected(r.trackId);
-                setSelRegion({ trackId: r.trackId, id: r.id });
-                setSel(null);
-                setCursor(r.start);
-                keepInView(r.start);
-              }}
-              onRename={(id, name) => renameClips([id], [name])}
-              onRenameMany={(ids) => setRenameMany({ what: "clips", ids })}
-            />
           )}
           {tab === "challenge" && challenge && <ChallengePanel title={challenge.title} brief={challenge.brief} results={results} s={s} />}
         </div>
@@ -10705,6 +10712,13 @@ tb("grid") && (
             <span>{undoNote}</span>
             <button className="b dark" onClick={() => { travel(true); setUndoNote(null); }}>{s.undoBtn}</button>
             <button className="x" title={s.close} onClick={() => setUndoNote(null)}>×</button>
+          </div>
+        )}
+        {actNote && (
+          <div className="toast">
+            <span>{actNote.text}</span>
+            <button className="b dark" onClick={actNote.undo}>{s.undoBtn}</button>
+            <button className="x" title={s.close} onClick={() => setActNote(null)}>×</button>
           </div>
         )}
         {(rec.error || notice) && (

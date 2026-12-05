@@ -1034,6 +1034,7 @@ pub fn run() {
             samples::samples_roots,
             samples::samples_pick,
             samples::samples_forget,
+            samples::samples_reveal,
             samples::samples_list,
             samples::samples_read,
             projects::export_pick_folder,

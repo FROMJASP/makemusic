@@ -74,6 +74,15 @@ pub fn samples_forget(s: State<Samples>, path: String) -> Result<(), String> {
     s.save(&r)
 }
 
+/// "Show in Finder" / "Show in Explorer" voor een gekozen map.
+#[tauri::command(async)]
+pub fn samples_reveal(app: AppHandle, s: State<Samples>, path: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let p = PathBuf::from(path);
+    s.check(&p)?;
+    app.opener().reveal_item_in_dir(&p).map_err(|e| e.to_string())
+}
+
 /// Wat er in een map staat: mappen en geluidsbestanden, zonder verborgen bestanden.
 #[tauri::command(async)]
 pub fn samples_list(s: State<Samples>, dir: String) -> Result<Vec<Entry>, String> {

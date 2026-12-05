@@ -40,9 +40,9 @@ ok(/-01$/.test(await p.locator(".asktext").inputValue()), "voorstel met volgnumm
 await p.keyboard.press("Escape");
 await p.waitForTimeout(300);
 
-await cmd("togglePanel");
+await cmd("toggleBrowser");
 await p.waitForTimeout(300);
-await p.locator(".dtab button", { hasText: "CLIPS" }).click();
+await p.locator('.brw .pl[data-place="clips"]').click();
 await p.waitForTimeout(300);
 const rows = () => p.locator(".clipslist .clrow").count();
 ok((await rows()) === 1, "Esc: geen nieuwe clip", await rows());
@@ -90,6 +90,10 @@ if (process.env.DEVLOG) {
 
 // Regionmenu: Capture… van de hele region (zonder selectie).
 await p.keyboard.press("Escape");
+// De Browser staat open en schuift de tijdlijn op: de region opnieuw meten.
+await cmd("toggleBrowser");
+await p.waitForTimeout(300);
+Object.assign(rg, await p.locator(`.lane.trk[data-track="${t1}"] > .tl .clip.rg`).first().boundingBox());
 await p.mouse.click(rg.x + rg.width + 200, rg.y + rg.height - 6);
 await p.waitForTimeout(200);
 await p.mouse.click(rg.x + 30, rg.y + rg.height - 8, { button: "right" });
@@ -101,6 +105,8 @@ if (await item.count()) {
   await p.locator(".asktext").waitFor({ timeout: 3000 });
   await p.keyboard.press("Enter");
   await p.waitForTimeout(500);
+  await cmd("toggleBrowser");
+  await p.waitForTimeout(400);
   ok((await rows()) === 3, "regionmenu: nog een clip", await rows());
 }
 

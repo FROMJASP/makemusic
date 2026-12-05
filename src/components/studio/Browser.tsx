@@ -21,13 +21,17 @@ import { groupPlugins, isEffectPlugin, scanPlugins, usePluginLibrary } from "@/l
 import type { PluginInfo } from "@/lib/engine";
 import { DEVICE_DRAG, dragImage, isInstrumentDevice, type BrowserDevice } from "@/lib/browserItems";
 import {
-  access, addFileList, canKeepFolders, children, fileAt, hasDisk, listRoots, pickDiskFolder, pickFolder, removeRoot,
-  SAMPLE_DRAG, search, type SampleNode, type SampleRoot,
+  access, addFileList, canKeepFolders, canReveal, children, fileAt, finishRemovals, forgetIndex, hasDisk, hideRoot, listRoots,
+  pendingRemovals, pickDiskFolder, pickFolder, revealRoot, SAMPLE_DRAG, search, unhideRoot, type SampleNode, type SampleRoot,
 } from "@/lib/sampleLibrary";
-import { TAKE_DRAG, type ClipRow } from "./ClipsList";
+import { labelsOf, pullCollections, renameCollection, toggleCollection, useCollections, type CollItem } from "@/lib/collections";
+import { itemsWith } from "@/lib/collectionClean";
+import { ClipsList, TAKE_DRAG, type ClipsListProps } from "./ClipsList";
+import type { MenuItem } from "./ContextMenu";
+import { askText } from "./Dialog";
 
 type Perm = "granted" | "denied" | "prompt";
-type Place = "clips" | "instruments" | "effects" | "plugins" | `root:${string}`;
+type Place = "clips" | "instruments" | "effects" | "plugins" | `root:${string}` | `col:${number}`;
 type Info = { seconds: number; rate: number; channels: number; peaks: Float32Array };
 
 interface Row {
@@ -60,6 +64,54 @@ function readPrefs(): Prefs {
   } catch {
     return { auto: true, vol: 0.8, place: "clips" };
   }
+}
+
+/** De browser openen op een plek (een bewaarde tab Clips van voor 0.210.0 opent hem op Clips). */
+export function browserGoTo(place: "clips") {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS) ?? "{}");
+    localStorage.setItem(PREFS, JSON.stringify({ ...p, place }));
+  } catch {
+    // geldt dan alleen nu
+  }
+  window.dispatchEvent(new CustomEvent("ohmydaw:browser-place", { detail: place }));
+}
+
+type Item = Omit<CollItem, "labels" | "t">;
+
+/** Een rij met de zeven labels als bolletjes, voor het rechtsklikmenu (sneltoetsen 1 tot 7). */
+function LabelPick({ item }: { item: Item }) {
+  const coll = useCollections();
+  const on = labelsOf(coll, item.key);
+  return (
+    <div className="lblpick">
+      {coll.labels.map((l) => (
+        <button
+          key={l.id}
+          className={on.includes(l.id) ? "on" : ""}
+          style={{ ["--lc" as string]: l.color }}
+          title={`${l.name} (${l.id})`}
+          aria-pressed={on.includes(l.id)}
+          onClick={() => toggleCollection(item, l.id)}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** De gekleurde labels van een ding, klein achter de naam. */
+export function LabelDots({ k }: { k: string }) {
+  const coll = useCollections();
+  const on = labelsOf(coll, k);
+  if (!on.length) return null;
+  return (
+    <span className="lbldots">
+      {on.map((id) => {
+        const l = coll.labels.find((x) => x.id === id)!;
+        return <i key={id} style={{ background: l.color }} title={l.name} />;
+      })}
+    </span>
+  );
 }
 
 // ---------------------------------------------------------------- geluid
@@ -145,10 +197,13 @@ const VOICE_FX = ["deesser", "gate", "denoise", "tune"] as const;
 
 // ---------------------------------------------------------------- de browser
 
-export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }: {
+export function Browser({ s, clipsList, plugins, onAddFile, onPlaceClip, onDevice, openMenu, onNote }: {
   s: StudioDict;
-  /** De takes van dit project (dezelfde regels als de Clips-lijst). */
-  clips: ClipRow[];
+  /** De Clips van dit project: de hele lijst (hernoemen, stukken, Capture), sinds 0.210.0 alleen hier. */
+  clipsList: ClipsListProps;
+  openMenu(e: React.MouseEvent, items: MenuItem[]): void;
+  /** Een melding met Undo (een map weggehaald). */
+  onNote(n: { text: string; undo(): void } | null): void;
   /** Of deze app plug-ins van anderen kan laden. */
   plugins: boolean;
   onAddFile(file: File): void;
@@ -172,6 +227,17 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
   const placesRef = useRef<HTMLDivElement>(null);
   const qRef = useRef<HTMLInputElement>(null);
   const lib = usePluginLibrary();
+  const clips = clipsList.rows;
+  const coll = useCollections();
+  useEffect(() => void pullCollections(), []);
+  useEffect(() => {
+    const go = (e: Event) => {
+      setQuery("");
+      setPrefs((p) => ({ ...p, place: (e as CustomEvent<Place>).detail }));
+    };
+    window.addEventListener("ohmydaw:browser-place", go);
+    return () => window.removeEventListener("ohmydaw:browser-place", go);
+  }, []);
 
   const savePrefs = (next: Partial<Prefs>) =>
     setPrefs((p) => {
@@ -183,13 +249,20 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
       }
       return n;
     });
-  // Een plek die er niet meer is (map weggehaald, plug-ins in de browser) toont Clips.
+  // Een plek die er niet meer is (map weggehaald, plug-ins in de browser, label zonder iets) toont Clips.
+  const usedLabels = coll.labels.filter((l) => coll.items.some((i) => i.labels.includes(l.id)));
   const place: Place =
-    (prefs.place.startsWith("root:") && !roots.some((r) => `root:${r.id}` === prefs.place)) || (prefs.place === "plugins" && !plugins) ? "clips" : prefs.place;
+    (prefs.place.startsWith("root:") && !roots.some((r) => `root:${r.id}` === prefs.place)) ||
+    (prefs.place.startsWith("col:") && !usedLabels.some((l) => `col:${l.id}` === prefs.place)) ||
+    (prefs.place === "plugins" && !plugins)
+      ? "clips"
+      : prefs.place;
 
   const refreshRoots = useCallback(
     (): Promise<SampleRoot[]> =>
-      listRoots().then(async (list) => {
+      listRoots().then(async (all) => {
+        const hidden = pendingRemovals();
+        const list = all.filter((r) => !hidden.includes(r.id));
         const p: Record<string, Perm> = {};
         for (const r of list) p[r.id] = await access(r.id);
         setRoots(list);
@@ -199,7 +272,8 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
     [],
   );
   useEffect(() => {
-    void refreshRoots();
+    // Wat de vorige keer weggehaald werd en niet teruggezet: nu echt vergeten.
+    void finishRemovals().then(refreshRoots);
   }, [refreshRoots]);
 
   // Plug-ins: de eerste keer zoeken als je de plek opent.
@@ -307,6 +381,54 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
     await refreshRoots();
     savePrefs({ place: `root:${r.id}` });
   }
+  /** Weghalen met een melding en Undo: eerst verborgen, na 12 s echt vergeten. */
+  async function removeFolder(r: SampleRoot) {
+    hideRoot(r.id);
+    await refreshRoots();
+    const timer = setTimeout(() => {
+      void finishRemovals(r.id);
+      onNote(null);
+    }, 12000);
+    onNote({
+      text: B.removed(r.name),
+      undo: () => {
+        clearTimeout(timer);
+        unhideRoot(r.id);
+        void refreshRoots();
+        onNote(null);
+      },
+    });
+  }
+  /** Opnieuw lezen van schijf (nieuwe bestanden in de map). */
+  function rescan(id: string) {
+    forgetIndex(id);
+    const under = (p: string) => p === id || p.startsWith(`${id}/`);
+    setKids((k) => Object.fromEntries(Object.entries(k).filter(([p]) => !under(p))));
+    setOpen((o) => new Set([...o].filter((k) => !(k.startsWith("f:") && under(k.slice(2))))));
+    setInfo((m) => Object.fromEntries(Object.entries(m).filter(([k]) => !(k.startsWith("f:") && under(k.slice(2))))));
+  }
+  function placeMenu(e: React.MouseEvent, id: Place) {
+    if (id.startsWith("root:")) {
+      const r = roots.find((x) => `root:${x.id}` === id);
+      if (!r) return;
+      return openMenu(e, [
+        { kind: "title", label: r.name },
+        ...(canReveal(r.id) ? [{ label: B.reveal, onClick: () => void revealRoot(r.id) }] : []),
+        { label: B.rescan, onClick: () => rescan(r.id) },
+        { kind: "sep" },
+        { label: B.removeFolder, onClick: () => void removeFolder(r) },
+      ]);
+    }
+    if (id.startsWith("col:")) {
+      const l = coll.labels.find((x) => `col:${x.id}` === id);
+      if (!l) return;
+      return openMenu(e, [
+        { kind: "title", label: l.name },
+        { label: B.renameLabel, onClick: () => void askText(B.renameLabel, { value: l.name, ok: B.rename }).then((n) => n && renameCollection(l.id, n)) },
+      ]);
+    }
+    e.preventDefault();
+  }
   async function allow(id: string) {
     const p = await access(id, true);
     setPerm((m) => ({ ...m, [id]: p }));
@@ -383,6 +505,23 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
     [clips],
   );
 
+  /** De dingen met een label (zoals een Collection van Ableton). */
+  const colRows = useCallback(
+    (label: number): Row[] =>
+      itemsWith(coll, label).flatMap((i): Row[] => {
+        if (i.kind === "sample" && i.path) {
+          const root = i.path.split("/")[0];
+          if (!roots.some((r) => r.id === root)) return [];
+          return [{ key: i.key, kind: "file", name: i.name, depth: 0, path: i.path, dim: perm[root] !== "granted", meta: info[i.key] ? fmt(info[i.key].seconds) : undefined }];
+        }
+        if (i.kind === "device" && i.device) return [{ key: i.key, kind: "device", name: i.name, depth: 0, device: i.device as BrowserDevice }];
+        const c = i.kind === "clip" ? clips.find((x) => x.take.id === i.take) : undefined;
+        if (!c) return [];
+        return [{ key: i.key, kind: "clip", name: c.take.name, depth: 0, meta: fmt(takeSeconds(c.take)), take: c.take, cap: c.capture, dim: !c.used || c.missing }];
+      }),
+    [coll, roots, perm, info, clips],
+  );
+
   const treeRows = useMemo((): Row[] => {
     if (!rootId) return [];
     const out: Row[] = [];
@@ -442,11 +581,46 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
     }
     if (place === "clips") return clipRows();
     if (place === "instruments" || place === "effects" || place === "plugins") return deviceRows(place);
+    if (place.startsWith("col:")) return colRows(Number(place.slice(4)));
     return treeRows;
-  }, [searching, needle, found, roots, info, place, clipRows, deviceRows, treeRows, plugins]);
+  }, [searching, needle, found, roots, info, place, clipRows, deviceRows, treeRows, colRows, plugins]);
 
   const pickable = rows.filter((r) => r.kind !== "head");
   const selRow = rows.find((r) => r.key === sel) ?? null;
+
+  /** Wat een rij als favoriet bewaart. */
+  const itemOf = (r: Row): Item | null =>
+    r.kind === "file" && r.path
+      ? { key: r.key, name: r.name.slice(r.name.lastIndexOf("/") + 1), kind: "sample", path: r.path }
+      : r.kind === "device" && r.device
+        ? { key: r.key, name: r.name, kind: "device", device: r.device }
+        : r.kind === "clip" && r.take
+          ? { key: r.key, name: r.name, kind: "clip", take: r.take.id }
+          : null;
+  const clipItem = (id: string): Item | null => {
+    const c = clips.find((x) => x.take.id === id);
+    return c ? { key: `c:${id}`, name: c.take.name, kind: "clip", take: id } : null;
+  };
+  const labelRow = (item: Item): MenuItem => ({ kind: "custom", render: () => <LabelPick item={item} /> });
+  function rowMenu(e: React.MouseEvent, r: Row) {
+    const item = itemOf(r);
+    if (!item) return e.preventDefault();
+    setSel(r.key);
+    openMenu(e, [
+      { kind: "title", label: item.name },
+      { label: B.add, hint: "Enter", onClick: () => void add(r) },
+      ...(sound(r) ? [{ label: B.play, hint: "Space", onClick: () => void (playing === r.key ? stop() : preview(r)) }] : []),
+      { kind: "sep" },
+      { kind: "title", label: B.labels },
+      labelRow(item),
+    ]);
+  }
+  /** 1 tot 7 zet een label aan of uit, 0 haalt ze weg (zoals de Collections van Ableton). */
+  const labelKey = (key: string, item: Item | null) => {
+    if (!item || !/^[0-7]$/.test(key)) return false;
+    toggleCollection(item, Number(key));
+    return true;
+  };
 
   // ---------------------------------------------------------------- kiezen, luisteren, erin zetten
   const sound = (r: Row | null) => !!r && (r.kind === "file" || r.kind === "clip");
@@ -476,6 +650,11 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
       choose(next, prefs.auto);
       scrollTo(next.key);
     };
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && row && labelKey(e.key, itemOf(row))) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     // Een letter zoekt, zoals in Ableton.
     if (e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
@@ -510,12 +689,16 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
   }
 
   const placeList: { id: Place; name: string; icon: React.ReactNode }[] = [
+    ...usedLabels.map((l) => ({ id: `col:${l.id}` as Place, name: l.name, icon: <i className="lbldot" style={{ background: l.color }} /> })),
     { id: "clips", name: B.clips, icon: Ico.clips },
     { id: "instruments", name: B.instruments, icon: Ico.inst },
     { id: "effects", name: B.effects, icon: Ico.fx },
     ...(plugins ? [{ id: "plugins" as Place, name: B.plugins, icon: Ico.plug }] : []),
     ...roots.map((r) => ({ id: `root:${r.id}` as Place, name: r.name, icon: r.kind === "disk" ? Ico.dir : Ico.dir })),
   ];
+  const focusList = () => (listRef.current?.querySelector<HTMLElement>(".clipslist") ?? listRef.current)?.focus();
+  /** Clips (de hele lijst) staat in de browser, met het zoekveld van de browser. */
+  const clipsHere = place === "clips" && !searching;
   function onPlacesKey(e: React.KeyboardEvent) {
     const i = placeList.findIndex((p) => p.id === place);
     if (e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -535,7 +718,8 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
         savePrefs({ place: next.id });
       }
     } else {
-      listRef.current?.focus();
+      focusList();
+      if (place === "clips") return;
       if (!sel || !pickable.some((r) => r.key === sel)) {
         const first = pickable[0];
         if (first) choose(first, false);
@@ -619,10 +803,12 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
         <div className="places" ref={placesRef} tabIndex={0} onKeyDown={onPlacesKey}>
           {placeList.map((p, i) => {
             const root = p.id.startsWith("root:") ? roots.find((r) => `root:${r.id}` === p.id) : null;
+            const firstAfterLabels = p.id === "clips" && usedLabels.length > 0;
             return (
-              <div key={p.id} className={`pl ${place === p.id && !searching ? "on" : ""} ${root && i > 0 && !placeList[i - 1].id.startsWith("root:") ? "first" : ""}`}
+              <div key={p.id} className={`pl ${place === p.id && !searching ? "on" : ""} ${(root && i > 0 && !placeList[i - 1].id.startsWith("root:")) || firstAfterLabels ? "first" : ""}`}
                 data-place={p.id}
                 title={root?.kind === "list" ? `${p.name} (${B.sessionOnly})` : p.name}
+                onContextMenu={(e) => placeMenu(e, p.id)}
                 onClick={() => {
                   setQuery("");
                   savePrefs({ place: p.id });
@@ -631,22 +817,31 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
               >
                 {p.icon}
                 <span>{p.name}</span>
-                {root && (
-                  <button
-                    className="pdel"
-                    title={B.removeFolder}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void removeRoot(root.id).then(refreshRoots);
-                    }}
-                  >{Ico.x}</button>
-                )}
               </div>
             );
           })}
           <button className="pl add" title={B.addFolder} onClick={() => void addFolder()}>{Ico.plus}</button>
         </div>
 
+        {clipsHere ? (
+          <div className="blist clipsin" ref={listRef} data-place="clips">
+            <ClipsList
+              s={s}
+              {...clipsList}
+              query={query}
+              onType={(ch, id) => {
+                if (labelKey(ch, id ? clipItem(id) : null)) return;
+                setQuery((q) => q + ch);
+                qRef.current?.focus();
+              }}
+              dots={(id) => <LabelDots k={`c:${id}`} />}
+              menuExtra={(id) => {
+                const item = clipItem(id);
+                return item ? [{ kind: "sep" }, { kind: "title", label: B.labels }, labelRow(item)] : [];
+              }}
+            />
+          </div>
+        ) : (
         <div className="blist" ref={listRef} tabIndex={0} onKeyDown={onListKey} data-place={searching ? "search" : place}>
           {searching && scanned !== null && <div className="bscan">{B.scanning(scanned)}</div>}
           {place === "plugins" && !searching && lib.scanning && <div className="bscan">{B.scanning(lib.progress?.done ?? 0)}</div>}
@@ -670,17 +865,21 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
                   choose(r, prefs.auto);
                 }}
                 onDoubleClick={() => r.kind !== "dir" && void add(r)}
+                onContextMenu={(e) => rowMenu(e, r)}
               >
                 <span className="tw">{r.kind === "dir" ? Ico.chev : null}</span>
                 {rowIcon(r)}
                 <span className="n">{r.name}</span>
+                <LabelDots k={r.key} />
                 {r.meta && <small>{r.meta}</small>}
               </div>
             ),
           )}
         </div>
+        )}
       </div>
 
+      {!clipsHere && (
       <div className={`bprev ${selRow?.kind === "device" ? "dev" : ""}`}>
         {selRow?.kind !== "device" && (
           <div className={`bwave ${playing && playing === sel ? "playing" : ""}`} onClick={() => selRow && sound(selRow) && void (playing === selRow.key ? stop() : preview(selRow))}>
@@ -719,6 +918,7 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
           )}
         </div>
       </div>
+      )}
 
       <input
         ref={listInput}

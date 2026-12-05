@@ -1,0 +1,13 @@
+/* Browser: Clips als volledige lijst, labels (Collections) en het menu van mappen (5-12-2026). */
+.studio .brw .blist.clipsin { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.studio .brw .blist.clipsin .clipslist .clrows { border-top: 0; border-bottom: 0; background: transparent; }
+.studio .brw .blist.clipsin .clipslist .clh { padding: 6px 8px 5px; justify-content: flex-end; }
+.studio .brw .lbldot { display: block; width: 9px; height: 9px; border-radius: 50%; flex: none; margin: 0 2px; }
+.studio .lbldots { display: inline-flex; gap: 2px; flex: none; margin-left: 2px; }
+.studio .lbldots i { width: 6px; height: 6px; border-radius: 50%; display: block; }
+.studio .brw .br .n { flex: 0 1 auto; }
+.studio .brw .br small { margin-left: auto; }
+.lblpick { display: flex; gap: 6px; padding: 5px 12px 7px; }
+.lblpick button { all: unset; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--lc); cursor: var(--cur-pointer); }
+.lblpick button.on { background: var(--lc); }
+.lblpick button:hover { box-shadow: 0 0 0 2px rgba(255,255,255,.18); }
