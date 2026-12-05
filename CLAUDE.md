@@ -2182,6 +2182,16 @@ nooit een tweede.
   gebruiken het; een nieuw zwevend venster ook. Meldingen rechtsboven sluiten met hun ×: `tests/e2e/toasts.mjs`.
 - **Stemapparaat in de app via de motor** (0.109.0): `engine/src/tap.rs` takt een ingang af, commando
   `engine_input_tap`; buiten de app `getUserMedia`. Test: `.qa-out/site/tunerengine.mjs`.
+- **Stemapparaat in de balk** (0.216.0, Jasper: "zonder tuner te openen ook gewoon kan tunen", zoals de FM9): het blok
+  `tuner` in de gereedschapsbalk is `InlineTuner` (`TunerViews.tsx`, `tuner.css`, teksten `src/i18n/tuner.ts`) en luistert
+  altijd: noot met ♯/♭ en octaaf, strook met naald of strobe, groen binnen `IN_TUNE` (2 cent), rood vanaf 15. Klik opent
+  `TunerWindow`: zwevend, te verslepen (`useDragWindow("tuner")`), Esc sluit, nooit modaal (StudioMenus rendert hem buiten
+  `.win-overlay`). Ingang, A4 (`REFS`), weergave, ♯/♭ ook via rechtsklik (`tunerMenu`); per computer in `ohmydaw-tuner`.
+  Rekenwerk `src/lib/tuner.ts`: `detectTone` (YIN grof op ~12 kHz, dan precies op de volle samplerate, controle op
+  subharmonischen), `ToneTracker` (octaafsprongen negeren, mediaan, glijden, 700 ms vasthouden). `src/lib/tunerFeed.ts`
+  is één lus voor alle kijkers (50 ms, `engine.inputTap`), EditWindow zegt de ingang (`setTunerTrackChannel`: gekozen
+  spoor, anders het eerste scherpe). Alleen DOM, geen React per meting. Test: `scripts/verify-tuner.ts` (in
+  `verify:theory`, B0 tot C6 op 44,1 en 48 kHz, hoogstens 0,5 cent schoon), `.qa-out/site/tunerbar.mjs` (`SHOT=<map>`).
 
 ## Voor je muziektheorie aanraakt
 

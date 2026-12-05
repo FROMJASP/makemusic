@@ -100,7 +100,9 @@ import { compsOf, deleteComp, newComp, renameComp, switchComp, toggleHidden } fr
 import { rememberProject } from "@/lib/lastProject";
 import { engine, stt, hasEngine, type PluginInfo, type EditOp, type ArrangementSpec, type MidiPort, type MidiTake, type MonitorSpec, type PluginStatus, type Recording as EngineRecording } from "@/lib/engine";
 import { StudioMenus, toggleStudioWindow, useOpenWindow, type Account } from "./StudioMenus";
-import { AutoIcon, EyeIcon, LowLatencyIcon, PlusIcon, TunerIcon } from "./ToolIcons";
+import { AutoIcon, EyeIcon, LowLatencyIcon, PlusIcon } from "./ToolIcons";
+import { InlineTuner, tunerMenu } from "./TunerViews";
+import { setTunerInputs, setTunerTrackChannel } from "@/lib/tunerFeed";
 import { WindowChrome } from "./WindowChrome";
 import { RegionClip } from "./RegionClip";
 import { LaneCanvas, type LaneItem } from "./LaneCanvas";
@@ -2383,6 +2385,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const nativeRec = useRef<{ path: string; union: number[]; midi: string[]; from: number; to: number; looping: boolean; sr: number; map: TimeMap; punch?: PunchRange } | null>(null);
   /** Hoeveel ingangen de motor heeft, voor de keuze per spoor. */
   const [engineInputs, setEngineInputs] = useState(0);
+  useEffect(() => setTunerInputs(engineInputs), [engineInputs]);
+  // Het stemapparaat luistert naar de ingang van het gekozen spoor, anders van het eerste scherpe.
+  const tunerCh = (tracks.find((x) => x.id === selected && !x.kind) ?? tracks.find((x) => x.armed))?.channel ?? null;
+  useEffect(() => {
+    if (follower) return;
+    setTunerTrackChannel(tunerCh);
+  }, [tunerCh, follower]);
   /** Uitgangen van de kaart (cue-mixen, docs/cue.md); 0 zolang de motor niets meldde. */
   const [engineOutputs, setEngineOutputs] = useState(0);
 
@@ -8929,9 +8938,8 @@ tb("grid") && (
     tuner: tb("tuner") && (
       <div className="col">
         <div className="row">
-          <button className={`b cibtn tunerbtn ${openWin === "tuner" ? "on" : ""}`} {...hot.hk("tuner")} title={s.tuner} onClick={() => toggleStudioWindow("tuner")}>
-            <TunerIcon />
-          </button>
+          {/* Altijd aan in de balk (5-12-2026, zoals de FM9): stemmen zonder iets te openen. */}
+          <InlineTuner hk={hot.hk("tuner")} active={openWin === "tuner"} open={() => toggleStudioWindow("tuner")} onMenu={(e) => ctx.open(e, tunerMenu(() => toggleStudioWindow("tuner")))} />
         </div>
       </div>
     ),

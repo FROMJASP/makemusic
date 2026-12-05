@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.216.0",
+    title: "A tuner that is always there",
+    items: [
+      "The tuner now lives in the toolbar and listens all the time: play a string and you see the note and how far off you are, without opening anything. It turns green when you are in tune.",
+      "Click it for a bigger floating tuner you can drag anywhere, with a needle or strobe view, A4 from 432 to 446 Hz and the strings of your tuning. It never covers the session.",
+      "It follows the input of the selected track, or a fixed input you pick, and stays steady down to the low B of a five-string bass.",
+    ],
+    media: [{ src: "/devlog/tuner.jpg", alt: "The floating tuner showing E2 in tune, with the six strings of standard tuning" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.213.0",
     title: "Share your workspace",
     items: [

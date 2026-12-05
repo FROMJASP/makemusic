@@ -14,7 +14,7 @@ import { api, apiBase, setAppToken, STATIC_STUDIO } from "@/lib/api";
 import { askConfirm } from "./Dialog";
 import { PROVIDER_NAMES } from "./LoginForm";
 import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
-import { Tuner } from "@/components/Tuner";
+import { TunerWindow } from "./TunerViews";
 import { TriadTrainer } from "@/components/TriadTrainer";
 import { EngineSettings } from "./EngineSettings";
 import { RemoteSetup } from "@/components/remote/RemoteSetup";
@@ -249,7 +249,9 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
         </button>
       </span>
 
-      {win && (
+      {/* Het stemapparaat zweeft: je ziet en bedient de rest gewoon (5-12-2026). */}
+      {win === "tuner" && <TunerWindow onClose={() => setWin(null)} />}
+      {win && win !== "tuner" && (
         <div className="win-overlay" onPointerDown={(e) => e.target === e.currentTarget && setWin(null)}>
           <div className="win" role="dialog" aria-label={titles[win]}>
             <div className="wt">
@@ -257,7 +259,6 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
               <button className="b dark" onClick={() => setWin(null)} aria-label={s.close}>×</button>
             </div>
             <div className="wb legacy">
-              {win === "tuner" && <Tuner />}
               {win === "triads" && <TriadTrainer />}
               {win === "engine" && (hasEngine() ? <EngineSettings s={s} /> : <div className="prefs"><AudioSettings /></div>)}
               {win === "hotkeys" && <HotkeysPanel s={s} />}
