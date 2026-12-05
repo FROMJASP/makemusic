@@ -11,7 +11,7 @@ tekent het, dus het werkt in Edit, Mix, Projects en elk los venster. Links de on
 
 | Onderdeel | Inhoud | Was |
 |---|---|---|
-| Workspace | workspaces kiezen, bewaren, weggooien (rode vraag) | View > Workspace (blijft om snel te wisselen) |
+| Workspace | workspaces kiezen, bewaren, weggooien (rode vraag), delen en gedeelde bekijken (`openSharedWorkspaces`) | View > Workspace (alleen nog snel wisselen; bewaren en delen staan sinds 0.227.0 alleen hier, in het macOS-menu blijven `ws:*`) |
 | Layout | template, spoorkoppen links/rechts, accentkleur, onderdelen van de kop, export/import, panelen links/rechts/verborgen, "Drag panels…" | View > Customize layout (de sleepstand bestaat nog, via de knop) |
 | Toolbar | de balk op ware grootte (`ToolbarCustomizerBody`) | Customize toolbar, een los venster |
 | Track headers | het spoor op vier hoogtes (`HeaderCustomizerBody`) | Customize track headers, een los venster |
@@ -34,3 +34,7 @@ Wat alleen het Edit-venster kan (een workspace op het project zetten, de sleepst
 ## Testen
 
 `tests/e2e/customize.mjs` (in `pnpm test:e2e`).
+
+## Edit-menu in de kopbalk
+
+Sinds 0.227.0 (`EditMenu.tsx`): Undo, Redo en Undo History, in Edit en Mix gelijk, roept `cmdRun` aan.

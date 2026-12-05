@@ -20,11 +20,8 @@ import {
 /** Knoppen die in de spoorkop een teken zijn, staan hier ook zo; de rest met hun naam. */
 const PART_ICON: Partial<Record<TrackPart, string>> = { rec: "●", monitor: "I", solo: "S", mute: "M", phase: "Ø", lanes: "▸" };
 import { announceMenu, onOtherMenu } from "@/lib/menus";
-import { applyWorkspace, BUILT_IN, deleteWorkspace, saveWorkspace, useWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
-import { captureNow } from "@/lib/captureSettings";
-import { askText } from "./Dialog";
-import { openSharedWorkspaces, setStudioHost } from "@/lib/sharedOpen";
-import { WS } from "@/i18n/workspaceShare";
+import { applyWorkspace, BUILT_IN, deleteWorkspace, useWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
+import { setStudioHost } from "@/lib/sharedOpen";
 
 const SERVER = defaultLayout();
 export function useLayout(): Layout {
@@ -73,11 +70,6 @@ export function ViewMenu({ s, onCustomize, windows, capture, workspace, hk }: { 
     setStudioHost({ apply: (st) => wsRef.current?.apply(st), now: () => wsRef.current!.now() });
     return () => setStudioHost(null);
   }, [!!workspace]); // eslint-disable-line react-hooks/exhaustive-deps
-  const saveAs = async () => {
-    if (!workspace) return;
-    const name = await askText(s.wsSaveAsk, { title: s.wsSaveTitle, ok: s.wsSave, cancel: s.askCancel });
-    if (name) saveWorkspace(name, workspace.now(), captureNow());
-  };
   return (
     <span className="mw" ref={ref}>
       <button className={`m ${open ? "on" : ""}`} onClick={() => setOpen((v) => !v)}>{s.viewMenu}</button>
@@ -104,18 +96,6 @@ export function ViewMenu({ s, onCustomize, windows, capture, workspace, hk }: { 
                   )}
                 </button>
               ))}
-              <button onClick={() => void saveAs()}>
-                <span className="chk" />
-                {s.wsSaveAs}…
-              </button>
-              <button onClick={() => openSharedWorkspaces("share")}>
-                <span className="chk" />
-                {WS.shareThis}
-              </button>
-              <button onClick={() => openSharedWorkspaces("browse")}>
-                <span className="chk" />
-                {WS.browseShared}
-              </button>
               <hr />
             </>
           )}

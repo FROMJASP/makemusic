@@ -28,3 +28,4 @@
 .studio .czwin .prefs .src { margin-top: 14px; color: var(--ink3); font-size: 11px; }
 .studio .czwin .prefs .src a { color: var(--ink2); }
 .studio .czwin .hkpanel { max-width: 900px; }
+.czwin .cz-btns { display: flex; gap: 8px; flex-wrap: wrap; }

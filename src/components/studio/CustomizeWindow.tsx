@@ -12,6 +12,8 @@ import { CZ } from "@/i18n/customize";
 import { CUSTOMIZE_SECTIONS, customizeHost, rememberSection, type CustomizeSection } from "@/lib/customize";
 import { activeWorkspace, applyWorkspace, BUILT_IN, deleteWorkspace, saveWorkspace, useWorkspaces } from "@/lib/workspace";
 import { captureNow } from "@/lib/captureSettings";
+import { openSharedWorkspaces } from "@/lib/sharedOpen";
+import { WS } from "@/i18n/workspaceShare";
 import { layoutNow, movePanel, PANELS, setLayout, sideOf } from "@/lib/layout";
 import { SOURCE_URL, DISCORD_URL } from "@/lib/links";
 import { CURSOR_PICKER } from "@/lib/cursor";
@@ -111,7 +113,11 @@ function WorkspaceSection({ s }: { s: StudioDict }) {
           </div>
         ))}
       </div>
-      <button className="b" onClick={() => void saveAs()}>{s.wsSaveAs}…</button>
+      <div className="cz-btns">
+        <button className="b" onClick={() => void saveAs()}>{s.wsSaveAs}…</button>
+        <button className="b" data-ws-share onClick={() => openSharedWorkspaces("share")}>{WS.shareThis}</button>
+        <button className="b" data-ws-browse onClick={() => openSharedWorkspaces("browse")}>{WS.browseShared}</button>
+      </div>
     </div>
   );
 }

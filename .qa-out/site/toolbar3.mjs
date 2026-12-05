@@ -139,8 +139,10 @@ await p.locator(".thc.tbc .x").click();
 // ---- 3. Save current setup as workspace
 await p.locator("button.m:has-text('View')").click();
 await p.waitForTimeout(200);
-ok((await p.locator(".viewdrop button", { hasText: /Save current setup as workspace/ }).count()) === 1, "View: Save current setup as workspace…");
-await p.locator(".viewdrop button", { hasText: /Save current setup as workspace/ }).click();
+await p.locator(".viewdrop button", { hasText: /^Customize/ }).click();
+await p.locator('.czwin [data-cz="workspace"]').click();
+ok((await p.locator(".czwin .cz-btns button", { hasText: /Save current setup as workspace/ }).count()) === 1, "Customize: Save current setup as workspace…");
+await p.locator(".czwin .cz-btns button", { hasText: /Save current setup as workspace/ }).click();
 await p.waitForTimeout(300);
 const askTxt = await p.locator(".ask, [role=dialog]").last().textContent();
 ok(/switch back/i.test(askTxt ?? ""), `naamvenster heeft één regel uitleg`);

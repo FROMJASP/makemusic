@@ -55,7 +55,7 @@ export const EXPLAIN_CMDS: Record<CommandId, string> = {
   showAutomation: "Opens or closes the automation lanes of all visible tracks.",
   autoFocus: "Shows the automation of the control you last touched, on every track.",
   clipGain: "Draw a volume line inside a region, before the effects, to even out loud and quiet parts.",
-  tuner: "A tuner for your instrument, on the input of the selected track.",
+  tuner: "Shows the note you play and how far off it is, without opening anything. Green means in tune. Click for the big tuner, right-click for input, A4 and display.",
   triads: "Practice triads on the guitar neck.",
   preferences: "Updates, the cursor and other settings for this computer.",
   hotkeys: "Every keyboard shortcut in one list, to change them or pick the set of another DAW.",

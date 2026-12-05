@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.227.0",
+    title: "Sharing in Customize, Edit menu in the Mix",
+    items: [
+      "Saving, sharing and browsing workspaces now live in one place: Customize > Workspace. The View menu keeps the quick switch between workspaces.",
+      "The Edit menu with Undo, Redo and Undo History is in the top bar in both the Edit and the Mix window.",
+    ],
+    media: [{ src: "/devlog/customize.jpg", alt: "The Customize window" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.226.0",
     title: "Every theme is easy to read",
     items: [

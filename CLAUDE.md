@@ -1628,7 +1628,9 @@ nooit een tweede.
   Preferences. De oude losse vensters en het Preferences-venster bestaan niet meer. Openen: `openCustomize(onderdeel?, toggle?)`
   (`src/lib/customize.ts`); commando `customizeLayout` heet "Customize", `preferences` en `hotkeys` openen hun onderdeel;
   rechtsklik > "Customize…" op de balk (Toolbar) en een spoorkop (Track headers). EditWindow meldt zich met
-  `setCustomizeHost` (workspace op het project, "Drag panels…" zet de oude sleepstand aan). Test: `tests/e2e/customize.mjs`.
+  `setCustomizeHost` (workspace op het project, "Drag panels…" zet de oude sleepstand aan). Workspace bewaren, delen en
+  gedeelde bekijken staan sinds 0.227.0 alleen in Customize > Workspace (het View-menu wisselt alleen). Edit-menu in de
+  kopbalk (`EditMenu.tsx`, Undo, Redo, Undo History) in Edit en Mix gelijk. Test: `tests/e2e/customize.mjs`.
 - **Uitlegvak** (5-12-2026, app 0.224.0, Jasper: "uitleg die standaard aanstaat maar die gebruiker ook kan hiden"): zoals de Info
   View van Ableton, `Explain.tsx` (in StudioMenus). Wijs een knop aan: linksonder wat hij doet. Teksten op één plek:
   `src/i18n/explain.ts` (`EXPLAIN_CMDS` per commando, `EXPLAIN_BLOCKS` per balkblok, `BLOCK_SELECTOR`); een knop met

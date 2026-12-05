@@ -84,6 +84,28 @@ await win.locator('[data-ws="default"] .cz-pick').click();
 await p.waitForTimeout(300);
 ok((await win.locator('[data-ws="default"].on').count()) === 1, "Default weer actief");
 
+// Delen staat op één plek: in Workspace, niet meer in het View-menu.
+ok((await win.locator("[data-ws-share]").count()) === 1 && (await win.locator("[data-ws-browse]").count()) === 1, "Workspace heeft Share en Browse shared");
+await p.keyboard.press("Escape");
+await p.locator(".appbar button.m", { hasText: /^View$/ }).click();
+ok((await p.locator(".viewdrop", { hasText: "Share this workspace" }).count()) === 0, "het View-menu heeft geen deelregels meer");
+await p.locator(".appbar button.m", { hasText: /^View$/ }).click();
+await cmd("customizeLayout");
+await p.waitForTimeout(200);
+
+// Edit-menu in de kopbalk, ook in de Mix.
+await p.keyboard.press("Escape");
+await cmd("showMix");
+await p.waitForTimeout(300);
+await p.locator(".appbar button.m", { hasText: /^Edit$/ }).click();
+await p.locator(".appbar .drop button", { hasText: "Undo History" }).click();
+await p.waitForTimeout(300);
+ok((await p.locator(".edwin.uh").count()) === 1, "Mix: Undo History via het Edit-menu");
+await p.keyboard.press("Escape");
+await cmd("showEdit");
+await cmd("customizeLayout");
+await p.waitForTimeout(200);
+
 // Geen oude losse vensters.
 ok((await p.locator(".thc.tbc:not(.czwin), .thc.thw:not(.czwin)").count()) === 0, "geen losse Customize-vensters meer");
 await p.keyboard.press("Escape");

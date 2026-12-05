@@ -1,6 +1,6 @@
 // Gedeelde workspaces in de studio (docs/workspace-share.md), tegen een server met database (niet in run.mjs):
 //   E2E_BASE=http://localhost:4041 ENGINE=chromium node tests/e2e/workspaceshare.mjs
-// A deelt zijn workspace (spoorkoppen links) via View > Share this workspace…; B ziet hem in de galerij, ziet een
+// A deelt zijn workspace (spoorkoppen links) via Customize > Workspace > Share this workspace…; B ziet hem in de galerij, ziet een
 // reactie met HTML als tekst, probeert hem (koppen links), zet terug (koppen rechts, de standaard) en bewaart hem.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -39,8 +39,11 @@ async function studio(who, layout, themes = []) {
 }
 
 async function viewItem(p, name) {
+  // Sinds 0.227.0 in Customize > Workspace (één plek), niet meer in het View-menu.
   await p.locator(".mw > button.m", { hasText: /^View$/ }).first().click();
-  await p.locator(".viewdrop button", { hasText: name }).first().click();
+  await p.locator(".viewdrop button", { hasText: /^Customize/ }).first().click();
+  await p.locator('.czwin [data-cz="workspace"]').click();
+  await p.locator(".czwin .cz-btns button", { hasText: name.replace(/…$/, "") }).first().click();
 }
 
 const a = await account("Alice");

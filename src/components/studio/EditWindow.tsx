@@ -230,6 +230,7 @@ import { useHotkeys } from "./Hotkeys";
 import { COMMANDS, comboOf, formatCombo, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
 import { Browser, browserGoTo } from "./Browser";
+import { EditMenu } from "./EditMenu";
 import { openCustomize, setCustomizeHost } from "@/lib/customize";
 import { CZ } from "@/i18n/customize";
 import { NotesPanel } from "./NotesPanel";
@@ -9930,6 +9931,7 @@ tb("grid") && (
         <Brand />
         <StudioMenus lang={lang} account={account} setupItems={<button data-close onClick={() => setCleanOpen(true)}>{s.cleanup}…</button>}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
+          <EditMenu title={s.edit} names={{ undo: s.cmds.undo, redo: s.cmds.redo, undoHistory: s.appMenu.short.undoHistory ?? s.cmds.undoHistory }} run={(c) => cmdRun.current[c]?.(new Event("menu"))} hk={(c) => ({ label: hot.label(c), props: hot.hk(c) })} />
           <ViewMenu s={s} onCustomize={() => openCustomize()} windows={{ edit: () => newWindow("edit"), mix: () => newWindow("mix") }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} workspace={{ apply: applyWsStudio, now: wsStudioNow }} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
         </StudioMenus>
         {meta === "title" ? (
