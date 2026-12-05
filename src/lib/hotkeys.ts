@@ -159,6 +159,11 @@ const CODE_NAMES: Record<string, string> = {
   NumpadDecimal: "Num.", NumpadEnter: "NumEnter", NumpadComma: "Num,",
 };
 
+/** Is dit de naam van een toets die een sneltoets kan zijn (zoals keyName hem geeft)? Voor gedeelde workspaces. */
+export function isKeyName(k: string): boolean {
+  return /^[A-Z0-9]$/.test(k) || /^Num[0-9]$/.test(k) || /^F([1-9]|1[0-9])$/.test(k) || Object.values(CODE_NAMES).includes(k);
+}
+
 /** De naam van een fysieke toets, of null voor een toets die geen sneltoets kan zijn. */
 export function keyName(code: string): string | null {
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);

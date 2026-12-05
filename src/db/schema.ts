@@ -1,5 +1,6 @@
-import { pgTable, text, uuid, timestamp, jsonb, integer, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, text, uuid, timestamp, jsonb, integer, primaryKey, boolean, bigserial, bigint } from "drizzle-orm/pg-core";
 import type { SongData } from "@/lib/song";
+import type { SharedPayload, SharedPreview } from "@/lib/workspaceShare";
 
 /** Een account. Het wachtwoord staat er alleen als scrypt-hash met zout in. */
 export const users = pgTable("users", {
@@ -10,6 +11,8 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash"),
   /** Persoonlijke voorkeuren die met je meegaan naar elke computer (de indeling van de studio). */
   prefs: jsonb("prefs").$type<{ layout?: unknown; workspaces?: unknown; templates?: unknown; presets?: unknown }>(),
+  /** "admin" mag gedeelde workspaces en reacties van anderen weghalen (drizzle/0010); anders leeg. */
+  role: text("role").notNull().default(""),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -101,3 +104,71 @@ export const takes = pgTable("takes", {
 });
 
 export type Take = typeof takes.$inferSelect;
+
+// ---------------------------------------------------------------- gedeelde workspaces (drizzle/0010, docs/workspace-share.md)
+
+/** Een gedeelde workspace: alleen tekst, schoongemaakt met `cleanSharedPayload` (src/lib/workspaceShare.ts). */
+export const sharedWorkspaces = pgTable("shared_workspaces", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  about: text("about").notNull().default(""),
+  looksLike: text("looks_like").notNull().default(""),
+  data: jsonb("data").$type<SharedPayload>().notNull(),
+  preview: jsonb("preview").$type<SharedPreview>().notNull(),
+  votes: integer("votes").notNull().default(0),
+  comments: integer("comments").notNull().default(0),
+  reports: integer("reports").notNull().default(0),
+  /** Door de maker verborgen. */
+  hidden: boolean("hidden").notNull().default(false),
+  /** Door beheer weggehaald. */
+  removed: boolean("removed").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Eén stem per gebruiker per workspace (de sleutel). */
+export const sharedWorkspaceVotes = pgTable(
+  "shared_workspace_votes",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => sharedWorkspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId] })],
+);
+
+/** Een reactie: platte tekst (`plainText`), nooit HTML. */
+export const sharedWorkspaceComments = pgTable("shared_workspace_comments", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: uuid("workspace_id")
+    .notNull()
+    .references(() => sharedWorkspaces.id, { onDelete: "cascade" }),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  body: text("body").notNull(),
+  reports: integer("reports").notNull().default(0),
+  removed: boolean("removed").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Een melding van misbruik; comment_id 0 is de workspace zelf. Eén per gebruiker per ding. */
+export const sharedWorkspaceReports = pgTable("shared_workspace_reports", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  workspaceId: uuid("workspace_id")
+    .notNull()
+    .references(() => sharedWorkspaces.id, { onDelete: "cascade" }),
+  commentId: bigint("comment_id", { mode: "number" }).notNull().default(0),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  reason: text("reason").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
