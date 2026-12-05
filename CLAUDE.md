@@ -1782,6 +1782,16 @@ nooit een tweede.
   (`stripsNow()`, `remoteStripsNow()` via `useLazyPerRender`: hooguit één keer per render), dus niet in Edit zonder Mix of
   inspector. Bij 150 sporen: zoomen 550 naar 100 ms (95%), spoor kiezen 433 naar 133 ms, analyzer openen 758 naar 397 ms.
   Iets nieuws dat stroken leest: `stripsNow()`, nooit een ref die elke render gevuld wordt.
+  **Vensters, stroken en koppen apart** (0.211.0): `laneGen` kent de vensters niet die alleen zichzelf tekenen (`openFx`,
+  `samplerOpen`, analyzer, modulatoren, pitch, MIDI-effecten, expression map, undo, session, region-FX, export); een nieuw
+  zulk venster: niet in `laneGen` zetten. Stroken per spoor in `stripCached` (sleutel `laneGen` plus de keuze van dat
+  spoor; `onSelect` via `laneFwd`), `Strip` in MixWindow is `memo` (vaste `plateDown`). De spoorkop is een `LanePart`
+  (TrackLane.tsx) met `headGen` (= `laneGen` zonder `barW` en `viewW`): zoomen tekent alleen de tijdlijn. Een nieuwe
+  stand die de kop leest: in beide lijsten. Gemeten bij 150 sporen: EQ openen 1124 naar 150 ms, sampler 601 naar 110 ms;
+  op de statische build spoor kiezen 95% 16,7 ms, zoomen 95% 50 naar 33 ms. `heavyregions.mjs` klikt nu op plekken
+  (een klik op een locator wachtte zelf beelden af en telde mee), `METRICS=1` splitst script, stijl en opmaak;
+  `heavywindows.mjs` `PROFOPEN=eq|sampler` profileert alleen het openen. Vastgezette sporen (`pinned`) staan nu ook in
+  de studiostand (gingen bij herladen los).
 - **Tijdlijn op canvas** (3-12-2026, 0.38.0, stap 8 van `docs/zware-sessies.md`): `LaneCanvas.tsx` tekent per
   baan regions, golfvormen, fades, drumblokken en het groepsoverzicht op één canvas zo breed als het beeld
   (`.lanecv`, sticky), alleen voor banen in beeld. RegionClip en DrumClipView krijgen `canvas`: alleen een

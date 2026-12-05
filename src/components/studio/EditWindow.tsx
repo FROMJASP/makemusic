@@ -188,7 +188,7 @@ import { SttProgress } from "./SttProgress";
 import { ModulatorWindow } from "./ModulatorWindow";
 import { AnalyzerWindow } from "./AnalyzerWindow";
 import { SessionWindow } from "./SessionWindow";
-import { TrackLane } from "./TrackLane";
+import { LanePart, TrackLane } from "./TrackLane";
 import { forwarders, liveSet } from "@/lib/latest";
 import { TOMIDI } from "@/i18n/toMidi";
 import { CLASSIFY_SR, chordNotes, drumNotes, melodyNotes, toNotes, type RawNote } from "@/lib/audioToMidi";
@@ -7120,6 +7120,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     ...(Object.keys(cleanEditMode(editMode)).length ? { editMode: cleanEditMode(editMode) } : {}),
     ...(midiRecMode ? { midiRecMode } : {}),
     ...(Object.keys(rollView).length ? { rollView } : {}),
+    // Vastgezette sporen (Track Pin): stond niet in de stand, dus na herladen waren ze los (gevonden 5-12-2026, edits.mjs).
+    ...(pinned.length ? { pinned } : {}),
   });
   const firstStudio = useRef(studioState);
   useEffect(() => {
@@ -7816,6 +7818,19 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const hiddenIds = new Set(tracks.filter((t) => isHiddenTrack(t)).map((t) => t.id));
   // De stroken van de mixer worden pas gebouwd als iemand ze vraagt, en dan één keer per render (stripsNow):
   // bij 150 sporen kostte het bouwen in elke render van Edit ruim de helft van de tijd (5-12-2026).
+  // Eén strook per spoor, bewaard zolang de stand van de banen (`laneGen`) en de keuze van dat spoor gelijk blijven: een
+  // ander spoor kiezen bouwt zo twee stroken opnieuw in plaats van 150 (5-12-2026). Wat een strook doet met de keuze
+  // van nu gaat via `laneFwd` (altijd de nieuwste functies).
+  const stripCache = useRef(new Map<string, { g: unknown; c: boolean; s: boolean; i: number; v: StripSpec }>());
+  const laneKey = useRef<unknown>(null);
+  function stripCached(id: string, i: number, build: () => StripSpec): StripSpec {
+    const c = chosen.has(id), sl = selected === id, g = laneKey.current;
+    const hit = stripCache.current.get(id);
+    if (hit && hit.g === g && hit.c === c && hit.s === sl && hit.i === i) return hit.v;
+    const v = build();
+    stripCache.current.set(id, { g, c, s: sl, i, v });
+    return v;
+  }
   const buildStrips = (): StripSpec[] => [
     {
       id: "__click", name: s.clickTrack, color: data.mix?.click?.color ?? "#8c8c8c", output: s.master,
@@ -7825,7 +7840,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       meter: () => [mixerNow()?.meter("__click") ?? null],
       buttons: <div className="row">{soloMute("__click")}</div>,
     },
-    ...mixOrder.filter(({ tr }) => !hiddenIds.has(tr.id)).map(({ tr, i }): StripSpec => isVca(tr) ? ({
+    ...mixOrder.filter(({ tr }) => !hiddenIds.has(tr.id)).map(({ tr, i }): StripSpec => stripCached(tr.id, i, () => isVca(tr) ? ({
       // Een VCA (docs/vca.md): naam, fader, S en M. Geen geluid, dus geen meter, pan, inserts, sends of uitgang.
       id: tr.id, name: tr.name, color: tr.color ?? VCA_BLUE, output: tracks.find((v) => v.id === vcaChain(tracks, tr)[0])?.name ?? VCA.word,
       db: tr.volumeDb ?? 0, pan: null,
@@ -7835,7 +7850,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       onRename: (name) => updateTrack(tr.id, (x) => void (x.name = name)),
       selected: chosen.has(tr.id),
       pinned: pinnedMix({ tr }),
-      onSelect: (e) => selectTrack(tr.id, e),
+      onSelect: (e) => laneFwd.selectTrack(tr.id, e),
       movable: true,
       buttons: <div className="row">{soloMute(tr.id)}</div>,
     }) : ({
@@ -7851,7 +7866,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       onRename: (name) => updateTrack(tr.id, (x) => void (x.name = name)),
       selected: chosen.has(tr.id),
       pinned: pinnedMix({ tr }),
-      onSelect: (e) => selectTrack(tr.id, e),
+      onSelect: (e) => laneFwd.selectTrack(tr.id, e),
       movable: true,
       // Een instrumentspoor: het instrument bovenaan de strook (het eerste in de signaalweg), de ingang is MIDI.
       input: isAux(data, tr) ? <span className="slot">{SENDS.aux}</span> : (tr.kind ?? "audio") === "audio" ? (instrumentOf(tr, data) ? <span className="slot">MIDI</span> : inputSelect(tr)) : undefined,
@@ -7866,7 +7881,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
           <div className="row">{soloMute(tr.id)}{phaseButton(tr)}</div>
         </>
       ),
-    })),
+    }))),
     {
       id: "__master", name: s.master, color: "#e4e4e4", output: s.out, master: true,
       db: data.mix?.masterDb ?? 0, pan: null,
@@ -8271,8 +8286,10 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   useEffect(() => {
     runSendOpRef.current = runSendOp;
   });
-  const stripsNow = useLazyPerRender(buildStrips);
-  const remoteStripsNow = useLazyPerRender(buildRemoteStrips);
+  // `stripKey` wordt gezet bij `laneGen` (verderop): alle stand behalve de vensters die alleen zichzelf tekenen.
+  const stripKey = useRef<unknown>(null);
+  const stripsNow = useLazyPerRender(buildStrips, stripKey);
+  const remoteStripsNow = useLazyPerRender(buildRemoteStrips, stripKey);
   useEffect(() => {
     remoteAct.current = (a) => {
       const st = stripsNow().find((x) => "id" in a && x.id === a.id);
@@ -8929,7 +8946,17 @@ tb("grid") && (
   chosenRef.current = chosen;
   const [chosenLive] = useState(() => liveSet(() => chosenRef.current));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, autoInput, postRollSec, beeps, videoWin, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, showExport, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, midiFxWin, artWin, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, undoOpen, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, openRegionFx, sessOpen, launches, sessRec, samplerOpen, headDrop, modOpen, anOpen, sttP, pitchWin, tapMode, tapped, loopEdit, tbDrag, openFx, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
+  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, autoInput, postRollSec, beeps, videoWin, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, launches, sessRec, headDrop, sttP, tapMode, tapped, loopEdit, tbDrag, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
+  // De spoorkop hangt niet af van de zoom (`barW`, `viewW`): zoomen tekent alleen de tijdlijn opnieuw (`LanePart`).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const headGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, autoInput, postRollSec, beeps, videoWin, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, launches, sessRec, headDrop, sttP, tapMode, tapped, loopEdit, tbDrag, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
+  // De stroken van de Mix en de inspector hangen ook af van de selectie. Vensters die alleen zichzelf tekenen (EQ,
+  // sampler, analyzer, modulatoren, pitch, MIDI-effecten, expression map, undo, session, region-FX, export) staan in
+  // geen van beide: openen of sluiten bouwt banen en stroken niet opnieuw.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stripGen = useMemo(() => ({}), [laneGen, selected, selTracks, trackFocus, chosen]);
+  stripKey.current = stripGen;
+  laneKey.current = laneGen;
   // Eén baan (docs/lanes-memo.md): getekend door TrackLane, gememoïseerd. De functies komen via `laneFwd` (altijd de
   // nieuwste), `chosen` is een levende set: zo lezen handlers van een baan die niet opnieuw rendert toch de stand van nu.
   function renderLane({ tr, i, depth }: (typeof editRows)[number], rowIx: number): React.ReactNode {
@@ -8958,6 +8985,7 @@ tb("grid") && (
                   if (spanned.current) return void (spanned.current = false);
                   selectTrack(tr.id, e);
                 }}>
+                  <LanePart k={[headGen, chosen.has(tr.id), selected === tr.id, rowIx, depth, tr, i, lastMember]} render={() => (
                   <div
                     className={`hd th s-${headSize(heightOf(tr))} ${headDrop === tr.id ? "smpdrop" : ""}`}
                     style={{ height: heightOf(tr) }}
@@ -9196,6 +9224,7 @@ tb("grid") && (
                       }}
                     />
                   </div>
+                  )} />
                   <div
                     className={`tl ${dropLane === tr.id ? "drop" : ""}`}
                     style={{ width, height: heightOf(tr) }}
@@ -11256,15 +11285,18 @@ function Eye({ on, title, onToggle }: { on: boolean; title: string; onToggle(): 
  * Een lijst die alleen gebouwd wordt als iemand hem vraagt, en hoogstens één keer per render: de functie
  * van de laatste render, onthouden tot er een nieuwe render is (dan is er een nieuwe functie).
  */
-function useLazyPerRender<T>(build: () => T): () => T {
+function useLazyPerRender<T>(build: () => T, key: { current: unknown }): () => T {
   const latest = useRef(build);
   // De functie van deze render, ook voor wie hem tijdens deze render al aanroept (Mix, inspector).
   // eslint-disable-next-line react-hooks/refs
   latest.current = build;
-  const memo = useRef<{ f: () => T; v: T } | null>(null);
-  return useCallback(() => {
-    const f = latest.current;
-    if (memo.current?.f !== f) memo.current = { f, v: f() };
+  const memo = useRef<{ k: unknown; v: T } | null>(null);
+  // Opnieuw bouwen alleen als `key` (de stand waar de stroken van afhangen) veranderde: een venster openen of sluiten
+  // (EQ, sampler, analyzer) bouwt de 150 stroken dan niet opnieuw.
+  const [get] = useState(() => () => {
+    const k = key.current;
+    if (!memo.current || memo.current.k !== k) memo.current = { k, v: latest.current() };
     return memo.current.v;
-  }, []);
+  });
+  return get;
 }

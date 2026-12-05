@@ -162,10 +162,15 @@ export function EqEditor({ effect, disabled, auto, onChange }: {
       draw();
     });
   };
+  // De eerste tekening pas na het eerste beeld: het venster staat er dan meteen (5-12-2026, openen met 150 sporen).
+  const drawn = useRef(false);
   useLayoutEffect(() => {
     eff.current = effect;
     selRef.current = sel;
-    draw();
+    if (drawn.current) return void draw();
+    drawn.current = true;
+    const id = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(id);
   });
   // Lijnen op frequentie en gain: de punten volgen ze.
   useEffect(() => {

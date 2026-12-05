@@ -106,13 +106,19 @@ if (process.env.SHOT) {
   await b.close();
   process.exit(0);
 }
-if (process.env.PROF) {
+// PROFOPEN=eq|sampler: een profiel van alleen het openen van dat venster (klik tot het venster er staat plus 300 ms).
+async function profiled(fn) {
+  if (!process.env.PROFOPEN) return fn();
   const cdp = await ctx.newCDPSession(p);
   await cdp.send("Profiler.enable");
-  await cdp.send("Profiler.setSamplingInterval", { interval: 500 });
+  await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
   await cdp.send("Profiler.start");
-  await p.waitForTimeout(7000);
+  await fn();
+  await p.waitForTimeout(300);
   const { profile } = await cdp.send("Profiler.stop");
+  summarize(profile);
+}
+function summarize(profile) {
   const byId = new Map(profile.nodes.map((n) => [n.id, n]));
   const parent = new Map();
   for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
@@ -133,7 +139,16 @@ if (process.env.PROF) {
     }
   });
   console.log("ZELF\n" + [...self].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([k, v]) => `${v.toFixed(0).padStart(6)} ms ${k}`).join("\n"));
-  console.log("INCL\n" + [...incl].sort((a, b) => b[1] - a[1]).filter(([k]) => !/react-dom|scheduler|\(root\)|\(program\)|\(idle\)/.test(k)).slice(0, 30).map(([k, v]) => `${v.toFixed(0).padStart(6)} ms ${k}`).join("\n"));
+  console.log("INCL\n" + [...incl].sort((a, b) => b[1] - a[1]).filter(([k]) => !/react-dom|scheduler|\(root\)|\(program\)|\(idle\)/.test(k)).slice(0, 40).map(([k, v]) => `${v.toFixed(0).padStart(6)} ms ${k}`).join("\n"));
+}
+if (process.env.PROF) {
+  const cdp = await ctx.newCDPSession(p);
+  await cdp.send("Profiler.enable");
+  await cdp.send("Profiler.setSamplingInterval", { interval: 500 });
+  await cdp.send("Profiler.start");
+  await p.waitForTimeout(7000);
+  const { profile } = await cdp.send("Profiler.stop");
+  summarize(profile);
   await b.close();
   process.exit(0);
 }
@@ -154,8 +169,8 @@ const strip = (i) => p.locator(".mixer:not(.inspector) .strip").nth(i + 1);
 {
   const s = Date.now();
   const ft = await frames(async () => {
-    await strip(0).locator(".slot.fx.on:not(.instslot)").first().click();
-    await p.waitForSelector(".fxwin.eqwin", { timeout: 20000 });
+    const go = async () => { await strip(0).locator(".slot.fx.on:not(.instslot)").first().click(); await p.waitForSelector(".fxwin.eqwin", { timeout: 20000 }); };
+    await (process.env.PROFOPEN === "eq" ? profiled(go) : go());
     results.push(`EQ open in ${Date.now() - s} ms`);
     await p.waitForTimeout(1500);
   });
@@ -174,8 +189,8 @@ const strip = (i) => p.locator(".mixer:not(.inspector) .strip").nth(i + 1);
 {
   const s = Date.now();
   const ft = await frames(async () => {
-    await strip(1).locator(".instslot").first().click();
-    await p.waitForSelector(".smpwin", { timeout: 20000 });
+    const go = async () => { await strip(1).locator(".instslot").first().click(); await p.waitForSelector(".smpwin", { timeout: 20000 }); };
+    await (process.env.PROFOPEN === "sampler" ? profiled(go) : go());
     results.push(`sampler open in ${Date.now() - s} ms, ${await p.locator(".smpwin .smpzones button[data-zone]").count()} zones`);
     await p.waitForTimeout(800);
   });

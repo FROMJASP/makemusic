@@ -8,7 +8,7 @@
 import { FrozenMark } from "./FrozenMark";
 import { PinMark } from "./PinMark";
 import { usePinOffsets } from "./usePinOffsets";
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import { dbToFader, faderToDb, formatDb, formatPan } from "@/lib/mixer";
 import { MeterFader, mfPos } from "./MeterFader";
@@ -148,6 +148,11 @@ export function MixWindow({ strips, s, onAdd, onReorder, canDrop, onDropOn }: {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   }
+  // Eén vaste functie voor elke strook (anders is elke strook bij elke render nieuw voor memo).
+  const startRef = useRef(startDrag);
+  // eslint-disable-next-line react-hooks/refs
+  startRef.current = startDrag;
+  const [plateDown] = useState(() => (id: string, e: React.PointerEvent<HTMLElement>) => startRef.current(id, e));
   useFlip(box, "data-strip", strips.map((x) => x.id).join(","), drag?.id ?? null, "x");
   usePinOffsets(box, ".strip.pinned", "x");
   const tracks = strips.filter((x) => !x.master);
@@ -196,7 +201,7 @@ export function MixWindow({ strips, s, onAdd, onReorder, canDrop, onDropOn }: {
           inst={inst}
           dx={drag?.id === st.id ? drag.dx : 0}
           dropOver={over === st.id}
-          onPlateDown={st.movable ? (e) => startDrag(st.id, e) : undefined}
+          onPlateDown={st.movable ? plateDown : undefined}
           wasDragged={dragged}
         />
       ))}
@@ -226,7 +231,9 @@ export function Inspector({ strips, selected, s }: { strips: StripSpec[]; select
   );
 }
 
-function Strip({ st, s, rows, inst = false, dx = 0, dropOver = false, onPlateDown, wasDragged }: {
+// Gememoïseerd: EditWindow bewaart de stroken per spoor, dus een venster openen of een ander spoor kiezen tekent alleen
+// de stroken die echt veranderden (5-12-2026).
+const Strip = memo(function Strip({ st, s, rows, inst = false, dx = 0, dropOver = false, onPlateDown, wasDragged }: {
   st: StripSpec;
   s: StudioDict;
   rows: number;
@@ -235,7 +242,7 @@ function Strip({ st, s, rows, inst = false, dx = 0, dropOver = false, onPlateDow
   dx?: number;
   /** Er hangt iets uit de browser boven deze strook. */
   dropOver?: boolean;
-  onPlateDown?: (e: React.PointerEvent<HTMLElement>) => void;
+  onPlateDown?: (id: string, e: React.PointerEvent<HTMLElement>) => void;
   wasDragged?: React.RefObject<boolean>;
 }) {
   const [renaming, setRenaming] = useState(false);
@@ -369,7 +376,7 @@ function Strip({ st, s, rows, inst = false, dx = 0, dropOver = false, onPlateDow
           style={{ borderTopColor: st.color }}
           title={st.onRename ? `${st.name}. ${s.renameHint}` : st.name}
           onDoubleClick={() => st.onRename && setRenaming(true)}
-          onPointerDown={onPlateDown}
+          onPointerDown={onPlateDown ? (e) => onPlateDown(st.id, e) : undefined}
           onContextMenu={st.onMenu && ((e) => { e.preventDefault(); st.onMenu!(e); })}
         >
           <span>{st.name}</span>
@@ -380,7 +387,7 @@ function Strip({ st, s, rows, inst = false, dx = 0, dropOver = false, onPlateDow
       )}
     </div>
   );
-}
+});
 
 /**
  * Een send-vak: de naam van het doel, het niveau als balkje (op de schaal van de fader)

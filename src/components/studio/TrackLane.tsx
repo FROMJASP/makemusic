@@ -33,3 +33,10 @@ export const TrackLane = memo(
   Lane,
   (a, b) => a.gen === b.gen && a.sel === b.sel && a.ch === b.ch && a.row.tr === b.row.tr && a.row.i === b.row.i && a.row.depth === b.row.depth && a.rowIx === b.rowIx && a.next === b.next,
 ) as typeof Lane;
+
+/** Een deel van een baan dat alleen opnieuw rendert als `k` (stap voor stap vergeleken) verandert; `render` wordt dan
+ *  niet eens aangeroepen. De spoorkop gebruikt het: zoomen verandert de tijdlijn, niet de kop (5-12-2026). */
+function Part({ render }: { render: () => ReactNode; k: readonly unknown[] }) {
+  return <>{render()}</>;
+}
+export const LanePart = memo(Part, (a, b) => a.k.length === b.k.length && a.k.every((x, i) => x === b.k[i]));

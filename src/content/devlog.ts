@@ -14,6 +14,17 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.211.0",
+    title: "Big sessions respond instantly",
+    items: [
+      "With 150 tracks, opening the EQ or the sampler from the Mix now takes a blink instead of a second.",
+      "Selecting a track or zooming no longer redraws every track header and mixer strip, only what changed.",
+      "Pinned tracks stay pinned after you reopen the project.",
+    ],
+    media: [{ src: "/devlog/heavy-mix-150.jpg", alt: "The Mix window with 150 tracks" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.210.0",
     title: "Clips in the Browser, colored labels for favorites",
     items: [
