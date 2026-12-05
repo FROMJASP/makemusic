@@ -13,6 +13,7 @@ import { playTake, type CompTransport } from "@/lib/comp";
 import { takeSeconds } from "@/lib/regions";
 import type { MenuItem } from "./ContextMenu";
 import { ED } from "@/i18n/edits";
+import { CAP } from "@/i18n/capture";
 
 /** Het type bij slepen uit de lijst naar een spoor. */
 export const TAKE_DRAG = "application/x-ohmydaw-take";
@@ -22,6 +23,8 @@ export interface ClipRow {
   track: { name: string; color?: string } | null;
   used: boolean;
   missing: boolean;
+  /** Een clip uit Capture: `take` is dan een kopie met de id, naam en lengte van de clip; dit is het stuk van de echte take. */
+  capture?: { takeId: string; offset: number; length: number };
 }
 
 const time = (sec: number) => {
@@ -41,8 +44,10 @@ export interface RegionRow {
   seconds: number;
 }
 
-export function ClipsList({ s, rows, regions, onPlace, onRename, onRenameMany, onGo, openMenu }: {
+export function ClipsList({ s, rows, regions, onPlace, onRename, onRenameMany, onGo, openMenu, onRemove }: {
   s: StudioDict; rows: ClipRow[]; regions: RegionRow[]; onPlace(take: Take): void; onRename(id: string, name: string): void;
+  /** Een clip uit Capture uit de lijst halen (de take blijft). */
+  onRemove?(id: string): void;
   /** Meer clips samen hernoemen (Shift- of Cmd/Ctrl-klik kiest er meer). */
   onRenameMany?(ids: string[]): void;
   /** Naar een stuk op de tijdlijn: kiezen en in beeld brengen. */
@@ -86,7 +91,8 @@ export function ClipsList({ s, rows, regions, onPlace, onRename, onRenameMany, o
     if (playing === id) return stop();
     stop();
     setPlaying(id);
-    const p = await playTake(id, () => setPlaying((cur) => (cur === id ? null : cur))).catch(() => null);
+    const cap = rows.find((r) => r.take.id === id)?.capture;
+    const p = await playTake(cap?.takeId ?? id, () => setPlaying((cur) => (cur === id ? null : cur)), cap).catch(() => null);
     if (!p) setPlaying(null);
     player.current = p;
   };
@@ -207,6 +213,7 @@ export function ClipsList({ s, rows, regions, onPlace, onRename, onRenameMany, o
                   { label: s.clipsPlace, disabled: r.missing, onClick: () => onPlace(r.take) },
                   { label: s.clipsListen, disabled: r.missing, onClick: () => void listen(id) },
                   { label: s.clipsRename, hint: "F2", onClick: () => setEditing(id) },
+                  ...(r.capture && onRemove ? [{ label: CAP.remove, onClick: () => onRemove(id) }] : []),
                 ]);
               }}
               onDragStart={(e) => {
@@ -230,7 +237,7 @@ export function ClipsList({ s, rows, regions, onPlace, onRename, onRenameMany, o
                   <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden><path d="M2.5 1.5v7l6-3.5z" fill="currentColor" /></svg>
                 )}
               </button>
-              <span className="cldot" style={{ background: r.track?.color ?? "#777" }} />
+              <span className={`cldot ${r.capture ? "cap" : ""}`} title={r.capture ? CAP.tag : undefined} style={{ background: r.track?.color ?? "#777" }} />
               {editing === id ? (
                 <input
                   className="clname edit"

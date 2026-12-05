@@ -193,7 +193,7 @@ function pieceChange(a: Record<string, { id: string }[]> | undefined, b: Record<
 
 const TOP: Record<string, string> = {
   bpm: "Tempo", tempos: "Tempo", meters: "Time signature", key: "Key", tape: "Tape mode", sampleRate: "Sample rate",
-  removedTakes: "Delete take", clipNames: "Rename clip", comps: "Comp", compByTrack: "Comp", comp: "Comp", video: "Video",
+  removedTakes: "Delete take", clipNames: "Rename clip", captured: "Capture", comps: "Comp", compByTrack: "Comp", comp: "Comp", video: "Video",
   soloSafe: "Solo safe", questKeys: "Key",
 };
 

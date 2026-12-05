@@ -1570,6 +1570,13 @@ nooit een tweede.
   meer kolommen. Stand "stukken" (knopjes naast zoeken): elke region met spoor en maat (`regionRows`), klik kiest
   hem en brengt hem in beeld (`onGo`).
   Test: `.qa-out/site/clips.mjs`.
+  **Capture** (5-12-2026, zoals Pro Tools Cmd+R): commando `capture` (OhMyDAW en Pro Tools Mod+R, andere sets leeg;
+  TEMPLATE_REV 29), regionmenu "Capture…", Edit in het macOS-menu. `captureSelection` in EditWindow: de tijdselectie
+  op de gekozen audiosporen (`captureRange`: per geraakte region het stuk erin), zonder selectie de gekozen region;
+  naam via `askText` (voorstel `suggestName`, "Take-01"). Wordt `SongData.captured` (`CapturedClip`: take, offset,
+  lengte, naam), de tijdlijn blijft. In de lijst een kopie van de take met de id van de clip (`capTakes`, rondje
+  `.cldot.cap`); slepen en Enter gaan via `clipTakeOf`/`placeTakeAt`, dat met `clipPart` het stuk neemt. Rechtsklik
+  "Remove from Clips". Rekenwerk `src/lib/capture.ts` (`verify-capture.ts`), test `tests/e2e/capture.mjs`.
 - **Undo History, sporen vastzetten, samen hernoemen** (3-12-2026, alles in `docs/undo.md`). **Undo History**: Edit >
   Undo History (macOS-menu en Edit-menu in het venster), Mod+Alt+Z (Logic: Alt+Z), `UndoHistory.tsx`; klik een stap en
   je springt erheen (`jump` in `src/lib/undoHistory.ts`, waar ook `History`, `remember`, `step` staan). `update(fn, label?)`

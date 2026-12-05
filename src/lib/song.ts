@@ -197,6 +197,8 @@ export interface SongData {
   removedTakes?: string[];
   /** Een eigen naam per take (hernoemd in de Clips-lijst); het bestand en de opslag blijven zoals ze zijn. */
   clipNames?: Record<string, string>;
+  /** Clips uit Capture (capture.ts): een stuk van een take met een eigen naam, alleen in de Clips-lijst. */
+  captured?: import("./capture").CapturedClip[];
   /**
    * Per spoor meerdere comps om tussen te kiezen (zie src/lib/comps.ts). De
    * actieve comp staat altijd in `regions`; hier staan de andere bewaard.

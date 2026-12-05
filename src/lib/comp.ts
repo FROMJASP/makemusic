@@ -181,14 +181,16 @@ export async function peaksFor(id: string, buckets: number): Promise<Float32Arra
 }
 
 /** Eén opname op zichzelf horen, van begin tot eind. */
-export async function playTake(id: string, onDone: () => void): Promise<CompTransport | null> {
+/** Een take voorluisteren; met `part` alleen dat stuk (seconden in het bestand), voor een clip uit Capture. */
+export async function playTake(id: string, onDone: () => void, part?: { offset: number; length: number }): Promise<CompTransport | null> {
   const ctx = await audioContext();
   const buffer = await bufferFor(ctx, id);
   const source = ctx.createBufferSource();
   source.buffer = buffer;
   source.connect(ctx.destination);
   source.onended = onDone;
-  source.start();
+  if (part) source.start(0, Math.max(0, part.offset), Math.max(0.01, part.length));
+  else source.start();
   return {
     stop() {
       source.onended = null;

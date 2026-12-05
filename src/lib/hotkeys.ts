@@ -104,6 +104,7 @@ export const COMMANDS = [
   { id: "gridRelative", group: "edit" },
   { id: "musicalTyping", group: "edit" },
   { id: "captureMidi", group: "edit" },
+  { id: "capture", group: "edit" },
   { id: "joinRegions", group: "edit" },
   { id: "trimToSelection", group: "edit" },
   { id: "insertTime", group: "edit" },
@@ -313,6 +314,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       musicalTyping: "Mod+Shift+K",
       // Capture MIDI: wat je net speelde zonder op opnemen te drukken (zoals Ableton).
       captureMidi: "Mod+Shift+C",
+      // Capture: de tijdselectie als clip in de Clips (zoals Pro Tools).
+      capture: "Mod+R",
       // Samenvoegen (heal of consolideren), bijsnijden tot selectie en cursor, naar de volgende of vorige aanslag.
       joinRegions: "Mod+J", trimToSelection: "Alt+T", trimStartToCursor: "Alt+[", trimEndToCursor: "Alt+]", nextTransient: ".", prevTransient: ",",
       // Tijd invoegen en weghalen over het hele stuk (zoals Ableton).
@@ -351,6 +354,8 @@ const RAW: Record<TemplateId, { name: string; bindings: Raw }> = {
       insertTime: "Mod+Shift+E", removeTime: "Mod+Shift+Backspace",
       // QuickPunch.
       quickPunch: "Mod+Shift+Space",
+      // Capture (de selectie als clip in de Clips-lijst).
+      capture: "Mod+R",
       // Memory locations: Enter op het numerieke toetsenbord zet er een, Cmd+5 (numeriek) opent het venster; terugroepen
       // gaat in Pro Tools met punt-cijfer-punt, hier Alt+cijfer.
       addMarker: "NumEnter", markerList: "Mod+Num5",
@@ -453,7 +458,7 @@ export const TEMPLATES: Record<TemplateId, { name: string; bindings: Bindings }>
  * Hoe vaak de templates toetsen hebben gekregen. Een set die van voor zo'n
  * ronde is, krijgt eenmalig de nieuwe toetsen van zijn template erbij.
  */
-export const TEMPLATE_REV = 28;
+export const TEMPLATE_REV = 29;
 
 /**
  * Toetsen die er in een template bij kwamen, in een bestaande set zetten: alleen

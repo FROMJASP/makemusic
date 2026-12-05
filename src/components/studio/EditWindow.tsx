@@ -255,6 +255,8 @@ import { TPL } from "@/i18n/templates";
 import { askSaveTemplate } from "./saveTemplate";
 import { exportDawprojectNow } from "./DawprojectImport";
 import { DAWP } from "@/i18n/dawproject";
+import { CAP } from "@/i18n/capture";
+import { captureNames, captureRange as captureParts, captureRegion, clipPart, clipUsed, makeClips, suggestName } from "@/lib/capture";
 import { addSendMenu, sendMenu, type SendOp, type SendView } from "./sendMenu";
 import { ALL_KEYS, keyFromId, keyId } from "@/lib/keys";
 import { parseNote, transposeChord } from "@/lib/theory";
@@ -2859,6 +2861,12 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       const next = { ...(d.clipNames ?? {}) };
       ids.forEach((id, k) => {
         const name = (names[k] ?? "").trim();
+        // Een clip uit Capture heeft zijn naam bij zich.
+        const cap = d.captured?.find((c) => c.id === id);
+        if (cap) {
+          if (name) d.captured = d.captured!.map((c) => (c.id === id ? { ...c, name: name.slice(0, 120) } : c));
+          return;
+        }
         const orig = allTakes.find((t) => t.id === id)?.name;
         if (!name || name === orig) delete next[id];
         else next[id] = name.slice(0, 120);
@@ -4613,11 +4621,42 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Een hele take op een spoor leggen (uit de Clips-lijst), zonder kopie: dezelfde opname. */
   function placeTakeAt(take: Take, trackId: string, at: number) {
     if (recording) return;
-    const offset = Math.max(0, take.offsetMs / 1000);
-    const length = Math.max(0.05, takeSeconds(take) - offset);
+    // Ook een clip uit Capture (capture.ts): dan het stuk van zijn take.
+    const part = clipPart(take.id, takesRef.current, dataRef.current.captured);
+    const offset = part ? part.offset : Math.max(0, take.offsetMs / 1000);
+    const length = part ? part.length : Math.max(0.05, takeSeconds(take) - offset);
+    const takeId = part ? part.take.id : take.id;
     const start = Math.max(0, snap(at, grid, tmap));
-    editRegions(trackId, (list, d) => place(list, { id: crypto.randomUUID(), takeId: take.id, start, offset, length, fadeIn: 0, fadeOut: 0 }, regionTime(d, takesRef.current)), [], "Place clip");
+    editRegions(trackId, (list, d) => place(list, { id: crypto.randomUUID(), takeId, start, offset, length, fadeIn: 0, fadeOut: 0 }, regionTime(d, takesRef.current)), [], "Place clip");
     setSelected(trackId);
+  }
+  /** Een take of een clip uit Capture bij een id uit de Clips (slepen): de clip als take met zijn eigen id. */
+  const clipTakeOf = (id: string): Take | undefined => takesRef.current.find((t) => t.id === id) ?? capTakes.find((t) => t.id === id);
+  /**
+   * Capture (zoals Pro Tools, Cmd+R): de tijdselectie op de gekozen audiosporen (of een region) wordt een clip
+   * in de Clips, met een naam die je kiest. De tijdlijn verandert niet; slepen uit de Clips legt hem neer.
+   */
+  async function captureSelection(region?: { trackId: string; r: Region }) {
+    if (recording) return;
+    const d = dataRef.current;
+    const rt = regionTime(d, takesRef.current);
+    const parts: { takeId: string; offset: number; length: number }[] = [];
+    if (region && !(sel && rangeTracks.some((t) => t.id === region.trackId) && overlaps(region.r.start, regionEnd(region.r, rt), sel.from, sel.to))) parts.push(captureRegion(region.r));
+    else if (sel) {
+      const ids = rangeTracks.length ? rangeTracks.map((t) => t.id) : selected ? [selected] : [];
+      for (const id of ids) parts.push(...captureParts(regionsOf(d, takesRef.current, id, firstTrackId), sel.from, sel.to, rt));
+    } else if (selRegion) {
+      const r = regionsOf(d, takesRef.current, selRegion.trackId, firstTrackId).find((x) => x.id === selRegion.id);
+      if (r) parts.push(captureRegion(r));
+    }
+    if (!parts.length) return setNotice(sel || selRegion ? CAP.nothing : CAP.needSel);
+    const taken = [...takesRef.current.map((t) => d.clipNames?.[t.id] ?? t.name), ...(d.captured ?? []).map((c) => c.name)];
+    const first = takesRef.current.find((t) => t.id === parts[0].takeId);
+    const name = await askText(parts.length > 1 ? CAP.askMany(parts.length) : CAP.ask, { title: CAP.title, value: suggestName(d.clipNames?.[parts[0].takeId] ?? first?.name ?? "Clip", taken) });
+    if (!name?.trim()) return;
+    const made = makeClips(parts, captureNames(name, parts.length, taken), () => crypto.randomUUID(), new Date());
+    update((x) => void (x.captured = [...(x.captured ?? []), ...made]), "Capture");
+    setNotice(CAP.done(made.length));
   }
 
   // ---------------------------------------------------------------- ontbrekende audio
@@ -4637,18 +4676,33 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     };
   }, [takes, audioRev]);
   /** De rijen van de Clips-lijst: welke take, op welk spoor, of hij ergens ligt en of hij hier is. */
+  /** Clips uit Capture als take met hun eigen id, naam en lengte (voor de lijst en slepen); de take moet er nog zijn. */
+  const capTakes = useMemo((): Take[] => (data.captured ?? []).flatMap((c) => {
+    const t = takes.find((x) => x.id === c.takeId);
+    return t ? [{ ...t, id: c.id, name: c.name, durationMs: Math.round(c.length * 1000), offsetMs: 0, createdAt: new Date(c.createdAt) }] : [];
+  }), [data.captured, takes]);
   const clipRows = useMemo((): ClipRow[] => {
     const used = new Set<string>();
-    for (const t of tracks) for (const r of regionsOf(data, takes, t.id, firstTrackId)) used.add(r.takeId);
+    const onTl: Region[] = [];
+    for (const t of tracks) for (const r of regionsOf(data, takes, t.id, firstTrackId)) {
+      used.add(r.takeId);
+      onTl.push(r);
+    }
     const miss = new Set(missing);
-    // Freeze-takes horen niet in de lijst: die zijn van het spoor, niet van jou.
-    return takes.filter((take) => take.trackId !== FREEZE_TRACK && take.trackId !== REGION_FX_TRACK).map((take) => {
-      const i = tracks.findIndex((t) => t.id === take.trackId);
+    const rowTrack = (trackId: string) => {
+      const i = tracks.findIndex((t) => t.id === trackId);
       const tr = i >= 0 ? tracks[i] : null;
-      return { take, track: tr ? { name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] } : null, used: used.has(take.id), missing: miss.has(take.id) };
-    });
+      return tr ? { name: tr.name, color: tr.color ?? TRACK_COLORS[i % TRACK_COLORS.length] } : null;
+    };
+    // Freeze-takes horen niet in de lijst: die zijn van het spoor, niet van jou.
+    const rows: ClipRow[] = takes.filter((take) => take.trackId !== FREEZE_TRACK && take.trackId !== REGION_FX_TRACK).map((take) => ({ take, track: rowTrack(take.trackId), used: used.has(take.id), missing: miss.has(take.id) }));
+    for (const take of capTakes) {
+      const c = data.captured!.find((x) => x.id === take.id)!;
+      rows.push({ take, track: rowTrack(take.trackId), used: clipUsed(c, onTl), missing: miss.has(c.takeId), capture: { takeId: c.takeId, offset: c.offset, length: c.length } });
+    }
+    return rows;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [takes, data, missing]);
+  }, [takes, data, missing, capTakes]);
   /** De stukken op de tijdlijn voor de Clips-lijst (stand "stukken"). */
   const regionRows = useMemo((): RegionRow[] => {
     const byId = new Map(takes.map((t) => [t.id, t]));
@@ -5086,6 +5140,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       { label: s.cmds.split, disabled: !inside, hint: hot.label("split"), onClick: () => splitAtCursor() },
       { label: s.appMenu.short.joinRegions, hint: hot.label("joinRegions"), onClick: () => void joinSelected() },
       { label: s.appMenu.short.trimToSelection, disabled: !sel, hint: hot.label("trimToSelection"), onClick: () => trimToSelection() },
+      { label: s.appMenu.short.capture, hint: hot.label("capture"), onClick: () => void captureSelection({ trackId, r }) },
       { label: s.appMenu.short.insertTime, hint: hot.label("insertTime"), onClick: () => void timeEdit("insert") },
       { label: s.appMenu.short.removeTime, disabled: !sel, hint: hot.label("removeTime"), onClick: () => void timeEdit("remove") },
       {
@@ -5510,7 +5565,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   /** Een take uit wat er gesleept werd: een take uit de Clips, een sample uit de browser of een bestand (wordt een take). */
   async function takeFromDrop(trackId: string, dt: DataTransfer): Promise<Take | null> {
     const takeId = dt.getData(TAKE_DRAG);
-    let take = takeId ? takes.find((t) => t.id === takeId) : undefined;
+    let take = takeId ? clipPart(takeId, takesRef.current, dataRef.current.captured)?.take : undefined;
     if (!take) {
       const sample = dt.getData(SAMPLE_DRAG);
       const file = sample ? await fileAt(sample) : [...dt.files].find((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac)$/i.test(f.name));
@@ -6281,6 +6336,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       gridRelative: () => setEditMode((m) => ({ ...m, gridRel: m.gridRel ? undefined : true })),
       musicalTyping: () => setTypingOn((v) => !v),
       captureMidi: () => void captureMidi(),
+      capture: () => void captureSelection(),
       joinRegions: () => void joinSelected(),
       trimToSelection: () => trimToSelection(),
       insertTime: () => void timeEdit("insert"),
@@ -7257,14 +7313,14 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const files = [...dt.files].filter((f) => f.type.startsWith("audio/") || /\.(wav|aiff?|mp3|flac|ogg|m4a|aac|midi?|musicxml|mxl|xml|gpx?|gp[345])$/i.test(f.name));
     if (!device && !takeId && !sample && !files.length) return;
     if (device && !isInstrumentDevice(device)) return;
-    const take = takeId ? takes.find((t) => t.id === takeId) : undefined;
+    const take = takeId ? clipTakeOf(takeId) : undefined;
     const id = addTrack(!!take && !!tracks.find((t) => t.id === take.trackId)?.stereo);
     const at = Math.max(0, cursor);
     requestAnimationFrame(() => requestAnimationFrame(() => dropRef.current(id, { takeId, sample, files, device }, at)));
   }
   dropRef.current = (trackId, e, at) => {
     if (e.device) return applyDeviceRef.current(trackId, e.device);
-    const take = e.takeId ? takesRef.current.find((t) => t.id === e.takeId) : undefined;
+    const take = e.takeId ? clipTakeOf(e.takeId) : undefined;
     if (take) return placeTakeAt(take, trackId, at);
     if (e.sample) return void fileAt(e.sample).then((f) => f && importFiles([f], trackId, at));
     if (e.files?.length) void importFiles(e.files, trackId, at);
@@ -7279,7 +7335,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     if (device) return applyDevice(id, device);
     if (id === "__master" || !tracks.some((t) => t.id === id)) return;
     const takeId = dt.getData(TAKE_DRAG);
-    const take = takeId ? takes.find((t) => t.id === takeId) : undefined;
+    const take = takeId ? clipTakeOf(takeId) : undefined;
     if (take) return placeTakeAt(take, id, cursor);
     const sample = dt.getData(SAMPLE_DRAG);
     if (sample) return void fileAt(sample).then((f) => f && importFiles([f], id, cursor));
@@ -9123,7 +9179,7 @@ tb("grid") && (
                       if (device) return applyDevice(tr.id, device);
                       const takeId = e.dataTransfer.getData(TAKE_DRAG);
                       if (takeId) {
-                        const take = takes.find((t) => t.id === takeId);
+                        const take = clipTakeOf(takeId);
                         const box = e.currentTarget.getBoundingClientRect();
                         if (take) placeTakeAt(take, tr.id, Math.max(0, (e.clientX - box.left) / barW));
                         return;
@@ -10154,6 +10210,7 @@ tb("grid") && (
               s={s}
               rows={clipRows}
               onPlace={(t) => placeTakeAt(t, selected, cursor)}
+              onRemove={(id) => update((d) => void (d.captured = (d.captured ?? []).filter((c) => c.id !== id)), "Remove clip")}
               openMenu={(e, items) => ctx.open(e, items)}
               regions={regionRows}
               onGo={(r) => {

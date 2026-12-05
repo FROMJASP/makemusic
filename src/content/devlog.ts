@@ -14,6 +14,16 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.208.0",
+    title: "Capture: a selection becomes a clip",
+    items: [
+      "Select a stretch of time on an audio track and press Cmd+R (Ctrl+R on Windows), like Capture in Pro Tools. Give it a name and it appears in Clips as a clip of its own, without changing anything on the timeline.",
+      "Drag it from Clips onto any track, or select a track and press Enter, and you get just that part. Right-click a region for Capture… to keep the whole region as a clip. Right-click a captured clip to remove it from Clips.",
+    ],
+    media: [{ src: "/devlog/capture.jpg", alt: "A captured clip called Riff in Clips and placed on a second track" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.207.0",
     title: "Faster Edit window in big sessions",
     items: [

@@ -39,6 +39,8 @@ interface Row {
   /** Bibliotheekpad van een sample of map. */
   path?: string;
   take?: Take;
+  /** Een clip uit Capture: het stuk van de echte take. */
+  cap?: { takeId: string; offset: number; length: number };
   device?: BrowserDevice;
   /** Plug-in in meer formaten: de keuzes (CLAP, VST3, AU). */
   versions?: PluginInfo[];
@@ -81,6 +83,17 @@ const sampleBuffer = (path: string) =>
     return (await audioContext()).decodeAudioData(await f.arrayBuffer());
   });
 const clipBuffer = (id: string) => bufferOf(`c:${id}`, () => decodedTake(id));
+/** Een clip uit Capture: alleen zijn stuk van de take. */
+const partBuffer = (id: string, p: { takeId: string; offset: number; length: number }) =>
+  bufferOf(`k:${id}`, async () => {
+    const b = await clipBuffer(p.takeId);
+    if (!b) return null;
+    const from = Math.max(0, Math.floor(p.offset * b.sampleRate));
+    const n = Math.max(1, Math.min(b.length - from, Math.round(p.length * b.sampleRate)));
+    const out = new AudioBuffer({ length: n, numberOfChannels: b.numberOfChannels, sampleRate: b.sampleRate });
+    for (let c = 0; c < b.numberOfChannels; c++) out.copyToChannel(b.getChannelData(c).subarray(from, from + n), c);
+    return out;
+  });
 
 function peaksOf(buf: AudioBuffer, n = 300): Float32Array {
   const out = new Float32Array(n);
@@ -213,7 +226,7 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
   useEffect(() => stop, [stop]);
 
   const volRef = useRef(prefs.vol);
-  const bufFor = (r: Row) => (r.kind === "file" && r.path ? sampleBuffer(r.path) : r.kind === "clip" && r.take ? clipBuffer(r.take.id) : null);
+  const bufFor = (r: Row) => (r.kind === "file" && r.path ? sampleBuffer(r.path) : r.kind === "clip" && r.take ? (r.cap ? partBuffer(r.take.id, r.cap) : clipBuffer(r.take.id)) : null);
 
   /** Pieken en gegevens van een rij ophalen (zonder te spelen), voor de golfvorm onderin. */
   const look = useCallback(async (r: Row) => {
@@ -364,6 +377,7 @@ export function Browser({ s, clips, plugins, onAddFile, onPlaceClip, onDevice }:
           depth: 0,
           meta: fmt(takeSeconds(c.take)),
           take: c.take,
+          cap: c.capture,
           dim: !c.used || c.missing,
         })),
     [clips],

@@ -171,6 +171,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         c("gridRelative", undefined, true),
         c("musicalTyping", undefined, true),
         c("captureMidi"),
+        c("capture"),
         { sep: true },
         c("joinRegions"),
         c("trimToSelection"),
