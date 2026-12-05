@@ -273,7 +273,7 @@ nooit een tweede.
   Pattern, Modular; "Feels like ..." alleen als uitleg). Actief thema en uiterlijk in `Layout.theme`/`Layout.look`, dus
   per workspace; eigen thema's in `ohmydaw-themes` en `users.prefs.themes`. Toepassen: `<style id="omd-theme">`
   (`applyTheme` in theme.ts, CSS ook in `ohmydaw-theme-css` voor `THEME_SCRIPT`); canvas via `themeColor()` en
-  `onThemeChange`. Venster: View > Theme… (`ThemeWindow.tsx`, `ThemeSection` voor het Customize-venster; `view:theme`,
+  `onThemeChange`. Onderdeel Theme in Customize (`ThemeSection` in `ThemeWindow.tsx`, sinds 0.224.0 geen eigen venster; `view:theme`,
   event `studio:theme`). Uiterlijk (`look.ts`, `themes.css`, `data-clips`/`data-vel`/`data-density`/`data-buttons` op
   html): clips Filled/Title bar/Outline (`clipLook` in LaneCanvas, DOM-clips met `--tc`), aanslag Shade/Bar, dichtheid,
   knopvorm, playhead (lijn, dik, met kop: sticky onder de linialen via `--rulers-h`), meeschuiven (`data-scroll`: per pagina
@@ -1618,6 +1618,19 @@ nooit een tweede.
   (`src-tauri/src/samples.rs`, `samples_*`, `sample-roots.json`, alleen binnen gekozen mappen); Chrome/Edge onthouden de
   map (File System Access, vak `folders`), elders een gewoon mapvenster voor deze sessie. Files staat niet meer in het
   zijpaneel (een bewaard tabblad `files` opent Clips). Test: `.qa-out/site/browser.mjs` (`BASE=` voor een andere server).
+- **Eén Customize-venster** (5-12-2026, app 0.224.0, alles in `docs/customize.md`; Jasper: "dit in 1 scherm"): `CustomizeWindow.tsx`
+  (getekend door StudioMenus, niet modaal, Esc sluit), onderdelen Workspace, Layout, Toolbar (`ToolbarCustomizerBody`), Track
+  headers (`HeaderCustomizerBody`), Mouse, Keys (`HotkeysPanel noMouse`), Theme (`ThemeSection.tsx`, voor de thema-sessie),
+  Preferences. De oude losse vensters en het Preferences-venster bestaan niet meer. Openen: `openCustomize(onderdeel?, toggle?)`
+  (`src/lib/customize.ts`); commando `customizeLayout` heet "Customize", `preferences` en `hotkeys` openen hun onderdeel;
+  rechtsklik > "Customize…" op de balk (Toolbar) en een spoorkop (Track headers). EditWindow meldt zich met
+  `setCustomizeHost` (workspace op het project, "Drag panels…" zet de oude sleepstand aan). Test: `tests/e2e/customize.mjs`.
+- **Uitlegvak** (5-12-2026, app 0.224.0, Jasper: "uitleg die standaard aanstaat maar die gebruiker ook kan hiden"): zoals de Info
+  View van Ableton, `Explain.tsx` (in StudioMenus). Wijs een knop aan: linksonder wat hij doet. Teksten op één plek:
+  `src/i18n/explain.ts` (`EXPLAIN_CMDS` per commando, `EXPLAIN_BLOCKS` per balkblok, `BLOCK_SELECTOR`); een knop met
+  `hot.hk(cmd)` (`data-cmd`) krijgt hem vanzelf. **Nieuw commando of balkblok: ook een uitleg** (de compiler eist de sleutel,
+  `scripts/verify-explain.ts` in verify:theory kort Engels en de klasse van het blok). × zet uit (`ohmydaw-explain`), aan in
+  Customize > Preferences. Dit is de enige uitlegtekst in de UI. Test: `tests/e2e/explain.mjs`.
 - **Browser, ronde 2** (5-12-2026, app 0.210.0, in `docs/browser.md`): Clips is de hele `ClipsList` (met het zoekveld van
   de Browser, `query`/`onType`). Samplemappen zonder kruisje: rechtsklik Show in Finder/Explorer (`samples_reveal`),
   Rescan, Remove from Browser (eerst verborgen, melding met Undo `actNote` in EditWindow, na 12 s of bij de volgende start

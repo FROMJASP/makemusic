@@ -1,0 +1,15 @@
+/* Het uitlegvak (Explain.tsx): linksonder, klein, zoals de Info View van Ableton. */
+.xinfo { position: fixed; left: 12px; bottom: 12px; z-index: 1350; width: 300px; display: flex; flex-direction: column; gap: 3px;
+  padding: 9px 30px 10px 12px; border-radius: 7px; background: color-mix(in srgb, var(--bg13) 96%, transparent); border: 1px solid var(--ln0);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--shd) 45%, transparent), inset 0 1px 0 color-mix(in srgb, var(--ovl) 5%, transparent); color: var(--tx79);
+  font: 500 12px/1.45 var(--font-inter), system-ui, sans-serif; pointer-events: none; animation: xinfo-in .12s ease-out; }
+.xinfo b { color: var(--tx100); font-size: 12px; font-weight: 600; }
+.xinfo .x { all: unset; pointer-events: auto; position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; display: grid; place-items: center;
+  border-radius: 4px; color: var(--tx55); font-size: 14px; cursor: var(--cur-pointer); }
+.xinfo .x:hover { background: color-mix(in srgb, var(--ovl) 8%, transparent); color: var(--tx100); }
+@keyframes xinfo-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .xinfo { animation: none; } }
+.xtoggle { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 16px; cursor: var(--cur-pointer); }
+.xtoggle input { margin-top: 3px; }
+.xtoggle span { display: flex; flex-direction: column; }
+.xtoggle small { color: var(--ink3); font-size: 11.5px; }

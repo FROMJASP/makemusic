@@ -1,7 +1,7 @@
 "use client";
 
 // Zet het thema bij het openen van de studio (theme.ts), haalt eigen thema's van het account, en
-// opent Customize > Theme (sinds 0.220.0 een onderdeel van het ene Customize-venster): het macOS-menu (`view:theme`)
+// opent Customize > Theme (sinds 0.224.0 een onderdeel van het ene Customize-venster): het macOS-menu (`view:theme`)
 // of het event `studio:theme`.
 import { useEffect } from "react";
 import { applyTheme, pullThemes } from "@/lib/theme";

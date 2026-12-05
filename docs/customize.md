@@ -1,6 +1,6 @@
 # Eén Customize-venster
 
-5-12-2026, app 0.211.0. Jasper: "We hebben nu verschillende soorten customise schermen maar ik stel voor dat we dit in 1
+5-12-2026, app 0.224.0. Jasper: "We hebben nu verschillende soorten customise schermen maar ik stel voor dat we dit in 1
 scherm maken." "Workspace" is het geheel van al je aanpassingen; zo heet het overkoepelend.
 
 ## Wat het is

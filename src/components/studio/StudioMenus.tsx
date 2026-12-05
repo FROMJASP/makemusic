@@ -23,6 +23,7 @@ import { AudioSettings } from "@/components/AudioSettings";
 import { announceMenu, onOtherMenu } from "@/lib/menus";
 import { useHotkeys } from "./Hotkeys";
 import { CustomizeWindow } from "./CustomizeWindow";
+import { ExplainBar } from "./Explain";
 import { lastSection, openCustomize, type CustomizeSection } from "@/lib/customize";
 import { comboOf, type CommandId } from "@/lib/hotkeys";
 
@@ -282,6 +283,7 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
           </div>
         </div>
       )}
+      <ExplainBar />
       {cz && <CustomizeWindow s={s} section={cz} onSection={setCz} onClose={() => setCz(null)} account={!!account} />}
     </>
   );

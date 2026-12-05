@@ -14,6 +14,26 @@ export interface DevlogEntry {
 export const DEVLOG: DevlogEntry[] = [
   {
     date: "2026-12-05",
+    version: "0.224.0",
+    title: "Explanations when you point at a button",
+    items: [
+      "Not sure what a button does? Point at it and a small box at the bottom left tells you what it does and when it comes in handy, like the Info View in Ableton. Every action and every part of the toolbar has one.",
+      "Know your way around? Click × on the box and it stays away. Turn it back on in Customize > Preferences.",
+    ],
+    media: [{ src: "/devlog/explain.jpg", alt: "The explanation box for Tempo at the bottom left of the studio" }],
+  },
+  {
+    date: "2026-12-05",
+    version: "0.224.0",
+    title: "One Customize window for your whole workspace",
+    items: [
+      "Everything you set up to make OhMyDAW yours is now in one window: Workspace, Layout, Toolbar, Track headers, Mouse, Keys and Preferences. Together that is your workspace.",
+      "Right-click the toolbar or a track header and pick Customize… to land right on that part. View > Customize… and its shortcut open it where you left off, and the window stays open while you watch the studio change next to it.",
+    ],
+    media: [{ src: "/devlog/customize.jpg", alt: "The Customize window on Track headers, with the parts listed on the left" }],
+  },
+  {
+    date: "2026-12-05",
     version: "0.225.0",
     title: "Tuner and Remote readable in every theme",
     items: [

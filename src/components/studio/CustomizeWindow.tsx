@@ -27,6 +27,7 @@ import { ToolbarCustomizerBody } from "./ToolbarCustomizer";
 import { RadialPrefsRow } from "./RadialSettings";
 import { useDragWindow } from "./useDragWindow";
 import { useEscClose } from "./useEscClose";
+import { ExplainToggle } from "./Explain";
 import "./customize.css";
 
 const ICONS: Record<CustomizeSection, React.ReactNode> = {
@@ -163,6 +164,7 @@ function PrefsSection({ s }: { s: StudioDict }) {
   const hot = useHotkeys();
   return (
     <div className="prefs legacy cz-prefs">
+      <ExplainToggle />
       <UpdateSettings />
       <RadialPrefsRow keyLabel={hot.label("radialMenu")} />
       {CURSOR_PICKER && <CursorPicker s={s} />}
