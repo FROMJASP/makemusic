@@ -14,8 +14,6 @@ import { BUTTON_SHAPES, CLIP_LOOKS, DEFAULT_LOOK, DENSITIES, PLAYHEADS, SCROLLS,
 import { layoutNow, setLayout } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
 import { askConfirm, askText } from "./Dialog";
-import { useDragWindow } from "./useDragWindow";
-import { useEscClose } from "./useEscClose";
 
 const GROUPS: { id: keyof typeof TH.groups; tokens: TokenName[] }[] = [
   { id: "surfaces", tokens: ["timeline", "panel", "window", "raised", "well", "deep", "shade", "bright", "white"] },
@@ -286,22 +284,6 @@ function ColorRow({ label, value, auto, onChange }: { label: string; value: stri
           <input type="range" className="thm-hue" min={0} max={359} value={Math.round(h)} onChange={(e) => onChange(fromHsv(+e.target.value, Math.max(sat, 0.01), Math.max(v, 0.01)))} />
         </div>
       )}
-    </div>
-  );
-}
-
-/** Zolang het Customize-venster er niet is: het onderdeel in een eigen venster. */
-export function ThemeWindow({ onClose }: { onClose(): void }) {
-  const width = typeof window === "undefined" ? 820 : Math.min(820, window.innerWidth - 40);
-  const win = useDragWindow("themes", width, () => ({ x: Math.round((window.innerWidth - width) / 2), y: 70 }));
-  useEscClose(onClose);
-  return (
-    <div className="thc tbwin thmwin" role="dialog" style={{ ...win.style, width }}>
-      <div className="thc-h tbwin-h" {...win.handle}>
-        <b>{TH.title}</b>
-        <button className="x" title={TH.done} onClick={onClose}>×</button>
-      </div>
-      <ThemeSection />
     </div>
   );
 }

@@ -1,23 +1,22 @@
 "use client";
 
-// "Customize toolbar": een los venster met de balk op ware grootte. Klik op een
+// Customize > Toolbar (sinds 0.209.0 een onderdeel van het ene Customize-venster): de balk op ware grootte. Klik op een
 // onderdeel zet het aan of uit (grijs is uit); sleep een blok naar een andere plek
 // of zone (links, midden, rechts; staand boven, midden, onder). Eronder de plek van
 // de balk als vier kleine schermpjes. Zo min mogelijk tekst (Jasper, 2-12-2026).
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { StudioDict } from "@/i18n/studio";
 import { AutoIcon, EyeIcon, LowLatencyIcon, PhoneIcon, PlusIcon, TunerIcon } from "./ToolIcons";
 import { cleanZones, DEFAULT_ZONES, HEAD_ITEMS, layoutNow, setLayout, TOOL_HIDDEN, TOOLBAR_PLACES, type ToolBlock, type ToolbarPlace, type ToolItem, type ToolZone, type ToolZones } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
-import { useDragWindow } from "./useDragWindow";
 
 const ZONES: ToolZone[] = ["left", "mid", "right"];
 
 type Drag = { block: ToolBlock; x: number; y: number; zone: ToolZone; index: number };
 
-export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): void }) {
+export function ToolbarCustomizerBody({ s }: { s: StudioDict }) {
   const layout = useLayout();
   const hide = layout.toolbar?.hide ?? TOOL_HIDDEN;
   const place = layout.toolbar?.place ?? "top";
@@ -31,21 +30,6 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
   // Het voorbeeld is de balk op ware grootte, met dezelfde indeling als de echte:
   // liggend over de hele breedte, staand een kolom.
   const vertical = place === "left" || place === "right";
-  // Een los venster dat je overal heen sleept (aan zijn kop), zodat je de echte balk ernaast ziet veranderen.
-  const width = typeof window === "undefined" ? 1180 : Math.min(1180, window.innerWidth - 40);
-  const win = useDragWindow("toolbar", width, () => ({ x: Math.round((window.innerWidth - width) / 2), y: 110 }));
-
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" && e.key !== "Enter") return;
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [onClose]);
-
   // ------------------------------------------------------------ blokken slepen
   const zoneEls = useRef<Partial<Record<ToolZone, HTMLDivElement | null>>>({});
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -213,11 +197,7 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
   };
 
   return (
-    <div className="thc tbc tbwin" role="dialog" style={{ ...win.style, width }}>
-      <div className="thc-h tbwin-h" {...win.handle}>
-        <b>{s.customizeToolbar}</b>
-        <button className="x" title={s.close} onClick={onClose}>×</button>
-      </div>
+    <div className="cz-tb">
       <div className={`tbc-box ${vertical ? "vert" : ""}`}>
         <div className={`tools tbc-demo ${vertical ? "vert" : ""} ${drag ? "dragging" : ""}`}>
           {ZONES.map((z) => (
@@ -252,7 +232,6 @@ export function ToolbarCustomizer({ s, onClose }: { s: StudioDict; onClose(): vo
       </div>
       <div className="askb">
         <button className="b dark" onClick={() => set({ place: "top", hide: [...TOOL_HIDDEN], zones: DEFAULT_ZONES })}>{s.thReset}</button>
-        <button className="b on" onClick={onClose}>{s.thDone}</button>
       </div>
       {/* De kopie die de muis volgt: in de studio zelf, zodat hij niet met het venster meeschuift. */}
       {drag && typeof document !== "undefined" && createPortal(

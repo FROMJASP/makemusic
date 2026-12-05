@@ -1,18 +1,16 @@
 "use client";
 
-// "Customize track headers": hetzelfde spoor op vier hoogtes, met alle onderdelen
+// Customize > Track headers (sinds 0.209.0 een onderdeel van het ene Customize-venster): hetzelfde spoor op vier hoogtes, met alle onderdelen
 // erin. Wat uit staat is grijs; klik erop en het gaat aan of uit (de naam staat in
 // de tooltip). Een los venster dat je overal heen sleept, zonder uitlegtekst, net als
 // Customize toolbar (Jasper, 2-12-2026).
 
-import { useEffect } from "react";
 import type { StudioDict } from "@/i18n/studio";
 import { DEFAULT_PARTS, layoutNow, setLayout, type TrackPart } from "@/lib/layout";
 import { useLayout } from "./LayoutUI";
 import { MeterFader } from "./MeterFader";
 import { Knob } from "./MixWindow";
 import { TakesChip, TrackHeadBody, type HeadSize } from "./TrackHead";
-import { useDragWindow } from "./useDragWindow";
 
 const SIZES: { size: HeadSize; h: number }[] = [
   { size: "xs", h: 30 },
@@ -21,29 +19,14 @@ const SIZES: { size: HeadSize; h: number }[] = [
   { size: "l", h: 112 },
 ];
 
-export function HeaderCustomizer({ s, onClose }: { s: StudioDict; onClose(): void }) {
+export function HeaderCustomizerBody({ s }: { s: StudioDict }) {
   const layout = useLayout();
   const parts = layout.parts;
-  // Alle hoogtes even breed, zo breed dat de inserts naast het spoor passen (ook grijs, als ze uit staan);
-  // het venster precies daaromheen.
   const demoW = 540;
-  const width = typeof window === "undefined" ? demoW + 42 : Math.min(demoW + 42, window.innerWidth - 40);
-  const win = useDragWindow("headers", width, () => ({ x: Math.round((window.innerWidth - width) / 2), y: 90 }));
   const toggle = (k: TrackPart) => {
     const l = layoutNow();
     setLayout({ ...l, parts: { ...l.parts, [k]: !l.parts[k] } });
   };
-
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" && e.key !== "Enter") return;
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [onClose]);
 
   /** Een onderdeel in het voorbeeld: klikbaar, grijs als het uit staat. */
   const part = (k: TrackPart, node: React.ReactNode) => (
@@ -107,11 +90,7 @@ export function HeaderCustomizer({ s, onClose }: { s: StudioDict; onClose(): voi
   );
 
   return (
-    <div className="thc thw tbwin" role="dialog" style={{ ...win.style, width }}>
-      <div className="thc-h tbwin-h" {...win.handle}>
-        <b>{s.customizeHeaders}</b>
-        <button className="x" title={s.close} onClick={onClose}>×</button>
-      </div>
+    <div className="thw cz-th">
       <div className="thw-demos">
         {SIZES.map(({ size, h }) => (
           <div key={size} className="thw-size">
@@ -122,7 +101,6 @@ export function HeaderCustomizer({ s, onClose }: { s: StudioDict; onClose(): voi
       </div>
       <div className="askb">
         <button className="b dark" onClick={() => setLayout({ ...layoutNow(), parts: { ...DEFAULT_PARTS } })}>{s.thReset}</button>
-        <button className="b on" onClick={onClose}>{s.thDone}</button>
       </div>
     </div>
   );

@@ -10,7 +10,7 @@ const dark = await bgOf(".studio .edit");
 ok(dark === "rgb(38, 38, 40)", "OhMyDAW Dark is de oude tijdlijn", dark);
 
 await p.evaluate(() => window.dispatchEvent(new Event("studio:theme")));
-await p.locator(".thmwin").waitFor();
+await p.locator(".czwin[data-section=theme]").waitFor();
 await p.locator(".thm-row", { hasText: "OhMyDAW Light" }).click();
 await p.waitForTimeout(300);
 const light = await bgOf(".studio .edit");
@@ -30,10 +30,10 @@ for (const [row, btn, attr, val] of [["Clips", "Title bar", "clips", "bar"], ["P
 }
 const saved = await p.evaluate(() => JSON.parse(localStorage.getItem("ohmydaw-layout") ?? "{}").look);
 ok(saved?.clips === "bar" && saved?.playhead === "head", "het uiterlijk staat in de indeling", JSON.stringify(saved));
-await p.locator(".thmwin .tbwin-h b").click();
+await p.locator(".czwin .tbwin-h b").click();
 await p.keyboard.press("Escape");
 await p.waitForTimeout(600);
-ok(!(await p.locator(".thmwin").count()), "Esc sluit het venster");
+ok(!(await p.locator(".czwin[data-section=theme]").count()), "Esc sluit het venster");
 
 // Herladen: het eigen thema staat er meteen (de CSS uit localStorage, vóór React).
 await p.reload({ waitUntil: "domcontentloaded" });

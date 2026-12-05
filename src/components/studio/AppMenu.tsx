@@ -7,7 +7,6 @@
 // src/lib/appMenu.ts); hier alleen de indeling, de namen en de sneltoetsen uit jouw set.
 
 import { WS } from "@/i18n/workspaceShare";
-import { TH } from "@/i18n/themes";
 import { cleanOpens, type Opens } from "@/lib/rack";
 import { RACK } from "@/i18n/rack";
 import { NOTES } from "@/i18n/notes";
@@ -261,10 +260,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         c("zoomIn"),
         c("zoomOut"),
         { sep: true },
-        { id: "view:layout", text: `${s.viewLayout}…`, accel: keyOf("customizeLayout") },
-        { id: "view:headers", text: `${s.viewHeaders}…` },
-        { id: "view:toolbar", text: `${s.viewToolbar}…` },
-        { id: "view:theme", text: `${TH.title}…` },
+        c("customizeLayout"),
       ],
     },
     {

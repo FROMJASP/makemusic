@@ -677,7 +677,7 @@ function MapBar({ s, api, pending, notice, onAccept, onCancel }: {
 }
 
 /** Het venster met alle sneltoetsen, per groep, en het beheer van de sets. */
-export function HotkeysPanel({ s }: { s: StudioDict }) {
+export function HotkeysPanel({ s, noMouse }: { s: StudioDict; /** De muis staat in Customize als eigen onderdeel. */ noMouse?: boolean }) {
   const api = useHotkeys();
   const [template, setTemplate] = useState<TemplateId>("protools");
   const groups = ["transport", "windows", "tracks", "edit"] as const;
@@ -739,7 +739,7 @@ export function HotkeysPanel({ s }: { s: StudioDict }) {
           </section>
         ))}
         <MidiMappings s={s} />
-        <MouseMappings mac={api.mac} />
+        {!noMouse && <MouseMappings mac={api.mac} />}
         <RadialSection s={s} api={api} />
         <ScriptsSection mac={api.mac} commandFor={api.commandFor} cmdName={(c) => s.cmds[c]} />
         <section>

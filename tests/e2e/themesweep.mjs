@@ -59,16 +59,16 @@ const weak = () =>
   });
 
 await p.evaluate(() => window.dispatchEvent(new Event("studio:theme")));
-await p.locator(".thmwin").waitFor();
-const names = await p.locator(".thmwin .thm-row").evaluateAll((els) => els.map((e) => e.querySelector("b, .thm-name")?.textContent?.trim() || e.textContent.trim()));
+await p.locator(".czwin[data-section=theme]").waitFor();
+const names = await p.locator(".czwin .thm-row").evaluateAll((els) => els.map((e) => e.querySelector("b, .thm-name")?.textContent?.trim() || e.textContent.trim()));
 await p.keyboard.press("Escape");
 ok(names.length >= 10, "ingebouwde thema's", String(names.length));
 
 const report = [];
 for (let i = 0; i < names.length; i++) {
   await p.evaluate(() => window.dispatchEvent(new Event("studio:theme")));
-  await p.locator(".thmwin").waitFor();
-  await p.locator(".thmwin .thm-row").nth(i).click();
+  await p.locator(".czwin[data-section=theme]").waitFor();
+  await p.locator(".czwin .thm-row").nth(i).click();
   await p.waitForTimeout(250);
   await p.keyboard.press("Escape");
   await p.waitForTimeout(250);

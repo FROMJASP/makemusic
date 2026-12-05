@@ -158,11 +158,11 @@ await run("analyzer", () => p.keyboard.press(`${mod}+Alt+y`), ".anwin", () => p.
 // Wat de andere sessies op 5-12-2026 uitbrachten: stemapparaat, Remote, thema's, radial menu, Browser, gedeelde workspaces.
 await run("stemapparaat", () => p.locator(".tools .tnblock").click(), ".tunwin", () => p.keyboard.press("Escape"));
 await run("Remote-paneel", () => p.locator(".tools .rmbtn").click(), ".rmpop", () => p.keyboard.press("Escape"));
-await run("themavenster", () => p.evaluate(() => window.dispatchEvent(new Event("studio:theme"))), ".thmwin", () => p.keyboard.press("Escape"));
+await run("themavenster", () => p.evaluate(() => window.dispatchEvent(new Event("studio:theme"))), ".czwin[data-section=theme]", () => p.keyboard.press("Escape"));
 {
   const s = Date.now();
   await p.evaluate(() => window.dispatchEvent(new Event("studio:theme")));
-  await p.waitForSelector(".thmwin");
+  await p.waitForSelector(".czwin[data-section=theme]");
   const ft = await frames(async () => {
     for (const name of ["OhMyDAW Light", "Session Grey", "OhMyDAW Dark"]) { await p.locator(".thm-row", { hasText: name }).first().click(); await p.waitForTimeout(400); }
   });

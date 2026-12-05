@@ -13,7 +13,6 @@ import { STUDIO } from "@/i18n/studio";
 import { api, apiBase, setAppToken, STATIC_STUDIO } from "@/lib/api";
 import { askConfirm } from "./Dialog";
 import { PROVIDER_NAMES } from "./LoginForm";
-import { DISCORD_URL, SOURCE_URL } from "@/lib/links";
 import { TunerWindow } from "./TunerViews";
 import { TriadTrainer } from "@/components/TriadTrainer";
 import { EngineSettings } from "./EngineSettings";
@@ -21,12 +20,10 @@ import { RemoteSetup } from "@/components/remote/RemoteSetup";
 import { openRemotePanel } from "@/lib/remoteStatus";
 import { hasEngine } from "@/lib/engine";
 import { AudioSettings } from "@/components/AudioSettings";
-import { UpdateSettings } from "@/components/UpdateCheck";
-import { CursorPicker } from "./CursorPicker";
-import { CURSOR_PICKER } from "@/lib/cursor";
 import { announceMenu, onOtherMenu } from "@/lib/menus";
-import { HotkeysPanel, useHotkeys } from "./Hotkeys";
-import { RadialPrefsRow } from "./RadialSettings";
+import { useHotkeys } from "./Hotkeys";
+import { CustomizeWindow } from "./CustomizeWindow";
+import { lastSection, openCustomize, type CustomizeSection } from "@/lib/customize";
 import { comboOf, type CommandId } from "@/lib/hotkeys";
 
 type WindowId = "tuner" | "triads" | "engine" | "prefs" | "hotkeys" | "remote";
@@ -87,6 +84,17 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
   const s = STUDIO[lang];
   const [menu, setMenu] = useState<"tools" | "setup" | null>(null);
   const [win, setWin] = useState<WindowId | null>(null);
+  /** Het Customize-venster (CustomizeWindow.tsx): welk onderdeel open is, of null. */
+  const [cz, setCz] = useState<CustomizeSection | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { section, toggle } = (e as CustomEvent<{ section?: CustomizeSection; toggle?: boolean }>).detail ?? {};
+      setMenu(null);
+      setCz((cur) => (toggle && cur && (!section || cur === section) ? null : section ?? cur ?? lastSection()));
+    };
+    window.addEventListener("studio:customize", on);
+    return () => window.removeEventListener("studio:customize", on);
+  }, []);
   const bar = useRef<HTMLSpanElement>(null);
   const hot = useHotkeys();
 
@@ -100,7 +108,10 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
   useEffect(() => {
     const onOpen = (e: Event) => {
       setMenu(null);
-      setWin((e as CustomEvent<WindowId>).detail);
+      const w = (e as CustomEvent<WindowId>).detail;
+      // Sneltoetsen en Preferences staan sinds 0.209.0 in Customize.
+      if (w === "hotkeys" || w === "prefs") return openCustomize(w === "hotkeys" ? "keys" : "prefs");
+      setWin(w);
     };
     window.addEventListener("studio:open", onOpen);
     return () => window.removeEventListener("studio:open", onOpen);
@@ -110,7 +121,11 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
   const winKeys = useRef<(cmd: CommandId) => boolean>(() => false);
   useEffect(() => {
     winKeys.current = (cmd) => {
-      const map: Partial<Record<CommandId, WindowId>> = { tuner: "tuner", triads: "triads", preferences: "prefs", hotkeys: "hotkeys" };
+      const map: Partial<Record<CommandId, WindowId>> = { tuner: "tuner", triads: "triads" };
+      if (cmd === "preferences" || cmd === "hotkeys") {
+        openCustomize(cmd === "hotkeys" ? "keys" : "prefs", true);
+        return true;
+      }
       if (cmd === "mapping") {
         setWin(null);
         hot.setMapping(!hot.mapping);
@@ -196,8 +211,8 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
               {setupItems && <>{setupItems}<hr /></>}
               <button onClick={() => open("engine")}>{s.audioSetup}</button>
               {hasEngine() && <button onClick={() => { if (openRemotePanel()) setMenu(null); else open("remote"); }}>Remote…</button>}
-              <button {...hot.hk("hotkeys")} onClick={() => open("hotkeys")}>{s.cmds.hotkeys}<kbd>{hot.label("hotkeys")}</kbd></button>
-              <button {...hot.hk("preferences")} onClick={() => open("prefs")}>{s.preferences}<kbd>{hot.label("preferences")}</kbd></button>
+              <button {...hot.hk("hotkeys")} onClick={() => openCustomize("keys")}>{s.cmds.hotkeys}<kbd>{hot.label("hotkeys")}</kbd></button>
+              <button {...hot.hk("preferences")} onClick={() => openCustomize("prefs")}>{s.preferences}<kbd>{hot.label("preferences")}</kbd></button>
               {!account && (
                 <>
                   <hr />
@@ -262,23 +277,12 @@ export function StudioMenus({ lang, children, account, setupItems }: { lang: Lan
             <div className="wb legacy">
               {win === "triads" && <TriadTrainer />}
               {win === "engine" && (hasEngine() ? <EngineSettings s={s} /> : <div className="prefs"><AudioSettings /></div>)}
-              {win === "hotkeys" && <HotkeysPanel s={s} />}
               {win === "remote" && <RemoteSetup />}
-              {win === "prefs" && (
-                <div className="prefs">
-                  <UpdateSettings />
-                  {/* Indeling staat onder View > Customize layout, niet hier (Jasper, 1-12-2026). */}
-                  <RadialPrefsRow keyLabel={hot.label("radialMenu")} />
-                  {CURSOR_PICKER && <CursorPicker s={s} />}
-                  <p className="src">
-                    OhMyDAW · <a href={SOURCE_URL}>{s.sourceCode}</a> · <a href={DISCORD_URL}>Discord</a> · AGPL-3.0
-                  </p>
-                </div>
-              )}
             </div>
           </div>
         </div>
       )}
+      {cz && <CustomizeWindow s={s} section={cz} onSection={setCz} onClose={() => setCz(null)} account={!!account} />}
     </>
   );
 }

@@ -1,27 +1,26 @@
 "use client";
 
 // Zet het thema bij het openen van de studio (theme.ts), haalt eigen thema's van het account, en
-// opent het themavenster: View > Theme…, het macOS-menu (`view:theme`) of het event `studio:theme`.
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+// opent Customize > Theme (sinds 0.220.0 een onderdeel van het ene Customize-venster): het macOS-menu (`view:theme`)
+// of het event `studio:theme`.
+import { useEffect } from "react";
 import { applyTheme, pullThemes } from "@/lib/theme";
 import { applyLook, cleanLook } from "@/lib/look";
 import { layoutNow } from "@/lib/layout";
 import { dropMenuOwner, setMenuOwner } from "@/lib/appMenu";
-import { ThemeWindow } from "./ThemeWindow";
+import { openCustomize } from "@/lib/customize";
 
-/** Het themavenster openen, van waar ook. */
+/** Customize op Theme openen, van waar ook. */
 export function openThemeWindow() {
-  window.dispatchEvent(new Event("studio:theme"));
+  openCustomize("theme");
 }
 
 export function ThemeHost() {
-  const [open, setOpen] = useState(false);
   useEffect(() => {
     applyTheme();
     applyLook(cleanLook(layoutNow().look));
     void pullThemes();
-    const show = () => setOpen((o) => !o);
+    const show = () => openCustomize("theme", true);
     window.addEventListener("studio:theme", show);
     setMenuOwner("theme", { "view:theme": show });
     return () => {
@@ -29,8 +28,5 @@ export function ThemeHost() {
       dropMenuOwner("theme");
     };
   }, []);
-  if (!open) return null;
-  // In de studio zelf, zodat het venster de knoppen en kleuren van de studio heeft.
-  const host = document.querySelector(".studio") ?? document.body;
-  return createPortal(<ThemeWindow onClose={() => setOpen(false)} />, host);
+  return null;
 }

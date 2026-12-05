@@ -64,8 +64,6 @@ import { BEEPS, beepPcm, exactFps, FPS_CHOICES, fpsLabel, isVideoFile, probeVide
 import { readMp4Info } from "@/lib/mp4info";
 import { VIDEO } from "@/i18n/video";
 import { encodeWav } from "@/lib/wav";
-import { HeaderCustomizer } from "./HeaderCustomizer";
-import { ToolbarCustomizer } from "./ToolbarCustomizer";
 import { DropZone, LayoutBar, PanelResizer, PanelOverlay, PanelRail, useLayout, usePanelDrag, useSlidePanels, ViewMenu } from "./LayoutUI";
 import { VOICE } from "@/i18n/voice";
 import { activeWorkspace, allWorkspaces, applyWorkspace, pullWorkspaces, saveWorkspace, useWorkspaces, type WorkspaceStudio } from "@/lib/workspace";
@@ -232,6 +230,8 @@ import { useHotkeys } from "./Hotkeys";
 import { COMMANDS, comboOf, formatCombo, tapBpm, TAP_RESET_MS, type CommandId } from "@/lib/hotkeys";
 import { ChallengePanel, KeyPanel, SongPanel } from "./Panels";
 import { Browser, browserGoTo } from "./Browser";
+import { openCustomize, setCustomizeHost } from "@/lib/customize";
+import { CZ } from "@/i18n/customize";
 import { NotesPanel } from "./NotesPanel";
 import { notesOf } from "@/lib/notes";
 import { DEVICE_DRAG, isInstrumentDevice, readDevice, type BrowserDevice } from "@/lib/browserItems";
@@ -616,11 +616,8 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   // De indeling hoort bij jou, niet bij het project (src/lib/layout.ts).
   const layoutSaved = useLayout();
   // Tijdens het verslepen van een paneel: de voorlopige indeling, zodat de rest al opzij schuift.
-  /** Het venster "Customize track headers". */
-  const [headCustom, setHeadCustom] = useState(false);
   /** De plug-in-kiezer: voor een insert (effect) of het instrument van een spoor. */
   const [pluginPick, setPluginPick] = useState<{ mode: "effect" | "instrument"; strip: string } | null>(null);
-  const [tbCustom, setTbCustom] = useState(false);
   /** Verborgen sporen even tonen (H), zoals in Pro Tools; niet bewaard. */
   const [revealHidden, setRevealHidden] = useState(false);
   /** Verborgen vaste sporen (Click, Master), bewaard in de studiostand. */
@@ -947,6 +944,13 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     const l = layoutNow();
     if (!l.left.includes("browser") && !l.right.includes("browser")) setLayout(togglePanel(l, "browser"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Customize (CustomizeWindow.tsx): een workspace op dit project zetten en de panelen verslepen.
+  const czHost = useRef<{ applyStudio(w: WorkspaceStudio): void; studioNow(): WorkspaceStudio; arrangePanels(): void } | null>(null);
+  czHost.current = { applyStudio: (w) => applyWsStudio(w), studioNow: () => wsStudioNow(), arrangePanels: () => { setView("edit"); setCustomizing(true); } };
+  useEffect(() => {
+    setCustomizeHost({ applyStudio: (w) => czHost.current?.applyStudio(w), studioNow: () => czHost.current!.studioNow(), arrangePanels: () => czHost.current?.arrangePanels() });
+    return () => setCustomizeHost(null);
   }, []);
   /** Een melding met een eigen Undo (een map uit de browser gehaald). */
   const [actNote, setActNote] = useState<{ text: string; undo(): void } | null>(null);
@@ -6369,7 +6373,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       togglePanel: () => setLayout(togglePanel(layoutNow(), "panel")),
       toggleBrowser: () => setLayout(togglePanel(layoutNow(), "browser")),
       toggleNotes: () => setLayout(togglePanel(layoutNow(), "notes")),
-      customizeLayout: () => { setView("edit"); setCustomizing((v) => !v); },
+      customizeLayout: () => openCustomize(undefined, true),
       showHidden: () => setRevealHidden((v) => !v),
       showAutomation: () => toggleAllAuto(),
       autoFocus: () => toggleAutoFocus(),
@@ -6871,7 +6875,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const emptyToolbarSpot = (el: EventTarget) => el instanceof Element && (el.classList.contains("tools") || el.classList.contains("tgroup") || el.classList.contains("col"));
   const toolsMenu = (e: React.MouseEvent) => {
     if (!emptyToolbarSpot(e.target)) return;
-    ctx.open(e, [{ label: `${s.customizeToolbar}…`, onClick: () => setTbCustom(true) }]);
+    ctx.open(e, [{ label: `${CZ.title}…`, onClick: () => openCustomize("toolbar") }]);
   };
   const [tbDrag, setTbDrag] = useState<{ x: number; y: number; edge: ToolbarPlace; rect: DOMRect } | null>(null);
   function startToolbarDrag(e: React.PointerEvent) {
@@ -7078,7 +7082,7 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        ctx.open(e, [{ label: `${s.customizeToolbar}…`, onClick: () => setTbCustom(true) }]);
+        ctx.open(e, [{ label: `${CZ.title}…`, onClick: () => openCustomize("toolbar") }]);
       }}
     >
       {tb("addTrack") && (
@@ -8553,12 +8557,6 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
     handlers["file:printScore"] = () => void import("./ScorePrint").then((m) => m.printScore(dataRef.current, title, s));
     if (store.reveal) handlers["file:reveal"] = () => void store.reveal?.();
     if (native) handlers["view:capture"] = () => setCapture({ visible: !captureCfg.visible });
-    handlers["view:layout"] = () => {
-      setView("edit");
-      setCustomizing(true);
-    };
-    handlers["view:headers"] = () => setHeadCustom(true);
-    handlers["view:toolbar"] = () => setTbCustom(true);
     handlers["rec:armFollows"] = () => setArmFollows((v) => !v);
     // Radial menu (RadialMenu.tsx): handelingen op de region waar het voor openging, anders de gekozen region.
     const rgn = () => {
@@ -9097,10 +9095,10 @@ tb("grid") && (
   chosenRef.current = chosen;
   const [chosenLive] = useState(() => liveSet(() => chosenRef.current));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, autoInput, postRollSec, beeps, videoWin, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, launches, sessRec, headDrop, sttP, tapMode, tapped, loopEdit, tbDrag, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
+  const laneGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, barW, cursor, sel, pluginPick, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, autoInput, postRollSec, beeps, videoWin, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, viewW, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, launches, sessRec, headDrop, sttP, tapMode, tapped, loopEdit, tbDrag, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
   // De spoorkop hangt niet af van de zoom (`barW`, `viewW`): zoomen tekent alleen de tijdlijn opnieuw (`LanePart`).
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const headGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, cursor, sel, headCustom, pluginPick, tbCustom, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, autoInput, postRollSec, beeps, videoWin, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, launches, sessRec, headDrop, sttP, tapMode, tapped, loopEdit, tbDrag, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
+  const headGen = useMemo(() => ({}), [data, allTakes, title, pending, saveFailed, retry, cursor, sel, pluginPick, revealHidden, hiddenLanes, pinned, missingDismissed, away, customizing, colorPick, click, countIn, clickAccent, clickRecOnly, countInBars, countInRecOnly, playFrom, clickWhilePlaying, follow, autoArm, armFollows, showTransients, preRollSec, punch, autoPunch, quickPunch, autoInput, postRollSec, beeps, videoWin, recMode, autoXfade, xfadeKind, gainEdit, nudge, spotView, editMode, midiRecMode, typingOn, typing, rollView, exportSet, wsSeen, exportBusy, exportResult, exportErr, loop, loopRange, loopDrag, rulers, grid, selRegion, mute, solo, playing, view, notesTab, tab, renaming, addMenu, drumEditor, drumFloat, midiEdit, midiFloat, midiKeySnap, patternOf, selClip, meta, transposeToo, dragH, resizing, pseudoHeights, offlineBusy, chordBusy, qz, cleanOpen, cleanHidden, cleanRaw, cleaning, multi, groupDrag, undoNote, engineInputs, recording, notice, pluginStatus, monitoring, midiPorts, renameMany, trackQuery, rowDrag, laneDrag, editing, openTakes, autoLanesOwn, autoFocusSt, autoPass, showHidden, renamingComp, picking, auditioning, dropLane, dropBar, vidLoaded, missing, audioRev, showMissing, missingMsg, razor, launches, sessRec, headDrop, sttP, tapMode, tapped, loopEdit, tbDrag, ftx, takes, link, tmap, rtime, bars, layoutSaved, wsActive, results, captureCfg, engineEpoch, clipRows, regionRows, hot, openWin, sections, modDisplay, nativeHere, nativeAvailable, nativeState, lowLatency, llInfo, song, initialTakes, lang, challenge, account, local, backend, follower, followInit]);
   // De stroken van de Mix en de inspector hangen ook af van de selectie. Vensters die alleen zichzelf tekenen (EQ,
   // sampler, analyzer, modulatoren, pitch, MIDI-effecten, expression map, undo, session, region-FX, export) staan in
   // geen van beide: openen of sluiten bouwt banen en stroken niet opnieuw.
@@ -9232,7 +9230,7 @@ tb("grid") && (
                               })(),
                             ] as MenuItem[])),
                         { kind: "sep" },
-                        { label: `${s.customizeHeaders}…`, onClick: () => setHeadCustom(true) },
+                        { label: `${CZ.title}…`, onClick: () => openCustomize("headers") },
                       ]);
                     }}
                   >
@@ -9932,7 +9930,7 @@ tb("grid") && (
         <Brand />
         <StudioMenus lang={lang} account={account} setupItems={<button data-close onClick={() => setCleanOpen(true)}>{s.cleanup}…</button>}>
           <button className="m" {...hot.hk("bounce")} onClick={() => openExport()}>{s.exportMenu}</button>
-          <ViewMenu s={s} onCustomize={() => { setView("edit"); setCustomizing(true); }} onHeaders={() => setHeadCustom(true)} onToolbar={() => setTbCustom(true)} windows={{ edit: () => newWindow("edit"), mix: () => newWindow("mix") }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} workspace={{ apply: applyWsStudio, now: wsStudioNow }} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
+          <ViewMenu s={s} onCustomize={() => openCustomize()} windows={{ edit: () => newWindow("edit"), mix: () => newWindow("mix") }} capture={native ? { on: captureCfg.visible, toggle: () => setCapture({ visible: !captureCfg.visible }) } : undefined} workspace={{ apply: applyWsStudio, now: wsStudioNow }} hk={(cmd) => ({ label: hot.label(cmd), props: hot.hk(cmd) })} />
         </StudioMenus>
         {meta === "title" ? (
           <input
@@ -10478,7 +10476,6 @@ tb("grid") && (
       </div>
       {toolbarDrag}
       {/* Vensters uit het View-menu en de balk: buiten Edit en Mix, zodat ze in beide verschijnen. */}
-      {headCustom && <HeaderCustomizer s={s} onClose={() => setHeadCustom(false)} />}
       {typingOn && (
         <MusicalTyping
           state={typing}
@@ -10535,7 +10532,6 @@ tb("grid") && (
             onBake={() => bakeFx(tr.id)} onClose={() => setMidiFxWin(null)} />
         );
       })()}
-      {tbCustom && <ToolbarCustomizer s={s} onClose={() => setTbCustom(false)} />}
       {qz && (
         <QuantizeWindow
           regions={qz.targets.reduce((n, t) => n + t.regions.length, 0)}

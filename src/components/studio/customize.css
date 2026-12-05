@@ -1,0 +1,30 @@
+/* Het ene Customize-venster (CustomizeWindow.tsx, 5-12-2026). */
+.thc.tbwin.czwin { width: min(1300px, calc(100vw - 40px)); height: min(760px, calc(100vh - 48px)); gap: 10px; padding-bottom: 0; }
+.czwin .cz-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 168px minmax(0, 1fr); margin: 0 -20px; border-top: 1px solid var(--ln7); }
+.czwin .cz-nav { display: flex; flex-direction: column; gap: 1px; padding: 10px 8px; background: color-mix(in srgb, var(--shd) 18%, transparent); border-right: 1px solid var(--ln7); overflow: auto; }
+.czwin .cz-nav button { all: unset; display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 10px; border-radius: 5px; color: var(--tx73); cursor: var(--cur-pointer); }
+.czwin .cz-nav button:hover { background: color-mix(in srgb, var(--ovl) 5%, transparent); color: var(--tx89); }
+.czwin .cz-nav button.on { background: color-mix(in srgb, var(--ovl) 10%, transparent); color: var(--tx100); box-shadow: inset 2px 0 0 var(--hl); }
+.czwin .cz-nav svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.czwin .cz-nav svg .f { fill: currentColor; stroke: none; }
+.czwin .cz-main { min-width: 0; overflow: auto; padding: 14px 22px 20px; display: flex; flex-direction: column; gap: 14px; }
+.czwin .cz-main > h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--tx100); }
+.czwin .cz-main h3 { margin: 6px 0 0; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tx55); }
+.czwin .cz-note { margin: 0; color: var(--tx67); font-size: 12.5px; }
+.czwin .cz-list { display: flex; flex-direction: column; gap: 2px; max-width: 520px; }
+.czwin .cz-row { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 6px; border-radius: 5px; }
+.czwin .cz-row:hover { background: color-mix(in srgb, var(--ovl) 4%, transparent); }
+.czwin .cz-row .cz-name { flex: 1; }
+.czwin .cz-row .cz-pick { all: unset; flex: 1; display: flex; align-items: center; gap: 6px; height: 30px; cursor: var(--cur-pointer); }
+.czwin .cz-row .chk { width: 14px; color: var(--hl); }
+.czwin .cz-row.on .cz-pick { color: var(--tx100); }
+.czwin .cz-ws > .b, .czwin .cz-lay > .b { align-self: flex-start; }
+.czwin .cz-ws { display: flex; flex-direction: column; gap: 12px; }
+.czwin .cz-lay { display: flex; flex-direction: column; gap: 10px; }
+.studio .czwin .laybar.cz-laybar { position: static; height: auto; flex-wrap: wrap; gap: 12px 18px; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--ln7); background: color-mix(in srgb, var(--shd) 18%, transparent); }
+.czwin .cz-tb, .czwin .cz-th { display: flex; flex-direction: column; gap: 14px; }
+.czwin .cz-th .thw-demos { max-height: none; }
+.czwin .cz-prefs { max-width: 620px; }
+.studio .czwin .prefs .src { margin-top: 14px; color: var(--ink3); font-size: 11px; }
+.studio .czwin .prefs .src a { color: var(--ink2); }
+.studio .czwin .hkpanel { max-width: 900px; }

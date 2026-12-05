@@ -4,8 +4,6 @@
 // spoorkoppen rechts), de aanpas-stand (panelen slepen of verzetten, templates,
 // accentkleur, exporteren en importeren) en hetzelfde in Preferences.
 
-import { TH } from "@/i18n/themes";
-import { openThemeWindow } from "./ThemeHost";
 import { cleanOpens } from "@/lib/rack";
 import { RACK } from "@/i18n/rack";
 import { WIN } from "@/i18n/windows";
@@ -35,12 +33,12 @@ export function useLayout(): Layout {
 
 const ACCENT_SWATCH: Record<Accent, string> = { neutral: "#d6d6da", blue: "#3d6fd1", green: "#4fcf7f", orange: "#f08a3c", purple: "#9273e6" };
 
-function panelName(p: PanelId, s: StudioDict) {
+export function panelName(p: PanelId, s: StudioDict) {
   return p === "tracks" ? s.layTracks : p === "inspector" ? s.layInspector : p === "browser" ? s.viewBrowser : p === "notes" ? NOTES.title : s.layPanel;
 }
 
 /** Het View-menu in de kopbalk. */
-export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, windows, capture, workspace, hk }: { s: StudioDict; onCustomize(): void; onHeaders(): void; onToolbar(): void; windows?: { edit(): void; mix(): void }; capture?: { on: boolean; toggle(): void }; workspace?: { apply(w: WorkspaceStudio): void; now(): WorkspaceStudio }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "toggleBrowser" | "toggleNotes" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
+export function ViewMenu({ s, onCustomize, windows, capture, workspace, hk }: { s: StudioDict; onCustomize(): void; windows?: { edit(): void; mix(): void }; capture?: { on: boolean; toggle(): void }; workspace?: { apply(w: WorkspaceStudio): void; now(): WorkspaceStudio }; hk: (cmd: "inspector" | "toggleTracks" | "togglePanel" | "toggleBrowser" | "toggleNotes" | "customizeLayout") => { label: string; props: Record<string, unknown> } }) {
   const l = useLayout();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -165,23 +163,10 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, windows, captur
             {RACK.mixerWindow}
           </button>
           <hr />
-          <span className="dtitle">{s.viewCustomize}</span>
           <button {...cz.props} onClick={onCustomize}>
             <span className="chk" />
-            {s.viewLayout}…
+            {s.cmds.customizeLayout}…
             <kbd>{cz.label}</kbd>
-          </button>
-          <button onClick={onHeaders}>
-            <span className="chk" />
-            {s.viewHeaders}…
-          </button>
-          <button onClick={onToolbar}>
-            <span className="chk" />
-            {s.viewToolbar}…
-          </button>
-          <button onClick={() => { setOpen(false); openThemeWindow(); }}>
-            <span className="chk" />
-            {TH.title}…
           </button>
         </span>
       )}
@@ -190,7 +175,7 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, windows, captur
 }
 
 /** Templates, spoorkoppen, accentkleur, bestand: in de aanpas-balk (View > Customize layout). */
-function LayoutControls({ s, l }: { s: StudioDict; l: Layout }) {
+export function LayoutControls({ s, l }: { s: StudioDict; l: Layout }) {
   const file = useRef<HTMLInputElement>(null);
   const [err, setErr] = useState<string | null>(null);
   return (

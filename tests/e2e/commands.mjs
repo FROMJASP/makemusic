@@ -26,6 +26,8 @@ ok(await T(), "testhaak aanwezig");
 
 // Een tweede spoor met een MIDI-blok met noten (voor piano roll, MIDI-effecten, expression maps).
 async function midiSetup() {
+  // In Edit (na de commando's kan het venster op Mix staan).
+  await p.evaluate(() => window.__ohmydawTest.cmd("showEdit"));
   if ((await p.locator(".lane.trk[data-track]:not(.special)").count()) < 2) await p.evaluate(() => window.__ohmydawTest.cmd("newMono"));
   await p.waitForTimeout(800);
   // Het tweede gewone spoor op id (automationbanen hebben ook .tl).
@@ -109,6 +111,9 @@ await p.waitForTimeout(2500);
 await midiSetup();
 ok((await p.locator(".clip.mc").count()) > 0, "MIDI-blok voor de menuronde");
 if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+// Automationbanen die een commando openzette dicht, zodat de rechtsklik op een spoorkop de kop raakt.
+if (await p.locator(".lane.autolane").count()) await p.evaluate(() => window.__ohmydawTest.cmd("showAutomation"));
+await p.waitForTimeout(300);
 const base2 = await shown();
 baseline.clear();
 base2.forEach((x) => baseline.add(x));
@@ -116,10 +121,10 @@ base2.forEach((x) => baseline.add(x));
 // 2. Elk item in de rechtsklikmenu's. Na elk item Esc en undo, zodat het volgende item hetzelfde ziet.
 const SKIP_ITEM = /^(delete|remove|clean up|import|export as|show in|locate|search a folder|new edit window|new mix window|.*own window)/i;
 const spots = [
-  ["region", async () => { const b = await p.locator(".lane.trk[data-track]:not(.special) > .tl").first().boundingBox(); return { x: b.x + 40, y: b.y + b.height - 8 }; }],
+  ["region", async () => { const b = await p.locator(".lane.trk[data-track]:not(.special):has(.clip.rg) > .tl").first().boundingBox(); return { x: b.x + 40, y: b.y + b.height - 8 }; }],
   ["MIDI-blok", async () => { const c = p.locator(".clip.mc").first(); const b = await c.boundingBox(); return b && { x: b.x + b.width / 2, y: b.y + b.height - 8 }; }],
   ["spoorkop", async () => { const b = await p.locator(".lane.trk[data-track]:not(.special) > .hd").first().boundingBox(); return { x: b.x + b.width - 40, y: b.y + b.height - 6 }; }],
-  ["instrument", async () => { const b = await p.locator(".lane.trk[data-track] .instbtn").first().boundingBox(); return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }],
+  ["instrument", async () => { await p.locator(".lane.trk[data-track] .instbtn").first().scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {}); const b = await p.locator(".lane.trk[data-track] .instbtn").first().boundingBox(); return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }],
   ["Play", async () => { const b = await p.locator(".b.play").first().boundingBox(); return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }],
   ["Record", async () => { const b = await p.locator(".b.rec").first().boundingBox(); return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }],
   ["liniaal", async () => { const b = await p.locator(".rulers:not(.bottom) .lane.ruler.first > .tl").first().boundingBox(); return b && { x: b.x + 200, y: b.y + b.height / 2 }; }],
