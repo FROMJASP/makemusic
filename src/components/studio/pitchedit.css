@@ -1,10 +1,10 @@
 /* Toonhoogte per noot (PitchEditor.tsx): een zwevend venster zoals de effectvensters. */
-.studio .pitchwin { position: fixed; z-index: 60; background: #1f1f21; border: 1px solid #0c0c0d; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.55); padding: 0 12px 12px; outline: none; }
+.studio .pitchwin { position: fixed; z-index: 60; background: var(--bg13); border: 1px solid var(--ln5); border-radius: 8px; box-shadow: 0 12px 40px color-mix(in srgb, var(--shd) 55%, transparent); padding: 0 12px 12px; outline: none; }
 .studio .pitchwin .wt { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; cursor: var(--cur-grab); font-weight: 600; }
 .studio .pitchwin .pebar { display: flex; align-items: center; gap: 10px; padding: 4px 0 8px; font-size: 11px; color: var(--ink3); }
 .studio .pitchwin .pebar label { display: flex; align-items: center; gap: 6px; }
 .studio .pitchwin .pebar em { font-style: normal; color: var(--ink); min-width: 32px; }
 .studio .pitchwin .pegrow { flex: 1; text-align: right; }
-.studio .pitchwin .peerr { color: var(--warn, #e5534b); font-size: 11px; margin: 0 0 6px; }
+.studio .pitchwin .peerr { color: var(--warn, var(--red60)); font-size: 11px; margin: 0 0 6px; }
 .studio .pitchwin canvas { display: block; border-radius: 4px; cursor: var(--cur-pointer); }
 .studio .pitchwin input[type="range"] { accent-color: var(--hl); width: 140px; }

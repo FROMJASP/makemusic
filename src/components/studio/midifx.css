@@ -1,6 +1,6 @@
 /* MIDI-effecten (MidiFxWindow.tsx): een keten van kaartjes onder elkaar. */
 .mfxwin .fxb { display: flex; flex-direction: column; gap: 8px; max-height: min(70vh, 640px); overflow: auto; }
-.mfxwin .mfx { border: 1px solid var(--line, #333); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
+.mfxwin .mfx { border: 1px solid var(--line, var(--ln20)); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
 .mfxwin .mfx.off { opacity: 0.5; }
 .mfxwin .mfx-h { display: flex; align-items: center; gap: 6px; }
 .mfxwin .mfx-h b { flex: 1; font-weight: 600; font-size: 12px; }

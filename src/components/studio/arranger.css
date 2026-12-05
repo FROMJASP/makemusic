@@ -3,12 +3,12 @@
 .studio .arranger { position: absolute; inset: 0; }
 .studio .arrblk {
   all: unset; position: absolute; top: 2px; bottom: 2px; box-sizing: border-box; padding: 0 6px; border-radius: 4px;
-  background: color-mix(in srgb, var(--ac) 55%, #1c1c1e); border: 1px solid color-mix(in srgb, var(--ac) 80%, #000);
+  background: color-mix(in srgb, var(--ac) 55%, var(--bg11)); border: 1px solid color-mix(in srgb, var(--ac) 80%, var(--ln0));
   color: var(--ink); font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   cursor: var(--cur-grab); transition: background-color 0.12s, box-shadow 0.12s;
 }
-.studio .arrblk:hover { background: color-mix(in srgb, var(--ac) 70%, #1c1c1e); }
+.studio .arrblk:hover { background: color-mix(in srgb, var(--ac) 70%, var(--bg11)); }
 .studio .arrblk.sel, .studio .arrblk:focus-visible { box-shadow: 0 0 0 1px var(--hl); }
-.studio .arrblk.lifted { z-index: 3; cursor: var(--cur-grabbing); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); }
+.studio .arrblk.lifted { z-index: 3; cursor: var(--cur-grabbing); box-shadow: 0 4px 12px color-mix(in srgb, var(--shd) 50%, transparent); }
 .studio .arrblk.ghost { z-index: 3; opacity: 0.75; pointer-events: none; }
 .studio .arrdrop { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--hl); z-index: 4; pointer-events: none; }

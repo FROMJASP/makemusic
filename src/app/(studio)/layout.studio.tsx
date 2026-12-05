@@ -6,6 +6,9 @@ import "./midi.css";
 // Hier en niet in RegionClip: verify:theory laadt RegionClip (zoneAt) zonder CSS.
 import "@/components/studio/regions.css";
 import "@/components/studio/collections.css";
+import "@/components/studio/themes.css";
+import { DEFAULT_THEME_CSS } from "@/lib/themes";
+import { ThemeHost } from "@/components/studio/ThemeHost";
 import { HotkeysProvider } from "@/components/studio/Hotkeys";
 import { StaticShell } from "@/components/studio/StaticStudio";
 import { CarryOver } from "@/components/studio/CarryOver";
@@ -15,6 +18,8 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 export default function StaticStudioLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className={inter.variable}>
+      <style dangerouslySetInnerHTML={{ __html: DEFAULT_THEME_CSS }} />
+      <ThemeHost />
       <StaticShell>
         <CarryOver>
           <HotkeysProvider lang="en">{children}</HotkeysProvider>

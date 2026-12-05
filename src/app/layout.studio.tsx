@@ -9,6 +9,7 @@ import { LangProvider } from "@/i18n/client";
 import { UpdateNotice } from "@/components/UpdateCheck";
 import { CURSOR_SCRIPT } from "@/lib/cursor";
 import { ACCENT_SCRIPT } from "@/lib/layout";
+import { THEME_SCRIPT } from "@/lib/themes";
 
 const fraunces = Fraunces({ subsets: ["latin"], axes: ["SOFT", "WONK"], variable: "--font-fraunces" });
 const nunito = Nunito({ subsets: ["latin"], variable: "--font-nunito" });
@@ -19,7 +20,7 @@ export default function StaticRootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en" className={`${fraunces.variable} ${nunito.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: CURSOR_SCRIPT + ACCENT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: CURSOR_SCRIPT + ACCENT_SCRIPT + THEME_SCRIPT }} />
       </head>
       <body>
         <LangProvider lang="en">

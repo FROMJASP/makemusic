@@ -7093,9 +7093,9 @@ export function EditWindow({ song, takes: initialTakes, lang, challenge, account
   const gridBg = [
     // Raster uit: alleen zachte maatstrepen. Raster aan: duidelijke lijnen op het raster.
     // Elke lijn op de eerste pixel van zijn maat, net als de streepjes in de linialen.
-    `repeating-linear-gradient(90deg, rgba(255,255,255,${grid > 0 ? ".15" : ".05"}) 0 1px, transparent 1px ${barW}px)`,
-    ...(grid > 1 ? [`repeating-linear-gradient(90deg, rgba(255,255,255,.22) 0 1px, transparent 1px ${grid * barW}px)`] : []),
-    ...(subW >= 5 ? [`repeating-linear-gradient(90deg, rgba(255,255,255,.07) 0 1px, transparent 1px ${subW}px)`] : []),
+    `repeating-linear-gradient(90deg, ${grid > 0 ? "var(--grid-bar)" : "var(--grid-off)"} 0 1px, transparent 1px ${barW}px)`,
+    ...(grid > 1 ? [`repeating-linear-gradient(90deg, var(--grid-group) 0 1px, transparent 1px ${grid * barW}px)`] : []),
+    ...(subW >= 5 ? [`repeating-linear-gradient(90deg, var(--grid-beat) 0 1px, transparent 1px ${subW}px)`] : []),
     ...(meterSub ? [meterSub] : []),
   ].join(", ");
   const lat = settings.latencyMs;

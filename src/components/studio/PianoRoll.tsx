@@ -950,7 +950,7 @@ export function PianoRoll({
               <div
                 key={n.id}
                 className={`prn ${sel.has(n.id) ? "on" : ""} ${n.start < offset || n.start >= winEnd ? "out" : ""} ${keySnap && !inKey(n.pitch, keyAtBeat(keys, n.start)) ? "oos" : ""} ${n.mute ? "mute" : ""}`}
-                style={{ left: n.start * ppb, top: yOf(n.pitch), width: Math.max(3, n.length * ppb - 1), height: ROW - 1, ["--nc" as string]: noteColor(view.color, n, color), opacity: !view.color || view.color === "track" ? 0.55 + (n.vel / 127) * 0.45 : 1 }}
+                style={{ left: n.start * ppb, top: yOf(n.pitch), width: Math.max(3, n.length * ppb - 1), height: ROW - 1, ["--nc" as string]: noteColor(view.color, n, color), ["--v" as string]: n.vel / 127, opacity: !view.color || view.color === "track" ? 0.55 + (n.vel / 127) * 0.45 : 1 }}
                 title={`${pitchName(n.pitch)}  ${n.vel}`}
                 onPointerDown={(e) => downNote(e, n)}
                 onContextMenu={(e) => noteMenu(e, n)}

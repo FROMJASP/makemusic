@@ -1,17 +1,17 @@
 /* Piano roll, stap 1 (docs/pianoroll.md): linkerrand, gedempte noten, kopie tijdens slepen, selectievak in de kop. */
 .studio .proll .prn::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; cursor: var(--cur-trimstart); z-index: 1; }
-.studio .proll .prn.mute { background: repeating-linear-gradient(135deg, #5a5a5e 0 3px, #48484c 3px 6px); color: #bbb; }
-.studio .proll .prn.mute.on { background: repeating-linear-gradient(135deg, #8a8a8e 0 3px, #6a6a6e 3px 6px); }
+.studio .proll .prn.mute { background: repeating-linear-gradient(135deg, var(--bg36) 0 3px, var(--bg29) 3px 6px); color: var(--tx73); }
+.studio .proll .prn.mute.on { background: repeating-linear-gradient(135deg, var(--bg55) 0 3px, var(--bg42) 3px 6px); }
 .studio .proll .prgrid.copying { cursor: copy; }
 .studio .proll .pk { cursor: var(--cur-pointer); }
 .studio .proll .pk.picked { box-shadow: inset 3px 0 0 var(--hl); }
 .studio .proll .prsel { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink2); white-space: nowrap; }
 .studio .proll .prsel input {
-  all: unset; width: 30px; height: 20px; padding: 0 4px; border-radius: 4px; background: #1d1d1f; border: 1px solid #111;
+  all: unset; width: 30px; height: 20px; padding: 0 4px; border-radius: 4px; background: var(--bg12); border: 1px solid var(--ln7);
   color: var(--ink); font-size: 11px; text-align: right; cursor: var(--cur-text);
 }
 .studio .proll .prsel input:focus { border-color: var(--hl); }
-.studio .proll .pv.mute { background: #6a6a6e; }
+.studio .proll .pv.mute { background: var(--bg42); }
 
 /* Stap 2, zien: rijhoogte en klavierbreedte als variabelen (zoom en drumnamen), spoken, akkoordnaam. */
 .studio .proll.drumed .prgrid { background-size: calc(var(--ppb) * 4) 100%, var(--ppb) 100%, var(--stp) 100%, 100% var(--row, 12px); }
@@ -19,47 +19,47 @@
 .studio .proll.drumed .prkeys { width: var(--keyw, 46px); }
 .studio .proll.drumed .pvl { width: var(--keyw, 46px); }
 .studio .proll.drumed .pk { overflow: hidden; white-space: nowrap; }
-.studio .proll.drumed .pk.drum { background: #f4f4f6; font-weight: 600; color: #222; }
+.studio .proll.drumed .pk.drum { background: var(--bg96); font-weight: 600; color: var(--tx13); }
 .studio .proll .prghost { position: absolute; box-sizing: border-box; border-radius: 2px; pointer-events: none; background: color-mix(in srgb, var(--nc) 30%, transparent); border: 1px solid color-mix(in srgb, var(--nc) 55%, transparent); }
-.studio .proll .prchord { font-weight: 600; color: var(--ink); padding: 0 6px; border-radius: 4px; background: #1d1d1f; }
+.studio .proll .prchord { font-weight: 600; color: var(--ink); padding: 0 6px; border-radius: 4px; background: var(--bg12); }
 .studio .proll .preye.on { color: var(--hl); }
 
 /* Stap 3, aanslag en controllers: de baan onderin heeft een kiezer (zijn naam), release velocity, controllerbanen. */
 .studio .proll .prvel { position: relative; }
 .studio .proll .pvl {
   all: unset; box-sizing: border-box; position: sticky; left: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 4px;
-  width: var(--keyw, 46px); height: 100%; font-size: 9.5px; color: var(--ink2); background: #2a2a2c; border-right: 1px solid #111; cursor: var(--cur-pointer);
+  width: var(--keyw, 46px); height: 100%; font-size: 9.5px; color: var(--ink2); background: var(--bg17); border-right: 1px solid var(--ln7); cursor: var(--cur-pointer);
 }
-.studio .proll .pvl:hover { color: var(--ink); background: #323235; }
+.studio .proll .pvl:hover { color: var(--ink); background: var(--bg20); }
 .studio .proll .pv.unset { background: color-mix(in srgb, var(--nc) 25%, transparent); }
 .studio .proll .prvel.cc { cursor: var(--cur-default); }
 .studio .proll .prcc { position: absolute; top: 0; cursor: crosshair; touch-action: none; }
 .studio .proll .prcc svg { display: block; overflow: visible; }
 .studio .proll .prcc .area { fill: color-mix(in srgb, var(--nc) 18%, transparent); }
-.studio .proll .prcc .ln { fill: none; stroke: color-mix(in srgb, var(--nc) 80%, #fff); stroke-width: 1.5; }
+.studio .proll .prcc .ln { fill: none; stroke: color-mix(in srgb, var(--nc) 80%, var(--ln100)); stroke-width: 1.5; }
 .studio .proll .prcc .dflt { stroke: color-mix(in srgb, var(--nc) 50%, transparent); stroke-width: 1; stroke-dasharray: 3 3; }
-.studio .proll .prcc .mid { stroke: #3a3a3e; stroke-width: 1; }
-.studio .proll .prcc .pre { fill: none; stroke: #fff; stroke-width: 1.5; stroke-dasharray: 4 2; }
-.studio .proll .prcc circle { fill: #1d1d1f; stroke: color-mix(in srgb, var(--nc) 85%, #fff); stroke-width: 1.5; cursor: var(--cur-grab); }
-.studio .proll .prcc circle.on { fill: #fff; }
+.studio .proll .prcc .mid { stroke: var(--ln24); stroke-width: 1; }
+.studio .proll .prcc .pre { fill: none; stroke: var(--ln100); stroke-width: 1.5; stroke-dasharray: 4 2; }
+.studio .proll .prcc circle { fill: var(--bg12); stroke: color-mix(in srgb, var(--nc) 85%, var(--ln100)); stroke-width: 1.5; cursor: var(--cur-grab); }
+.studio .proll .prcc circle.on { fill: var(--bg100); }
 .studio .proll .prcc .ccnum {
-  position: absolute; transform: translateX(-50%); padding: 1px 5px; border-radius: 4px; background: #111; color: var(--ink);
+  position: absolute; transform: translateX(-50%); padding: 1px 5px; border-radius: 4px; background: var(--bg7); color: var(--ink);
   font-size: 10px; pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 
 /* Stap 4, timing: Q met een pijltje voor de instellingen; een punt als er iets anders dan hard kwantiseren staat. */
 .studio .proll .prq { display: inline-flex; }
 .studio .proll .prq > .b:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.studio .proll .prq .prqchev { width: 16px; padding: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid #111; display: grid; place-items: center; color: var(--ink3); }
+.studio .proll .prq .prqchev { width: 16px; padding: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid var(--ln7); display: grid; place-items: center; color: var(--ink3); }
 .studio .proll .prq.set > .b:first-child { box-shadow: inset 0 -2px 0 var(--hl); }
 
 /* Stapinvoer (stap 5): de plek waar de volgende noot komt. */
-.proll .prstep.on { background: var(--tb-on, linear-gradient(180deg, #505055, #424246)); color: #fff; }
+.proll .prstep.on { background: var(--tb-on, linear-gradient(180deg, var(--bg32), var(--bg27))); color: var(--tx100); }
 .proll .prstepline { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--hl); box-shadow: 0 0 6px var(--hl); pointer-events: none; z-index: 3; }
 
 /* Het computertoetsenbord als keyboard: een klein venster onderin. */
 .mtyping { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 60; padding: 8px 10px 10px; border-radius: 10px;
-  background: rgba(30, 30, 32, .94); border: 1px solid #3a3a3e; box-shadow: 0 10px 30px rgba(0,0,0,.5); backdrop-filter: blur(10px); user-select: none; }
+  background: color-mix(in srgb, var(--bg12) 94%, transparent); border: 1px solid var(--ln24); box-shadow: 0 10px 30px color-mix(in srgb, var(--shd) 50%, transparent); backdrop-filter: blur(10px); user-select: none; }
 .mtyping .mthead { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; font-size: 11px; color: var(--ink2); }
 .mtyping .mtttl { flex: 1; text-transform: uppercase; letter-spacing: .06em; font-size: 10px; }
 .mtyping .mtval { display: inline-flex; align-items: center; gap: 4px; }
@@ -68,9 +68,9 @@
 .mtyping .mtkeys { position: relative; height: 86px; }
 .mtyping .mtk { position: absolute; top: 0; border-radius: 0 0 4px 4px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 5px;
   font-size: 10px; font-weight: 600; cursor: var(--cur-pointer, pointer); }
-.mtyping .mtk.wht { height: 86px; background: linear-gradient(180deg, #e9e9ec, #cfcfd4); color: #555; z-index: 1; }
-.mtyping .mtk.blk { height: 52px; background: linear-gradient(180deg, #2a2a2d, #111); color: #aaa; z-index: 2; border: 1px solid #000; }
-.mtyping .mtk.on { background: var(--hl); color: var(--hl-ink, #000); }
+.mtyping .mtk.wht { height: 86px; background: linear-gradient(180deg, var(--bg92), var(--bg82)); color: var(--tx33); z-index: 1; }
+.mtyping .mtk.blk { height: 52px; background: linear-gradient(180deg, var(--bg17), var(--bg7)); color: var(--tx67); z-index: 2; border: 1px solid var(--ln0); }
+.mtyping .mtk.on { background: var(--hl); color: var(--hl-ink, var(--tx0)); }
 
 /* Clip alias: een schakeltje in de naam van een gekoppeld blok (MidiClip.tsx). */
 .studio .mc .cn .mclink { font-style: normal; margin-left: 5px; display: inline-flex; align-items: center; opacity: 0.85; }
@@ -80,4 +80,4 @@
 .proll .prbends polyline { fill: none; stroke: var(--nc); stroke-width: 1.5; opacity: 0.9; }
 .proll .prvel.expr .prxspan { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--hl) 10%, transparent); border-left: 1px solid color-mix(in srgb, var(--hl) 50%, transparent); border-right: 1px solid color-mix(in srgb, var(--hl) 50%, transparent); pointer-events: none; }
 /* Articulatie van een noot (expression map, articulation.ts). */
-.studio .proll .prn .prart { position: absolute; right: 1px; top: 0; font-size: 8px; line-height: 10px; font-weight: 600; padding: 0 2px; border-radius: 2px; background: rgba(0,0,0,.55); color: #fff; }
+.studio .proll .prn .prart { position: absolute; right: 1px; top: 0; font-size: 8px; line-height: 10px; font-weight: 600; padding: 0 2px; border-radius: 2px; background: color-mix(in srgb, var(--shd) 55%, transparent); color: var(--tx100); }

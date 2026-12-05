@@ -1,0 +1,70 @@
+/* Thema's en uiterlijk (ThemeWindow.tsx, docs/themes.md). Alleen tokens, geen vaste kleuren. */
+.thmwin { max-height: calc(100vh - 80px); gap: 10px; }
+.thm { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; min-height: 0; overflow: hidden; flex: 1; }
+.thm-h { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--tx54); margin: 10px 0 5px; }
+.thm-h:first-child { margin-top: 0; }
+.thm-list { overflow: auto; padding-right: 4px; min-height: 0; }
+.thm-row { display: flex; align-items: center; gap: 9px; padding: 5px 7px; border-radius: 6px; cursor: var(--cur-pointer); border: 1px solid transparent; }
+.thm-row:hover { background: color-mix(in srgb, var(--ovl) 5%, transparent); }
+.thm-row.on { background: color-mix(in srgb, var(--ovl) 8%, transparent); border-color: var(--hl); }
+.thm-row:focus-visible { outline: 1px solid var(--sel); }
+.thm-sw { display: inline-flex; flex: none; border-radius: 4px; overflow: hidden; border: 1px solid var(--ln0); }
+.thm-sw i { width: 9px; height: 26px; }
+.thm-n { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+.thm-n b { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thm-n small { font-size: 11px; color: var(--tx54); }
+.thm-x { all: unset; cursor: var(--cur-pointer); width: 20px; height: 20px; display: grid; place-items: center; border-radius: 4px; color: var(--tx54); }
+.thm-x:hover { background: color-mix(in srgb, var(--red57) 22%, transparent); color: var(--tx100); }
+.thm-foot { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
+.thm-err { color: var(--red65); font-size: 11.5px; }
+.thm-side { overflow: auto; min-height: 0; padding-right: 4px; display: flex; flex-direction: column; gap: 8px; }
+.thm .seg { display: inline-flex; gap: 0; }
+.thm .seg .b { border-radius: 0; height: 22px; }
+.thm .seg .b:first-child { border-radius: 3px 0 0 3px; }
+.thm .seg .b:last-child { border-radius: 0 3px 3px 0; }
+.thm-looks { display: flex; flex-direction: column; gap: 5px; }
+.thm-look { display: grid; grid-template-columns: 80px auto; align-items: center; gap: 8px; font-size: 12px; color: var(--tx71); }
+.thm-reset, .thm-uselook { align-self: flex-start; }
+.thm-ed { border-top: 1px solid var(--ln7); padding-top: 10px; }
+.thm-edh { display: flex; align-items: center; gap: 8px; }
+.thm-name { all: unset; cursor: var(--cur-text); font-size: 14px; font-weight: 700; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thm-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 18px; }
+.thm-c { position: relative; display: grid; grid-template-columns: 20px 1fr 70px auto; align-items: center; gap: 7px; height: 25px; font-size: 12px; }
+.thm-cs { all: unset; cursor: var(--cur-pointer); width: 18px; height: 18px; border-radius: 4px; border: 1px solid var(--ln0); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ovl) 14%, transparent); }
+.thm-c.auto .thm-cs { background-image: linear-gradient(135deg, transparent 45%, color-mix(in srgb, var(--ovl) 45%, transparent) 46% 54%, transparent 55%) !important; }
+.thm-cl { color: var(--tx71); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thm-c.auto .thm-cl { color: var(--tx54); }
+.thm-hex { width: 70px; height: 20px; padding: 0 5px; border-radius: 3px; border: 1px solid var(--ln7); background: var(--bg8); color: var(--tx89); font: 500 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.thm-hex:focus { outline: 1px solid var(--sel); }
+.thm-auto { all: unset; cursor: var(--cur-pointer); font-size: 10px; color: var(--tx54); padding: 1px 4px; border-radius: 3px; border: 1px solid var(--ln15); }
+.thm-auto:hover { color: var(--tx89); }
+.thm-c .thm-auto { opacity: 0; }
+.thm-c:hover .thm-auto { opacity: 1; }
+.thm-pick { position: absolute; top: 26px; left: 0; z-index: 5; width: 200px; padding: 8px; border-radius: 6px; background: var(--bg15); border: 1px solid var(--ln0); box-shadow: 0 10px 28px color-mix(in srgb, var(--shd) 55%, transparent); display: flex; flex-direction: column; gap: 8px; }
+.thm-sv { position: relative; height: 120px; border-radius: 4px; cursor: var(--cur-crosshair, crosshair); touch-action: none; }
+.thm-sv i { position: absolute; width: 10px; height: 10px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid var(--bg100); box-shadow: 0 0 0 1px var(--ln0); pointer-events: none; }
+.thm-hue { width: 100%; }
+
+/* ---------------------------------------------------------------- uiterlijk (Layout.look) */
+
+/* Knoppen: rond (lampjes) of pil. */
+html[data-buttons="round"] .studio .trk .b.rec, html[data-buttons="round"] .studio .trk .b.inp,
+html[data-buttons="round"] .studio .trk .b.solo, html[data-buttons="round"] .studio .trk .b.mute { border-radius: 50%; }
+html[data-buttons="pill"] .studio .trk .b.rec, html[data-buttons="pill"] .studio .trk .b.inp,
+html[data-buttons="pill"] .studio .trk .b.solo, html[data-buttons="pill"] .studio .trk .b.mute { border-radius: 999px; }
+
+/* Clips (Layout.look.clips): de DOM-clips (MIDI, tijdens slepen, staand bewerken) volgen het canvas (LaneCanvas). */
+html[data-clips="bar"] .studio :is(.clip, .vclip)[style*="--tc"] { background: color-mix(in srgb, var(--tc) 16%, var(--bg11)) !important; }
+html[data-clips="outline"] .studio :is(.clip, .vclip)[style*="--tc"] { background: color-mix(in srgb, var(--tc) 10%, var(--bg11)) !important; border: 1.5px solid var(--tc); }
+html[data-clips="outline"] .studio .clip[style*="--tc"] .cn { background: transparent !important; color: color-mix(in srgb, var(--tc) 75%, var(--tx100)) !important; }
+html:is([data-clips="bar"], [data-clips="outline"]) .studio .clip.dc .dots rect { fill: color-mix(in srgb, var(--tc) 82%, var(--bg100)); }
+
+/* Aanslag in de piano roll (Layout.look.velocity): `bar` een balkje in de noot zoals in Cubase, de noot zelf vol. */
+html[data-vel="bar"] .studio .proll .prn { opacity: 1 !important; }
+html[data-vel="bar"] .studio .proll .prn { background-image: linear-gradient(color-mix(in srgb, var(--shd) 65%, transparent), color-mix(in srgb, var(--shd) 65%, transparent)); background-repeat: no-repeat; background-position: 1px calc(100% - 1px); background-size: calc((100% - 2px) * var(--v, 1)) 2px; }
+
+/* Dichtheid (Layout.look.density): knoppen in de spoorkoppen en rijen in lijsten. */
+html[data-density="compact"] .studio .hd.th .th-btns .b { width: 21px; height: 18px; font-size: 10.5px; }
+html[data-density="compact"] .studio .list div { height: 18px; }
+html[data-density="roomy"] .studio .hd.th .th-btns .b { width: 27px; height: 25px; font-size: 12px; }
+html[data-density="roomy"] .studio .list div { height: 25px; }

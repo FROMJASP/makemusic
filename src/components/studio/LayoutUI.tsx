@@ -4,6 +4,8 @@
 // spoorkoppen rechts), de aanpas-stand (panelen slepen of verzetten, templates,
 // accentkleur, exporteren en importeren) en hetzelfde in Preferences.
 
+import { TH } from "@/i18n/themes";
+import { openThemeWindow } from "./ThemeHost";
 import { WIN } from "@/i18n/windows";
 import { NOTES } from "@/i18n/notes";
 import { Select } from "./Select";
@@ -165,6 +167,10 @@ export function ViewMenu({ s, onCustomize, onHeaders, onToolbar, windows, captur
           <button onClick={onToolbar}>
             <span className="chk" />
             {s.viewToolbar}…
+          </button>
+          <button onClick={() => { setOpen(false); openThemeWindow(); }}>
+            <span className="chk" />
+            {TH.title}…
           </button>
         </span>
       )}

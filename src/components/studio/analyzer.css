@@ -1,19 +1,19 @@
 /* De analyzer (AnalyzerWindow.tsx, docs/analyzer.md): een zwevend venster zoals de modulatoren. */
-.studio .anwin { position: fixed; z-index: 60; width: 600px; background: #1f1f21; border: 1px solid #0c0c0d; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.55); padding: 0 12px 12px; }
+.studio .anwin { position: fixed; z-index: 60; width: 600px; background: var(--bg13); border: 1px solid var(--ln5); border-radius: 8px; box-shadow: 0 12px 40px color-mix(in srgb, var(--shd) 55%, transparent); padding: 0 12px 12px; }
 .studio .anwin .wt { display: flex; align-items: center; gap: 8px; height: 34px; cursor: var(--cur-grab); font-weight: 600; }
 .studio .anwin .wt > span { flex: 1; }
 .studio .anwin .wt .osel { min-width: 150px; font-weight: 400; font-size: 11px; }
 .studio .anwin .anbody { display: grid; grid-template-columns: 1fr 172px; gap: 8px; }
-.studio .anwin canvas { display: block; border-radius: 4px; background: #17181b; border: 1px solid #0b0b0c; }
+.studio .anwin canvas { display: block; border-radius: 4px; background: var(--bg10); border: 1px solid var(--ln5); }
 .studio .anwin .anspec { width: 100%; height: 196px; }
-.studio .anwin .angonio { position: relative; width: 172px; height: 172px; border-radius: 4px; background: #17181b; border: 1px solid #0b0b0c; }
+.studio .anwin .angonio { position: relative; width: 172px; height: 172px; border-radius: 4px; background: var(--bg10); border: 1px solid var(--ln5); }
 .studio .anwin .angonio svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.studio .anwin .angonio path { fill: none; stroke: rgba(255,255,255,.1); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.studio .anwin .angonio path { fill: none; stroke: color-mix(in srgb, var(--ovl) 10%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .studio .anwin .angonio canvas { position: absolute; inset: 0; width: 100%; height: 100%; background: transparent; border: 0; }
 .studio .anwin .anside { display: grid; gap: 6px; align-content: start; }
 .studio .anwin .anmeter { display: grid; grid-template-columns: 1fr auto; gap: 2px 6px; font-size: 10px; color: var(--ink3); }
 .studio .anwin .anmeter b { font-weight: 600; color: var(--ink2); font-variant-numeric: tabular-nums; }
-.studio .anwin .anbar { grid-column: 1 / -1; position: relative; height: 6px; border-radius: 3px; background: linear-gradient(90deg, rgba(255,90,90,.35), rgba(255,255,255,.08) 50%, rgba(120,220,140,.35)); }
-.studio .anwin .anbar.w { background: rgba(255,255,255,.08); }
-.studio .anwin .anbar i { position: absolute; top: -2px; width: 3px; height: 10px; margin-left: -1.5px; border-radius: 1px; background: var(--ink1, #e9edf5); left: 50%; }
+.studio .anwin .anbar { grid-column: 1 / -1; position: relative; height: 6px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--red68) 35%, transparent), color-mix(in srgb, var(--ovl) 8%, transparent) 50%, color-mix(in srgb, var(--green67) 35%, transparent)); }
+.studio .anwin .anbar.w { background: color-mix(in srgb, var(--ovl) 8%, transparent); }
+.studio .anwin .anbar i { position: absolute; top: -2px; width: 3px; height: 10px; margin-left: -1.5px; border-radius: 1px; background: var(--ink1, var(--bg94)); left: 50%; }
 .studio .anwin .annote { font-size: 11px; color: var(--ink3); padding-top: 6px; }

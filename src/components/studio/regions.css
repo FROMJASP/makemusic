@@ -2,7 +2,7 @@
    bijsnijden, snaplijn over alle sporen en een label met plek en lengte tijdens slepen. */
 .studio .rgghost {
   position: absolute; top: 2px; bottom: 2px; z-index: 1; border-radius: 3px; overflow: hidden; pointer-events: none;
-  background: rgba(255, 255, 255, .04); border: 1px dashed rgba(255, 255, 255, .22);
+  background: color-mix(in srgb, var(--ovl) 4%, transparent); border: 1px dashed color-mix(in srgb, var(--ovl) 22%, transparent);
 }
 .studio .rgghost canvas { position: absolute; left: 0; top: 12px; width: 100%; height: calc(100% - 12px); opacity: .55; }
 .studio .clip.rg .fh { width: 8px; height: 8px; top: 2px; border-radius: 1px; }
@@ -12,30 +12,30 @@
 .studio .rgsnap { position: fixed; z-index: 60; width: 1px; pointer-events: none; background: var(--hl); opacity: .85; }
 .studio .rgtag {
   position: fixed; z-index: 61; transform: translateX(-50%); padding: 1px 6px; border-radius: 3px; pointer-events: none;
-  background: #111; border: 1px solid #000; color: #e8e8ea; font-size: 10.5px; line-height: 15px; white-space: nowrap;
-  font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px rgba(0, 0, 0, .5);
+  background: var(--bg7); border: 1px solid var(--ln0); color: var(--tx91); font-size: 10.5px; line-height: 15px; white-space: nowrap;
+  font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px color-mix(in srgb, var(--shd) 50%, transparent);
 }
-.studio .rgtag span + span { margin-left: 8px; color: #9a9aa0; }
+.studio .rgtag span + span { margin-left: 8px; color: var(--tx62); }
 /* Stap 1 deel 2: gedempt en vergrendeld (in LaneCanvas getekend; dit is voor de region die zichzelf tekent tijdens slepen). */
 .studio .clip.rg.muted:not(.cv) { opacity: .38; }
 .studio .clip.rg.locked[data-zone="move"] { cursor: var(--cur-default); }
 /* Kleurvakjes in het regionmenu. */
 .studio .ctxmenu .rgcolors { display: grid; grid-template-columns: repeat(8, 18px); gap: 4px; padding: 4px 12px 6px; }
 .studio .ctxmenu .rgcolors button {
-  all: unset; width: 18px; height: 14px; border-radius: 3px; cursor: var(--cur-pointer); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45);
+  all: unset; width: 18px; height: 14px; border-radius: 3px; cursor: var(--cur-pointer); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shd) 45%, transparent);
 }
-.studio .ctxmenu .rgcolors button:hover, .studio .ctxmenu .rgcolors button.on { box-shadow: 0 0 0 2px #fff; }
-.studio .ctxmenu .rgcolors button.none { background: repeating-linear-gradient(135deg, #555 0 3px, #333 3px 6px); }
+.studio .ctxmenu .rgcolors button:hover, .studio .ctxmenu .rgcolors button.on { box-shadow: 0 0 0 2px var(--ln100); }
+.studio .ctxmenu .rgcolors button.none { background: repeating-linear-gradient(135deg, var(--bg33) 0 3px, var(--bg20) 3px 6px); }
 /* Regions stap 2: een fade volgt zijn vorm (polyline in plaats van een rechte lijn). */
-.studio .clip.rg .fades polyline { fill: none; stroke: #fff; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.studio .clip.rg .fades polyline { fill: none; stroke: var(--ln100); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 
 /* Clip gain-lijn (stap 3): de lijn, de punten in de bewerkstand en het getal tijdens slepen. */
 .studio .clip.rg .gline { position: absolute; left: 0; top: 0; width: 100%; pointer-events: none; z-index: 3; overflow: visible; }
-.studio .clip.rg .gline polyline { fill: none; stroke: rgba(87, 240, 124, .55); stroke-width: 1.25px; vector-effect: non-scaling-stroke; }
-.studio .clip.rg .gline.on polyline { stroke: #57f07c; }
-.studio .clip.rg .gpt { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: #111; border: 1.5px solid #57f07c; box-sizing: border-box; pointer-events: none; z-index: 4; }
-.studio .clip.rg .gpt.on { background: #57f07c; }
-.studio .clip.rg .gnum { position: absolute; padding: 0 4px; border-radius: 2px; background: #111; color: #57f07c; font-size: 9.5px; font-weight: 600; white-space: nowrap; pointer-events: none; z-index: 5; }
+.studio .clip.rg .gline polyline { fill: none; stroke: color-mix(in srgb, var(--green64) 55%, transparent); stroke-width: 1.25px; vector-effect: non-scaling-stroke; }
+.studio .clip.rg .gline.on polyline { stroke: var(--green64); }
+.studio .clip.rg .gpt { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--bg7); border: 1.5px solid var(--green64); box-sizing: border-box; pointer-events: none; z-index: 4; }
+.studio .clip.rg .gpt.on { background: var(--green64); }
+.studio .clip.rg .gnum { position: absolute; padding: 0 4px; border-radius: 2px; background: var(--bg7); color: var(--green64); font-size: 9.5px; font-weight: 600; white-space: nowrap; pointer-events: none; z-index: 5; }
 .studio .clip.rg[data-zone="line"] { cursor: var(--cur-gain); }
 
 /* Slip: Alt+Mod slepen schuift het geluid binnen de randen. */
@@ -44,7 +44,7 @@
 
 /* Bewerkstand (regions stap 5): Shuffle licht op zoals een knop die aan staat. */
 .studio .tools .b.editmode { padding: 0 6px; }
-.studio .tools .b.editmode.on { background: var(--tb-on); color: #fff; }
+.studio .tools .b.editmode.on { background: var(--tb-on); color: var(--tx100); }
 
 /* Een MIDI-blok met takes per lusronde: welke ronde klinkt (stap 5b van docs/pianoroll.md). */
-.studio .mc .cn .mclap { font-style: normal; margin-left: 6px; padding: 0 4px; border-radius: 3px; background: rgba(0, 0, 0, 0.28); font-size: 10px; }
+.studio .mc .cn .mclap { font-style: normal; margin-left: 6px; padding: 0 4px; border-radius: 3px; background: color-mix(in srgb, var(--shd) 28%, transparent); font-size: 10px; }

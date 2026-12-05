@@ -437,7 +437,7 @@ export function RegionClip({
     <div
       ref={rootEl}
       className={`clip rg ${own ? "" : "cv"} ${selected ? "selected" : ""} ${missing ? "away" : ""} ${drag ? "dragging" : ""} ${region.mute ? "muted" : ""} ${locked ? "locked" : ""}`}
-      style={{ left, width, ...(own ? { background: `color-mix(in srgb, ${color} 62%, #262628)` } : {}), ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
+      style={{ left, width, ...(own ? { background: `color-mix(in srgb, ${color} 62%, var(--bg15))`, ["--tc" as string]: color } : {}), ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
       title={missing ? `${take?.name ?? ""}: ${missingLabel}` : (take?.name ?? "")}
       data-zone={drag ? drag.mode : lineHot ? "line" : zone}
       {...handlers("move")}

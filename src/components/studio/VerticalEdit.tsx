@@ -123,7 +123,7 @@ export function VerticalEdit({
                 />
               ))}
               {c.drums.map((d) => (
-                <div key={d.id} className="vclip drum" style={{ top: d.start * barH, height: d.bars * barH, background: `color-mix(in srgb, ${c.color} 55%, #262628)` }}>
+                <div key={d.id} className="vclip drum" style={{ top: d.start * barH, height: d.bars * barH, background: `color-mix(in srgb, ${c.color} 55%, var(--bg15))`, ["--tc" as string]: c.color }}>
                   <span className="cn" style={{ background: c.color, color: inkOn(c.color) }}>{c.tr.name}</span>
                 </div>
               ))}
@@ -207,7 +207,7 @@ function VRegion({ r, take, color, barH, rt, grid, selected, onSelect, onMove, o
   return (
     <div
       className={`vclip ${selected ? "selected" : ""} ${drag?.moved ? "dragging" : ""}`}
-      style={{ top: start * barH, height: h, background: `color-mix(in srgb, ${color} 62%, #262628)`, cursor: drag?.moved && drag.zone === "move" ? "var(--cur-grabbing)" : ZONE_CURSOR[drag?.zone ?? hover] }}
+      style={{ top: start * barH, height: h, background: `color-mix(in srgb, ${color} 62%, var(--bg15))`, ["--tc" as string]: color, cursor: drag?.moved && drag.zone === "move" ? "var(--cur-grabbing)" : ZONE_CURSOR[drag?.zone ?? hover] }}
       onPointerDown={(e) => {
         e.stopPropagation();
         if (e.button !== 0) return;

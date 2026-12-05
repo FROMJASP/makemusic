@@ -1,0 +1,40 @@
+// Thema's (docs/themes.md): kiezen in het venster verandert de kleuren meteen, het blijft na herladen
+// (ook vóór de eerste tekening, via THEME_SCRIPT), een eigen kopie bewerken werkt live, en een licht
+// thema zet het grid en de playhead op kleuren die je op een lichte tijdlijn ziet.
+import { open, newProject, ok, done } from "./lib.mjs";
+
+const { ctx, p, errors } = await open();
+await newProject(p);
+const bgOf = (sel) => p.evaluate((s) => getComputedStyle(document.querySelector(s)).backgroundColor, sel);
+const dark = await bgOf(".studio .edit");
+ok(dark === "rgb(38, 38, 40)", "OhMyDAW Dark is de oude tijdlijn", dark);
+
+await p.evaluate(() => window.dispatchEvent(new Event("studio:theme")));
+await p.locator(".thmwin").waitFor();
+await p.locator(".thm-row", { hasText: "OhMyDAW Light" }).click();
+await p.waitForTimeout(300);
+const light = await bgOf(".studio .edit");
+ok(light !== dark && /rgb\((2[0-9]{2}), /.test(light), "OhMyDAW Light maakt de tijdlijn licht", light);
+const ph = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--playhead").trim());
+ok(ph !== "#ffffff", "de playhead is niet wit op een licht thema", ph);
+
+// Een kopie bewerken: live te zien.
+await p.getByRole("button", { name: "Edit a copy" }).click();
+await p.locator(".thm-c", { hasText: "Timeline" }).locator(".thm-hex").fill("#123456");
+await p.waitForTimeout(200);
+ok((await bgOf(".studio .edit")) === "rgb(18, 52, 86)", "een kleur in de editor is meteen te zien");
+await p.locator(".thmwin .tbwin-h b").click();
+await p.keyboard.press("Escape");
+await p.waitForTimeout(600);
+ok(!(await p.locator(".thmwin").count()), "Esc sluit het venster");
+
+// Herladen: het eigen thema staat er meteen (de CSS uit localStorage, vóór React).
+await p.reload({ waitUntil: "domcontentloaded" });
+const early = await p.evaluate(() => document.getElementById("omd-theme")?.textContent?.includes("#123456") ?? false);
+ok(early, "na herladen staat het thema er vóór de eerste tekening");
+await p.waitForTimeout(1500);
+ok((await bgOf(".studio .edit")) === "rgb(18, 52, 86)", "na herladen het eigen thema");
+const own = await p.evaluate(() => JSON.parse(localStorage.getItem("ohmydaw-themes") ?? "[]").length);
+ok(own === 1, "het eigen thema is bewaard", String(own));
+
+await done(ctx, errors);

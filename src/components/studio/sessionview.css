@@ -1,21 +1,21 @@
 /* Session View (SessionWindow.tsx): een raster van vakken, een gestarte clip licht op, een wachtende knippert. */
-.studio .sesswin { position: fixed; z-index: 60; min-width: 420px; max-width: 90vw; max-height: 70vh; overflow: auto; resize: both; background: #1f1f21; border: 1px solid #0c0c0d; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.55); padding: 0 12px 12px; }
+.studio .sesswin { position: fixed; z-index: 60; min-width: 420px; max-width: 90vw; max-height: 70vh; overflow: auto; resize: both; background: var(--bg13); border: 1px solid var(--ln5); border-radius: 8px; box-shadow: 0 12px 40px color-mix(in srgb, var(--shd) 55%, transparent); padding: 0 12px 12px; }
 .studio .sesswin .wt { display: flex; align-items: center; justify-content: space-between; height: 32px; cursor: var(--cur-grab); font-weight: 600; }
 .studio .sesswin .sessbar { display: flex; gap: 6px; padding-bottom: 8px; }
-.studio .sesswin .b.rec.on { background: color-mix(in srgb, var(--red, #e5534b) 60%, #232325); color: #fff; }
+.studio .sesswin .b.rec.on { background: color-mix(in srgb, var(--red, var(--red60)) 60%, var(--bg14)); color: var(--tx100); }
 .studio .sesswin .sessgrid { display: grid; gap: 3px; font-size: 11px; }
 .studio .sesswin .sessrow { display: contents; }
 .studio .sesswin .sesshd { padding: 3px 6px; border-top: 2px solid var(--tc); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio .sesswin .sessscene, .studio .sesswin .sessslot, .studio .sesswin .sessstop { all: unset; box-sizing: border-box; height: 24px; padding: 0 6px; border-radius: 3px; cursor: var(--cur-pointer); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.studio .sesswin .sessscene { color: var(--ink3); background: #2a2a2d; }
+.studio .sesswin .sessscene { color: var(--ink3); background: var(--bg17); }
 .studio .sesswin .sessscene:hover { color: var(--ink); }
-.studio .sesswin .sessslot { background: #262628; color: var(--ink); }
-.studio .sesswin .sessslot.full { background: color-mix(in srgb, var(--tc) 40%, #262628); }
+.studio .sesswin .sessslot { background: var(--bg15); color: var(--ink); }
+.studio .sesswin .sessslot.full { background: color-mix(in srgb, var(--tc) 40%, var(--bg15)); }
 .studio .sesswin .sessslot .tri { margin-right: 5px; font-size: 9px; color: var(--ink3); }
 .studio .sesswin .sessslot.on { box-shadow: inset 0 0 0 2px var(--hl); }
 .studio .sesswin .sessslot.on .tri { color: var(--hl); }
 .studio .sesswin .sessslot.queued { animation: sess-blink 0.5s steps(2) infinite; }
-.studio .sesswin .sessstop { text-align: center; color: var(--ink3); background: #222224; }
+.studio .sesswin .sessstop { text-align: center; color: var(--ink3); background: var(--bg14); }
 .studio .sesswin .sessstop.on { color: var(--ink); }
 @keyframes sess-blink { 50% { box-shadow: inset 0 0 0 2px transparent; } }
 @media (prefers-reduced-motion: reduce) { .studio .sesswin .sessslot.queued { animation: none; } }

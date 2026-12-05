@@ -1,10 +1,10 @@
 /* Modulatoren (ModulatorWindow.tsx): een zwevend venster zoals de effectvensters. */
-.studio .modwin { position: fixed; z-index: 60; width: 420px; max-height: 70vh; overflow: auto; background: #1f1f21; border: 1px solid #0c0c0d; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.55); padding: 0 12px 12px; }
+.studio .modwin { position: fixed; z-index: 60; width: 420px; max-height: 70vh; overflow: auto; background: var(--bg13); border: 1px solid var(--ln5); border-radius: 8px; box-shadow: 0 12px 40px color-mix(in srgb, var(--shd) 55%, transparent); padding: 0 12px 12px; }
 .studio .modwin .wt { display: flex; align-items: center; justify-content: space-between; height: 32px; cursor: var(--cur-grab); font-weight: 600; }
 .studio .modwin .modadd { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; }
 .studio .modwin .modwait { font-size: 11px; color: var(--hl); }
 .studio .modwin .modempty { font-size: 11px; color: var(--ink3); margin: 4px 0; }
-.studio .modwin .modrow { border-top: 1px solid #2a2a2d; padding: 8px 0; }
+.studio .modwin .modrow { border-top: 1px solid var(--ln17); padding: 8px 0; }
 .studio .modwin .modrow.off { opacity: .5; }
 .studio .modwin .modhead { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .studio .modwin .modhead b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

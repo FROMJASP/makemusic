@@ -1,0 +1,304 @@
+// Thema's (docs/themes.md): de vorm, het nagaan en het omrekenen naar CSS, zonder React of
+// localStorage, zodat de server (/api/prefs) dezelfde regels gebruikt als het scherm (theme.ts).
+//
+// Een thema is alleen tekst: een naam, donker of licht, en een handvol kleuren (`tokens`).
+// Elke kleur in de studio-CSS is een token uit themeSlots.ts (soort plus lichtheid, bv. `--bg23`
+// of `--ln7`). Een thema zet niet al die 200 tokens zelf: het zet ankers op een lichtheid
+// (vlakken, lijnen, tekst) en een basiskleur per kleurfamilie, en de rest volgt daaruit.
+
+import { SLOTS, type Family, type SlotKind } from "./themeSlots";
+
+export type ThemeMode = "dark" | "light";
+
+/** De kleuren die een thema kiest. Wat ontbreekt komt van het basisthema van zijn modus. */
+export const TOKENS = [
+  // vlakken, van donker naar licht in OhMyDAW Dark
+  "shade", "deep", "well", "timeline", "panel", "window", "raised", "bright", "white",
+  // lijnen
+  "lineDeep", "line", "line2", "lineHi", "lineBright",
+  // tekst
+  "inkDeep", "inkOn", "inkDim", "ink3", "ink2", "ink", "inkHi",
+  // kleurfamilies (opnemen, solo, demp, ingang ...)
+  "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink",
+  // licht- en schaduwlaagjes
+  "overlay", "shadow",
+  // accent (geldt als je bij de layout geen eigen accentkleur koos)
+  "accHi", "accLo", "accInk", "sel", "selbg", "seltrk", "accText", "hl", "hlInk",
+] as const;
+/**
+ * Rollen: één kleur voor één ding, los van de familie (in de ene DAW is demp oranje, in de
+ * andere blauw of geel). Zonder waarde volgt een rol zijn familie, zoals in OhMyDAW Dark.
+ */
+export const ROLES = ["rec", "solo", "mute", "input", "meterLo", "meterMid", "meterHi", "playhead", "cursor", "selRange", "gridBar", "gridBeat", "header"] as const;
+export type BaseName = (typeof TOKENS)[number];
+export type RoleName = (typeof ROLES)[number];
+export type TokenName = BaseName | RoleName;
+export type Tokens = Record<BaseName, string> & Partial<Record<RoleName, string>>;
+
+/** Waar een anker op de lichtheidsschaal van OhMyDAW Dark staat. */
+const SURFACE: [number, BaseName][] = [[0, "shade"], [8, "deep"], [11, "well"], [15, "timeline"], [18, "panel"], [23, "window"], [35, "raised"], [59, "bright"], [100, "white"]];
+const LINES: [number, BaseName][] = [[0, "lineDeep"], [7, "line"], [15, "line2"], [29, "lineHi"], [100, "lineBright"]];
+const TEXT: [number, BaseName][] = [[0, "inkDeep"], [12, "inkOn"], [33, "inkDim"], [54, "ink3"], [71, "ink2"], [89, "ink"], [100, "inkHi"]];
+const FAMILIES: Family[] = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"];
+
+export interface Theme {
+  v: 1;
+  id: string;
+  name: string;
+  mode: ThemeMode;
+  /** Alleen wat afwijkt van het basisthema van `mode`. */
+  tokens: Partial<Record<TokenName, string>>;
+  builtIn?: boolean;
+}
+
+// ---------------------------------------------------------------- kleuren
+
+type RGB = [number, number, number];
+const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+/** `#abc` of `#aabbcc` als `#aabbcc`, anders null. Een thema komt van buiten: alleen dit mag erin. */
+export function cleanColor(x: unknown): string | null {
+  if (typeof x !== "string") return null;
+  const s = x.trim().toLowerCase();
+  if (!HEX.test(s)) return null;
+  return s.length === 4 ? "#" + [...s.slice(1)].map((c) => c + c).join("") : s;
+}
+export function rgb(hex: string): RGB {
+  const h = hex.slice(1);
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+export function hex([r, g, b]: RGB): string {
+  return "#" + [r, g, b].map((n) => clamp(n).toString(16).padStart(2, "0")).join("");
+}
+export function mix(a: string, b: string, t: number): string {
+  const x = rgb(a), y = rgb(b);
+  return hex([x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t]);
+}
+/** Lichtheid in procent (HSL). */
+export function lightness(c: string): number {
+  const [r, g, b] = rgb(c);
+  return ((Math.max(r, g, b) + Math.min(r, g, b)) / 2 / 255) * 100;
+}
+/** Hoe goed tekst te lezen is op een achtergrond (WCAG, 1 tot 21). */
+export function contrast(a: string, b: string): number {
+  const lum = (c: string) => {
+    const v = rgb(c).map((n) => {
+      const s = n / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  };
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+type HSL = [number, number, number];
+function toHsl(c: string): HSL {
+  const [r, g, b] = rgb(c).map((n) => n / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (!d) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h *= 60;
+  return [h < 0 ? h + 360 : h, s, l];
+}
+function fromHsl([h, s, l]: HSL): string {
+  s = Math.max(0, Math.min(1, s));
+  l = Math.max(0, Math.min(1, l));
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return hex([(r + m) * 255, (g + m) * 255, (b + m) * 255]);
+}
+
+// ---------------------------------------------------------------- basisthema's
+
+/** De ankers van OhMyDAW Dark: precies de kleuren die er stonden. */
+const s = (n: string) => SLOTS[n][0];
+export const DARK: Tokens = {
+  shade: s("bg0"), deep: s("bg8"), well: s("bg11"), timeline: s("bg15"), panel: s("bg18"), window: s("bg23"), raised: s("bg35"), bright: s("bg59"), white: s("bg100"),
+  lineDeep: s("ln0"), line: s("ln7"), line2: s("ln15"), lineHi: s("ln29"), lineBright: s("ln100"),
+  inkDeep: s("tx0"), inkOn: s("tx12"), inkDim: s("tx33"), ink3: s("tx54"), ink2: s("tx71"), ink: s("tx89"), inkHi: s("tx100"),
+  red: s("red57"), orange: s("orange65"), yellow: s("yellow61"), green: s("green57"), cyan: s("cyan61"), blue: s("blue68"), purple: s("purple67"), pink: s("pink63"),
+  overlay: "#ffffff", shadow: "#000000",
+  accHi: "#ececee", accLo: "#c3c3c8", accInk: "#141416", sel: "#d6d6da", selbg: "#505056", seltrk: "#47474c", accText: "#f0f0f2", hl: "#5fe08a", hlInk: "#0b2414",
+};
+
+/**
+ * OhMyDAW Light. Donkere vlakken worden licht (de diepste het lichtst, zoals in lichte DAW's de
+ * tijdlijn wit is en de panelen grijs), lichte vlakken (witte toetsen, labels) blijven licht.
+ * Lijnen worden donkerder dan hun vlak, tekst donker.
+ */
+export const LIGHT: Tokens = {
+  shade: "#9a9aa0", deep: "#f4f4f6", well: "#ececef", timeline: "#e6e6e9", panel: "#dcdce0", window: "#cfcfd4", raised: "#b9b9c0", bright: "#8a8a90", white: "#ffffff",
+  lineDeep: "#7a7a80", line: "#9c9ca3", line2: "#b4b4ba", lineHi: "#c8c8ce", lineBright: "#ffffff",
+  inkDeep: "#000000", inkOn: "#1a1a1c", inkDim: "#9a9aa0", ink3: "#6e6e75", ink2: "#45454b", ink: "#1c1c1f", inkHi: "#000000",
+  red: "#d93a30", orange: "#e5801f", yellow: "#d9a21a", green: "#2fa84e", cyan: "#1fa596", blue: "#2f6fe0", purple: "#7a4fd6", pink: "#d0457f",
+  overlay: "#000000", shadow: "#50505a",
+  accHi: "#5a8cf0", accLo: "#3466d0", accInk: "#ffffff", sel: "#3d6fd1", selbg: "#b7ccf4", seltrk: "#c9d6ee", accText: "#2f5cc0", hl: "#2fa84e", hlInk: "#ffffff",
+  playhead: "#1c1c1f", cursor: "#2f6fe0", header: "#d4d4d9",
+};
+
+export const BASE: Record<ThemeMode, Tokens> = { dark: DARK, light: LIGHT };
+
+// ---------------------------------------------------------------- nagaan
+
+export const MAX_OWN = 50;
+const MAX_DELETED = 200;
+
+export function cleanTheme(x: unknown): Theme | null {
+  if (!x || typeof x !== "object") return null;
+  const o = x as Record<string, unknown>;
+  if (typeof o.id !== "string" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(o.id)) return null;
+  if (typeof o.name !== "string" || !o.name.trim()) return null;
+  const mode: ThemeMode = o.mode === "light" ? "light" : "dark";
+  const tokens: Partial<Record<TokenName, string>> = {};
+  const t = (o.tokens && typeof o.tokens === "object" ? o.tokens : {}) as Record<string, unknown>;
+  for (const k of [...TOKENS, ...ROLES]) {
+    const c = cleanColor(t[k]);
+    if (c) tokens[k] = c;
+  }
+  return { v: 1, id: o.id, name: o.name.trim().slice(0, 60), mode, tokens };
+}
+
+export function cleanThemes(x: unknown): Theme[] {
+  if (!Array.isArray(x)) return [];
+  const seen = new Set<string>();
+  const out: Theme[] = [];
+  for (const t of x.slice(0, MAX_OWN)) {
+    const c = cleanTheme(t);
+    if (c && !seen.has(c.id)) {
+      seen.add(c.id);
+      out.push(c);
+    }
+  }
+  return out;
+}
+
+/** Eigen thema's op het account: de lijst en wat ergens is weggegooid. */
+export interface ThemeSync {
+  own: Theme[];
+  deleted: string[];
+}
+export function cleanThemeSync(x: unknown): ThemeSync {
+  const o = (x && typeof x === "object" ? x : {}) as { own?: unknown; deleted?: unknown };
+  const deleted = Array.isArray(o.deleted) ? o.deleted.filter((d): d is string => typeof d === "string").map((d) => d.slice(0, 40)).slice(-MAX_DELETED) : [];
+  return { own: cleanThemes(o.own), deleted };
+}
+/** Samenvoegen zonder verlies: alles van beide behalve wat een van beide weggooide; bij hetzelfde id wint `b`. */
+export function mergeThemes(a: ThemeSync, b: ThemeSync): ThemeSync {
+  const deleted = [...new Set([...a.deleted, ...b.deleted])].slice(-MAX_DELETED);
+  const gone = new Set(deleted);
+  const byId = new Map<string, Theme>();
+  for (const t of [...a.own, ...b.own]) if (!gone.has(t.id)) byId.set(t.id, t);
+  return { own: [...byId.values()].slice(0, MAX_OWN), deleted };
+}
+
+// ---------------------------------------------------------------- omrekenen
+
+export function resolved(t: Theme): Tokens {
+  return { ...BASE[t.mode], ...t.tokens };
+}
+
+function ramp(anchors: [number, BaseName][], tk: Tokens, L: number): string {
+  for (let i = 1; i < anchors.length; i++) {
+    const [l1, n1] = anchors[i];
+    if (L <= l1) {
+      const [l0, n0] = anchors[i - 1];
+      return mix(tk[n0], tk[n1], (L - l0) / (l1 - l0 || 1));
+    }
+  }
+  return tk[anchors[anchors.length - 1][1]];
+}
+
+const ANCHORS: Record<"bg" | "ln" | "tx", [number, BaseName][]> = { bg: SURFACE, ln: LINES, tx: TEXT };
+
+/** De waarde van één token in een thema. */
+export function slotColor(name: string, tk: Tokens): string {
+  const [orig, kind] = SLOTS[name];
+  const L = Number(name.replace(/^\D+/, ""));
+  if (kind === "bg" || kind === "ln" || kind === "tx") {
+    // De schaal van het thema, plus het kleine verschil dat de kleur van OhMyDAW Dark had
+    // met zijn eigen schaal (een zweem blauw hier en daar): zo is OhMyDAW Dark precies gelijk.
+    const a = ANCHORS[kind];
+    const ref = rgb(ramp(a, DARK, L)), own = rgb(orig), here = rgb(ramp(a, tk, L));
+    return hex([here[0] + own[0] - ref[0], here[1] + own[1] - ref[1], here[2] + own[2] - ref[2]]);
+  }
+  return shift(orig, DARK[kind as Family], tk[kind as Family]);
+}
+
+/** Een kleur van een familie meeverschuiven met de basiskleur (tint, verzadiging, lichtheid). */
+function shift(orig: string, from: string, to: string): string {
+  if (from === to) return orig;
+  const o = toHsl(orig), f = toHsl(from), t = toHsl(to);
+  const ratio = f[1] > 0.01 ? t[1] / f[1] : 1;
+  return fromHsl([(o[0] + t[0] - f[0] + 360) % 360, o[1] * ratio, o[2] + t[2] - f[2]]);
+}
+
+const ACCENT: [BaseName, string][] = [["accHi", "acc-hi"], ["accLo", "acc-lo"], ["accInk", "acc-ink"], ["sel", "sel"], ["selbg", "selbg"], ["seltrk", "seltrk"], ["accText", "acc-text"], ["hl", "hl"], ["hlInk", "hl-ink"]];
+
+/** Alle tokens als CSS-variabelen, zonder selector. */
+export function themeVars(t: Theme): Record<string, string> {
+  const tk = resolved(t);
+  const out: Record<string, string> = {};
+  for (const name of Object.keys(SLOTS)) out["--" + name] = slotColor(name, tk);
+  out["--ovl"] = tk.overlay;
+  out["--shd"] = tk.shadow;
+  Object.assign(out, roleVars(tk, (n) => out["--" + n]));
+  return out;
+}
+
+const WHITE = "#ffffff", BLACK = "#000000";
+/** Tekst op een kleur: wit of bijna zwart, wat het best leest. */
+function inkFor(c: string): string {
+  return contrast(c, WHITE) >= contrast(c, "#141416") ? WHITE : "#141416";
+}
+/** Een knop die aan staat: licht boven, de kleur onder, tekst die leest. */
+function button(name: string, c: string): Record<string, string> {
+  return { [`--${name}-hi`]: mix(c, WHITE, 0.2), [`--${name}-lo`]: mix(c, BLACK, 0.1), [`--${name}-ink`]: inkFor(c) };
+}
+
+/** De CSS-variabelen van de rollen: van het thema als het de rol zet, anders van de familie (zoals altijd). */
+function roleVars(tk: Tokens, slot: (n: string) => string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const btn = (role: RoleName, name: string, hi: string, lo: string, ink: string) => {
+    const c = tk[role];
+    Object.assign(out, c ? button(name, c) : { [`--${name}-hi`]: slot(hi), [`--${name}-lo`]: slot(lo), [`--${name}-ink`]: slot(ink) });
+  };
+  btn("rec", "rec", "red68", "red51", "tx100");
+  btn("input", "input", "green63", "green43", "green10");
+  btn("solo", "solo", "yellow68", "yellow52", "yellow8");
+  btn("mute", "mute", "orange65", "orange49", "orange8");
+  const lo = tk.meterLo, mid = tk.meterMid, hi = tk.meterHi;
+  out["--meter-1"] = lo ? mix(lo, BLACK, 0.15) : slot("green47");
+  out["--meter-2"] = lo ?? slot("green57");
+  out["--meter-3"] = lo ? mix(lo, WHITE, 0.08) : slot("green59");
+  out["--meter-4"] = mid ?? slot("yellow61");
+  out["--meter-5"] = mid && hi ? mix(mid, hi, 0.5) : slot("orange62");
+  out["--meter-6"] = hi ?? slot("red62");
+  out["--playhead"] = tk.playhead ?? slot("bg100");
+  out["--edit-cursor"] = tk.cursor ?? slot("blue80");
+  out["--sel-range"] = tk.selRange ?? slot("blue74");
+  out["--trk-hd"] = tk.header ?? slot("bg22");
+  // Rasterlijnen: zonder rol een laagje licht (donker) over de tijdlijn, zoals altijd.
+  out["--grid-bar"] = tk.gridBar ?? "color-mix(in srgb, var(--ovl) 15%, transparent)";
+  out["--grid-group"] = tk.gridBar ? mix(tk.gridBar, tk.ink, 0.25) : "color-mix(in srgb, var(--ovl) 22%, transparent)";
+  out["--grid-beat"] = tk.gridBeat ?? "color-mix(in srgb, var(--ovl) 7%, transparent)";
+  out["--grid-off"] = tk.gridBeat ?? "color-mix(in srgb, var(--ovl) 5%, transparent)";
+  return out;
+}
+
+/** Het thema als stylesheet (in <style id="omd-theme">). Alleen kleuren die `cleanColor` doorliet. */
+export function themeCss(t: Theme): string {
+  const tk = resolved(t);
+  const vars = Object.entries(themeVars(t)).map(([k, v]) => `${k}:${v}`).join(";");
+  const acc = ACCENT.map(([k, v]) => `--${v}:${tk[k]}`).join(";");
+  return `:root{color-scheme:${t.mode};${vars}}html:not([data-accent]){${acc}}`;
+}
+
+/** Wat bij een slot hoort, voor de editor: welke ankers erop werken. */
+export function kindOf(name: string): SlotKind | undefined {
+  return SLOTS[name]?.[1];
+}
+
+export const FAMILY_TOKENS = FAMILIES;

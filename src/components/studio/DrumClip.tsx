@@ -125,7 +125,7 @@ export function DrumClipView({
     <div
       className={`clip dc ${own ? "" : "cv"} ${selected ? "selected" : ""} ${drag ? "dragging" : ""}`}
       data-zone={drag ? (drag.mode === "slip" ? "move" : drag.mode) : zone}
-      style={{ left: c.start * barW, width: Math.max(4, c.bars * barW - 1), ...(own ? { background: `color-mix(in srgb, ${color} 55%, #262628)` } : {}), ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
+      style={{ left: c.start * barW, width: Math.max(4, c.bars * barW - 1), ...(own ? { background: `color-mix(in srgb, ${color} 55%, var(--bg15))`, ["--tc" as string]: color } : {}), ...(follow ? { transform: `translateX(${follow * barW}px)` } : {}) }}
       title={pattern?.name ?? ""}
       onPointerDown={down}
       onPointerMove={move}

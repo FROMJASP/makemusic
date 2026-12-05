@@ -1,11 +1,11 @@
 /* Markers (MarkerRuler.tsx, MarkerList.tsx, docs/markers.md). */
-.studio .ruler .tl .mkr { position: absolute; top: 2px; height: 15px; padding: 0 7px 0 3px; font-size: 10.5px; font-weight: 600; line-height: 15px; border-radius: 0 3px 3px 0; white-space: nowrap; z-index: 3; cursor: var(--cur-grab); touch-action: none; box-shadow: 0 1px 2px rgba(0,0,0,.35); }
+.studio .ruler .tl .mkr { position: absolute; top: 2px; height: 15px; padding: 0 7px 0 3px; font-size: 10.5px; font-weight: 600; line-height: 15px; border-radius: 0 3px 3px 0; white-space: nowrap; z-index: 3; cursor: var(--cur-grab); touch-action: none; box-shadow: 0 1px 2px color-mix(in srgb, var(--shd) 35%, transparent); }
 .studio .ruler .tl .mkr::before { content: ""; position: absolute; left: 0; top: 0; width: 1px; height: 100vh; background: inherit; opacity: .55; pointer-events: none; }
-.studio .ruler .tl .mkr .num { display: inline-block; min-width: 12px; margin-right: 4px; padding: 0 3px; border-radius: 2px; background: rgba(0,0,0,.18); text-align: center; font-weight: 700; }
+.studio .ruler .tl .mkr .num { display: inline-block; min-width: 12px; margin-right: 4px; padding: 0 3px; border-radius: 2px; background: color-mix(in srgb, var(--shd) 18%, transparent); text-align: center; font-weight: 700; }
 .studio .ruler .tl .mkr.drag { cursor: var(--cur-grabbing); opacity: .85; }
 .studio .mkl .edwin-h span { display: flex; gap: 2px; }
 .studio .mkl-row { gap: 10px; }
 .studio .mkl-n { flex: none; min-width: 20px; padding: 0 4px; border-radius: 3px; text-align: center; font-weight: 700; font-size: 11px; line-height: 17px; }
 .studio .mkl-row .uh-l { flex: 1; }
-.studio .mkl-at { flex: none; color: #8a8a90; font-size: 11px; min-width: 52px; text-align: right; }
-.studio .mkl-row.cur .mkl-at { color: rgba(255,255,255,.8); }
+.studio .mkl-at { flex: none; color: var(--tx55); font-size: 11px; min-width: 52px; text-align: right; }
+.studio .mkl-row.cur .mkl-at { color: color-mix(in srgb, var(--ovl) 80%, transparent); }

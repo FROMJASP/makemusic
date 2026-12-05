@@ -209,6 +209,15 @@ async function voiceProject(p) {
 }
 
 const SHOTS = {
+  // 2026-12-05: thema's (docs/themes.md): het themavenster open, de studio in Classic Pro (licht).
+  themes: () =>
+    still("themes", async (p) => {
+      await project(p, { tracks: 4, drums: true });
+      await p.evaluate(() => window.dispatchEvent(new Event("studio:theme")));
+      await p.locator(".thmwin").waitFor();
+      await p.locator(".thm-row", { hasText: "Classic Pro" }).nth(1).click();
+      await p.waitForTimeout(800);
+    }),
   // 2026-12-04: het Notes-paneel (docs/notes.md): lyrics met koppen en emoji, blokken aan een plek,
   // het stuk van nu licht op, en de emoji-kiezer.
   notes: () =>

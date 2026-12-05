@@ -6,6 +6,7 @@
 
 import { api } from "@/lib/api";
 import { notePrefsResponse, prefsAllowed } from "@/lib/prefsAccount";
+import { DEFAULT_LOOK, applyLook, cleanLook, type Look } from "@/lib/look";
 
 export const PANELS = ["inspector", "tracks", "panel", "browser", "notes"] as const;
 export type PanelId = (typeof PANELS)[number];
@@ -90,6 +91,10 @@ export interface Layout {
   /** Breedte van panelen die je zelf breder of smaller sleept; zonder waarde de standaard. */
   widths?: Partial<Record<SizedPanel, number>>;
   accent: Accent;
+  /** Het thema (docs/themes.md): een id uit de ingebouwde of je eigen thema's; zonder is het OhMyDAW Dark. */
+  theme?: string;
+  /** Het uiterlijk naast de kleuren: clips, aanslag, dichtheid, knoppen (look.ts). */
+  look?: Look;
   updatedAt: number;
 }
 
@@ -102,16 +107,17 @@ export type PeakHold = "off" | "short" | "long" | "infinite";
 
 export type LayoutTemplate = "default" | "protools" | "logic" | "ableton";
 
-const T = (left: PanelId[], right: PanelId[], headers: "left" | "right"): Omit<Layout, "accent" | "updatedAt" | "v" | "parts"> => ({ left, right, headers });
+/** Een indeling neemt ook het uiterlijk van die DAW mee (docs/themes.md), niet de kleuren. */
+const T = (left: PanelId[], right: PanelId[], headers: "left" | "right", look: Partial<Look> = {}): Omit<Layout, "accent" | "updatedAt" | "v" | "parts"> => ({ left, right, headers, look: { ...DEFAULT_LOOK, ...look } });
 export const LAYOUT_TEMPLATES: Record<LayoutTemplate, { name: string; parts: Omit<Layout, "accent" | "updatedAt" | "v" | "parts"> }> = {
   // Rustig (3-12-2026, Jasper): alle panelen dicht, spoorkoppen rechts; open ze met hun rand.
   default: { name: "OhMyDAW", parts: T([], [], "right") },
   // Pro Tools: de Tracks-lijst links, geen inspector, rechts niets.
-  protools: { name: "Pro Tools", parts: T(["tracks"], [], "left") },
+  protools: { name: "Pro Tools", parts: T(["tracks"], [], "left", { density: "compact" }) },
   // Logic: de inspector links, rechts de bibliotheek en browsers.
-  logic: { name: "Logic Pro", parts: T(["inspector"], ["panel"], "left") },
+  logic: { name: "Logic Pro", parts: T(["inspector"], ["panel"], "left", { clips: "bar" }) },
   // Ableton: de browser links, de spoorkoppen rechts van de clips.
-  ableton: { name: "Ableton Live", parts: T(["browser"], [], "right") },
+  ableton: { name: "Ableton Live", parts: T(["browser"], [], "right", { density: "compact" }) },
 };
 
 /** Waar een paneel komt als je het voor het eerst opent: de inspector en de browser (zoals Ableton) links, de rest rechts. */
@@ -178,6 +184,8 @@ export function cleanLayout(x: unknown): Layout {
         .filter((k) => typeof o.widths?.[k] === "number" && Number.isFinite(o.widths[k]))
         .map((k) => [k, Math.round(Math.max(PANEL_WIDTHS[k].min, Math.min(PANEL_WIDTHS[k].max, o.widths![k]!)))]),
     ),
+    ...(typeof o.theme === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(o.theme) ? { theme: o.theme } : {}),
+    ...(o.look ? { look: cleanLook(o.look) } : {}),
     updatedAt: typeof o.updatedAt === "number" ? o.updatedAt : 0,
   };
 }
@@ -260,6 +268,7 @@ export function setLayout(next: Layout, opts: { fromServer?: boolean } = {}) {
     localStorage.setItem(KEY, JSON.stringify(l));
   } catch {}
   applyAccent(l.accent);
+  applyLook(cleanLook(l.look));
   listeners.forEach((f) => f());
   if (!opts.fromServer) {
     if (pushTimer) clearTimeout(pushTimer);
@@ -274,7 +283,7 @@ export function applyAccent(a: Accent) {
 }
 
 /** Voor in <head>: de accentkleur zetten voor de eerste tekening. */
-export const ACCENT_SCRIPT = `try{var l=JSON.parse(localStorage.getItem(${JSON.stringify(KEY)})||"null");if(l&&${JSON.stringify(ACCENTS.slice(1))}.indexOf(l.accent)>=0)document.documentElement.dataset.accent=l.accent}catch(e){}`;
+export const ACCENT_SCRIPT = `try{var l=JSON.parse(localStorage.getItem(${JSON.stringify(KEY)})||"null");if(l&&${JSON.stringify(ACCENTS.slice(1))}.indexOf(l.accent)>=0)document.documentElement.dataset.accent=l.accent;var k=l&&l.look,d=document.documentElement.dataset;if(k){d.clips=k.clips;d.vel=k.velocity;d.density=k.density;d.buttons=k.buttons}}catch(e){}`;
 
 // ---------------------------------------------------------------- account
 

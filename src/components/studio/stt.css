@@ -1,6 +1,6 @@
 /* Spraak naar tekst (SttProgress.tsx): een klein venster midden in beeld met een balk. */
-.studio .sttover { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(0,0,0,.35); }
-.studio .sttbox { width: 320px; padding: 14px 16px; border-radius: 8px; background: #1f1f21; border: 1px solid #0c0c0d; box-shadow: 0 12px 40px rgba(0,0,0,.55); display: grid; gap: 10px; }
-.studio .sttbar { height: 6px; border-radius: 3px; background: var(--deep, #151516); overflow: hidden; }
+.studio .sttover { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: color-mix(in srgb, var(--shd) 35%, transparent); }
+.studio .sttbox { width: 320px; padding: 14px 16px; border-radius: 8px; background: var(--bg13); border: 1px solid var(--ln5); box-shadow: 0 12px 40px color-mix(in srgb, var(--shd) 55%, transparent); display: grid; gap: 10px; }
+.studio .sttbar { height: 6px; border-radius: 3px; background: var(--deep, var(--bg8)); overflow: hidden; }
 .studio .sttbar span { display: block; height: 100%; background: var(--hl); transition: width 0.2s; }
 .studio .sttrow { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--ink3); }

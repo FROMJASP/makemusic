@@ -230,6 +230,23 @@ nooit een tweede.
   geen label. **Tweede klik sluit**: `ctx.open` opent niet opnieuw als het menu net dichtging door een klik op
   dezelfde knop (`closedBy` in ContextMenu.tsx); kleurvakjes via `openColorPick` (opent onder het vakje). Nieuwe
   menuknoppen: gebruik `ctx.open` of doe hetzelfde. Test: `.qa-out/site/menutoggle.mjs`, `keysview.mjs`.
+- **Thema's en uiterlijk** (5-12-2026, app 0.212.0, alles in `docs/themes.md`; Jasper: thema's "zoals ze gewend zijn",
+  zelf te maken, "gewoon tekst"). **Geen vaste kleur in de studio-CSS**: elke kleur is een token uit `src/lib/themeSlots.ts`
+  (`--bg<L>` vlak, `--ln<L>` lijn, `--tx<L>` tekst, `--red<L>` ... families, `--ovl`/`--shd` laagjes; L = lichtheid in
+  OhMyDAW Dark), plus rollen (`--rec-hi/lo/ink`, `--solo-*`, `--mute-*`, `--input-*`, `--meter-1..6`, `--playhead`,
+  `--edit-cursor`, `--sel-range`, `--trk-hd`, `--grid-bar/beat/group/off`). `scripts/verify-themes.ts` (verify:theory)
+  weigert een vaste kleur in de CSS en meer vaste kleuren per TS-bestand dan `scripts/theme-baseline.json`. Een thema
+  (`themeClean.ts`, ook op de server: `cleanTheme`, `mergeThemes`, `themeCss`) zet ankers op de lichtheidsschaal,
+  basiskleuren per familie, accent en rollen; OhMyDAW Dark geeft precies de oude kleuren. Ingebouwd (`themes.ts`):
+  OhMyDAW Dark/Light en per DAW een thema met eigen naam (Classic Pro, Session, Aluminium, Console, Workshop, Slate,
+  Pattern, Modular; "Feels like ..." alleen als uitleg). Actief thema en uiterlijk in `Layout.theme`/`Layout.look`, dus
+  per workspace; eigen thema's in `ohmydaw-themes` en `users.prefs.themes`. Toepassen: `<style id="omd-theme">`
+  (`applyTheme` in theme.ts, CSS ook in `ohmydaw-theme-css` voor `THEME_SCRIPT`); canvas via `themeColor()` en
+  `onThemeChange`. Venster: View > Theme… (`ThemeWindow.tsx`, `ThemeSection` voor het Customize-venster; `view:theme`,
+  event `studio:theme`). Uiterlijk (`look.ts`, `themes.css`, `data-clips`/`data-vel`/`data-density`/`data-buttons` op
+  html): clips Filled/Title bar/Outline (`clipLook` in LaneCanvas, DOM-clips met `--tc`), aanslag Shade/Bar, dichtheid,
+  knopvorm; de indelingen Pro Tools/Logic/Ableton nemen hun look mee. **Nieuwe kleur in CSS: een bestaand token**,
+  iets met een eigen betekenis wordt een rol. Test: `tests/e2e/themes.mjs`.
 - **Kleur per spoor**: klik op het kleurvakje in de sporenlijst of de spoorkop
   (`ColorPicker.tsx`, `TrackSpec.color`).
 - **Fader en pan**: dubbelklik of Alt-klik zet terug op 0 dB of het midden.

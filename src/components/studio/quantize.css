@@ -9,6 +9,6 @@
 .studio .qzwin .qz-p em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
 .studio .qzwin .qz-c { display: flex; align-items: center; gap: 6px; color: var(--ink2); cursor: var(--cur-pointer); }
 .studio .qzwin .qz-c input { accent-color: var(--sel); margin: 0; }
-.studio .qzwin .qz-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,.06); }
+.studio .qzwin .qz-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; border-top: 1px solid color-mix(in srgb, var(--ovl) 6%, transparent); }
 .studio .qzwin .qz-n { font-style: normal; color: var(--ink2); font-size: 11px; }
 .studio .qzwin .qz-b { display: flex; justify-content: flex-end; gap: 6px; }

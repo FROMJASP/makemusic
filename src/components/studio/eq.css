@@ -2,25 +2,25 @@
 .studio .fxwin.eqwin { width: 640px; }
 .studio .eqed { display: grid; gap: 8px; }
 .studio .eqgraph {
-  width: 100%; display: block; border-radius: 4px; background: #17181b; border: 1px solid #0b0b0c;
+  width: 100%; display: block; border-radius: 4px; background: var(--bg10); border: 1px solid var(--ln5);
   cursor: var(--cur-pointer); touch-action: none;
-  --eq-grid: rgba(255, 255, 255, 0.07); --eq-zero: rgba(255, 255, 255, 0.22); --eq-label: rgba(255, 255, 255, 0.38);
-  --eq-spec: rgba(130, 165, 255, 0.18); --eq-curve: #e9edf5;
+  --eq-grid: color-mix(in srgb, var(--ovl) 7%, transparent); --eq-zero: color-mix(in srgb, var(--ovl) 22%, transparent); --eq-label: color-mix(in srgb, var(--ovl) 38%, transparent);
+  --eq-spec: color-mix(in srgb, var(--blue75) 18%, transparent); --eq-curve: var(--bg94);
 }
 .studio .eqed.off .eqgraph { opacity: 0.5; }
 .studio .eqbands { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
-.studio .eqband { display: grid; gap: 3px; padding: 4px; border-radius: 4px; border: 1px solid transparent; background: rgba(255, 255, 255, 0.03); }
+.studio .eqband { display: grid; gap: 3px; padding: 4px; border-radius: 4px; border: 1px solid transparent; background: color-mix(in srgb, var(--ovl) 3%, transparent); }
 .studio .eqband.sel { border-color: var(--bc); }
 .studio .eqband.dim > :not(.eqn) { opacity: 0.45; }
 .studio .eqband .eqn {
-  height: 18px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.5); background: #2a2b2f; color: var(--ink2);
+  height: 18px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--shd) 50%, transparent); background: var(--bg17); color: var(--ink2);
   font-size: 11px; font-weight: 700; cursor: var(--cur-pointer);
 }
-.studio .eqband .eqn[aria-pressed="true"] { background: var(--bc); color: #111; }
+.studio .eqband .eqn[aria-pressed="true"] { background: var(--bc); color: var(--tx7); }
 .studio .eqband .osel { width: 100%; min-width: 0; font-size: 11px; }
 .studio .eqnum {
   display: block; height: 18px; line-height: 18px; text-align: center; font-size: 11px; color: var(--lcd);
-  background: #1b1c1f; border-radius: 3px; cursor: var(--cur-gain); user-select: none; font-variant-numeric: tabular-nums;
+  background: var(--bg11); border-radius: 3px; cursor: var(--cur-gain); user-select: none; font-variant-numeric: tabular-nums;
   overflow: hidden; white-space: nowrap;
 }
 .studio .eqnum.off { opacity: 0.35; cursor: var(--cur-default); }

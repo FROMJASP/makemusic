@@ -4,47 +4,47 @@
   src: url("/fonts/bravura.woff2") format("woff2");
   font-display: block;
 }
-:is(.studio .proll.score, .scoreprint) .scbody { position: relative; flex: 1; min-height: 0; overflow: auto; background: #e9e8e4; outline: none; }
+:is(.studio .proll.score, .scoreprint) .scbody { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--bg90); outline: none; }
 :is(.studio .proll.score, .scoreprint) .scbody:focus-visible { box-shadow: inset 0 0 0 1px var(--hl); }
 :is(.studio .proll.score, .scoreprint) svg { display: block; user-select: none; touch-action: none; }
-:is(.studio .proll.score, .scoreprint) .scg { font-family: "Bravura"; font-size: 40px; fill: #1b1b1d; }
+:is(.studio .proll.score, .scoreprint) .scg { font-family: "Bravura"; font-size: 40px; fill: var(--bg11); }
 :is(.studio .proll.score, .scoreprint) .scg.small { font-size: 30px; }
 :is(.studio .proll.score, .scoreprint) .hhit { fill: transparent; cursor: var(--cur-grab); }
-:is(.studio .proll.score, .scoreprint) .scg.on { fill: color-mix(in srgb, var(--hl) 85%, #000); }
-:is(.studio .proll.score, .scoreprint) .scg.mute { fill: #9a9994; }
-:is(.studio .proll.score, .scoreprint) .scline { stroke: #4a4946; stroke-width: 1; fill: none; }
-:is(.studio .proll.score, .scoreprint) .scledger { stroke: #1b1b1d; stroke-width: 1.4; }
-:is(.studio .proll.score, .scoreprint) .scbar { stroke: #1b1b1d; stroke-width: 1.2; }
+:is(.studio .proll.score, .scoreprint) .scg.on { fill: color-mix(in srgb, var(--hl) 85%, var(--bg0)); }
+:is(.studio .proll.score, .scoreprint) .scg.mute { fill: var(--bg59); }
+:is(.studio .proll.score, .scoreprint) .scline { stroke: var(--ln28); stroke-width: 1; fill: none; }
+:is(.studio .proll.score, .scoreprint) .scledger { stroke: var(--ln11); stroke-width: 1.4; }
+:is(.studio .proll.score, .scoreprint) .scbar { stroke: var(--ln11); stroke-width: 1.2; }
 :is(.studio .proll.score, .scoreprint) .scbar.end { stroke-width: 3; }
-:is(.studio .proll.score, .scoreprint) .scstem { stroke: #1b1b1d; stroke-width: 1.2; }
-:is(.studio .proll.score, .scoreprint) .scbeam, :is(.studio .proll.score, .scoreprint) .sctie, :is(.studio .proll.score, .scoreprint) .scdot { fill: #1b1b1d; }
-:is(.studio .proll.score, .scoreprint) .schair { stroke: #1b1b1d; stroke-width: 1.2; fill: none; }
-:is(.studio .proll.score, .scoreprint) .sctext { font: italic 13px Georgia, "Times New Roman", serif; fill: #1b1b1d; }
+:is(.studio .proll.score, .scoreprint) .scstem { stroke: var(--ln11); stroke-width: 1.2; }
+:is(.studio .proll.score, .scoreprint) .scbeam, :is(.studio .proll.score, .scoreprint) .sctie, :is(.studio .proll.score, .scoreprint) .scdot { fill: var(--bg11); }
+:is(.studio .proll.score, .scoreprint) .schair { stroke: var(--ln11); stroke-width: 1.2; fill: none; }
+:is(.studio .proll.score, .scoreprint) .sctext { font: italic 13px Georgia, "Times New Roman", serif; fill: var(--tx11); }
 :is(.studio .proll.score, .scoreprint) .scdynbtn i { font: italic 600 12px Georgia, serif; }
 :is(.studio .proll.score, .scoreprint) .schit { fill: transparent; cursor: crosshair; }
 :is(.studio .proll.score, .scoreprint) .schead { stroke: var(--hl); stroke-width: 2; pointer-events: none; }
 :is(.studio .proll.score, .scoreprint) svg * { pointer-events: none; }
 :is(.studio .proll.score, .scoreprint) svg .schit, :is(.studio .proll.score, .scoreprint) svg .hhit { pointer-events: auto; }
 :is(.studio .proll.score, .scoreprint) svg .tabn { pointer-events: auto; cursor: var(--cur-grab); }
-:is(.studio .proll.score, .scoreprint) .tabn rect { fill: #e9e8e4; }
-:is(.studio .proll.score, .scoreprint) .tabn text { font: 600 12px var(--font-sans, system-ui); fill: #1b1b1d; }
-:is(.studio .proll.score, .scoreprint) .tabn.on text { fill: color-mix(in srgb, var(--hl) 85%, #000); }
-:is(.studio .proll.score, .scoreprint) .tabn.mute text { fill: #9a9994; }
+:is(.studio .proll.score, .scoreprint) .tabn rect { fill: var(--bg90); }
+:is(.studio .proll.score, .scoreprint) .tabn text { font: 600 12px var(--font-sans, system-ui); fill: var(--tx11); }
+:is(.studio .proll.score, .scoreprint) .tabn.on text { fill: color-mix(in srgb, var(--hl) 85%, var(--tx0)); }
+:is(.studio .proll.score, .scoreprint) .tabn.mute text { fill: var(--tx59); }
 :is(.studio .proll.score, .scoreprint) .tabn.focus rect { stroke: var(--hl); stroke-width: 1.5; }
 :is(.studio .proll.score, .scoreprint) svg .tabn * { pointer-events: auto; }
-:is(.studio .proll.score, .scoreprint) .sclyr { font: 15px/1 Georgia, "Times New Roman", serif; fill: #1b1b1d; cursor: var(--cur-text); }
+:is(.studio .proll.score, .scoreprint) .sclyr { font: 15px/1 Georgia, "Times New Roman", serif; fill: var(--bg11); cursor: var(--cur-text); }
 :is(.studio .proll.score, .scoreprint) svg .sclyr { pointer-events: auto; }
 :is(.studio .proll.score, .scoreprint) svg .sclyr.hy { pointer-events: none; }
-:is(.studio .proll.score, .scoreprint) .sclyrext { stroke: #1b1b1d; stroke-width: 1; fill: none; }
-:is(.studio .proll.score, .scoreprint) .sclyrin { position: absolute; width: 90px; height: 24px; padding: 0 4px; border: 1px solid var(--hl); border-radius: 4px; background: #fff; color: #1b1b1d; font: 15px Georgia, "Times New Roman", serif; text-align: center; outline: none; }
+:is(.studio .proll.score, .scoreprint) .sclyrext { stroke: var(--ln11); stroke-width: 1; fill: none; }
+:is(.studio .proll.score, .scoreprint) .sclyrin { position: absolute; width: 90px; height: 24px; padding: 0 4px; border: 1px solid var(--hl); border-radius: 4px; background: var(--bg100); color: var(--tx11); font: 15px Georgia, "Times New Roman", serif; text-align: center; outline: none; }
 
 /* Afdrukken (ScorePrint.tsx): alleen op papier te zien; titel, partijnaam, systemen die nooit breken. */
 .scoreprint { display: none; }
 @media print {
   @page { size: A4; margin: 15mm; }
-  html, body { background: #fff !important; height: auto !important; overflow: visible !important; }
+  html, body { background: var(--bg100) !important; height: auto !important; overflow: visible !important; }
   body > *:not(.scoreprint) { display: none !important; }
-  .scoreprint { display: block; color: #1b1b1d; }
+  .scoreprint { display: block; color: var(--tx11); }
 }
 .scoreprint .scpage { position: relative; overflow: hidden; break-after: page; box-sizing: border-box; }
 .scoreprint .scpage:last-child { break-after: auto; }
@@ -55,7 +55,7 @@
 .scoreprint .scfullpart { position: relative; }
 .scoreprint .scfullname { position: absolute; left: 0; transform: translateY(-50%); text-align: right; font: 9pt/1.1 Georgia, "Times New Roman", serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scoreprint .scbrace { position: absolute; overflow: visible; }
-.scoreprint .scbarall { stroke: #1b1b1d; stroke-width: 0.9; fill: none; }
-.scoreprint .scbracket { stroke: #1b1b1d; stroke-width: 3; fill: none; }
-.scoreprint .schook { stroke: #1b1b1d; stroke-width: 1.6; fill: none; }
+.scoreprint .scbarall { stroke: var(--ln11); stroke-width: 0.9; fill: none; }
+.scoreprint .scbracket { stroke: var(--ln11); stroke-width: 3; fill: none; }
+.scoreprint .schook { stroke: var(--ln11); stroke-width: 1.6; fill: none; }
 .scoreprint .scsys { display: block; overflow: hidden; }

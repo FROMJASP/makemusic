@@ -7,6 +7,7 @@ import { UpdateNotice } from "@/components/UpdateCheck";
 import { NewVersion } from "@/components/NewVersion";
 import { CURSOR_SCRIPT } from "@/lib/cursor";
 import { ACCENT_SCRIPT } from "@/lib/layout";
+import { THEME_SCRIPT } from "@/lib/themes";
 import { ASSET_GUARD } from "@/lib/assetGuard";
 
 const fraunces = Fraunces({
@@ -31,7 +32,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={lang} className={`${fraunces.variable} ${nunito.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: ASSET_GUARD + CURSOR_SCRIPT + ACCENT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: ASSET_GUARD + CURSOR_SCRIPT + ACCENT_SCRIPT + THEME_SCRIPT }} />
       </head>
       <body>
         <LangProvider lang={lang}>

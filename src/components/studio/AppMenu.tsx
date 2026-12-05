@@ -7,6 +7,7 @@
 // src/lib/appMenu.ts); hier alleen de indeling, de namen en de sneltoetsen uit jouw set.
 
 import { WS } from "@/i18n/workspaceShare";
+import { TH } from "@/i18n/themes";
 import { NOTES } from "@/i18n/notes";
 import { SC } from "@/i18n/score";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -252,6 +253,7 @@ export function AppMenu({ s, hot }: { s: StudioDict; hot: HotkeysApi }) {
         { id: "view:layout", text: `${s.viewLayout}…`, accel: keyOf("customizeLayout") },
         { id: "view:headers", text: `${s.viewHeaders}…` },
         { id: "view:toolbar", text: `${s.viewToolbar}…` },
+        { id: "view:theme", text: `${TH.title}…` },
       ],
     },
     {

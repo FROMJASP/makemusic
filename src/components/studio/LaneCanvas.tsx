@@ -8,6 +8,8 @@
 // voor wat in de buurt van het beeld ligt. Wie sleept tekent zichzelf (zoals vroeger)
 // en meldt dat hier, zodat het canvas hem dan overslaat.
 
+import { onThemeChange, themeColor } from "@/lib/theme";
+import { subscribeLayout } from "@/lib/layout";
 import { fadeLine } from "@/lib/fadeShape";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { regionName } from "@/i18n/stretch";
@@ -99,9 +101,14 @@ function rgbOf(color: string): [number, number, number] {
   rgbCache.set(color, out);
   return out;
 }
+/** Een kleur met doorzichtigheid, voor op het canvas. */
+function withAlpha(color: string, a: number): string {
+  const [r, g, b] = rgbOf(color);
+  return `rgba(${r},${g},${b},${a})`;
+}
 const hex = (c: [number, number, number]) => `rgb(${c.map((v) => Math.round(Math.max(0, Math.min(255, v)))).join(",")})`;
-/** Zoals `color-mix(in srgb, kleur p%, #262628)` in de CSS van de clips. */
-function mix(color: string, p: number, base: [number, number, number] = [0x26, 0x26, 0x28]): [number, number, number] {
+/** Zoals `color-mix(in srgb, kleur p%, var(--bg15))` in de CSS van de clips (de tijdlijn van het thema). */
+function mix(color: string, p: number, base: [number, number, number] = rgbOf(themeColor("--bg15"))): [number, number, number] {
   const c = rgbOf(color);
   return [c[0] * p + base[0] * (1 - p), c[1] * p + base[1] * (1 - p), c[2] * p + base[2] * (1 - p)];
 }
@@ -134,9 +141,42 @@ function redrawSoon() {
 }
 
 // Aanslagen die binnenkomen, of de stand die aan of uit gaat: opnieuw tekenen.
-if (typeof window !== "undefined") onTransients(redrawSoon);
+if (typeof window !== "undefined") {
+  onTransients(redrawSoon);
+  // Een ander thema: alles opnieuw met de nieuwe kleuren (themeColor leest ze opnieuw).
+  onThemeChange(redrawSoon);
+}
 
 const askedTransients = new Set<string>();
+
+/**
+ * Hoe clips eruitzien (Layout.look.clips, docs/themes.md): `fill` de hele clip in de spoorkleur,
+ * `bar` een donker vlak met een gekleurde naambalk en een gekleurde golfvorm, `outline` donker
+ * met een gekleurde rand. Gelezen van <html data-clips>, bij elke andere indeling opnieuw.
+ */
+let clipLook: "fill" | "bar" | "outline" = "fill";
+function readLook() {
+  const v = typeof document === "undefined" ? "" : document.documentElement.dataset.clips;
+  const next = v === "bar" || v === "outline" ? v : "fill";
+  if (next !== clipLook) {
+    clipLook = next;
+    redrawSoon();
+  }
+}
+if (typeof window !== "undefined") {
+  readLook();
+  subscribeLayout(() => queueMicrotask(readLook));
+}
+/** Het vlak van een clip in deze look. */
+function clipFill(color: string, p: number): [number, number, number] {
+  return clipLook === "fill" ? mix(color, p) : mix(color, clipLook === "bar" ? 0.16 : 0.1, rgbOf(themeColor("--bg11")));
+}
+/** De golfvorm en de slagen: donker op een gekleurd vlak, in de spoorkleur op een donker vlak. */
+function inkInClip(color: string, alpha: number): string {
+  if (clipLook === "fill") return `rgba(0,0,0,${alpha})`;
+  const [r, g, b] = mix(color, 0.82, [255, 255, 255]);
+  return `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${Math.min(1, alpha + 0.2)})`;
+}
 
 /** De kleur van de highlight (`--hl`), één keer gelezen. */
 let hlColor = "";
@@ -145,10 +185,10 @@ function highlight(): string {
   // Opnieuw lezen na een seconde: de accentkleur kan omgezet zijn.
   const now = performance.now();
   if ((!hlColor || now - hlAt > 1000) && typeof document !== "undefined") {
-    hlColor = getComputedStyle(document.documentElement).getPropertyValue("--hl").trim() || "#57f07c";
+    hlColor = themeColor("--hl", themeColor("--green64"));
     hlAt = now;
   }
-  return hlColor || "#57f07c";
+  return hlColor || themeColor("--green64");
 }
 
 /**
@@ -340,13 +380,16 @@ function body(d: DrawCtx, left: number, width: number, fill: [number, number, nu
       ctx.fillRect(x, y, width, hh);
     }
   }
-  // Naambalk: geselecteerd donker met de spoorkleur als tekst.
-  ctx.fillStyle = selected ? "#141416" : hex(rgbOf(color));
-  ctx.fillRect(x, y + 1, width, 12);
+  // Naambalk: geselecteerd donker met de spoorkleur als tekst; bij `outline` geen balk, de naam in de kleur.
+  const bar = clipLook !== "outline";
+  if (bar) {
+    ctx.fillStyle = selected ? themeColor("--bg8") : hex(rgbOf(color));
+    ctx.fillRect(x, y + 1, width, 12);
+  }
   if (name && width > 12) {
     ctx.font = d.font;
     ctx.textBaseline = "middle";
-    ctx.fillStyle = selected ? hex(mix(color, 0.75, [255, 255, 255])) : inkOn(color);
+    ctx.fillStyle = selected || !bar ? hex(mix(color, 0.75, [255, 255, 255])) : inkOn(color);
     ctx.fillText(name, Math.max(x, 0) + 5, y + 7.5, Math.max(0, x + width - Math.max(x, 0) - 8));
   }
   ctx.restore();
@@ -356,8 +399,8 @@ function border(d: DrawCtx, left: number, width: number) {
   const { ctx, h } = d;
   ctx.save();
   roundRect(ctx, left - d.x0 + 0.5, 2.5, width - 1, h - 5, 3);
-  ctx.strokeStyle = "rgba(0,0,0,.55)";
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = clipLook === "outline" ? d.color : "rgba(0,0,0,.55)";
+  ctx.lineWidth = clipLook === "outline" ? 1.5 : 1;
   ctx.stroke();
   ctx.restore();
 }
@@ -378,7 +421,7 @@ function drawRegion(d0: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
   // Gedempt: alles doorschijnend, zoals een gedempte region in Logic en Pro Tools.
   ctx.save();
   if (r.mute) ctx.globalAlpha = 0.38;
-  body(d, left, width, mix(d.color, 0.62), it.selected, regionName(it.take?.name ?? "", r), away);
+  body(d, left, width, clipFill(d.color, 0.62), it.selected, regionName(it.take?.name ?? "", r), away);
   // De golfvorm onder de naambalk, alleen het stuk in beeld.
   const inX = left - d.x0 + 1;
   const inW = width - 2;
@@ -393,7 +436,7 @@ function drawRegion(d0: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
       ctx.beginPath();
       ctx.rect(inX, top, inW, wh);
       ctx.clip();
-      ctx.fillStyle = "rgba(0,0,0,.62)";
+      ctx.fillStyle = inkInClip(d.color, 0.62);
       const level = Math.min(2, Math.pow(10, (r.gainDb ?? 0) / 20));
       const rows = Math.min(2, pk.lanes.length);
       const rowH = wh / rows;
@@ -453,7 +496,7 @@ function drawRegion(d0: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
     ctx.save();
     roundRect(ctx, x, 2, width, h - 4, 3);
     ctx.clip();
-    ctx.strokeStyle = d.gainEdit ? "#57f07c" : "rgba(87,240,124,.55)";
+    ctx.strokeStyle = d.gainEdit ? themeColor("--green64") : withAlpha(themeColor("--green64"), 0.55);
     ctx.lineWidth = 1.25;
     ctx.beginPath();
     geo.path.forEach(([px, py], i) => (i ? ctx.lineTo(x + px, 3 + py) : ctx.moveTo(x + px, 3 + py)));
@@ -462,9 +505,9 @@ function drawRegion(d0: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
       for (const p of geo.handles) {
         ctx.beginPath();
         ctx.arc(x + p.x, 3 + p.y, 3, 0, Math.PI * 2);
-        ctx.fillStyle = "#111";
+        ctx.fillStyle = themeColor("--bg7");
         ctx.fill();
-        ctx.strokeStyle = "#57f07c";
+        ctx.strokeStyle = themeColor("--green64");
         ctx.stroke();
       }
     }
@@ -487,9 +530,9 @@ function drawRegion(d0: DrawCtx, it: Extract<LaneItem, { kind: "region" }>) {
       const rx = x + width - 1 - 7 - 2 - tw;
       const ry = gy - 16;
       roundRect(ctx, rx, ry, tw, 13, 2);
-      ctx.fillStyle = "#111";
+      ctx.fillStyle = themeColor("--bg7");
       ctx.fill();
-      ctx.fillStyle = "#57f07c";
+      ctx.fillStyle = themeColor("--green64");
       ctx.textBaseline = "middle";
       ctx.fillText(label, rx + 4, ry + 7);
     }
@@ -521,7 +564,7 @@ function drawDrum(d: DrawCtx, it: Extract<LaneItem, { kind: "drum" }>) {
   const left = (c.start + it.follow) * barW;
   const width = Math.max(4, c.bars * barW - 1);
   if (left - d.x0 > d.w || left + width - d.x0 < 0) return;
-  body(d, left, width, mix(d.color, 0.55), it.selected, it.pattern?.name ?? "?", false);
+  body(d, left, width, clipFill(d.color, 0.55), it.selected, it.pattern?.name ?? "?", false);
   const p = it.pattern;
   if (p) {
     if (it.map) return drawDrumQuarters(d, it, it.map, left, width);
@@ -547,7 +590,7 @@ function drawDrum(d: DrawCtx, it: Extract<LaneItem, { kind: "drum" }>) {
       it.pads.forEach((pad, y) => {
         (p.hits[pad.id] ?? []).forEach((v, sx) => {
           if (v <= 0) return;
-          ctx.fillStyle = `rgba(17,17,17,${0.35 + v * 0.6})`;
+          ctx.fillStyle = inkInClip(d.color, 0.35 + v * 0.6);
           ctx.fillRect(rx + (sx + 0.12) * stepW, top + (y + 0.15) * rowH, 0.76 * stepW, 0.7 * rowH);
         });
       });
@@ -590,7 +633,7 @@ function drawDrumQuarters(d: DrawCtx, it: Extract<LaneItem, { kind: "drum" }>, m
         if (v <= 0) return;
         const a = xOfQ(rq + sx / 4);
         const w = xOfQ(rq + (sx + 1) / 4) - a;
-        ctx.fillStyle = `rgba(17,17,17,${0.35 + v * 0.6})`;
+        ctx.fillStyle = inkInClip(d.color, 0.35 + v * 0.6);
         ctx.fillRect(a + 0.12 * w, top + (y + 0.15) * rowH, 0.76 * w, 0.7 * rowH);
       });
     });

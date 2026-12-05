@@ -3,41 +3,41 @@
 .radial.sticky { pointer-events: auto; }
 .radial-hub { position: fixed; width: 0; height: 0; animation: radial-in .12s ease-out; }
 .radial-hub svg { position: absolute; left: -40px; top: -40px; overflow: visible; }
-.radial-hub .rh-ring { fill: rgba(28, 28, 30, .82); stroke: #0c0c0d; stroke-width: 1.5; }
-.radial-hub .rh-dot { fill: #8a8a8e; }
-.radial-hub .rh-dir { fill: #6a6a6e; transition: transform .06s linear; }
-.radial-hub .rh-dir.on { fill: var(--hl, #57f07c); }
+.radial-hub .rh-ring { fill: color-mix(in srgb, var(--bg11) 82%, transparent); stroke: var(--ln5); stroke-width: 1.5; }
+.radial-hub .rh-dot { fill: var(--bg55); }
+.radial-hub .rh-dir { fill: var(--bg42); transition: transform .06s linear; }
+.radial-hub .rh-dir.on { fill: var(--hl, var(--green64)); }
 .radial-hub .rh-title {
   position: absolute; left: 0; top: 26px; transform: translateX(-50%); white-space: nowrap; padding: 1px 6px; border-radius: 3px;
-  font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #9a9a9e; background: rgba(28, 28, 30, .82);
+  font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--tx61); background: color-mix(in srgb, var(--bg11) 82%, transparent);
 }
 .radial-item {
   all: unset; position: fixed; display: flex; align-items: center; gap: 8px; max-width: 210px; box-sizing: border-box; padding: 6px 10px; border-radius: 5px; white-space: nowrap;
-  background: #2c2c2e; border: 1px solid #0c0c0d; box-shadow: 0 8px 22px rgba(0, 0, 0, .5); color: #e4e4e4; cursor: var(--cur-default);
+  background: var(--bg18); border: 1px solid var(--ln5); box-shadow: 0 8px 22px color-mix(in srgb, var(--shd) 50%, transparent); color: var(--tx89); cursor: var(--cur-default);
   animation: radial-in .14s ease-out both; transition: background .08s, color .08s, scale .08s;
 }
 .radial-item.mid { translate: -50% -50%; }
 .radial-item.right { translate: -12px -50%; }
 .radial-item.left { translate: calc(-100% + 12px) -50%; }
 .radial-item .ri-name { overflow: hidden; text-overflow: ellipsis; }
-.radial-item kbd { font: inherit; font-size: 11px; color: #8a8a8a; }
-.radial-item .ri-more { color: #8a8a8a; font-size: 10px; }
-.radial-item.on { background: var(--hl, #57f07c); color: var(--hl-ink, #0b0b0c); scale: 1.06; }
+.radial-item kbd { font: inherit; font-size: 11px; color: var(--tx54); }
+.radial-item .ri-more { color: var(--tx54); font-size: 10px; }
+.radial-item.on { background: var(--hl, var(--green64)); color: var(--hl-ink, var(--tx5)); scale: 1.06; }
 .radial-item.on kbd, .radial-item.on .ri-more { color: inherit; opacity: .75; }
-.radial-item.off { color: #9a9a9e; background: #242426; font-size: 11.5px; }
-.radial-item.off.on { background: #5a2b2b; color: #fff; }
-.radial-item.dis { color: #6a6a6e; }
-.radial-item.dis.on { background: #3a3a3d; color: #8a8a8e; }
-.radial-item.grp { border-style: dashed; border-color: #4a4a4e; }
+.radial-item.off { color: var(--tx61); background: var(--bg15); font-size: 11.5px; }
+.radial-item.off.on { background: var(--red26); color: var(--tx100); }
+.radial-item.dis { color: var(--tx42); }
+.radial-item.dis.on { background: var(--bg23); color: var(--tx55); }
+.radial-item.grp { border-style: dashed; border-color: var(--ln30); }
 @keyframes radial-in { from { opacity: 0; scale: .9; } to { opacity: 1; scale: 1; } }
 @media (prefers-reduced-motion: reduce) { .radial-hub, .radial-item { animation: none; } }
 
 /* Instellingen: Preferences en de sectie in het sneltoetsenvenster (RadialSettings.tsx). */
 .radset .places { display: flex; gap: 4px; margin: 6px 0 8px; }
 .radset .slots { display: grid; grid-template-columns: 64px 1fr; gap: 4px 8px; align-items: center; }
-.radset .slots .sl { color: #8a8a8e; font-size: 11px; }
-.radset .subslots { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px 0 6px 10px; border-left: 2px solid #3a3a3d; }
-.radset .fixedslot { grid-column: 2; color: #8a8a8e; font-size: 11.5px; padding: 3px 0; }
+.radset .slots .sl { color: var(--tx55); font-size: 11px; }
+.radset .subslots { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px 0 6px 10px; border-left: 2px solid var(--ln23); }
+.radset .fixedslot { grid-column: 2; color: var(--tx55); font-size: 11.5px; padding: 3px 0; }
 .radpref { display: flex; flex-direction: column; gap: 6px; }
 .radpref label { display: flex; align-items: center; gap: 8px; }
-.radpref .hint { color: #8a8a8e; font-size: 11.5px; }
+.radpref .hint { color: var(--tx55); font-size: 11.5px; }

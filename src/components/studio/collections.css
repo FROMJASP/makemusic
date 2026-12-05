@@ -10,4 +10,4 @@
 .lblpick { display: flex; gap: 6px; padding: 5px 12px 7px; }
 .lblpick button { all: unset; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--lc); cursor: var(--cur-pointer); }
 .lblpick button.on { background: var(--lc); }
-.lblpick button:hover { box-shadow: 0 0 0 2px rgba(255,255,255,.18); }
+.lblpick button:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ovl) 18%, transparent); }
